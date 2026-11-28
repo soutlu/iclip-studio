@@ -1,6 +1,6 @@
 /* ---- 属性里的控件 ---- */
 
-/* 属性里的槽（输入框、文字框、下拉、颜色、「音色」、只读的值）：占满一栏、32px 高，现在的值靠左。材质见 wf-field；
+/* 属性里的槽（输入框、文字框、下拉、颜色、「音色」、只读的值）：占满一栏、32px 高，现在的值靠左。材质见 field-well；
    两个类压过输入框自带的高度和字号 */
 .wf-inspector .wf-field {
   display: flex;
@@ -178,13 +178,11 @@
   font-size: var(--text-ui);
 }
 
-/* 两个类压过输入框自带的边框、底色和高度；聚焦时由胶囊整块加深（见 wf-field） */
+/* 两个类压过输入框自带的高度、内边距和字；底色和聚焦加深由胶囊整块承担（见 field-well） */
 .wf-inspector .wf-stepper-input {
   width: 40px;
   height: 28px;
   padding: 0;
-  border: 0;
-  background: transparent;
   color: inherit;
   font: inherit;
   font-variant-numeric: tabular-nums;

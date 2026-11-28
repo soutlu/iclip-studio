@@ -76,7 +76,7 @@ export function TasksRoute({ creation, relatedContent }: TasksRouteProps = {}) {
                   onChange={(e) => setKeyword(e.target.value)}
                   placeholder="搜索需求单"
                   value={keyword}
-                  wrapperClassName="h-(--control-height-md) rounded-sm border-border"
+                  wrapperClassName="h-(--control-height-md) rounded-sm"
                 />
               </div>
             </div>

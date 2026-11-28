@@ -171,8 +171,6 @@
         --color-popup-bg: color-mix(in srgb, var(--color-glass-base) 98%, transparent);
         --color-chip-bg: color-mix(in srgb, var(--color-glass-base) 62%, transparent);
         --color-chip-bg-glass: color-mix(in srgb, var(--color-glass-base) 52%, transparent);
-        --color-input-bg: color-mix(in srgb, var(--color-glass-base) 76%, transparent);
-        --color-input-border: var(--color-outline);
         --color-dot: color-mix(in srgb, var(--n70) 28%, transparent);
         --color-dot-pattern: color-mix(in srgb, var(--n70) 12%, transparent);
         --color-border: var(--color-hairline);
@@ -585,7 +583,7 @@
             </li>
             <li>
               <strong>焦点与选中态</strong>
-              键盘焦点仅在 <code>:focus-visible</code> 显露，统一使用 2px <code>--color-focus-ring</code>（即 <code>on-surface</code>）；输入框聚焦时 1px 边框转墨色；深色媒体面改用 <code>on-scrim</code>。选中与拖放目标采用中性态，不使用绿色光环或浅绿铺底。
+              键盘焦点仅在 <code>:focus-visible</code> 显露，统一使用 2px <code>--color-focus-ring</code>（即 <code>on-surface</code>）；输入框是无边框的凹陷槽（<code>--color-control-well</code>），文字框聚焦时不画焦点环、凹槽叠一层 <code>--color-state-hover</code> 加深，校验出错时内圈 1px <code>--color-error</code>；深色媒体面改用 <code>on-scrim</code>。选中与拖放目标采用中性态，不使用绿色光环或浅绿铺底。
             </li>
             <li>
               <strong>图标着色边界</strong>

@@ -204,7 +204,7 @@ function BindingFields({
         </label>
         <Input
           aria-label={`${name}的失败提示`}
-          className="h-(--control-height-md) bg-top-layer px-3"
+          className="h-(--control-height-md) px-3"
           id={`${baseId}-failure`}
           onChange={(event) => {
             const text = event.currentTarget.value
@@ -251,7 +251,7 @@ function LimitField({
           aria-describedby={error === undefined ? undefined : `${id}-error`}
           aria-invalid={error !== undefined}
           aria-label={name}
-          className="h-(--control-height-md) bg-top-layer pr-8 pl-3 tabular-nums"
+          className="h-(--control-height-md) pr-8 pl-3 tabular-nums"
           id={id}
           inputMode="decimal"
           onChange={(event) => onChange(event.currentTarget.value)}

@@ -1,4 +1,41 @@
-/* 外壳描边承担字段焦点指示，内层 input 移除焦点环；匿名层规则才能覆盖全局兜底。 */
-.field-nested-input:focus-visible {
-  outline: none;
+/* 输入槽材质：往里输入或显示一个值的槽都是这一种。无边框的凹槽底；悬停叠一层加深（由同时挂的 ui-state 给），
+   里面的文字聚焦时同样加深、不画焦点环（光标和加深就是焦点指示），槽里按钮、下拉的键盘焦点环照共用规则（ui-focus）；
+   校验出错时内圈一道错误色。只管材质，高度、内边距、圆角、字号由各处自己定。
+   Input / Textarea / Select 默认带它；不是输入框的槽（步进胶囊、只读的值、下拉按钮、输入卡）直接挂 field-well。
+   写成普通类而不是 @utility：这份文件在工具类之后加载，单个类就能压过输入卡等组件自带的边框、底色和阴影 */
+.field-well {
+  border: 0;
+  background-color: var(--color-control-well);
+  box-shadow: none;
+}
+
+/* 焦点环只关在文字框上：写在槽上会被继承，槽里的按钮（步进的 −/+、色块）就没有键盘焦点环了 */
+:is(input, textarea).field-well,
+.field-well :is(input, textarea) {
+  --state-focus-ring: 0px;
+}
+
+/* 槽里嵌的文字框：悬停、按下由槽整块承担，关掉文字框自己的叠色 */
+.field-well :is(input, textarea) {
+  --color-state-hover: transparent;
+  --color-state-pressed: transparent;
+}
+
+.field-well:is(
+  input:focus,
+  textarea:focus,
+  :has(input:focus, textarea:focus, [contenteditable='true']:focus)
+) {
+  background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+}
+
+.field-well:is([aria-invalid='true'], :has([aria-invalid='true'])) {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+
+/* 槽里嵌的 Input 自己也带材质（宽高框、步进胶囊、规格选择器里的输入框）：底色和出错线交给外面的槽；
+   两个类才压得过上面的出错规则 */
+.field-well .field-well {
+  background-color: transparent;
+  box-shadow: none;
 }

@@ -88,7 +88,7 @@ function CollectionForm({
       <DialogBody className="flex flex-col gap-1 px-6 pt-2.5 pb-6">
         <Input
           aria-label="合集名称"
-          className="h-(--control-height-sm) rounded-sm border-border"
+          className="h-(--control-height-sm) rounded-sm"
           maxLength={MAX_NAME_CHARS}
           disabled={saveMutation.isPending}
           onChange={(e) => setName(e.target.value)}

@@ -242,22 +242,10 @@
   }
 }
 
-/* 表单用轻背景分隔控件，冻结值保留可读对比；焦点沿用共享字段规范。 */
+/* 已确认的需求单里冻结的值仍要读得清：字用次要色，不按不可用压淡；凹槽和悬停、聚焦照共用输入框。 */
 .task-form-dialog .task-form-control:disabled {
   color: var(--color-on-surface-variant);
-  background-color: transparent;
-  border-color: var(--color-border);
   opacity: 1;
-}
-
-.task-form-dialog .task-form-control:not(:disabled):hover {
-  border-color: var(--color-outline-variant);
-}
-
-/* 表单控件（含规格选择器）的焦点只在这里定义：1px 边框转墨色。 */
-.task-form-dialog .task-form-control:focus-within {
-  border-color: var(--color-on-surface);
-  background-color: var(--color-surface-container-lowest);
 }
 
 .task-form-dialog .task-video-preview {

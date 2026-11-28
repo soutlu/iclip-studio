@@ -23,8 +23,7 @@ import { emptyProduct, type TaskFormState, type TaskProduct } from './task-form-
 type TaskInputs = Task['inputs']
 type VideoSpec = TaskInputs['video_spec']
 
-const CONTROL =
-  'task-form-control h-(--control-height-md) min-w-0 rounded-sm border-transparent bg-surface-container-low px-3 ui-focus-inline'
+const CONTROL = 'task-form-control h-(--control-height-md) min-w-0 rounded-sm px-3'
 const PRODUCT_ATTRIBUTES: readonly {
   label: string
   placeholder: string
@@ -325,7 +324,7 @@ export function TaskFormFields({
         <Field label="创作要求">
           <Textarea
             aria-label="创作要求"
-            className="task-form-control min-h-48 resize-y rounded-md border-transparent bg-surface-container-low ui-focus-inline"
+            className="task-form-control min-h-48 resize-y rounded-md"
             rows={6}
             disabled={!editable('creative_requirement')}
             maxLength={MAX_DESCRIPTION_CHARS}

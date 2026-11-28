@@ -16,8 +16,9 @@ type TaskSpecPickerProps = {
   allowCustom?: boolean
 }
 
+// 和表单里的输入框同一种槽（field-well），可输入时是外框里嵌 Input，只能选时是一个按钮
 const CONTROL =
-  'task-form-control flex h-(--control-height-md) w-full min-w-0 items-center gap-1 rounded-sm border border-transparent bg-surface-container-low px-3 text-body text-on-surface'
+  'task-form-control field-well flex h-(--control-height-md) w-full min-w-0 items-center gap-1 rounded-sm px-3 text-body text-on-surface'
 
 export function TaskSpecPicker({
   label,
@@ -105,17 +106,12 @@ export function TaskSpecPicker({
       <PopupRoot open={expanded} onOpenChange={changeOpen}>
         <PopupAnchor asChild>
           {allowCustom ? (
-            <div
-              className={cn(
-                CONTROL,
-                disabled && 'border-border bg-transparent text-on-surface-variant',
-              )}
-            >
+            <div className={cn(CONTROL, 'ui-state', disabled && 'text-on-surface-variant')}>
               <Input
                 {...comboboxProps}
                 aria-autocomplete="list"
                 autoComplete="off"
-                className="field-nested-input h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 disabled:text-on-surface-variant"
+                className="h-full min-w-0 flex-1 rounded-none p-0 disabled:text-on-surface-variant"
                 maxLength={MAX_SHORT_TEXT_CHARS}
                 onChange={(event) => {
                   const next = event.target.value
