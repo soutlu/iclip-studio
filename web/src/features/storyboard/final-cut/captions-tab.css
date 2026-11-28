@@ -191,8 +191,8 @@
   color: var(--color-error);
 }
 
-/* 一句的文字：看着就是正文，原地改；静止、悬停、聚焦都不加深、不挪字。没字时是柔和内凹的占位槽。
-   两个类压过文字框自带的凹槽底、内边距与字号；四周留 1px 透明边，行高和字的位置按这个排 */
+/* 一句的文字：看着就是正文，原地改；静止、悬停、聚焦都不加深、不画细线、不挪字。没字时是柔和内凹的占位槽。
+   两个类压过文字框自带的凹槽底、细线、内边距与字号；四周留 1px 透明边，行高和字的位置按这个排 */
 .wf-caption-row .wf-caption-text {
   --color-state-hover: transparent;
   --color-state-pressed: transparent;
@@ -204,6 +204,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
+  box-shadow: none;
   color: var(--color-on-surface);
   field-sizing: content;
   font-size: var(--text-body);

@@ -164,11 +164,12 @@
   gap: 16px;
 }
 
+/* 两块的底和共用对话框表面一致（--color-card：浅色白，深色比页面底亮一档） */
 .task-detail-layout-expanded .task-detail-main,
 .task-related-panel {
   overflow: hidden;
   border-radius: var(--radius-2xl);
-  background-color: var(--color-surface-container-lowest);
+  background-color: var(--color-card);
   box-shadow: var(--shadow-3);
 }
 
@@ -189,7 +190,7 @@
     max-width: 760px;
     overflow: hidden;
     border-radius: var(--radius-2xl);
-    background-color: var(--color-surface-container-lowest);
+    background-color: var(--color-card);
     box-shadow: var(--shadow-3);
   }
 
@@ -217,7 +218,7 @@
     position: sticky;
     top: 0;
     z-index: var(--z-panel);
-    background-color: var(--color-surface-container-lowest);
+    background-color: var(--color-card);
   }
 
   .task-detail-layout-expanded .task-detail-main > form {

@@ -240,7 +240,7 @@
   border-radius: var(--radius-control);
 }
 
-/* 点不了的按钮槽（如没接选音的「音色」）：字变淡，凹槽不变 */
+/* 点不了的按钮槽（如没接选音的「音色」）：底和细线照共用的不可用样子，字用次要色 */
 .wf-editor button.wf-field:is(:disabled, [aria-disabled='true']) {
   color: var(--color-on-surface-muted);
 }
