@@ -272,3 +272,64 @@ async def test_second_claim_adds_a_person_without_touching_the_task_row(
 
     assert joined["assigneeUserIds"] == [first_id, second_id]
     assert joined["updatedAt"] == confirmed["updatedAt"]
+
+
+async def _read_task(client: httpx.AsyncClient, task_id: str) -> dict[str, object]:
+    return (await client.get(f"{URL}/{task_id}")).json()["task"]
+
+
+async def test_opening_a_conversation_under_a_published_task_claims_it(
+    client: httpx.AsyncClient, pg_url: str
+) -> None:
+    user_id = await login_as_editor(client, pg_url)
+    task = (await create(client, status="published")).json()["task"]
+
+    opened = await client.post(
+        "/conversations", json={"agentId": "storyboard", "taskId": task["id"]}
+    )
+    assert opened.status_code == 201, opened.text
+
+    after = await _read_task(client, task["id"])
+    assert after["status"] == "confirmed"
+    assert after["assigneeUserIds"] == [user_id]
+
+
+async def test_attaching_later_claims_too_and_detaching_keeps_the_claim(
+    client: httpx.AsyncClient, pg_url: str
+) -> None:
+    user_id = await login_as_editor(client, pg_url)
+    task = (await create(client, status="published")).json()["task"]
+    opened = await client.post("/conversations", json={"agentId": "storyboard"})
+    conversation_id = opened.json()["conversation"]["id"]
+
+    attached = await client.put(
+        f"/conversations/{conversation_id}/task", json={"taskId": task["id"]}
+    )
+    assert attached.status_code == 200, attached.text
+    assert (await _read_task(client, task["id"]))["assigneeUserIds"] == [user_id]
+
+    detached = await client.put(f"/conversations/{conversation_id}/task", json={"taskId": None})
+    assert detached.status_code == 200, detached.text
+    after = await _read_task(client, task["id"])
+    assert after["status"] == "confirmed"
+    assert after["assigneeUserIds"] == [user_id]
+
+
+async def test_a_draft_or_withdrawn_task_is_attachable_but_not_claimed(
+    client: httpx.AsyncClient, pg_url: str
+) -> None:
+    await login_as_editor(client, pg_url)
+    for status, actions in (("draft", ()), ("withdrawn", ("publish", "withdraw"))):
+        task = (await create(client)).json()["task"]
+        for action in actions:
+            moved = await client.post(f"{URL}/{task['id']}/{action}")
+            assert moved.status_code == 200, moved.text
+
+        opened = await client.post(
+            "/conversations", json={"agentId": "storyboard", "taskId": task["id"]}
+        )
+        assert opened.status_code == 201, opened.text
+
+        after = await _read_task(client, task["id"])
+        assert after["status"] == status
+        assert after["assigneeUserIds"] == []

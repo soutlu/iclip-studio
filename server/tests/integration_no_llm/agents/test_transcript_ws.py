@@ -79,82 +79,57 @@ def test_subscribing_with_a_dashless_conversation_id_receives_frames(
             settled(tc, conversation_id)
 
 
-def test_cross_origin_upgrade_is_refused(
+def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
     ws_agent_app: FastAPI, pg_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     with (
         caplog.at_level(logging.INFO, logger="iclip.domains.agents.transcript_api"),
         TestClient(ws_agent_app) as tc,
     ):
-        sign_in(tc, pg_url)
-
         with (
-            pytest.raises(WebSocketDisconnect) as refused,
-            tc.websocket_connect("/ws", headers={"origin": "https://evil.example"}),
+            pytest.raises(WebSocketDisconnect) as anonymous,
+            tc.websocket_connect("/ws"),
         ):
             pass
+        assert anonymous.value.code == 1008
 
-    assert refused.value.code == 1008
-    assert any(
-        record.name == "iclip.domains.agents.transcript_api"
-        and isinstance(record.msg, dict)
-        and record.msg.get("origin") == "https://evil.example"
-        for record in caplog.records
-    )
-
-
-def test_anonymous_upgrade_is_refused(ws_agent_app: FastAPI) -> None:
-    with (
-        TestClient(ws_agent_app) as tc,
-        pytest.raises(WebSocketDisconnect) as refused,
-        tc.websocket_connect("/ws"),
-    ):
-        pass
-
-    assert refused.value.code == 1008
-
-
-def test_a_signed_in_user_without_agent_run_is_refused(
-    ws_agent_app: FastAPI, pg_url: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    with (
-        caplog.at_level(logging.INFO, logger="iclip.domains.agents.transcript_api"),
-        TestClient(ws_agent_app) as tc,
-    ):
         viewer = sign_in_as(tc, pg_url, username="vic", roles=("viewer",))
-
         with (
-            pytest.raises(WebSocketDisconnect) as refused,
+            pytest.raises(WebSocketDisconnect) as forbidden,
             tc.websocket_connect("/ws", headers=viewer),
         ):
             pass
+        assert forbidden.value.code == 1008
+        assert any(
+            record.name == "iclip.domains.agents.transcript_api"
+            and isinstance(record.msg, dict)
+            and record.msg.get("user_id")
+            for record in caplog.records
+        )
 
-    assert refused.value.code == 1008
-    assert any(
-        record.name == "iclip.domains.agents.transcript_api"
-        and isinstance(record.msg, dict)
-        and record.msg.get("user_id")
-        for record in caplog.records
-    )
-
-
-def test_api_key_upgrades_with_bearer_alone(ws_agent_app: FastAPI, pg_url: str) -> None:
-    with TestClient(ws_agent_app) as tc:
         root = sign_in_as(tc, pg_url, username="logan", roles=("root",))
+        with (
+            pytest.raises(WebSocketDisconnect) as cross_origin,
+            tc.websocket_connect("/ws", headers={**root, "origin": "https://evil.example"}),
+        ):
+            pass
+        assert cross_origin.value.code == 1008
+        assert any(
+            record.name == "iclip.domains.agents.transcript_api"
+            and isinstance(record.msg, dict)
+            and record.msg.get("origin") == "https://evil.example"
+            for record in caplog.records
+        )
+
+        with tc.websocket_connect("/ws", headers={**root, "origin": "http://testserver"}) as ws:
+            assert ws.receive_json()["type"] == "server_hello"
+
         issued = tc.post(
             "/api-keys", json={"name": "ws", "permissions": ["agent:run"]}, headers=root
         )
         assert issued.status_code == 201, issued.text
         token = issued.json()["apiKey"]["token"]
-
         with tc.websocket_connect("/ws", headers={"Authorization": f"Bearer {token}"}) as ws:
-            assert ws.receive_json()["type"] == "server_hello"
-
-
-def test_same_origin_upgrade_is_accepted(ws_agent_app: FastAPI, pg_url: str) -> None:
-    with TestClient(ws_agent_app) as tc:
-        sign_in(tc, pg_url)
-        with tc.websocket_connect("/ws", headers={"origin": "http://testserver"}) as ws:
             assert ws.receive_json()["type"] == "server_hello"
 
 

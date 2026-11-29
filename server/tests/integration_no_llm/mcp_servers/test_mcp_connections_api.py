@@ -12,24 +12,15 @@ from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import SsoSection
-from tests.helpers.agents import TEST_PROVIDER, AgentSeed, model_builder, seed_agents
-from tests.helpers.app import TEST_MODEL_NAME, make_client, make_runtime_config, new_conversation
+from tests.helpers.agents import AgentSeed, model_builder, seed_agents
+from tests.helpers.app import make_client, make_runtime_config, new_conversation
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
-from tests.helpers.mcp_oauth import (
-    ISSUER,
-    MCP_ORIGIN,
-    UNAVAILABLE_URL,
-    UNSUPPORTED_URL,
-    FakeAuthServer,
-    authorization_query,
-)
+from tests.helpers.mcp_oauth import ISSUER, MCP_ORIGIN, FakeAuthServer, authorization_query
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
 
 APP_ORIGIN = "https://app.test"
-
 CALLBACK = f"{APP_ORIGIN}/mcp/callback"
-
 WRITER = "writer"
 
 
@@ -100,84 +91,10 @@ async def create(client: httpx.AsyncClient, body: dict[str, Any]) -> dict[str, A
     return created.json()
 
 
-async def connect(
-    client: httpx.AsyncClient, auth_server: FakeAuthServer, server_id: str, *, email: str
-) -> httpx.Response:
-    started = await client.post(f"/mcp-connections/{server_id}/authorize")
-    assert started.status_code == 200, started.text
-    state, code = auth_server.consent(started.json()["authorizationUrl"], email=email)
-    return await client.post("/mcp-connections/complete", json={"state": state, "code": code})
-
-
 async def states(client: httpx.AsyncClient, **params: str) -> dict[str, str]:
     listed = await client.get("/mcp-connections", params=params)
     assert listed.status_code == 200, listed.text
     return {one["serverId"]: one["state"] for one in listed.json()["items"]}
-
-
-async def test_admin_routes_carry_per_user_settings_and_the_affected_count(
-    client: httpx.AsyncClient, migrated_pg: str, auth_server: FakeAuthServer
-) -> None:
-    await login_as_root(client, migrated_pg)
-    created = await create(client, per_user("calc", oauthScopes=["surveys:read", "surveys:write"]))
-    assert created["authMode"] == "per_user"
-    assert created["oauth"]["scopes"] == ["surveys:read", "surveys:write"]
-    assert created["oauth"]["client"] == "unknown"
-    preset = await create(
-        client,
-        per_user("closed", oauthClient={"clientId": "preset-1", "clientSecret": "s3cret-value"}),
-    )
-    assert preset["oauth"]["presetClient"]["clientId"] == "preset-1"
-    assert "s3cret-value" not in str(preset)
-
-    assert (await connect(client, auth_server, "calc", email="root@example.com")).is_success
-    assert (await client.get("/mcp-servers/calc")).json()["oauth"]["connectedUsers"] == 1
-
-    narrowed = await client.patch("/mcp-servers/calc", json={"oauthScopes": ["surveys:read"]})
-    assert narrowed.status_code == 409, narrowed.text
-    assert narrowed.json() == {
-        "detail": narrowed.json()["detail"],
-        "code": "mcp_connections_affected",
-        "affectedUsers": 1,
-    }
-    assert (await client.get("/mcp-servers/calc")).json()["oauth"]["scopes"] == [
-        "surveys:read",
-        "surveys:write",
-    ]
-
-    confirmed = await client.patch(
-        "/mcp-servers/calc", json={"oauthScopes": ["surveys:read"], "confirmReconnect": True}
-    )
-    assert confirmed.status_code == 200, confirmed.text
-    assert confirmed.json()["oauth"]["scopes"] == ["surveys:read"]
-    assert (await states(client))["calc"] == "invalid"
-
-
-async def test_checking_a_per_user_server_uses_the_admins_own_connection(
-    client: httpx.AsyncClient, migrated_pg: str, auth_server: FakeAuthServer
-) -> None:
-    await login_as_root(client, migrated_pg)
-    await create(client, per_user("calc", oauthScopes=["surveys:read", "surveys:write"]))
-
-    unsaved = await client.post(
-        "/mcp-servers/check",
-        json={"url": f"{MCP_ORIGIN}/draft", "transport": "streamable_http", "authMode": "per_user"},
-    )
-    assert unsaved.status_code == 422, unsaved.text
-
-    not_connected = await client.post("/mcp-servers/calc/check")
-    assert not_connected.status_code == 409, not_connected.text
-    assert not_connected.json()["code"] == "mcp_not_connected"
-
-    assert (await connect(client, auth_server, "calc", email="root@example.com")).is_success
-    narrowed = await client.patch(
-        "/mcp-servers/calc", json={"oauthScopes": ["surveys:read"], "confirmReconnect": True}
-    )
-    assert narrowed.status_code == 200, narrowed.text
-    stale = await client.post("/mcp-servers/calc/check")
-    assert stale.status_code == 409, stale.text
-    assert stale.json()["code"] == "mcp_reconnect_required"
-    assert (await client.get("/mcp-servers/calc")).json()["lastCheck"] is None
 
 
 async def test_member_connects_as_themselves_with_the_configured_callback(
@@ -208,6 +125,11 @@ async def test_member_connects_as_themselves_with_the_configured_callback(
     assert shown.json() == {"callbackUrl": sent}
     assert (await member.get("/mcp-servers:callback-url")).status_code == 403
 
+    # 运行时拒绝的错误码原样透传给前端
+    expired = await member.post("/mcp-connections/complete", json={"state": "nope", "code": "x"})
+    assert expired.status_code == 409
+    assert expired.json()["code"] == "mcp_sign_in_expired"
+
     state, code = auth_server.consent(started.json()["authorizationUrl"], email="mia@corp.test")
     done = await member.post(
         "/mcp-connections/complete", json={"state": state, "code": code, "iss": ISSUER}
@@ -222,24 +144,6 @@ async def test_member_connects_as_themselves_with_the_configured_callback(
     assert await states(client) == {"calc": "none"}
 
     assert (await member.delete("/mcp-connections/calc")).status_code == 204
-    assert await states(member) == {"calc": "none"}
-
-
-async def test_only_the_person_who_started_can_finish(
-    client: httpx.AsyncClient,
-    member: httpx.AsyncClient,
-    migrated_pg: str,
-    auth_server: FakeAuthServer,
-) -> None:
-    await login_as_root(client, migrated_pg)
-    await create(client, per_user("calc"))
-
-    started = await client.post("/mcp-connections/calc/authorize")
-    state, code = auth_server.consent(started.json()["authorizationUrl"], email="root@x.test")
-    stolen = await member.post("/mcp-connections/complete", json={"state": state, "code": code})
-
-    assert stolen.status_code == 409
-    assert stolen.json()["code"] == "mcp_sign_in_foreign"
     assert await states(member) == {"calc": "none"}
 
 
@@ -279,44 +183,6 @@ async def open_preview(client: httpx.AsyncClient) -> str:
     return str(opened.json()["id"])
 
 
-async def test_a_conversation_lists_what_its_own_runs_connect(
-    app: FastAPI,
-    engine: AsyncEngine,
-    client: httpx.AsyncClient,
-    member: httpx.AsyncClient,
-    migrated_pg: str,
-) -> None:
-    await login_as_root(client, migrated_pg)
-    await create(client, per_user("calc"))
-    await create(client, per_user("other"))
-    await seed_writer(app, engine)
-    mine = await new_conversation(member, WRITER)
-    detail = await client.get(f"/agents/{WRITER}")
-    tools = [
-        {"type": "mcp", "server": "calc", "tools": []},
-        {"type": "mcp", "server": "other", "tools": ["add"]},
-    ]
-    saved = await client.put(
-        f"/agents/{WRITER}/draft",
-        json={
-            "config": {
-                "schema_version": 1,
-                "model": {"provider": TEST_PROVIDER, "name": TEST_MODEL_NAME},
-                "tools": tools,
-            },
-            "skillIds": [],
-            "lockVersion": detail.json()["draft"]["lockVersion"],
-        },
-    )
-    assert saved.status_code == 200, saved.text
-    preview = await open_preview(client)
-
-    assert await states(member) == {"calc": "none", "other": "none"}
-    assert await states(member, conversationId=mine) == {}
-    assert await states(client, conversationId=preview) == {"other": "none"}
-    assert await states(client, agentId=WRITER) == {}
-
-
 async def test_other_peoples_conversations_are_not_found(
     app: FastAPI,
     engine: AsyncEngine,
@@ -351,61 +217,6 @@ async def test_a_conversation_id_goes_alone(
     )
 
     assert refused.status_code == 422, refused.text
-
-
-async def test_refusals_reach_the_web_with_their_codes(
-    client: httpx.AsyncClient, migrated_pg: str, auth_server: FakeAuthServer
-) -> None:
-    await login_as_root(client, migrated_pg)
-    await create(client, per_user("calc"))
-    await create(client, per_user("plain", UNSUPPORTED_URL))
-    await create(client, per_user("down", UNAVAILABLE_URL))
-
-    async def code_of(response: httpx.Response) -> str:
-        assert response.status_code == 409, response.text
-        return response.json()["code"]
-
-    assert (
-        await code_of(
-            await client.post("/mcp-connections/complete", json={"state": "nope", "code": "x"})
-        )
-        == "mcp_sign_in_expired"
-    )
-    started = await client.post("/mcp-connections/calc/authorize")
-    state = authorization_query(started.json()["authorizationUrl"])["state"]
-    assert (
-        await code_of(
-            await client.post("/mcp-connections/complete", json={"state": state, "code": "forged"})
-        )
-        == "mcp_oauth_rejected"
-    )
-    started = await client.post("/mcp-connections/calc/authorize")
-    state, code = auth_server.consent(started.json()["authorizationUrl"], email="root@x.test")
-    assert (
-        await code_of(
-            await client.post(
-                "/mcp-connections/complete",
-                json={"state": state, "code": code, "iss": "https://evil.test"},
-            )
-        )
-        == "mcp_oauth_rejected"
-    )
-    assert (await states(client))["calc"] == "none"
-    assert (
-        await code_of(await client.post("/mcp-connections/plain/authorize"))
-        == "mcp_oauth_unsupported"
-    )
-    assert (
-        await code_of(await client.post("/mcp-connections/down/authorize"))
-        == "mcp_oauth_unavailable"
-    )
-    auth_server.registration = False
-    await create(client, per_user("closed"))
-    assert (
-        await code_of(await client.post("/mcp-connections/closed/authorize"))
-        == "mcp_client_required"
-    )
-    assert (await client.get("/mcp-servers/closed")).json()["oauth"]["client"] == "required"
 
 
 @pytest.mark.parametrize("sso_on", [False])

@@ -101,22 +101,34 @@ async def test_api_key_caller_must_say_who_the_message_is_for(app: FastAPI, pg_u
         await settled(machine, conversation_id)
 
 
-async def test_second_prompt_queues_while_the_first_runs(app: FastAPI, pg_url: str) -> None:
-
+async def test_regenerate_replays_and_blocks_other_users(app: FastAPI, pg_url: str) -> None:
     async with make_client(app) as client:
         await login_as_editor(client, pg_url)
         conversation_id = await new_conversation(client, AGENT_ID)
-        first = await client.post(
+        sent = await client.post(
             f"/conversations/{conversation_id}/prompts",
-            json={"prompt_id": "prm_q1", "content": [{"type": "text", "text": "一"}]},
+            json={"prompt_id": "prm_regen1", "content": [{"type": "text", "text": "第一问"}]},
         )
-        second = await client.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={"prompt_id": "prm_q2", "content": [{"type": "text", "text": "二"}]},
-        )
-        assert first.json()["status"] == "running"
-        assert second.json()["status"] == "queued"
+        assert sent.status_code == 200, sent.text
         await settled(client, conversation_id)
+
+        edited = await client.post(
+            f"/conversations/{conversation_id}/turns/t1:regenerate",
+            json={"content": [{"type": "text", "text": "改口再问"}]},
+        )
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["promptId"] != "prm_regen1"
+        assert edited.json()["content"] == [{"type": "text", "text": "改口再问"}]
+        await settled(client, conversation_id)
+        page = (await client.get(f"/conversations/{conversation_id}/transcript")).json()
+
+        async with make_client(app) as other:
+            await register_and_login(other, username="max", email="max@example.com")
+            await set_roles_in_db(pg_url, "max@example.com", ["editor"])
+            crossed = await other.post(f"/conversations/{conversation_id}/turns/t1:regenerate")
+
+    assert [turn["content"] for turn in page["items"]] == [[{"type": "text", "text": "改口再问"}]]
+    assert crossed.status_code == 404
 
 
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "https:///a.png"])

@@ -57,7 +57,7 @@ def _client(payloads: dict[str, bytes]) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def sources() -> dict[str, bytes]:
     with TemporaryDirectory(prefix="clip-fixture-") as tmp:
         root = Path(tmp)

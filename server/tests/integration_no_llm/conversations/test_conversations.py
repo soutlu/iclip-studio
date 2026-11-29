@@ -8,9 +8,11 @@ import httpx
 import pytest
 from agent_runtime.harness.step_store_pg import PgStepStore
 from fastapi import FastAPI
+from procrastinate.testing import InMemoryConnector
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai_harness.step_persistence import RunRecord, StepEvent
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.common.errors import NotFound
 from iclip.domains.conversations.infra_sql import SqlConversationRepository
@@ -20,10 +22,22 @@ from iclip.domains.conversations.repository import (
     AuditFilter,
 )
 from iclip.domains.conversations.schemas import DEFAULT_TITLE
+from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.models import GenerationOutput
 from iclip.platform.db.engine import build_engine
+from iclip.platform.media.codec import SOFTWARE
 from tests.helpers.app import make_client
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
+from tests.helpers.generation import (
+    MEDIA_ENVS,
+    config_with_media,
+    image_request,
+    make_job,
+    video_request,
+)
+from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.pg import connected
+from tests.helpers.runtime_backed import build_backed_app
 
 URL = "/conversations"
 SEARCH = f"{URL}/search"
@@ -688,3 +702,87 @@ async def test_title_given_at_creation_counts_as_the_users(
 
     assert opened["title"] == "第三幕"
     assert await _title_row(pg_url, opened["id"]) == ("第三幕", "custom")
+
+
+async def _pending_video(
+    repo: SqlGenerationRepository, owner: uuid.UUID, conversation: uuid.UUID | None
+) -> uuid.UUID:
+    job = await repo.create(
+        make_job(video_request(), owner_user_id=owner, conversation_id=conversation)
+    )
+    return job.id
+
+
+async def _video_progress(http: httpx.AsyncClient) -> dict[str, str]:
+    response = await http.get(f"{URL}/video-progress")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == {"conversations"}
+    conversations: dict[str, str] = body["conversations"]
+    return conversations
+
+
+async def test_video_progress_lists_unfinished_videos_by_conversation_within_what_one_may_see(
+    base_env: None, engine: AsyncEngine, pg_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in MEDIA_ENVS.items():
+        monkeypatch.setenv(name, value)
+    media_app = build_backed_app(
+        config_with_media(),
+        engine=engine,
+        queue_connector=InMemoryConnector(),
+        media_codec=SOFTWARE,
+        credential_probe=KeyCheckingProbe({GOOD_KEY}),
+    )
+    repo = SqlGenerationRepository(engine)
+    async with make_client(media_app) as client:
+        logan = uuid.UUID(await login_as_editor(client, pg_url))
+        assert await _video_progress(client) == {}
+
+        queued, submitting, submitted = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        await _pending_video(repo, logan, queued)
+        await _pending_video(repo, logan, queued)
+        await _pending_video(repo, logan, submitting)
+        await repo.mark_submitting(await _pending_video(repo, logan, submitting))
+        await _pending_video(repo, logan, submitted)
+        handed_over = await _pending_video(repo, logan, submitted)
+        await repo.mark_submitting(handed_over)
+        await repo.mark_submitted(handed_over, provider_task_id="up-1", provider_status="running")
+        completed = await _pending_video(repo, logan, uuid.uuid4())
+        await repo.mark_completed(
+            completed,
+            output=GenerationOutput(url="https://cdn.example.test/done.mp4"),
+            provider_status="succeeded",
+        )
+        failed = await _pending_video(repo, logan, uuid.uuid4())
+        await repo.mark_failed(failed, error_code="UPSTREAM", error_message="上游拒绝")
+        await repo.create(
+            make_job(image_request(), owner_user_id=logan, conversation_id=uuid.uuid4())
+        )
+        await _pending_video(repo, logan, None)
+        own = {str(queued): "queued", str(submitting): "running", str(submitted): "running"}
+
+        async with make_client(media_app) as mallory_http:
+            mallory = uuid.UUID(await login_as_editor(mallory_http, pg_url, username="mallory"))
+            theirs = uuid.uuid4()
+            await _pending_video(repo, mallory, theirs)
+            everyone = {**own, str(theirs): "queued"}
+
+            assert await _video_progress(client) == own
+            assert await _video_progress(mallory_http) == {str(theirs): "queued"}
+
+        async with make_client(media_app) as governor:
+            await register_and_login(governor, username="gov", email="gov@example.com")
+            await set_roles_in_db(pg_url, "gov@example.com", ["root"])
+            assert await _video_progress(governor) == everyone
+
+            issued = await governor.post(
+                "/api-keys",
+                json={"name": "partner-app", "permissions": ["agent:read", "users:act_as"]},
+            )
+            assert issued.status_code == 201, issued.text
+            token = issued.json()["apiKey"]["token"]
+
+        async with make_client(media_app) as gateway:
+            gateway.headers["Authorization"] = f"Bearer {token}"
+            assert await _video_progress(gateway) == everyone
