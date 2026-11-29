@@ -25,20 +25,13 @@ from iclip.app.shot_media import (
     reusable,
 )
 from iclip.common.errors import NotFound
-from iclip.domains.generation.models import STATUS_COMPLETED, GenerationOutput
 from iclip.domains.generation.service import SettledRecords
-from iclip.domains.identity.public import Principal
 from iclip.platform.media.codec import SOFTWARE
 from iclip.platform.media.errors import MediaError
 from iclip.platform.media.fetch import MediaDownloads
 from iclip.platform.object_store.layout import MEDIA_PATHS
 from iclip.platform.outbound.guard import public_client
 from tests.helpers.fetch_url import rewriting
-from tests.helpers.generation import (
-    InMemoryGenerationRepository,
-    image_request,
-    make_job,
-)
 from tests.helpers.identity import FakePrincipals
 from tests.helpers.loopback import Route, loopback_policy, loopback_server
 from tests.helpers.shot_video import FakeCutRecords, FakeObjects
@@ -226,71 +219,8 @@ async def test_cutting_a_grid_downloads_it_from_the_rewritten_address() -> None:
     assert records.cuts == []
 
 
-def cutter(user_id: uuid.UUID) -> Principal:
-    return Principal(
-        kind="user",
-        user_id=user_id,
-        permissions=frozenset({"agent:run"}),
-        audit_label="logan",
-    )
-
-
-async def test_cut_cells_are_recorded_against_their_grid_under_the_run_owner() -> None:
-    owner = uuid.uuid4()
-    grid = make_job(
-        image_request(),
-        status=STATUS_COMPLETED,
-        owner_user_id=owner,
-        conversation_id=uuid.uuid4(),
-        task_id=uuid.uuid4(),
-        output=GenerationOutput(url="https://cdn.test/grid.png"),
-    )
-    repo = InMemoryGenerationRepository([grid])
-    principals = FakePrincipals(cutter(owner))
-    adapter = CutRecordsAdapter(SettledRecords(repo), principals)
-    urls = ["https://cdn.test/cells/S1-1.jpg", "https://cdn.test/cells/S2-1.jpg"]
-
-    await adapter.record_cuts(owner, grid.id, urls)
-
-    assert principals.asked == [owner], "端口只收属主 id，每次调用都按它重建一次主体"
-    cells = [job for job in repo.jobs.values() if job.operation == "cut"]
-    assert [job.output.url for job in cells] == urls
-    assert {
-        (
-            job.kind,
-            job.source_job_id,
-            job.conversation_id,
-            job.task_id,
-            job.owner_user_id,
-            job.status,
-            job.request,
-        )
-        for job in cells
-    } == {("image", grid.id, grid.conversation_id, grid.task_id, owner, STATUS_COMPLETED, None)}
-
-
 async def test_cut_records_let_a_resolver_failure_through() -> None:
     adapter = CutRecordsAdapter(cast("SettledRecords", object()), FakePrincipals())
 
     with pytest.raises(NotFound, match="用户不存在"):
         await adapter.record_cuts(uuid.uuid4(), uuid.uuid4(), ["https://cdn.test/cells/S1-1.jpg"])
-
-
-@pytest.mark.parametrize("grid_state", ["还没完成", "是视频"])
-async def test_cutting_from_anything_but_a_finished_image_is_a_bug(grid_state: str) -> None:
-    owner = uuid.uuid4()
-    grid = (
-        make_job(image_request(), owner_user_id=owner)
-        if grid_state == "还没完成"
-        else make_job(
-            status=STATUS_COMPLETED,
-            owner_user_id=owner,
-            output=GenerationOutput(url="https://cdn.test/take.mp4"),
-        )
-    )
-    repo = InMemoryGenerationRepository([grid])
-    adapter = CutRecordsAdapter(SettledRecords(repo), FakePrincipals(cutter(owner)))
-
-    with pytest.raises(RuntimeError, match="宫格"):
-        await adapter.record_cuts(owner, grid.id, ["https://cdn.test/cells/S1-1.jpg"])
-    assert list(repo.jobs) == [grid.id]

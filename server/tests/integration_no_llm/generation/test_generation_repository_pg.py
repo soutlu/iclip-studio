@@ -57,7 +57,7 @@ def query_client(
     )
     app = app_with_principal(principal)
     act_as = ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False)))
-    app.include_router(create_generations_router(film_image_service(repo), act_as=act_as))
+    app.include_router(create_generations_router(film_image_service(engine), act_as=act_as))
     return make_client(app)
 
 

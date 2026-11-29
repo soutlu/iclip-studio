@@ -33,6 +33,7 @@ from iclip_video.shot_video.wire import FrameBoardsFailure
 from iclip_video.video_breakdown.ports import FailedBreakdown, ReferenceBreakdowns
 from iclip_video.video_breakdown.wire import ReferenceBreakdownResult
 from pydantic import TypeAdapter
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.app.errors import install_error_handlers
 from iclip.app.image_generations import GenerationsAdapter
@@ -46,12 +47,14 @@ from iclip.app.runtime_internal import (
 from iclip.app.shot_media import GridCutsAdapter
 from iclip.common.errors import AuthenticationFailed
 from iclip.domains.conversations.service import ConversationService
+from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.identity.public import Principal
 from iclip.domains.references.models import Outcome
 from iclip.domains.references.service import ReferenceService
 from iclip.platform.media.process import ffmpeg_available
 from tests.helpers.fetch_url import as_is
-from tests.helpers.generation import InMemoryGenerationRepository, film_image_service
+from tests.helpers.fork_lineage import make_user
+from tests.helpers.generation import film_image_service
 from tests.helpers.identity import FakePrincipals
 from tests.helpers.shot_video import FakeCutRecords, FakeObjects
 
@@ -139,35 +142,39 @@ def submission(request: ImageRequest, user_id: uuid.UUID = OWNER.user_id) -> dic
     }
 
 
-async def test_an_image_is_submitted_and_read_back_through_the_adapter() -> None:
-    repo = InMemoryGenerationRepository()
+async def test_an_image_is_submitted_and_read_back_through_the_adapter(
+    engine: AsyncEngine,
+) -> None:
+    owner_id = await make_user(engine)
+    owner = replace(OWNER, user_id=owner_id)
+    repo = SqlGenerationRepository(engine)
     request = image_request()
     app = internal_app(
-        services(generations=GenerationsAdapter(film_image_service(repo), FakePrincipals(OWNER)))
+        services(generations=GenerationsAdapter(film_image_service(engine), FakePrincipals(owner)))
     )
 
     async with client_for(app) as client:
         submitted = await client.post(
-            "/internal/runtime/plugins/generations", json=submission(request)
+            "/internal/runtime/plugins/generations", json=submission(request, user_id=owner_id)
         )
         assert submitted.status_code == 200, submitted.text
         job = TypeAdapter(ImageJob).validate_python(submitted.json())
         read = await client.get(
             f"/internal/runtime/plugins/generations/{job.job_id}",
-            params={"user_id": str(OWNER.user_id)},
+            params={"user_id": str(owner_id)},
         )
 
-    (row,) = repo.jobs.values()
+    row = await repo.get(job.job_id, owner=owner_id)
     assert (job.job_id, job.status, job.channel) == (row.id, "pending", "dev")
-    assert row.owner_user_id == OWNER.user_id
+    assert row.owner_user_id == owner_id
     assert row.conversation_id == uuid.UUID(request.conversation_id)
     assert TypeAdapter(ImageJob).validate_python(read.json()) == job
 
 
-async def test_an_invalid_image_request_is_422_with_the_adapters_own_words() -> None:
-    adapter = GenerationsAdapter(
-        film_image_service(InMemoryGenerationRepository()), FakePrincipals(OWNER)
-    )
+async def test_an_invalid_image_request_is_422_with_the_adapters_own_words(
+    engine: AsyncEngine,
+) -> None:
+    adapter = GenerationsAdapter(film_image_service(engine), FakePrincipals(OWNER))
     bad = image_request(aspect_ratio="17:9")
     with pytest.raises(InvalidImageRequest) as raised:
         await adapter.submit(OWNER.user_id, bad)
@@ -179,16 +186,16 @@ async def test_an_invalid_image_request_is_422_with_the_adapters_own_words() -> 
     assert refused.json() == {"detail": str(raised.value)}
 
 
-async def test_an_owner_who_is_gone_or_deactivated_is_404_or_403() -> None:
+async def test_an_owner_who_is_gone_or_deactivated_is_404_or_403(engine: AsyncEngine) -> None:
     async def deactivated(_user_id: uuid.UUID) -> Principal:
         raise AuthenticationFailed("账号已停用")
 
-    repo = InMemoryGenerationRepository()
+    repo = SqlGenerationRepository(engine)
     gone = internal_app(
-        services(generations=GenerationsAdapter(film_image_service(repo), FakePrincipals()))
+        services(generations=GenerationsAdapter(film_image_service(engine), FakePrincipals()))
     )
     stopped = internal_app(
-        services(generations=GenerationsAdapter(film_image_service(repo), deactivated))
+        services(generations=GenerationsAdapter(film_image_service(engine), deactivated))
     )
 
     async with client_for(gone) as client:
@@ -202,7 +209,7 @@ async def test_an_owner_who_is_gone_or_deactivated_is_404_or_403() -> None:
 
     assert (missing.status_code, missing.json()) == (404, {"detail": "用户不存在"})
     assert (refused.status_code, refused.json()) == (403, {"detail": "账号已停用"})
-    assert repo.jobs == {}
+    assert await repo.list_for_owner(owner=None, limit=10) == ()
 
 
 @dataclass

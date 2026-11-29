@@ -2,53 +2,70 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import httpx
 import pytest
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from iclip.domains.generation.dubbing import PROVIDER_NAME as DUBBING_PROVIDER
+from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
+    STATUS_FAILED,
     STATUS_SUBMITTED,
     GenerationJob,
+    GenerationOutput,
 )
 from iclip.domains.generation.module import (
+    DubbingSetup,
     GenerationModule,
     ImageModelConfig,
     QwenServiceConfig,
     build_generation_module,
 )
 from iclip.domains.generation.music import MUSIC_MODEL
+from iclip.domains.generation.music import PROVIDER_NAME as MUSIC_PROVIDER
 from iclip.domains.generation.qwen import QwenEndpoint
-from iclip.domains.generation.schemas import MusicIn, SubtitleIn, VideoEditIn, VideoEnhanceIn
+from iclip.domains.generation.schemas import (
+    DubbingLine,
+    MusicIn,
+    SubtitleIn,
+    VideoEditIn,
+    VideoEnhanceIn,
+)
 from iclip.domains.generation.service import VideoEnhanceSpec
+from iclip.domains.generation.speech import QwenSpeechSynthesizer
+from iclip.domains.generation.subtitles import PROVIDER_NAME as SUBTITLE_PROVIDER
 from iclip.domains.generation.subtitles import SUBTITLE_MODEL
+from iclip.domains.generation.video import PROVIDER_NAME as VIDEO_PROVIDER
 from iclip.domains.generation.video import VideoProviderSettings
 from iclip.domains.identity.acting import ActAs
-from iclip.domains.identity.models import Principal, UserAccount
+from iclip.domains.identity.infra_sql import SqlUserRepository
+from iclip.domains.identity.models import Principal
 from iclip.domains.identity.public import ModelGroupAssignments
 from iclip.platform.media.codec import SOFTWARE
 from iclip.platform.media.process import ffmpeg_available
 from tests.helpers.fetch_url import as_is
+from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import (
     MUSIC_PROMPT,
     FakeReferenceAssets,
     FixedLineage,
-    InMemoryGenerationRepository,
     MemoryObjectStore,
+    make_dubbing,
+    make_job,
+    make_music,
+    make_subtitle,
     video_request,
 )
-from tests.helpers.identity import InMemoryUserRepository, make_account
 from tests.helpers.media import synthesize_padded_music, synthesize_video
 
-pytestmark = [
-    pytest.mark.anyio,
-    pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe"),
-]
+pytestmark = pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
 
 MODEL = "vendor-a-seedance-2-5"
 ENHANCE_MODEL = "video-enhance"
@@ -69,6 +86,7 @@ DEFAULT = ModelGroup(
     video_models={MODEL: "default-seedance", ENHANCE_MODEL: "default-enhance"},
     subtitle_api_key="asr-default",
     music_api_key="music-default",
+    speech_api_key="dub-default",
 )
 
 GROUPS = (
@@ -87,6 +105,8 @@ GROUPS = (
         music_api_key="music-ecom",
     ),
 )
+
+SPARSE_MKT = ModelGroup(name="mkt", video_api_key="vk-mkt", video_models={MODEL: "mkt-seedance"})
 
 
 @dataclass(frozen=True)
@@ -164,11 +184,14 @@ async def _keep_completion(_conversation_id: uuid.UUID, _owner: uuid.UUID) -> No
 
 
 def _module(
-    repo: InMemoryGenerationRepository, users: InMemoryUserRepository, upstream: Upstream
+    engine: AsyncEngine,
+    upstream: httpx.AsyncBaseTransport,
+    *,
+    groups: tuple[ModelGroup, ...] = GROUPS,
 ) -> GenerationModule:
-    transport = upstream.transport()
+    users = SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))
     return build_generation_module(
-        repo,
+        SqlGenerationRepository(engine),
         act_as=ActAs(users),
         clear_completion=_keep_completion,
         lineage=FixedLineage(),
@@ -201,24 +224,30 @@ def _module(
             endpoint=QwenEndpoint(url=MUSIC_URL, timeout_seconds=30),
             concurrency=1,
         ),
+        dubbing=DubbingSetup(
+            synthesizer=QwenSpeechSynthesizer(
+                QwenEndpoint(url="https://qwen.test", timeout_seconds=30), transport=upstream
+            ),
+            concurrency=1,
+        ),
         model_groups=ModelGroups(
             DEFAULT,
-            GROUPS,
-            group_of=ModelGroupAssignments(users, [group.name for group in GROUPS]).group_of,
+            groups,
+            group_of=ModelGroupAssignments(users, [group.name for group in groups]).group_of,
         ),
-        video_transport=transport,
-        subtitle_transport=transport,
-        music_transport=transport,
+        video_transport=upstream,
+        subtitle_transport=upstream,
+        music_transport=upstream,
     )
 
 
-def _principal(account: UserAccount) -> Principal:
+def _principal(user_id: uuid.UUID, username: str = "logan") -> Principal:
     return Principal(
         kind="user",
-        user_id=account.id,
+        user_id=user_id,
         permissions=frozenset({"generation:submit"}),
-        audit_label=account.username or "",
-        username=account.username,
+        audit_label=username,
+        username=username,
     )
 
 
@@ -274,6 +303,7 @@ async def _make_everything(
     ids=["mkt", "ecom", "default_group"],
 )
 async def test_each_user_reaches_upstream_with_their_groups_key_and_model_id(
+    engine: AsyncEngine,
     media: tuple[bytes, bytes],
     group: str | None,
     video_key: str,
@@ -282,15 +312,17 @@ async def test_each_user_reaches_upstream_with_their_groups_key_and_model_id(
     asr_key: str,
     music_key: str,
 ) -> None:
-    account = make_account(model_group=group)
-    users = InMemoryUserRepository([account])
-    repo = InMemoryGenerationRepository()
+    user_id = await make_user(engine)
+    users = SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))
+    if group is not None:
+        await users.set_model_group(user_id, group)
+    repo = SqlGenerationRepository(engine)
     upstream = Upstream(*media)
-    module = _module(repo, users, upstream)
+    module = _module(engine, upstream.transport())
 
-    jobs = await _make_everything(module, _principal(account))
+    jobs = await _make_everything(module, _principal(user_id))
 
-    take, edit, enhance, subtitle, music = (repo.jobs[job.id] for job in jobs)
+    take, edit, enhance, subtitle, music = [await repo.get(job.id, owner=user_id) for job in jobs]
     assert [job.status for job in (take, edit, enhance, subtitle, music)] == [
         STATUS_COMPLETED,
         STATUS_SUBMITTED,
@@ -315,3 +347,103 @@ async def test_each_user_reaches_upstream_with_their_groups_key_and_model_id(
         (group, None),
         (group, None),
     ]
+
+
+async def test_grouped_records_missing_key_or_model_fail_without_calling_upstream_and_legacy_rows_submit(
+    engine: AsyncEngine,
+) -> None:
+    owner = await make_user(engine)
+    repo = SqlGenerationRepository(engine)
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"task_id": "t-1"})
+
+    module = _module(engine, httpx.MockTransport(handler), groups=(SPARSE_MKT,))
+
+    completed_take = await repo.create(
+        make_job(
+            video_request(),
+            owner_user_id=owner,
+            provider=VIDEO_PROVIDER,
+            status=STATUS_COMPLETED,
+            output=GenerationOutput(url=TAKE_URL),
+        )
+    )
+    lines = [DubbingLine(start_ms=0, end_ms=4_000, text="Hello")]
+    failing_cases = (
+        (
+            replace(
+                make_job(video_request(), owner_user_id=owner, provider=VIDEO_PROVIDER),
+                model_group="mkt",
+            ),
+            "MODEL_GROUP_UPSTREAM_MODEL_MISSING",
+            "mkt",
+        ),
+        (
+            replace(
+                make_job(video_request(), owner_user_id=owner, provider=VIDEO_PROVIDER),
+                model_group="retired",
+                upstream_model="old-seedance",
+            ),
+            "MODEL_GROUP_UNKNOWN",
+            "retired",
+        ),
+        (
+            replace(
+                make_subtitle(completed_take),
+                owner_user_id=owner,
+                provider=SUBTITLE_PROVIDER,
+                model_group="mkt",
+            ),
+            "MODEL_GROUP_KEY_MISSING",
+            "mkt",
+        ),
+        (
+            replace(
+                make_music(owner_user_id=owner),
+                provider=MUSIC_PROVIDER,
+                model_group="mkt",
+            ),
+            "MODEL_GROUP_KEY_MISSING",
+            "mkt",
+        ),
+        (
+            replace(
+                make_dubbing(completed_take, lines, duration_ms=5_000),
+                owner_user_id=owner,
+                provider=DUBBING_PROVIDER,
+                model_group="mkt",
+            ),
+            "MODEL_GROUP_KEY_MISSING",
+            "mkt",
+        ),
+        (
+            replace(
+                make_dubbing(completed_take, lines, duration_ms=5_000),
+                owner_user_id=owner,
+                provider=DUBBING_PROVIDER,
+                model_group="retired",
+            ),
+            "MODEL_GROUP_UNKNOWN",
+            "retired",
+        ),
+    )
+    for job, code, names in failing_cases:
+        stored = await repo.create(job)
+        await module.queue.run_submit(str(stored.id))
+        failed = await repo.get(stored.id, owner=owner)
+        assert (failed.status, failed.error_code) == (STATUS_FAILED, code)
+        assert failed.error_message is not None and names in failed.error_message
+    assert sent == [], "缺什么都不拿别的 key 或原模型名兜底"
+
+    legacy = await repo.create(
+        make_job(video_request(), owner_user_id=owner, provider=VIDEO_PROVIDER)
+    )
+    assert (legacy.model_group, legacy.upstream_model) == (None, None)
+    await module.queue.run_submit(str(legacy.id))
+    assert (await repo.get(legacy.id, owner=owner)).status == STATUS_SUBMITTED
+    (request,) = sent
+    assert request.headers["X-API-Key"] == "vk-default"
+    assert json.loads(request.content)["model"] == MODEL

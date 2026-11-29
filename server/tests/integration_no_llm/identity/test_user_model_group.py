@@ -8,8 +8,11 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from iclip.common.errors import NotFound
+from iclip.domains.identity.infra_sql import SqlUserRepository
+from iclip.domains.identity.public import ModelGroupAssignments
 from tests.helpers.app import make_client, make_runtime_config
 from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.model_groups import with_model_groups
@@ -93,9 +96,15 @@ async def test_a_group_outside_the_config_is_refused_and_nothing_changes(
     assert await _group_listed(root, member_id) == "mkt"
 
 
-async def test_an_unknown_user_is_404(root: httpx.AsyncClient) -> None:
+async def test_an_unknown_user_is_404(root: httpx.AsyncClient, engine: AsyncEngine) -> None:
+    import uuid
+
     response = await root.put(
         "/users/00000000-0000-0000-0000-000000000000/model-group", json={"modelGroup": "mkt"}
     )
 
     assert response.status_code == 404, response.text
+    with pytest.raises(NotFound):
+        await ModelGroupAssignments(
+            SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False)), ("mkt", "ecom")
+        ).group_of(uuid.uuid4())

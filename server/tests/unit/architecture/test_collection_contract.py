@@ -15,10 +15,7 @@ IN_MEMORY_REPOSITORY_HINT = (
 # 内存版仓库是存量，类和引用它们的文件都只减不增。
 ALLOWED_IN_MEMORY_REPOSITORIES = frozenset(
     {
-        "InMemoryApiKeyRepository",
         "InMemoryGenerationRepository",
-        "InMemoryTaskRepository",
-        "InMemoryUploadRepository",
         "InMemoryUserRepository",
     }
 )
@@ -26,29 +23,13 @@ IN_MEMORY_REPOSITORY_USERS = frozenset(
     {
         "helpers/generation.py",
         "helpers/identity.py",
-        "helpers/tasks.py",
-        "helpers/uploads.py",
-        "integration_no_llm/generation/test_model_groups.py",
-        "integration_no_llm/generation/test_video_edit_submit.py",
-        "integration_no_llm/generation/test_video_transition_submit.py",
-        "integration_no_llm/runtime_internal/test_runtime_plugin_services.py",
-        "unit/app/test_conversation_film.py",
-        "unit/app/test_film_images_adapter.py",
-        "unit/app/test_generation_live.py",
-        "unit/app/test_shot_media.py",
         "unit/domains/generation/test_dubbing_records.py",
         "unit/domains/generation/test_generation_module.py",
         "unit/domains/generation/test_generation_queue.py",
         "unit/domains/generation/test_generations_api.py",
-        "unit/domains/generation/test_model_group_failures.py",
         "unit/domains/generation/test_music_records.py",
         "unit/domains/generation/test_subtitle_records.py",
         "unit/domains/generation/test_video_enhance.py",
-        "unit/domains/identity/test_acting.py",
-        "unit/domains/identity/test_api_key_service.py",
-        "unit/domains/identity/test_model_groups.py",
-        "unit/domains/tasks/test_tasks_api.py",
-        "unit/domains/uploads/test_uploads_api.py",
     }
 )
 
