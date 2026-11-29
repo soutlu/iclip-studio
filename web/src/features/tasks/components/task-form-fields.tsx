@@ -213,7 +213,8 @@ export function TaskFormFields({
           return (
             <div
               aria-label={ordinal}
-              className="flex min-w-0 flex-col gap-2.5 rounded-lg bg-surface-container-low/50 p-3"
+              // 深色下对话框底和 surface-container-low 同一档，商品卡片再亮一档才看得出是一块
+              className="flex min-w-0 flex-col gap-2.5 rounded-lg bg-surface-container-low/50 p-3 dark:bg-surface-container-high/50"
               key={key}
               role="group"
             >
