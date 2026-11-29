@@ -50,6 +50,8 @@ export default defineConfig({
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
   test: {
+    // threads 池比默认 forks 池省去每批子进程启动与重复转译开销，同时保留默认的单文件隔离（isolate: true）。
+    pool: 'threads',
     globalSetup: ['./vite/vitest-file-limit.ts'],
     passWithNoTests: true,
     restoreMocks: true,

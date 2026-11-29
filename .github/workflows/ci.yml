@@ -204,12 +204,14 @@ jobs:
     if: needs.scope.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 按 CI 实际耗时均衡分 2 组；每组独占 runner 与 Postgres 容器，组内通过 pytest-xdist 4 进程各克隆独立库并行执行。
+    # 按 CI 实际耗时均衡分 3 组；每组独占 runner 与 Postgres 容器，组内通过 pytest-xdist 4 进程各克隆独立库并行执行。
     strategy:
       fail-fast: false
       matrix:
         include:
           - group: app-runtime
+            ffmpeg: false
+            dist: worksteal
             tests: >-
               tests/integration_no_llm/agents
               tests/integration_no_llm/collections
@@ -219,7 +221,17 @@ jobs:
               tests/integration_no_llm/runtime_calls
               tests/integration_no_llm/identity
               tests/integration_no_llm/mcp_servers
-          - group: domains-media
+          - group: media
+            ffmpeg: true
+            dist: loadscope
+            tests: >-
+              tests/integration_no_llm/generation
+              tests/integration_no_llm/platform
+              tests/integration_no_llm/plugins
+              tests/integration_no_llm/runtime_internal
+          - group: domains
+            ffmpeg: true
+            dist: worksteal
             tests: >-
               tests/integration_no_llm
               --ignore=tests/integration_no_llm/agents
@@ -230,6 +242,10 @@ jobs:
               --ignore=tests/integration_no_llm/runtime_calls
               --ignore=tests/integration_no_llm/identity
               --ignore=tests/integration_no_llm/mcp_servers
+              --ignore=tests/integration_no_llm/generation
+              --ignore=tests/integration_no_llm/platform
+              --ignore=tests/integration_no_llm/plugins
+              --ignore=tests/integration_no_llm/runtime_internal
     defaults:
       run:
         working-directory: server
@@ -252,14 +268,14 @@ jobs:
       - uses: ./.github/actions/setup-server
         with:
           cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
-      # 仅 domains-media 含真实音视频与 OpenAPI 媒体装配测试，app-runtime 跳过 ffmpeg 安装。
+      # 仅含媒体/音视频测试的分组安装 ffmpeg，app-runtime 跳过。
       - uses: ./.github/actions/setup-ffmpeg
-        if: matrix.group == 'domains-media'
+        if: matrix.ffmpeg
       - name: Run integration tests
-        run: uv run pytest ${{ matrix.tests }} -m integration_no_llm -n 4 --dist loadscope --durations=10
+        run: uv run pytest ${{ matrix.tests }} -m integration_no_llm -n 4 --dist ${{ matrix.dist }} --durations=10
       # 合同导出会装配媒体能力，需要本 job 已安装的 ffmpeg。
       - name: Check OpenAPI contract
-        if: matrix.group == 'domains-media'
+        if: matrix.group == 'media'
         run: uv run python scripts/dump_openapi.py --check
 
   # 运行时镜像按 deploy/runtime-video/uv.lock 安装，上面几组测的是 server/uv.lock 的版本。后端检查选中时
@@ -304,7 +320,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-web
       - name: Check frontend static rules
-        run: pnpm ci:static
+        run: |
+          set -euo pipefail
+          # 4 核机器上把最耗时的 ESLint（3 线程）与其余 4 项独立静态检查并行执行，避免串行等待。
+          pnpm exec eslint . --max-warnings 0 --concurrency=3 &
+          pid_eslint=$!
+          (pnpm format:check && pnpm lint:design && pnpm lint:dead && pnpm contract:check) &
+          pid_rest=$!
+          status=0
+          wait "$pid_eslint" || status=1
+          wait "$pid_rest" || status=1
+          exit "$status"
 
   web_build:
     name: web-build
@@ -323,11 +349,15 @@ jobs:
         run: pnpm build
 
   web_unit:
-    name: web-unit
+    name: web-unit (${{ matrix.shard }}/3)
     needs: scope
     if: needs.scope.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: web
@@ -335,7 +365,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-web
       - name: Run frontend unit tests
-        run: pnpm test
+        run: pnpm test --shard=${{ matrix.shard }}/3
 
   web_e2e:
     name: web-e2e (${{ matrix.shard }}/2)
@@ -499,11 +529,11 @@ jobs:
             printf '| video-plugins-unit | %s | %s |\n' "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_UNIT_RESULT"
             printf '| server-static | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_STATIC_RESULT"
             printf '| server-unit | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_UNIT_RESULT"
-            printf '| server-integration（2 组） | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT"
+            printf '| server-integration（3 组） | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT"
             printf '| runtime-image-lock | %s | %s |\n' "$SERVER_REQUIRED" "$RUNTIME_IMAGE_LOCK_RESULT"
             printf '| web-static | %s | %s |\n' "$WEB_REQUIRED" "$WEB_STATIC_RESULT"
             printf '| web-build | %s | %s |\n' "$WEB_REQUIRED" "$WEB_BUILD_RESULT"
-            printf '| web-unit | %s | %s |\n' "$WEB_REQUIRED" "$WEB_UNIT_RESULT"
+            printf '| web-unit（3 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_UNIT_RESULT"
             printf '| web-e2e（2 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
             printf '| web-format | %s | %s |\n' "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT"
             printf '| render-static | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT"
