@@ -213,8 +213,6 @@ jobs:
             tests: >-
               tests/integration_no_llm/agents
               tests/integration_no_llm/collections
-              tests/integration_no_llm/conversations
-              --ignore=tests/integration_no_llm/conversations/test_whole_film_export.py
               tests/integration_no_llm/agent_config
               tests/integration_no_llm/skills
               tests/integration_no_llm/model_providers
@@ -226,14 +224,12 @@ jobs:
               tests/integration_no_llm
               --ignore=tests/integration_no_llm/agents
               --ignore=tests/integration_no_llm/collections
-              --ignore=tests/integration_no_llm/conversations
               --ignore=tests/integration_no_llm/agent_config
               --ignore=tests/integration_no_llm/skills
               --ignore=tests/integration_no_llm/model_providers
               --ignore=tests/integration_no_llm/runtime_calls
               --ignore=tests/integration_no_llm/identity
               --ignore=tests/integration_no_llm/mcp_servers
-              tests/integration_no_llm/conversations/test_whole_film_export.py
     defaults:
       run:
         working-directory: server
