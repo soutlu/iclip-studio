@@ -1,154 +1,90 @@
 import { describe, expect, it } from 'vitest'
 import { makeGenerationJob } from '@/testing/generation-job'
 import type { GenerationJob } from '../storyboard.api'
-import {
-  composingOf,
-  editCountsByRoot,
-  latestCompositeOf,
-  projectVersions,
-  rootVersionGroup,
-} from './edit-chain'
+import * as C from './edit-chain'
 
-const at = (time: string) => `2026-09-15T${time}Z`
-
-const job = (spec: Partial<GenerationJob> & { id: string }): GenerationJob =>
-  makeGenerationJob({ createdAt: at('10:00:00'), ...spec })
-
+const at = (t: string) => `2026-09-15T${t}Z`
+const u = (id: string) => `https://oss.example/${id}.mp4`
+const job = (id: string, spec: Partial<GenerationJob> = {}) =>
+  makeGenerationJob({ id, createdAt: at('10:00:00'), ...spec })
 const edit = (
   id: string,
-  source: string,
-  [start, end]: [number, number],
+  sourceJobId: string,
+  s: number,
+  e: number,
   spec: Partial<GenerationJob> = {},
-): GenerationJob =>
-  job({
-    id,
-    rootJobId: 'root',
-    sourceJobId: source,
-    rangeStartMs: start * 1000,
-    rangeEndMs: end * 1000,
-    ...spec,
-  })
-
-const composite = (id: string, base: string, spec: Partial<GenerationJob> = {}): GenerationJob =>
-  job({
-    id,
+) =>
+  job(id, { rootJobId: 'root', sourceJobId, rangeStartMs: s * 1000, rangeEndMs: e * 1000, ...spec })
+const comp = (id: string, sourceJobId: string, spec: Partial<GenerationJob> = {}) =>
+  job(id, {
     operation: 'compose',
     rootJobId: 'root',
-    sourceJobId: base,
+    sourceJobId,
     shotIndex: 2,
-    request: { segments: 'not-a-list' },
-    outputUrl: `https://oss.example/${id}.mp4`,
+    outputUrl: u(id),
     ...spec,
   })
+const root = job('root', { outputUrl: u('root'), shotIndex: 2 })
+const vers = (chain: readonly GenerationJob[]) =>
+  C.projectVersions(root, C.rootVersionGroup(root, chain, [root]))
 
-const root = job({ id: 'root', outputUrl: 'https://oss.example/root.mp4', shotIndex: 2 })
-
-const ownVersions = (chain: readonly GenerationJob[]) =>
-  projectVersions(root, rootVersionGroup(root, chain, [root]))
-
-describe('projectVersions', () => {
-  it('原片与完成的合成一起按完成时刻编号，原片带「原片」二字', () => {
-    const versions = ownVersions([
-      composite('late', 'root', { createdAt: at('10:01:00'), finishedAt: at('10:09:00') }),
-      composite('early', 'root', { createdAt: at('10:02:00'), finishedAt: at('10:03:00') }),
-      composite('branch', 'early', { createdAt: at('10:04:00'), finishedAt: at('10:05:00') }),
-      edit('e1', 'root', [1, 2], { outputUrl: 'https://oss.example/e1.mp4' }),
+describe('edit-chain', () => {
+  it('projectVersions 排序、过滤与同组多原作共享编号', () => {
+    const list = vers([
+      comp('late', 'root', { createdAt: at('10:01:00'), finishedAt: at('10:09:00') }),
+      comp('early', 'root', { createdAt: at('10:02:00'), finishedAt: at('10:03:00') }),
+      comp('branch', 'early', { createdAt: at('10:04:00'), finishedAt: at('10:05:00') }),
+      edit('e1', 'root', 1, 2, { outputUrl: u('e1') }),
     ])
-
-    expect(versions).toEqual([
-      { jobId: 'root', label: 'V1 原片', mediaUrl: 'https://oss.example/root.mp4' },
-      { jobId: 'early', label: 'V2', mediaUrl: 'https://oss.example/early.mp4' },
-      { jobId: 'branch', label: 'V3', mediaUrl: 'https://oss.example/branch.mp4' },
-      { jobId: 'late', label: 'V4', mediaUrl: 'https://oss.example/late.mp4' },
-    ])
-  })
-
-  it('在跑与失败的合成不算版本；缺完成时刻的按创建时刻排', () => {
-    const versions = ownVersions([
-      composite('running', 'root', { status: 'submitting', outputUrl: null }),
-      composite('failed', 'root', { status: 'failed', outputUrl: null }),
-      composite('no-finish', 'root', { createdAt: at('10:01:00') }),
-      composite('finished', 'root', { createdAt: at('09:00:00'), finishedAt: at('10:02:00') }),
-    ])
-
-    expect(versions.map((version) => version.jobId)).toEqual(['root', 'no-finish', 'finished'])
-  })
-
-  it('原作没出片就没有版本', () => {
-    const silent = { ...root, outputUrl: null }
-    expect(projectVersions(silent, rootVersionGroup(silent, [], []))).toEqual([])
-  })
-})
-
-describe('同一镜头组里有几条原作', () => {
-  const takeA = job({ id: 'a', outputUrl: 'https://oss.example/a.mp4', shotIndex: 2 })
-  const takeB = job({
-    id: 'b',
-    outputUrl: 'https://oss.example/b.mp4',
-    shotIndex: 2,
-    finishedAt: at('10:01:00'),
-  })
-  const compositeOf = (id: string, take: string, finish: string, spec = {}) =>
-    composite(id, take, { rootJobId: take, shotIndex: 2, finishedAt: at(finish), ...spec })
-  const a2 = compositeOf('a2', 'a', '10:02:00')
-  const b2 = compositeOf('b2', 'b', '10:03:00')
-  const conversation = [
-    b2,
-    a2,
-    takeB,
-    takeA,
-    job({ id: 'other-shot', outputUrl: 'x', shotIndex: 3 }),
-  ]
-
-  it('版本视图只列本条原作的版本，编号沿用版本组，可以不连续', () => {
-    const group = rootVersionGroup(takeB, [b2], conversation)
-
-    expect(projectVersions(takeB, group).map((version) => version.label)).toEqual(['V2 原片', 'V4'])
-  })
-
-  it('本条原作的合成以编辑链为准：对话记录还没刷到完成也照样编号', () => {
-    const stale = conversation.map((item) =>
-      item.id === 'b2' ? { ...item, status: 'submitted' as const, outputUrl: null } : item,
+    expect(list.map((v) => `${v.jobId}:${v.label}`).join(',')).toBe(
+      'root:V1 原片,early:V2,branch:V3,late:V4',
     )
+    const filtered = vers([
+      comp('run', 'root', { status: 'submitting', outputUrl: null }),
+      comp('fail', 'root', { status: 'failed', outputUrl: null }),
+      comp('no-fin', 'root', { createdAt: at('10:01:00') }),
+      comp('fin', 'root', { createdAt: at('09:00:00'), finishedAt: at('10:02:00') }),
+    ])
+    expect(filtered.map((v) => v.jobId)).toEqual(['root', 'no-fin', 'fin'])
+    const silent = { ...root, outputUrl: null }
+    expect(C.projectVersions(silent, C.rootVersionGroup(silent, [], []))).toEqual([])
 
-    const group = rootVersionGroup(takeB, [b2], stale)
-    expect(projectVersions(takeB, group).map((version) => version.label)).toEqual(['V2 原片', 'V4'])
+    const a = job('a', { outputUrl: u('a'), shotIndex: 2 })
+    const b = job('b', { outputUrl: u('b'), shotIndex: 2, finishedAt: at('10:01:00') })
+    const a2 = comp('a2', 'a', { rootJobId: 'a', finishedAt: at('10:02:00') })
+    const b2 = comp('b2', 'b', { rootJobId: 'b', finishedAt: at('10:03:00') })
+    const conv = [b2, a2, b, a, job('other', { outputUrl: 'x', shotIndex: 3 })]
+    const stale = conv.map((x) =>
+      x.id === 'b2' ? { ...x, status: 'submitted' as const, outputUrl: null } : x,
+    )
+    const labels = (xs: GenerationJob[]) =>
+      C.projectVersions(b, C.rootVersionGroup(b, [b2], xs)).map((v) => v.label)
+    expect(labels(conv)).toEqual(['V2 原片', 'V4'])
+    expect(labels(stale)).toEqual(['V2 原片', 'V4'])
   })
-})
 
-describe('一版名下的编辑段与合成', () => {
-  const jobs = [
-    edit('e2', 'root', [2, 3], { createdAt: at('10:05:00'), status: 'submitted' }),
-    edit('e1', 'root', [1, 2], { createdAt: at('10:01:00') }),
-    edit('other', 'm1', [0, 1], { createdAt: at('10:02:00') }),
-    composite('m1', 'root', { createdAt: at('10:03:00'), finishedAt: at('10:04:00') }),
-    composite('m2', 'root', { createdAt: at('10:06:00'), status: 'submitting', outputUrl: null }),
-  ]
-
-  it('在跑的合成取基于原片最近提交的那条', () => {
-    expect(composingOf(jobs, 'root')?.id).toBe('m2')
-    expect(composingOf(jobs, 'm1')).toBeUndefined()
-  })
-
-  it('最近完成的合成只看直接基于原片的，按完成时刻取最后一条', () => {
+  it('composingOf、latestCompositeOf 与 editCountsByRoot', () => {
+    const m1 = comp('m1', 'root', { createdAt: at('10:03:00'), finishedAt: at('10:04:00') })
+    const m2 = comp('m2', 'root', {
+      createdAt: at('10:06:00'),
+      status: 'submitting',
+      outputUrl: null,
+    })
+    const jobs = [
+      edit('e1', 'root', 1, 2, { outputUrl: 'x' }),
+      edit('e2', 'm1', 0, 1, { outputUrl: 'y' }),
+      edit('e3', 'root', 1, 2, { status: 'failed' }),
+      m1,
+      m2,
+    ]
+    expect([C.composingOf(jobs, 'root')?.id, C.composingOf(jobs, 'm1')]).toEqual(['m2', undefined])
     const chain = [
       ...jobs,
-      composite('m0', 'root', { createdAt: at('10:07:00'), finishedAt: at('10:02:00') }),
-      composite('on-m1', 'm1', { createdAt: at('10:08:00'), finishedAt: at('10:09:00') }),
-      composite('m3', 'root', { status: 'failed', outputUrl: null, finishedAt: at('10:10:00') }),
+      comp('m0', 'root', { createdAt: at('10:07:00'), finishedAt: at('10:02:00') }),
+      comp('on-m1', 'm1', { createdAt: at('10:08:00'), finishedAt: at('10:09:00') }),
+      comp('m3', 'root', { status: 'failed', outputUrl: null, finishedAt: at('10:10:00') }),
     ]
-    expect(latestCompositeOf(chain, 'root')?.id).toBe('m1')
-  })
-})
-
-describe('editCountsByRoot', () => {
-  it('只数各根名下完成的编辑段：合成与失败的不算', () => {
-    const jobs = [
-      edit('e1', 'root', [0, 1], { outputUrl: 'x' }),
-      edit('e2', 'm1', [0, 1], { outputUrl: 'y' }),
-      edit('e3', 'root', [1, 2], { status: 'failed' }),
-      composite('m1', 'root'),
-    ]
-    expect([...editCountsByRoot(jobs)]).toEqual([['root', 2]])
+    expect(C.latestCompositeOf(chain, 'root')?.id).toBe('m1')
+    expect([...C.editCountsByRoot(jobs)]).toEqual([['root', 2]])
   })
 })

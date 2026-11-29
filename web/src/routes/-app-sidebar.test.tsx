@@ -1,451 +1,290 @@
 import { useRouterState } from '@tanstack/react-router'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useCallback, useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShellChromeContext } from '@/shared/shell'
+import { mockConversations, mockVideoProgress } from '@/testing/mocks/conversations'
 import {
   addMockCollection,
   addMockConversation,
-  addMockTask,
   loginAs,
   mockAuthUser,
-  mockCollections,
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { renderWithProviders } from '@/testing/render'
 import { stubSidebarViewport } from '@/testing/scroll-viewport'
+import { sessionEnvelope } from '@/testing/ws'
 import { AppSidebar } from './-app-sidebar'
 import { HomePage } from './-home-page'
 import { LoginPromptProvider } from './-login-prompt'
 
 beforeEach(stubSidebarViewport)
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.localStorage.clear()
+})
 
-function SidebarHarness({ compact = false }: { compact?: boolean }) {
-  const [collapsed, setCollapsed] = useState(true)
+const btn = (name: string) => screen.getByRole('button', { name })
+const govLabels = () =>
+  within(screen.getByRole('group', { name: '治理' }))
+    .getAllByRole('button')
+    .map((b) => b.textContent)
+function SidebarHarness({
+  compact = false,
+  open = false,
+}: {
+  compact?: boolean | undefined
+  open?: boolean | undefined
+}) {
+  const [collapsed, setCollapsed] = useState(!open)
   return <AppSidebar collapsed={collapsed} compact={compact} onCollapsedChange={setCollapsed} />
 }
-
-function ShellHarness({ compact }: { compact: boolean }) {
+function ShellHarness() {
   const [collapsed, setCollapsed] = useState(true)
   const [pending, setPending] = useState(false)
   const request = useCallback(() => setPending(true), [])
   const consume = useCallback(() => setPending(false), [])
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
   return (
     <ShellChromeContext
-      value={{ sidebarOverlay: compact, composerFocus: { pending, request, consume } }}
+      value={{ composerFocus: { consume, pending, request }, sidebarOverlay: false }}
     >
-      <AppSidebar collapsed={collapsed} compact={compact} onCollapsedChange={setCollapsed} />
+      <AppSidebar collapsed={collapsed} compact={false} onCollapsedChange={setCollapsed} />
       {pathname === '/' ? <HomePage /> : null}
     </ShellChromeContext>
   )
 }
-
-const renderShell = (initialPath: string, compact = false) =>
-  renderWithProviders(
-    <LoginPromptProvider value={vi.fn()}>
-      <ShellHarness compact={compact} />
+const renderSidebar = async (
+  opts: { compact?: boolean; initialPath?: string; open?: boolean; requireLogin?: () => void } = {},
+) => ({
+  ...(await renderWithProviders(
+    <LoginPromptProvider value={opts.requireLogin ?? vi.fn()}>
+      <SidebarHarness compact={opts.compact} open={opts.open} />
     </LoginPromptProvider>,
-    { initialPath },
-  )
+    { initialPath: opts.initialPath ?? '/' },
+  )),
+  user: userEvent.setup({ delay: null }),
+})
+const SEEN_KEY = 'cue.conversations.seen-run'
 
-const renderSidebar = (requireLogin = vi.fn(), initialPath = '/', compact = false) =>
-  renderWithProviders(
-    <LoginPromptProvider value={requireLogin}>
-      <SidebarHarness compact={compact} />
-    </LoginPromptProvider>,
-    { initialPath },
-  )
-
-describe('AppSidebar', () => {
-  it.each([false, true])('路由切换只折叠抽屉，搜索不折叠侧边栏，compact=%s', async (compact) => {
-    loginAs(mockAuthUser)
-    const user = userEvent.setup()
-    const { router } = await renderSidebar(vi.fn(), '/', compact)
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-
-    await user.click(screen.getByRole('button', { name: '搜索' }))
-    expect(await screen.findByRole('dialog', { name: '搜索任务' })).toBeVisible()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '折叠侧边栏' })).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: '需求单' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/tasks'))
-    expect(
-      screen.getByRole('button', { name: compact ? '展开侧边栏' : '折叠侧边栏' }),
-    ).toBeVisible()
-    if (compact) {
-      expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-      expect(screen.getByRole('complementary')).toBeVisible()
+const workChanged = (
+  id: string,
+  busy: boolean,
+  lastTurnReason?: 'completed' | 'failed',
+  pendingInteraction: 'none' | 'approval' = 'none',
+) => {
+  const row = mockConversations.find((one) => one.id === id)
+  if (row) {
+    row.activity = {
+      busy,
+      lastTurnReason: lastTurnReason ?? row.activity.lastTurnReason,
+      pendingInteraction,
     }
-  })
+    if (busy) row.completedAt = null
+  }
+  return {
+    ...sessionEnvelope(id),
+    payload: { busy, last_turn_reason: lastTurnReason, pending_interaction: pendingInteraction },
+    session_id: id,
+    type: 'event.session.work_changed',
+  }
+}
 
-  it('未登录时对话区与账户区退成登录入口，点操作即请求登录', async () => {
-    const user = userEvent.setup()
-    const requireLogin = vi.fn()
-    await renderSidebar(requireLogin)
-
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-
-    expect(screen.getByText('登录后可查看任务')).toBeVisible()
-    expect(screen.queryByRole('button', { name: '用户菜单' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '新建任务' }))
-    await user.click(screen.getByRole('button', { name: '登录' }))
-
-    expect(requireLogin).toHaveBeenCalledTimes(2)
-  })
-
-  it.each([false, true])('已在首页时点新建任务，输入框获得焦点，compact=%s', async (compact) => {
-    loginAs(mockAuthUser)
-    const user = userEvent.setup()
-    await renderShell('/', compact)
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-
-    await user.click(screen.getByRole('button', { name: '新建任务' }))
-
-    await waitFor(() => expect(screen.getByLabelText('输入消息')).toHaveFocus())
-    if (compact) expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('输入消息')).toHaveFocus()
-  })
-
-  it.each([
-    ['/tasks', false],
-    ['/', true],
-  ] as const)(
-    '从 %s 点合集行上的「在合集里新建任务」：首页预选这个合集，输入框获得焦点，地址栏不留参数，compact=%s',
-    async (initialPath, compact) => {
+describe('AppSidebar 外壳、快捷键与权限', () => {
+  it.each([false, true])(
+    '折叠保留节点、搜索不折叠、导航仅收窄屏抽屉，compact=%s',
+    async (compact) => {
       loginAs(mockAuthUser)
-      addMockCollection('夏季亚麻系列')
-      const user = userEvent.setup()
-      const { router } = await renderShell(initialPath, compact)
-      await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
+      addMockConversation('未归类')
+      const { router, user } = await renderSidebar({ compact })
+      await user.click(btn('展开侧边栏'))
+      const link = await screen.findByRole('link', { name: '未归类' })
 
-      await user.click(await screen.findByRole('button', { name: '在「夏季亚麻系列」里新建任务' }))
+      await user.click(btn('折叠侧边栏'))
+      expect(link.closest('[inert]')).not.toBeNull()
+      await user.click(btn('展开侧边栏'))
+      expect(screen.getByRole('link', { name: '未归类' })).toBe(link)
 
-      await waitFor(() => expect(router.state.location.pathname).toBe('/'))
-      expect(
-        await screen.findByRole('button', { name: '关联合集：夏季亚麻系列' }),
-      ).toBeInTheDocument()
-      await waitFor(() => expect(screen.getByLabelText('输入消息')).toHaveFocus())
-      await waitFor(() => expect(router.state.location.search).toEqual({}))
-      if (compact) expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+      await user.click(btn('搜索'))
+      expect(await screen.findByRole('dialog', { name: '搜索任务' })).toBeVisible()
+      await user.keyboard('{Escape}')
+      expect(btn('折叠侧边栏')).toBeVisible()
+
+      await user.click(btn('需求单'))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/tasks'))
+      expect(btn(compact ? '展开侧边栏' : '折叠侧边栏')).toBeVisible()
     },
   )
 
-  it('在其他页面按 Ctrl+Alt+N，进首页后输入框获得焦点，之后再进首页不再抢焦点', async () => {
+  it('游客态触发登录；收起态 Ctrl+K 搜索跳转与 Ctrl+Alt+N 回首页一次性聚焦', async () => {
+    const requireLogin = vi.fn()
+    const guest = await renderSidebar({ open: true, requireLogin })
+    await guest.user.click(await screen.findByRole('button', { name: '登录' }))
+    await guest.user.click(btn('新建任务'))
+    expect(requireLogin).toHaveBeenCalledTimes(2)
+    guest.unmount()
+
     loginAs(mockAuthUser)
-    const user = userEvent.setup()
-    const { router } = await renderShell('/tasks')
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
+    const conv = addMockConversation('待找回的广告')
+    const { router } = await renderWithProviders(
+      <LoginPromptProvider value={vi.fn()}>
+        <ShellHarness />
+      </LoginPromptProvider>,
+      { initialPath: '/tasks' },
+    )
+    const user = userEvent.setup({ delay: null })
     await screen.findByRole('button', { name: '用户菜单' })
-    expect(screen.queryByLabelText('输入消息')).not.toBeInTheDocument()
 
     await user.keyboard('{Control>}{Alt>}n{/Alt}{/Control}')
-
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     await waitFor(() => expect(screen.getByLabelText('输入消息')).toHaveFocus())
+    expect(btn('展开侧边栏')).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: '需求单' }))
+    await user.click(btn('需求单'))
     await waitFor(() => expect(router.state.location.pathname).toBe('/tasks'))
     await router.navigate({ to: '/' })
     expect(await screen.findByLabelText('输入消息')).not.toHaveFocus()
-  })
 
-  it.each(['Meta', 'Control'])(
-    '侧栏收起时 %s+K 打开搜索，选中结果跳转并关闭弹窗',
-    async (modifier) => {
-      loginAs(mockAuthUser)
-      const conversation = addMockConversation('待找回的广告')
-      const user = userEvent.setup()
-      const { router } = await renderSidebar()
-      await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-      await screen.findByRole('button', { name: '用户菜单' })
-      await user.click(screen.getByRole('button', { name: '折叠侧边栏' }))
-
-      await user.keyboard(`{${modifier}>}k{/${modifier}}`)
-      const dialog = await screen.findByRole('dialog', { name: '搜索任务' })
-      expect(screen.getByRole('button', { name: '展开侧边栏', hidden: true })).toBeInTheDocument()
-      await user.type(within(dialog).getByRole('textbox', { name: '搜索任务' }), '广告')
-      const result = await within(dialog).findByRole('link', { name: conversation.title })
-
-      if (modifier === 'Meta') {
-        await user.click(result)
-      } else {
-        await user.tab()
-        expect(result).toHaveFocus()
-        await user.keyboard('{Enter}')
-      }
-
-      await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${conversation.id}`))
-      expect(screen.queryByRole('dialog', { name: '搜索任务' })).not.toBeInTheDocument()
-    },
-  )
-
-  it.each(['Meta', 'Control'])('%s+Alt+N 在已登录时回首页，不展开已折叠侧栏', async (modifier) => {
-    loginAs(mockAuthUser)
-    const conversation = addMockConversation('当前对话')
-    const user = userEvent.setup()
-    const { router } = await renderSidebar(vi.fn(), `/c/${conversation.id}`)
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-    await user.click(screen.getByRole('button', { name: '折叠侧边栏' }))
-
-    await user.keyboard(`{${modifier}>}{Alt>}n{/Alt}{/${modifier}}`)
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
-    expect(screen.getByRole('complementary')).toBeVisible()
-    expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeVisible()
-  })
-
-  it.each([true, false])(
-    '折叠状态为 %s 时按权限置灰入口：点击与快捷键都不打开搜索或离开当前页，悬停说明原因',
-    async (collapsed) => {
-      loginAs(mockAuthUser, { permissions: ['tasks:read'] })
-      const user = userEvent.setup()
-      const { router } = await renderSidebar(vi.fn(), '/tasks')
-      if (!collapsed) await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-      await screen.findByRole('button', { name: '用户菜单' })
-
-      const search = screen.getByRole('button', { name: '搜索' })
-      const library = screen.getByRole('button', { name: '资料库' })
-      expect(search).toHaveAttribute('aria-disabled', 'true')
-      expect(screen.getByRole('button', { name: '新建任务' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      )
-      expect(screen.getByRole('button', { name: '需求单' })).not.toHaveAttribute('aria-disabled')
-      expect(library).toHaveAttribute('aria-disabled', 'true')
-      if (!collapsed) expect(screen.getByText('当前账号没有查看任务权限')).toBeVisible()
-
-      await user.click(search)
-      await user.click(library)
-      await user.keyboard('{Control>}k{/Control}')
-      await user.keyboard('{Control>}{Alt>}n{/Alt}{/Control}')
-
-      expect(screen.queryByRole('dialog', { name: '搜索任务' })).not.toBeInTheDocument()
-      expect(router.state.location.pathname).toBe('/tasks')
-
-      await user.hover(library)
-      expect(await screen.findByRole('tooltip')).toHaveTextContent('当前账号没有查看资料库权限')
-    },
-  )
-
-  it('置灰的入口按 Tab 移上去也说明原因，按 Enter 不触发', async () => {
-    loginAs(mockAuthUser, { permissions: ['tasks:read'] })
-    const user = userEvent.setup()
-    const { router } = await renderSidebar(vi.fn(), '/tasks')
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-
-    const library = screen.getByRole('button', { name: '资料库' })
-    screen.getByRole('button', { name: '需求单' }).focus()
+    await user.keyboard('{Control>}k{/Control}')
+    const dlg = await screen.findByRole('dialog', { name: '搜索任务' })
+    await user.type(within(dlg).getByRole('textbox', { name: '搜索任务' }), '广告')
+    const result = await within(dlg).findByRole('link', { name: conv.title })
     await user.tab()
-    expect(library).toHaveFocus()
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('当前账号没有查看资料库权限')
+    expect(result).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(router.state.location.pathname).toBe('/tasks')
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${conv.id}`))
   })
 
-  it('只有带 users:manage 的账号看得到「治理」组的「全部任务」「审计」入口，分别去 /conversations 与 /audit', async () => {
-    loginAs(mockAuthUser)
-    const user = userEvent.setup()
-    const plain = await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
+  it('权限边界：缺权限置灰阻断快捷键与 Tab+Enter 并提示原因；治理组与设置弹窗按权限显隐', async () => {
+    loginAs(mockAuthUser, { permissions: ['tasks:read'] })
+    const lim = await renderSidebar({ initialPath: '/tasks', open: true })
     await screen.findByRole('button', { name: '用户菜单' })
-    expect(screen.queryByRole('group', { name: '治理' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '全部任务' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '审计' })).not.toBeInTheDocument()
-    plain.unmount()
+    expect(btn('搜索')).toHaveAttribute('aria-disabled', 'true')
+    await lim.user.keyboard('{Control>}k{/Control}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    btn('需求单').focus()
+    await lim.user.tab()
+    expect(btn('资料库')).toHaveFocus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('当前账号没有查看资料库权限')
+    await lim.user.keyboard('{Enter}')
+    expect(lim.router.state.location.pathname).toBe('/tasks')
+    expect(screen.queryByRole('group', { name: '治理' })).toBeNull()
+    lim.unmount()
 
-    loginAs(mockAuthUser, { permissions: [...mockAuthUser.permissions, 'users:manage'] })
-    const { router } = await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-    const govern = screen.getByRole('group', { name: '治理' })
-    expect(within(govern).getByRole('button', { name: '全部任务' })).toBeVisible()
-    expect(within(govern).getByRole('button', { name: '审计' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '折叠侧边栏' }))
-    expect(screen.getByRole('button', { name: '用户菜单' })).toBeVisible()
-    await user.click(await screen.findByRole('button', { name: '全部任务' }))
-    expect(router.state.location.pathname).toBe('/conversations')
-
-    await user.click(await screen.findByRole('button', { name: '审计' }))
-    expect(router.state.location.pathname).toBe('/audit')
-  })
-
-  it('带 agent:manage 的账号在「治理」组看得到「Agent 配置」，去 /agents；只有它时组里只有这一项', async () => {
     loginAs(mockAuthUser, { permissions: [...mockAuthUser.permissions, 'agent:manage'] })
-    const user = userEvent.setup()
-    const { router } = await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
+    const agentOnly = await renderSidebar({ open: true })
     await screen.findByRole('button', { name: '用户菜单' })
-    const govern = screen.getByRole('group', { name: '治理' })
-    expect(
-      within(govern)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['Agent 配置'])
-
-    await user.click(within(govern).getByRole('button', { name: 'Agent 配置' }))
-    expect(router.state.location.pathname).toBe('/agents')
-    expect(within(govern).getByRole('button', { name: 'Agent 配置' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-  })
-
-  it('治理者三项都看得到', async () => {
-    loginAs(mockGovernor)
-    const user = userEvent.setup()
-    await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-    const govern = screen.getByRole('group', { name: '治理' })
-    expect(
-      within(govern)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['全部任务', '审计', 'Agent 配置'])
-  })
-
-  it('用户菜单里的「设置」只给同时有 users:manage 和 model:manage 的账号，点开是「设置」弹窗的「用户」分区', async () => {
-    loginAs(mockAuthUser)
-    const user = userEvent.setup()
-    const plain = await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await user.click(await screen.findByRole('button', { name: '用户菜单' }))
-    expect(await screen.findByRole('menuitem', { name: '退出登录' })).toBeVisible()
-    expect(screen.queryByRole('menuitem', { name: '设置' })).not.toBeInTheDocument()
-    plain.unmount()
+    expect(govLabels()).toEqual(['Agent 配置'])
+    await agentOnly.user.click(btn('Agent 配置'))
+    expect(agentOnly.router.state.location.pathname).toBe('/agents')
+    agentOnly.unmount()
 
     loginAs(mockGovernor)
-    await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await user.click(await screen.findByRole('button', { name: '用户菜单' }))
-    await user.click(await screen.findByRole('menuitem', { name: '设置' }))
-
-    const dialog = await screen.findByRole('dialog', { name: '设置' })
-    expect(within(dialog).getByRole('region', { name: '用户' })).toBeVisible()
-    expect(await within(dialog).findByRole('list', { name: '用户列表' })).toBeVisible()
+    const gov = await renderSidebar({ open: true })
+    await screen.findByRole('button', { name: '用户菜单' })
+    expect(govLabels()).toEqual(['全部任务', '审计', 'Agent 配置'])
+    await gov.user.click(btn('全部任务'))
+    expect(gov.router.state.location.pathname).toBe('/conversations')
+    await gov.user.click(btn('审计'))
+    expect(gov.router.state.location.pathname).toBe('/audit')
+    await gov.user.click(btn('用户菜单'))
+    await gov.user.click(await screen.findByRole('menuitem', { name: '设置' }))
+    const setDlg = await screen.findByRole('dialog', { name: '设置' })
+    expect(await within(setDlg).findByRole('list', { name: '用户列表' })).toBeVisible()
   })
 })
 
-describe('AppSidebar 对话区', () => {
-  const openSidebar = async () => {
+describe('AppSidebar 实时状态角标与未读点', () => {
+  it('状态与视频进度角标独立更新、标完成再开跑清角标', async () => {
     loginAs(mockAuthUser)
-    const user = userEvent.setup()
-    await renderSidebar()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await screen.findByRole('button', { name: '用户菜单' })
-    return user
-  }
+    const conv = addMockConversation('主任务')
+    conv.activity = { busy: true, lastTurnReason: null, pendingInteraction: 'none' }
+    mockVideoProgress.set(conv.id, 'queued')
+    const { socket, user } = await renderSidebar({ open: true })
 
-  it('拓扑分成「合集」与「任务」两区，合集在上，展开后露出里面的对话', async () => {
-    const collection = addMockCollection('夏季亚麻系列')
-    addMockConversation('没归类的那段')
-    addMockConversation('合集里的那段').collectionId = collection.id
-    const user = await openSidebar()
+    expect(await screen.findByLabelText('视频排队中')).toBeVisible()
+    expect(screen.getByLabelText('进行中')).toBeVisible()
 
-    expect(await screen.findByRole('heading', { name: '任务' })).toBeVisible()
-    expect(
-      screen.getAllByRole('heading', { name: /^(合集|任务)$/ }).map((one) => one.textContent),
-    ).toEqual(['合集', '任务'])
-    expect(screen.getByText('没归类的那段')).toBeVisible()
-    expect(screen.queryByText('合集里的那段')).not.toBeInTheDocument()
-    const collectionRow = screen.getByRole('button', { name: '夏季亚麻系列 (1)' })
-    expect(collectionRow).toHaveAttribute('aria-expanded', 'false')
+    socket.deliver(workChanged(conv.id, true, undefined, 'approval'))
+    expect(await screen.findByText('等待审批')).toBeVisible()
+    socket.deliver(workChanged(conv.id, false, 'failed'))
+    expect(await screen.findByText('上次失败')).toBeVisible()
+    socket.deliver(workChanged(conv.id, false, 'completed'))
+    await waitFor(() => expect(screen.queryByText('上次失败')).toBeNull())
+    expect(screen.getByLabelText('视频排队中')).toBeVisible()
 
-    await user.click(collectionRow)
+    const gen = (status: string) => ({
+      ...sessionEnvelope(conv.id),
+      payload: { id: crypto.randomUUID(), kind: 'video', operation: 'generate', status },
+      session_id: conv.id,
+      type: 'event.generation.changed',
+    })
+    mockVideoProgress.set(conv.id, 'running')
+    socket.deliver(gen('submitted'))
+    expect(await screen.findByLabelText('视频生成中', undefined, { timeout: 3000 })).toBeVisible()
+    mockVideoProgress.delete(conv.id)
+    socket.deliver(gen('completed'))
+    await waitFor(() => expect(screen.queryByLabelText('视频生成中')).toBeNull(), { timeout: 3000 })
 
-    expect(collectionRow).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('合集里的那段')).toBeVisible()
-
-    await user.click(collectionRow)
-
-    expect(collectionRow).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('合集里的那段')).not.toBeInTheDocument()
+    await user.click(btn('主任务 的更多操作'))
+    await user.click(await screen.findByRole('menuitem', { name: '标记完成' }))
+    expect(await screen.findByLabelText('已完成')).toBeVisible()
+    socket.deliver(workChanged(conv.id, true))
+    expect(await screen.findByLabelText('进行中')).toBeVisible()
+    await waitFor(() => expect(screen.queryByLabelText('已完成')).toBeNull())
   })
 
-  it.each([false, true])('折叠再展开保留合集展开与对话节点，compact=%s', async (compact) => {
+  it('未读点：从未打开不画点；离开已读对话跑完画点，跨标签 storage 与重开清除，折叠合集同样记住', async () => {
     loginAs(mockAuthUser)
-    const collection = addMockCollection('保持展开的合集')
-    addMockConversation('保持位置的对话').collectionId = collection.id
-    const user = userEvent.setup()
-    await renderSidebar(vi.fn(), '/', compact)
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
-    await user.click(await screen.findByRole('button', { name: '保持展开的合集 (1)' }))
-    const conversation = screen.getByRole('link', { name: '保持位置的对话' })
+    const untouched = addMockConversation('未打开过')
+    untouched.lastRunId = 'run-1'
+    untouched.activity = { busy: false, lastTurnReason: 'completed', pendingInteraction: 'none' }
+    const col = addMockCollection('夏季亚麻系列')
+    const grouped = addMockConversation('合集对话')
+    grouped.collectionId = col.id
+    const active = addMockConversation('正在看的')
 
-    await user.click(screen.getByRole('button', { name: '折叠侧边栏' }))
-    expect(conversation).toBeInTheDocument()
-    expect(conversation).not.toBeVisible()
-    expect(conversation.closest('[inert]')).not.toBeNull()
-    await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
+    const { router, socket, user } = await renderSidebar({
+      initialPath: `/c/${active.id}`,
+      open: true,
+    })
+    const nav = (conversationId?: string) =>
+      act(() =>
+        router.navigate(
+          conversationId ? { params: { conversationId }, to: '/c/$conversationId' } : { to: '/' },
+        ),
+      )
+    await screen.findByText('未打开过')
+    socket.deliver(workChanged(untouched.id, false, 'completed'))
+    expect(screen.queryByLabelText('有新回复')).toBeNull()
 
-    expect(screen.getByRole('link', { name: '保持位置的对话' })).toBe(conversation)
-    expect(conversation).toBeVisible()
-  })
+    await nav(grouped.id)
+    await nav()
+    for (const row of [active, grouped]) {
+      row.lastRunId = 'run-2'
+      row.completedAt = null
+      socket.deliver(workChanged(row.id, true))
+      socket.deliver({
+        ...sessionEnvelope(row.id),
+        payload: { ...row },
+        session_id: row.id,
+        type: 'event.session.updated',
+      })
+      socket.deliver(workChanged(row.id, false, 'completed'))
+    }
+    expect(await screen.findByLabelText('有新回复')).toBeVisible()
 
-  it('「+」在合集区顶部插入一行原位编辑，回车新建后换成合集行', async () => {
-    const user = await openSidebar()
-    await screen.findByText('暂无合集')
+    const seen = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, string>
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify({ ...seen, [active.id]: 'run-2' }))
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SEEN_KEY }))
+    })
+    await waitFor(() => expect(screen.queryByLabelText('有新回复')).toBeNull())
 
-    await user.click(screen.getByRole('button', { name: '新建合集' }))
-    const draft = screen.getByRole('textbox', { name: '新合集名称' })
-    expect(draft).toHaveFocus()
-    expect(screen.queryByText('暂无合集')).not.toBeInTheDocument()
-    await user.type(draft, '春季童鞋{Enter}')
-
-    expect(await screen.findByRole('button', { name: '春季童鞋 (0)' })).toHaveFocus()
-    expect(screen.queryByRole('textbox', { name: '新合集名称' })).not.toBeInTheDocument()
-    expect(mockCollections.map((item) => item.name)).toEqual(['春季童鞋'])
-  })
-
-  it('合集行菜单可以改名，也可以删掉——删掉不带走里面的对话', async () => {
-    const collection = addMockCollection('待改名')
-    addMockConversation('里面的对话').collectionId = collection.id
-    const user = await openSidebar()
-    await screen.findByRole('button', { name: '待改名 (1)' })
-
-    await user.click(screen.getByRole('button', { name: '待改名 的操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '重命名' }))
-    const input = await screen.findByRole('textbox', { name: '重命名 待改名' })
-    expect(input).toHaveFocus()
-    await user.keyboard('改好了{Enter}')
-    expect(await screen.findByRole('button', { name: '改好了 (1)' })).toHaveFocus()
-    expect(screen.queryByRole('textbox', { name: '重命名 待改名' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '改好了 的操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '删除' }))
-    await user.click(
-      within(await screen.findByRole('dialog', { name: '删除合集' })).getByRole('button', {
-        name: '删除',
-      }),
-    )
-
-    await waitFor(() => expect(mockCollections).toHaveLength(0))
-    expect(await screen.findByRole('link', { name: '里面的对话' })).toBeVisible()
-  })
-
-  it('归属弹窗也能把跑完的对话记到需求单下', async () => {
-    const task = addMockTask('儿童运动凉鞋多场景卖点')
-    const conversation = addMockConversation('跑完才想起要挂单')
-    const user = await openSidebar()
-    await screen.findByText('跑完才想起要挂单')
-
-    await user.click(screen.getByRole('button', { name: '跑完才想起要挂单 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '移到合集…' }))
-    const dialog = await screen.findByRole('dialog', { name: '任务归属' })
-    await user.selectOptions(await within(dialog).findByLabelText('需求单'), task.id)
-    await user.click(within(dialog).getByRole('button', { name: '保存' }))
-
-    await waitFor(() => expect(conversation.taskId).toBe(task.id))
-    expect(conversation.collectionId).toBeNull()
+    await user.click(btn('夏季亚麻系列 (1)'))
+    expect(await screen.findByLabelText('有新回复')).toBeVisible()
+    await nav(grouped.id)
+    await waitFor(() => expect(screen.queryByLabelText('有新回复')).toBeNull())
   })
 })

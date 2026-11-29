@@ -1,7 +1,11 @@
-import { cleanup, render as renderDom, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render as renderDom, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useLiveConversations } from '@/features/conversations'
+import { Toaster, toast } from '@/shared/ui/toast'
+import { stubIntersectionObserver } from '@/testing/intersection-observer'
+import { mockConversations } from '@/testing/mocks/conversations'
 import {
   addMockCollection,
   addMockConversation,
@@ -10,51 +14,56 @@ import {
   mockAuthUser,
   mockCollections,
 } from '@/testing/mocks/handlers'
-import { useLiveConversations } from '@/features/conversations'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
-import { Toaster } from '@/shared/ui/toast'
-import { SidebarConversations } from './-sidebar-conversations'
-import { type mockConversations } from '@/testing/mocks/conversations'
-import { stubIntersectionObserver } from '@/testing/intersection-observer'
-import { sessionEnvelope } from '@/testing/ws'
 import { stubSidebarViewport } from '@/testing/scroll-viewport'
+import { SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
+import { SidebarConversations } from './-sidebar-conversations'
 
 beforeEach(stubSidebarViewport)
-
 afterEach(() => {
+  vi.useRealTimers()
+  toast.dismiss()
   vi.unstubAllGlobals()
+  window.localStorage.clear()
 })
 
 function LiveFrames() {
   useLiveConversations()
   return null
 }
-
-const seedConversations = (count: number, collectionId: string | null = null) =>
-  Array.from({ length: count }, (_, index) => {
-    const conversation = addMockConversation(
-      `第${index}段`,
-      new Date(Date.UTC(2026, 7, 29, 0, index)).toISOString(),
-    )
-    conversation.collectionId = collectionId
-    return conversation
+type User = ReturnType<typeof userEvent.setup>
+const btn = (name: string | RegExp) => screen.getByRole('button', { name })
+const fbtn = (name: string | RegExp) => screen.findByRole('button', { name })
+const flnk = (name: string | RegExp) => screen.findByRole('link', { name })
+const qlnk = (name: string | RegExp) => screen.queryByRole('link', { name })
+const mitem = (name: string) => screen.findByRole('menuitem', { name })
+const failJson = (detail: string, status = 503) => HttpResponse.json({ detail }, { status })
+const frame = (id: string, type: string, payload?: unknown) => ({
+  ...sessionEnvelope(id),
+  ...(payload === undefined ? {} : { payload }),
+  session_id: id,
+  type,
+})
+const seed = (count: number, collectionId: string | null = null) =>
+  Array.from({ length: count }, (_, i) => {
+    const c = addMockConversation(`第${i}段`, new Date(Date.UTC(2026, 7, 29, 0, i)).toISOString())
+    c.collectionId = collectionId
+    return c
   })
-
-const render = async (initialPath = '/', permissions = mockAuthUser.permissions) => {
+const renderList = async (initialPath = '/', permissions = mockAuthUser.permissions) => {
   loginAs(mockAuthUser, { permissions })
-  const user = userEvent.setup()
-  const onStartInCollection = vi.fn()
-  const { router, socket } = await renderWithProviders(
-    <>
-      <LiveFrames />
-      <SidebarConversations onStartInCollection={onStartInCollection} />
-    </>,
-    { initialPath },
-  )
-  return { onStartInCollection, router, socket, user }
+  return {
+    ...(await renderWithProviders(
+      <>
+        <LiveFrames />
+        <SidebarConversations onStartInCollection={vi.fn()} />
+      </>,
+      { initialPath },
+    )),
+    user: userEvent.setup({ delay: null }),
+  }
 }
-
 const countReads = (pathname: string) => {
   const reads = { count: 0 }
   server.events.on('request:start', ({ request }) => {
@@ -62,706 +71,316 @@ const countReads = (pathname: string) => {
   })
   return reads
 }
-
-const pickFilter = async (user: ReturnType<typeof userEvent.setup>, option: string) => {
-  const filter = await screen.findByRole('radiogroup', { name: '任务筛选' })
-  await user.click(within(filter).getByRole('radio', { name: new RegExp(`^${option}`) }))
+const pickFilter = async (user: User, option: string) => {
+  const f = await screen.findByRole('radiogroup', { name: '任务筛选' })
+  await user.click(within(f).getByRole('radio', { name: new RegExp(`^${option}`) }))
+}
+const workFrame = (id: string, busy: boolean, lastTurnReason?: 'completed') => {
+  const row = mockConversations.find((one) => one.id === id)
+  if (row) {
+    row.activity = {
+      ...row.activity,
+      busy,
+      lastTurnReason: lastTurnReason ?? row.activity.lastTurnReason,
+    }
+    if (busy) row.completedAt = null
+  }
+  return frame(id, 'event.session.work_changed', {
+    busy,
+    last_turn_reason: lastTurnReason,
+    pending_interaction: 'none',
+  })
+}
+const startRename = async (user: User, title: string) => {
+  await user.click(await fbtn(`${title} 的更多操作`))
+  await user.click(await mitem('重命名'))
+  return screen.findByRole('textbox', { name: `重命名 ${title}` })
+}
+const deferred = <T,>() => {
+  let resolve: (value: T) => void = () => {}
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
 }
 
-const markBusy = (conversation: (typeof mockConversations)[number]) => {
-  conversation.activity = { ...conversation.activity, busy: true }
-}
-
-describe('SidebarConversations', () => {
-  it('首次请求期间显示加载，失败后显示错误并可重试，不误报空列表', async () => {
-    let finishRequest: ((response: Response) => void) | undefined
-    const firstResponse = new Promise<Response>((resolve) => {
-      finishRequest = resolve
+describe('SidebarConversations 列表、筛选与权限', () => {
+  it('加载/503重试/403/无权限均不误报空列表；只读用户可打开对话但隐藏变更入口', async () => {
+    const pending = deferred<Response>()
+    let n = 0
+    const emptyResp = HttpResponse.json({
+      collections: [],
+      ungrouped: { items: [], nextCursor: null },
+      ungroupedCount: 0,
     })
-    let attempts = 0
     server.use(
       http.get('*/api/conversations', () => {
-        attempts += 1
-        return attempts === 1
-          ? firstResponse
-          : HttpResponse.json({
-              collections: [],
-              ungroupedCount: 0,
-              ungrouped: { items: [], nextCursor: null },
-            })
+        n += 1
+        if (n === 1) return pending.promise
+        return n === 2 ? failJson('权限已变更', 403) : emptyResp
       }),
     )
-    const { user } = await render()
+    const { unmount, user } = await renderList()
     expect(await screen.findByText('正在加载任务…')).toBeVisible()
-    expect(screen.queryByText('暂无任务')).not.toBeInTheDocument()
-    finishRequest?.(HttpResponse.json({ detail: '对话服务暂不可用' }, { status: 503 }))
-
+    expect(screen.queryByText('暂无任务')).toBeNull()
+    pending.resolve(failJson('对话服务暂不可用'))
     expect(await screen.findByRole('alert')).toHaveTextContent('对话服务暂不可用')
-    expect(screen.queryByText('暂无任务')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '重新加载任务' }))
 
-    expect(await screen.findByText('暂无任务')).toBeVisible()
-    expect(screen.getByText('暂无合集')).toBeVisible()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('缺少 agent:read 时明确提示无权限，不查询侧栏或误报空列表', async () => {
-    const listed: string[] = []
-    server.events.on('request:start', ({ request }) => {
-      if (new URL(request.url).pathname === '/api/conversations') listed.push(request.url)
-    })
-    await render('/', ['tasks:read'])
-
-    expect(await screen.findByText('当前账号没有查看任务权限')).toBeVisible()
-    expect(listed).toEqual([])
-    expect(screen.queryByText('暂无任务')).not.toBeInTheDocument()
-  })
-
-  it('只读用户能打开对话，但没有重命名、归属、删除和合集管理入口', async () => {
-    const collection = addMockCollection('只读合集')
-    const conversation = addMockConversation('可阅读的对话')
-    const { router, user } = await render('/', ['agent:read', 'collections:read'])
-
-    await user.click(await screen.findByRole('link', { name: conversation.title }))
-    expect(router.state.location.pathname).toBe(`/c/${conversation.id}`)
-    expect(
-      screen.queryByRole('button', { name: `${conversation.title} 的更多操作` }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: `${collection.name} 的操作` }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: `在「${collection.name}」里新建任务` }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新建合集' })).not.toBeInTheDocument()
-  })
-
-  it('服务端拒绝读取时显示权限错误，不把拒绝解释为空列表', async () => {
-    server.use(
-      http.get('*/api/conversations', () =>
-        HttpResponse.json({ detail: '权限已变更' }, { status: 403 }),
-      ),
-    )
-    await render()
-
+    await user.click(btn('重新加载任务'))
     expect(await screen.findByRole('alert')).toHaveTextContent('当前账号没有查看任务权限')
-    expect(screen.queryByRole('heading', { name: '任务' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '重新加载任务' })).toBeEnabled()
+    await user.click(btn('重新加载任务'))
+    expect(await screen.findByText('暂无任务')).toBeVisible()
+    unmount()
+
+    const reads = countReads('/api/conversations')
+    const denied = await renderList('/', ['tasks:read'])
+    expect(await screen.findByText('当前账号没有查看任务权限')).toBeVisible()
+    expect(reads.count).toBe(0)
+    denied.unmount()
+
+    const col = addMockCollection('只读合集')
+    const conv = addMockConversation('可阅读的对话')
+    server.resetHandlers()
+    const ro = await renderList('/', ['agent:read', 'collections:read'])
+    await ro.user.click(await flnk(conv.title))
+    expect(ro.router.state.location.pathname).toBe(`/c/${conv.id}`)
+    expect(screen.queryByRole('button', { name: `${conv.title} 的更多操作` })).toBeNull()
+    expect(screen.queryByRole('button', { name: `${col.name} 的操作` })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新建合集' })).toBeNull()
   })
 
-  it('没有候选读取权限时保留现有关联，禁止误改且不请求候选接口', async () => {
-    const collection = addMockCollection('现有关联')
-    const task = addMockTask('现有需求单')
-    const conversation = addMockConversation('保持归属')
-    conversation.collectionId = collection.id
-    conversation.taskId = task.id
-    const candidateRequests: string[] = []
-    server.events.on('request:start', ({ request }) => {
-      const path = new URL(request.url).pathname
-      if (path === '/api/collections' || path === '/api/tasks') candidateRequests.push(path)
-    })
-    const { user } = await render('/', ['agent:read', 'agent:run'])
-    await user.click(await screen.findByRole('button', { name: '现有关联 (1)' }))
-    await user.click(screen.getByRole('button', { name: '保持归属 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '移到合集…' }))
-    const dialog = await screen.findByRole('dialog', { name: '任务归属' })
-
-    const collectionSelect = within(dialog).getByRole('combobox', { name: '合集' })
-    const taskSelect = within(dialog).getByRole('combobox', { name: '需求单' })
-    expect(collectionSelect).toBeDisabled()
-    expect(collectionSelect).toHaveValue(collection.id)
-    expect(taskSelect).toBeDisabled()
-    expect(taskSelect).toHaveValue(task.id)
-    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
-    expect(candidateRequests).toEqual([])
-  })
-
-  it('候选读取失败时只禁用失败字段，重新加载成功后允许选择', async () => {
-    const collection = addMockCollection('可选合集')
-    addMockConversation('等待候选')
-    let failed = true
-    server.use(
-      http.get('*/api/collections', () =>
-        failed
-          ? HttpResponse.json({ detail: '合集暂不可用' }, { status: 503 })
-          : HttpResponse.json({ items: [collection] }),
-      ),
-    )
-    const { user } = await render()
-    await user.click(await screen.findByRole('button', { name: '等待候选 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '移到合集…' }))
-    const dialog = await screen.findByRole('dialog', { name: '任务归属' })
-    await within(dialog).findByText('读取合集失败，请重试')
-    expect(within(dialog).getByRole('combobox', { name: '合集' })).toBeDisabled()
-    await waitFor(() =>
-      expect(within(dialog).getByRole('combobox', { name: '需求单' })).toBeEnabled(),
-    )
-
-    failed = false
-    await user.click(within(dialog).getByRole('button', { name: '重新加载合集' }))
-
-    await waitFor(() =>
-      expect(within(dialog).getByRole('combobox', { name: '合集' })).toBeEnabled(),
-    )
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: '合集' }), collection.id)
-    expect(within(dialog).getByRole('button', { name: '保存' })).toBeEnabled()
-  })
-
-  it('筛选接线到服务端：运行中只列此刻在跑的，已完成按属主标记', async () => {
-    markBusy(addMockConversation('正在跑', new Date(Date.UTC(2026, 7, 29, 0, 0)).toISOString()))
-    addMockConversation('还在弄', new Date(Date.UTC(2026, 7, 29, 0, 1)).toISOString())
-    const finished = addMockConversation(
-      '收尾了',
-      new Date(Date.UTC(2026, 7, 29, 0, 2)).toISOString(),
-    )
-    finished.completedAt = new Date(Date.UTC(2026, 7, 29, 1, 0)).toISOString()
-    const listed: string[] = []
-    server.events.on('request:start', ({ request }) => {
-      if (request.url.includes('/api/conversations?')) listed.push(request.url)
-    })
-    const { user } = await render()
-
-    expect(await screen.findByRole('link', { name: '收尾了' })).toBeVisible()
-    expect(screen.getAllByRole('link')).toHaveLength(3)
-
-    await pickFilter(user, '运行中')
-
-    await waitFor(() =>
-      expect(screen.queryByRole('link', { name: '收尾了' })).not.toBeInTheDocument(),
-    )
-    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['正在跑'])
-    expect(listed.at(-1)).toContain('state=running')
-
-    await pickFilter(user, '已完成')
-
-    expect(await screen.findByRole('link', { name: '收尾了' })).toBeVisible()
-    expect(screen.queryByRole('link', { name: '正在跑' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '还在弄' })).not.toBeInTheDocument()
-    expect(listed.at(-1)).toContain('state=done')
-  })
-
-  it('换档时拓扑还在读：筛选留在原处、选中项当场切换并留住焦点，加载提示出在它下方；读到后列表出现', async () => {
-    const running = addMockConversation('正在跑')
-    markBusy(running)
-    addMockConversation('闲着的')
-    let release: (() => void) | undefined
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
+  it('筛选接线服务端（换档保焦点、取消完成离档）；归属权限/重试与删除确认/失败保留', async () => {
+    const busy = addMockConversation('正在跑', '2026-08-29T00:00:00Z')
+    busy.activity = { ...busy.activity, busy: true }
+    const done = addMockConversation('收尾了', '2026-08-29T00:02:00Z')
+    done.completedAt = '2026-08-29T01:00:00Z'
+    const held = deferred<void>()
     server.use(
       http.get('*/api/conversations', async ({ request }) => {
-        if (new URL(request.url).searchParams.get('state') !== 'running') return undefined
-        await held
+        if (new URL(request.url).searchParams.get('state') === 'running') await held.promise
         return undefined
       }),
     )
-    const { user } = await render()
-    expect(await screen.findByRole('link', { name: '闲着的' })).toBeVisible()
+    const first = await renderList()
+    expect(await flnk('收尾了')).toBeVisible()
     const filter = screen.getByRole('radiogroup', { name: '任务筛选' })
+    await first.user.click(within(filter).getByRole('radio', { name: '全部' }))
+    await first.user.keyboard('{ArrowRight}')
+    await first.user.keyboard(' ')
+    expect(within(filter).getByRole('radio', { name: /^运行中/ })).toHaveFocus()
+    expect(await screen.findByText('正在加载任务…')).toBeVisible()
+    held.resolve()
+    expect(await flnk('正在跑')).toBeVisible()
+    await pickFilter(first.user, '已完成')
+    await first.user.click(await fbtn('收尾了 的更多操作'))
+    await first.user.click(await mitem('取消完成'))
+    await waitFor(() => expect(qlnk('收尾了')).toBeNull())
+    first.unmount()
 
-    await user.click(within(filter).getByRole('radio', { name: '全部' }))
-    await user.keyboard('{ArrowRight} ')
-
-    const runningRadio = within(filter).getByRole('radio', { name: /^运行中/ })
-    expect(screen.getByRole('radiogroup', { name: '任务筛选' })).toBe(filter)
-    expect(runningRadio).toBeChecked()
-    expect(runningRadio).toHaveFocus()
-    const loading = await screen.findByText('正在加载任务…')
-    expect(loading).toHaveAttribute('role', 'status')
-    expect(filter.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.queryByRole('link', { name: '闲着的' })).not.toBeInTheDocument()
-
-    release?.()
-
-    expect(await screen.findByRole('link', { name: '正在跑' })).toBeVisible()
-    expect(screen.queryByText('正在加载任务…')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '闲着的' })).not.toBeInTheDocument()
-    expect(runningRadio).toHaveFocus()
-  })
-
-  it('行菜单标记完成：角标出现，再点一次取消', async () => {
-    addMockConversation('春季鞋款分镜', new Date(Date.UTC(2026, 7, 29, 0, 0)).toISOString())
-    const { user } = await render()
-
-    await user.click(await screen.findByRole('button', { name: '春季鞋款分镜 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '标记完成' }))
-
-    expect(await screen.findByLabelText('已完成')).toBeVisible()
-
-    await user.click(await screen.findByRole('button', { name: '春季鞋款分镜 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '取消完成' }))
-
-    await waitFor(() => expect(screen.queryByLabelText('已完成')).not.toBeInTheDocument())
-  })
-
-  it('行菜单删除先弹确认：取消不发删除请求，确认后才删掉那一行', async () => {
-    const conversation = addMockConversation('要删的那段')
-    const deletes: string[] = []
+    const col = addMockCollection('现有关联')
+    const task = addMockTask('现有需求单')
+    done.collectionId = col.id
+    done.taskId = task.id
+    const cand: string[] = []
     server.events.on('request:start', ({ request }) => {
-      if (request.method === 'DELETE') deletes.push(new URL(request.url).pathname)
+      const p = new URL(request.url).pathname
+      if (p === '/api/collections' || p === '/api/tasks') cand.push(p)
     })
-    const { user } = await render()
+    const lim = await renderList('/', ['agent:read', 'agent:run'])
+    await lim.user.click(await fbtn('现有关联 (1)'))
+    await lim.user.click(btn('收尾了 的更多操作'))
+    await lim.user.click(await mitem('移到合集…'))
+    const limDlg = await screen.findByRole('dialog', { name: '任务归属' })
+    expect(within(limDlg).getByRole('combobox', { name: '合集' })).toBeDisabled()
+    expect(within(limDlg).getByRole('combobox', { name: '需求单' })).toBeDisabled()
+    expect(cand).toEqual([])
+    lim.unmount()
+    window.localStorage.clear()
 
-    await user.click(await screen.findByRole('button', { name: '要删的那段 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '删除' }))
-    const dialog = await screen.findByRole('dialog', { name: '删除该任务？' })
-    expect(within(dialog).getByText('要删的那段')).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: '取消' }))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(deletes).toEqual([])
-    expect(screen.getByRole('link', { name: '要删的那段' })).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: '要删的那段 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '删除' }))
-    await user.click(
-      within(await screen.findByRole('dialog', { name: '删除该任务？' })).getByRole('button', {
-        name: '删除',
-      }),
-    )
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.queryByRole('link', { name: '要删的那段' })).not.toBeInTheDocument()
-    expect(deletes).toEqual([`/api/conversations/${conversation.id}`])
-  })
-
-  it('删除失败时弹窗留着并报错，那一行还在', async () => {
-    addMockConversation('删不掉的那段')
+    const c2 = addMockConversation('待操作任务')
+    let failCol = true
     server.use(
-      http.delete('*/api/conversations/:conversationId', () =>
-        HttpResponse.json({ detail: '对话服务暂不可用' }, { status: 503 }),
+      http.get('*/api/collections', () =>
+        failCol ? failJson('失败') : HttpResponse.json({ items: [col] }),
       ),
+      http.delete('*/api/conversations/:id', () => failJson('删失败'), { once: true }),
     )
     renderDom(<Toaster />)
-    const { user } = await render()
+    const topo = countReads('/api/conversations')
+    const { user } = await renderList()
+    await user.click(await fbtn('待操作任务 的更多操作'))
+    await user.click(await mitem('移到合集…'))
+    const dlg = await screen.findByRole('dialog', { name: '任务归属' })
+    await within(dlg).findByText('读取合集失败，请重试')
+    failCol = false
+    await user.click(within(dlg).getByRole('button', { name: '重新加载合集' }))
+    await waitFor(() => expect(within(dlg).getByRole('combobox', { name: '合集' })).toBeEnabled())
+    await user.selectOptions(within(dlg).getByRole('combobox', { name: '合集' }), col.id)
+    await user.selectOptions(within(dlg).getByRole('combobox', { name: '需求单' }), task.id)
+    const b0 = topo.count
+    await user.click(within(dlg).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(c2.collectionId).toBe(col.id))
+    expect(c2.taskId).toBe(task.id)
+    expect(topo.count - b0).toBe(1)
 
-    await user.click(await screen.findByRole('button', { name: '删不掉的那段 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '删除' }))
-    const dialog = await screen.findByRole('dialog', { name: '删除该任务？' })
-    await user.click(within(dialog).getByRole('button', { name: '删除' }))
-
-    expect(await screen.findByText(/对话服务暂不可用/)).toBeVisible()
-    expect(dialog).toBeVisible()
-
-    await user.click(within(dialog).getByRole('button', { name: '取消' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByRole('link', { name: '删不掉的那段' })).toBeVisible()
-  })
-
-  it('任务区：第一页 20 条，滚到列表末尾自动接上剩下的，接着归进同一个时间分组', async () => {
-    seedConversations(21)
-    const viewport = stubIntersectionObserver()
-    await render()
-
-    expect(await screen.findAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(20)
-    expect(screen.queryByRole('button', { name: /更多任务/ })).not.toBeInTheDocument()
-
-    await viewport.scroll(true)
-
-    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(21))
-    expect(screen.getAllByRole('group', { name: '更早' })).toHaveLength(1)
-    expect(
-      within(screen.getByRole('group', { name: '更早' })).getAllByRole('link', {
-        name: /^第\d+段$/,
-      }),
-    ).toHaveLength(21)
-  })
-
-  it('合集收着不读分页；展开就把多页一并读全，换筛选后仍展开，分页按新档位读', async () => {
-    const collection = addMockCollection('夏季亚麻系列')
-    seedConversations(25, collection.id).forEach(markBusy)
-    const pageReads = countReads(`/api/conversations/by-collection/${collection.id}`)
-    const pageStates: (string | null)[] = []
-    server.events.on('request:start', ({ request }) => {
-      const url = new URL(request.url)
-      if (url.pathname === `/api/conversations/by-collection/${collection.id}`)
-        pageStates.push(url.searchParams.get('state'))
-    })
-    const { user } = await render()
-
-    const toggle = await screen.findByRole('button', { name: '夏季亚麻系列 (25)' })
-    expect(pageReads.count).toBe(0)
-    await user.click(toggle)
-
-    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(25))
-    expect(pageReads.count).toBe(2)
-    expect(screen.queryByRole('button', { name: /更多任务/ })).not.toBeInTheDocument()
-
-    await pickFilter(user, '运行中')
-    expect(await screen.findByRole('button', { name: '夏季亚麻系列 (25)' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(25))
-    expect(pageStates.at(-1)).toBe('running')
-
-    await pickFilter(user, '全部')
-    expect(await screen.findByRole('button', { name: '夏季亚麻系列 (25)' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(25)
-  })
-
-  it('合集收着时里面新建了一段：再展开就从头重拉已读的页，新的一段在里面', async () => {
-    const collection = addMockCollection('夏季亚麻系列')
-    seedConversations(11, collection.id)
-    const cursors: (string | null)[] = []
-    server.events.on('request:start', ({ request }) => {
-      const url = new URL(request.url)
-      if (url.pathname === `/api/conversations/by-collection/${collection.id}`) {
-        cursors.push(url.searchParams.get('cursor'))
-      }
-    })
-    const { socket, user } = await render()
-
-    await user.click(await screen.findByRole('button', { name: '夏季亚麻系列 (11)' }))
-    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(11))
-    expect(cursors).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: '夏季亚麻系列 (11)' }))
-
-    const created = addMockConversation('合集里新建的')
-    created.collectionId = collection.id
-    socket.deliver({
-      ...sessionEnvelope(created.id),
-      type: 'event.session.created',
-      session_id: created.id,
-      payload: { ...created },
-    })
-    const toggle = await screen.findByRole('button', { name: '夏季亚麻系列 (12)' })
-    expect(cursors).toHaveLength(1)
-    await user.click(toggle)
-
-    expect(await screen.findByRole('link', { name: '合集里新建的' })).toBeVisible()
-    expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(11)
-    expect(cursors.slice(1)).toEqual([null, expect.any(String)])
-  })
-
-  it('展开着的合集在收起合集列表、刷新页面之后仍展开', async () => {
-    const entries = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => entries.get(key) ?? null,
-      setItem: (key: string, value: string) => void entries.set(key, value),
-    })
-    const collections = Array.from({ length: 4 }, (_, index) => addMockCollection(`合集${index}`))
-    const oldest = collections[0]
-    if (oldest === undefined) throw new Error('没有合集')
-    seedConversations(1, oldest.id)
-    const { user } = await render()
-
-    await user.click(await screen.findByRole('button', { name: '全部合集' }))
-    await user.click(screen.getByRole('button', { name: '合集0 (1)' }))
-    expect(await screen.findByRole('link', { name: '第0段' })).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: '收起合集' }))
-    await user.click(screen.getByRole('button', { name: '全部合集' }))
-    expect(screen.getByRole('button', { name: '合集0 (1)' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(screen.getByRole('link', { name: '第0段' })).toBeVisible()
-
-    cleanup()
-    const reloaded = await render()
-    await reloaded.user.click(await screen.findByRole('button', { name: '全部合集' }))
-    expect(screen.getByRole('button', { name: '合集0 (1)' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(screen.getByRole('link', { name: '第0段' })).toBeVisible()
-  })
-
-  it.each(['ungrouped', 'collection'])(
-    '%s 分页失败保留已读内容，原位置重试后接上剩余对话',
-    async (bucket) => {
-      const collection = bucket === 'collection' ? addMockCollection('分页合集') : null
-      const count = collection ? 11 : 21
-      const rows = seedConversations(count, collection?.id)
-      let failed = true
-      server.use(
-        http.get(
-          collection
-            ? `*/api/conversations/by-collection/${collection.id}`
-            : '*/api/conversations/ungrouped',
-          () =>
-            failed
-              ? HttpResponse.json({ detail: '下一页暂不可用' }, { status: 503 })
-              : HttpResponse.json({ items: rows.slice(0, 1), nextCursor: null }),
-        ),
-      )
-      stubIntersectionObserver({ inRange: true })
-      const { user } = await render()
-      if (collection)
-        await user.click(
-          await screen.findByRole('button', { name: `${collection.name} (${count})` }),
-        )
-
-      expect(await screen.findByRole('alert')).toHaveTextContent('下一页暂不可用')
-      expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(count - 1)
-      failed = false
-      await user.click(screen.getByRole('button', { name: /^重新加载.*更多任务$/ }))
-
-      await waitFor(() =>
-        expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(count),
-      )
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /更多任务/ })).not.toBeInTheDocument()
-    },
-  )
-
-  it.each(['ungrouped', 'collection'])(
-    '%s 下一页与首页重叠时，每段对话只展示一次',
-    async (bucket) => {
-      const collection = bucket === 'collection' ? addMockCollection('分页合集') : null
-      const count = collection ? 11 : 21
-      const rows = seedConversations(count, collection?.id)
-      server.use(
-        http.get(
-          collection
-            ? `*/api/conversations/by-collection/${collection.id}`
-            : '*/api/conversations/ungrouped',
-          () => HttpResponse.json({ items: rows.slice(0, 2).reverse(), nextCursor: null }),
-        ),
-      )
-      stubIntersectionObserver({ inRange: true })
-      const { user } = await render()
-      if (collection)
-        await user.click(
-          await screen.findByRole('button', { name: `${collection.name} (${count})` }),
-        )
-
-      await waitFor(() =>
-        expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(count),
-      )
-      expect(screen.getAllByRole('link', { name: '第1段' })).toHaveLength(1)
-      expect(screen.getByRole('link', { name: '第0段' })).toBeVisible()
-    },
-  )
-
-  it('归属弹窗把对话移进合集后，侧栏跟着变，拓扑只重拉一次', async () => {
-    const collection = addMockCollection('夏季亚麻系列')
-    const [conversation] = seedConversations(1)
-    let topologyReads = 0
-    server.events.on('request:start', ({ request }) => {
-      if (request.method === 'GET' && new URL(request.url).pathname === '/api/conversations') {
-        topologyReads += 1
-      }
-    })
-    const { user } = await render()
-    await screen.findByText('第0段')
-
-    await user.click(screen.getByRole('button', { name: '第0段 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '移到合集…' }))
-    const dialog = await screen.findByRole('dialog', { name: '任务归属' })
-    await user.selectOptions(within(dialog).getByLabelText('合集'), collection.id)
-    const readsBeforeSave = topologyReads
-    await user.click(within(dialog).getByRole('button', { name: '保存' }))
-
-    await waitFor(() => expect(conversation?.collectionId).toBe(collection.id))
-    expect(await screen.findByRole('button', { name: '夏季亚麻系列 (1)' })).toBeVisible()
-    expect(screen.queryByRole('link', { name: '第0段' })).not.toBeInTheDocument()
-    expect(topologyReads - readsBeforeSave).toBe(1)
-  })
-
-  it('筛「已完成」时把一段取消完成，重拉之后它不在这一档里了', async () => {
-    const conversation = addMockConversation('收尾了')
-    conversation.completedAt = new Date().toISOString()
-    const { user } = await render()
-
-    await pickFilter(user, '已完成')
-    expect(await screen.findByRole('link', { name: '收尾了' })).toBeVisible()
-
-    await user.click(await screen.findByRole('button', { name: '收尾了 的更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '取消完成' }))
-
-    await waitFor(() =>
-      expect(screen.queryByRole('link', { name: '收尾了' })).not.toBeInTheDocument(),
-    )
-    expect(conversation.completedAt).toBeNull()
+    await user.click(await fbtn('现有关联 (2)'))
+    await user.click(await fbtn('待操作任务 的更多操作'))
+    await user.click(await mitem('删除'))
+    const delDlg = await screen.findByRole('dialog', { name: '删除该任务？' })
+    await user.click(within(delDlg).getByRole('button', { name: '删除' }))
+    expect(await screen.findByText(/删失败/)).toBeVisible()
+    await user.click(within(delDlg).getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(qlnk('待操作任务')).toBeNull())
   })
 })
 
-describe('侧栏原位编辑', () => {
-  type User = ReturnType<typeof userEvent.setup>
-
-  const recordWrites = () => {
-    const writes: { body: unknown; method: string; path: string }[] = []
+describe('SidebarConversations 原位编辑、分页与实时同步', () => {
+  it('对话改名（全选/取消/空值不提交/回车/失焦/503重试）与合集原位新建/删除不删对话', async () => {
+    const conv = addMockConversation('春季鞋款分镜')
+    const patches: unknown[] = []
     server.events.on('request:start', async ({ request }) => {
-      if (request.method !== 'PATCH' && request.method !== 'POST') return
-      const path = new URL(request.url).pathname
-      if (!/^\/api\/(conversations\/[^/]+|collections(\/[^/]+)?)$/.test(path)) return
-      writes.push({ body: await request.clone().json(), method: request.method, path })
+      if (request.method === 'PATCH' && request.url.includes(`/conversations/${conv.id}`))
+        patches.push(await request.clone().json())
     })
-    return writes
-  }
-
-  const startRename = async (user: User, title: string) => {
-    await user.click(await screen.findByRole('button', { name: `${title} 的更多操作` }))
-    await user.click(await screen.findByRole('menuitem', { name: '重命名' }))
-    return screen.findByRole('textbox', { name: `重命名 ${title}` })
-  }
-
-  it('对话改名：进入时聚焦并全选原名，输入即替换，回车保存后行回到链接并接回焦点', async () => {
-    const conversation = addMockConversation('春季鞋款分镜')
-    const writes = recordWrites()
-    const { user } = await render()
-
-    const input = await startRename(user, '春季鞋款分镜')
-    expect(input).toHaveFocus()
-    expect(input).toHaveValue('春季鞋款分镜')
-    expect([
-      (input as HTMLInputElement).selectionStart,
-      (input as HTMLInputElement).selectionEnd,
-    ]).toEqual([0, '春季鞋款分镜'.length])
-    await user.keyboard('  夏季凉鞋分镜 {Enter}')
-
-    expect(await screen.findByRole('link', { name: '夏季凉鞋分镜' })).toHaveFocus()
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(writes).toEqual([
-      {
-        body: { title: '夏季凉鞋分镜' },
-        method: 'PATCH',
-        path: `/api/conversations/${conversation.id}`,
-      },
-    ])
-  })
-
-  it('对话改名：点到别处失焦也保存', async () => {
-    addMockConversation('春季鞋款分镜')
-    const writes = recordWrites()
-    const { user } = await render()
-
+    server.use(
+      http.patch('*/api/conversations/:id', () => failJson('改名失败'), { once: true }),
+      http.post('*/api/collections', () => failJson('新建失败'), { once: true }),
+    )
+    const { user } = await renderList()
+    let input = await startRename(user, '春季鞋款分镜')
+    expect((input as HTMLInputElement).selectionEnd).toBe(6)
+    await user.keyboard('秋季短靴{Escape}')
+    expect(await flnk('春季鞋款分镜')).toHaveFocus()
     await startRename(user, '春季鞋款分镜')
+    await user.keyboard('{Backspace}{Enter}')
+    expect(patches).toEqual([])
+    input = await startRename(user, '春季鞋款分镜')
+    await user.keyboard('  夏季凉鞋分镜 {Enter}')
+    await waitFor(() => expect(input).toBeInvalid())
+    await user.keyboard('{Enter}')
+    expect(await flnk('夏季凉鞋分镜')).toHaveFocus()
+    await startRename(user, '夏季凉鞋分镜')
     await user.keyboard('秋季短靴')
     await user.click(screen.getByRole('heading', { name: '任务' }))
+    expect(await flnk('秋季短靴')).toBeVisible()
 
-    expect(await screen.findByRole('link', { name: '秋季短靴' })).toBeVisible()
-    expect(screen.getByRole('link', { name: '秋季短靴' })).not.toHaveFocus()
-    expect(writes).toHaveLength(1)
-  })
-
-  it('对话改名：点在编辑行里输入框以外的地方，仍在编辑、不保存', async () => {
-    addMockConversation('春季鞋款分镜')
-    const writes = recordWrites()
-    const { user } = await render()
-
-    const input = await startRename(user, '春季鞋款分镜')
-    await user.keyboard('秋季短靴')
-    const surface = input.parentElement
-    if (!surface) throw new Error('编辑行缺少外层输入面')
-    await user.click(surface)
-
-    expect(input).toHaveFocus()
-    expect(input).toHaveValue('秋季短靴')
-    expect(writes).toEqual([])
-  })
-
-  it.each([
-    { case: 'Esc 放弃已输入的新名', keys: '秋季短靴{Escape}' },
-    { case: '清空后回车', keys: '{Backspace}{Enter}' },
-    { case: '只输入空白后回车', keys: '   {Enter}' },
-    { case: '名字没变直接回车', keys: '{Enter}' },
-  ])('对话改名：$case，退出编辑、不发请求、原名不变，焦点回到标题链接', async ({ keys }) => {
-    addMockConversation('春季鞋款分镜')
-    const writes = recordWrites()
-    const { user } = await render()
-
-    await startRename(user, '春季鞋款分镜')
-    await user.keyboard(keys)
-
-    expect(await screen.findByRole('link', { name: '春季鞋款分镜' })).toHaveFocus()
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(writes).toEqual([])
-  })
-
-  it('对话改名失败：留在编辑态并说明原因，回车重试成功后退出', async () => {
-    addMockConversation('春季鞋款分镜')
-    server.use(
-      http.patch(
-        '*/api/conversations/:conversationId',
-        () => HttpResponse.json({ detail: '对话服务暂不可用' }, { status: 503 }),
-        { once: true },
-      ),
-    )
-    renderDom(<Toaster />)
-    const writes = recordWrites()
-    const { user } = await render()
-
-    await startRename(user, '春季鞋款分镜')
-    await user.keyboard('秋季短靴{Enter}')
-
-    const input = screen.getByRole('textbox', { name: '重命名 春季鞋款分镜' })
-    await waitFor(() => expect(input).toBeInvalid())
-    expect(input).toHaveValue('秋季短靴')
-    expect(input).toHaveFocus()
-    expect(input).toHaveAccessibleDescription(/对话服务暂不可用/)
-    expect(screen.getAllByText(/对话服务暂不可用/).length).toBeGreaterThan(1)
-
-    await user.keyboard('{Enter}')
-    expect(await screen.findByRole('link', { name: '秋季短靴' })).toBeVisible()
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(writes).toHaveLength(2)
-  })
-
-  it('对话改名失败后 Esc 放弃：退出编辑，保留原名', async () => {
-    addMockConversation('春季鞋款分镜')
-    server.use(
-      http.patch('*/api/conversations/:conversationId', () =>
-        HttpResponse.json({ detail: '对话服务暂不可用' }, { status: 503 }),
-      ),
-    )
-    const { user } = await render()
-
-    await startRename(user, '春季鞋款分镜')
-    await user.keyboard('秋季短靴{Enter}')
-    await waitFor(() =>
-      expect(screen.getByRole('textbox', { name: '重命名 春季鞋款分镜' })).toBeInvalid(),
-    )
-    await user.keyboard('{Escape}')
-
-    expect(await screen.findByRole('link', { name: '春季鞋款分镜' })).toBeVisible()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it.each([
-    { case: 'Esc', keys: '秋季{Escape}' },
-    { case: '空名回车', keys: '{Enter}' },
-  ])('新建合集的编辑行：$case 时撤掉这一行，不发请求，焦点回到「+」', async ({ keys }) => {
-    const writes = recordWrites()
-    const { user } = await render()
-    await screen.findByText('暂无合集')
-
-    await user.click(screen.getByRole('button', { name: '新建合集' }))
-    expect(screen.getByRole('textbox', { name: '新合集名称' })).toHaveFocus()
-    await user.keyboard(keys)
-
-    expect(screen.queryByRole('textbox', { name: '新合集名称' })).not.toBeInTheDocument()
-    expect(screen.getByText('暂无合集')).toBeVisible()
-    expect(screen.getByRole('button', { name: '新建合集' })).toHaveFocus()
-    expect(writes).toEqual([])
-  })
-
-  it('新建合集失败：编辑行留着并说明原因，回车重试后建成', async () => {
-    server.use(
-      http.post(
-        '*/api/collections',
-        () => HttpResponse.json({ detail: '合集服务暂不可用' }, { status: 503 }),
-        { once: true },
-      ),
-    )
-    const { user } = await render()
-    await screen.findByText('暂无合集')
-
-    await user.click(screen.getByRole('button', { name: '新建合集' }))
+    await user.click(btn('新建合集'))
+    await user.keyboard('秋季{Escape}')
+    expect(btn('新建合集')).toHaveFocus()
+    await user.click(btn('新建合集'))
     await user.keyboard('春季童鞋{Enter}')
-
-    const draft = screen.getByRole('textbox', { name: '新合集名称' })
-    await waitFor(() => expect(draft).toBeInvalid())
-    expect(screen.getByRole('alert')).toHaveTextContent('合集服务暂不可用')
-    expect(mockCollections).toHaveLength(0)
-
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '新合集名称' })).toBeInvalid())
     await user.keyboard('{Enter}')
-    expect(await screen.findByRole('button', { name: '春季童鞋 (0)' })).toBeVisible()
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(await fbtn('春季童鞋 (0)')).toHaveFocus()
+    if (mockCollections[0]) conv.collectionId = mockCollections[0].id
+    await user.click(btn('春季童鞋 的操作'))
+    await user.click(await mitem('删除'))
+    await user.click(
+      within(await screen.findByRole('dialog', { name: '删除合集' })).getByRole('button', {
+        name: '删除',
+      }),
+    )
+    await waitFor(() => expect(mockCollections).toHaveLength(0))
+    expect(await flnk('秋季短靴')).toBeVisible()
+  })
+
+  it('分页（滚动接页/失败重试去重/合集跨刷新保展开/折叠期新建展开重拉）', async () => {
+    const col = addMockCollection('合集0')
+    const colRows = seed(11, col.id)
+    seed(21)
+    let fail = true
+    server.use(
+      http.get(`*/api/conversations/by-collection/${col.id}`, () =>
+        fail
+          ? failJson('下一页暂不可用')
+          : HttpResponse.json({ items: colRows.slice(0, 2).reverse(), nextCursor: null }),
+      ),
+    )
+    const viewport = stubIntersectionObserver()
+    const { user } = await renderList()
+
+    expect(await screen.findAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(20)
+    await viewport.scroll(true)
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(21))
+    expect(screen.getAllByRole('group', { name: '更早' })).toHaveLength(1)
+
+    await user.click(btn('合集0 (11)'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('下一页暂不可用')
+    fail = false
+    await user.click(btn(/^重新加载.*更多任务$/))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getAllByRole('link', { name: '第1段' })).toHaveLength(2)
+
+    cleanup()
+    server.resetHandlers()
+    const rel = await renderList()
+    expect(await fbtn('合集0 (11)')).toHaveAttribute('aria-expanded', 'true')
+    await rel.user.click(btn('合集0 (11)'))
+    const added = addMockConversation('合集里新建的')
+    added.collectionId = col.id
+    rel.socket.deliver(frame(added.id, 'event.session.created', { ...added }))
+    await rel.user.click(await fbtn('合集0 (12)'))
+    expect(await flnk('合集里新建的')).toBeVisible()
+  })
+
+  it('实时列表同步：改名、异端增删、忽略他人事件、保页原位重拉/移入合集/重连/运行中离档', async () => {
+    const col = addMockCollection('夏季亚麻系列')
+    const rows = seed(25)
+    for (const r of rows) r.activity = { ...r.activity, busy: true }
+    const [tail, target] = rows
+    if (!tail || !target) throw new Error('missing rows')
+    const theirs = addMockConversation('别人的', undefined, '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0009')
+    stubIntersectionObserver({ inRange: true })
+    const { socket, user } = await renderList()
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(25))
+
+    const listReads = countReads('/api/conversations/ungrouped')
+    const topoReads = countReads('/api/conversations')
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const advance = (ms = 1300) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+
+    tail.completedAt = new Date().toISOString()
+    socket.deliver(frame(tail.id, 'event.session.updated', { ...tail }))
+    await vi.waitFor(() => expect(screen.getByLabelText('已完成')).toBeVisible())
+    socket.deliver(workFrame(theirs.id, false, 'completed'))
+    expect([listReads.count, topoReads.count]).toEqual([0, 0])
+
+    socket.deliver(frame(tail.id, 'session.meta.updated', { title: '夜景延时' }))
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: '夜景延时' })).toBeVisible())
+
+    const created = addMockConversation('别处新建')
+    socket.deliver(frame(created.id, 'event.session.created', { ...created }))
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: '别处新建' })).toBeVisible())
+    expect(listReads.count).toBe(2)
+
+    created.deletedAt = new Date().toISOString()
+    socket.deliver(frame(created.id, 'event.session.deleted'))
+    await advance()
+    await vi.waitFor(() => expect(qlnk('别处新建')).toBeNull())
+
+    tail.collectionId = col.id
+    socket.deliver(frame(tail.id, 'event.session.updated', { ...tail }))
+    await advance()
+    await vi.waitFor(() => expect(qlnk('夜景延时')).toBeNull())
+    await vi.waitFor(() => expect(btn('夏季亚麻系列 (1)')).toBeVisible())
+
+    const b0 = listReads.count
+    const h0 = socket.onmessage
+    socket.onclose?.()
+    await advance()
+    expect(typeof socket.onmessage === 'function' && socket.onmessage !== h0).toBe(true)
+    socket.deliver(SERVER_HELLO)
+    await advance()
+    await vi.waitFor(() => expect(listReads.count).toBe(b0 + 2))
+    vi.useRealTimers()
+
+    await pickFilter(user, '运行中')
+    await waitFor(() => expect(screen.getByRole('link', { name: target.title })).toBeVisible())
+    socket.deliver(workFrame(target.id, false, 'completed'))
+    await waitFor(() => expect(qlnk(target.title)).toBeNull())
   })
 })

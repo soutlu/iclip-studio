@@ -36,9 +36,15 @@ type UseShotsDraftOptions = {
   conversationId: string
   path: string
   file: { content: string; version: number } | undefined
+  saveDelayMs?: number | undefined
 }
 
-export const useShotsDraft = ({ conversationId, file, path }: UseShotsDraftOptions) => {
+export const useShotsDraft = ({
+  conversationId,
+  file,
+  path,
+  saveDelayMs = SAVE_DELAY_MS,
+}: UseShotsDraftOptions) => {
   const queryClient = useQueryClient()
   const content = file?.content
   const parsed = useMemo(
@@ -205,9 +211,9 @@ export const useShotsDraft = ({ conversationId, file, path }: UseShotsDraftOptio
         setEdited(book.edited)
       }
       setState(book.inFlight === null ? { kind: 'idle' } : { kind: 'saving' })
-      book.timer = setTimeout(() => void saveNow(), SAVE_DELAY_MS)
+      book.timer = setTimeout(() => void saveNow(), saveDelayMs)
     },
-    [clearTimer, saveNow, showConflict],
+    [clearTimer, saveDelayMs, saveNow, showConflict],
   )
 
   const updateShot = useCallback(

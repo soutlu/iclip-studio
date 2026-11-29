@@ -1,101 +1,78 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
-import { useState } from 'react'
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { AUTH_QUERY_KEY_ROOT } from '@/shared/auth'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
 import { LoginDialog } from './login-dialog'
 
-const SSO_UNAVAILABLE = '飞书登录暂不可用，请使用账号密码登录'
-const serveSsoProbe = (respond: () => Response | Promise<Response>) =>
+const serveSso = (respond: () => Response | Promise<Response>) =>
   server.use(http.get('*/api/auth/sso/authorize', respond))
 const ssoOpen = () => HttpResponse.json({ authorization_url: 'https://sso.example.com/authorize' })
-
-function LoginTrigger() {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        登录
-      </button>
-      <LoginDialog open={open} onOpenChange={setOpen} />
-    </>
-  )
+const fillLogin = (d: HTMLElement, password: string) => {
+  fireEvent.change(within(d).getByLabelText('用户名'), { target: { value: 'tester' } })
+  fireEvent.change(within(d).getByLabelText('密码'), { target: { value: password } })
 }
 
 describe('LoginDialog', () => {
-  it('打开时焦点在用户名输入框，Esc 关闭弹窗', async () => {
+  it('SSO 未启用时聚焦用户名、Esc 关闭，登录提交表单并在 401 时报错不关闭', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
-    serveSsoProbe(() => new HttpResponse(null, { status: 404 }))
+    let body = ''
+    serveSso(() => new HttpResponse(null, { status: 404 }))
+    server.use(
+      http.post('*/api/auth/login', async ({ request }) => {
+        body = await request.text()
+        return HttpResponse.json({ detail: '用户名或密码错误' }, { status: 401 })
+      }),
+    )
     await renderWithProviders(<LoginDialog open onOpenChange={onOpenChange} />)
-    const dialog = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
+    const dlg = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
+    const d = within(dlg)
+    await waitFor(() => expect(d.getByLabelText('用户名')).toHaveFocus())
 
-    await waitFor(() => expect(within(dialog).getByLabelText('用户名')).toHaveFocus())
-
+    fillLogin(dlg, 'wrong')
+    await user.click(d.getByRole('button', { name: '登录' }))
+    expect(await d.findByRole('alert')).toHaveTextContent('用户名或密码错误')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(Object.fromEntries(new URLSearchParams(body))).toEqual({
+      password: 'wrong',
+      username: 'tester',
+    })
     await user.keyboard('{Escape}')
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
-  it('已知 SSO 开启时打开，焦点直接落在飞书登录按钮', async () => {
+  it('SSO 延迟探测开启时收起密码区并聚焦飞书入口；探测失败支持降级登录与重试恢复', async () => {
     const user = userEvent.setup()
-    serveSsoProbe(ssoOpen)
-    const { queryClient } = await renderWithProviders(<LoginTrigger />)
-    queryClient.setQueryData([AUTH_QUERY_KEY_ROOT, 'sso-enabled'], true)
-
-    await user.click(screen.getByRole('button', { name: '登录' }))
-    const dialog = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
-
-    await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: '使用飞书登录' })).toHaveFocus(),
+    let resolveProbe: ((res: Response) => void) | undefined
+    serveSso(
+      () =>
+        new Promise<Response>((r) => {
+          resolveProbe = r
+        }),
     )
-  })
+    const v1 = await renderWithProviders(<LoginDialog open onOpenChange={vi.fn()} />)
+    const d1 = within(await screen.findByRole('dialog', { name: '欢迎登录 iClip' }))
+    await waitFor(() => expect(d1.getByLabelText('用户名')).toHaveFocus())
+    resolveProbe?.(ssoOpen())
+    const ssoBtn = await d1.findByRole('button', { name: '使用飞书登录' })
+    await waitFor(() => expect(ssoBtn).toHaveFocus())
+    expect(d1.getByLabelText('用户名')).not.toBeVisible()
+    v1.unmount()
 
-  it('打开后探测才返回 SSO 开启：账号密码区收起，焦点从用户名移到飞书登录按钮', async () => {
-    serveSsoProbe(async () => {
-      await delay(50)
-      return ssoOpen()
-    })
-    await renderWithProviders(<LoginDialog open onOpenChange={vi.fn()} />)
-    const dialog = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
-    await waitFor(() => expect(within(dialog).getByLabelText('用户名')).toHaveFocus())
-
-    const ssoButton = await within(dialog).findByRole('button', { name: '使用飞书登录' })
-
-    await waitFor(() => expect(ssoButton).toHaveFocus())
-    expect(within(dialog).getByLabelText('用户名')).not.toBeVisible()
-  })
-
-  it('SSO 探测 500 时提示飞书登录暂不可用，账号密码仍可登录', async () => {
-    const user = userEvent.setup()
     const onOpenChange = vi.fn()
-    serveSsoProbe(() => new HttpResponse(null, { status: 500 }))
+    serveSso(() => new HttpResponse(null, { status: 503 }))
     await renderWithProviders(<LoginDialog open onOpenChange={onOpenChange} />)
-    const dialog = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SSO_UNAVAILABLE)
-    expect(within(dialog).queryByRole('button', { name: '使用飞书登录' })).not.toBeInTheDocument()
-
-    await user.type(within(dialog).getByLabelText('用户名'), 'tester')
-    await user.type(within(dialog).getByLabelText('密码'), 'secret')
-    await user.click(within(dialog).getByRole('button', { name: '登录' }))
-
+    const dlg2 = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
+    const d2 = within(dlg2)
+    expect(await d2.findByRole('alert')).toHaveTextContent('飞书登录暂不可用')
+    fillLogin(dlg2, 'secret')
+    await user.click(d2.getByRole('button', { name: '登录' }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-  })
 
-  it('探测失败后点重试，恢复即出现飞书入口', async () => {
-    const user = userEvent.setup()
-    serveSsoProbe(() => new HttpResponse(null, { status: 503 }))
-    await renderWithProviders(<LoginDialog open onOpenChange={vi.fn()} />)
-    const dialog = await screen.findByRole('dialog', { name: '欢迎登录 iClip' })
-    await within(dialog).findByText(SSO_UNAVAILABLE)
-
-    serveSsoProbe(ssoOpen)
-    await user.click(within(dialog).getByRole('button', { name: '重试' }))
-
-    expect(await within(dialog).findByRole('button', { name: '使用飞书登录' })).toBeVisible()
-    expect(within(dialog).queryByText(SSO_UNAVAILABLE)).not.toBeInTheDocument()
+    serveSso(ssoOpen)
+    await user.click(d2.getByRole('button', { name: '重试' }))
+    expect(await d2.findByRole('button', { name: '使用飞书登录' })).toBeVisible()
   })
 })

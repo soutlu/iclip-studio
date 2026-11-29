@@ -67,17 +67,17 @@ const TEXT_UPLOAD = -1
 
 const ASPECT_SAVE = -2
 
-const FILM_ASPECT_DESCRIPTION = '画幅写回分镜，所有镜头组与机位图一并修改'
+type FilmReaderProps = ArtifactRendererProps & { saveDelayMs?: number | undefined }
 
-export function FilmReader(props: ArtifactRendererProps) {
+export function FilmReader(props: FilmReaderProps) {
   return <FilmWorkspace key={props.conversationId} {...props} />
 }
 
-function FilmWorkspace({ conversationId, readOnly }: ArtifactRendererProps) {
+function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProps) {
   const film = useFilmView(conversationId)
   useFilmFileChanges(conversationId)
   useLiveGenerations(conversationId)
-  const draft = useFilmDraft(conversationId, film.data)
+  const draft = useFilmDraft(conversationId, film.data, saveDelayMs)
   const generations = useShotGenerations(conversationId)
   const imageJobs = useFrameImageJobs(conversationId)
   const gate = useGenerationGate()
@@ -442,7 +442,7 @@ function FilmWorkspace({ conversationId, readOnly }: ArtifactRendererProps) {
         />
         <VideoGenerationBar
           aspect={{
-            description: FILM_ASPECT_DESCRIPTION,
+            description: '画幅写回分镜，所有镜头组与机位图一并修改',
             disabled: readOnly || aspectSaving,
             onChange: (aspectRatio) => void changeAspect(aspectRatio),
             value: group.aspectRatio,

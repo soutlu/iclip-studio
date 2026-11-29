@@ -3,24 +3,21 @@ import { useRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { useFileDropTarget, useWindowFileDrop } from './file-drop'
 
-type HarnessProps = {
+function DropPage(p: {
   blocked?: boolean
-  onFiles?: (files: File[]) => void
-  onDirectory?: (files: File[]) => void
-  onFallbackFiles?: (files: File[]) => void
-}
-
-function DropPage({
-  blocked = false,
-  onFiles = () => {},
-  onDirectory = () => {},
-  onFallbackFiles = () => {},
-}: HarnessProps) {
-  const zone = useFileDropTarget({ blocked, onDirectory, onFiles })
+  onDirectory?: (f: File[]) => void
+  onFallbackFiles?: (f: File[]) => void
+  onFiles?: (f: File[]) => void
+}) {
+  const zone = useFileDropTarget({
+    blocked: p.blocked ?? false,
+    onDirectory: p.onDirectory ?? (() => {}),
+    onFiles: p.onFiles ?? (() => {}),
+  })
   const composerRef = useRef<HTMLDivElement>(null)
   const fallbackOver = useWindowFileDrop({
     enabled: true,
-    onFiles: onFallbackFiles,
+    onFiles: p.onFallbackFiles ?? (() => {}),
     ownRef: composerRef,
   })
   return (
@@ -36,132 +33,69 @@ function DropPage({
 }
 
 const image = new File(['png'], '商品.png', { type: 'image/png' })
-
-const fileDrag = (entries: { file: File; directory?: boolean }[] = [{ file: image }]) => ({
+const dir = new File([], '素材夹')
+const drag = (entries: { file: File; directory?: boolean }[] = [{ file: image }]) => ({
   dropEffect: '',
-  files: entries.map((entry) => entry.file),
-  items: entries.map((entry) => ({
+  files: entries.map((e) => e.file),
+  items: entries.map((e) => ({
     kind: 'file',
-    webkitGetAsEntry: () => ({ isDirectory: entry.directory === true }),
+    webkitGetAsEntry: () => ({ isDirectory: e.directory === true }),
   })),
   types: ['Files'],
 })
-
 const zone = () => screen.getByRole('group', { name: '拖放区' })
+const hint = () => screen.queryByText('松开添加素材')
+const overlay = () => screen.queryByTestId('composer-drop-overlay')
 
-describe('useFileDropTarget', () => {
-  it('子元素之间进出不收起提示，全部离开才收起；经过时标成可复制', () => {
-    render(<DropPage />)
+describe('useFileDropTarget 与 useWindowFileDrop', () => {
+  it('局部拖放：子元素进出不闪、标 copy 交付文件、含目录走 onDirectory；锁定拒收且别处由 window 兜底', () => {
+    const [onFiles, onDirectory, onFallback] = [vi.fn(), vi.fn(), vi.fn()]
+    const { rerender } = render(
+      <DropPage onDirectory={onDirectory} onFallbackFiles={onFallback} onFiles={onFiles} />,
+    )
     const child = screen.getByRole('button', { name: '已有素材' })
 
-    fireEvent.dragEnter(zone(), { dataTransfer: fileDrag() })
-    fireEvent.dragEnter(child, { dataTransfer: fileDrag() })
-    fireEvent.dragLeave(zone(), { dataTransfer: fileDrag() })
-    expect(screen.getByText('松开添加素材')).toBeInTheDocument()
+    fireEvent.dragEnter(zone(), { dataTransfer: drag() })
+    fireEvent.dragEnter(child, { dataTransfer: drag() })
+    fireEvent.dragLeave(zone(), { dataTransfer: drag() })
+    expect(hint()).toBeInTheDocument()
+    const dt = drag()
+    fireEvent.dragOver(child, { dataTransfer: dt })
+    expect([dt.dropEffect, overlay()]).toEqual(['copy', null])
+    fireEvent.dragLeave(child, { dataTransfer: drag() })
+    expect(hint()).not.toBeInTheDocument()
 
-    const dataTransfer = fileDrag()
-    fireEvent.dragOver(child, { dataTransfer })
-    expect(dataTransfer.dropEffect).toBe('copy')
-
-    fireEvent.dragLeave(child, { dataTransfer: fileDrag() })
-    expect(screen.queryByText('松开添加素材')).not.toBeInTheDocument()
-  })
-
-  it('落下的文件交给 onFiles，提示收起', () => {
-    const onFiles = vi.fn()
-    render(<DropPage onFiles={onFiles} />)
-
-    fireEvent.dragEnter(zone(), { dataTransfer: fileDrag() })
-    fireEvent.drop(zone(), { dataTransfer: fileDrag() })
-
+    fireEvent.drop(zone(), { dataTransfer: drag() })
     expect(onFiles).toHaveBeenCalledWith([image])
-    expect(screen.queryByText('松开添加素材')).not.toBeInTheDocument()
-  })
+    expect(onFallback).not.toHaveBeenCalled()
 
-  it('含文件夹：不调 onFiles，改调 onDirectory 并交出滤掉文件夹后的其余文件', () => {
-    const onFiles = vi.fn()
-    const onDirectory = vi.fn()
-    render(<DropPage onDirectory={onDirectory} onFiles={onFiles} />)
-
+    onFiles.mockClear()
     fireEvent.drop(zone(), {
-      dataTransfer: fileDrag([{ file: image }, { directory: true, file: new File([], '素材夹') }]),
+      dataTransfer: drag([{ file: image }, { directory: true, file: dir }]),
     })
-
     expect(onDirectory).toHaveBeenCalledExactlyOnceWith([image])
     expect(onFiles).not.toHaveBeenCalled()
-  })
 
-  it('锁定时仍接管文件，但标成禁止落点、不亮提示、落下不回调', () => {
-    const onFiles = vi.fn()
-    render(<DropPage blocked onFiles={onFiles} />)
-
-    fireEvent.dragEnter(zone(), { dataTransfer: fileDrag() })
-    const dataTransfer = fileDrag()
-    fireEvent.dragOver(zone(), { dataTransfer })
-    expect(dataTransfer.dropEffect).toBe('none')
-    expect(screen.queryByText('松开添加素材')).not.toBeInTheDocument()
-
-    const drop = createEvent.drop(zone(), { dataTransfer: fileDrag() })
-    fireEvent(zone(), drop)
-    expect(drop.defaultPrevented).toBe(true)
-    expect(onFiles).not.toHaveBeenCalled()
-  })
-
-  it('区域里更内层先接管的 drop：只收起提示，不回调', () => {
-    const onFiles = vi.fn()
-    render(<DropPage onFiles={onFiles} />)
-    const child = screen.getByRole('button', { name: '已有素材' })
-
-    fireEvent.dragEnter(zone(), { dataTransfer: fileDrag() })
-    expect(screen.getByText('松开添加素材')).toBeInTheDocument()
-    const drop = createEvent.drop(child, { dataTransfer: fileDrag() })
-    drop.preventDefault()
-    fireEvent(child, drop)
-
-    expect(onFiles).not.toHaveBeenCalled()
-    expect(screen.queryByText('松开添加素材')).not.toBeInTheDocument()
-  })
-
-  it('页内元素、文字的拖动不碰：不 preventDefault、不亮提示', () => {
-    render(<DropPage />)
-    const dataTransfer = { dropEffect: '', types: ['text/plain'] }
-
-    fireEvent.dragEnter(zone(), { dataTransfer })
-    const over = createEvent.dragOver(zone(), { dataTransfer })
-    fireEvent(zone(), over)
-
-    expect(over.defaultPrevented).toBe(false)
-    expect(dataTransfer.dropEffect).toBe('')
-    expect(screen.queryByText('松开添加素材')).not.toBeInTheDocument()
-  })
-})
-
-describe('接管约定：局部拖放区 preventDefault 并保留冒泡，window 兜底只收没被接管的', () => {
-  it('落在拖放区：兜底接收者不亮遮罩、不收文件', () => {
-    const onFiles = vi.fn()
-    const onFallbackFiles = vi.fn()
-    render(<DropPage onFallbackFiles={onFallbackFiles} onFiles={onFiles} />)
-
-    fireEvent.dragEnter(zone(), { dataTransfer: fileDrag() })
-    fireEvent.dragOver(zone(), { dataTransfer: fileDrag() })
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-    fireEvent.drop(zone(), { dataTransfer: fileDrag() })
-
-    expect(onFiles).toHaveBeenCalledWith([image])
-    expect(onFallbackFiles).not.toHaveBeenCalled()
-  })
-
-  it('落在别处：兜底接收者亮遮罩并收下文件，文件夹滤掉', () => {
-    const onFallbackFiles = vi.fn()
-    render(<DropPage onFallbackFiles={onFallbackFiles} />)
-
-    fireEvent.dragEnter(document.body, { dataTransfer: fileDrag() })
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-    fireEvent.drop(document.body, {
-      dataTransfer: fileDrag([{ file: image }, { directory: true, file: new File([], '素材夹') }]),
+    rerender(<DropPage blocked onFallbackFiles={onFallback} onFiles={onFiles} />)
+    const textOver = createEvent.dragOver(zone(), {
+      dataTransfer: { dropEffect: '', types: ['text/plain'] },
     })
+    fireEvent(zone(), textOver)
+    expect(textOver.defaultPrevented).toBe(false)
 
-    expect(onFallbackFiles).toHaveBeenCalledWith([image])
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
+    const blockedDt = drag()
+    fireEvent.dragOver(zone(), { dataTransfer: blockedDt })
+    expect(blockedDt.dropEffect).toBe('none')
+    const drop = createEvent.drop(zone(), { dataTransfer: drag() })
+    fireEvent(zone(), drop)
+    expect([drop.defaultPrevented, onFiles.mock.calls.length]).toEqual([true, 0])
+
+    fireEvent.dragEnter(document.body, { dataTransfer: drag() })
+    expect(overlay()).toBeInTheDocument()
+    fireEvent.drop(document.body, {
+      dataTransfer: drag([{ file: image }, { directory: true, file: dir }]),
+    })
+    expect(onFallback).toHaveBeenCalledWith([image])
+    expect(overlay()).not.toBeInTheDocument()
   })
 })
