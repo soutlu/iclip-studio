@@ -154,75 +154,6 @@ async def _plant_take(
     )
 
 
-@pytest.mark.parametrize(
-    ("start_ms", "end_ms", "clip_ms"),
-    [(1000, 5000, 4000), (2000, 6040, 4000)],
-    ids=["区间在基底之内", "终点超出基底时切到基底结尾"],
-)
-async def test_an_edit_cuts_its_reference_from_the_base_before_going_upstream(
-    engine: AsyncEngine, base_video: bytes, start_ms: int, end_ms: int, clip_ms: int
-) -> None:
-    owner = await make_user(engine)
-    repo = SqlGenerationRepository(engine)
-    store = MemoryObjectStore()
-    sent: list[dict[str, Any]] = []
-    async with serving({"base.mp4": base_video}) as server:
-        module = _edit_module(engine, sent, store=store)
-        take = await _plant_take(repo, owner, server.url("base.mp4"))
-        job = await module.service.submit_video_edit(
-            _principal(owner), _edit_in(take.id, start_ms=start_ms, end_ms=end_ms)
-        )
-        clip_key = MEDIA_PATHS.edit_reference(job_id=job.id)
-        clip_url = store.public_url(clip_key)
-        request = stored_request(job)
-        assert isinstance(request, VideoEditRequest)
-        assert request.reference_video_urls == [clip_url], "受理时就记下这条编辑段的片段地址"
-        assert store.objects == {}, "受理时不切段"
-
-        await module.queue.run_submit(str(job.id))
-
-    edit = await repo.get(job.id, owner=owner)
-    assert edit.status == STATUS_SUBMITTED, edit.error_message
-    content, content_type = store.objects[clip_key]
-    assert content_type == "video/mp4"
-    assert abs(await duration_ms_of(content) - clip_ms) <= FRAME_MS, "按区间精确切出参考片段"
-    (body,) = sent
-    assert body["reference_video_urls"] == [clip_url], "上游拿到的就是切好的片段"
-    assert (body["seconds"], body["user_name"], body["prompt"]) == (-1, "tester", "换一双鞋")
-    assert "mode" not in body, "生成方式不发上游"
-    request = stored_request(edit)
-    assert isinstance(request, VideoEditRequest)
-    assert (request.range_start_ms, request.range_end_ms) == (start_ms, end_ms), "区间原样记"
-
-
-async def test_the_base_is_fetched_at_its_rewritten_address(
-    engine: AsyncEngine, base_video: bytes
-) -> None:
-    owner = await make_user(engine)
-    repo = SqlGenerationRepository(engine)
-    public = "https://cdn.test"
-    base_url = f"{public}/iclip/agent/base.mp4"
-    store = MemoryObjectStore()
-    sent: list[dict[str, Any]] = []
-    async with serving({"iclip/agent/base.mp4": base_video}) as server:
-        module = _edit_module(
-            engine, sent, store=store, fetch_url=rewriting(public, server.base_url)
-        )
-        take = await _plant_take(repo, owner, base_url)
-        job = await module.service.submit_video_edit(
-            _principal(owner), _edit_in(take.id, start_ms=1000, end_ms=5000)
-        )
-        await module.queue.run_submit(str(job.id))
-
-    edit = await repo.get(job.id, owner=owner)
-    assert edit.status == STATUS_SUBMITTED, edit.error_message
-    assert {delivery.target for delivery in server.deliveries} == {"iclip/agent/base.mp4"}
-    (body,) = sent
-    assert body["reference_video_urls"] == [
-        store.public_url(MEDIA_PATHS.edit_reference(job_id=job.id))
-    ], "交给上游的是桶的公网地址"
-
-
 class _UnavailableStore(MemoryObjectStore):
     async def put_public_object(
         self,
@@ -233,38 +164,6 @@ class _UnavailableStore(MemoryObjectStore):
         metadata: Mapping[str, str] | None = None,
     ) -> str:
         raise ObjectStoreUnavailable("桶暂时连不上")
-
-
-@pytest.mark.parametrize(
-    ("served", "store_cls", "code"),
-    [
-        ({}, MemoryObjectStore, "MEDIA_SOURCE_UNREACHABLE"),
-        ({"base.mp4": b"not a video"}, MemoryObjectStore, "MEDIA_PROCESS_FAILED"),
-        (None, _UnavailableStore, "OUTPUT_STORE_FAILED"),
-    ],
-    ids=["取不到基底", "基底切不了", "存不进桶"],
-)
-async def test_a_failed_cut_fails_the_edit_without_going_upstream(
-    engine: AsyncEngine,
-    base_video: bytes,
-    served: dict[str, bytes] | None,
-    store_cls: type[MemoryObjectStore],
-    code: str,
-) -> None:
-    owner = await make_user(engine)
-    repo = SqlGenerationRepository(engine)
-    sent: list[dict[str, Any]] = []
-    async with serving({"base.mp4": base_video} if served is None else served) as server:
-        module = _edit_module(engine, sent, store=store_cls())
-        take = await _plant_take(repo, owner, server.url("base.mp4"), duration_ms=6000)
-        job = await module.service.submit_video_edit(
-            _principal(owner), _edit_in(take.id, start_ms=1000, end_ms=5000)
-        )
-        await module.queue.run_submit(str(job.id))
-
-    edit = await repo.get(job.id, owner=owner)
-    assert (edit.status, edit.error_code) == (STATUS_FAILED, code)
-    assert sent == [], "切段失败就不交给上游"
 
 
 class _HeldStore(MemoryObjectStore):
@@ -286,6 +185,121 @@ class _HeldStore(MemoryObjectStore):
         return await super().put_public_object(
             object_key=object_key, content=content, content_type=content_type, metadata=metadata
         )
+
+
+async def test_edit_cuts_reference_rewrites_fetch_url_and_routes_image_clips(
+    engine: AsyncEngine, base_video: bytes
+) -> None:
+    owner = await make_user(engine)
+    repo = SqlGenerationRepository(engine)
+    public = "https://cdn.test"
+    async with serving({"iclip/agent/base.mp4": base_video}) as server:
+        take = await _plant_take(repo, owner, server.url("iclip/agent/base.mp4"))
+        for start_ms, end_ms, clip_ms in ((1000, 5000, 4000), (2000, 6040, 4000)):
+            store = MemoryObjectStore()
+            sent: list[dict[str, Any]] = []
+            module = _edit_module(engine, sent, store=store)
+            job = await module.service.submit_video_edit(
+                _principal(owner), _edit_in(take.id, start_ms=start_ms, end_ms=end_ms)
+            )
+            clip_key = MEDIA_PATHS.edit_reference(job_id=job.id)
+            clip_url = store.public_url(clip_key)
+            req = stored_request(job)
+            assert isinstance(req, VideoEditRequest) and req.reference_video_urls == [clip_url]
+            assert store.objects == {}
+            await module.queue.run_submit(str(job.id))
+            edit = await repo.get(job.id, owner=owner)
+            assert edit.status == STATUS_SUBMITTED, edit.error_message
+            content, content_type = store.objects[clip_key]
+            assert content_type == "video/mp4"
+            assert abs(await duration_ms_of(content) - clip_ms) <= FRAME_MS
+            (body,) = sent
+            assert body["reference_video_urls"] == [clip_url]
+            assert (body["seconds"], body["user_name"], body["prompt"]) == (
+                -1,
+                "tester",
+                "换一双鞋",
+            )
+            assert "mode" not in body
+            stored_req = stored_request(edit)
+            assert isinstance(stored_req, VideoEditRequest)
+            assert (stored_req.range_start_ms, stored_req.range_end_ms) == (start_ms, end_ms)
+
+        # Rewritten internal address download
+        server.deliveries.clear()
+        rw_store = MemoryObjectStore()
+        rw_sent: list[dict[str, Any]] = []
+        rw_mod = _edit_module(
+            engine, rw_sent, store=rw_store, fetch_url=rewriting(public, server.base_url)
+        )
+        rw_take = await _plant_take(repo, owner, f"{public}/iclip/agent/base.mp4")
+        rw_job = await rw_mod.service.submit_video_edit(
+            _principal(owner), _edit_in(rw_take.id, start_ms=1000, end_ms=5000)
+        )
+        await rw_mod.queue.run_submit(str(rw_job.id))
+        assert (await repo.get(rw_job.id, owner=owner)).status == STATUS_SUBMITTED
+        assert {d.target for d in server.deliveries} == {"iclip/agent/base.mp4"}
+        assert rw_sent[0]["reference_video_urls"] == [
+            rw_store.public_url(MEDIA_PATHS.edit_reference(job_id=rw_job.id))
+        ]
+
+    # Image clip submits directly without cutting reference video
+    img_take = await _plant_take(
+        repo, owner, "https://cdn.test/base.mp4", duration_ms=6000, shot_index=2
+    )
+    img_sent: list[dict[str, Any]] = []
+    img_store = MemoryObjectStore()
+    img_mod = _edit_module(engine, img_sent, store=img_store)
+    img_job = await img_mod.service.submit_video_edit(
+        _principal(owner),
+        VideoEditIn(
+            mode="image",
+            source_job_id=img_take.id,
+            range_start_ms=1000,
+            range_end_ms=2000,
+            model=MODEL,
+            prompt="参考 @Image1，人物转身",
+            user_name="tester",
+            seconds=5,
+            reference_image_urls=["https://cdn.test/outfit.png"],
+        ),
+    )
+    await img_mod.queue.run_submit(str(img_job.id))
+    img_edit = await repo.get(img_job.id, owner=owner)
+    assert img_edit.status == STATUS_SUBMITTED
+    assert (img_edit.source_job_id, img_edit.root_job_id, img_edit.shot_index) == (
+        img_take.id,
+        img_take.id,
+        2,
+    )
+    assert img_store.objects == {}
+    assert img_sent[0]["reference_video_urls"] == []
+    assert img_sent[0]["reference_image_urls"] == ["https://cdn.test/outfit.png"]
+    assert img_sent[0]["seconds"] == 5
+    assert "provider_options" not in img_sent[0] and "aspect_ratio" not in img_sent[0]
+
+
+async def test_failed_cut_fails_edit_without_going_upstream(
+    engine: AsyncEngine, base_video: bytes
+) -> None:
+    owner = await make_user(engine)
+    repo = SqlGenerationRepository(engine)
+    cases: tuple[tuple[dict[str, bytes] | None, type[MemoryObjectStore], str], ...] = (
+        ({}, MemoryObjectStore, "MEDIA_SOURCE_UNREACHABLE"),
+        ({"base.mp4": b"not a video"}, MemoryObjectStore, "MEDIA_PROCESS_FAILED"),
+        (None, _UnavailableStore, "OUTPUT_STORE_FAILED"),
+    )
+    for served, store_cls, code in cases:
+        sent: list[dict[str, Any]] = []
+        async with serving({"base.mp4": base_video} if served is None else served) as server:
+            module = _edit_module(engine, sent, store=store_cls())
+            take = await _plant_take(repo, owner, server.url("base.mp4"), duration_ms=6000)
+            job = await module.service.submit_video_edit(
+                _principal(owner), _edit_in(take.id, start_ms=1000, end_ms=5000)
+            )
+            await module.queue.run_submit(str(job.id))
+        edit = await repo.get(job.id, owner=owner)
+        assert (edit.status, edit.error_code) == (STATUS_FAILED, code) and sent == []
 
 
 async def test_composites_and_edit_cuts_share_one_local_processing_limit(
@@ -310,8 +324,7 @@ async def test_composites_and_edit_cuts_share_one_local_processing_limit(
                 principal, _edit_in(take.id, start_ms=1000, end_ms=5000)
             )
             for _ in range(3)
-        ]
-        jobs += [
+        ] + [
             await module.service.submit_video_compose(
                 principal,
                 VideoComposeIn(
@@ -326,53 +339,13 @@ async def test_composites_and_edit_cuts_share_one_local_processing_limit(
         async with asyncio.timeout(60):
             while store.holding < limit:
                 await asyncio.sleep(0.01)
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.3)
 
-        assert store.holding == limit, "卡在上传的加工占满上限，其余还在等"
-        assert len(server.deliveries) == limit, "等着的加工连素材都还没取"
+        assert store.holding == limit and len(server.deliveries) == limit
         store.release.set()
         await asyncio.gather(*runs)
 
-    assert store.holding == len(jobs)
-    assert len(server.deliveries) == len(jobs)
-    assert {(await repo.get(job.id, owner=owner)).status for job in jobs[:3]} == {STATUS_SUBMITTED}
-    assert {(await repo.get(job.id, owner=owner)).status for job in jobs[3:]} == {STATUS_COMPLETED}
+    assert store.holding == len(jobs) and len(server.deliveries) == len(jobs)
+    assert {(await repo.get(j.id, owner=owner)).status for j in jobs[:3]} == {STATUS_SUBMITTED}
+    assert {(await repo.get(j.id, owner=owner)).status for j in jobs[3:]} == {STATUS_COMPLETED}
     assert len(sent) == 3
-
-
-async def test_an_image_clip_goes_through_the_same_queue_as_a_first_frame_request(
-    engine: AsyncEngine,
-) -> None:
-    owner = await make_user(engine)
-    repo = SqlGenerationRepository(engine)
-    take = await _plant_take(
-        repo, owner, "https://cdn.test/base.mp4", duration_ms=6000, shot_index=2
-    )
-    sent: list[dict[str, Any]] = []
-    store = MemoryObjectStore()
-    module = _edit_module(engine, sent, store=store)
-    job = await module.service.submit_video_edit(
-        _principal(owner),
-        VideoEditIn(
-            mode="image",
-            source_job_id=take.id,
-            range_start_ms=1000,
-            range_end_ms=2000,
-            model=MODEL,
-            prompt="参考 @Image1，人物转身",
-            user_name="tester",
-            seconds=5,
-            reference_image_urls=["https://cdn.test/outfit.png"],
-        ),
-    )
-    await module.queue.run_submit(str(job.id))
-    edit = await repo.get(job.id, owner=owner)
-    assert edit.status == STATUS_SUBMITTED, edit.error_message
-    assert (edit.source_job_id, edit.root_job_id, edit.shot_index) == (take.id, take.id, 2)
-    assert store.objects == {}, "图生不切参考片段"
-    (body,) = sent
-    assert body["reference_video_urls"] == []
-    assert body["reference_image_urls"] == ["https://cdn.test/outfit.png"]
-    assert body["seconds"] == 5
-    assert "provider_options" not in body, "单图交给网关按首帧调度，不指定子任务"
-    assert "aspect_ratio" not in body

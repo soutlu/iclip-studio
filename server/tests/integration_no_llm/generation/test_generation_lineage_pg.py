@@ -27,9 +27,7 @@ from tests.helpers.generation import (
 )
 
 
-async def test_a_record_is_found_by_its_address_within_the_conversation_and_what_it_inherits(
-    engine: AsyncEngine,
-) -> None:
+async def test_find_by_output_and_multi_hop_ancestry_boundaries(engine: AsyncEngine) -> None:
     repo = SqlGenerationRepository(engine)
     conversations = SqlConversationRepository(engine)
     author, forker, stranger = [await make_user(engine) for _ in range(3)]
@@ -90,68 +88,48 @@ async def test_a_record_is_found_by_its_address_within_the_conversation_and_what
         )
         return None if found is None else found.id
 
-    assert await find(own.output.url) == own.id, "同一地址两条，取最早建立的"
-    assert await find(early.output.url) == early.id, "边界之内继承来的"
-    assert await find(late.output.url) is None, "分叉之后才完成的不继承"
+    assert await find(own.output.url) == own.id
+    assert await find(early.output.url) == early.id
+    assert await find(late.output.url) is None
     assert await find(elsewhere.output.url) is None
-    assert await find(take.output.url) is None, "视频不是图片"
-    assert await find("https://example.test/broken.png") is None, "没完成的不算"
-    assert await find("https://example.test/wm.png") is None, "水印版地址不算产物地址"
+    assert await find(take.output.url) is None
+    assert await find("https://example.test/broken.png") is None
+    assert await find("https://example.test/wm.png") is None
     assert await find(watermarked.output.url) == watermarked.id
-    assert await find(own.output.url, owner=stranger) is None, "别人的按属主筛掉"
-    assert await find(own.output.url, owner=None) == own.id, "不限属主就读得到"
-    assert await find(loose.output.url) is None, "没有对话的行不在这段对话里"
+    assert await find(own.output.url, owner=stranger) is None
+    assert await find(own.output.url, owner=None) == own.id
+    assert await find(loose.output.url) is None
     assert await find(loose.output.url, conversation_id=None) == loose.id
-    assert await find(take.output.url, kind="video") == take.id, "按种类找，视频也找得到"
+    assert await find(take.output.url, kind="video") == take.id
 
-
-async def test_each_hop_has_its_own_boundary_and_only_finished_takes_are_inherited(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    conversations = SqlConversationRepository(engine)
+    # Multi-hop ancestry & deleted source traversal
     chain = await three_level_fork(engine)
     grand, parent, child = chain.grand, chain.parent, chain.child
-
-    inheritance = await conversations.ancestry(child.id)
-    assert inheritance == ((parent.id, child.created_at), (grand.id, parent.created_at)), (
-        "近的祖先在前，边界是这条链上它的下一级对话的建立时刻"
-    )
-    listed = await repo.list_for_owner(
-        owner=chain.forker, limit=20, conversation_id=child.id, inherited=inheritance
-    )
-    assert {job.id for job in listed} == {
-        chain.own.id,
-        chain.from_parent.id,
-        chain.parent_edit.id,
-        chain.from_grand.id,
-    }
+    chain_anc = await conversations.ancestry(child.id)
+    assert chain_anc == ((parent.id, child.created_at), (grand.id, parent.created_at))
     assert {
-        job.id
-        for job in await repo.list_for_owner(owner=chain.forker, limit=20, conversation_id=child.id)
-    } == {chain.own.id}, "不给边界对就只按属主"
-    assert await conversations.ancestry(grand.id) == (), "不是分叉来的没有祖先"
+        j.id
+        for j in await repo.list_for_owner(
+            owner=chain.forker, limit=20, conversation_id=child.id, inherited=chain_anc
+        )
+    } == {chain.own.id, chain.from_parent.id, chain.parent_edit.id, chain.from_grand.id}
+    assert {
+        j.id
+        for j in await repo.list_for_owner(owner=chain.forker, limit=20, conversation_id=child.id)
+    } == {chain.own.id}
+    assert await conversations.ancestry(grand.id) == ()
 
-
-async def test_ancestry_walks_through_a_deleted_source(engine: AsyncEngine) -> None:
-    conversations = SqlConversationRepository(engine)
-    author = await make_user(engine)
-    source = await open_conversation(conversations, author)
-    copy = await open_conversation(conversations, author, forked_from=source.id)
     await conversations.delete(source.id, owner=author)
-
     assert await conversations.ancestry(copy.id) == ((source.id, copy.created_at),)
 
 
-async def test_inherited_records_keep_their_facts_and_obey_the_other_filters(
-    engine: AsyncEngine,
-) -> None:
+async def test_inherited_filters_pagination_and_boundary_guards(engine: AsyncEngine) -> None:
     repo = SqlGenerationRepository(engine)
     conversations = SqlConversationRepository(engine)
     author, forker = await make_user(engine), await make_user(engine)
     source = await open_conversation(conversations, author)
     root = await finished(repo, author, source.id, "root", metadata={"shot": 1})
-    await finished(repo, author, source.id, "other-shot", metadata={"shot": 2})
+    other_shot = await finished(repo, author, source.id, "other-shot", metadata={"shot": 2})
     frame = await finished(repo, author, source.id, "frame", image_request(), metadata={"shot": 1})
     edited = await finished(
         repo,
@@ -173,6 +151,7 @@ async def test_inherited_records_keep_their_facts_and_obey_the_other_filters(
         root_job_id=root.id,
     )
     copy = await open_conversation(conversations, forker, forked_from=source.id)
+    too_late = await finished(repo, author, source.id, "too-late")
     own_master = await finished(
         repo,
         forker,
@@ -199,21 +178,7 @@ async def test_inherited_records_keep_their_facts_and_obey_the_other_filters(
     inherited_root = await repo.get(root.id, owner=forker, inherited=inheritance)
     assert (inherited_root.conversation_id, inherited_root.owner_user_id) == (source.id, author)
 
-
-async def test_pages_turn_on_an_inherited_anchor_and_reads_stop_at_the_boundary(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    conversations = SqlConversationRepository(engine)
-    author, forker = await make_user(engine), await make_user(engine)
-    source = await open_conversation(conversations, author)
-    older = await finished(repo, author, source.id, "older")
-    newer = await finished(repo, author, source.id, "newer")
-    copy = await open_conversation(conversations, forker, forked_from=source.id)
-    too_late = await finished(repo, author, source.id, "too-late")
-    own = await finished(repo, forker, copy.id, "own")
-    inheritance = await conversations.ancestry(copy.id)
-
+    # Cursor paging across inherited boundary & unauthorized/post-fork get guards
     pages: list[uuid.UUID] = []
     before: uuid.UUID | None = None
     while page := await repo.list_for_owner(
@@ -221,9 +186,8 @@ async def test_pages_turn_on_an_inherited_anchor_and_reads_stop_at_the_boundary(
     ):
         pages.append(page[0].id)
         before = page[0].id
-    assert pages == [own.id, newer.id, older.id]
-
+    assert pages == [own_master.id, master.id, edited.id, frame.id, other_shot.id, root.id]
     with pytest.raises(NotFound):
-        await repo.get(newer.id, owner=forker)
+        await repo.get(other_shot.id, owner=forker)
     with pytest.raises(NotFound):
         await repo.get(too_late.id, owner=forker, inherited=inheritance)

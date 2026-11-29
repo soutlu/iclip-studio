@@ -5,7 +5,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
@@ -205,13 +204,13 @@ async def test_dubbing_records_lines_reference_locale_spans_and_tolerance(
     )
 
 
-@pytest.mark.parametrize("group", ["mkt", None], ids=["grouped", "default"])
-async def test_dubbing_records_owners_model_group(engine: AsyncEngine, group: str | None) -> None:
+async def test_dubbing_records_owners_model_group(engine: AsyncEngine) -> None:
     me = await make_principal(engine, "generation:submit")
     take = _completed_take(owner_user_id=me.user_id)
+    current_group: str | None = "mkt"
 
     async def group_of(user_id: uuid.UUID) -> str | None:
-        return group if user_id == me.user_id else None
+        return current_group if user_id == me.user_id else None
 
     groups = ModelGroups(
         ModelGroup(name="default", video_api_key="vk-default", video_models={}),
@@ -220,11 +219,12 @@ async def test_dubbing_records_owners_model_group(engine: AsyncEngine, group: st
     )
     world = await build_world(engine, [take], dubbing=FAKE_DUBBING_PROVIDER, model_groups=groups)
     async with world.client(me) as http:
-        resp = await http.post("/generations/dubbings", json=_body(take))
-
-    assert resp.status_code == 202, resp.text
-    (dubbing,) = await world.by_kind("dubbing")
-    assert dubbing.model_group == group
+        for group in ("mkt", None):
+            current_group = group
+            resp = await http.post("/generations/dubbings", json=_body(take))
+            assert resp.status_code == 202, resp.text
+            job = await world.repo.get(uuid.UUID(resp.json()["generation"]["id"]), owner=None)
+            assert job.model_group == group
 
 
 async def test_unmeasured_take_is_probed_before_dubbing_acceptance(engine: AsyncEngine) -> None:

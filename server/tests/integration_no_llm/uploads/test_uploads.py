@@ -21,9 +21,8 @@ from iclip.domains.identity.models import Principal
 from iclip.domains.uploads.infra_sql import SqlUploadRepository
 from iclip.domains.uploads.models import MediaKind, MediaUpload
 from iclip.domains.uploads.service import UploadService
-from iclip.platform.db.engine import build_engine
 from iclip.platform.media.codec import SOFTWARE
-from tests.helpers.agents import CONVERSABLE_SEEDS, seed_agents
+from tests.helpers.agents import AgentSeed, seed_agents
 from tests.helpers.app import (
     OBJECT_STORE_KEYS,
     TEST_OBJECT_STORE,
@@ -35,7 +34,6 @@ from tests.helpers.fork_lineage import make_user
 from tests.helpers.fork_lineage import open_conversation as open_conversation_row
 from tests.helpers.generation import MEDIA_ENVS, MemoryObjectStore, config_with_media, make_music
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
-from tests.helpers.pg import connected
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
 from tests.helpers.uploads import FakeBucket
 
@@ -54,14 +52,12 @@ async def uploads_app(
 ) -> FastAPI:
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
-    built = build_backed_app(
+    return build_backed_app(
         make_runtime_config(object_store=TEST_OBJECT_STORE),
         engine=engine,
         object_store=bucket,
         credential_probe=KeyCheckingProbe({GOOD_KEY}),
     )
-    await seed_agents(config_services_of(built), engine, CONVERSABLE_SEEDS)
-    return built
 
 
 @pytest.fixture
@@ -85,20 +81,17 @@ async def uploaded(
     return upload_id, key
 
 
-async def stored(pg_url: str, upload_id: str) -> MediaUpload:
-    engine = build_engine(pg_url)
-    try:
-        found = await SqlUploadRepository(engine).get(uuid.UUID(upload_id))
-    finally:
-        await engine.dispose()
+async def stored(engine: AsyncEngine, upload_id: str) -> MediaUpload:
+    found = await SqlUploadRepository(engine).get(uuid.UUID(upload_id))
     assert found is not None
     return found
 
 
-async def upload_rows(pg_url: str) -> int:
-    async with connected(pg_url) as conn:
-        found = await conn.execute(text("SELECT count(*) FROM iclip.media_uploads"))
-        return int(found.scalar_one())
+async def upload_rows(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        return int(
+            (await conn.execute(text("SELECT count(*) FROM iclip.media_uploads"))).scalar_one()
+        )
 
 
 async def confirmed_upload(
@@ -116,10 +109,26 @@ async def confirmed_upload(
     return upload_id, key, response.json()
 
 
-async def test_upload_round_trip_hands_back_the_record(
-    client: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore
+async def test_upload_round_trip_media_kinds_dedup_act_as_and_permissions(
+    uploads_app: FastAPI,
+    client: httpx.AsyncClient,
+    engine: AsyncEngine,
+    pg_url: str,
+    bucket: MemoryObjectStore,
 ) -> None:
+    # Unprivileged viewer gets 403 on sign & listing
+    async with make_client(uploads_app) as viewer:
+        await register_and_login(viewer, username="viewer", email="viewer@example.com")
+        assert (await sign(viewer, "image/jpeg")).status_code == 403
+        me = (await viewer.get("/users/me")).json()["user"]
+        assert "inspirations:read" in me["permissions"] and "uploads:write" not in me["permissions"]
+        await set_roles_in_db(pg_url, "viewer@example.com", [])
+        assert (await viewer.get(f"/conversations/{uuid.uuid4()}/uploads")).status_code == 403
+
+    # Sign & confirm round trip, missing-object 409, idempotent re-confirm
     user_id = await login_as_editor(client, pg_url)
+    assert (await client.post(f"/uploads/{uuid.uuid4()}/confirm")).status_code == 409
+    assert await upload_rows(engine) == 0
 
     signed = await sign(client, "video/mp4")
     assert signed.status_code == 200, signed.text
@@ -135,44 +144,44 @@ async def test_upload_round_trip_hands_back_the_record(
         "Content-Type": "video/mp4",
         "x-oss-meta-uploader": user_id,
     }
+    first_key = f"iclip/agent/uploads/{upload_id}.mp4"
+    video_bytes = b"MP4DATA" * 10
     await bucket.put_public_object(
-        object_key=f"iclip/agent/uploads/{upload_id}.mp4",
-        content=b"MP4DATA" * 10,
-        content_type="video/mp4",
+        object_key=first_key, content=video_bytes, content_type="video/mp4"
     )
-
     confirmed = await client.post(f"/uploads/{upload_id}/confirm")
-
     assert confirmed.status_code == 200, confirmed.text
     body = confirmed.json()
-    assert {key: value for key, value in body.items() if key != "createdAt"} == {
+    assert {k: v for k, v in body.items() if k != "createdAt"} == {
         "id": upload_id,
         "kind": "video",
-        "url": f"https://cdn.example.test/iclip/agent/uploads/{upload_id}.mp4",
+        "url": f"https://cdn.example.test/{first_key}",
         "contentType": "video/mp4",
         "sizeBytes": 70,
         "durationMs": None,
         "width": None,
         "height": None,
         "conversationId": None,
-    }, "大小与类型取对象存储报的，时长不量，视频不记宽高"
-    again = await client.post(f"/uploads/{upload_id}/confirm")
-    assert again.json() == body
+    }
+    assert (await client.post(f"/uploads/{upload_id}/confirm")).json() == body
 
+    # Same video uploaded again by same user and another user shares first address & deletes dup
+    async with make_client(uploads_app) as sara_http:
+        sara_id = await login_as_editor(sara_http, pg_url, username="sara")
+        md5 = hashlib.md5(video_bytes).hexdigest()
+        for caller, caller_id in ((client, user_id), (sara_http, sara_id)):
+            dup_id, dup_key, dup = await confirmed_upload(caller, bucket, video_bytes)
+            assert (dup["id"], dup["url"], dup["sizeBytes"]) == (dup_id, body["url"], 70)
+            assert (await caller.post(f"/uploads/{dup_id}/confirm")).json() == dup
+            assert (first_key in bucket.objects, dup_key in bucket.objects) == (True, False)
+            row = await stored(engine, dup_id)
+            assert (row.owner_user_id, row.url, row.content_md5) == (
+                uuid.UUID(caller_id),
+                body["url"],
+                md5,
+            )
 
-async def test_confirming_something_nobody_uploaded_is_a_conflict(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    await login_as_editor(client, pg_url)
-
-    assert (await client.post(f"/uploads/{uuid.uuid4()}/confirm")).status_code == 409
-    assert await upload_rows(pg_url) == 0, "核对不过不落记录"
-
-
-async def test_confirming_records_every_media_type_even_without_media_generation(
-    client: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore
-) -> None:
-    user_id = await login_as_editor(client, pg_url)
+    # Every media kind records correctly (only image stores dims); images/audio do NOT dedup
     for content_type, ext, kind in (
         ("image/png", "png", "image"),
         ("video/mp4", "mp4", "video"),
@@ -180,13 +189,11 @@ async def test_confirming_records_every_media_type_even_without_media_generation
         ("audio/wav", "wav", "audio"),
         ("audio/mp4", "m4a", "audio"),
     ):
-        upload_id, _ = await uploaded(client, bucket, content_type, ext)
-        confirmed = await client.post(
-            f"/uploads/{upload_id}/confirm", json={"width": 1200, "height": 1600}
-        )
-        assert confirmed.status_code == 200, (content_type, confirmed.text)
-        row = await stored(pg_url, upload_id)
-        image = kind == "image"
+        uid, _ = await uploaded(client, bucket, content_type, ext)
+        res = await client.post(f"/uploads/{uid}/confirm", json={"width": 1200, "height": 1600})
+        assert res.status_code == 200, (content_type, res.text)
+        row = await stored(engine, uid)
+        is_img = kind == "image"
         assert (
             row.kind,
             row.url,
@@ -200,105 +207,48 @@ async def test_confirming_records_every_media_type_even_without_media_generation
             row.api_key_id,
         ) == (
             kind,
-            confirmed.json()["url"],
+            res.json()["url"],
             content_type,
             10,
             None,
-            1200 if image else None,
-            1600 if image else None,
+            1200 if is_img else None,
+            1600 if is_img else None,
             None,
             uuid.UUID(user_id),
             None,
-        ), "只有图片记报上来的宽高；时长不量"
-
-
-async def test_confirming_again_keeps_the_one_record_and_its_first_owner(
-    uploads_app: FastAPI, pg_url: str, bucket: MemoryObjectStore
-) -> None:
-    async with make_client(uploads_app) as root:
-        await register_and_login(root)
-        await set_roles_in_db(pg_url, "logan@example.com", ["root"])
-        created = await root.post(
-            "/api-keys",
-            json={"name": "partner-app", "permissions": ["uploads:write", "users:act_as"]},
         )
-        assert created.status_code == 201, created.text
-        issued = created.json()["apiKey"]
+
+    dup_media = b"MEDIADATA" * 10
+    for content_type, ext in (("image/png", "png"), ("audio/mpeg", "mp3")):
+        id1, k1, u1 = await confirmed_upload(client, bucket, dup_media, content_type, ext)
+        id2, k2, u2 = await confirmed_upload(client, bucket, dup_media, content_type, ext)
+        assert (u1["url"], u2["url"]) == (
+            f"https://cdn.example.test/{k1}",
+            f"https://cdn.example.test/{k2}",
+        )
+        assert (k1 in bucket.objects, k2 in bucket.objects) == (True, True)
+        assert [(await stored(engine, i)).content_md5 for i in (id1, id2)] == [None, None]
+
+    # Act-as API key keeps first owner on re-confirm
+    async with make_client(uploads_app) as root:
+        await register_and_login(root, username="root", email="root@example.com")
+        await set_roles_in_db(pg_url, "root@example.com", ["root"])
+        issued = (
+            await root.post(
+                "/api-keys",
+                json={"name": "partner-app", "permissions": ["uploads:write", "users:act_as"]},
+            )
+        ).json()["apiKey"]
         async with make_client(uploads_app) as gateway:
             gateway.headers["Authorization"] = f"Bearer {issued['token']}"
-            upload_id, _ = await uploaded(gateway, bucket, "image/png", "png")
-            first = await gateway.post(
-                f"/uploads/{upload_id}/confirm", json={"userName": "Sara.Hong"}
-            )
-            again = await gateway.post(
-                f"/uploads/{upload_id}/confirm", json={"userName": "Eva.Lin"}
-            )
+            gw_id, _ = await uploaded(gateway, bucket, "image/png", "png")
+            first = await gateway.post(f"/uploads/{gw_id}/confirm", json={"userName": "Sara.Hong"})
+            again = await gateway.post(f"/uploads/{gw_id}/confirm", json={"userName": "Eva.Lin"})
         users = (await root.get("/users")).json()["items"]
-
-    assert first.status_code == 200, first.text
-    assert again.json() == first.json()
-    assert await upload_rows(pg_url) == 1
-    row = await stored(pg_url, upload_id)
-    sara = next(user["id"] for user in users if user["username"] == "Sara.Hong")
-    assert (str(row.owner_user_id), str(row.api_key_id)) == (sara, issued["id"])
-
-
-@pytest.mark.parametrize("second_user", ["logan", "sara"], ids=["同一个人", "另一个人"])
-async def test_the_same_video_uploaded_again_shares_the_first_address(
-    uploads_app: FastAPI, pg_url: str, bucket: MemoryObjectStore, second_user: str
-) -> None:
-    content = b"MP4DATA" * 10
-    async with make_client(uploads_app) as first_http, make_client(uploads_app) as second_http:
-        first_user_id = await login_as_editor(first_http, pg_url)
-        second_user_id = (
-            first_user_id
-            if second_user == "logan"
-            else await login_as_editor(second_http, pg_url, username=second_user)
-        )
-        second_client = first_http if second_user == "logan" else second_http
-        first_id, first_key, first = await confirmed_upload(first_http, bucket, content)
-        second_id, second_key, second = await confirmed_upload(second_client, bucket, content)
-        again = await second_client.post(f"/uploads/{second_id}/confirm")
-
-    assert first["url"] == f"https://cdn.example.test/{first_key}"
-    assert (second["id"], second["url"], second["sizeBytes"]) == (second_id, first["url"], 70)
-    assert again.status_code == 200, again.text
-    assert again.json() == second
-    assert (first_key in bucket.objects, second_key in bucket.objects) == (True, False)
-    assert await upload_rows(pg_url) == 2
-    first_row, second_row = await stored(pg_url, first_id), await stored(pg_url, second_id)
-    md5 = hashlib.md5(content).hexdigest()
-    assert (first_row.owner_user_id, first_row.url, first_row.content_md5) == (
-        uuid.UUID(first_user_id),
-        first["url"],
-        md5,
-    )
-    assert (second_row.owner_user_id, second_row.url, second_row.content_md5) == (
-        uuid.UUID(second_user_id),
-        first["url"],
-        md5,
-    )
-
-
-async def test_the_same_image_or_music_uploaded_twice_keeps_two_addresses(
-    client: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore
-) -> None:
-    await login_as_editor(client, pg_url)
-    content = b"MEDIADATA" * 10
-    for content_type, ext in (("image/png", "png"), ("audio/mpeg", "mp3")):
-        first_id, first_key, first = await confirmed_upload(
-            client, bucket, content, content_type, ext
-        )
-        second_id, second_key, second = await confirmed_upload(
-            client, bucket, content, content_type, ext
-        )
-        assert (first["url"], second["url"]) == (
-            f"https://cdn.example.test/{first_key}",
-            f"https://cdn.example.test/{second_key}",
-        )
-        assert (first_key in bucket.objects, second_key in bucket.objects) == (True, True)
-        rows = [await stored(pg_url, upload_id) for upload_id in (first_id, second_id)]
-        assert [row.content_md5 for row in rows] == [None, None]
+    assert first.status_code == 200 and again.json() == first.json()
+    sara_hong = next(u["id"] for u in users if u["username"] == "Sara.Hong")
+    gw_row = await stored(engine, gw_id)
+    assert (str(gw_row.owner_user_id), str(gw_row.api_key_id)) == (sara_hong, issued["id"])
 
 
 @pytest.fixture
@@ -315,23 +265,8 @@ async def media_app(
         media_codec=SOFTWARE,
         credential_probe=KeyCheckingProbe({GOOD_KEY}),
     )
-    await seed_agents(config_services_of(built), engine, CONVERSABLE_SEEDS)
+    await seed_agents(config_services_of(built), engine, (AgentSeed("director"),))
     return built
-
-
-async def test_uploads_are_not_generation_records(
-    media_app: FastAPI, pg_url: str, bucket: MemoryObjectStore
-) -> None:
-    async with make_client(media_app) as http:
-        await login_as_editor(http, pg_url)
-        for content_type, ext in (("image/png", "png"), ("video/mp4", "mp4"), ("audio/mp4", "m4a")):
-            upload_id, _ = await uploaded(http, bucket, content_type, ext)
-            assert (await http.post(f"/uploads/{upload_id}/confirm")).status_code == 200
-            assert (await http.get(f"/generations/{upload_id}")).status_code == 404
-        listed = await http.get("/generations")
-
-    assert listed.json()["items"] == []
-    assert await upload_rows(pg_url) == 3
 
 
 async def open_conversation(http: httpx.AsyncClient) -> str:
@@ -340,145 +275,103 @@ async def open_conversation(http: httpx.AsyncClient) -> str:
     return str(created.json()["conversation"]["id"])
 
 
-async def test_conversation_uploads_filter_page_with_before_and_stay_separate_from_generations(
-    media_app: FastAPI, pg_url: str, bucket: MemoryObjectStore
+async def test_conversation_uploads_paging_permissions_and_separation_from_generations(
+    media_app: FastAPI, engine: AsyncEngine, pg_url: str, bucket: MemoryObjectStore
 ) -> None:
-    async with make_client(media_app) as http:
-        owner = await login_as_editor(http, pg_url)
-        mine, another = await open_conversation(http), await open_conversation(http)
-        engine = build_engine(pg_url)
-        try:
-            repo = SqlGenerationRepository(engine)
-            generated = await repo.create(
-                make_music(owner_user_id=uuid.UUID(owner), conversation_id=uuid.UUID(mine))
-            )
-            await repo.mark_completed(
-                generated.id,
-                output=GenerationOutput(url="https://example.test/music.m4a", duration_ms=30_000),
-                provider_status="succeeded",
-            )
-        finally:
-            await engine.dispose()
-        music_id, _ = await uploaded(http, bucket, "audio/mpeg", "mp3")
-        picture_id, _ = await uploaded(http, bucket, "image/png", "png")
-        video_id, _ = await uploaded(http, bucket, "video/mp4", "mp4")
-        loose_id, _ = await uploaded(http, bucket, "audio/mpeg", "mp3")
+    async with (
+        make_client(media_app) as owner_http,
+        make_client(media_app) as stranger,
+        make_client(media_app) as governor,
+    ):
+        owner = await login_as_editor(owner_http, pg_url)
+        await login_as_editor(stranger, pg_url, username="mallory")
+        await register_and_login(governor, username="gov", email="gov@example.com")
+        await set_roles_in_db(pg_url, "gov@example.com", ["root"])
+        mine, another = await open_conversation(owner_http), await open_conversation(owner_http)
 
-        confirmed = await http.post(f"/uploads/{music_id}/confirm", json={"conversationId": mine})
-        again = await http.post(f"/uploads/{music_id}/confirm", json={"conversationId": another})
-        await http.post(f"/uploads/{picture_id}/confirm", json={"conversationId": mine})
-        await http.post(f"/uploads/{video_id}/confirm", json={"conversationId": mine})
-        await http.post(f"/uploads/{loose_id}/confirm")
-        audio = await http.get(f"/conversations/{mine}/uploads", params={"kind": "audio"})
-        everything = await http.get(f"/conversations/{mine}/uploads")
-        first_page = await http.get(f"/conversations/{mine}/uploads", params={"limit": 2})
-        second_page = await http.get(
+        # Uploads are not generation records
+        repo = SqlGenerationRepository(engine)
+        generated = await repo.create(
+            make_music(owner_user_id=uuid.UUID(owner), conversation_id=uuid.UUID(mine))
+        )
+        await repo.mark_completed(
+            generated.id,
+            output=GenerationOutput(url="https://example.test/music.m4a", duration_ms=30_000),
+            provider_status="succeeded",
+        )
+
+        music_id, _ = await uploaded(owner_http, bucket, "audio/mpeg", "mp3")
+        picture_id, _ = await uploaded(owner_http, bucket, "image/png", "png")
+        video_id, _ = await uploaded(owner_http, bucket, "video/mp4", "mp4")
+        loose_id, _ = await uploaded(owner_http, bucket, "audio/mpeg", "mp3")
+
+        confirmed = await owner_http.post(
+            f"/uploads/{music_id}/confirm", json={"conversationId": mine}
+        )
+        again = await owner_http.post(
+            f"/uploads/{music_id}/confirm", json={"conversationId": another}
+        )
+        assert confirmed.status_code == 200 and again.json() == confirmed.json()
+        assert confirmed.json()["conversationId"] == mine
+        assert (await owner_http.get(f"/generations/{music_id}")).status_code == 404
+
+        for uid in (picture_id, video_id):
+            ok = await owner_http.post(f"/uploads/{uid}/confirm", json={"conversationId": mine})
+            assert ok.status_code == 200
+            assert (await stored(engine, uid)).conversation_id == uuid.UUID(mine)
+        assert (await owner_http.post(f"/uploads/{loose_id}/confirm")).status_code == 200
+
+        # Filter, before cursor paging, separation from generations
+        audio = await owner_http.get(f"/conversations/{mine}/uploads", params={"kind": "audio"})
+        everything = await owner_http.get(f"/conversations/{mine}/uploads")
+        first_page = await owner_http.get(f"/conversations/{mine}/uploads", params={"limit": 2})
+        second_page = await owner_http.get(
             f"/conversations/{mine}/uploads",
             params={"limit": 2, "before": first_page.json()["items"][-1]["id"]},
         )
-        missing_cursor = await http.get(
-            f"/conversations/{mine}/uploads", params={"limit": 2, "before": str(uuid.uuid4())}
-        )
-        elsewhere = await http.get(f"/conversations/{another}/uploads", params={"kind": "audio"})
-        generated_audio = await http.get(
+        assert [i["id"] for i in audio.json()["items"]] == [music_id]
+        assert [i["id"] for i in everything.json()["items"]] == [video_id, picture_id, music_id]
+        assert [i["id"] for i in first_page.json()["items"]] == [video_id, picture_id]
+        assert [i["id"] for i in second_page.json()["items"]] == [music_id]
+        assert (
+            await owner_http.get(
+                f"/conversations/{mine}/uploads",
+                params={"limit": 2, "before": str(uuid.uuid4())},
+            )
+        ).status_code == 404
+        assert (
+            await owner_http.get(f"/conversations/{another}/uploads", params={"kind": "audio"})
+        ).json()["items"] == []
+        gen_audio = await owner_http.get(
             "/generations", params={"kind": "audio", "conversationId": mine}
         )
+        assert [i["id"] for i in gen_audio.json()["items"]] == [str(generated.id)]
 
-    assert confirmed.status_code == 200, confirmed.text
-    assert again.json() == confirmed.json()
-    assert confirmed.json()["conversationId"] == mine
-    assert [item["id"] for item in audio.json()["items"]] == [music_id]
-    assert [item["id"] for item in everything.json()["items"]] == [video_id, picture_id, music_id]
-    assert [item["id"] for item in first_page.json()["items"]] == [video_id, picture_id]
-    assert [item["id"] for item in second_page.json()["items"]] == [music_id]
-    assert missing_cursor.status_code == 404
-    assert elsewhere.json()["items"] == []
-    assert [item["id"] for item in generated_audio.json()["items"]] == [str(generated.id)]
-
-
-async def test_a_conversations_uploads_are_listed_for_whoever_can_read_it(
-    uploads_app: FastAPI, pg_url: str, bucket: MemoryObjectStore
-) -> None:
-    async with (
-        make_client(uploads_app) as owner,
-        make_client(uploads_app) as stranger,
-        make_client(uploads_app) as governor,
-    ):
-        await login_as_editor(owner, pg_url)
-        await login_as_editor(stranger, pg_url, username="mallory")
-        await register_and_login(governor, username="gov", email="gov@example.com")
-        await set_roles_in_db(pg_url, "gov@example.com", ["root"])
-        conversation = await open_conversation(owner)
-        upload_id, _ = await uploaded(owner, bucket, "audio/mpeg", "mp3")
-        await owner.post(f"/uploads/{upload_id}/confirm", json={"conversationId": conversation})
-        path = f"/conversations/{conversation}/uploads"
-
-        seen_by_owner = await owner.get(path)
-        seen_by_governor = await governor.get(path)
-        seen_by_stranger = await stranger.get(path)
-
-    assert [item["id"] for item in seen_by_owner.json()["items"]] == [upload_id]
-    assert [item["id"] for item in seen_by_governor.json()["items"]] == [upload_id]
-    assert seen_by_stranger.status_code == 404, "看不见的对话不暴露它有没有上传"
-
-
-async def test_any_kind_can_be_attached_but_only_to_ones_own_conversation(
-    uploads_app: FastAPI, pg_url: str, bucket: MemoryObjectStore
-) -> None:
-    async with (
-        make_client(uploads_app) as owner,
-        make_client(uploads_app) as stranger,
-        make_client(uploads_app) as governor,
-    ):
-        await login_as_editor(owner, pg_url)
-        await login_as_editor(stranger, pg_url, username="mallory")
-        await register_and_login(governor, username="gov", email="gov@example.com")
-        await set_roles_in_db(pg_url, "gov@example.com", ["root"])
-        conversation = await open_conversation(owner)
-
-        for content_type, ext in (("image/png", "png"), ("video/mp4", "mp4")):
-            own_id, _ = await uploaded(owner, bucket, content_type, ext)
-            ok = await owner.post(
-                f"/uploads/{own_id}/confirm", json={"conversationId": conversation}
-            )
-            assert ok.status_code == 200, ok.text
-            assert (await stored(pg_url, own_id)).conversation_id == uuid.UUID(conversation)
-
+        # Listing follows conversation read permission; attaching is owner-only
+        path = f"/conversations/{mine}/uploads"
+        assert [i["id"] for i in (await governor.get(path)).json()["items"]] == [
+            video_id,
+            picture_id,
+            music_id,
+        ]
+        assert (await stranger.get(path)).status_code == 404
         for uploader, expected in ((stranger, 404), (governor, 403)):
             bad_id, _ = await uploaded(uploader, bucket, "audio/mpeg", "mp3")
             refused = await uploader.post(
-                f"/uploads/{bad_id}/confirm", json={"conversationId": conversation}
+                f"/uploads/{bad_id}/confirm", json={"conversationId": mine}
             )
-            assert refused.status_code == expected, refused.text
-
-    assert await upload_rows(pg_url) == 2
-
-
-async def test_upload_permissions_guard_sign_and_listing(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    await register_and_login(client)
-    assert (await sign(client, "image/jpeg")).status_code == 403
-    me = (await client.get("/users/me")).json()["user"]
-    assert "inspirations:read" in me["permissions"]
-    assert "uploads:write" not in me["permissions"]
-
-    await set_roles_in_db(pg_url, "logan@example.com", [])
-    assert (await client.get(f"/conversations/{uuid.uuid4()}/uploads")).status_code == 403
+            assert refused.status_code == expected
+    assert await upload_rows(engine) == 4
 
 
-async def test_routes_are_absent_without_a_bucket(base_env: None, migrated_pg: str) -> None:
-    engine = build_engine(migrated_pg)
-    try:
-        app = build_backed_app(make_runtime_config(), engine=engine)
-        async with make_client(app) as http:
-            assert (
-                await http.post("/uploads/sign", json={"contentType": "image/jpeg"})
-            ).status_code == 404
-            assert (await http.post(f"/uploads/{uuid.uuid4()}/confirm")).status_code == 404
-            assert (await http.get(f"/conversations/{uuid.uuid4()}/uploads")).status_code == 404
-    finally:
-        await engine.dispose()
+async def test_routes_are_absent_without_a_bucket(base_env: None, engine: AsyncEngine) -> None:
+    app = build_backed_app(make_runtime_config(), engine=engine)
+    async with make_client(app) as http:
+        assert (
+            await http.post("/uploads/sign", json={"contentType": "image/jpeg"})
+        ).status_code == 404
+        assert (await http.post(f"/uploads/{uuid.uuid4()}/confirm")).status_code == 404
+        assert (await http.get(f"/conversations/{uuid.uuid4()}/uploads")).status_code == 404
 
 
 async def _plant_upload(

@@ -55,17 +55,26 @@ class FakeServices:
                 return self.response
             if str(request.url) == GENERATED_URL:
                 self.downloads.append(request)
-                if self.audio is None:
-                    return httpx.Response(403)
-                return httpx.Response(200, content=self.audio)
+                return (
+                    httpx.Response(403)
+                    if self.audio is None
+                    else httpx.Response(200, content=self.audio)
+                )
             return httpx.Response(404)
 
         return httpx.MockTransport(handler)
 
 
-def _padded_music() -> bytes:
+@pytest.fixture(scope="module")
+def sample_audio() -> dict[str, bytes]:
     with TemporaryDirectory(prefix="music-fixture-") as tmp:
-        return synthesize_padded_music(Path(tmp) / "generated.wav", lead=1.0, body=3.0, tail=1.5)
+        root = Path(tmp)
+        return {
+            "padded": synthesize_padded_music(root / "padded.wav", lead=1.0, body=3.0, tail=1.5),
+            "silent": synthesize_padded_music(
+                root / "silent.wav", lead=1.0, body=1.0, tail=1.0, volume=0
+            ),
+        }
 
 
 def _provider(services: FakeServices, bucket: FakeBucket) -> QwenMusicProvider:
@@ -80,13 +89,14 @@ def _provider(services: FakeServices, bucket: FakeBucket) -> QwenMusicProvider:
 async def _submit_and_fail(services: FakeServices, bucket: FakeBucket) -> ProviderError:
     with pytest.raises(ProviderError) as raised:
         await _provider(services, bucket).submit(make_music())
-    assert bucket.written == {}, "失败就不留产物"
-    assert SIGNATURE not in str(raised.value), "模型给的签名地址不进错误信息"
+    assert bucket.written == {} and SIGNATURE not in str(raised.value)
     return raised.value
 
 
-async def test_sends_the_prompt_as_is_then_stores_the_normalized_music() -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), _padded_music())
+async def test_sends_the_prompt_as_is_then_stores_the_normalized_music(
+    sample_audio: dict[str, bytes],
+) -> None:
+    services = FakeServices(httpx.Response(200, json=_generated()), sample_audio["padded"])
     bucket = FakeBucket()
     job: GenerationJob = make_music()
     provider = _provider(services, bucket)
@@ -104,21 +114,22 @@ async def test_sends_the_prompt_as_is_then_stores_the_normalized_music() -> None
             "sample_rate": 48000,
             "channels": 2,
         },
-    }, "提示词原样发出，不补任何文字"
+    }
     key = f"iclip/agent/generated-music/{job.id}.m4a"
     assert submission.output_url == bucket.public_url(key)
     assert bucket.objects[key].content_type == "audio/mp4"
     content, _ = bucket.written[key]
-    assert submission.duration_ms is not None
-    assert abs(submission.duration_ms - 3000) <= 50, "时长是规整后量的，不是模型报的 5.5 秒"
+    assert submission.duration_ms is not None and abs(submission.duration_ms - 3000) <= 50
     assert abs(await duration_ms_of(content) - submission.duration_ms) <= 50
     assert submission.provider_task_id == "req-7"
-    assert SIGNATURE not in (submission.output_url or ""), "不留模型给的临时地址"
+    assert SIGNATURE not in (submission.output_url or "")
 
 
-@pytest.mark.parametrize(
-    ("response", "code"),
-    [
+async def test_music_provider_classifies_upstream_request_id_media_store_and_poll_failures(
+    sample_audio: dict[str, bytes],
+) -> None:
+    # Upstream HTTP/JSON/transport failures (no audio download needed)
+    cases: tuple[tuple[httpx.Response | Exception, str], ...] = (
         (
             httpx.Response(
                 400, json={"code": "CLIENT_ERROR", "message": "text_prompt exceeds 3000"}
@@ -133,92 +144,51 @@ async def test_sends_the_prompt_as_is_then_stores_the_normalized_music() -> None
         (httpx.Response(200, json=_generated(url="not-a-url")), "PROVIDER_MALFORMED"),
         (httpx.ReadTimeout("等不到"), "PROVIDER_RESULT_UNKNOWN"),
         (httpx.ConnectError("连不上"), "PROVIDER_UNREACHABLE"),
-    ],
-    ids=[
-        "拒绝",
-        "限流",
-        "5xx",
-        "不是 JSON",
-        "根不是对象",
-        "没有音频",
-        "地址不合法",
-        "读超时",
-        "连不上",
-    ],
-)
-async def test_service_failures_carry_a_code_that_tells_whether_it_was_received(
-    response: httpx.Response | Exception, code: str
-) -> None:
-    services = FakeServices(response, _padded_music())
+    )
+    for response, code in cases:
+        services = FakeServices(response, audio=None)
+        failure = await _submit_and_fail(services, FakeBucket())
+        assert failure.code == code and len(services.generations) == 1
 
-    failure = await _submit_and_fail(services, FakeBucket())
-
-    assert failure.code == code
-    assert len(services.generations) == 1, "只发一次，不自己重试"
-
-
-@pytest.mark.parametrize(
-    "request_id_fields",
-    [{}, {"request_id": ""}, {"request_id": " \t\n"}, {"request_id": None}, {"request_id": 42}],
-    ids=["missing", "empty", "whitespace", "null", "number"],
-)
-async def test_an_invalid_request_id_fails_before_the_result_is_fetched_or_stored(
-    request_id_fields: dict[str, Any],
-) -> None:
-    body = {key: value for key, value in _generated().items() if key != "request_id"}
-    services = FakeServices(httpx.Response(200, json=body | request_id_fields), _padded_music())
-
-    failure = await _submit_and_fail(services, FakeBucket())
-
-    assert failure.code == "PROVIDER_MALFORMED"
-    assert "request_id" in str(failure)
-    assert services.downloads == [], "回执不合格就不去取模型给的音频"
-    assert len(services.generations) == 1, "缺少有效回执也不能重投生成"
-
-
-async def test_a_result_that_cannot_be_downloaded_fails_without_its_address() -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), audio=None)
-
-    failure = await _submit_and_fail(services, FakeBucket())
-
-    assert failure.code == "OUTPUT_DOWNLOAD_FAILED"
-    assert "result.test" not in str(failure)
-    assert len(services.generations) == 1, "已经计费，不重新生成"
-
-
-async def test_a_result_that_cannot_be_normalized_is_a_processing_failure() -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), b"not audio")
-
-    failure = await _submit_and_fail(services, FakeBucket())
-
-    assert failure.code == "MEDIA_PROCESS_FAILED"
-
-
-async def test_all_silence_from_the_model_is_a_processing_failure() -> None:
-    with TemporaryDirectory(prefix="music-fixture-") as tmp:
-        silent = synthesize_padded_music(
-            Path(tmp) / "silent.wav", lead=1.0, body=1.0, tail=1.0, volume=0
+    # Invalid request_id fails before fetching audio
+    base = {k: v for k, v in _generated().items() if k != "request_id"}
+    for bad_id in (
+        {},
+        {"request_id": ""},
+        {"request_id": " \t\n"},
+        {"request_id": None},
+        {"request_id": 42},
+    ):
+        services = FakeServices(httpx.Response(200, json=base | bad_id), audio=None)
+        failure = await _submit_and_fail(services, FakeBucket())
+        assert (failure.code, services.downloads, len(services.generations)) == (
+            "PROVIDER_MALFORMED",
+            [],
+            1,
         )
-    services = FakeServices(httpx.Response(200, json=_generated()), silent)
+        assert "request_id" in str(failure)
 
-    failure = await _submit_and_fail(services, FakeBucket())
+    # Download failure, corrupt audio, all-silence audio, bucket put failure, and poll unsupported
+    dl_services = FakeServices(httpx.Response(200, json=_generated()), audio=None)
+    dl_err = await _submit_and_fail(dl_services, FakeBucket())
+    assert dl_err.code == "OUTPUT_DOWNLOAD_FAILED" and "result.test" not in str(dl_err)
+    assert len(dl_services.generations) == 1
 
-    assert failure.code == "MEDIA_PROCESS_FAILED"
+    for bad_audio in (b"not audio", sample_audio["silent"]):
+        failure = await _submit_and_fail(
+            FakeServices(httpx.Response(200, json=_generated()), bad_audio), FakeBucket()
+        )
+        assert failure.code == "MEDIA_PROCESS_FAILED"
 
+    broken_bucket = FakeBucket()
+    broken_bucket.put_fails = True
+    store_err = await _submit_and_fail(
+        FakeServices(httpx.Response(200, json=_generated()), sample_audio["padded"]), broken_bucket
+    )
+    assert store_err.code == "OUTPUT_STORE_FAILED"
 
-async def test_a_bucket_that_refuses_the_music_fails_the_generation() -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), _padded_music())
-    bucket = FakeBucket()
-    bucket.put_fails = True
-
-    failure = await _submit_and_fail(services, bucket)
-
-    assert failure.code == "OUTPUT_STORE_FAILED"
-
-
-async def test_there_is_no_polling_phase() -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), None)
-
-    with pytest.raises(ProviderError) as raised:
-        await _provider(services, FakeBucket()).poll(make_music())
-    assert raised.value.code == "PROVIDER_POLL_UNSUPPORTED"
+    with pytest.raises(ProviderError) as poll_err:
+        await _provider(
+            FakeServices(httpx.Response(200, json=_generated()), None), FakeBucket()
+        ).poll(make_music())
+    assert poll_err.value.code == "PROVIDER_POLL_UNSUPPORTED"
