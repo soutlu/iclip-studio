@@ -6,17 +6,17 @@
 
 以下命令在 `web/` 目录下执行（Node.js 与 pnpm 版本以 [package.json](package.json) 的 `engines` 和 `packageManager` 为准）：
 
-| 命令                                | 用途                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------- |
-| `pnpm dev`                          | 启动连接真实后端的开发服务器（自定义端口与代理目标见 [README](README.md#启动参数)） |
-| `pnpm dev:mock`                     | 启动纯前端 MSW Mock 环境（未定义 Mock 的 API 请求会直接报错）                       |
-| `pnpm ci:check`                     | 运行全套前端检查（格式、ESLint、设计系统、死代码、合同对齐、类型检查与单元测试）    |
-| `pnpm verify`                       | 运行 `ci:check` 并执行一次生产构建（不含 E2E 测试）                                 |
-| `pnpm test`                         | 运行 Vitest 单元测试与组件测试                                                      |
-| `pnpm test:e2e`                     | 运行 Playwright 端到端测试（本地自动启动 `dev:mock`）                               |
-| `pnpm build` / `pnpm serve`         | 执行生产构建 / 本地预览构建产物                                                     |
-| `pnpm contract:generate`            | 根据后端导出的 `openapi.json` 生成前端 TypeScript 类型与 Zod Schema                 |
-| `pnpm format` / `pnpm format:check` | 运行 Prettier 格式化代码 / 检查格式                                                 |
+| 命令                                | 用途                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                          | 启动连接真实后端的开发服务器（自定义端口与代理目标见 [README](README.md#启动参数)）                                                 |
+| `pnpm dev:mock`                     | 启动纯前端 MSW Mock 环境（未定义 Mock 的 API 请求会直接报错）                                                                       |
+| `pnpm ci:check`                     | 运行全套前端检查（格式、ESLint、设计系统、死代码、合同对齐、类型检查与单元测试；本地受[限流锁](../AGENTS.md#本地按需验证原则)限制） |
+| `pnpm verify`                       | 运行 `ci:check` 并执行一次生产构建（不含 E2E 测试；本地受[限流锁](../AGENTS.md#本地按需验证原则)限制）                              |
+| `pnpm test`                         | 运行 Vitest 单元测试与组件测试（本地受[限流锁](../AGENTS.md#本地按需验证原则)限制）                                                 |
+| `pnpm test:e2e`                     | 运行 Playwright 端到端测试（本地自动启动 `dev:mock`；本地受[限流锁](../AGENTS.md#本地按需验证原则)限制）                            |
+| `pnpm build` / `pnpm serve`         | 执行生产构建 / 本地预览构建产物                                                                                                     |
+| `pnpm contract:generate`            | 根据后端导出的 `openapi.json` 生成前端 TypeScript 类型与 Zod Schema                                                                 |
+| `pnpm format` / `pnpm format:check` | 运行 Prettier 格式化代码 / 检查格式                                                                                                 |
 
 - **环境隔离原则**：连接真实后端（`pnpm dev`）与纯前端 Mock（`pnpm dev:mock`）严格分开运行，不要把局部的 Mock 数据混进默认开发环境。
 
@@ -52,7 +52,7 @@
 
 ## 3. 提交前验证要求
 
-- **修改前端代码**：推送前在 `web/` 下执行 `pnpm ci:static` 和 `pnpm typecheck`，并运行与改动直接相关的 Vitest 测试文件；如果改动了核心用户流程，额外跑对应的 Playwright E2E 用例（全量单测、生产构建与全量 E2E 由 CI 执行，本地无需重复跑 `pnpm ci:check`）。
+- **修改前端代码**：推送前在 `web/` 下执行 `pnpm ci:static` 和 `pnpm typecheck`，并运行与改动直接相关的 Vitest 测试文件；如果改动了跨页面的主流程，额外跑对应的 Playwright E2E 用例（全量单测、生产构建与全量 E2E 只在 CI 执行，`pnpm ci:check` 与 `pnpm verify` 在本地会被[限流锁](../AGENTS.md#本地按需验证原则)拦下）。
 - **新增功能或修改交互**：按[测试分层规范](docs/frontend-implementation.md#测试)补充或更新对应测试；仅修改文档或纯文案时，检查格式（`pnpm format:check`）与链接（根目录 `make docs-check`）即可。
 - **修改 UI 样式与布局**：需同时检查桌面端与移动端宽度、浅色与深色主题、键盘无障碍操作以及中文长文本折行；验收截图统一保存到 `.artifacts/design-qa/`（正式 E2E 测试代码中只写断言，不留截图调用）。
 - **修改 Nginx 反代配置**：需验证 `/api` 路径前缀剥离、`/api/ws` WebSocket 协议升级以及同源 `Host` / `Origin` 头传递（详见[跨端合同](../contract/conventions.md)）。
