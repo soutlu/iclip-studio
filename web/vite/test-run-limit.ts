@@ -7,7 +7,7 @@ export const isTestRunLimited = (): boolean =>
 
 /** 拦下时的后半句：该只跑哪些，附一条能照抄的命令。 */
 export const narrowRunHint = (noun: string, example: string): string =>
-  `只点名跑你新写或改过的${noun}，例如 ${example}；其余交给 CI。`
+  `只点名跑本次新写或改过的${noun}（例如 ${example}）；未涉及时跑完静态与类型检查即可推送交由 CI，勿分批循环跑全套。`
 
 interface OverLimit {
   limit: number

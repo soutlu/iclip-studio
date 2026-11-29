@@ -4,7 +4,8 @@ import { isTestRunLimited, narrowRunHint, overLimitMessage } from './test-run-li
 
 const MAX_TESTS = 10
 const NOUN = '端到端用例'
-const EXAMPLE = 'pnpm test:e2e e2e/audit.spec.ts'
+const BARE_EXAMPLE = 'pnpm test:e2e e2e/audit.spec.ts'
+const FILTER_EXAMPLE = 'pnpm test:e2e e2e/final-cut-editor.spec.ts -g "关键词"'
 
 const stop = (message: string): never => {
   console.error(message)
@@ -42,12 +43,12 @@ export const checkE2eCommand = (): void => {
   // 这几种不是直接开跑：列用例、看帮助、打开 UI 模式由人挑着跑。
   if (args.some((arg) => ['--list', '--help', '-h', '--ui'].includes(arg))) return
   if (args.some((arg) => optionName(arg) === '--reporter')) {
-    stop(`本地跑端到端测试不接受 --reporter，去掉它。${narrowRunHint(NOUN, EXAMPLE)}`)
+    stop('本地跑端到端测试不接受 --reporter（会覆盖用例计数门禁），去掉它再跑。')
   }
   // 宁可放过：带了任何不以 - 开头的词（文件、行号或某个选项的取值）或筛选选项都不算裸跑，
   // 漏掉的由下面的 reporter 按实际条数兜住，只是多启动一次测试服务。
   const bare = args.every((arg) => arg.startsWith('-') && !FILTER_OPTIONS.has(optionName(arg)))
-  if (bare) stop(`本地不整套跑端到端测试。${narrowRunHint(NOUN, EXAMPLE)}`)
+  if (bare) stop(`本地不整套跑端到端测试。${narrowRunHint(NOUN, BARE_EXAMPLE)}`)
 }
 
 /** 用例加载完后按实际选中的条数拦；CI 上、解锁时不拦，`--list` 也会走到这里，同样不拦。 */
@@ -57,7 +58,13 @@ export default class E2eTestLimitReporter implements Reporter {
     const selected = suite.allTests().length
     if (selected <= MAX_TESTS) return
     stop(
-      overLimitMessage({ limit: MAX_TESTS, selected, measure: '条', noun: NOUN, example: EXAMPLE }),
+      overLimitMessage({
+        limit: MAX_TESTS,
+        selected,
+        measure: '条',
+        noun: NOUN,
+        example: FILTER_EXAMPLE,
+      }),
     )
   }
 }

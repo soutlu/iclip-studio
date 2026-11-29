@@ -58,8 +58,9 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     if len(selected) > MAX_LOCAL_FILES:
         raise pytest.UsageError(
             f"本地一次最多跑 {MAX_LOCAL_FILES} 个集成测试文件，这次选中了 {len(selected)} 个。"
-            "只点名跑你新写或改过的集成测试文件，例如 "
-            "uv run pytest tests/integration_no_llm/agents/test_agent_deps.py；其余交给 CI。"
+            "只点名跑本次新写或改过的集成测试文件（例如 "
+            "uv run pytest tests/integration_no_llm/agents/test_agent_deps.py）；"
+            "未涉及时跑完静态与类型检查即可推送交由 CI，勿分批循环跑全套。"
         )
 
 
