@@ -204,7 +204,7 @@ jobs:
     if: needs.scope.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 按 CI 实际耗时分组；每组独占 runner 和 Postgres，组内清表的用例仍串行执行。
+    # 按 CI 实际耗时均衡分 2 组；每组独占 runner 与 Postgres 容器，组内通过 pytest-xdist 4 进程各克隆独立库并行执行。
     strategy:
       fail-fast: false
       matrix:
@@ -219,7 +219,6 @@ jobs:
               tests/integration_no_llm/skills
               tests/integration_no_llm/model_providers
               tests/integration_no_llm/runtime_calls
-              tests/integration_no_llm/runtime_internal
               tests/integration_no_llm/identity
               tests/integration_no_llm/mcp_servers
           - group: domains-media
@@ -232,7 +231,6 @@ jobs:
               --ignore=tests/integration_no_llm/skills
               --ignore=tests/integration_no_llm/model_providers
               --ignore=tests/integration_no_llm/runtime_calls
-              --ignore=tests/integration_no_llm/runtime_internal
               --ignore=tests/integration_no_llm/identity
               --ignore=tests/integration_no_llm/mcp_servers
               tests/integration_no_llm/conversations/test_whole_film_export.py
@@ -250,7 +248,7 @@ jobs:
           - 5432:5432
         options: >-
           --tmpfs /var/lib/postgresql/data
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd pg_isready --health-interval 1s --health-timeout 2s --health-retries 30
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/iclip_test
     steps:
@@ -258,9 +256,11 @@ jobs:
       - uses: ./.github/actions/setup-server
         with:
           cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
+      # 仅 domains-media 含真实音视频与 OpenAPI 媒体装配测试，app-runtime 跳过 ffmpeg 安装。
       - uses: ./.github/actions/setup-ffmpeg
+        if: matrix.group == 'domains-media'
       - name: Run integration tests
-        run: uv run pytest ${{ matrix.tests }} -m integration_no_llm --durations=10
+        run: uv run pytest ${{ matrix.tests }} -m integration_no_llm -n 4 --dist loadscope --durations=10
       # 合同导出会装配媒体能力，需要本 job 已安装的 ffmpeg。
       - name: Check OpenAPI contract
         if: matrix.group == 'domains-media'

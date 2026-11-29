@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 
+import psycopg
+from psycopg import sql as psycopg_sql
 from sqlalchemy import text
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.pool import NullPool
 
@@ -75,6 +79,7 @@ async def truncate_clean(
                 "SELECT DISTINCT l.pid, a.state, left(a.query, 160) AS query "
                 "FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
                 "WHERE l.locktype = 'relation' AND l.pid <> pg_backend_pid() "
+                "AND a.datname = current_database() "
                 "AND l.relation = ANY(CAST(:tables AS text[])::regclass[])"
             ),
             {"tables": list(tables)},
@@ -105,11 +110,65 @@ async def connected(url: str) -> AsyncGenerator[AsyncConnection]:
         await engine.dispose()
 
 
+_WORKER_ID_RE = re.compile(r"^[a-z0-9_]+$")
+
+
+def _admin_dsn(url: URL) -> str:
+    return url.set(drivername="postgresql", database="postgres").render_as_string(
+        hide_password=False
+    )
+
+
+def clone_worker_database(template_url: str, worker_id: str) -> str:
+    """从已迁移的模板库克隆一份按 xdist worker 隔离的测试库，返回对应连接串。"""
+    if not _WORKER_ID_RE.fullmatch(worker_id):
+        raise ValueError(f"非法的 pytest-xdist worker_id: {worker_id!r}")
+    parsed = make_url(template_url)
+    template_db = parsed.database
+    if not template_db:
+        raise ValueError("TEST_DATABASE_URL 必须包含数据库名")
+    worker_db = f"{template_db}_{worker_id}"
+    with psycopg.connect(_admin_dsn(parsed), autocommit=True) as conn:
+        # 确保模板库上没有迁移阶段的残留连接，否则 CREATE DATABASE ... TEMPLATE 会报错。
+        conn.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = %s AND pid <> pg_backend_pid()",
+            (template_db,),
+        )
+        conn.execute(
+            psycopg_sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                psycopg_sql.Identifier(worker_db)
+            )
+        )
+        conn.execute(
+            psycopg_sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                psycopg_sql.Identifier(worker_db),
+                psycopg_sql.Identifier(template_db),
+            )
+        )
+    return parsed.set(database=worker_db).render_as_string(hide_password=False)
+
+
+def drop_worker_database(worker_url: str) -> None:
+    parsed = make_url(worker_url)
+    worker_db = parsed.database
+    if not worker_db:
+        return
+    with psycopg.connect(_admin_dsn(parsed), autocommit=True) as conn:
+        conn.execute(
+            psycopg_sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                psycopg_sql.Identifier(worker_db)
+            )
+        )
+
+
 __all__ = [
     "AGENT_RUNTIME_TABLES",
     "APP_TABLES",
     "LOCK_TIMEOUT",
+    "clone_worker_database",
     "connected",
+    "drop_worker_database",
     "reset_database",
     "truncate_clean",
 ]

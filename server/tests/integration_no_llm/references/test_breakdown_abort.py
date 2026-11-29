@@ -55,6 +55,7 @@ async def _until_a_query_waits_on_the_lock(lock: AsyncConnection) -> None:
             await lock.execute(
                 text(
                     "select count(*) from pg_stat_activity where wait_event_type = 'Lock'"
+                    " and datname = current_database()"
                     " and query ilike '%reference_videos%' and pid <> pg_backend_pid()"
                 )
             )
