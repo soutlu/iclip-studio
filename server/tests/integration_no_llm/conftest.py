@@ -125,9 +125,10 @@ async def _reset(url: str) -> None:
 
 @pytest.fixture
 async def engine(migrated_pg: str) -> AsyncGenerator[AsyncEngine]:
-    await _reset(migrated_pg)
     engine = build_engine(migrated_pg)
     try:
+        async with engine.begin() as conn:
+            await reset_database(conn)
         yield engine
     finally:
         await engine.dispose()

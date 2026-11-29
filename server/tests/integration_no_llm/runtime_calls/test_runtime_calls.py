@@ -40,20 +40,14 @@ def answer_of(response: httpx.Response) -> tuple[int, bytes, str | None]:
     return response.status_code, response.content, response.headers.get("content-type")
 
 
-async def test_a_404_is_the_runtimes_answer_unchanged(
+async def test_runtime_admin_relay_preserves_errors_and_binary_exports(
     client: httpx.AsyncClient, direct: httpx.AsyncClient
 ) -> None:
-    path = "/skills/00000000-0000-0000-0000-0000000000a1"
+    missing_path = "/skills/00000000-0000-0000-0000-0000000000a1"
+    missing = await client.get(missing_path)
+    assert missing.status_code == 404
+    assert answer_of(missing) == answer_of(await direct.get(missing_path))
 
-    relayed = await client.get(path)
-
-    assert relayed.status_code == 404
-    assert answer_of(relayed) == answer_of(await direct.get(path))
-
-
-async def test_a_blocked_publish_carries_the_runtimes_problem_list_unchanged(
-    client: httpx.AsyncClient, direct: httpx.AsyncClient
-) -> None:
     created = await client.post("/agents", json={"id": "director", "name": "导演"})
     assert created.status_code == 201, created.text
     saved = await client.put(
@@ -71,43 +65,36 @@ async def test_a_blocked_publish_carries_the_runtimes_problem_list_unchanged(
         },
     )
     assert saved.status_code == 200, saved.text
-    body = {"lockVersion": saved.json()["draft"]["lockVersion"]}
-
-    relayed = await client.post("/agents/director/versions", json=body)
-
-    assert relayed.status_code == 422
-    assert relayed.json()["problems"]
-    assert answer_of(relayed) == answer_of(
-        await direct.post("/agents/director/versions", json=body)
+    publish_body = {"lockVersion": saved.json()["draft"]["lockVersion"]}
+    blocked = await client.post("/agents/director/versions", json=publish_body)
+    assert blocked.status_code == 422
+    assert blocked.json()["problems"]
+    assert answer_of(blocked) == answer_of(
+        await direct.post("/agents/director/versions", json=publish_body)
     )
 
-
-async def test_an_export_carries_the_runtimes_filename(
-    client: httpx.AsyncClient, direct: httpx.AsyncClient
-) -> None:
-    created = await client.post(
+    skill = await client.post(
         "/skills", json={"name": "pdf-tools", "displayName": "PDF 工具", "description": "处理 PDF"}
     )
-    assert created.status_code == 201, created.text
-    base = f"/skills/{created.json()['id']}"
+    assert skill.status_code == 201, skill.text
+    base = f"/skills/{skill.json()['id']}"
     assert (await client.post(f"{base}/versions", json={})).status_code == 201
 
-    relayed = await client.get(f"{base}/export")
+    exported = await client.get(f"{base}/export")
     straight = await direct.get(f"{base}/export")
-
-    assert relayed.status_code == 200
-    assert relayed.headers["content-type"] == straight.headers["content-type"] == "application/zip"
-    assert relayed.headers["content-disposition"] == straight.headers["content-disposition"]
+    assert exported.status_code == 200
+    assert exported.headers["content-type"] == straight.headers["content-type"] == "application/zip"
+    assert exported.headers["content-disposition"] == straight.headers["content-disposition"]
 
     imported = await client.post(
         "/skills/import",
         params={"dryRun": "true"},
-        files={"file": ("pdf-tools.zip", relayed.content, "application/zip")},
+        files={"file": ("pdf-tools.zip", exported.content, "application/zip")},
     )
     checked = await direct.post(
         "/skills/import",
         params={"dryRun": "true"},
-        files={"file": ("pdf-tools.zip", relayed.content, "application/zip")},
+        files={"file": ("pdf-tools.zip", exported.content, "application/zip")},
     )
     assert imported.status_code == 200, imported.text
     assert answer_of(imported) == answer_of(checked)
@@ -124,39 +111,47 @@ def _assert_unavailable(answered: httpx.Response) -> None:
     assert RUNTIME_APP_KEY not in answered.text
 
 
-@pytest.mark.parametrize("mode", ["wrong-key", "unreachable"])
 async def test_runtime_rejection_and_unreachability_surface_as_503_without_leaking_keys(
     base_env: None,
     engine: AsyncEngine,
     migrated_pg: str,
     monkeypatch: pytest.MonkeyPatch,
-    mode: str,
 ) -> None:
-    if mode == "wrong-key":
-        monkeypatch.setenv("RUNTIME_APP_KEY", WRONG_KEY)
-        broken_app = build_backed_app(make_runtime_config(), engine=engine)
-    else:
-        broken_app = build_app(
-            make_runtime_config(), engine=engine, runtime_transport=httpx.MockTransport(_refuse)
-        )
+    unreachable_app = build_app(
+        make_runtime_config(), engine=engine, runtime_transport=httpx.MockTransport(_refuse)
+    )
+    monkeypatch.setenv("RUNTIME_APP_KEY", WRONG_KEY)
+    wrong_key_app = build_backed_app(make_runtime_config(), engine=engine)
 
-    async with make_client(broken_app) as editor, make_client(broken_app) as root_client:
-        await login_as_editor(editor, migrated_pg)
-        await register_and_login(root_client, username="root", email="root@example.com")
-        await set_roles_in_db(migrated_pg, "root@example.com", ["root"])
+    editor_cookies: httpx.Cookies | None = None
+    root_cookies: httpx.Cookies | None = None
+    for mode, broken_app in (("unreachable", unreachable_app), ("wrong-key", wrong_key_app)):
+        async with make_client(broken_app) as editor, make_client(broken_app) as root_client:
+            if editor_cookies is None:
+                await login_as_editor(editor, migrated_pg)
+                await register_and_login(root_client, username="root", email="root@example.com")
+                await set_roles_in_db(migrated_pg, "root@example.com", ["root"])
+                editor_cookies = httpx.Cookies(editor.cookies)
+                root_cookies = httpx.Cookies(root_client.cookies)
+            else:
+                editor.cookies.update(editor_cookies)
+                assert root_cookies is not None
+                root_client.cookies.update(root_cookies)
 
-        with capture_logs() as logs:
-            listed = await editor.get("/conversations/agents")
-            created = await editor.post("/conversations", json={"agentId": "director"})
-            relayed = await root_client.get("/skills")
+            with capture_logs() as logs:
+                listed = await editor.get("/conversations/agents")
+                created = await editor.post("/conversations", json={"agentId": "director"})
+                relayed = await root_client.get("/skills")
 
-    for answered in (listed, created, relayed):
-        _assert_unavailable(answered)
-    assert WRONG_KEY not in repr(logs)
-    assert RUNTIME_APP_KEY not in repr(logs)
-    if mode == "wrong-key":
-        rejected = [entry for entry in logs if entry["event"] == REJECTED]
-        assert [(entry["log_level"], entry["status"]) for entry in rejected] == [("error", 401)] * 3
-        assert not [entry for entry in logs if entry["event"] == UNAVAILABLE]
-    else:
-        assert len([entry for entry in logs if entry["event"] == UNAVAILABLE]) == 3
+        for answered in (listed, created, relayed):
+            _assert_unavailable(answered)
+        assert WRONG_KEY not in repr(logs)
+        assert RUNTIME_APP_KEY not in repr(logs)
+        if mode == "wrong-key":
+            rejected = [entry for entry in logs if entry["event"] == REJECTED]
+            assert [(entry["log_level"], entry["status"]) for entry in rejected] == [
+                ("error", 401)
+            ] * 3
+            assert not [entry for entry in logs if entry["event"] == UNAVAILABLE]
+        else:
+            assert len([entry for entry in logs if entry["event"] == UNAVAILABLE]) == 3

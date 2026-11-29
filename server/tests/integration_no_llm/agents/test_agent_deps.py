@@ -70,31 +70,13 @@ async def tools_said(
     ]
 
 
-def said_by(reported: list[str], *, among: set[str]) -> list[str]:
-
-    return [value for value in reported if value in among]
-
-
-async def test_tool_receives_the_caller_as_the_run_owner(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    alpha = await register_and_login(client, username="caller-alpha", email="alpha@example.com")
-    await set_roles_in_db(pg_url, "alpha@example.com", ["editor"])
-
-    conversation_id = await new_conversation(client, AGENT_ID)
-
-    reported = await tools_said(client, "prm-whoami", conversation_id=conversation_id)
-    assert alpha in reported
-    assert conversation_id in reported
-
-
-async def test_each_run_carries_its_own_owner(
+async def test_browser_runs_carry_distinct_owner_conversation_and_username(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
-
     alpha = await register_and_login(client, username="caller-alpha", email="alpha@example.com")
     await set_roles_in_db(pg_url, "alpha@example.com", ["editor"])
-    mine = await tools_said(client, "prm-mine")
+    cid = await new_conversation(client, AGENT_ID)
+    mine = await tools_said(client, "prm-mine", conversation_id=cid)
 
     async with make_client(app) as other:
         beta = await register_and_login(other, username="caller-beta", email="beta@example.com")
@@ -102,94 +84,63 @@ async def test_each_run_carries_its_own_owner(
         theirs = await tools_said(other, "prm-theirs")
 
     owners = {alpha, beta}
-    assert said_by(mine, among=owners) == [alpha]
-    assert said_by(theirs, among=owners) == [beta]
+    assert cid in mine and "for:caller-alpha" in mine
+    assert [v for v in mine if v in owners] == [alpha]
+    assert [v for v in theirs if v in owners] == [beta]
 
 
-async def test_a_run_whose_owner_was_deactivated_fails_at_start(
+async def test_api_key_run_uses_named_user_and_deactivated_owner_fails_at_start(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
     await register_and_login(client, username="service-bot", email="bot@example.com")
     await set_roles_in_db(pg_url, "bot@example.com", ["root"])
-    issued = await client.post(
-        "/api-keys",
-        json={"name": "relay", "permissions": ["agent:run", "agent:read", "users:act_as"]},
+    plain = await client.post(
+        "/api-keys", json={"name": "relay", "permissions": ["agent:run", "agent:read"]}
     )
-    assert issued.status_code == 201, issued.text
+    act_as = await client.post(
+        "/api-keys",
+        json={"name": "act-as", "permissions": ["agent:run", "agent:read", "users:act_as"]},
+    )
+    assert plain.status_code == act_as.status_code == 201
 
     async with make_client(app) as machine:
-        machine.headers["Authorization"] = f"Bearer {issued.json()['apiKey']['token']}"
-        opened = await machine.post(
+        machine.headers["Authorization"] = f"Bearer {plain.json()['apiKey']['token']}"
+        reported = await tools_said(machine, "prm-behalf-key", user_name="designer-zhang")
+    assert "for:designer-zhang" in reported and "for:service-bot" not in reported
+
+    async with make_client(app) as actor:
+        actor.headers["Authorization"] = f"Bearer {act_as.json()['apiKey']['token']}"
+        opened = await actor.post(
             "/conversations", json={"agentId": AGENT_ID, "userName": "designer-zhang"}
         )
-        assert opened.status_code == 201, opened.text
-        conversation_id = str(opened.json()["conversation"]["id"])
-        await deactivate_in_db(pg_url, "designer-zhang")
-
-        sent = await machine.post(
-            f"/conversations/{conversation_id}/prompts",
+        assert opened.status_code == 201
+        cid = str(opened.json()["conversation"]["id"])
+        async with connected(pg_url) as conn:
+            await conn.execute(
+                text("UPDATE iclip.users SET is_active = false WHERE username = 'designer-zhang'")
+            )
+        sent = await actor.post(
+            f"/conversations/{cid}/prompts",
             json={
                 "prompt_id": "prm-deactivated",
                 "content": [{"type": "text", "text": "你是谁"}],
                 "user_name": "designer-zhang",
             },
         )
-        assert sent.status_code == 200, sent.text
-        await settled(machine, conversation_id)
-        page = (await machine.get(f"/conversations/{conversation_id}/transcript")).json()
+        assert sent.status_code == 200
+        await settled(actor, cid)
+        page = (await actor.get(f"/conversations/{cid}/transcript")).json()
 
-    assert await run_status(pg_url, conversation_id) == "failed"
+    async with connected(pg_url) as conn:
+        status = str(
+            (
+                await conn.execute(
+                    text("SELECT status FROM agent_runtime.agent_jobs WHERE conversation_id = :c"),
+                    {"c": cid},
+                )
+            ).scalar_one()
+        )
+    assert status == "failed"
     assert [
-        frame
-        for turn in page["items"]
-        for step in turn["steps"]
-        for frame in step["frames"]
-        if frame["kind"] == "tool"
+        f for t in page["items"] for s in t["steps"] for f in s["frames"] if f["kind"] == "tool"
     ] == []
-
-
-async def deactivate_in_db(pg_url: str, username: str) -> None:
-    async with connected(pg_url) as conn:
-        await conn.execute(
-            text("UPDATE iclip.users SET is_active = false WHERE username = :username"),
-            {"username": username},
-        )
-
-
-async def run_status(pg_url: str, conversation_id: str) -> str:
-    async with connected(pg_url) as conn:
-        row = await conn.execute(
-            text(
-                "SELECT status FROM agent_runtime.agent_jobs"
-                " WHERE conversation_id = :conversation_id"
-            ),
-            {"conversation_id": conversation_id},
-        )
-        return str(row.scalar_one())
-
-
-async def test_browser_run_is_on_behalf_of_the_login_user(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    await register_and_login(client, username="caller-alpha", email="alpha@example.com")
-    await set_roles_in_db(pg_url, "alpha@example.com", ["editor"])
-
-    assert "for:caller-alpha" in await tools_said(client, "prm-behalf-browser")
-
-
-async def test_api_key_run_is_on_behalf_of_the_named_user_not_the_key_owner(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-    await register_and_login(client, username="service-bot", email="bot@example.com")
-    await set_roles_in_db(pg_url, "bot@example.com", ["root"])
-    issued = await client.post(
-        "/api-keys", json={"name": "relay", "permissions": ["agent:run", "agent:read"]}
-    )
-    assert issued.status_code == 201, issued.text
-
-    async with make_client(app) as machine:
-        machine.headers["Authorization"] = f"Bearer {issued.json()['apiKey']['token']}"
-        reported = await tools_said(machine, "prm-behalf-key", user_name="designer-zhang")
-
-    assert "for:designer-zhang" in reported
-    assert "for:service-bot" not in reported

@@ -82,7 +82,7 @@ async def set_default_llm(services: ConfigServices) -> None:
     )
 
 
-async def test_a_missing_or_wrong_bearer_is_401_in_the_error_envelope(
+async def test_hooks_auth_payload_validation_and_gate_rules(
     client: httpx.AsyncClient, engine: AsyncEngine
 ) -> None:
     owner = await plant_user(engine, "logan")
@@ -98,11 +98,6 @@ async def test_a_missing_or_wrong_bearer_is_401_in_the_error_envelope(
         assert (gate.status_code, services.status_code) == (401, 401)
         assert gate.json() == {"detail": "运行时内部接口的令牌不对"}
 
-
-async def test_hook_payload_tolerates_unknown_fields_and_rejects_malformed_bodies(
-    client: httpx.AsyncClient, engine: AsyncEngine
-) -> None:
-    owner = await plant_user(engine, "logan")
     valid: list[tuple[str, dict[str, Any]]] = [
         ("gate", gate_body(owner)),
         (
@@ -117,8 +112,7 @@ async def test_hook_payload_tolerates_unknown_fields_and_rejects_malformed_bodie
             json={**known, "added_later": 1},
             headers=AUTHORIZED,
         )
-        assert hook.status_code == 204, hook.text
-        assert hook.content == b""
+        assert (hook.status_code, hook.content) == (204, b""), hook.text
 
     malformed: list[tuple[str, bytes]] = [
         ("gate", b'{"session_id": "not-a-uuid"}'),
@@ -132,20 +126,10 @@ async def test_hook_payload_tolerates_unknown_fields_and_rejects_malformed_bodie
         assert hook.status_code == 422, hook.text
         assert isinstance(hook.json()["detail"], str)
 
-
-async def test_the_gate_checks_owner_existence_active_state_and_preview_permission(
-    client: httpx.AsyncClient, engine: AsyncEngine
-) -> None:
     unknown = await client.post(
         "/internal/runtime/hooks/gate", json=gate_body(uuid.uuid4()), headers=AUTHORIZED
     )
     assert (unknown.status_code, unknown.json()) == (404, {"detail": "用户不存在"})
-
-    owner = await plant_user(engine, "logan")
-    active = await client.post(
-        "/internal/runtime/hooks/gate", json=gate_body(owner), headers=AUTHORIZED
-    )
-    assert (active.status_code, active.content) == (204, b"")
 
     no_manage = await client.post(
         "/internal/runtime/hooks/gate",
@@ -171,10 +155,26 @@ async def test_the_gate_checks_owner_existence_active_state_and_preview_permissi
     assert (deactivated.status_code, deactivated.json()) == (403, {"detail": "账号已停用"})
 
 
-def test_run_started_records_the_run_broadcasts_activity_and_ignores_unknown_activity_fields(
+def test_run_started_records_broadcasts_and_handles_preview_or_deleted(
     ws_agent_app: FastAPI, pg_url: str
 ) -> None:
     with TestClient(ws_agent_app) as tc:
+        unknown_body = {"session_id": str(uuid.uuid4()), "run_id": "run-preview", "activity": IDLE}
+        assert (
+            tc.post(
+                "/internal/runtime/hooks/run-started", json=unknown_body, headers=AUTHORIZED
+            ).status_code
+            == 404
+        )
+        assert (
+            tc.post(
+                "/internal/runtime/hooks/run-started",
+                json={**unknown_body, "preview": True},
+                headers=AUTHORIZED,
+            ).status_code
+            == 204
+        )
+
         sign_in(tc, pg_url)
         conversation_id = open_conversation(tc)
         marked = tc.put(f"/conversations/{conversation_id}/completion", json={"completed": True})
@@ -207,6 +207,13 @@ def test_run_started_records_the_run_broadcasts_activity_and_ignores_unknown_act
         )
         newer = tc.get(f"/conversations/{conversation_id}").json()["conversation"]
 
+        assert tc.delete(f"/conversations/{conversation_id}").status_code == 204
+        deleted = tc.post(
+            "/internal/runtime/hooks/run-started",
+            json={"session_id": conversation_id, "run_id": "run-late", "activity": IDLE},
+            headers=AUTHORIZED,
+        )
+
     assert updated["session_id"] == conversation_id
     assert updated["payload"]["lastRunId"] == "run-from-runtime"
     assert updated["payload"]["completedAt"] is None
@@ -219,30 +226,6 @@ def test_run_started_records_the_run_broadcasts_activity_and_ignores_unknown_act
     assert datetime.fromisoformat(row["updatedAt"]) > datetime.fromisoformat(before["updatedAt"])
     assert tolerated.status_code == 204, tolerated.text
     assert newer["lastRunId"] == "run-from-newer-runtime"
-
-
-async def test_run_started_handles_preview_and_deleted_conversations(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    unknown_body = {"session_id": str(uuid.uuid4()), "run_id": "run-preview", "activity": IDLE}
-    plain = await client.post(
-        "/internal/runtime/hooks/run-started", json=unknown_body, headers=AUTHORIZED
-    )
-    preview = await client.post(
-        "/internal/runtime/hooks/run-started",
-        json={**unknown_body, "preview": True},
-        headers=AUTHORIZED,
-    )
-    assert (plain.status_code, preview.status_code) == (404, 204)
-
-    await login_as_editor(client, pg_url)
-    conversation_id = await new_conversation(client, AGENT_ID)
-    assert (await client.delete(f"/conversations/{conversation_id}")).status_code == 204
-    deleted = await client.post(
-        "/internal/runtime/hooks/run-started",
-        json={"session_id": conversation_id, "run_id": "run-late", "activity": IDLE},
-        headers=AUTHORIZED,
-    )
     assert deleted.status_code == 404
 
 

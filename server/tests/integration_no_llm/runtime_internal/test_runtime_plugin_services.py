@@ -72,6 +72,9 @@ LEDGER = ExtractionLedger(
     boards=[LedgerBoard(board=1, url="https://cdn.test/board-1.jpg")],
 )
 GRID_URL = "https://cdn.test/grid.png"
+SHOT_ROUTES = ("generations", "frame-boards", "grid-cuts")
+BREAKDOWN_ROUTES = ("reference-breakdowns",)
+UNUSED = object()
 
 
 def internal_app(plugins: RuntimePluginServices) -> FastAPI:
@@ -88,9 +91,6 @@ def internal_app(plugins: RuntimePluginServices) -> FastAPI:
         )
     )
     return app
-
-
-UNUSED = object()
 
 
 def services(
@@ -142,18 +142,48 @@ def submission(request: ImageRequest, user_id: uuid.UUID = OWNER.user_id) -> dic
     }
 
 
-async def test_an_image_is_submitted_and_read_back_through_the_adapter(
+async def test_image_generation_adapter_submits_validates_and_checks_owner(
     engine: AsyncEngine,
 ) -> None:
+    async def deactivated(_user_id: uuid.UUID) -> Principal:
+        raise AuthenticationFailed("账号已停用")
+
+    repo = SqlGenerationRepository(engine)
+    async with client_for(
+        internal_app(
+            services(generations=GenerationsAdapter(film_image_service(engine), FakePrincipals()))
+        )
+    ) as client:
+        missing = await client.post(
+            "/internal/runtime/plugins/generations", json=submission(image_request())
+        )
+    async with client_for(
+        internal_app(
+            services(generations=GenerationsAdapter(film_image_service(engine), deactivated))
+        )
+    ) as client:
+        stopped = await client.post(
+            "/internal/runtime/plugins/generations", json=submission(image_request())
+        )
+    assert (missing.status_code, missing.json()) == (404, {"detail": "用户不存在"})
+    assert (stopped.status_code, stopped.json()) == (403, {"detail": "账号已停用"})
+    assert await repo.list_for_owner(owner=None, limit=10) == ()
+
     owner_id = await make_user(engine)
     owner = replace(OWNER, user_id=owner_id)
-    repo = SqlGenerationRepository(engine)
-    request = image_request()
-    app = internal_app(
-        services(generations=GenerationsAdapter(film_image_service(engine), FakePrincipals(owner)))
-    )
+    adapter = GenerationsAdapter(film_image_service(engine), FakePrincipals(owner))
+    bad = image_request(aspect_ratio="17:9")
+    with pytest.raises(InvalidImageRequest) as raised:
+        await adapter.submit(owner_id, bad)
 
-    async with client_for(app) as client:
+    request = image_request()
+    async with client_for(internal_app(services(generations=adapter))) as client:
+        refused = await client.post(
+            "/internal/runtime/plugins/generations", json=submission(bad, user_id=owner_id)
+        )
+        assert refused.status_code == 422
+        assert refused.json() == {"detail": str(raised.value)}
+
         submitted = await client.post(
             "/internal/runtime/plugins/generations", json=submission(request, user_id=owner_id)
         )
@@ -169,47 +199,6 @@ async def test_an_image_is_submitted_and_read_back_through_the_adapter(
     assert row.owner_user_id == owner_id
     assert row.conversation_id == uuid.UUID(request.conversation_id)
     assert TypeAdapter(ImageJob).validate_python(read.json()) == job
-
-
-async def test_an_invalid_image_request_is_422_with_the_adapters_own_words(
-    engine: AsyncEngine,
-) -> None:
-    adapter = GenerationsAdapter(film_image_service(engine), FakePrincipals(OWNER))
-    bad = image_request(aspect_ratio="17:9")
-    with pytest.raises(InvalidImageRequest) as raised:
-        await adapter.submit(OWNER.user_id, bad)
-
-    async with client_for(internal_app(services(generations=adapter))) as client:
-        refused = await client.post("/internal/runtime/plugins/generations", json=submission(bad))
-
-    assert refused.status_code == 422
-    assert refused.json() == {"detail": str(raised.value)}
-
-
-async def test_an_owner_who_is_gone_or_deactivated_is_404_or_403(engine: AsyncEngine) -> None:
-    async def deactivated(_user_id: uuid.UUID) -> Principal:
-        raise AuthenticationFailed("账号已停用")
-
-    repo = SqlGenerationRepository(engine)
-    gone = internal_app(
-        services(generations=GenerationsAdapter(film_image_service(engine), FakePrincipals()))
-    )
-    stopped = internal_app(
-        services(generations=GenerationsAdapter(film_image_service(engine), deactivated))
-    )
-
-    async with client_for(gone) as client:
-        missing = await client.post(
-            "/internal/runtime/plugins/generations", json=submission(image_request())
-        )
-    async with client_for(stopped) as client:
-        refused = await client.post(
-            "/internal/runtime/plugins/generations", json=submission(image_request())
-        )
-
-    assert (missing.status_code, missing.json()) == (404, {"detail": "用户不存在"})
-    assert (refused.status_code, refused.json()) == (403, {"detail": "账号已停用"})
-    assert await repo.list_for_owner(owner=None, limit=10) == ()
 
 
 @dataclass
@@ -248,44 +237,35 @@ def boards_body(previous: ExtractionLedger | None) -> dict[str, object]:
     }
 
 
-async def test_frame_boards_pass_the_rows_and_ledger_through_and_answer_the_result() -> None:
+async def test_frame_boards_passthrough_and_failure_codes() -> None:
     boards = ScriptedBoards()
-
     async with client_for(internal_app(services(boards=boards))) as client:
         answered = await client.post(
             "/internal/runtime/plugins/frame-boards", json=boards_body(LEDGER)
         )
-
     assert answered.status_code == 200, answered.text
     assert TypeAdapter(BoardsResult).validate_python(answered.json()) == BoardsResult(
         ledger=LEDGER, reused=True
     )
     assert boards.calls == [("https://cdn.test/ref.mp4", ROWS, LEDGER)]
 
-
-@pytest.mark.parametrize(
-    ("error", "code"),
-    [
+    failures: tuple[tuple[FrameBoardsFailed, str], ...] = (
         (ShotsOutOfRange("镜头时间戳越界（视频时长 3000ms）：镜头 2。"), "shots_out_of_range"),
         (
             BoardsUnreadable("取不到素材（HTTPStatusError）: https://cdn.test/ref.mp4"),
             "boards_unreadable",
         ),
         (BoardsNotStored("图片没存进对象存储：超时。重新调用一次。"), "boards_not_stored"),
-    ],
-)
-async def test_each_boards_failure_is_422_with_its_code_and_the_model_facing_text(
-    error: FrameBoardsFailed, code: str
-) -> None:
-    async with client_for(internal_app(services(boards=ScriptedBoards(error=error)))) as client:
-        refused = await client.post(
-            "/internal/runtime/plugins/frame-boards", json=boards_body(None)
-        )
-
-    assert refused.status_code == 422
-    assert refused.json() == {"detail": str(error), "code": code}
-    restored = FrameBoardsFailure.model_validate(refused.json()).error()
-    assert (type(restored), str(restored)) == (type(error), str(error))
+    )
+    for error, code in failures:
+        async with client_for(internal_app(services(boards=ScriptedBoards(error=error)))) as client:
+            refused = await client.post(
+                "/internal/runtime/plugins/frame-boards", json=boards_body(None)
+            )
+        assert refused.status_code == 422
+        assert refused.json() == {"detail": str(error), "code": code}
+        restored = FrameBoardsFailure.model_validate(refused.json()).error()
+        assert (type(restored), str(restored)) == (type(error), str(error))
 
 
 def make_grid_png(path: Path) -> bytes:
@@ -328,9 +308,9 @@ def cut_body(
 
 
 @pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
-@pytest.mark.parametrize(
-    ("cells", "keys"),
-    [
+async def test_grid_cuts_store_cells_and_report_failures(tmp_path: Path) -> None:
+    grid_bytes = make_grid_png(tmp_path / "grid.png")
+    cases: tuple[tuple[ShotCells | AnchorSheets, list[str]], ...] = (
         (
             ShotCells(cell_ids=("S1-1", "S2-1")),
             [
@@ -346,64 +326,56 @@ def cut_body(
                 "iclip/agent/anchor-sheets/{job}/3.jpg",
             ],
         ),
-    ],
-    ids=["shot-cells", "anchor-sheets"],
-)
-async def test_grid_cuts_store_each_cell_under_its_unchanged_key_and_record_the_cuts(
-    tmp_path: Path, cells: ShotCells | AnchorSheets, keys: list[str]
-) -> None:
-    objects = FakeObjects()
-    records = FakeCutRecords()
-    job_id = uuid.uuid4()
-    async with grid_client(make_grid_png(tmp_path / "grid.png")) as fetcher:
-        cuts = GridCutsAdapter(fetcher, fetch_url=as_is, objects=objects, records=records)
-        async with client_for(internal_app(services(cuts=cuts))) as client:
-            answered = await client.post(
-                "/internal/runtime/plugins/grid-cuts", json=cut_body(job_id, cells, None)
-            )
+    )
+    async with grid_client(grid_bytes) as fetcher:
+        for cells, keys in cases:
+            objects = FakeObjects()
+            records = FakeCutRecords()
+            job_id = uuid.uuid4()
+            cuts = GridCutsAdapter(fetcher, fetch_url=as_is, objects=objects, records=records)
+            async with client_for(internal_app(services(cuts=cuts))) as client:
+                answered = await client.post(
+                    "/internal/runtime/plugins/grid-cuts", json=cut_body(job_id, cells, None)
+                )
+            expected = [key.format(job=job_id) for key in keys]
+            assert answered.status_code == 200, answered.text
+            assert answered.json() == {"urls": [objects.public_url(key) for key in expected]}
+            assert list(objects.written) == expected
+            assert records.cuts == [(job_id, tuple(objects.public_url(key) for key in expected))]
 
-    expected = [key.format(job=job_id) for key in keys]
-    assert answered.status_code == 200, answered.text
-    assert answered.json() == {"urls": [objects.public_url(key) for key in expected]}
-    assert list(objects.written) == expected
-    assert records.cuts == [(job_id, tuple(objects.public_url(key) for key in expected))]
-
-
-@pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
-async def test_a_failed_cut_is_422_with_the_reason_and_nothing_recorded(tmp_path: Path) -> None:
-    records = FakeCutRecords()
-    async with grid_client(make_grid_png(tmp_path / "grid.png")) as fetcher:
-        cuts = GridCutsAdapter(fetcher, fetch_url=as_is, objects=FakeObjects(), records=records)
-        async with client_for(internal_app(services(cuts=cuts))) as client:
+        bad_records = FakeCutRecords()
+        bad_cuts = GridCutsAdapter(
+            fetcher, fetch_url=as_is, objects=FakeObjects(), records=bad_records
+        )
+        async with client_for(internal_app(services(cuts=bad_cuts))) as client:
             refused = await client.post(
                 "/internal/runtime/plugins/grid-cuts",
                 json=cut_body(uuid.uuid4(), ShotCells(cell_ids=("S1-1",)), "9-16"),
             )
+        assert refused.status_code == 422
+        assert refused.json() == {
+            "detail": "画幅要写成 宽:高，比如 9:16；收到的是 '9-16'",
+            "code": "grid_cut_failed",
+        }
+        assert bad_records.cuts == []
 
-    assert refused.status_code == 422
-    assert refused.json() == {
-        "detail": "画幅要写成 宽:高，比如 9:16；收到的是 '9-16'",
-        "code": "grid_cut_failed",
-    }
-    assert records.cuts == []
-
-
-@pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
-async def test_a_cut_that_cannot_be_recorded_is_a_server_error(tmp_path: Path) -> None:
-    records = FakeCutRecords(error=ConnectionError("数据库断了"))
-    async with grid_client(make_grid_png(tmp_path / "grid.png")) as fetcher:
-        cuts = GridCutsAdapter(fetcher, fetch_url=as_is, objects=FakeObjects(), records=records)
-        app = internal_app(services(cuts=cuts))
-        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        err_cuts = GridCutsAdapter(
+            fetcher,
+            fetch_url=as_is,
+            objects=FakeObjects(),
+            records=FakeCutRecords(error=ConnectionError("数据库断了")),
+        )
+        err_app = internal_app(services(cuts=err_cuts))
         async with httpx.AsyncClient(
-            transport=transport, base_url="http://test", headers=AUTHORIZED
+            transport=httpx.ASGITransport(app=err_app, raise_app_exceptions=False),
+            base_url="http://test",
+            headers=AUTHORIZED,
         ) as client:
             failed = await client.post(
                 "/internal/runtime/plugins/grid-cuts",
                 json=cut_body(uuid.uuid4(), ShotCells(cell_ids=("S1-1",)), None),
             )
-
-    assert failed.status_code == 500
+        assert failed.status_code == 500
 
 
 @dataclass
@@ -449,13 +421,8 @@ async def test_a_reference_breakdown_answers_the_document_or_the_failure() -> No
     assert references.asked == [(OWNER.user_id, url) for url in urls]
 
 
-SHOT_ROUTES = ("generations", "frame-boards", "grid-cuts")
-BREAKDOWN_ROUTES = ("reference-breakdowns",)
-
-
-@pytest.mark.parametrize(
-    ("plugins", "answer", "mounted"),
-    [
+async def test_the_services_answer_matches_the_mounted_routes() -> None:
+    cases: tuple[tuple[RuntimePluginServices, dict[str, object], tuple[str, ...]], ...] = (
         (services(), {"shot_video": None, "video_breakdown": False}, ()),
         (
             services(
@@ -475,21 +442,16 @@ BREAKDOWN_ROUTES = ("reference-breakdowns",)
             {"shot_video": None, "video_breakdown": True},
             BREAKDOWN_ROUTES,
         ),
-    ],
-    ids=["none", "shot_video", "video_breakdown"],
-)
-async def test_the_services_answer_matches_the_mounted_routes(
-    plugins: RuntimePluginServices, answer: dict[str, object], mounted: tuple[str, ...]
-) -> None:
-    async with client_for(internal_app(plugins)) as client:
-        answered = await client.get("/internal/runtime/plugins/services")
-        statuses = {
-            name: (await client.post(f"/internal/runtime/plugins/{name}", json={})).status_code
-            for name in (*SHOT_ROUTES, *BREAKDOWN_ROUTES)
+    )
+    for plugins, answer, mounted in cases:
+        async with client_for(internal_app(plugins)) as client:
+            answered = await client.get("/internal/runtime/plugins/services")
+            statuses = {
+                name: (await client.post(f"/internal/runtime/plugins/{name}", json={})).status_code
+                for name in (*SHOT_ROUTES, *BREAKDOWN_ROUTES)
+            }
+        assert answered.status_code == 200
+        assert answered.json() == answer
+        assert statuses == {
+            name: 422 if name in mounted else 404 for name in (*SHOT_ROUTES, *BREAKDOWN_ROUTES)
         }
-
-    assert answered.status_code == 200
-    assert answered.json() == answer
-    assert statuses == {
-        name: 422 if name in mounted else 404 for name in (*SHOT_ROUTES, *BREAKDOWN_ROUTES)
-    }
