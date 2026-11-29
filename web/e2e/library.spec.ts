@@ -52,3 +52,68 @@ test('点卡片看详情，详情在地址里；Esc 与浏览器返回都关掉�
   await expect(viewer).toBeHidden()
   await expect(page).toHaveURL('/library')
 })
+
+test('资料库切到灵感库，页签与标签筛选都在地址里，跳走退回还原', async ({ page }) => {
+  await page.goto('/')
+  await login(page, 'tester')
+  await page.getByRole('button', { name: '资料库' }).click()
+
+  const videosTab = page.getByRole('tab', { name: '成片素材' })
+  await videosTab.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: '灵感库' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/tab=references/)
+
+  const main = page.getByRole('main', { name: '资料库' })
+  await main.getByRole('button', { name: '内容结构：内容结构' }).click()
+  await page
+    .getByRole('dialog', { name: '选择内容结构' })
+    .getByRole('option', { name: /开箱测评型/ })
+    .click()
+  await expect(main.getByText('找到 2 条')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/tags=/)
+
+  await page.getByRole('button', { name: '需求单' }).click()
+  await expect(page).toHaveURL('/tasks')
+  await page.goBack()
+  await expect(page.getByRole('tab', { name: '灵感库' })).toHaveAttribute('aria-selected', 'true')
+  await expect(main.getByRole('button', { name: '内容结构：开箱测评型' })).toBeVisible()
+  await expect(main.getByText('找到 2 条')).toBeVisible()
+})
+
+test('灵感库做同款跳回首页并带入视频附件，用户确认前不创建任务，取消后保留草稿文字', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await login(page, 'tester')
+  await page.getByRole('button', { name: '资料库' }).click()
+  await page.getByRole('tab', { name: '灵感库' }).click()
+  const name = 'TikTok · 短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示'
+  await page
+    .getByRole('article', { name })
+    .getByRole('button', { name: /查看详情/ })
+    .click()
+  const dialog = page.getByRole('dialog', { name })
+  const source = await dialog.locator('video').first().getAttribute('src')
+  if (source === null) throw new Error('参考视频缺少播放地址')
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST') writes.push(request.url())
+  })
+  await dialog.getByRole('button', { name: '做同款' }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('heading', { name: '做同款' })).toBeAttached()
+  const editor = page.getByRole('textbox', { name: '输入消息' })
+  await expect(editor.getByText('参考视频', { exact: true })).toHaveCount(1)
+  await expect(editor).not.toContainText(source)
+  await expect(editor).toBeFocused()
+  await page.getByRole('button', { name: '换产品' }).click()
+  await page.keyboard.type('黑色跑鞋')
+  await expect(editor).toContainText('把产品换成黑色跑鞋')
+  expect(writes).toEqual([])
+  await page.getByRole('button', { name: '不做同款' }).click()
+  await expect(page.getByRole('heading', { name: 'iClip' })).toBeAttached()
+  await expect(editor.getByText('参考视频', { exact: true })).toHaveCount(0)
+  await expect(editor).toContainText('把产品换成黑色跑鞋')
+})

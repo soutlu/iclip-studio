@@ -167,9 +167,6 @@ const MAX_E2E_LINES = 500
 
 // 加上限时已经超过的存量测试文件和它们当时的有效行，只减不增，维护方式同 OVERSIZED_FILES
 const OVERSIZED_TEST_FILES = {
-  'e2e/final-cut-editor.spec.ts': 4368,
-  'e2e/final-cut-materials.spec.ts': 1986,
-  'e2e/video-editor.spec.ts': 891,
   'src/features/agent-config/components/mcp-servers.test.tsx': 886,
   'src/features/library/components/references-route.test.tsx': 803,
   'src/features/storyboard/components/storyboard-reader.test.tsx': 1947,

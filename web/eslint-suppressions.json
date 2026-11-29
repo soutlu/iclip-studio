@@ -1,14 +1,4 @@
 {
-  "e2e/final-cut-editor.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 7
-    }
-  },
-  "e2e/final-cut-materials.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 11
-    }
-  },
   "src/features/agent-config/components/provider-panel.tsx": {
     "no-restricted-syntax": {
       "count": 1
