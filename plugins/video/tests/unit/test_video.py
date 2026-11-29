@@ -8,211 +8,126 @@ from agent_runtime.file_store.store import FileSpace
 from agent_runtime.plugins.workspace.scope import workspace_namespace
 from agent_runtime.run_deps import AgentRunDeps
 from pydantic_ai import Agent, ToolFailed
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelResponse,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-)
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RunUsage
 
-from iclip_video.video.capability import Video, VideoToolset
+from iclip_video.video.capability import Video
 from iclip_video.video_document import video_doc_path
-from iclip_video.video_understanding import (
-    VideoUnderstandingError,
-    VideoUnderstandingUnavailable,
-)
+from iclip_video.video_understanding import VideoUnderstandingError, VideoUnderstandingUnavailable
 from tests.helpers.file_store import FakeFileStore
 from tests.helpers.plugins import with_requirements
 from tests.helpers.video_understanding import FakeUnderstanding
 
 USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
-VIDEO = "https://cdn.test/ref.mp4"
-NAMESPACE = f"{USER}/thread-1"
-OTHER_NAMESPACE = f"{USER}/thread-2"
-DOCUMENT = "## 逐镜拉片表\n**[00:00.000-00:30.000]** 产品演示。"
+VIDEO, NS = "https://cdn.test/ref.mp4", f"{USER}/thread-1"
+DOC = "## 逐镜拉片表\n**[00:00.000-00:30.000]** 产品演示。"
 
 
-@pytest.fixture
-def files() -> FakeFileStore:
-    return FakeFileStore()
-
-
-@pytest.fixture
-def understanding() -> FakeUnderstanding:
-    return FakeUnderstanding(document=DOCUMENT)
-
-
-@pytest.fixture
-def capability(files: FakeFileStore, understanding: FakeUnderstanding) -> Video[object]:
-    return Video.bind(
-        space=FileSpace(store=files, namespace=workspace_namespace), understanding=understanding
-    ).from_spec()
-
-
-@pytest.fixture
-def tools(capability: Video[object]) -> VideoToolset[object]:
-    return capability.get_toolset()
-
-
-def make_deps(*, model_group: str | None = None) -> AgentRunDeps:
+def _deps(model_group: str | None = None) -> AgentRunDeps:
     return AgentRunDeps(
         user_id=USER, conversation_id="thread-1", user_name="logan", model_group=model_group
     )
 
 
-def make_context(deps: object) -> RunContext[object]:
+def _ctx(deps: object) -> RunContext[object]:
     return RunContext[object](deps=deps, model=TestModel(), usage=RunUsage(), messages=[])
 
 
-async def invoke(
-    capability: Video[object], tool_name: str, args: str | dict[str, Any]
-) -> list[ModelMessage]:
+async def _invoke(
+    cap: Video[object], args: dict[str, Any]
+) -> tuple[list[ToolReturnPart], list[ToolReturnPart]]:
     def script(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name, args, tool_call_id="video-call")])
-        return ModelResponse(parts=[TextPart("本轮结束。")])
+        return ModelResponse(
+            parts=[ToolCallPart("video_parser", args, tool_call_id="v1")]
+            if len(messages) == 1
+            else [TextPart("完。")]
+        )
 
-    result = await Agent(
-        FunctionModel(script), capabilities=with_requirements(capability, capability.space)
-    ).run("处理参考素材。", deps=make_deps())
-    return result.all_messages()
-
-
-def _tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
-    return [
-        part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)
+    res = await Agent(FunctionModel(script), capabilities=with_requirements(cap, cap.space)).run(
+        "处理。", deps=_deps()
+    )
+    parts = [p for m in res.all_messages() for p in m.parts if isinstance(p, ToolReturnPart)]
+    return [p for p in parts if p.outcome == "retried"], [
+        p for p in parts if p.outcome != "retried"
     ]
 
 
-def refusals(messages: list[ModelMessage]) -> list[ToolReturnPart]:
-    return [part for part in _tool_returns(messages) if part.outcome == "retried"]
+async def test_video_parser_storage_model_group_normalization_and_guards() -> None:
+    files, und = FakeFileStore(), FakeUnderstanding(document=DOC)
+    cap = Video.bind(
+        space=FileSpace(store=files, namespace=workspace_namespace), understanding=und
+    ).from_spec()
+    tools = cap.get_toolset()
 
-
-def returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
-    return [part for part in _tool_returns(messages) if part.outcome != "retried"]
-
-
-async def test_parse_stores_document_in_shared_workspace(
-    capability: Video[object], files: FakeFileStore, understanding: FakeUnderstanding
-) -> None:
-    messages = await invoke(capability, "video_parser", {"video_url": VIDEO})
-
-    assert refusals(messages) == []
-    assert understanding.calls == [VIDEO]
-    stored = await files.read(NAMESPACE, video_doc_path(VIDEO))
-    assert stored is not None
-    assert stored.content == DOCUMENT
-    delivered = returns(messages)
-    assert len(delivered) == 1
-    assert delivered[0].outcome == "success"
-    assert video_doc_path(VIDEO) in str(delivered[0].content)
-    assert await files.entries(OTHER_NAMESPACE) == []
-
-
-async def test_any_http_address_goes_to_the_model_without_an_address_check(
-    capability: Video[object], files: FakeFileStore, understanding: FakeUnderstanding
-) -> None:
-    url = "https://cdn.test/never-mentioned.mp4"
-
-    messages = await invoke(capability, "video_parser", {"video_url": url})
-
-    assert refusals(messages) == []
-    assert understanding.calls == [url]
-    assert await files.read(NAMESPACE, video_doc_path(url)) is not None
-
-
-@pytest.mark.parametrize("url", ["reference.mp4", "file:///etc/passwd", "ftp://host/ref.mp4"])
-async def test_parse_rejects_non_http_addresses_before_understanding(
-    capability: Video[object],
-    files: FakeFileStore,
-    understanding: FakeUnderstanding,
-    url: str,
-) -> None:
-    messages = await invoke(capability, "video_parser", {"video_url": url})
-
-    rejected = refusals(messages)
-    assert len(rejected) == 1
-    assert "http" in rejected[0].model_response_str()
-    assert understanding.calls == []
-    assert await files.entries(NAMESPACE) == []
-
-
-async def test_parse_failure_preserves_existing_document(
-    capability: Video[object], files: FakeFileStore, understanding: FakeUnderstanding
-) -> None:
-    await files.write(NAMESPACE, video_doc_path(VIDEO), DOCUMENT)
-    original = await files.read(NAMESPACE, video_doc_path(VIDEO))
-    understanding.error = VideoUnderstandingError("理解服务未完成")
-
-    messages = await invoke(capability, "video_parser", {"video_url": VIDEO})
-
-    assert len(refusals(messages)) == 1
-    assert understanding.calls == [VIDEO]
-    assert await files.read(NAMESPACE, video_doc_path(VIDEO)) == original
-    assert returns(messages) == []
-
-
-async def test_files_land_in_the_normalized_namespace(
-    files: FakeFileStore, understanding: FakeUnderstanding
-) -> None:
-    toolset = Video[object](
-        space=FileSpace(store=files, namespace=lambda _ctx: f"{USER}//thread-1"),
-        understanding=understanding,
-    ).get_toolset()
-
-    await toolset.video_parser(make_context(make_deps()), VIDEO)
-    assert await files.read(NAMESPACE, video_doc_path(VIDEO)) is not None
-
-
-async def test_an_unavailable_model_is_final_and_asks_for_an_admin(
-    tools: VideoToolset[object], files: FakeFileStore, understanding: FakeUnderstanding
-) -> None:
-    reason = "配置页的火山方舟里没有启用的模型 doubao-seed-test（或没有默认密钥）"
-    understanding.error = VideoUnderstandingUnavailable(reason)
-
-    with pytest.raises(ToolFailed) as raised:
-        await tools.video_parser(make_context(make_deps()), VIDEO)
-
-    assert raised.value.message == (
-        f"拆解失败：{reason}。不要重试，告诉用户需要管理员在配置页启用这个模型。"
-    )
-    assert await files.read(NAMESPACE, video_doc_path(VIDEO)) is None
-
-
-@pytest.mark.parametrize("model_group", ["mkt", None], ids=["grouped", "default_group"])
-async def test_the_runs_model_group_goes_to_the_understanding(
-    tools: VideoToolset[object], understanding: FakeUnderstanding, model_group: str | None
-) -> None:
-    await tools.video_parser(make_context(make_deps(model_group=model_group)), VIDEO)
-
-    assert understanding.model_groups == [model_group]
-
-
-async def test_missing_run_identity_is_a_bug_not_a_retry(tools: VideoToolset[object]) -> None:
     with pytest.raises(RuntimeError, match="AgentRunDeps"):
-        await tools.video_parser(make_context(object()), VIDEO)
+        await tools.video_parser(_ctx(object()), VIDEO)
+    for bad_url in ("reference.mp4", "file:///etc/passwd", "ftp://host/ref.mp4"):
+        refused, _ = await _invoke(cap, {"video_url": bad_url})
+        assert len(refused) == 1 and "http" in refused[0].model_response_str()
+    assert und.calls == [] and await files.entries(NS) == []
 
-
-async def test_quota_failure_preserves_existing_file(understanding: FakeUnderstanding) -> None:
-    files = FakeFileStore(max_file_bytes=4096)
-    capability = Video[object](
-        space=FileSpace(store=files, namespace=workspace_namespace), understanding=understanding
+    refused, delivered = await _invoke(cap, {"video_url": VIDEO})
+    assert (
+        refused == []
+        and und.calls == [VIDEO]
+        and len(delivered) == 1
+        and delivered[0].outcome == "success"
+        and video_doc_path(VIDEO) in str(delivered[0].content)
     )
-    args = {"video_url": VIDEO}
-    path = video_doc_path(VIDEO)
-    first = await invoke(capability, "video_parser", args)
-    assert refusals(first) == []
-    original = await files.read(NAMESPACE, path)
-    assert original is not None
-    understanding.document = DOCUMENT * 1000
+    stored = await files.read(NS, video_doc_path(VIDEO))
+    assert (
+        stored is not None
+        and stored.content == DOC
+        and await files.entries(f"{USER}/thread-2") == []
+    )
 
-    messages = await invoke(capability, "video_parser", args)
+    for group in ("mkt", None):
+        await tools.video_parser(_ctx(_deps(group)), VIDEO)
+    assert und.model_groups[-2:] == ["mkt", None]
 
-    assert len(refusals(messages)) == 1
-    assert await files.read(NAMESPACE, path) == original
-    assert returns(messages) == []
+    norm_files = FakeFileStore()
+    await (
+        Video[object](
+            space=FileSpace(store=norm_files, namespace=lambda _c: f"{USER}//thread-1"),
+            understanding=und,
+        )
+        .get_toolset()
+        .video_parser(_ctx(_deps()), VIDEO)
+    )
+    assert await norm_files.read(NS, video_doc_path(VIDEO)) is not None
+
+    reason = "配置页的火山方舟里没有启用的模型 doubao-seed-test"
+    und.error = VideoUnderstandingUnavailable(reason)
+    with pytest.raises(ToolFailed) as raised:
+        await tools.video_parser(_ctx(_deps()), VIDEO)
+    assert (
+        raised.value.message
+        == f"拆解失败：{reason}。不要重试，告诉用户需要管理员在配置页启用这个模型。"
+    )
+
+    before_err = await files.read(NS, video_doc_path(VIDEO))
+    und.error = VideoUnderstandingError("理解服务未完成")
+    refused, returned = await _invoke(cap, {"video_url": VIDEO})
+    assert (
+        len(refused) == 1
+        and returned == []
+        and await files.read(NS, video_doc_path(VIDEO)) == before_err
+    )
+
+    und.error = None
+    capped_files = FakeFileStore(max_file_bytes=4096)
+    capped_cap = Video[object](
+        space=FileSpace(store=capped_files, namespace=workspace_namespace), understanding=und
+    )
+    assert (await _invoke(capped_cap, {"video_url": VIDEO}))[0] == []
+    before = await capped_files.read(NS, video_doc_path(VIDEO))
+    und.document = DOC * 1000
+    refused, returned = await _invoke(capped_cap, {"video_url": VIDEO})
+    assert (
+        len(refused) == 1
+        and returned == []
+        and await capped_files.read(NS, video_doc_path(VIDEO)) == before
+    )

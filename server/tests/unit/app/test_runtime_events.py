@@ -46,10 +46,7 @@ class _ScriptedClient(RuntimeClient):
 
 
 async def _logs_of(
-    steps: list[Step],
-    *,
-    retry_seconds: float = 0.01,
-    startup_grace_seconds: float = 60.0,
+    steps: list[Step], *, retry_seconds: float = 0.01, startup_grace_seconds: float = 60.0
 ) -> list[tuple[str, str]]:
     async with _ScriptedClient(steps) as client:
         events = RuntimeEvents(
@@ -67,36 +64,25 @@ async def _logs_of(
                 await events.stop()
     for entry in logs:
         if entry["log_level"] == "warning":
-            assert entry["reason"]
-            assert entry["retry_seconds"] > 0
+            assert entry["reason"] and entry["retry_seconds"] > 0
     return [(entry["log_level"], entry["event"]) for entry in logs]
 
 
-def _refused() -> RuntimeUnavailable:
-    return RuntimeUnavailable("连不上运行时服务")
+async def test_startup_grace_and_post_connect_reconnect_logging() -> None:
+    def refused() -> RuntimeUnavailable:
+        return RuntimeUnavailable("连不上运行时服务")
 
-
-async def test_startup_failures_log_one_info_until_connected() -> None:
-    logs = await _logs_of([_refused(), _refused(), _refused(), _Dropping()])
-
-    assert logs == [
-        ("info", "运行时还没起来，起来后自动连上事件流"),
-        ("info", "运行时事件流已连上"),
-        ("warning", "运行时事件流断了，关掉全部订阅连接后重连"),
-    ]
-
-
-async def test_failures_past_the_startup_grace_are_warnings() -> None:
-    logs = await _logs_of(
-        [_refused(), _refused(), _refused()], retry_seconds=0.1, startup_grace_seconds=0.05
-    )
-
-    never = ("warning", "运行时事件流自启动起一直连不上，关掉全部订阅连接后重连")
-    assert logs == [("info", "运行时还没起来，起来后自动连上事件流"), never, never]
-
-
-async def test_failures_after_a_connection_are_warnings() -> None:
-    logs = await _logs_of([_Dropping(), _refused()])
-
+    waiting = ("info", "运行时还没起来，起来后自动连上事件流")
+    connected = ("info", "运行时事件流已连上")
     dropped = ("warning", "运行时事件流断了，关掉全部订阅连接后重连")
-    assert logs == [("info", "运行时事件流已连上"), dropped, dropped]
+    never = ("warning", "运行时事件流自启动起一直连不上，关掉全部订阅连接后重连")
+
+    assert await _logs_of([refused(), refused(), refused(), _Dropping()]) == [
+        waiting,
+        connected,
+        dropped,
+    ]
+    assert await _logs_of(
+        [refused(), refused(), refused()], retry_seconds=0.1, startup_grace_seconds=0.05
+    ) == [waiting, never, never]
+    assert await _logs_of([_Dropping(), refused()]) == [connected, dropped, dropped]

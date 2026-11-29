@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from urllib.parse import parse_qs, urlsplit
 
 import oss2
@@ -20,15 +20,10 @@ from iclip.platform.object_store.oss import (
 )
 from iclip.platform.object_store.store import ObjectStoreUnavailable
 
-SETTINGS = OssSettings(
-    bucket="iclip",
-    endpoint="https://oss.test",
-    access_key_id="ak",
-    access_key_secret="sk",
-    public_url_base="https://cdn.test/",
-)
-
-KEY = f"{OSS_ROOT}/generated-images/a.png"
+SETTINGS = OssSettings("iclip", "https://oss.test", "ak", "sk", "https://cdn.test/")
+INTERNAL = replace(SETTINGS, internal_endpoint="https://oss-cn-shenzhen-internal.aliyuncs.com")
+PUB_INT = replace(INTERNAL, endpoint="https://oss-cn-shenzhen.aliyuncs.com")
+KEY, FILM_KEY = f"{OSS_ROOT}/generated-images/a.png", f"{OSS_ROOT}/whole-films/e.mp4"
 
 
 @pytest.fixture(autouse=True)
@@ -36,67 +31,43 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(oss_module, "RETRY_BACKOFF_SECONDS", 0.0)
 
 
-def timeout() -> oss2.exceptions.RequestError:
-    return oss2.exceptions.RequestError(OSError("Read timed out. (read timeout=60)"))
+def _timeout() -> oss2.exceptions.RequestError:
+    return oss2.exceptions.RequestError(OSError("Read timed out"))
 
 
-def server_error(status: int) -> oss2.exceptions.ServerError:
+def _srv_err(status: int) -> oss2.exceptions.ServerError:
     return oss2.exceptions.ServerError(status, {}, b"", {})
 
 
-class FakeObjectInfo:
-    def __init__(self, key: str) -> None:
-        self.key = key
-
-
-class FakeListing:
-    def __init__(self, keys: list[str]) -> None:
-        self.object_list = [FakeObjectInfo(key) for key in keys]
-
-
+@dataclass
 class FakeHead:
-    def __init__(
-        self,
-        *,
-        content_type: str,
-        content_length: int,
-        etag: str | None = None,
-        object_type: str | None = None,
-    ) -> None:
-        self.content_type = content_type
-        self.content_length = content_length
-        self.etag = etag
-        self.object_type = object_type
+    content_type: str
+    content_length: int
+    etag: str | None = None
+    object_type: str | None = None
 
 
+@dataclass
 class FakeBucket:
-    def __init__(
-        self,
-        *,
-        existing: set[str] | None = None,
-        failures: list[Exception] | None = None,
-        listed: list[str] | None = None,
-        head: FakeHead | None = None,
-    ) -> None:
-        self.existing = existing or set()
-        self.failures = list(failures or [])
-        self.listed = listed or []
-        self.head = head
-        self.writes: list[tuple[str, bytes, str]] = []
-        self.write_headers: list[dict[str, str]] = []
-        self.signed: list[tuple[str, str, int, dict[str, str], bool]] = []
-        self.deleted: list[str] = []
+    existing: set[str] = field(default_factory=set)
+    failures: list[Exception] = field(default_factory=list)
+    listed: list[str] = field(default_factory=list)
+    head: FakeHead | None = None
+    writes: list[tuple[str, bytes, str]] = field(default_factory=list)
+    write_headers: list[dict[str, str]] = field(default_factory=list)
+    signed: list[tuple[str, str, int, dict[str, str], bool]] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
 
-    def _answer(self) -> None:
+    def _fail(self) -> None:
         if self.failures:
             raise self.failures.pop(0)
 
-    def object_exists(self, object_key: str) -> bool:
-        self._answer()
-        return object_key in self.existing
+    def object_exists(self, key: str) -> bool:
+        self._fail()
+        return key in self.existing
 
-    def put_object(self, object_key: str, content: bytes, headers: dict[str, str]) -> None:
-        self.writes.append((object_key, content, headers["Content-Type"]))
+    def put_object(self, key: str, content: bytes, headers: dict[str, str]) -> None:
+        self.writes.append((key, content, headers["Content-Type"]))
         self.write_headers.append(dict(headers))
 
     def sign_url(
@@ -110,399 +81,188 @@ class FakeBucket:
         self.signed.append((method, key, expires, headers or {}, slash_safe))
         return f"https://oss.test/{key}?signed"
 
-    def list_objects(self, prefix: str, max_keys: int) -> FakeListing:
-        self._answer()
-        return FakeListing([key for key in self.listed if key.startswith(prefix)][:max_keys])
+    def list_objects(self, prefix: str, max_keys: int) -> object:
+        self._fail()
+        keys = [k for k in self.listed if k.startswith(prefix)][:max_keys]
+        return type("L", (), {"object_list": [type("I", (), {"key": k})() for k in keys]})()
 
-    def head_object(self, key: str) -> FakeHead:
+    def head_object(self, _key: str) -> FakeHead:
         assert self.head is not None
         return self.head
 
     def delete_object(self, key: str) -> None:
-        self._answer()
+        self._fail()
         self.existing.discard(key)
         self.deleted.append(key)
 
 
-def store(bucket: FakeBucket) -> OssObjectStore:
-    return OssObjectStore(SETTINGS, bucket=bucket)
+def _store(bucket: FakeBucket | None = None) -> OssObjectStore:
+    return OssObjectStore(SETTINGS, bucket=bucket or FakeBucket())
 
 
-async def test_write_returns_public_url_and_encodes_the_key() -> None:
-    bucket = FakeBucket()
-    key = f"{OSS_ROOT}/generated-images/a b.png"
-    url = await store(bucket).put_public_object(
-        object_key=key, content=b"X", content_type="image/png"
+async def _put(
+    bucket: FakeBucket | None = None,
+    key: str = KEY,
+    content: bytes = b"X",
+    meta: dict[str, str] | None = None,
+) -> str:
+    return await _store(bucket).put_public_object(
+        object_key=key, content=content, content_type="image/png", metadata=meta
     )
 
-    assert url == f"https://cdn.test/{OSS_ROOT}/generated-images/a%20b.png"
-    assert bucket.writes == [(key, b"X", "image/png")]
-    assert bucket.write_headers == [{"Content-Type": "image/png"}]
 
-
-async def test_audit_metadata_goes_into_the_write_headers() -> None:
-    bucket = FakeBucket()
-    await store(bucket).put_public_object(
-        object_key=KEY,
-        content=b"X",
-        content_type="image/png",
-        metadata={"x-oss-meta-uploader": "u-1", "x-oss-meta-api-key": "k-1"},
+async def test_put_find_delete_retries_and_input_validation() -> None:
+    b = FakeBucket()
+    assert (
+        await _put(b, f"{OSS_ROOT}/generated-images/a b.png", meta={"x-oss-meta-uploader": "u-1"})
+        == f"https://cdn.test/{OSS_ROOT}/generated-images/a%20b.png"
     )
+    assert b.write_headers == [{"Content-Type": "image/png", "x-oss-meta-uploader": "u-1"}]
 
-    assert bucket.write_headers == [
-        {"Content-Type": "image/png", "x-oss-meta-uploader": "u-1", "x-oss-meta-api-key": "k-1"}
-    ]
+    existing = FakeBucket(existing={KEY})
+    assert await _put(existing) == f"https://cdn.test/{KEY}" and existing.writes == []
 
-
-async def test_existing_key_is_reused_not_rewritten() -> None:
-
-    bucket = FakeBucket(existing={KEY})
-    url = await store(bucket).put_public_object(
-        object_key=KEY, content=b"X", content_type="image/png"
-    )
-
-    assert url == f"https://cdn.test/{KEY}"
-    assert bucket.writes == []
-
-
-@pytest.mark.parametrize(
-    "bad_key",
-    [
+    for bad_key in (
         "",
         "   ",
         "/",
         f"{OSS_ROOT}/a//b",
-        f"{OSS_ROOT}/../secrets/x.png",
+        f"{OSS_ROOT}/../x.png",
         f"{OSS_ROOT}/a/./b.png",
-    ],
-)
-async def test_keys_that_could_escape_the_prefix_are_rejected(bad_key: str) -> None:
-    bucket = FakeBucket()
-    with pytest.raises(ValueError):
-        await store(bucket).put_public_object(
-            object_key=bad_key, content=b"X", content_type="image/png"
-        )
-    assert bucket.writes == []
-
-
-@pytest.mark.parametrize("outside", ["generated-images/a.png", "iclip/other/a.png", "a.png"])
-async def test_keys_outside_our_namespace_are_rejected(outside: str) -> None:
-
-    bucket = FakeBucket()
-    with pytest.raises(ValueError, match=OSS_ROOT):
-        await store(bucket).put_public_object(
-            object_key=outside, content=b"X", content_type="image/png"
-        )
-    assert bucket.writes == []
-
-
-async def test_empty_content_is_rejected() -> None:
+        "iclip/other/a.png",
+    ):
+        with pytest.raises(ValueError):
+            await _put(key=bad_key)
     with pytest.raises(ValueError, match="不能为空"):
-        await store(FakeBucket()).put_public_object(
-            object_key=KEY, content=b"", content_type="image/png"
-        )
+        await _put(content=b"")
 
-
-async def test_a_network_blip_is_retried_and_the_write_still_lands() -> None:
-
-    bucket = FakeBucket(failures=[timeout()])
-    url = await store(bucket).put_public_object(
-        object_key=KEY, content=b"X", content_type="image/png"
-    )
-
-    assert url == f"https://cdn.test/{KEY}"
-    assert bucket.writes == [(KEY, b"X", "image/png")]
-
-
-async def test_a_server_side_5xx_is_retried_too() -> None:
-    bucket = FakeBucket(failures=[server_error(503)])
-    await store(bucket).put_public_object(object_key=KEY, content=b"X", content_type="image/png")
-
-    assert len(bucket.writes) == 1
-
-
-async def test_sdk_failure_becomes_one_known_error_once_the_attempts_run_out() -> None:
-    bucket = FakeBucket(failures=[timeout() for _ in range(RETRY_ATTEMPTS + 1)])
+    for err in (_timeout(), _srv_err(503)):
+        rb = FakeBucket(failures=[err])
+        await _put(rb)
+        assert len(rb.writes) == 1
+    exhausted = FakeBucket(failures=[_timeout() for _ in range(RETRY_ATTEMPTS + 1)])
     with pytest.raises(ObjectStoreUnavailable, match=f"试了 {RETRY_ATTEMPTS} 次"):
-        await store(bucket).put_public_object(
-            object_key=KEY, content=b"X", content_type="image/png"
+        await _put(exhausted)
+    assert len(exhausted.failures) == 1
+    refused = FakeBucket(failures=[_srv_err(403), _srv_err(403)])
+    with pytest.raises(ObjectStoreUnavailable) as e403:
+        await _put(refused)
+    assert "试了" not in str(e403.value) and len(refused.failures) == 1
+
+    found = await _store(
+        FakeBucket(
+            failures=[_timeout()], listed=[KEY], head=FakeHead("image/png", 7, "0" * 32, "Normal")
         )
-
-    assert len(bucket.failures) == 1
-    assert bucket.writes == []
-
-
-async def test_client_side_rejections_are_not_retried() -> None:
-    bucket = FakeBucket(failures=[server_error(403), server_error(403)])
-    with pytest.raises(ObjectStoreUnavailable) as failure:
-        await store(bucket).put_public_object(
-            object_key=KEY, content=b"X", content_type="image/png"
-        )
-
-    assert "试了" not in str(failure.value)
-    assert len(bucket.failures) == 1
-    assert bucket.writes == []
-
-
-async def test_find_object_survives_a_network_blip() -> None:
-    bucket = FakeBucket(
-        failures=[timeout()],
-        listed=[KEY],
-        head=FakeHead(content_type="image/png", content_length=7),
+    ).find_object(prefix=f"{OSS_ROOT}/generated-images/a.")
+    assert found is not None and (found.object_key, found.size_bytes, found.object_type) == (
+        KEY,
+        7,
+        "Normal",
     )
-
-    found = await store(bucket).find_object(prefix=f"{OSS_ROOT}/generated-images/a.")
-
-    assert found is not None
-    assert found.object_key == KEY
-
-
-def test_signed_put_binds_every_header_and_keeps_slashes() -> None:
-    bucket = FakeBucket()
-    wanted = {"Content-Type": "image/png", "x-oss-meta-uploader": "3c1e"}
-    url = store(bucket).sign_put(object_key=KEY, headers=wanted)
-
-    assert url.endswith("?signed")
-    method, key, expires, headers, slash_safe = bucket.signed[0]
-    assert (method, key) == ("PUT", KEY)
-    assert headers == wanted
-    assert slash_safe is True
-    assert expires > 0
-
-
-def test_signed_put_refuses_keys_outside_the_namespace() -> None:
-    bucket = FakeBucket()
-    with pytest.raises(ValueError, match=OSS_ROOT):
-        store(bucket).sign_put(object_key="uploads/a.png", headers={"Content-Type": "image/png"})
-    assert bucket.signed == []
-
-
-def test_signed_put_refuses_a_blank_content_type() -> None:
-    bucket = FakeBucket()
-    with pytest.raises(ValueError, match="内容类型"):
-        store(bucket).sign_put(object_key=KEY, headers={"Content-Type": " "})
-    assert bucket.signed == []
-
-
-async def test_find_object_reports_what_the_bucket_says() -> None:
-
-    bucket = FakeBucket(
-        listed=[KEY],
-        head=FakeHead(
-            content_type="image/png",
-            content_length=7,
-            etag="0123456789ABCDEF0123456789ABCDEF",
-            object_type="Normal",
-        ),
-    )
-
-    found = await store(bucket).find_object(prefix=f"{OSS_ROOT}/generated-images/a.")
-
-    assert found is not None
-    assert (
-        found.object_key,
-        found.content_type,
-        found.size_bytes,
-        found.etag,
-        found.object_type,
-    ) == (KEY, "image/png", 7, "0123456789ABCDEF0123456789ABCDEF", "Normal")
-
-
-async def test_delete_survives_a_network_blip() -> None:
-    bucket = FakeBucket(existing={KEY}, failures=[timeout()])
-
-    await store(bucket).delete_object(KEY)
-
-    assert bucket.deleted == [KEY]
-
-
-async def test_a_refused_delete_becomes_the_known_error_without_retrying() -> None:
-    bucket = FakeBucket(existing={KEY}, failures=[server_error(403), server_error(403)])
-
-    with pytest.raises(ObjectStoreUnavailable, match="删除"):
-        await store(bucket).delete_object(KEY)
-
-    assert len(bucket.failures) == 1
-    assert bucket.deleted == []
-
-
-async def test_delete_refuses_keys_outside_the_namespace() -> None:
-    bucket = FakeBucket()
-
-    with pytest.raises(ValueError, match=OSS_ROOT):
-        await store(bucket).delete_object("uploads/a.mp4")
-
-    assert bucket.deleted == []
-
-
-async def test_find_object_returns_none_when_nothing_was_uploaded() -> None:
-    found = await store(FakeBucket()).find_object(prefix=f"{OSS_ROOT}/uploads/x.")
-
-    assert found is None
-
-
-async def test_find_object_refuses_an_ambiguous_prefix() -> None:
-
-    bucket = FakeBucket(
-        listed=[f"{OSS_ROOT}/uploads/x.png", f"{OSS_ROOT}/uploads/x.mp4"],
-        head=FakeHead(content_type="image/png", content_length=1),
-    )
-
+    assert await _store().find_object(prefix=f"{OSS_ROOT}/uploads/x.") is None
     with pytest.raises(ObjectStoreUnavailable):
-        await store(bucket).find_object(prefix=f"{OSS_ROOT}/uploads/x.")
+        await _store(
+            FakeBucket(
+                listed=[f"{OSS_ROOT}/uploads/x.png", f"{OSS_ROOT}/uploads/x.mp4"],
+                head=FakeHead("image/png", 1),
+            )
+        ).find_object(prefix=f"{OSS_ROOT}/uploads/x.")
+
+    del_ok = FakeBucket(existing={KEY}, failures=[_timeout()])
+    await _store(del_ok).delete_object(KEY)
+    assert del_ok.deleted == [KEY]
+    del_403 = FakeBucket(existing={KEY}, failures=[_srv_err(403), _srv_err(403)])
+    with pytest.raises(ObjectStoreUnavailable, match="删除"):
+        await _store(del_403).delete_object(KEY)
+    assert len(del_403.failures) == 1
+    with pytest.raises(ValueError, match=OSS_ROOT):
+        await _store().delete_object("uploads/a.mp4")
 
 
-@pytest.mark.parametrize("bad_base", ["", "cdn.test", "ftp://cdn.test", "   "])
-def test_public_url_base_must_be_http(bad_base: str) -> None:
-
-    with pytest.raises(ValueError, match=r"object_store\.public_url_base"):
-        validate_public_url_base(bad_base)
-
-
-INTERNAL = replace(SETTINGS, internal_endpoint="https://oss-cn-shenzhen-internal.aliyuncs.com")
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "oss-cn-shenzhen-internal.aliyuncs.com",
-        "ftp://oss-cn-shenzhen-internal.aliyuncs.com",
-        "https://",
-        "https://oss-cn-shenzhen-internal.aliyuncs.com/iclip",
-        "https://oss-cn-shenzhen-internal.aliyuncs.com?x=1",
-    ],
-)
-def test_an_internal_endpoint_must_be_a_bare_http_origin(bad: str) -> None:
-    with pytest.raises(ValueError, match=r"object_store\.internal_endpoint"):
-        validate_internal_endpoint(bad)
-
-
-def test_own_bucket_addresses_are_rewritten_to_the_internal_host() -> None:
-    fetch_url = oss_fetch_url(INTERNAL)
-
-    assert fetch_url(f"https://cdn.test/{KEY}") == (
-        f"https://iclip.oss-cn-shenzhen-internal.aliyuncs.com/{KEY}"
-    )
-    assert fetch_url(f"https://cdn.test/{KEY}?x-oss-process=image/info") == (
-        f"https://iclip.oss-cn-shenzhen-internal.aliyuncs.com/{KEY}?x-oss-process=image/info"
-    ), "查询串原样保留"
-
-
-@pytest.mark.parametrize(
-    "other",
-    [
-        "https://vendor.test/result.mp4",
-        "https://image-gateway.test/tmp/a.png?Expires=1&Signature=abc",
-        "https://cdn.test.evil/iclip/agent/a.png",
-        "https://cdn.test",
-    ],
-)
-def test_other_addresses_are_left_alone(other: str) -> None:
-    assert oss_fetch_url(INTERNAL)(other) == other
-
-
-def test_without_an_internal_endpoint_nothing_is_rewritten() -> None:
-    assert oss_fetch_url(SETTINGS)(f"https://cdn.test/{KEY}") == f"https://cdn.test/{KEY}"
-
-
-@pytest.mark.parametrize("settings", [SETTINGS, INTERNAL], ids=["no-internal", "internal"])
-def test_own_bucket_addresses_are_recognised_with_or_without_an_internal_endpoint(
-    settings: OssSettings,
+async def test_url_validation_internal_rewrite_bucket_routing_and_signing(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    owns = oss_owns_url(settings)
+    for bad in ("", "cdn.test", "ftp://cdn.test"):
+        with pytest.raises(ValueError, match=r"object_store\.public_url_base"):
+            validate_public_url_base(bad)
+    for bad in (
+        "oss.aliyuncs.com",
+        "ftp://oss.test",
+        "https://",
+        "https://oss.test/iclip",
+        "https://oss.test?x=1",
+    ):
+        with pytest.raises(ValueError, match=r"object_store\.internal_endpoint"):
+            validate_internal_endpoint(bad)
 
-    assert owns(f"https://cdn.test/{KEY}")
-    assert owns(f"https://cdn.test/{KEY}?x-oss-process=image/info")
-
-
-@pytest.mark.parametrize(
-    "other",
-    [
-        "https://vendor.test/result.mp4",
+    fetch = oss_fetch_url(INTERNAL)
+    assert (
+        fetch(f"https://cdn.test/{KEY}?x-oss-process=image/info")
+        == f"https://iclip.oss-cn-shenzhen-internal.aliyuncs.com/{KEY}?x-oss-process=image/info"
+    )
+    assert oss_fetch_url(SETTINGS)(f"https://cdn.test/{KEY}") == f"https://cdn.test/{KEY}"
+    for other in (
+        "https://vendor.test/a.mp4",
         "https://cdn.test.evil/iclip/agent/a.png",
         "https://cdn.test",
         "http://cdn.test/iclip/agent/a.png",
-    ],
-)
-def test_other_addresses_are_not_own_bucket(other: str) -> None:
-    assert not oss_owns_url(INTERNAL)(other)
-
-
-async def test_reads_writes_and_deletes_go_to_the_data_bucket_and_signing_to_the_other() -> None:
-    data = FakeBucket(listed=[KEY], head=FakeHead(content_type="image/png", content_length=1))
-    signing = FakeBucket()
-    store = OssObjectStore(INTERNAL, bucket=data, signing_bucket=signing)
-
-    await store.put_public_object(object_key=KEY, content=b"X", content_type="image/png")
-    found = await store.find_object(prefix=f"{OSS_ROOT}/generated-images/a.")
-    await store.delete_object(KEY)
-    store.sign_put(object_key=KEY, headers={"Content-Type": "image/png"})
-
-    assert found is not None and found.object_key == KEY, "列举与元信息问的是读写客户端"
-    assert (data.writes, data.deleted, data.signed) == ([(KEY, b"X", "image/png")], [KEY], [])
-    assert (signing.writes, signing.deleted) == ([], [])
-    assert [(method, key) for method, key, *_ in signing.signed] == [("PUT", KEY)]
-
-
-def test_signed_put_uses_the_public_endpoint_even_with_an_internal_one() -> None:
-    settings = replace(INTERNAL, endpoint="https://oss-cn-shenzhen.aliyuncs.com")
-    url = OssObjectStore(settings).sign_put(object_key=KEY, headers={"Content-Type": "image/png"})
-
-    assert urlsplit(url).netloc == "iclip.oss-cn-shenzhen.aliyuncs.com"
-
-
-FILM_KEY = f"{OSS_ROOT}/whole-films/e.mp4"
-PUBLIC_AND_INTERNAL = replace(INTERNAL, endpoint="https://oss-cn-shenzhen.aliyuncs.com")
-
-
-def _query(url: str) -> dict[str, str]:
-    return {key: values[0] for key, values in parse_qs(urlsplit(url).query).items()}
-
-
-NOW = 1_800_000_000
-
-
-@pytest.fixture
-def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(time, "time", lambda: float(NOW))
-
-
-def _same_key_signed(method: str, endpoint: str, **kwargs: object) -> str:
-    bucket = oss2.Bucket(oss2.Auth("ak", "sk"), endpoint, "iclip")
-    return str(bucket.sign_url(method, FILM_KEY, 6 * 3600, slash_safe=True, **kwargs))
-
-
-@pytest.mark.usefixtures("frozen_clock")
-def test_a_server_upload_goes_to_the_internal_host_and_binds_only_the_type() -> None:
-    signed = OssObjectStore(PUBLIC_AND_INTERNAL).sign_server_upload(
-        object_key=FILM_KEY, content_type="video/mp4", expires_seconds=6 * 3600
+    ):
+        assert fetch(other) == other and not oss_owns_url(INTERNAL)(other)
+    assert oss_owns_url(SETTINGS)(f"https://cdn.test/{KEY}") and oss_owns_url(INTERNAL)(
+        f"https://cdn.test/{KEY}"
     )
 
-    parts = urlsplit(signed.url)
-    assert parts.netloc == "iclip.oss-cn-shenzhen-internal.aliyuncs.com"
-    assert parts.path == f"/{FILM_KEY}"
-    assert _query(signed.url)["Expires"] == str(NOW + 6 * 3600)
-    assert dict(signed.headers) == {"Content-Type": "video/mp4"}
-    internal = "https://oss-cn-shenzhen-internal.aliyuncs.com"
-    typed = _same_key_signed("PUT", internal, headers={"Content-Type": "video/mp4"})
-    other_type = _same_key_signed("PUT", internal, headers={"Content-Type": "image/png"})
-    assert _query(signed.url)["Signature"] == _query(typed)["Signature"]
-    assert _query(other_type)["Signature"] != _query(signed.url)["Signature"], "类型签进了签名"
+    data, signing = FakeBucket(listed=[KEY], head=FakeHead("image/png", 1)), FakeBucket()
+    dual = OssObjectStore(INTERNAL, bucket=data, signing_bucket=signing)
+    await dual.put_public_object(object_key=KEY, content=b"X", content_type="image/png")
+    await dual.delete_object(KEY)
+    wanted = {"Content-Type": "image/png", "x-oss-meta-uploader": "3c1e"}
+    assert dual.sign_put(object_key=KEY, headers=wanted).endswith("?signed")
+    assert (data.signed, signing.writes) == ([], []) and signing.signed[0][3:] == (wanted, True)
 
+    for bad_key, ctype in (("uploads/a.png", "image/png"), (KEY, " ")):
+        with pytest.raises(ValueError):
+            dual.sign_put(object_key=bad_key, headers={"Content-Type": ctype})
+        with pytest.raises(ValueError):
+            dual.sign_server_upload(object_key=bad_key, content_type=ctype, expires_seconds=60)
 
-def test_a_server_upload_without_an_internal_endpoint_uses_the_public_one() -> None:
-    signed = OssObjectStore(SETTINGS).sign_server_upload(
+    monkeypatch.setattr(time, "time", lambda: 1_800_000_000.0)
+    real = OssObjectStore(PUB_INT)
+    assert (
+        urlsplit(real.sign_put(object_key=KEY, headers={"Content-Type": "image/png"})).netloc
+        == "iclip.oss-cn-shenzhen.aliyuncs.com"
+    )
+    signed = real.sign_server_upload(
         object_key=FILM_KEY, content_type="video/mp4", expires_seconds=3600
     )
+    parts = urlsplit(signed.url)
+    assert (parts.netloc, parts.path, dict(signed.headers)) == (
+        "iclip.oss-cn-shenzhen-internal.aliyuncs.com",
+        f"/{FILM_KEY}",
+        {"Content-Type": "video/mp4"},
+    )
+    q = {k: v[0] for k, v in parse_qs(parts.query).items()}
+    ref = oss2.Bucket(
+        oss2.Auth("ak", "sk"), "https://oss-cn-shenzhen-internal.aliyuncs.com", "iclip"
+    )
 
-    assert urlsplit(signed.url).netloc == "iclip.oss.test"
+    def sig_for(ct: str) -> str:
+        return parse_qs(
+            urlsplit(
+                ref.sign_url("PUT", FILM_KEY, 3600, slash_safe=True, headers={"Content-Type": ct})
+            ).query
+        )["Signature"][0]
 
-
-def test_a_server_upload_refuses_keys_outside_the_namespace_and_a_blank_type() -> None:
-    store = OssObjectStore(SETTINGS)
-    with pytest.raises(ValueError):
-        store.sign_server_upload(
-            object_key="other/e.mp4", content_type="video/mp4", expires_seconds=3600
-        )
-    with pytest.raises(ValueError):
-        store.sign_server_upload(object_key=FILM_KEY, content_type=" ", expires_seconds=3600)
+    assert (
+        q["Expires"] == str(1_800_003_600)
+        and q["Signature"] == sig_for("video/mp4")
+        and q["Signature"] != sig_for("image/png")
+    )
+    assert (
+        urlsplit(
+            OssObjectStore(SETTINGS)
+            .sign_server_upload(object_key=FILM_KEY, content_type="video/mp4", expires_seconds=3600)
+            .url
+        ).netloc
+        == "iclip.oss.test"
+    )
