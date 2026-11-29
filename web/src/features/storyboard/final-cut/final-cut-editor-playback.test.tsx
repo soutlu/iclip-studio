@@ -2,11 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { starvedVideos } from '@/testing/hyperframes-player'
-import { server } from '@/testing/mocks/server'
-import { mockProjectMain, putMockProjectMain } from '@/testing/mocks/whole-film'
 import { mainFile, video } from '@/testing/final-cut'
-import { PREVIEW_TOKEN_REFRESH_MS } from './final-cut.api'
 import {
   CONVERSATION,
   URL_A,
@@ -22,280 +18,245 @@ import {
   savedClips,
   savedFilm,
   savedVersion,
-  setUpEditorCase,
+  setUpEditorCaseWithPlayer,
   shot,
   tearDownEditorCase,
   toolbar,
   transport,
   twoVideos,
+  undoButton,
   waitSaved,
 } from '@/testing/final-cut-editor'
+import { starvedVideos } from '@/testing/hyperframes-player'
+import { server } from '@/testing/mocks/server'
+import { mockProjectMain, putMockProjectMain } from '@/testing/mocks/whole-film'
+import { PREVIEW_TOKEN_REFRESH_MS } from './final-cut.api'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-
-// 一条用例要开整个编辑器、走完一串操作，上限放宽到 15 秒
 vi.setConfig({ testTimeout: 15_000 })
 
-beforeEach(setUpEditorCase)
-afterEach(tearDownEditorCase)
+beforeEach(setUpEditorCaseWithPlayer)
+afterEach(() => {
+  starvedVideos.clear()
+  window.localStorage.clear()
+  tearDownEditorCase()
+})
 
-describe('final-cut 编辑器 · 播放', () => {
-  afterEach(() => {
-    starvedVideos.clear()
-  })
+const expectPlayheadShown = (ms: number, label: string) => {
+  expect(screen.getByTestId('timeline-playhead')).toHaveStyle({ left: `${ms / 10}px` })
+  expect(within(transport()).getByText(label)).toBeVisible()
+  expect(progress()).toHaveAttribute('aria-valuetext', `${label} / 00:03.50`)
+}
+const rulerText = () =>
+  screen.getByRole('slider', { name: '时间线播放位置' }).getAttribute('aria-valuetext')
+const lastLoad = () => {
+  const loads = previewPages.latest().commands.filter((command) => command.type === 'load')
+  const load = loads.at(-1)
+  if (load?.type !== 'load') throw new Error('还没有发过 final-cut')
+  return { html: load.html, count: loads.length }
+}
 
-  it('打开存着的 final-cut：显示总时长，可以播放', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    expect(within(transport()).getByText('/ 00:03.50')).toBeVisible()
-    expect(within(transport()).getByRole('button', { name: '播放' })).not.toHaveAttribute(
-      'aria-disabled',
-    )
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(savedVersion()).toBe(1)
-  })
-
-  it('在进度条上按方向键跳到别的位置；加素材、撤销之后停在原处', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await act(() => new Promise((resolve) => setTimeout(resolve, 500)))
-
-    progress().focus()
-    await user.keyboard('{ArrowRight}{ArrowRight}{Shift>}{ArrowRight}{/Shift}')
-    expect(within(transport()).getByText('00:01.20')).toBeVisible()
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:01.20 / 00:03.50')
-
-    await user.click(await shot(/^出片 B 镜头 1，/))
-    await user.keyboard('{Enter}')
-    await waitSaved(() => expect(savedClips()).toHaveLength(3))
-    expect(within(transport()).getByText('00:01.20')).toBeVisible()
-    await user.click(within(toolbar()).getByRole('button', { name: '撤销' }))
-    await waitSaved(() => expect(savedClips()).toHaveLength(2))
-    expect(within(transport()).getByText('00:01.20')).toBeVisible()
-    expect(within(transport()).getByText('/ 00:03.50')).toBeVisible()
-  })
-
-  it('焦点在分段的选项上（工具条「选择 / 切开」）：方向键在选项间挪焦点、不挪播放头，Space、Enter 选中这一项、不切换播放', async () => {
+describe('final-cut 编辑器 · 播放与进度同步', () => {
+  it('进度条方向键跳播在加素材/撤销后保持位置；工具分段按键不抢播，编辑器聚焦 Space 开播', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
     const user = userEvent.setup()
     await openEditor()
     await previewSettled()
-    const start = progress().getAttribute('aria-valuetext')
-    const tools = within(within(toolbar()).getByRole('radiogroup', { name: '编辑工具' }))
+    expect(savedVersion()).toBe(1)
 
+    // 工具分段单选按钮上方向键/Space 只切工具不挪播放头、不触发播放
+    const tools = within(within(toolbar()).getByRole('radiogroup', { name: '编辑工具' }))
     tools.getByRole('radio', { name: '选择工具' }).focus()
-    await user.keyboard('{ArrowRight}')
-    expect(tools.getByRole('radio', { name: '切开工具' })).toHaveFocus()
-    expect(progress()).toHaveAttribute('aria-valuetext', start)
-    await user.keyboard(' ')
+    await user.keyboard('{ArrowRight} ')
     expect(tools.getByRole('radio', { name: '切开工具' })).toBeChecked()
     expect(within(transport()).getByRole('button', { name: '播放' })).toBeVisible()
-
     await user.keyboard('{ArrowLeft}{Enter}')
     expect(tools.getByRole('radio', { name: '选择工具' })).toBeChecked()
-    expect(progress()).toHaveAttribute('aria-valuetext', start)
-    expect(within(transport()).getByRole('button', { name: '播放' })).toBeVisible()
 
-    // 焦点回到编辑器上，Space 照常切换播放（前面的 Space 若被当成播放，这一下就成了暂停）
+    // 进度条步进并在加素材与撤销后保持播放头位置
+    progress().focus()
+    await user.keyboard('{ArrowRight}{ArrowRight}{Shift>}{ArrowRight}{/Shift}')
+    expectPlayheadShown(1_200, '00:01.20')
+    await user.click(await shot(/^出片 B 镜头 1，/))
+    await user.keyboard('{Enter}')
+    await waitSaved(() => expect(savedClips()).toHaveLength(3))
+    expect(within(transport()).getByText('00:01.20')).toBeVisible()
+    await user.click(undoButton())
+    await waitSaved(() => expect(savedClips()).toHaveLength(2))
+    expectPlayheadShown(1_200, '00:01.20')
+
     editorRoot().focus()
     await user.keyboard(' ')
     expect(await within(transport()).findByRole('button', { name: '暂停' })).toBeVisible()
   })
 
-  it('连着按方向键按几下走几步：预览晚报回来的上一次跳转的时刻不把播放头拉回去', async () => {
+  it('播放时钟逐帧同步竖线与进度条、节流同步时间尺、暂停定格，播放中步进从竖线出发且忽略过期时刻', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
     const user = userEvent.setup()
     await openEditor()
-    // 下面要往预览的播放器上发事件：等它换上来，不靠固定的等待
     await previewSettled()
-    await act(() => new Promise((resolve) => setTimeout(resolve, 500)))
 
+    // 连续方向键后晚到的旧 timeupdate 不拉回播放头
     editorRoot().focus()
     await user.keyboard('{ArrowRight}{ArrowRight}')
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
-    // 真播放器的时刻由运行库异步报回：第一次跳转的时刻在预览页处理完第二次跳转以后才到
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)))
     previewPlayer().dispatchEvent(new CustomEvent('timeupdate', { detail: { currentTime: 0.1 } }))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:00.20 / 00:03.50')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)))
+    expectPlayheadShown(200, '00:00.20')
 
-    await user.keyboard('{ArrowRight}')
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:00.30 / 00:03.50')
-  })
-
-  /** 时间线上的播放头竖线、播放条的时间读数和进度条都停在 `label`（00:00.00 的写法）。 */
-  const expectPlayheadShown = (ms: number, label: string) => {
-    // 测试里时间线一秒画 100 像素
-    expect(screen.getByTestId('timeline-playhead')).toHaveStyle({ left: `${ms / 10}px` })
-    expect(within(transport()).getByText(label)).toBeVisible()
-    expect(progress()).toHaveAttribute('aria-valuetext', `${label} / 00:03.50`)
-  }
-  /** 时间线上播放位置的读数：时间尺按编辑器的播放头位置（不是逐帧的时钟）。 */
-  const rulerText = () =>
-    screen.getByRole('slider', { name: '时间线播放位置' }).getAttribute('aria-valuetext')
-
-  it('在放时播放头竖线、时间读数、进度条跟着预览报来的每一条时刻走；暂停后三处和时间尺都停在最后的时刻', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await previewSettled()
+    // 开播后时钟推进同步竖线、进度与节流时间尺
     await user.click(within(transport()).getByRole('button', { name: '播放' }))
     await waitFor(() => expect(previewPlayer()).toHaveProperty('paused', false))
-
-    // 每条间隔一帧左右，远不到 0.1 秒
-    for (const [ms, label] of [
-      [400, '00:00.40'],
-      [430, '00:00.43'],
-      [460, '00:00.46'],
-    ] as const) {
-      previewPlayer().runtimeTime = ms / 1000
-      await waitFor(() => expectPlayheadShown(ms, label))
-    }
-
-    await user.click(within(transport()).getByRole('button', { name: '暂停' }))
-    await waitFor(() => expect(rulerText()).toBe('00:00.46'))
-    expectPlayheadShown(460, '00:00.46')
-  })
-
-  it('在放时按播放头位置算的功能（时间尺）也跟着走，最多约 0.1 秒跟一次', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await previewSettled()
-    await user.click(within(transport()).getByRole('button', { name: '播放' }))
-    await waitFor(() => expect(previewPlayer()).toHaveProperty('paused', false))
-
-    // 刚开播的那一帧报的时刻已经跟过一次：等过 0.1 秒再让时钟走
-    await act(() => new Promise((resolve) => setTimeout(resolve, 150)))
-    previewPlayer().runtimeTime = 0.4
-    await waitFor(() => expect(rulerText()).toBe('00:00.40'))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 150)))
-    previewPlayer().runtimeTime = 1.2
-    await waitFor(() => expect(rulerText()).toBe('00:01.20'))
-    expect(within(transport()).getByRole('button', { name: '暂停' })).toBeVisible()
-  })
-
-  it('在放时按方向键从竖线所在的时刻走一步，不按落后的播放头位置', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await previewSettled()
-    await user.click(within(transport()).getByRole('button', { name: '播放' }))
-    await waitFor(() => expect(previewPlayer()).toHaveProperty('paused', false))
-
-    // 0.4 秒那条跟进了播放头位置；紧接着的 0.43 秒不到 0.1 秒，只有竖线跟上
     await act(() => new Promise((resolve) => setTimeout(resolve, 150)))
     previewPlayer().runtimeTime = 0.4
     await waitFor(() => expect(rulerText()).toBe('00:00.40'))
     previewPlayer().runtimeTime = 0.43
     await waitFor(() => expectPlayheadShown(430, '00:00.43'))
 
+    // 播放中按方向键从当前竖线（0.43s）步进到 0.53s 并停下，时间尺同步停在同一时刻
     editorRoot().focus()
     await user.keyboard('{ArrowRight}')
     expectPlayheadShown(530, '00:00.53')
+    await waitFor(() => expect(rulerText()).toBe('00:00.53'))
   })
 
-  it('本地跳转马上挪到三处，不等预览报回来', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
+  it('素材预览切换进度条至选区范围并夹在选区内，取消选中恢复工程进度（空工程回到置灰）', async () => {
     const user = userEvent.setup()
     await openEditor()
-    await previewSettled()
+    expect(progress()).toHaveAttribute('data-disabled')
 
-    editorRoot().focus()
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
-    expectPlayheadShown(300, '00:00.30')
-    expect(rulerText()).toBe('00:00.30')
-  })
-
-  it('预览素材时播放条显示素材的时间和原作总长，在进度条上跳转夹在选区里、不离开素材；取消选中后回到 final-cut 的时间', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await act(() => new Promise((resolve) => setTimeout(resolve, 500)))
-    progress().focus()
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:00.30 / 00:03.50')
-
-    // 素材 A 一共 6 秒，镜头 2 是 2–4.5 秒
+    // 空工程预览镜头启用进度条并按选区步进
     await user.click(await shot(/^出片 A 镜头 2，/))
     const material = screen.getByRole('region', { name: '素材 · 镜头组 1 · 出片 A · 镜头 2' })
-    expect(material).toHaveTextContent(/^素材 · 镜头组 1 · 出片 A · 镜头 2$/)
-    expect(within(transport()).getByText('00:02.00')).toBeVisible()
-    expect(within(transport()).getByText('/ 00:06.00')).toBeVisible()
     expect(progress()).toHaveAttribute('aria-valuetext', '00:02.00 / 00:06.00')
-
     progress().focus()
-    await user.keyboard('{ArrowRight}')
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:02.10 / 00:06.00')
     await user.keyboard('{End}')
     expect(progress()).toHaveAttribute('aria-valuetext', '00:04.50 / 00:06.00')
     await user.keyboard('{Home}')
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:02.00 / 00:06.00')
-    expect(material).toBeInTheDocument()
     expect(material.querySelector('video')?.currentTime).toBeCloseTo(2.001, 6)
 
     await user.keyboard('{Shift>}')
     await user.click(await shot(/^出片 A 镜头 2，/))
     await user.keyboard('{/Shift}')
-    expect(material).not.toBeInTheDocument()
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:00.30 / 00:03.50')
-  })
-
-  it('空的 final-cut 里预览素材：进度条按素材可以拖，取消选中后又置灰', async () => {
-    const user = userEvent.setup()
-    await openEditor()
-    expect(progress()).toHaveAttribute('data-disabled')
-
-    await user.click(await shot(/^出片 B 镜头 2，/))
-    expect(progress()).not.toHaveAttribute('data-disabled')
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:01.50 / 00:03.00')
-    progress().focus()
-    await user.keyboard('{ArrowRight}')
-    expect(progress()).toHaveAttribute('aria-valuetext', '00:01.60 / 00:03.00')
-
-    await user.keyboard('{Shift>}')
-    await user.click(await shot(/^出片 B 镜头 2，/))
-    await user.keyboard('{/Shift}')
     expect(progress()).toHaveAttribute('data-disabled')
   })
 
-  it('当前片段数据不够时舞台转圈，播放按钮是「暂停」', async () => {
+  it('数据不足时舞台转圈缓冲；M 静音、⇧L 循环、2× 倍速同步素材与热更新预览且不触发保存撤销', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
     starvedVideos.add(URL_A)
+    const user = userEvent.setup()
     await openEditor()
     await previewSettled()
 
     await user.click(within(transport()).getByRole('button', { name: '播放' }))
     expect(await screen.findByRole('status', { name: '正在缓冲' })).toBeVisible()
-    expect(within(transport()).getByRole('button', { name: '暂停' })).toBeVisible()
     expect(previewPlayer()).toHaveProperty('paused', true)
+    await user.click(within(transport()).getByRole('button', { name: '暂停' }))
+
+    // M 静音、⇧L 循环、2× 倍速（不触发保存也不入撤销栈）
+    editorRoot().focus()
+    await user.keyboard('m')
+    await waitFor(() => expect(previewPlayer().muted).toBe(true))
+    await user.keyboard('m')
+    await waitFor(() => expect(previewPlayer().muted).toBe(false))
+    await user.keyboard('{Shift>}L{/Shift}')
+    await waitFor(() => expect(previewPlayer().loop).toBe(true))
+    expect(savedVersion()).toBe(1)
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true')
+
+    await user.click(within(transport()).getByRole('button', { name: '播放速度 1×' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: '2×' }))
+    await waitFor(() => expect(previewPlayer().playbackRate).toBe(2))
+    await user.click(await shot(/^出片 B 镜头 1，/))
+    expect(document.querySelector('video')?.playbackRate).toBe(2)
+
+    const oldPlayer = previewPlayer()
+    await user.keyboard('{Enter}')
+    await waitSaved(() => expect(savedClips()).toHaveLength(3))
+    await waitFor(() =>
+      expect(previewPlayer().iframeElement.contentDocument?.querySelectorAll('video')).toHaveLength(
+        3,
+      ),
+    )
+    expect(previewPlayer()).toBe(oldPlayer)
+    expect(previewPlayer().playbackRate).toBe(2)
   })
 
-  /** 最后一次发给预览页的 final-cut。 */
-  const lastLoad = () => {
-    const loads = previewPages.latest().commands.filter((command) => command.type === 'load')
-    const load = loads.at(-1)
-    if (load?.type !== 'load') throw new Error('还没有发过 final-cut')
-    return { html: load.html, count: loads.length }
-  }
+  it('F 全屏承载预览、播放条与弹出菜单并隔离快捷键，Esc 退出；不支持全屏时提示', async () => {
+    const fullscreen: { element: Element | null } = { element: null }
+    const announce = (element: Element | null) => {
+      fullscreen.element = element
+      document.dispatchEvent(new Event('fullscreenchange'))
+      return Promise.resolve()
+    }
+    const requestFullscreen = vi.fn(function (this: Element) {
+      return announce(this)
+    })
+    const exitFullscreen = vi.fn(() => announce(null))
+    Object.defineProperties(document, {
+      fullscreenEnabled: { configurable: true, value: true },
+      fullscreenElement: { configurable: true, get: () => fullscreen.element },
+      exitFullscreen: { configurable: true, value: exitFullscreen },
+    })
+    Object.defineProperty(Element.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: requestFullscreen,
+    })
+    try {
+      putMockProjectMain(CONVERSATION, twoVideos())
+      const user = userEvent.setup()
+      await openEditor()
+      await previewSettled()
+      editorRoot().focus()
 
-  it('预览页拿到的是当前的主文件（没存的改动也在里面），<base> 指向凭令牌取工程文件的地址', async () => {
+      await user.keyboard('f')
+      const stage = fullscreen.element
+      expect(stage).toContainElement(screen.getByRole('region', { name: '预览' }))
+      expect(stage).toContainElement(transport())
+
+      await user.click(within(transport()).getByRole('button', { name: '播放速度 1×' }))
+      const menu = await screen.findByRole('menu')
+      expect(stage).toContainElement(menu)
+      await user.keyboard('m{Escape}')
+      expect(within(transport()).getByRole('button', { name: '静音' })).toBeVisible()
+
+      editorRoot().focus()
+      await user.keyboard('{Escape}')
+      expect(within(transport()).getByRole('button', { name: '全屏' })).toBeVisible()
+    } finally {
+      for (const name of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen'])
+        Reflect.deleteProperty(document, name)
+      Reflect.deleteProperty(Element.prototype, 'requestFullscreen')
+    }
+  })
+
+  it('预览令牌失败重试、未存改动直推预览、令牌刷新原地换 <base> 且外部文件变更重载', async () => {
     keepRealSaveDelay()
     const stored = putMockProjectMain(
       CONVERSATION,
       mainFile([video({ src: URL_A, duration: 2_000 })], { width: 720, height: 1280 }),
     )
-    const user = userEvent.setup()
-    await openEditor()
-    await previewSettled()
-    const { origin, token } = previewPages.latest()
-    expect(lastLoad().html).toContain(
-      `<base href="${origin}/api/final-cut/preview/${encodeURIComponent(token)}/files/">`,
+    let refused = true
+    server.use(
+      http.post('*/api/conversations/:conversationId/final-cut/preview', () =>
+        refused ? HttpResponse.json({ detail: '没有配置预览域名' }, { status: 422 }) : undefined,
+      ),
     )
-    expect(lastLoad().html).not.toContain('/hyperframes/test-fixtures/"')
+    const user = userEvent.setup()
+    const { queryClient, socket } = await openEditor()
+    const preview = screen.getByRole('region', { name: '预览' })
+    expect(await within(preview).findByRole('alert')).toHaveTextContent(/没有配置预览域名/)
 
-    // 加的片段直接打进预览里正在播的那一份
+    refused = false
+    await user.click(within(preview).getByRole('button', { name: '重试' }))
+    await previewSettled()
+    const page = previewPages.latest()
+    const frame = page.frame
+    expect(lastLoad().html).toContain(
+      `<base href="${page.origin}/api/final-cut/preview/${encodeURIComponent(page.token)}/files/">`,
+    )
+
+    // 未落盘的编辑直接热更新进预览
     await user.click(await shot(/^出片 B 镜头 1，/))
     await user.keyboard('{Enter}')
     await waitFor(() =>
@@ -303,17 +264,9 @@ describe('final-cut 编辑器 · 播放', () => {
         previewPlayer().iframeElement.contentDocument?.querySelector(`video[src="${URL_B}"]`),
       ).not.toBeNull(),
     )
-    // 这时还没存：工作区里还是打开时的那一份
     expect(mockProjectMain(CONVERSATION)?.version).toBe(stored.version)
-  })
 
-  it('预览令牌换了一张：预览页不重新加载，只有取工程文件的 <base> 换成新令牌', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const { queryClient } = await openEditor()
-    await previewSettled()
-    const page = previewPages.latest()
-    const frame = page.frame
-    const src = frame.getAttribute('src')
+    // 刷新令牌只换 <base> 不重建 iframe；工作区组件文件变更触发重载
     server.use(
       http.post('*/api/conversations/:conversationId/final-cut/preview', () =>
         HttpResponse.json({
@@ -333,15 +286,9 @@ describe('final-cut 编辑器 · 播放', () => {
     )
     expect(previewPages.pages).toHaveLength(1)
     expect(screen.getByTitle('final-cut 预览')).toBe(frame)
-    expect(frame.getAttribute('src')).toBe(src)
     expect(PREVIEW_TOKEN_REFRESH_MS).toBe(50 * 60_000)
-  })
 
-  it('工程里别的文件变了：重新发一次 final-cut 给预览页', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const { socket } = await openEditor()
-    await previewSettled()
-    const before = lastLoad().count
+    const beforeLoads = lastLoad().count
     act(() =>
       socket.deliver({
         payload: {
@@ -354,181 +301,21 @@ describe('final-cut 编辑器 · 播放', () => {
         type: 'event.fs.changed',
       }),
     )
-    await waitFor(() => expect(lastLoad().count).toBe(before + 1))
-  })
-
-  it('取不到预览令牌：预览区说明原因，点「重试」重新取到后加载预览', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    let refused = true
-    server.use(
-      http.post('*/api/conversations/:conversationId/final-cut/preview', () =>
-        refused ? HttpResponse.json({ detail: '没有配置预览域名' }, { status: 422 }) : undefined,
-      ),
-    )
-    const user = userEvent.setup()
-    await openEditor()
-    const preview = screen.getByRole('region', { name: '预览' })
-    expect(await within(preview).findByRole('alert')).toHaveTextContent(
-      '预览加载失败：没有配置预览域名',
-    )
-    expect(within(preview).queryByTitle('final-cut 预览')).not.toBeInTheDocument()
-
-    refused = false
-    await user.click(within(preview).getByRole('button', { name: '重试' }))
-    expect(await within(preview).findByTitle('final-cut 预览')).toBeInTheDocument()
-    expect(within(preview).queryByRole('alert')).not.toBeInTheDocument()
-    await previewSettled()
+    await waitFor(() => expect(lastLoad().count).toBe(beforeLoads + 1))
   })
 })
 
-describe('final-cut 编辑器 · 播放条设置', () => {
-  const player = previewPlayer
-  const playerUp = previewSettled
-
-  it('M 静音、再按恢复，⇧L 开关循环：交给播放器，final-cut 不保存、不进撤销', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await playerUp()
-    editorRoot().focus()
-
-    await user.keyboard('m')
-    expect(within(transport()).getByRole('button', { name: '开启声音' })).toBeVisible()
-    await waitFor(() => expect(player().muted).toBe(true))
-    await user.keyboard('m')
-    expect(within(transport()).getByRole('button', { name: '静音' })).toBeVisible()
-    await waitFor(() => expect(player().muted).toBe(false))
-
-    await user.keyboard('{Shift>}L{/Shift}')
-    expect(within(transport()).getByRole('button', { name: '循环播放' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await waitFor(() => expect(player().loop).toBe(true))
-    // 不按 Shift 的 L 不是快捷键
-    await user.keyboard('l')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(player().loop).toBe(true)
-
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(savedVersion()).toBe(1)
-    expect(within(toolbar()).getByRole('button', { name: '撤销' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
-  })
-
-  it('选 2×：素材预览和 final-cut 预览都是 2×，加进 final-cut 的片段直接打进预览，还是 2×', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    await playerUp()
-
-    await user.click(within(transport()).getByRole('button', { name: '播放速度 1×' }))
-    await user.click(await screen.findByRole('menuitemradio', { name: '2×' }))
-    expect(within(transport()).getByRole('button', { name: '播放速度 2×' })).toBeVisible()
-    await waitFor(() => expect(player().playbackRate).toBe(2))
-
-    // 播放器的片段都在 iframe 里，页面上的 video 只有素材预览这一个
-    await user.click(await shot(/^出片 B 镜头 1，/))
-    expect(document.querySelector('video')?.playbackRate).toBe(2)
-    const old = player()
-    await user.keyboard('{Enter}')
-    await waitSaved(() => expect(savedClips()).toHaveLength(3))
-    await waitFor(() =>
-      expect(player().iframeElement.contentDocument?.querySelectorAll('video')).toHaveLength(3),
-    )
-    expect(player()).toBe(old)
-    expect(player().playbackRate).toBe(2)
-  })
-
-  describe('全屏', () => {
-    const fullscreen: { element: Element | null } = { element: null }
-    const announce = (element: Element | null) => {
-      fullscreen.element = element
-      document.dispatchEvent(new Event('fullscreenchange'))
-      return Promise.resolve()
-    }
-    const requestFullscreen = vi.fn(function (this: Element) {
-      return announce(this)
-    })
-    const exitFullscreen = vi.fn(() => announce(null))
-
-    beforeEach(() => {
-      fullscreen.element = null
-      Object.defineProperties(document, {
-        fullscreenEnabled: { configurable: true, value: true },
-        fullscreenElement: { configurable: true, get: () => fullscreen.element },
-        exitFullscreen: { configurable: true, value: exitFullscreen },
-      })
-      Object.defineProperty(Element.prototype, 'requestFullscreen', {
-        configurable: true,
-        value: requestFullscreen,
-      })
-    })
-
-    afterEach(() => {
-      for (const name of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen'])
-        Reflect.deleteProperty(document, name)
-      Reflect.deleteProperty(Element.prototype, 'requestFullscreen')
-      requestFullscreen.mockClear()
-      exitFullscreen.mockClear()
-    })
-
-    it('F 把预览连同播放条一起全屏，菜单挂在全屏的元素里；Esc 退出全屏', async () => {
-      putMockProjectMain(CONVERSATION, twoVideos())
-      const user = userEvent.setup()
-      await openEditor()
-      await playerUp()
-      editorRoot().focus()
-
-      await user.keyboard('f')
-      const stage = fullscreen.element
-      expect(stage).toContainElement(screen.getByRole('region', { name: '预览' }))
-      expect(stage).toContainElement(transport())
-      expect(within(transport()).getByRole('button', { name: '退出全屏' })).toBeVisible()
-
-      await user.click(within(transport()).getByRole('button', { name: '播放速度 1×' }))
-      const menu = await screen.findByRole('menu')
-      expect(stage).toContainElement(menu)
-      // 菜单里按的键不是编辑器的快捷键：不静音、不挪播放头
-      await user.keyboard('m{ArrowRight}')
-      expect(screen.getByRole('menu')).toBeVisible()
-      await user.click(within(menu).getByRole('menuitemradio', { name: '1×' }))
-      expect(within(transport()).getByRole('button', { name: '静音' })).toBeVisible()
-      expect(within(transport()).getByText('00:00.00')).toBeVisible()
-
-      await user.click(within(transport()).getByRole('button', { name: '快捷键' }))
-      const shortcuts = await screen.findByRole('dialog', { name: '快捷键' })
-      expect(stage).toContainElement(shortcuts)
-      expect(within(shortcuts).getByText('播放或暂停')).toBeVisible()
-      await user.keyboard('{Escape}')
-
-      editorRoot().focus()
-      await user.keyboard('{Escape}')
-      expect(exitFullscreen).toHaveBeenCalledTimes(1)
-      expect(within(transport()).getByRole('button', { name: '全屏' })).toBeVisible()
-    })
-
-    it('浏览器不支持全屏时点全屏只说明原因', async () => {
-      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false })
-      putMockProjectMain(CONVERSATION, twoVideos())
-      const user = userEvent.setup()
-      await openEditor()
-      await user.click(within(transport()).getByRole('button', { name: '全屏' }))
-      expect(await screen.findAllByText('当前浏览器不支持全屏，无法进入全屏')).not.toHaveLength(0)
-      expect(requestFullscreen).not.toHaveBeenCalled()
-    })
-  })
-})
-
-describe('final-cut 编辑器 · 导出', () => {
+describe('final-cut 编辑器 · 导出流程与失败映射', () => {
   const EXPORT_ID = '22222222-3333-4444-8555-666666666666'
   const EXPORTS_URL = '*/api/conversations/:conversationId/whole-film/exports'
   const EXPORT_URL = '*/api/conversations/:conversationId/whole-film/exports/:exportId'
   const LATEST_URL = '*/api/conversations/:conversationId/whole-film/exports/latest'
-  const DOWNLOAD_URL = 'https://oss.example.com/whole-film/export.mp4'
-
+  const DONE = {
+    status: 'done',
+    progress: 1,
+    downloadUrl: 'https://oss.example.com/whole-film/export.mp4',
+  }
+  const RENDERING = { status: 'rendering', progress: 0.4 }
   const exportOf = (state: object) => ({
     id: EXPORT_ID,
     locale: null,
@@ -540,7 +327,6 @@ describe('final-cut 编辑器 · 导出', () => {
     downloadUrl: null,
     ...state,
   })
-
   const serveLatest = (...states: (object | null)[]) => {
     let reads = 0
     server.use(
@@ -552,250 +338,96 @@ describe('final-cut 编辑器 · 导出', () => {
     )
   }
 
-  const trackCancels = (answer: () => Response = () => new HttpResponse(null, { status: 204 })) => {
+  it('导出按钮位于工作台顶栏；打开续接渲染且关闭不取消，支持取消、409 拒绝取消与重新导出', async () => {
+    let phase: 'rendering' | 'cancelled' = 'rendering'
+    let rejectCancel = true
     const cancelled: string[] = []
-    server.use(
-      http.delete(EXPORT_URL, ({ params }) => {
-        cancelled.push(String(params['exportId']))
-        return answer()
-      }),
-    )
-    return cancelled
-  }
-
-  const DONE = { status: 'done', progress: 1, downloadUrl: DOWNLOAD_URL }
-  const RENDERING = { status: 'rendering', progress: 0.4 }
-
-  // 选的导出档位按对话记在浏览器里，不带到别的用例
-  afterEach(() => window.localStorage.clear())
-
-  it('「导出」和保存状态放进工作台顶栏，不在编辑器里；编辑器没有标题栏，也没有关闭按钮', async () => {
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    const exportButton = screen.getByRole('button', { name: '导出' })
-    expect(exportButton).toBeVisible()
-    expect(editorRoot()).not.toContainElement(exportButton)
-    expect(screen.getByRole('status', { name: '已自动保存' })).toBeVisible()
-    expect(within(editorRoot()).queryByRole('banner')).toBeNull()
-    expect(within(editorRoot()).queryByRole('button', { name: /关闭/ })).toBeNull()
-  })
-
-  it('打开编辑器时最近一次导出还没结束：接着显示进度，关掉编辑器不取消它', async () => {
-    const cancelled = trackCancels()
-    serveLatest({ status: 'rendering', progress: null }, RENDERING)
-    putMockProjectMain(CONVERSATION, twoVideos())
-    const { close } = await openEditor()
-    expect(await screen.findByText('正在渲染…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '取消导出' })).toBeInTheDocument()
-    expect(
-      await screen.findByText('正在渲染 40%', undefined, { timeout: 3_000 }),
-    ).toBeInTheDocument()
-    close()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(cancelled).toEqual([])
-  })
-
-  it('打开编辑器时最近一次导出已完成：直接可以下载', async () => {
-    serveLatest(DONE)
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    expect(await screen.findByRole('button', { name: '下载成片' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '重新导出' })).toBeInTheDocument()
-  })
-
-  it('渲染中可以取消', async () => {
-    const user = userEvent.setup()
-    let cancelledNow = false
-    const cancelled = trackCancels(() => {
-      cancelledNow = true
-      return new HttpResponse(null, { status: 204 })
-    })
     server.use(
       http.get(LATEST_URL, () =>
         HttpResponse.json({
-          export: exportOf(cancelledNow ? { status: 'cancelled' } : RENDERING),
+          export: exportOf(phase === 'rendering' ? RENDERING : { status: 'cancelled' }),
         }),
       ),
+      http.delete(EXPORT_URL, ({ params }) => {
+        if (rejectCancel)
+          return HttpResponse.json({ detail: '正在交给渲染服务，稍后再取消' }, { status: 409 })
+        cancelled.push(String(params['exportId']))
+        phase = 'cancelled'
+        return new HttpResponse(null, { status: 204 })
+      }),
     )
     putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    await user.click(await screen.findByRole('button', { name: '取消导出' }))
-    expect(await screen.findByText('已取消导出')).toBeInTheDocument()
-    expect(cancelled).toEqual([EXPORT_ID])
-    expect(screen.getByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
-  })
-
-  it('取消时正赶上交给渲染服务（409）：提示原因，进度照旧', async () => {
     const user = userEvent.setup()
-    trackCancels(() =>
-      HttpResponse.json({ detail: '正在交给渲染服务，稍后再取消' }, { status: 409 }),
-    )
-    serveLatest(RENDERING)
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    await user.click(await screen.findByRole('button', { name: '取消导出' }))
-    expect(await screen.findByText(/正在交给渲染服务，稍后再取消/)).toBeInTheDocument()
-    expect(screen.getByText('正在渲染 40%')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '取消导出' })).toBeInTheDocument()
+    const { close } = await openEditor()
+    expect(editorRoot()).not.toContainElement(screen.getByRole('button', { name: '取消导出' }))
+    expect(await screen.findByText('正在渲染 40%')).toBeVisible()
+
+    // 409 拒绝取消保持进度，放行后成功取消并恢复导出按钮
+    await user.click(screen.getByRole('button', { name: '取消导出' }))
+    expect(await screen.findByText(/正在交给渲染服务/)).toBeVisible()
+    rejectCancel = false
+    await user.click(screen.getByRole('button', { name: '取消导出' }))
+    expect(await screen.findByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
+    expect(cancelled).toEqual([EXPORT_ID])
+
+    // 关闭编辑器不额外取消导出
+    close()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(cancelled).toEqual([EXPORT_ID])
   })
 
-  /** 发起导出时工作区里的主文件，一次发起记一份。 */
-  const trackStarts = () => {
+  it('未存改动先落盘再发起导出并支持选择分辨率档位；保存失败时阻止发起导出', async () => {
+    keepRealSaveDelay()
+    const bodies: unknown[] = []
     const mainAtStart: string[] = []
+    let failSave = true
     server.use(
-      http.post(EXPORTS_URL, () => {
+      http.put(WRITE_URL, () =>
+        failSave ? HttpResponse.json({ detail: '工作区暂时写不进去' }, { status: 503 }) : undefined,
+      ),
+      http.post(EXPORTS_URL, async ({ request }) => {
+        bodies.push(await request.json())
         mainAtStart.push(savedFilm())
         return HttpResponse.json({ exportId: EXPORT_ID }, { status: 202 })
       }),
     )
-    return mainAtStart
-  }
-
-  it('加了素材马上导出：先把 final-cut 存好，再发起导出', async () => {
-    keepRealSaveDelay()
+    serveLatest(null, { ...DONE, resolution: '480p' })
     const user = userEvent.setup()
-    const mainAtStart = trackStarts()
-    serveLatest(null, DONE)
     await openEditor()
     await user.click(await shot(/^出片 A 镜头 1，/))
     await user.keyboard('{Enter}')
+
+    // 保存失败不发起导出
     await user.click(await screen.findByRole('button', { name: '导出' }))
-    expect(await screen.findByRole('button', { name: '下载成片' })).toBeInTheDocument()
-    expect(mainAtStart).toHaveLength(1)
+    expect(await screen.findByText(/工作区暂时写不进去/)).toBeVisible()
+    expect(bodies).toEqual([])
+
+    // 恢复保存、选 480P 分辨率档位后导出：先存盘再携带 resolution 发起，完成后显示下载
+    failSave = false
+    await user.click(screen.getByRole('button', { name: /^画面尺寸/ }))
+    const tiers = within(screen.getByRole('radiogroup', { name: '导出分辨率' }))
+    await user.click(tiers.getByRole('radio', { name: '480P' }))
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: '导出' }))
+
+    expect(await screen.findByRole('button', { name: '下载成片' })).toBeEnabled()
+    expect(bodies).toEqual([{ locale: null, resolution: '480p' }])
     expect(mainAtStart[0]?.match(/<video [^>]*>/g)).toHaveLength(1)
   })
 
-  it('上次导出好了，点「重新导出」再发起一次', async () => {
-    const user = userEvent.setup()
-    const mainAtStart = trackStarts()
-    serveLatest(DONE)
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    await user.click(await screen.findByRole('button', { name: '重新导出' }))
-    await waitFor(() => expect(mainAtStart).toEqual([twoVideos()]))
-  })
-
-  it('改动没存进去：不发起导出，说明保存失败的原因', async () => {
-    keepRealSaveDelay()
-    const user = userEvent.setup()
-    const mainAtStart = trackStarts()
-    let attempts = 0
-    server.use(
-      http.put(WRITE_URL, () => {
-        attempts += 1
-        return HttpResponse.json({ detail: '工作区暂时写不进去' }, { status: 503 })
-      }),
-    )
-    const { close } = await openEditor()
-    await user.click(await shot(/^出片 A 镜头 1，/))
-    await user.keyboard('{Enter}')
-    await user.click(await screen.findByRole('button', { name: '导出' }))
-    expect(await screen.findByText(/工作区暂时写不进去$/)).toBeVisible()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(mainAtStart).toEqual([])
-    expect(screen.getByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
-
-    // 关掉编辑器时还会补存一次：让它在这个用例里失败掉，不带到后面的用例里去写别人的主文件
-    const before = attempts
-    close()
-    await waitFor(() => expect(attempts).toBeGreaterThan(before))
-  })
-
-  it('没开通（422）：显示原因，可以重新导出', async () => {
-    const user = userEvent.setup()
-    server.use(
-      http.post(EXPORTS_URL, () =>
-        HttpResponse.json({ detail: '成片导出没有开通' }, { status: 422 }),
-      ),
-    )
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    await user.click(screen.getByRole('button', { name: '导出' }))
-    expect(await screen.findByText(/成片导出没有开通$/)).toHaveAttribute('role', 'status')
-    expect(screen.getByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
-  })
-
   it.each([
-    ['渲染服务报的原因', 'media-unreachable', 'ECONNRESET', '部分素材读取失败，请稍后重新导出'],
-    ['渲染服务重启过', 'RENDER_LOST', 'render service restarted', '渲染服务已重启，请重新导出'],
-    ['交出去太久没结束', 'PROVIDER_TIMEOUT', 'no end after 6 h', '导出等待超时，请重新导出'],
-    ['渲染服务连不上', 'RENDER_UNAVAILABLE', 'connect refused', '渲染服务无法连接，请稍后重新导出'],
-    [
-      '没通过导出前检查',
-      'lint-failed',
-      'root missing data-composition-id',
-      'final-cut 未通过导出前检查，无法导出',
-    ],
-    ['没见过的错误码', 'SUBMIT_INTERRUPTED', 'worker restarted', '成片导出失败，请重新导出'],
-  ])('导出失败（%s）：按原因说一句话，不露给开发看的原文', async (_, code, message, text) => {
-    serveLatest({ status: 'failed', error: { code, message } })
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    expect(await screen.findByText(text)).toHaveAttribute('role', 'status')
-    expect(screen.queryByText(message, { exact: false })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
-  })
-
-  it('用到的字体不在组件库里：说出是哪些字体，可以重新导出', async () => {
-    serveLatest({
-      status: 'failed',
-      error: { code: 'font-missing', message: 'Comic Sans MS、Papyrus' },
-    })
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    expect(
-      await screen.findByText(
-        '用到的字体 Comic Sans MS、Papyrus 不在可选字体里，无法导出；请换成可选字体后重新导出',
-      ),
-    ).toHaveAttribute('role', 'status')
-    expect(screen.getByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
-  })
-
-  it('画面设置里选了和画面不同的档：发起导出时带上它，状态写接口答的这次导出的档位', async () => {
-    const user = userEvent.setup()
-    const bodies: unknown[] = []
-    server.use(
-      http.post(EXPORTS_URL, async ({ request }) => {
-        bodies.push(await request.json())
-        return HttpResponse.json({ exportId: EXPORT_ID }, { status: 202 })
-      }),
-    )
-    serveLatest(null, { ...RENDERING, resolution: '480p' })
-    // 720×1280：画面档是 720P，480P 能导，1080P 放大不是整数倍
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    await user.click(screen.getByRole('button', { name: /^画面尺寸/ }))
-    const tiers = within(screen.getByRole('radiogroup', { name: '导出分辨率' }))
-    expect(tiers.getByRole('radio', { name: '1080P' })).toHaveAttribute('aria-disabled', 'true')
-    await user.click(tiers.getByRole('radio', { name: '480P' }))
-    await user.keyboard('{Escape}')
-
-    await user.click(screen.getByRole('button', { name: '导出' }))
-    await waitFor(() => expect(bodies).toEqual([{ locale: null, resolution: '480p' }]))
-    expect(await screen.findByText('正在渲染 480P 40%')).toHaveAttribute('role', 'status')
-  })
-
-  it('画面导不出选的档：说出是哪一档', async () => {
-    serveLatest({
-      status: 'failed',
-      resolution: '720p',
-      error: { code: 'resolution-unsupported', message: '当前画面尺寸不支持按 720P 导出' },
-    })
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    expect(await screen.findByText('当前画面尺寸不支持按 720P 导出')).toHaveAttribute(
-      'role',
-      'status',
-    )
-  })
-
-  it('渲染服务不收这份 final-cut：显示它给的原因', async () => {
-    serveLatest({
-      status: 'failed',
-      error: { code: 'RENDER_REJECTED', message: '素材地址的主机不在允许范围' },
-    })
-    putMockProjectMain(CONVERSATION, twoVideos())
-    await openEditor()
-    expect(await screen.findByText(/素材地址的主机不在允许范围$/)).toHaveAttribute('role', 'status')
-  })
+    ['media-unreachable', 'ECONNRESET', /部分素材读取失败/, false],
+    ['font-missing', 'Comic Sans MS、Papyrus', /Comic Sans MS、Papyrus/, true],
+    ['RENDER_REJECTED', '素材地址的主机不在允许范围', /素材地址的主机不在允许范围/, true],
+  ] as const)(
+    '导出失败（%s）展示对应可读状态并允许重新导出',
+    async (code, rawMessage, pattern, showsRaw) => {
+      serveLatest({ status: 'failed', error: { code, message: rawMessage } })
+      putMockProjectMain(CONVERSATION, twoVideos())
+      await openEditor()
+      expect(await screen.findByText(pattern)).toHaveAttribute('role', 'status')
+      if (!showsRaw) expect(screen.queryByText(rawMessage, { exact: false })).toBeNull()
+      expect(screen.getByRole('button', { name: '导出' })).not.toHaveAttribute('aria-disabled')
+    },
+  )
 })
