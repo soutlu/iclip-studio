@@ -190,10 +190,7 @@ export function SearchListInput({ label, trailingAction, wrapperClassName }: Sea
       role="combobox"
       trailingAction={trailingAction}
       value={query}
-      wrapperClassName={cn(
-        'h-10 shrink-0 rounded-sm border-transparent bg-surface-container-low px-3',
-        wrapperClassName,
-      )}
+      wrapperClassName={cn('h-10 shrink-0 rounded-sm px-3', wrapperClassName)}
     />
   )
 }

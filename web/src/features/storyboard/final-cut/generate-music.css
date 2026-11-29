@@ -82,7 +82,7 @@
   backdrop-filter: none;
 }
 
-/* 生成音乐的输入卡，里面的描述框是输入槽（见 wf-field）。挂在音频栏的按钮旁边，按钮的字号、不换行与字色在这里改回正文 */
+/* 生成音乐的输入卡，里面的描述框是输入槽（见 field-well）。挂在音频栏的按钮旁边，按钮的字号、不换行与字色在这里改回正文 */
 .wf-generate {
   width: 360px;
   max-width: calc(100vw - 32px);

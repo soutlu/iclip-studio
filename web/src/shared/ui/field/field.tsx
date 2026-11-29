@@ -2,11 +2,12 @@ import type { ComponentPropsWithRef, ReactNode } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 
-const FIELD_SURFACE =
-  'ui-state w-full rounded-lg border border-input-border bg-input-bg px-3.5 focus-within:border-on-surface aria-invalid:border-error'
+// 材质（凹槽底、悬停与聚焦加深、出错线）见 field.css 的 field-well；这里只有尺寸。
+// field-well 在工具类之后加载，className 里单个底色、边框、阴影工具类压不过它
+const FIELD_SURFACE = 'field-well ui-state w-full rounded-lg px-3.5'
 const FIELD_TEXT = 'text-body text-on-surface placeholder:text-on-surface-faint'
 const NESTED_INPUT_CLASS =
-  'field-nested-input h-full min-w-0 flex-1 bg-transparent disabled:cursor-not-allowed disabled:text-disabled-text'
+  'h-full min-w-0 flex-1 bg-transparent disabled:cursor-not-allowed disabled:text-disabled-text'
 
 type InputProps = ComponentPropsWithRef<'input'> & {
   leadingIcon?: IconName
@@ -26,9 +27,7 @@ export function Input({
     <input
       className={cn(
         FIELD_TEXT,
-        wrapped
-          ? NESTED_INPUT_CLASS
-          : cn(FIELD_SURFACE, 'h-(--control-height-xl) ui-focus ui-focus-inline'),
+        wrapped ? NESTED_INPUT_CLASS : cn(FIELD_SURFACE, 'h-(--control-height-xl)'),
         className,
       )}
       {...props}
@@ -41,7 +40,7 @@ export function Input({
     <span
       className={cn(
         FIELD_SURFACE,
-        'inline-flex h-(--control-height-xl) items-center gap-2 has-[[aria-invalid=true]]:border-error',
+        'inline-flex h-(--control-height-xl) items-center gap-2',
         wrapperClassName,
       )}
     >
@@ -59,14 +58,11 @@ export function Input({
 
 export function Textarea({ className, rows = 2, ...props }: ComponentPropsWithRef<'textarea'>) {
   return (
-    <textarea
-      className={cn(FIELD_SURFACE, FIELD_TEXT, 'py-3 ui-focus ui-focus-inline', className)}
-      rows={rows}
-      {...props}
-    />
+    <textarea className={cn(FIELD_SURFACE, FIELD_TEXT, 'py-3', className)} rows={rows} {...props} />
   )
 }
 
+/** 下拉不是文字框，聚焦时不加深，键盘焦点照常画焦点环。 */
 export function Select({ className, ...props }: ComponentPropsWithRef<'select'>) {
   return (
     <select

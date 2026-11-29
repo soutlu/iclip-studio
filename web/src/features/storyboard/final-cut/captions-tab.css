@@ -191,10 +191,9 @@
   color: var(--color-error);
 }
 
-/* 一句的文字：看着就是正文，原地改；静止、悬停、聚焦都不画框、不挪字。没字时是柔和内凹的占位槽。
-   两个类压过文字框自带的边框、底色、内边距与字号 */
+/* 一句的文字：看着就是正文，原地改；静止、悬停、聚焦都不加深、不画细线、不挪字。没字时是柔和内凹的占位槽。
+   两个类压过文字框自带的凹槽底、细线、内边距与字号；四周留 1px 透明边，行高和字的位置按这个排 */
 .wf-caption-row .wf-caption-text {
-  --state-focus-ring: 0px;
   --color-state-hover: transparent;
   --color-state-pressed: transparent;
 
@@ -202,7 +201,7 @@
   min-height: 0;
   margin: 0 -8px;
   padding: 4px 8px;
-  border-color: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   box-shadow: none;
@@ -216,10 +215,6 @@
 .wf-caption-row .wf-caption-text:placeholder-shown {
   background: var(--color-surface-container-low);
   box-shadow: var(--shadow-control-well);
-}
-
-.wf-caption-row .wf-caption-text:focus {
-  border-color: transparent;
 }
 
 /* 外语下文字下面的原文参考、原文下的台词对照：浅色小字 */

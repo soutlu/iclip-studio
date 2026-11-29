@@ -55,7 +55,8 @@ export function AudioFileField({ picked, onFile, audition }: AudioFileFieldProps
       {picked === null ? (
         <button
           className={cn(
-            'flex w-full ui-state cursor-pointer flex-col items-center gap-1.5 rounded-md bg-surface-container-low px-4 py-6 text-body-sm text-on-surface-variant ui-focus',
+            // 深色下对话框底和 surface-container-low 同一档，拖放区再亮一档才看得出是一块
+            'flex w-full ui-state cursor-pointer flex-col items-center gap-1.5 rounded-md bg-surface-container-low px-4 py-6 text-body-sm text-on-surface-variant ui-focus dark:bg-surface-container-high',
             drop.dragOver && 'bg-state-active',
           )}
           onClick={choose}

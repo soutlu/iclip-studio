@@ -182,7 +182,7 @@
   gap: 2px;
 }
 
-/* 宽/高输入框外框（输入槽，见 wf-field）：左侧标注「宽」「高」，右侧输入像素值。两个类压过槽的字色 */
+/* 宽/高输入框外框（输入槽，见 field-well）：左侧标注「宽」「高」，右侧输入像素值。两个类压过槽的字色 */
 .wf-canvas-settings .wf-canvas-side {
   display: inline-flex;
   height: 25px;
@@ -196,14 +196,12 @@
   cursor: text;
 }
 
-/* 双类选择器覆盖基础 Input 的边框、底色、内边距与高度 */
+/* 双类选择器覆盖基础 Input 的内边距与高度；底色、聚焦加深和出错线由外框整块承担（见 field-well） */
 .wf-canvas-side .wf-canvas-side-input {
   width: 100%;
   height: auto;
   min-width: 0;
   padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-on-surface);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;

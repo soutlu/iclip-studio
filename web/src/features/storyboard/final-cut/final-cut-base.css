@@ -234,46 +234,15 @@
   rotate: 180deg;
 }
 
-/* 输入槽：往里输入或显示一个值的槽（输入框、文本域、搜索框、宽高框、生成音乐的描述框，属性里的下拉、颜色、步进胶囊、
-   只读的值）都是这一种材质，各处只另写尺寸和排版。无边框的凹槽底；悬停叠一层加深（带 ui-state 的槽），里面的文字
-   聚焦时同样加深、不出焦点环，槽里按钮的键盘焦点环照共用规则（ui-focus）；校验出错时内圈一道错误色。
-   两个类压过基础输入框和输入卡自带的边框、底色、阴影：构建后工具类与这里同层，单个类比不过加载顺序 */
+/* 输入槽（输入框、文本域、搜索框、宽高框、生成音乐的描述框，属性里的下拉、颜色、步进胶囊、只读的值）：材质是共用的
+   field-well（shared/ui/field/field.css），这里只把圆角收成控件档；各处另写尺寸和排版 */
 .wf-editor .wf-field {
-  border: 0;
   border-radius: var(--radius-control);
-  background-color: var(--color-control-well);
-  box-shadow: none;
-  color: var(--color-on-surface);
 }
 
-/* 焦点环只关在文字框上：写在槽上会被继承，槽里的按钮（步进的 −/+、色块）就没有键盘焦点环了 */
-.wf-editor :is(input, textarea).wf-field,
-.wf-editor .wf-field :is(input, textarea) {
-  --state-focus-ring: 0px;
-}
-
-/* 槽里嵌的输入框（宽高框、步进胶囊、搜索框）：悬停、按下由槽整块承担，关掉输入框自己的叠色 */
-.wf-editor .wf-field input {
-  --color-state-hover: transparent;
-  --color-state-pressed: transparent;
-}
-
-.wf-editor
-  .wf-field:is(
-    input:focus,
-    textarea:focus,
-    :has(input:focus, textarea:focus, [contenteditable='true']:focus)
-  ) {
-  background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
-}
-
-/* 点不了的按钮槽（如没接选音的「音色」）：字变淡，凹槽不变 */
+/* 点不了的按钮槽（如没接选音的「音色」）：底和细线照共用的不可用样子，字用次要色 */
 .wf-editor button.wf-field:is(:disabled, [aria-disabled='true']) {
   color: var(--color-on-surface-muted);
-}
-
-.wf-editor .wf-field:is([aria-invalid='true'], :has([aria-invalid='true'])) {
-  box-shadow: inset 0 0 0 1px var(--color-error);
 }
 
 /* 侧栏页签顶部和选音浮层里的搜索框：比一般输入框高一档（外边距由所属页签头部控制） */

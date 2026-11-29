@@ -31,7 +31,7 @@ import { TestStatus, type Test } from './test-status'
 const IDLE: Test = { kind: 'idle' }
 
 const LABEL_CLASS = 'text-label font-medium text-on-surface-variant'
-const INPUT_CLASS = 'h-(--control-height-lg) rounded-sm bg-top-layer px-3'
+const INPUT_CLASS = 'h-(--control-height-lg) rounded-sm px-3'
 const GRID_CLASS = 'grid grid-cols-1 gap-4 @min-[440px]:grid-cols-2'
 
 const PROVIDER_NAME = /^[a-z0-9-]{1,64}$/
@@ -252,8 +252,8 @@ function ModelGroupPicker({
         aria-label={`配置组：${shown}`}
         className={cn(
           INPUT_CLASS,
-          // 和同一表单里的输入框同一副外框
-          'inline-flex w-full min-w-0 ui-state cursor-pointer items-center justify-between gap-2 border border-input-border text-body text-on-surface ui-focus disabled:cursor-not-allowed disabled:text-disabled-text data-[state=open]:border-on-surface',
+          // 和同一表单里的输入框同一种槽
+          'field-well inline-flex w-full min-w-0 ui-state cursor-pointer items-center justify-between gap-2 text-body text-on-surface ui-focus disabled:cursor-not-allowed disabled:text-disabled-text',
         )}
         disabled={disabled}
         id={id}

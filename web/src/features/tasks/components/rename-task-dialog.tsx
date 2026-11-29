@@ -77,7 +77,7 @@ function RenameForm({ onOpenChange, task }: { onOpenChange: (open: boolean) => v
         <div className="flex flex-col gap-1">
           <Input
             aria-label="新的需求单名称"
-            className="h-(--control-height-sm) rounded-sm border-border"
+            className="h-(--control-height-sm) rounded-sm"
             maxLength={MAX_TITLE_CHARS}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {

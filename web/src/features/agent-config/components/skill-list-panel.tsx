@@ -53,7 +53,7 @@ export function SkillListPanel({
           placeholder="搜索技能"
           type="search"
           value={query}
-          wrapperClassName="h-(--control-height-md) min-w-0 flex-1 rounded-sm border-transparent bg-surface-container-low focus-within:border-transparent"
+          wrapperClassName="h-(--control-height-md) min-w-0 flex-1 rounded-sm"
         />
         <Button leadingIcon="add" onClick={onCreate} size="md" variant="outlined">
           新建技能

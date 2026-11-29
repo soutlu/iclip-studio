@@ -101,6 +101,7 @@
   --color-card: var(--color-card);
   --color-card-edge: var(--color-card-edge);
   --color-control-well: var(--color-control-well);
+  --color-field-well: var(--color-field-well);
   --color-knob: var(--color-knob);
   --color-panel-line: var(--color-panel-line);
   --color-panel-line-strong: var(--color-panel-line-strong);
@@ -151,8 +152,6 @@
   --color-popup-bg: var(--color-popup-bg);
   --color-chip-bg: var(--color-chip-bg);
   --color-chip-bg-glass: var(--color-chip-bg-glass);
-  --color-input-bg: var(--color-input-bg);
-  --color-input-border: var(--color-input-border);
   --color-dot: var(--color-dot);
   --color-dot-pattern: var(--color-dot-pattern);
   --color-border: var(--color-border);

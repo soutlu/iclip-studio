@@ -42,7 +42,7 @@ export function PluginPanel({
         placeholder="搜索插件"
         type="search"
         value={query}
-        wrapperClassName="mb-4 h-(--control-height-md) rounded-sm border-transparent bg-surface-container-low focus-within:border-transparent"
+        wrapperClassName="mb-4 h-(--control-height-md) rounded-sm"
       />
       <ul className={DIRECTORY_GRID}>
         {matches.map((plugin) => {

@@ -1,4 +1,55 @@
-/* 外壳描边承担字段焦点指示，内层 input 移除焦点环；匿名层规则才能覆盖全局兜底。 */
-.field-nested-input:focus-visible {
-  outline: none;
+/* 输入槽材质：往里输入或显示一个值的槽都是这一种。无边框的凹槽底（浅色半透明叠暗，深色外加一圈 panel-line 细线）；
+   悬停叠一层加深（由同时挂的 ui-state 给）；能输入的文字框聚焦时同样加深，再加一道 1px 内描边、不画焦点环；
+   只读的文本域和槽里的按钮、下拉照共用规则画键盘焦点环（ui-focus）；不可用是透明底加发丝细线；校验出错时内圈一道错误色。
+   只管材质，高度、内边距、圆角、字号由各处自己定。
+   Input / Textarea / Select 默认带它；不是输入框的槽（步进胶囊、只读的值、下拉按钮、输入卡）直接挂 field-well。
+   写成普通类而不是 @utility：这份文件在工具类之后加载，单个类就能压过输入卡等组件自带的边框、底色和阴影。
+   下面各状态的选择器都是两个类的分量（多出的条件包在 :where 里），谁写在后面谁优先：深色细线 < 聚焦 < 不可用 < 出错 < 嵌套 */
+.field-well {
+  border: 0;
+  background-color: var(--color-field-well);
+  box-shadow: none;
+}
+
+/* 焦点环只关在能输入的文字框上：写在槽上会被继承，槽里的按钮（步进的 −/+、色块）就没有键盘焦点环了；
+   只读的文本域没有光标，保留焦点环 */
+.field-well:where(input, textarea:read-write),
+.field-well :where(input, textarea:read-write) {
+  --state-focus-ring: 0px;
+}
+
+/* 槽里嵌的文字框：悬停、按下由槽整块承担，关掉文字框自己的叠色 */
+.field-well :is(input, textarea) {
+  --color-state-hover: transparent;
+  --color-state-pressed: transparent;
+}
+
+.dark .field-well {
+  box-shadow: inset 0 0 0 1px var(--color-panel-line);
+}
+
+.field-well:focus:where(input, textarea:read-write),
+.field-well:has(:where(input, textarea:read-write, [contenteditable='true']):focus) {
+  background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+  box-shadow: inset 0 0 0 1px var(--color-border-hover);
+}
+
+/* 不可用（含槽里的文字框不可用）：透明底加发丝细线，和能改的凹槽分开；悬停、按下也不叠色 */
+.field-well:is(:disabled, [aria-disabled='true']),
+.field-well:has(:where(input, textarea):disabled) {
+  --color-state-hover: transparent;
+  --color-state-pressed: transparent;
+
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-hairline);
+}
+
+.field-well:is([aria-invalid='true'], :has([aria-invalid='true'])) {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+
+/* 槽里嵌的 Input 自己也带材质（宽高框、步进胶囊、规格选择器里的输入框）：底色和各种细线交给外面的槽 */
+.field-well .field-well {
+  background-color: transparent;
+  box-shadow: none;
 }

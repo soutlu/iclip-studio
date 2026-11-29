@@ -319,7 +319,7 @@ export function Dropdown({
       <MenuTrigger asChild>
         <button
           aria-label={`${label}：${shown}`}
-          className="wf-field wf-prop-select ui-state ui-focus"
+          className="field-well wf-field wf-prop-select ui-state ui-focus"
           id={id}
           type="button"
         >
@@ -367,7 +367,7 @@ export function ColorField({
   // design-allow -- 取色板的值只能是十六进制写法，没法引用颜色变量
   const color = HEX_COLOR.test(shown) ? shown : '#000000'
   return (
-    <span className="wf-field">
+    <span className="field-well wf-field">
       <ColorPicker
         onChange={(to) => setDragged({ from: current, to })}
         onCommit={(hex) => {

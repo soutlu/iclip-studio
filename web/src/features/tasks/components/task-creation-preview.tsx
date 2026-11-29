@@ -92,7 +92,7 @@ export function TaskCreationPreview({
         </div>
         <Textarea
           aria-label="发送文字预览"
-          className="task-creation-text resize-none rounded-sm border-border ui-focus-inline"
+          className="task-creation-text resize-none rounded-sm"
           readOnly
           rows={13}
           value={text}

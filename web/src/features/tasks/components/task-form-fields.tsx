@@ -23,8 +23,7 @@ import { emptyProduct, type TaskFormState, type TaskProduct } from './task-form-
 type TaskInputs = Task['inputs']
 type VideoSpec = TaskInputs['video_spec']
 
-const CONTROL =
-  'task-form-control h-(--control-height-md) min-w-0 rounded-sm border-transparent bg-surface-container-low px-3 ui-focus-inline'
+const CONTROL = 'task-form-control h-(--control-height-md) min-w-0 rounded-sm px-3'
 const PRODUCT_ATTRIBUTES: readonly {
   label: string
   placeholder: string
@@ -214,7 +213,8 @@ export function TaskFormFields({
           return (
             <div
               aria-label={ordinal}
-              className="flex min-w-0 flex-col gap-2.5 rounded-lg bg-surface-container-low/50 p-3"
+              // 深色下对话框底和 surface-container-low 同一档，商品卡片再亮一档才看得出是一块
+              className="flex min-w-0 flex-col gap-2.5 rounded-lg bg-surface-container-low/50 p-3 dark:bg-surface-container-high/50"
               key={key}
               role="group"
             >
@@ -325,7 +325,7 @@ export function TaskFormFields({
         <Field label="创作要求">
           <Textarea
             aria-label="创作要求"
-            className="task-form-control min-h-48 resize-y rounded-md border-transparent bg-surface-container-low ui-focus-inline"
+            className="task-form-control min-h-48 resize-y rounded-md"
             rows={6}
             disabled={!editable('creative_requirement')}
             maxLength={MAX_DESCRIPTION_CHARS}
