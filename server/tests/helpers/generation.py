@@ -19,18 +19,13 @@ from iclip.config import (
 )
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
-    STATUS_FAILED,
     STATUS_PENDING,
-    STATUS_SUBMITTED,
-    STATUS_SUBMITTING,
     GenerationJob,
     GenerationKind,
     GenerationOperation,
     GenerationOutput,
     GenerationStatus,
-    InFlightPhase,
     Inheritance,
-    inherited_through,
 )
 from iclip.domains.generation.module import ImageModelConfig, build_generation_module
 from iclip.domains.generation.ports import VoiceSample
@@ -40,6 +35,7 @@ from iclip.domains.generation.provider import (
     ProviderSubmission,
 )
 from iclip.domains.generation.queue import GenerationQueue, GenerationQueueSettings, ProviderLane
+from iclip.domains.generation.repository import GenerationRepository
 from iclip.domains.generation.schemas import (
     KIND_AUDIO,
     KIND_DUBBING,
@@ -55,7 +51,6 @@ from iclip.domains.generation.schemas import (
     ImageGenerationIn,
     MusicRequest,
     SubtitleRequest,
-    SubtitleSentence,
     VideoComposeRequest,
     VideoDraftCompletionRequest,
     VideoEditRequest,
@@ -399,263 +394,6 @@ def make_cut(grid: GenerationJob, **fields: Any) -> GenerationJob:
     return make_job(kind=KIND_IMAGE, operation=OPERATION_CUT, source_job_id=grid.id, **fields)
 
 
-class InMemoryGenerationRepository:
-    def __init__(self, jobs: list[GenerationJob] | None = None) -> None:
-        self.jobs: dict[uuid.UUID, GenerationJob] = {job.id: job for job in jobs or []}
-
-    async def create(self, job: GenerationJob) -> GenerationJob:
-        self.jobs[job.id] = job
-        return job
-
-    async def create_settled(self, jobs: Sequence[GenerationJob]) -> tuple[GenerationJob, ...]:
-        from dataclasses import replace
-
-        now = datetime.now(UTC)
-        created: list[GenerationJob] = []
-        for job in jobs:
-            if job.id in self.jobs:
-                continue
-            stored = replace(job, created_at=now, finished_at=now)
-            self.jobs[job.id] = stored
-            created.append(stored)
-        return tuple(created)
-
-    async def find_by_output(
-        self,
-        output_url: str,
-        *,
-        kind: GenerationKind,
-        owner: uuid.UUID | None,
-        conversation_id: uuid.UUID | None,
-        inherited: Inheritance = (),
-    ) -> GenerationJob | None:
-        found = [
-            job
-            for job in self.jobs.values()
-            if job.kind == kind
-            and job.status == STATUS_COMPLETED
-            and job.output.url == output_url
-            and (
-                (
-                    (owner is None or job.owner_user_id == owner)
-                    and job.conversation_id == conversation_id
-                )
-                or inherited_through(job, inherited)
-            )
-        ]
-        return min(found, key=lambda job: (job.created_at, job.id), default=None)
-
-    async def earliest_by_outputs(self, urls: Collection[str]) -> Mapping[str, GenerationJob]:
-        found: dict[str, GenerationJob] = {}
-        for job in sorted(self.jobs.values(), key=lambda job: (job.created_at, job.id)):
-            url = job.output.url
-            if job.status == STATUS_COMPLETED and url is not None and url in urls:
-                found.setdefault(url, job)
-        return found
-
-    async def output_urls(self, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, str]:
-        urls: dict[uuid.UUID, str] = {}
-        for job_id in ids:
-            job = self.jobs.get(job_id)
-            if job is not None and job.output.url is not None:
-                urls[job_id] = job.output.url
-        return urls
-
-    async def get(
-        self, job_id: uuid.UUID, *, owner: uuid.UUID | None, inherited: Inheritance = ()
-    ) -> GenerationJob:
-        from iclip.common.errors import NotFound
-
-        job = self.jobs.get(job_id)
-        if job is None or not (
-            owner is None or job.owner_user_id == owner or inherited_through(job, inherited)
-        ):
-            raise NotFound(f"没有这次生成: {job_id}")
-        return job
-
-    async def list_for_owner(
-        self,
-        *,
-        owner: uuid.UUID | None,
-        limit: int,
-        conversation_id: uuid.UUID | None = None,
-        kind: GenerationKind | None = None,
-        operation: GenerationOperation | None = None,
-        metadata: Mapping[str, Any] | None = None,
-        task_id: uuid.UUID | None = None,
-        shot_index: int | None = None,
-        root_job_id: uuid.UUID | None = None,
-        source_job_id: uuid.UUID | None = None,
-        before: uuid.UUID | None = None,
-        inherited: Inheritance = (),
-    ) -> tuple[GenerationJob, ...]:
-        assert metadata is None and shot_index is None and root_job_id is None and before is None, (
-            "坐标、镜号、原作与分页筛选由真实 HTTP / Postgres 测试覆盖"
-        )
-        rows = [
-            job
-            for job in self.jobs.values()
-            if (
-                (
-                    (owner is None or job.owner_user_id == owner)
-                    and (conversation_id is None or job.conversation_id == conversation_id)
-                )
-                or inherited_through(job, inherited)
-            )
-            and (task_id is None or job.task_id == task_id)
-            and (source_job_id is None or job.source_job_id == source_job_id)
-        ]
-        rows = [
-            job
-            for job in rows
-            if (kind is None or job.kind == kind)
-            and (operation is None or job.operation == operation)
-        ]
-        rows.sort(key=lambda job: (job.created_at, job.id), reverse=True)
-        return tuple(rows[:limit])
-
-    async def mark_submitting(self, job_id: uuid.UUID) -> GenerationJob | None:
-        if self.jobs[job_id].status != STATUS_PENDING:
-            return None
-        return self._replace(job_id, status=STATUS_SUBMITTING)
-
-    async def mark_submitted(
-        self,
-        job_id: uuid.UUID,
-        *,
-        provider_task_id: str,
-        provider_status: str,
-    ) -> GenerationJob:
-        return self._replace(
-            job_id,
-            status=STATUS_SUBMITTED,
-            provider_task_id=provider_task_id,
-            provider_status=provider_status,
-            submitted_at=datetime.now(UTC),
-        )
-
-    async def mark_completed(
-        self,
-        job_id: uuid.UUID,
-        *,
-        output: GenerationOutput,
-        provider_status: str,
-        provider_task_id: str | None = None,
-        only_if_status: GenerationStatus | None = None,
-    ) -> GenerationJob | None:
-        current = self.jobs[job_id]
-        if only_if_status is not None and current.status != only_if_status:
-            return None
-        return self._replace(
-            job_id,
-            status=STATUS_COMPLETED,
-            output=output,
-            provider_status=provider_status,
-            provider_task_id=provider_task_id or current.provider_task_id,
-            submitted_at=current.submitted_at or datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-        )
-
-    async def mark_transcribed(
-        self,
-        job_id: uuid.UUID,
-        *,
-        sentences: tuple[SubtitleSentence, ...],
-        provider_status: str,
-        provider_task_id: str,
-        only_if_status: GenerationStatus | None = None,
-    ) -> GenerationJob | None:
-        current = self.jobs[job_id]
-        if only_if_status is not None and current.status != only_if_status:
-            return None
-        return self._replace(
-            job_id,
-            status=STATUS_COMPLETED,
-            output=GenerationOutput(sentences=sentences),
-            provider_status=provider_status,
-            provider_task_id=provider_task_id,
-            submitted_at=current.submitted_at or datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-        )
-
-    async def mark_failed(
-        self,
-        job_id: uuid.UUID,
-        *,
-        error_code: str,
-        error_message: str,
-        provider_status: str | None = None,
-        only_if_status: GenerationStatus | None = None,
-    ) -> GenerationJob | None:
-        if only_if_status is not None and self.jobs[job_id].status != only_if_status:
-            return None
-        extra: dict[str, Any] = {}
-        if provider_status is not None:
-            extra["provider_status"] = provider_status
-        return self._replace(
-            job_id,
-            status=STATUS_FAILED,
-            error_code=error_code,
-            error_message=error_message,
-            finished_at=datetime.now(UTC),
-            **extra,
-        )
-
-    async def record_progress(
-        self,
-        job_id: uuid.UUID,
-        *,
-        provider_status: str,
-        only_if_status: GenerationStatus | None = None,
-        skip_unchanged: bool = False,
-    ) -> GenerationJob | None:
-        current = self.jobs[job_id]
-        if only_if_status is not None and current.status != only_if_status:
-            return None
-        if skip_unchanged and current.provider_status == provider_status:
-            return None
-        return self._replace(job_id, provider_status=provider_status)
-
-    async def in_flight_by_conversation(
-        self, *, owner: uuid.UUID | None, kind: GenerationKind
-    ) -> Mapping[uuid.UUID, InFlightPhase]:
-        raise AssertionError("unit 层不走在途汇总")
-
-    async def latest_master_by_conversation(
-        self, conversation_ids: Sequence[uuid.UUID]
-    ) -> Mapping[uuid.UUID, str]:
-        raise AssertionError("unit 层不走最新素材片")
-
-    async def enhancements_of(self, source_job_id: uuid.UUID) -> tuple[GenerationJob, ...]:
-        rows = [
-            job
-            for job in self.jobs.values()
-            if job.source_job_id == source_job_id and job.operation == "enhance"
-        ]
-        rows.sort(key=lambda job: (job.created_at, job.id), reverse=True)
-        return tuple(rows)
-
-    async def draft_completions_of(
-        self, draft_job_id: uuid.UUID, *, conversation_id: uuid.UUID | None
-    ) -> tuple[GenerationJob, ...]:
-        rows = [
-            job
-            for job in self.jobs.values()
-            if job.conversation_id == conversation_id
-            and isinstance(job.request, VideoDraftCompletionRequest)
-            and job.request.draft_job_id == draft_job_id
-        ]
-        rows.sort(key=lambda job: (job.created_at, job.id), reverse=True)
-        return tuple(rows)
-
-    def _replace(self, job_id: uuid.UUID, **values: Any) -> GenerationJob:
-        from dataclasses import replace
-
-        updated = replace(self.jobs[job_id], **values)
-        self.jobs[job_id] = updated
-        return updated
-
-
 class ScriptedProvider:
     def __init__(
         self,
@@ -697,7 +435,7 @@ QUEUE_SETTINGS = GenerationQueueSettings(
 
 
 def build_queue(
-    repo: InMemoryGenerationRepository,
+    repo: GenerationRepository,
     *,
     video: ScriptedProvider | None = None,
     image: ScriptedProvider | None = None,
@@ -914,7 +652,6 @@ __all__ = [
     "FakeMediaProbe",
     "FakeReferenceAssets",
     "FixedLineage",
-    "InMemoryGenerationRepository",
     "MemoryObjectStore",
     "ScriptedProvider",
     "build_queue",

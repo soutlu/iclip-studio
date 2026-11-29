@@ -281,7 +281,7 @@ jobs:
         run: uv run pytest ${{ matrix.tests }} -m integration_no_llm --durations=10
       # 合同导出会装配媒体能力，需要本 job 已安装的 ffmpeg。
       - name: Check OpenAPI contract
-        if: matrix.group == 'application'
+        if: matrix.group == 'library-app'
         run: uv run python scripts/dump_openapi.py --check
 
   # 运行时镜像按 deploy/runtime-video/uv.lock 安装，上面几组测的是 server/uv.lock 的版本。后端检查选中时
