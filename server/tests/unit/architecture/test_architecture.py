@@ -112,7 +112,10 @@ def test_cross_module_imports_only_public() -> None:
                 target = parts[2]
                 if target in domains and target != own and (len(parts) < 4 or parts[3] != "public"):
                     violations.append(f"{rel}: 绕过 public 引 {node.module}")
-    assert not violations, "\n".join(violations)
+    assert not violations, (
+        "跨业务域只能导入对方的 domains.<域>.public，跨模块协作经 app/ 组合根适配:\n"
+        + "\n".join(violations)
+    )
 
 
 def test_models_and_commands_are_pure() -> None:
@@ -136,7 +139,10 @@ def test_models_and_commands_are_pure() -> None:
                     and not node.module.startswith(f"iclip.domains.{path.parent.name}")
                 ):
                     violations.append(f"{_rel(path)}: {node.module}")
-    assert not violations, "\n".join(violations)
+    assert not violations, (
+        "领域 models.py / commands.py 只放纯数据结构（仅限标准库、iclip.common 与本域模块）:\n"
+        + "\n".join(violations)
+    )
 
 
 def test_no_silent_exception_fallbacks() -> None:
@@ -151,7 +157,10 @@ def test_no_silent_exception_fallbacks() -> None:
                 violations.append(f"{_rel(path)}:{node.lineno} 裸 except")
             elif len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
                 violations.append(f"{_rel(path)}:{node.lineno} except: pass")
-    assert not violations, "\n".join(violations)
+    assert not violations, (
+        "禁止裸 except 或 except: pass 静默吞错，请捕获具体异常并处理或记日志:\n"
+        + "\n".join(violations)
+    )
 
 
 SERVER = SRC.parents[1]
@@ -207,4 +216,6 @@ def test_config_only_consumed_by_app() -> None:
                 and node.module.startswith("iclip.config")
             ):
                 violations.append(_rel(path))
-    assert not violations, "\n".join(violations)
+    assert not violations, (
+        "业务域不直接导入 iclip.config，所需配置由 app/ 组合根解析后注入:\n" + "\n".join(violations)
+    )

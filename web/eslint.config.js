@@ -31,7 +31,7 @@ const RADIX_LOCK = {
     'Tooltip',
   ],
   message:
-    '这些 primitive 已有契约组件：Dialog → @/shared/ui/dialog，DropdownMenu、ContextMenu → @/shared/ui/menu，ToggleGroup → @/shared/ui/chip，Popover → @/shared/ui/popup，Tooltip → @/shared/ui/tooltip，Switch → @/shared/ui/switch，Tabs → @/shared/ui/tabs，Slider → @/shared/ui/slider',
+    '这些 primitive 已有契约组件：Dialog → @/shared/ui/dialog，DropdownMenu、ContextMenu → @/shared/ui/menu，ToggleGroup → @/shared/ui/chip，Popover → @/shared/ui/popup，Tooltip → @/shared/ui/tooltip，Switch → @/shared/ui/switch，Tabs → @/shared/ui/tabs，Slider → @/shared/ui/slider；缺变体请扩展共用组件，勿自制',
 }
 const SONNER_LOCK = {
   name: 'sonner',
@@ -48,7 +48,7 @@ const FETCH_ALLOWED_FILES = [
   'src/features/storyboard/final-cut/component-catalog.ts',
 ]
 const FETCH_MESSAGE =
-  '不直接用原生 fetch / XMLHttpRequest：后端接口用 @/shared/api/client 的 apiFetch（要读响应头或状态码用 apiFetchWithResponse）'
+  '不直接用原生 fetch / XMLHttpRequest：后端接口用 @/shared/api/client 的 apiFetch（要读响应头或状态码用 apiFetchWithResponse）；媒体上传与下载用 @/shared/api/media-upload 与 media-download'
 const NO_RAW_FETCH_GLOBALS = ['fetch', 'XMLHttpRequest'].map((name) => ({
   name,
   message: FETCH_MESSAGE,
@@ -102,7 +102,7 @@ const NO_RAW_FIELD = {
   selector:
     'JSXOpeningElement[name.name=/^(input|textarea|select)$/]:not(:has(JSXAttribute[name.name="type"][value.value="file"]))',
   message:
-    '业务代码不手写裸 <input> / <textarea> / <select>：用 @/shared/ui/field 的 Input、Textarea、Select（type="file" 的 <input> 除外）',
+    '业务代码不手写裸 <input> / <textarea> / <select>：用 @/shared/ui/field 的 Input、Textarea、Select（type="file" 的 <input> 除外）；缺变体请扩展共用组件，勿自制',
 }
 // 选择器里方括号外出现「. + 名字」就是类选择器；方括号整段跳过，属性值里的点（如 [src$=".mp4"]）不算
 const CLASS_SELECTOR = '/^(?:[^[\\]]|\\[[^\\]]*\\])*\\.-?[_a-zA-Z]/'
@@ -111,14 +111,10 @@ const NO_CLASS_SELECTOR_CALL = (callee, message) =>
     `CallExpression[callee.property.name=${callee}] > Literal[value=${CLASS_SELECTOR}]`,
     `CallExpression[callee.property.name=${callee}] > TemplateLiteral > TemplateElement:first-child[value.raw=${CLASS_SELECTOR}]`,
   ].map((selector) => ({ selector, message }))
-const NO_CLASS_QUERY = NO_CLASS_SELECTOR_CALL(
-  '/^querySelector(All)?$/',
-  '测试不按 CSS 类名找元素：用 getByRole 和无障碍名称，或按标签、属性查找',
-)
-const NO_CLASS_LOCATOR = NO_CLASS_SELECTOR_CALL(
-  '"locator"',
-  '测试不按 CSS 类名定位：用 getByRole 和无障碍名称，或按标签、属性定位',
-)
+const CLASS_LOOKUP_MESSAGE =
+  '测试不按 CSS 类名找元素：优先用 getByRole 配无障碍名称，必要时用 getByTestId（仅音视频等无角色节点按标签或属性查）'
+const NO_CLASS_QUERY = NO_CLASS_SELECTOR_CALL('/^querySelector(All)?$/', CLASS_LOOKUP_MESSAGE)
+const NO_CLASS_LOCATOR = NO_CLASS_SELECTOR_CALL('"locator"', CLASS_LOOKUP_MESSAGE)
 const NO_CLASS_ASSERTION = {
   selector: 'MemberExpression[property.name="toHaveClass"]',
   message: '测试不断言 CSS 类名：断言用户能感知的状态（角色、无障碍名称、aria 属性、文字）',

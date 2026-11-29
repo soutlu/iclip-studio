@@ -9,7 +9,9 @@ TESTS = Path(__file__).resolve().parents[2]
 ALLOWED_TOP = {"unit", "integration_no_llm", "integration_llm", "e2e_full", "helpers"}
 
 IN_MEMORY_REPOSITORY = re.compile(r"InMemory\w*Repository")
-IN_MEMORY_REPOSITORY_HINT = "新的数据读写行为写在 tests/integration_no_llm/、连测试用的 Postgres"
+IN_MEMORY_REPOSITORY_HINT = (
+    "新的数据读写行为写在 tests/integration_no_llm/、连测试用的 Postgres；名单只减不增，勿追加"
+)
 # 内存版仓库是存量，类和引用它们的文件都只减不增。
 ALLOWED_IN_MEMORY_REPOSITORIES = frozenset(
     {
@@ -94,7 +96,9 @@ def _effective_lines(path: Path) -> int:
 def test_tree_layout() -> None:
     for path in TESTS.rglob("test_*.py"):
         rel = path.relative_to(TESTS)
-        assert rel.parts[0] in ALLOWED_TOP - {"helpers"}, f"越位测试文件: {rel}"
+        assert rel.parts[0] in ALLOWED_TOP - {"helpers"}, (
+            f"测试文件须放在 unit / integration_no_llm / integration_llm / e2e_full 之一: {rel}"
+        )
     for path in (TESTS / "helpers").rglob("test_*.py"):
         raise AssertionError(f"helpers 不得包含 test_ 文件: {path.name}")
     for child in TESTS.iterdir():
@@ -115,7 +119,7 @@ def test_no_private_imports_from_src() -> None:
                 for alias in node.names:
                     if alias.name.startswith("_"):
                         violations.add(f"{path.relative_to(TESTS)}:{alias.name}")
-    assert not violations, f"测试引入私有符号: {sorted(violations)}"
+    assert not violations, f"测试不导入 _ 开头的私有符号，改从公开入口测: {sorted(violations)}"
 
 
 def test_no_new_in_memory_repositories() -> None:
@@ -148,7 +152,10 @@ def test_test_files_within_line_limit() -> None:
         count = _effective_lines(path)
         if count > limit:
             over.append(f"{_rel(path)}: {count} 行，上限 {limit}")
-    assert not over, f"测试文件有效行超过上限，按行为拆成小文件: {over}"
+    assert not over, (
+        "测试文件有效行超过上限（空行与 # 注释不计），按行为拆成小文件或清理失效旧测试；"
+        "勿新增白名单或调高数字:\n" + "\n".join(over)
+    )
 
 
 def test_oversized_registry_is_current() -> None:

@@ -88,7 +88,10 @@ def test_no_silent_exception_fallbacks() -> None:
                 violations.append(f"{rel}:{node.lineno} 裸 except")
             elif len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
                 violations.append(f"{rel}:{node.lineno} except: pass")
-    assert not violations, "\n".join(violations)
+    assert not violations, (
+        "禁止裸 except 或 except: pass 静默吞错，请捕获具体异常并处理或记日志:\n"
+        + "\n".join(violations)
+    )
 
 
 def test_test_files_within_line_limit() -> None:
@@ -99,7 +102,10 @@ def test_test_files_within_line_limit() -> None:
         count = _effective_lines(path)
         if count > limit:
             over.append(f"{rel}: {count} 行，上限 {limit}")
-    assert not over, "测试文件有效行超过上限，按行为拆成小文件:\n" + "\n".join(over)
+    assert not over, (
+        "测试文件有效行超过上限（空行与 # 注释不计），按行为拆成小文件或清理失效旧测试；"
+        "勿新增白名单或调高数字:\n" + "\n".join(over)
+    )
 
 
 def test_oversized_test_registry_is_current() -> None:
