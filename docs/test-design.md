@@ -19,7 +19,7 @@
 
 | 目录 | 测试范围与环境要求 |
 |---|---|
-| `unit/` | 纯函数逻辑、配置解析与对象装配检查；可使用临时文件和内存替身（Fake），不连接真实数据库或外部服务 |
+| `unit/` | 纯函数逻辑、配置解析与对象装配检查；可使用临时文件，替身（Fake）只用于外部边界（大模型、OSS、上游供应商），不再新写内存版仓库；不连接真实数据库或外部服务 |
 | `integration_no_llm/` | 连接真实 PostgreSQL 数据库，测试完整的应用装配、HTTP/WebSocket 接口与数据库读写；大模型、OSS 与上游供应商使用替身 |
 | `integration_llm/` | 连接真实大模型服务，验证模型调用协议与返回结构 |
 | `e2e_full/` | 连接真实外部服务的全链路端到端测试 |
@@ -30,7 +30,7 @@
 **关键测试机制说明：**
 - **后端与运行时联合测试夹具（[runtime_backed.py](../server/tests/helpers/runtime_backed.py)）**：后端集成测试会将「视频后端」与「运行时服务」一起启动并连接同一个测试数据库（两边的迁移都由后端的 `migrated_pg` 夹具执行），两者之间通过内存 ASGI 传输层直接互相调用。需要替换默认插件时，可在测试中覆写 `runtime_plugins` 夹具。
 - **Transcript 金样对齐测试（Golden Test）**：后端的[场景测试](../server/tests/integration_no_llm/agents/test_transcript_scenarios.py)使用假模型跑完真实运行流程，验证「实时流拼出的结果」与「从数据库历史重建的结果」完全一致，并将结果保存为 `contract/transcript/` 下的金样文件（设置 `UPDATE_GOLDEN=1` 可更新金样）；前端的 [golden.test.ts](../web/src/shared/transcript/golden.test.ts) 则直接读取同一份金样文件做解析测试，确保前后端协议绝对对齐。
-- **自动标记与目录规范**：Pytest marker 由 [tests/conftest.py](../server/tests/conftest.py) 按所在目录自动注入；测试目录结构与禁止导入私有符号的规则由[集合契约测试](../server/tests/unit/architecture/test_collection_contract.py)自动检查。
+- **自动标记与目录规范**：Pytest marker 由 [tests/conftest.py](../server/tests/conftest.py) 按所在目录自动注入；测试目录结构、禁止导入私有符号、内存版仓库只减不增与测试文件行数上限由[集合契约测试](../server/tests/unit/architecture/test_collection_contract.py)自动检查。
 
 ---
 

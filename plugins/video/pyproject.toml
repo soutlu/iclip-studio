@@ -42,17 +42,15 @@ target-version = "py313"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID251"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID251", "SLF001"]
 # RUF001/002/003：中文全角标点是本仓文案约定，不是笔误。
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 
-# 日志统一由宿主服务配置。
+# 日志统一由宿主服务配置；测试不打桩内部实现。
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "logging.getLogger".msg = "日志走 structlog：_logger = structlog.stdlib.get_logger(__name__)"
 "structlog.get_logger".msg = "用带类型的 structlog.stdlib.get_logger(__name__)"
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**" = ["TID251"]
+"unittest.mock".msg = "不用 unittest.mock：行为从入口测，外部边界用 tests/helpers 里的替身"
 
 [tool.pyright]
 typeCheckingMode = "strict"
