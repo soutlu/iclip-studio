@@ -9,10 +9,7 @@ from agent_runtime.plugins.base import CapPlugin
 from agent_runtime.plugins.workspace.capability import Workspace
 from agent_runtime.plugins.workspace.ports import ImageInfo, MediaProbeFailed
 from agent_runtime.transcript.display import DisplayFn, ToolDisplayEntry
-from iclip_video.video.capability import Video
 from pydantic_ai.capabilities import AbstractCapability, CombinedCapability
-
-from tests.helpers.shot_video import FakeUnderstanding
 
 
 @dataclass
@@ -49,28 +46,4 @@ def workspace_for(space: FileSpace) -> Workspace[Any]:
     return Workspace[Any](space=space, probe=_NoProbe())
 
 
-def with_requirements(
-    capability: AbstractCapability[Any], space: FileSpace
-) -> list[AbstractCapability[Any]]:
-    stand_ins: dict[type[AbstractCapability[Any]], AbstractCapability[Any]] = {
-        Workspace: workspace_for(space),
-        Video: Video[Any](space=space, understanding=FakeUnderstanding(document="")),
-    }
-    return [*(stand_ins[one] for one in _required(capability)), capability]
-
-
-def required_tools(capability: AbstractCapability[Any]) -> frozenset[str]:
-    return frozenset(
-        name
-        for one in _required(capability)
-        if issubclass(one, CapPlugin)
-        for name in one.display_table()
-    )
-
-
-def _required(capability: AbstractCapability[Any]) -> Sequence[type[AbstractCapability[Any]]]:
-    ordering = capability.get_ordering()
-    return ordering.requires if ordering is not None else ()
-
-
-__all__ = ["FixedPlugin", "required_tools", "with_requirements", "workspace_for"]
+__all__ = ["FixedPlugin", "workspace_for"]

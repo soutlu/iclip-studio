@@ -4,12 +4,12 @@ import json
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from functools import partial
 from typing import get_args
 
 import httpx
 import pytest
 
+from iclip.common.errors import NotFound
 from iclip.domains.generation.gpt_image import GPT_IMAGE_2_5
 from iclip.domains.generation.image_upstream import (
     GatewayImageModel,
@@ -41,7 +41,6 @@ from tests.helpers.generation import (
     SHOT_IMAGE_URLS,
     SHOT_PROMPT,
     FakeMediaProbe,
-    InMemoryGenerationRepository,
     MemoryObjectStore,
     compose_request,
     draft_completion_request,
@@ -115,11 +114,15 @@ def local_processor() -> LocalClipProcessor:
     )
 
 
+async def _no_record(_job_id: uuid.UUID) -> GenerationJob:
+    raise NotFound("没有这条记录")
+
+
 def edit_references() -> EditReferenceCutter:
     return EditReferenceCutter(
         local_processor(),
         report_stage=_report_stage,
-        record_of=partial(InMemoryGenerationRepository().get, owner=None),
+        record_of=_no_record,
         media_probe=FakeMediaProbe(),
     )
 
@@ -128,7 +131,7 @@ def transition_inputs() -> TransitionInputs:
     return TransitionInputs(
         local_processor(),
         report_stage=_report_stage,
-        record_of=partial(InMemoryGenerationRepository().get, owner=None),
+        record_of=_no_record,
         media_probe=FakeMediaProbe(),
     )
 
@@ -591,7 +594,7 @@ async def _report_stage(_job_id: uuid.UUID, _stage: ClipStage) -> bool:
             FfmpegComposeProvider(
                 local_processor(),
                 report_stage=_report_stage,
-                record_of=partial(InMemoryGenerationRepository().get, owner=None),
+                record_of=_no_record,
             ),
             make_job(video_request()),
         ),

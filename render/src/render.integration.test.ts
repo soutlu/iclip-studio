@@ -25,11 +25,9 @@ import {
   clipOf,
   itemNamed,
   withFontBlock,
-  type AudioClip,
   type Canvas,
   type CaptionClip,
   type FilmClip,
-  type VideoClip,
 } from '../../web/src/features/storyboard/final-cut/composition/film'
 import {
   LOCALE_BINDINGS,
@@ -549,135 +547,189 @@ describe.skipIf(reason !== null)(`真实渲染${reason ? `（跳过：${reason}�
 
   it('两个视频片段首尾相接：各在自己的时间段里上画面，音量按片段上写的生效', async () => {
     const [clip, gray] = [`${origin}/clip.mp4`, `${origin}/gray.mp4`]
-    const render = async (id: string, grayVolume: number) => {
-      const rendered = await renderProject(
-        id,
-        project([
-          video({ src: clip, duration: 2000 }),
-          video({
-            id: 'clip-2',
-            src: gray,
-            start: 2000,
-            duration: 3000,
-            mediaStart: 1000,
-            volume: grayVolume,
-          }),
-        ]),
-        [clip, gray],
-      )
-      try {
-        return {
-          duration: await durationOf(rendered.file),
-          first: await frameAt(rendered.file, 1),
-          second: await frameAt(rendered.file, 3.5),
-          loudness: await meanVolume(rendered.file, 2.5, 2),
-        }
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const full = await render('two-clips', 1)
-    const quiet = await render('two-clips-quiet', 0.25)
+    const rendered = await renderProject(
+      'two-clips-and-volume',
+      project([
+        video({ src: clip, duration: 2000 }),
+        video({
+          id: 'clip-2',
+          src: gray,
+          start: 2000,
+          duration: 2000,
+          mediaStart: 1000,
+          volume: 1,
+        }),
+        video({
+          id: 'clip-3',
+          src: gray,
+          start: 4000,
+          duration: 2000,
+          mediaStart: 1000,
+          volume: 0.25,
+        }),
+      ]),
+      [clip, gray],
+    )
+    try {
+      const duration = await durationOf(rendered.file)
+      const first = await frameAt(rendered.file, 1)
+      const second = await frameAt(rendered.file, 3)
+      const fullLoudness = await meanVolume(rendered.file, 2.3, 1.4)
+      const quietLoudness = await meanVolume(rendered.file, 4.3, 1.4)
 
-    expect(full.duration).toBeGreaterThan(4.9)
-    expect(full.duration).toBeLessThan(5.15)
-    const grayFrame = Buffer.alloc(full.second.length, 0x20)
-    expect(meanDifference(full.second, grayFrame)).toBeLessThan(6)
-    expect(meanDifference(full.first, grayFrame)).toBeGreaterThan(30)
-    expect(full.loudness - quiet.loudness).toBeGreaterThan(9)
-    expect(full.loudness - quiet.loudness).toBeLessThan(15)
+      expect(duration).toBeGreaterThan(5.9)
+      expect(duration).toBeLessThan(6.15)
+      const grayFrame = Buffer.alloc(second.length, 0x20)
+      expect(meanDifference(second, grayFrame)).toBeLessThan(6)
+      expect(meanDifference(first, grayFrame)).toBeGreaterThan(30)
+      expect(fullLoudness - quietLoudness).toBeGreaterThan(9)
+      expect(fullLoudness - quietLoudness).toBeLessThan(15)
+    } finally {
+      await rendered.cleanup()
+    }
   }, 600_000)
 
   it('两个视频片段同时出现在两行上：叠放顺序大的在上面，一样大时文件里写在后面的在上面', async () => {
     const [clip, gray] = [`${origin}/clip.mp4`, `${origin}/gray.mp4`]
-    /** 彩色那条写在前面、放第一行，灰色那条写在后面、放第二行，两条都占 0–2 秒。 */
-    const frameWith = async (id: string, clipZ: number, grayZ: number) => {
-      const rendered = await renderProject(
-        id,
-        project([
-          video({ src: clip, duration: 2000, z: clipZ }),
-          video({ id: 'clip-2', src: gray, duration: 2000, track: 1, z: grayZ }),
-        ]),
-        [clip, gray],
-      )
-      try {
-        return await frameAt(rendered.file, 1)
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const clipOnTop = await frameWith('stack-clip', 2, 1)
-    const grayOnTop = await frameWith('stack-gray', 1, 2)
-    const sameOrder = await frameWith('stack-same', 0, 0)
+    // 三段各 1 秒：0–1s 彩色 z 更大、1–2s 灰色 z 更大、2–3s 相同 z 写在后面的灰色在上
+    const rendered = await renderProject(
+      'stack-order',
+      project([
+        video({ id: 'c-1', src: clip, start: 0, duration: 1000, z: 2 }),
+        video({ id: 'g-1', src: gray, start: 0, duration: 1000, track: 1, z: 1 }),
+        video({ id: 'c-2', src: clip, start: 1000, duration: 1000, z: 1 }),
+        video({ id: 'g-2', src: gray, start: 1000, duration: 1000, track: 1, z: 2 }),
+        video({ id: 'c-3', src: clip, start: 2000, duration: 1000, z: 0 }),
+        video({ id: 'g-3', src: gray, start: 2000, duration: 1000, track: 1, z: 0 }),
+      ]),
+      [clip, gray],
+    )
+    try {
+      const clipOnTop = await frameAt(rendered.file, 0.5)
+      const grayOnTop = await frameAt(rendered.file, 1.5)
+      const sameOrder = await frameAt(rendered.file, 2.5)
 
-    const grayFrame = Buffer.alloc(clipOnTop.length, 0x20)
-    expect(meanDifference(clipOnTop, grayFrame)).toBeGreaterThan(30)
-    expect(meanDifference(grayOnTop, grayFrame)).toBeLessThan(6)
-    expect(meanDifference(sameOrder, grayFrame)).toBeLessThan(6)
-  }, 900_000)
+      const grayFrame = Buffer.alloc(clipOnTop.length, 0x20)
+      expect(meanDifference(clipOnTop, grayFrame)).toBeGreaterThan(30)
+      expect(meanDifference(grayOnTop, grayFrame)).toBeLessThan(6)
+      expect(meanDifference(sameOrder, grayFrame)).toBeLessThan(6)
+    } finally {
+      await rendered.cleanup()
+    }
+  }, 600_000)
 
   it('隐藏的视频片段：导出里不出现也不出声，它占的时间照算', async () => {
     const [clip, gray] = [`${origin}/clip.mp4`, `${origin}/gray.mp4`]
-    /** 彩色那条占 0–2 秒，灰色那条接在后面占 2–4 秒。 */
-    const render = async (id: string, clipHidden: boolean) => {
-      const rendered = await renderProject(
-        id,
-        project([
-          video({ src: clip, duration: 2000, hidden: clipHidden }),
-          video({ id: 'clip-2', src: gray, start: 2000, duration: 2000 }),
-        ]),
-        [clip, gray],
-      )
-      try {
-        return {
-          first: await frameAt(rendered.file, 1),
-          second: await frameAt(rendered.file, 3),
-          loudness: await meanVolume(rendered.file, 0.3, 1.4),
-        }
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const shown = await render('hidden-off', false)
-    const hidden = await render('hidden-on', true)
+    // 0–1.5s 显示、1.5–3s 隐藏、3–4.5s 接灰片
+    const rendered = await renderProject(
+      'hidden-clip',
+      project([
+        video({ id: 'c-shown', src: clip, start: 0, duration: 1500, hidden: false }),
+        video({ id: 'c-hidden', src: clip, start: 1500, duration: 1500, hidden: true }),
+        video({ id: 'g-after', src: gray, start: 3000, duration: 1500 }),
+      ]),
+      [clip, gray],
+    )
+    try {
+      const shownFrame = await frameAt(rendered.file, 0.75)
+      const hiddenFrame = await frameAt(rendered.file, 2.25)
+      const afterFrame = await frameAt(rendered.file, 3.75)
+      const shownLoudness = await meanVolume(rendered.file, 0.2, 1)
+      const hiddenLoudness = await meanVolume(rendered.file, 1.7, 1)
 
-    const black = Buffer.alloc(shown.first.length, 0)
-    const grayFrame = Buffer.alloc(shown.first.length, 0x20)
-    expect(meanDifference(shown.first, black)).toBeGreaterThan(30)
-    expect(meanDifference(hidden.first, black)).toBeLessThan(6)
-    expect(meanDifference(hidden.second, grayFrame)).toBeLessThan(6)
-    expect(shown.loudness - hidden.loudness).toBeGreaterThan(30)
+      const black = Buffer.alloc(shownFrame.length, 0)
+      const grayFrame = Buffer.alloc(shownFrame.length, 0x20)
+      expect(meanDifference(shownFrame, black)).toBeGreaterThan(30)
+      expect(meanDifference(hiddenFrame, black)).toBeLessThan(6)
+      expect(meanDifference(afterFrame, grayFrame)).toBeLessThan(6)
+      expect(shownLoudness - hiddenLoudness).toBeGreaterThan(30)
+    } finally {
+      await rendered.cleanup()
+    }
   }, 600_000)
 
-  it('组件或块的片段：组件按可填项画出来，组件里的字用到的中文字形在字体块里声明了', async () => {
+  it('组件或块的片段：可填项、隐藏、字体和编辑器改文字按预期渲染，用到的中文字形都在字体块里声明', async () => {
     const catalog = library as ComponentCatalog
     // 测试组件按 1920×1080 设计：左下角 x 120–1020、y 720–940 一块色底，色底里左边一行字
     const canvas = { width: 1920, height: 1080 }
     const title = '成片标题'
-    let main = ''
-    const render = async (id: string, hidden: boolean) => {
-      const files = project([host({ values: { text: title, accent: '#ff0000' }, hidden })], canvas)
-      main = files[0]?.content ?? ''
-      const rendered = await renderProject(id, files)
-      try {
-        return {
-          panel: await frameAt(rendered.file, 1, { x: 700, y: 740, width: 300, height: 180 }),
-          words: await frameAt(rendered.file, 1, { x: 170, y: 760, width: 380, height: 140 }),
-          outside: await frameAt(rendered.file, 1, { x: 1200, y: 100, width: 600, height: 500 }),
-        }
-      } finally {
-        await rendered.cleanup()
-      }
+    const baseFiles = project(
+      [
+        host({
+          id: 'title-1',
+          start: 0,
+          duration: 1500,
+          values: { text: title, accent: '#ff0000' },
+        }),
+        host({
+          id: 'title-2',
+          start: 1500,
+          duration: 1500,
+          values: { text: title, accent: '#ff0000' },
+          hidden: true,
+        }),
+        host({
+          id: 'title-3',
+          start: 3000,
+          duration: 1500,
+          values: { text: 'Sample', accent: '#ff0000' },
+        }),
+        host({
+          id: 'title-4',
+          start: 4500,
+          duration: 1500,
+          values: { text: 'Sample', accent: '#ff0000', font: 'Playfair Display' },
+        }),
+        host({ id: 'title-5', start: 6000, duration: 1500, values: { accent: '#ff0000' } }),
+      ],
+      canvas,
+    )
+    // 照编辑器右侧栏改值：用 SDK 替换 title-5 取值，存出时重算字体块
+    const session = await openComposition(baseFiles[0]?.content ?? '')
+    session.setAttribute(
+      'title-5',
+      'data-variable-values',
+      JSON.stringify({ accent: '#ff0000', text: '新的标题' }),
+    )
+    const timings = session.getElementTimings()
+    const clips = session
+      .getElements()
+      .filter((element) => element.id.startsWith('title-'))
+      .flatMap((element) => {
+        const timing = timings[element.id]
+        return timing === undefined ? [] : [clipOf(element, timing, catalog)]
+      })
+    const edited = withFontBlock(session.serialize(), clips, catalog)
+    expect(edited).toContain('&quot;text&quot;:&quot;新的标题&quot;')
+    for (const char of `${title}新的标题`) {
+      expect(declaresGlyph(edited, catalog.cjk.family, char)).toBe(true)
     }
-    const shown = await render('component', false)
-    for (const char of title) expect(declaresGlyph(main, catalog.cjk.family, char)).toBe(true)
-    const hidden = await render('component-hidden', true)
 
-    const red = solid(shown.panel.length, [255, 0, 0])
-    expect(meanDifference(shown.panel, red)).toBeLessThan(10)
-    expect(meanDifference(shown.words, solid(shown.words.length, [255, 0, 0]))).toBeGreaterThan(20)
-    expect(meanDifference(shown.outside, Buffer.alloc(shown.outside.length, 0))).toBeLessThan(6)
-    expect(meanDifference(hidden.panel, Buffer.alloc(hidden.panel.length, 0))).toBeLessThan(6)
+    const rendered = await renderProject('component-all', [
+      { path: 'index.html', content: edited },
+      ...baseFiles.slice(1),
+    ])
+    try {
+      const panelArea = { x: 700, y: 740, width: 300, height: 180 }
+      const wordsArea = { x: 170, y: 760, width: 380, height: 140 }
+      const shownPanel = await frameAt(rendered.file, 1, panelArea)
+      const shownWords = await frameAt(rendered.file, 1, wordsArea)
+      const outside = await frameAt(rendered.file, 1, { x: 1200, y: 100, width: 600, height: 500 })
+      const hiddenPanel = await frameAt(rendered.file, 2.5, panelArea)
+      const plainFont = await frameAt(rendered.file, 4, wordsArea)
+      const chosenFont = await frameAt(rendered.file, 5.5, wordsArea)
+      const editedWords = await frameAt(rendered.file, 7, wordsArea)
+
+      const red = solid(shownPanel.length, [255, 0, 0])
+      expect(meanDifference(shownPanel, red)).toBeLessThan(10)
+      expect(meanDifference(shownWords, solid(shownWords.length, [255, 0, 0]))).toBeGreaterThan(20)
+      expect(meanDifference(outside, Buffer.alloc(outside.length, 0))).toBeLessThan(6)
+      expect(meanDifference(hiddenPanel, Buffer.alloc(hiddenPanel.length, 0))).toBeLessThan(6)
+      expect(meanDifference(plainFont, chosenFont)).toBeGreaterThan(8)
+      expect(meanDifference(shownWords, editedWords)).toBeGreaterThan(8)
+    } finally {
+      await rendered.cleanup()
+    }
   }, 600_000)
 
   it('组件文件从工程里取：工程里那一份改过就画改过的样子；工程里没有这个文件时检查不通过，不去组件库找', async () => {
@@ -766,225 +818,111 @@ describe.skipIf(reason !== null)(`真实渲染${reason ? `（跳过：${reason}�
     }
   }, 600_000)
 
-  it('组件的字体可填项换成组件库里的字体：字体变量生效，字的样子跟着变', async () => {
-    const canvas = { width: 1920, height: 1080 }
-    const words = async (id: string, values: Record<string, string>) => {
-      const rendered = await renderProject(
-        id,
-        project([host({ values: { text: 'Sample', accent: '#ff0000', ...values } })], canvas),
-      )
-      try {
-        return await frameAt(rendered.file, 1, { x: 170, y: 760, width: 380, height: 140 })
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const plain = await words('component-font-plain', {})
-    const chosen = await words('component-font-chosen', { font: 'Playfair Display' })
-    const again = await words('component-font-again', { font: 'Playfair Display' })
-    expect(meanDifference(chosen, again)).toBeLessThan(2)
-    expect(meanDifference(plain, chosen)).toBeGreaterThan(8)
-  }, 600_000)
-
-  it('在编辑器里改了组件的文字可填项：导出里画的是新的文字，和默认文字时不一样', async () => {
-    const catalog = library as ComponentCatalog
-    const canvas = { width: 1920, height: 1080 }
-    const files = project([host({ values: { accent: '#ff0000' } })], canvas)
-    const stored = files[0]?.content ?? ''
-    // 和编辑器右侧栏改值一样：用 SDK 把片段上的取值整串换掉，存出时重算字体块
-    const session = await openComposition(stored)
-    session.setAttribute(
-      'title-1',
-      'data-variable-values',
-      JSON.stringify({ accent: '#ff0000', text: '新的标题' }),
-    )
-    const timings = session.getElementTimings()
-    const clips = session
-      .getElements()
-      .filter((element) => element.id === 'title-1')
-      .flatMap((element) => {
-        const timing = timings[element.id]
-        return timing === undefined ? [] : [clipOf(element, timing, catalog)]
-      })
-    const edited = withFontBlock(session.serialize(), clips, catalog)
-    const words = async (id: string, html: string) => {
-      const rendered = await renderProject(id, [
-        { path: 'index.html', content: html },
-        ...files.slice(1),
-      ])
-      try {
-        return await frameAt(rendered.file, 1, { x: 170, y: 760, width: 380, height: 140 })
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const plain = await words('component-text-default', stored)
-    const changed = await words('component-text-edited', edited)
-    expect(edited).toContain('&quot;text&quot;:&quot;新的标题&quot;')
-    for (const char of '新的标题')
-      expect(declaresGlyph(edited, catalog.cjk.family, char)).toBe(true)
-    expect(meanDifference(plain, changed)).toBeGreaterThan(8)
-  }, 600_000)
-
-  it('字幕：场景里的字读主文件根上的变量，那一秒画面底部有白字黑边；工程检查没有错误和警告，不去外网取字体', async () => {
+  it('字幕与字号：读主文件根变量画出白字黑边、2 倍字号明显变大变粗；工程检查无警告，不去外网取字体', async () => {
     const catalog = library as ComponentCatalog
     const steps = `${origin}/steps.mp4`
-    // 照编辑器的写法：视频片段带叠放顺序，字幕宿主写在根下最后、叠在最上面
-    const clips = [video({ src: steps, duration: 2000, muted: true, z: 1 })]
-    const caption: CaptionClip = {
+    // 两段 2 秒红底拼接为 4 秒红底：0–1s 无字幕、1–2s 两行默认字号、2–3s 单行默认字号、3–4s 单行 2 倍字号
+    const clips = [
+      video({ id: 'bg-1', src: steps, start: 0, duration: 2000, muted: true, z: 1 }),
+      video({ id: 'bg-2', src: steps, start: 2000, duration: 2000, muted: true, z: 1 }),
+    ]
+    const makeCaption = (
+      id: string,
+      start: number,
+      text: string,
+      variable: string,
+    ): CaptionClip => ({
       kind: 'caption',
-      id: 'cap-a1',
-      label: '字幕',
-      start: 0,
-      duration: 2000,
+      id,
+      label: text,
+      start,
+      duration: 1000,
       track: 0,
       hidden: false,
       link: null,
-      text: '字幕第一行\nSecond line',
-      variable: 'cap_a1',
+      text,
+      variable,
       owner: null,
       font: null,
       color: null,
       fontSize: null,
-    }
-    /** 有字幕时：场景里的元素不写字，字只在主文件根上的变量里；读不到变量就画不出字。 */
-    const files = async (captioned: boolean): Promise<ProjectFile[]> => {
-      const [main, ...others] = project(clips)
-      const session = await openComposition(main?.content ?? '')
-      session.addElement('film', 99, captionsHostElement(FRAME, 2000))
-      if (captioned) session.declareVariable(captionVariable(caption))
-      const lines = captioned ? [{ ...caption, text: '' }] : []
-      return [
-        {
-          path: 'index.html',
-          content: withFontBlock(
-            session.serialize(),
-            captioned ? [...clips, caption] : clips,
-            catalog,
-          ),
-        },
-        { path: CAPTIONS_PATH, content: captionsScene(FRAME, catalog, lines) },
-        ...others,
-      ]
-    }
-    // 字幕在画面 86.5% 高处、两行：这块里数接近白色和接近黑色的像素，底色是红的
-    const area = { x: 64, y: 256, width: 512, height: 100 }
-    const count = (pixels: Buffer, test: (r: number, g: number, b: number) => boolean) => {
-      let found = 0
-      for (let offset = 0; offset < pixels.length; offset += 3)
-        if (test(pixels[offset] ?? 0, pixels[offset + 1] ?? 0, pixels[offset + 2] ?? 0)) found += 1
-      return found
-    }
-    const render = async (id: string, captioned: boolean) => {
-      const { logger, lines } = memoryLogger()
-      const rendered = await renderProject(id, await files(captioned), [steps], logger)
-      try {
-        const pixels = await frameAt(rendered.file, 1, area)
-        return {
-          white: count(pixels, (r, g, b) => r > 220 && g > 220 && b > 220),
-          black: count(pixels, (r, g, b) => r < 40 && g < 40 && b < 40),
-          warnings: lines.filter((line) => line['event'] === '工程检查有警告'),
-          log: JSON.stringify(lines),
-        }
-      } finally {
-        await rendered.cleanup()
+    })
+    const captions = [
+      makeCaption('cap-a1', 1000, '字幕第一行\nSecond line', 'cap_a1'),
+      makeCaption('cap-a2', 2000, '字幕变大', 'cap_a2'),
+      makeCaption('cap-a3', 3000, '字幕变大', 'cap_a3'),
+    ]
+    const [main, ...others] = project(clips)
+    const session = await openComposition(main?.content ?? '')
+    session.addElement('film', 99, captionsHostElement(FRAME, 4000))
+    for (const caption of captions) session.declareVariable(captionVariable(caption))
+    const scene = await openComposition(
+      captionsScene(
+        FRAME,
+        catalog,
+        captions.map((caption) => ({ ...caption, text: '' })),
+      ),
+    )
+    scene.setStyle(
+      'cap-a3',
+      captionStyles({ fontSize: captionFontSize(FRAME) * 2 }, catalog, FRAME),
+    )
+    const files: ProjectFile[] = [
+      {
+        path: 'index.html',
+        content: withFontBlock(session.serialize(), [...clips, ...captions], catalog),
+      },
+      { path: CAPTIONS_PATH, content: scene.serialize() },
+      ...others,
+    ]
+
+    const area = { x: 0, y: 240, width: 640, height: 120 }
+    const measure = async (file: string, at: number) => {
+      const pixels = await frameAt(file, at, area)
+      let white = 0
+      let black = 0
+      const rows = new Set<number>()
+      for (let offset = 0; offset < pixels.length; offset += 3) {
+        const [r = 0, g = 0, b = 0] = pixels.subarray(offset, offset + 3)
+        if (r > 220 && g > 220 && b > 220) {
+          white += 1
+          rows.add(Math.floor(offset / 3 / area.width))
+        } else if (r < 40 && g < 40 && b < 40) black += 1
       }
+      return { white, black, rows: rows.size }
     }
-    // 渲染服务这边（编译工程时取字体等）发出的请求：除了取素材的回环地址，一个都不该有
-    const requests = vi.spyOn(globalThis, 'fetch')
-    let shown: Awaited<ReturnType<typeof render>>
-    let bare: Awaited<ReturnType<typeof render>>
+
+    const { logger, lines } = memoryLogger()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
     let urls: URL[]
+    const rendered = await renderProject('captions-all', files, [steps], logger)
     try {
-      shown = await render('captions', true)
-      bare = await render('captions-bare', false)
-    } finally {
-      // 先取出调用记录：还原会连记录一起清掉
-      urls = requests.mock.calls.map(
+      urls = fetchSpy.mock.calls.map(
         ([input]) => new URL(input instanceof Request ? input.url : String(input)),
       )
-      requests.mockRestore()
-    }
-    // 取素材走的就是这个 fetch：看得到它，说明外网请求也看得到
-    expect(urls.some((url) => url.hostname === '127.0.0.1')).toBe(true)
-    const outside = urls.filter((url) => url.hostname !== '127.0.0.1').map((url) => url.href)
+      fetchSpy.mockRestore()
+      const bare = await measure(rendered.file, 0.5)
+      const shown = await measure(rendered.file, 1.5)
+      const normal = await measure(rendered.file, 2.5)
+      const large = await measure(rendered.file, 3.5)
 
-    expect(shown.white).toBeGreaterThan(300)
-    expect(shown.black).toBeGreaterThan(300)
-    expect(bare.white).toBeLessThan(5)
-    expect(bare.black).toBeLessThan(5)
-    expect(shown.warnings).toEqual([])
-    expect(outside).toEqual([])
-    expect(shown.log).not.toMatch(/fonts\.(googleapis|gstatic)\.com/)
-    expect(blockedHosts().filter((host) => /fonts\./.test(String(host)))).toEqual([])
-  }, 600_000)
-
-  it('字幕的字号：一句设成 2 倍字号，导出里这句的字明显变大，描边跟着变粗', async () => {
-    const catalog = library as ComponentCatalog
-    const steps = `${origin}/steps.mp4`
-    const clips = [video({ src: steps, duration: 2000, muted: true, z: 1 })]
-    const caption: CaptionClip = {
-      kind: 'caption',
-      id: 'cap-a1',
-      label: '字幕变大',
-      start: 0,
-      duration: 2000,
-      track: 0,
-      hidden: false,
-      link: null,
-      text: '字幕变大',
-      variable: 'cap_a1',
-      owner: null,
-      font: null,
-      color: null,
-      fontSize: null,
+      expect(bare.white).toBeLessThan(5)
+      expect(bare.black).toBeLessThan(5)
+      expect(shown.white).toBeGreaterThan(300)
+      expect(shown.black).toBeGreaterThan(300)
+      expect(normal.white).toBeGreaterThan(100)
+      expect(large.rows).toBeGreaterThan(normal.rows * 1.6)
+      expect(large.white).toBeGreaterThan(normal.white * 2.5)
+      expect(large.black).toBeGreaterThan(normal.black * 2)
+      expect(lines.filter((line) => line['event'] === '工程检查有警告')).toEqual([])
+      expect(urls.some((url) => url.hostname === '127.0.0.1')).toBe(true)
+      expect(urls.filter((url) => url.hostname !== '127.0.0.1').map((url) => url.href)).toEqual([])
+      expect(JSON.stringify(lines)).not.toMatch(/fonts\.(googleapis|gstatic)\.com/)
+      expect(blockedHosts().filter((host) => /fonts\./.test(String(host)))).toEqual([])
+    } finally {
+      fetchSpy.mockRestore()
+      await rendered.cleanup()
     }
-    // 照编辑器的写法：字号写在场景里这一句的行内样式上
-    const files = async (fontSize: number | null): Promise<ProjectFile[]> => {
-      const [main, ...others] = project(clips)
-      const session = await openComposition(main?.content ?? '')
-      session.addElement('film', 99, captionsHostElement(FRAME, 2000))
-      session.declareVariable(captionVariable(caption))
-      const scene = await openComposition(captionsScene(FRAME, catalog, [{ ...caption, text: '' }]))
-      if (fontSize !== null) scene.setStyle(caption.id, captionStyles({ fontSize }, catalog, FRAME))
-      return [
-        {
-          path: 'index.html',
-          content: withFontBlock(session.serialize(), [...clips, caption], catalog),
-        },
-        { path: CAPTIONS_PATH, content: scene.serialize() },
-        ...others,
-      ]
-    }
-    // 画面下部整条：2 倍字号的一行也在里面，底色是红的
-    const area = { x: 0, y: 240, width: 640, height: 120 }
-    const render = async (id: string, fontSize: number | null) => {
-      const rendered = await renderProject(id, await files(fontSize), [steps])
-      try {
-        const pixels = await frameAt(rendered.file, 1, area)
-        let white = 0
-        let black = 0
-        const rows = new Set<number>()
-        for (let offset = 0; offset < pixels.length; offset += 3) {
-          const [r = 0, g = 0, b = 0] = pixels.subarray(offset, offset + 3)
-          if (r > 220 && g > 220 && b > 220) {
-            white += 1
-            rows.add(Math.floor(offset / 3 / area.width))
-          } else if (r < 40 && g < 40 && b < 40) black += 1
-        }
-        return { white, black, rows: rows.size }
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const normal = await render('caption-size-default', null)
-    const large = await render('caption-size-large', captionFontSize(FRAME) * 2)
-
-    expect(normal.white).toBeGreaterThan(100)
-    // 字高约翻倍、白字面积约四倍，描边粗细也翻倍
-    expect(large.rows).toBeGreaterThan(normal.rows * 1.6)
-    expect(large.white).toBeGreaterThan(normal.white * 2.5)
-    expect(large.black).toBeGreaterThan(normal.black * 2)
   }, 600_000)
 
   it('按语言导出：同一个工程（原文是中文）经接口导原文和 English，字幕和元素片段里随语言的字换成英文；没有错误和警告，不去外网取字体', async () => {
@@ -1113,111 +1051,143 @@ describe.skipIf(reason !== null)(`真实渲染${reason ? `（跳过：${reason}�
 
   it('音频片段：有声音，音量调低后更轻，循环时音频比片段短也一直有声，隐藏后没有声音', async () => {
     const tone = `${origin}/tone.m4a`
-    /** 1.5 秒的音频放进 0–3 秒的片段；隐藏的音频片段原样留在主文件里，交给渲染引擎。 */
-    const render = async (id: string, overrides: Partial<AudioClip>) => {
-      const files = project([audio({ src: tone, duration: 3000, ...overrides })])
-      if (overrides.hidden === true) expect(files[0]?.content).toMatch(/<audio data-hidden /)
-      const rendered = await renderProject(id, files, [tone])
-      try {
-        const duration = await durationOf(rendered.file)
-        const streams = await streamsOf(rendered.file)
-        if (!streams.includes('audio')) return { duration, streams, early: NaN, late: NaN }
-        return {
-          duration,
-          streams,
-          early: await meanVolume(rendered.file, 0.3, 0.9),
-          late: await meanVolume(rendered.file, 1.8, 1),
-        }
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const full = await render('audio-full', {})
-    const half = await render('audio-half', { volume: 0.5 })
-    const looped = await render('audio-loop', { loop: true })
-    // 编辑器里片段不会比素材长，循环只在把放满的片段调快以后才用得上
-    const loopedFast = await render('audio-loop-fast', { loop: true, playbackRate: 2 })
-    const hidden = await render('audio-hidden', { hidden: true })
+    // 1.5 秒音频依次放在 4 个 3 秒片段里：原音、半音量、循环、2 倍速循环
+    const sounding = await renderProject(
+      'audio-variants',
+      project([
+        audio({ id: 'a-full', src: tone, start: 0, duration: 3000 }),
+        audio({ id: 'a-half', src: tone, start: 3000, duration: 3000, volume: 0.5 }),
+        audio({ id: 'a-loop', src: tone, start: 6000, duration: 3000, loop: true }),
+        audio({
+          id: 'a-loop-fast',
+          src: tone,
+          start: 9000,
+          duration: 3000,
+          loop: true,
+          playbackRate: 2,
+        }),
+      ]),
+      [tone],
+    )
+    try {
+      expect(await streamsOf(sounding.file)).toEqual(['audio', 'video'])
+      const fullEarly = await meanVolume(sounding.file, 0.3, 0.9)
+      const fullLate = await meanVolume(sounding.file, 1.8, 1)
+      const halfEarly = await meanVolume(sounding.file, 3.3, 0.9)
+      const loopedLate = await meanVolume(sounding.file, 7.8, 1)
+      const loopedFastLate = await meanVolume(sounding.file, 10.8, 1)
 
-    expect(full.streams).toEqual(['audio', 'video'])
-    expect(full.early).toBeGreaterThan(-30)
-    expect(full.early - half.early).toBeGreaterThan(4)
-    expect(full.early - half.early).toBeLessThan(8)
-    expect(looped.late - full.late).toBeGreaterThan(30)
-    expect(loopedFast.late - full.late).toBeGreaterThan(30)
-    expect(hidden.streams).toEqual(['video'])
-    expect(hidden.duration).toBeGreaterThan(2.9)
-    expect(hidden.duration).toBeLessThan(3.15)
+      expect(fullEarly).toBeGreaterThan(-30)
+      expect(fullEarly - halfEarly).toBeGreaterThan(4)
+      expect(fullEarly - halfEarly).toBeLessThan(8)
+      expect(loopedLate - fullLate).toBeGreaterThan(30)
+      expect(loopedFastLate - fullLate).toBeGreaterThan(30)
+    } finally {
+      await sounding.cleanup()
+    }
+
+    const hiddenFiles = project([audio({ src: tone, duration: 3000, hidden: true })])
+    expect(hiddenFiles[0]?.content).toMatch(/<audio data-hidden /)
+    const hidden = await renderProject('audio-hidden', hiddenFiles, [tone])
+    try {
+      expect(await streamsOf(hidden.file)).toEqual(['video'])
+      const duration = await durationOf(hidden.file)
+      expect(duration).toBeGreaterThan(2.9)
+      expect(duration).toBeLessThan(3.15)
+    } finally {
+      await hidden.cleanup()
+    }
   }, 600_000)
 
   it('视频片段的声音：增益大于 0 dB 更响，淡入淡出时头尾更轻，静音后没有声音', async () => {
     const gray = `${origin}/gray.mp4`
-    /** 7 秒的灰片放进 0–6 秒的片段；量开头、中间、结尾各 0.8 秒的响度，没有音轨时是 null。 */
-    const render = async (id: string, overrides: Partial<VideoClip>) => {
-      const rendered = await renderProject(
-        id,
-        project([video({ src: gray, duration: 6000, ...overrides })]),
+    // 0–2s 原音、2–4s 增益 +6dB、4–10s 淡入淡出
+    const sounding = await renderProject(
+      'picture-sound-variants',
+      project([
+        video({ id: 'v-plain', src: gray, start: 0, duration: 2000 }),
+        video({ id: 'v-boost', src: gray, start: 2000, duration: 2000, volume: 1.995262 }),
+        video({
+          id: 'v-fade',
+          src: gray,
+          start: 4000,
+          duration: 6000,
+          fadeIn: 2000,
+          fadeOut: 2000,
+        }),
+      ]),
+      [gray],
+    )
+    try {
+      expect(await streamsOf(sounding.file)).toContain('audio')
+      const plain = await meanVolume(sounding.file, 0.6, 0.8)
+      const boosted = await meanVolume(sounding.file, 2.6, 0.8)
+      const fadeHead = await meanVolume(sounding.file, 4.1, 0.8)
+      const fadeMid = await meanVolume(sounding.file, 6.6, 0.8)
+      const fadeTail = await meanVolume(sounding.file, 9.1, 0.8)
+
+      expect(plain).toBeGreaterThan(-30)
+      expect(boosted - plain).toBeGreaterThan(4)
+      expect(boosted - plain).toBeLessThan(8)
+      expect(Math.abs(fadeMid - plain)).toBeLessThan(1.5)
+      expect(plain - fadeHead).toBeGreaterThan(6)
+      expect(plain - fadeTail).toBeGreaterThan(6)
+
+      const muted = await renderProject(
+        'picture-muted',
+        project([video({ src: gray, duration: 2000, muted: true })]),
         [gray],
       )
       try {
-        if (!(await streamsOf(rendered.file)).includes('audio')) return null
-        return {
-          head: await meanVolume(rendered.file, 0.1, 0.8),
-          middle: await meanVolume(rendered.file, 2.6, 0.8),
-          tail: await meanVolume(rendered.file, 5.1, 0.8),
-        }
+        const mutedLevel = (await streamsOf(muted.file)).includes('audio')
+          ? await meanVolume(muted.file, 0.6, 0.8)
+          : null
+        expect(mutedLevel === null ? Infinity : plain - mutedLevel).toBeGreaterThan(30)
       } finally {
-        await rendered.cleanup()
+        await muted.cleanup()
       }
+    } finally {
+      await sounding.cleanup()
     }
-    const plain = await render('picture-sound', {})
-    const boosted = await render('picture-boost', { volume: 1.995262 })
-    const faded = await render('picture-fade', { fadeIn: 2000, fadeOut: 2000 })
-    const muted = await render('picture-muted', { muted: true })
-
-    if (plain === null || boosted === null || faded === null) throw new Error('导出里没有声音')
-    expect(plain.middle).toBeGreaterThan(-30)
-    expect(boosted.middle - plain.middle).toBeGreaterThan(4)
-    expect(boosted.middle - plain.middle).toBeLessThan(8)
-    expect(Math.abs(faded.middle - plain.middle)).toBeLessThan(1.5)
-    expect(plain.head - faded.head).toBeGreaterThan(6)
-    expect(plain.tail - faded.tail).toBeGreaterThan(6)
-    // 静音后整段没有声音，导出可能就不带音轨
-    expect(muted === null ? Infinity : plain.middle - muted.middle).toBeGreaterThan(30)
-  }, 900_000)
+  }, 600_000)
 
   it('速度：2 倍的视频片段放的是素材后面的画面，2 倍的音频片段提前放完', async () => {
     const [steps, tone] = [`${origin}/steps.mp4`, `${origin}/tone.m4a`]
-    /** 6 秒的色块片放进 0–3 秒的视频片段，1.5 秒的音频放进 0–3 秒的音频片段，两个片段用同一个速度。 */
-    const render = async (id: string, playbackRate: number) => {
-      const rendered = await renderProject(
-        id,
-        project([
-          video({ src: steps, duration: 3000, muted: true, playbackRate }),
-          audio({ src: tone, duration: 3000, playbackRate }),
-        ]),
-        [steps, tone],
-      )
-      try {
-        return {
-          frame: await frameAt(rendered.file, 2.5),
-          early: await meanVolume(rendered.file, 0.1, 0.5),
-          late: await meanVolume(rendered.file, 0.95, 0.4),
-        }
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const normal = await render('speed-normal', 1)
-    const fast = await render('speed-double', 2)
+    // 0–3s 为 1 倍速、3–6s 为 2 倍速
+    const rendered = await renderProject(
+      'speed-variants',
+      project([
+        video({ id: 'v-1x', src: steps, start: 0, duration: 3000, muted: true, playbackRate: 1 }),
+        audio({ id: 'a-1x', src: tone, start: 0, duration: 3000, playbackRate: 1 }),
+        video({
+          id: 'v-2x',
+          src: steps,
+          start: 3000,
+          duration: 3000,
+          muted: true,
+          playbackRate: 2,
+        }),
+        audio({ id: 'a-2x', src: tone, start: 3000, duration: 3000, playbackRate: 2 }),
+      ]),
+      [steps, tone],
+    )
+    try {
+      const normalFrame = await frameAt(rendered.file, 2.5)
+      const fastFrame = await frameAt(rendered.file, 5.5)
+      const normalLate = await meanVolume(rendered.file, 0.95, 0.4)
+      const fastEarly = await meanVolume(rendered.file, 3.1, 0.5)
+      const fastLate = await meanVolume(rendered.file, 3.95, 0.4)
 
-    // 第 2.5 秒：1 倍放到素材的 2.5 秒（绿），2 倍放到素材的 5 秒（蓝）
-    expect(meanDifference(normal.frame, solid(normal.frame.length, [0, 255, 0]))).toBeLessThan(20)
-    expect(meanDifference(fast.frame, solid(fast.frame.length, [0, 0, 255]))).toBeLessThan(20)
-    // 1.5 秒的音频：1 倍时 0.95–1.35 秒还在响，2 倍时 0.75 秒就放完了
-    expect(fast.early).toBeGreaterThan(-30)
-    expect(normal.late).toBeGreaterThan(-30)
-    expect(normal.late - fast.late).toBeGreaterThan(30)
+      // 片段内第 2.5 秒：1 倍放到素材的 2.5 秒（绿），2 倍放到素材的 5 秒（蓝）
+      expect(meanDifference(normalFrame, solid(normalFrame.length, [0, 255, 0]))).toBeLessThan(20)
+      expect(meanDifference(fastFrame, solid(fastFrame.length, [0, 0, 255]))).toBeLessThan(20)
+      // 1.5 秒的音频：1 倍时 0.95–1.35 秒还在响，2 倍时 0.75 秒就放完了
+      expect(fastEarly).toBeGreaterThan(-30)
+      expect(normalLate).toBeGreaterThan(-30)
+      expect(normalLate - fastLate).toBeGreaterThan(30)
+    } finally {
+      await rendered.cleanup()
+    }
   }, 600_000)
 
   it('素材没有音轨：视频片段写成静音照常导出、画面正常；标成有声音时导出失败，说清哪里不对', async () => {
@@ -1372,39 +1342,27 @@ peer.createOffer().then((offer) => peer.setLocalDescription(offer)).catch(() => 
     expect(await readdir(workDir)).toEqual([])
   }, 60_000)
 
-  it('工程检查只有警告时照常导出，警告记进日志；没有警告的工程不记', async () => {
+  it('工程检查只有警告时照常导出，警告记进日志', async () => {
     const [clip, tone] = [`${origin}/clip.mp4`, `${origin}/tone.m4a`]
-    const render = async (id: string, files: ProjectFile[], media: string[]) => {
-      const { logger, lines } = memoryLogger()
-      const rendered = await renderProject(id, files, media, logger)
-      try {
-        return {
-          duration: await durationOf(rendered.file),
-          warnings: lines.filter((line) => line['event'] === '工程检查有警告'),
-        }
-      } finally {
-        await rendered.cleanup()
-      }
-    }
-    const clean = await render('lint-clean', project([video({ src: clip, duration: 1000 })]), [
-      clip,
-    ])
+    const { logger, lines } = memoryLogger()
     // 同一行上有声音的视频片段和音频片段时间重叠：检查给 duplicate_audio_track 警告
-    const warned = await render(
+    const rendered = await renderProject(
       'lint-warning',
       project([video({ src: clip, duration: 1000 }), audio({ src: tone, duration: 1000 })]),
       [clip, tone],
+      logger,
     )
-
-    expect(clean.duration).toBeGreaterThan(0.9)
-    expect(clean.warnings).toEqual([])
-    expect(warned.duration).toBeGreaterThan(0.9)
-    expect(warned.warnings).toEqual([
-      expect.objectContaining({
-        level: 'warn',
-        count: 1,
-        codes: ['duplicate_audio_track'],
-      }),
-    ])
+    try {
+      expect(await durationOf(rendered.file)).toBeGreaterThan(0.9)
+      expect(lines.filter((line) => line['event'] === '工程检查有警告')).toEqual([
+        expect.objectContaining({
+          level: 'warn',
+          count: 1,
+          codes: ['duplicate_audio_track'],
+        }),
+      ])
+    } finally {
+      await rendered.cleanup()
+    }
   }, 300_000)
 })

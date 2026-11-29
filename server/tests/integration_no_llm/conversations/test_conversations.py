@@ -189,6 +189,11 @@ async def test_missing_attribution_is_still_reported_as_such(
     assert bad_collection.status_code == 422, bad_collection.text
     assert bad_task.json()["detail"] == MISSING_TASK
     assert bad_collection.json()["detail"] == MISSING_COLLECTION
+    async with connected(pg_url) as conn:
+        opened_sessions = (
+            await conn.execute(text("SELECT count(*) FROM agent_runtime.sessions"))
+        ).scalar_one()
+    assert opened_sessions == 0, "前置归属校验没过，运行时不能提前开会话"
     for minted in (task_minted, collection_minted):
         corrected = await create(client, id=minted)
         assert corrected.status_code == 201, corrected.text

@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from iclip.app.final_cut_translation import (
@@ -19,9 +20,14 @@ from iclip.app.final_cut_translation import (
 from iclip.common.errors import ModelUnavailable
 from iclip.common.final_cut import LANGUAGE_NAMES, TargetLocale
 from iclip.domains.conversations.final_cut_translation import (
+    MAX_TRANSLATION_ENTRIES,
+    MAX_TRANSLATION_ID_CHARS,
+    MAX_TRANSLATION_TEXT_CHARS,
+    MAX_TRANSLATION_TOTAL_CHARS,
     FinalCutText,
     FinalCutTranslationFailed,
 )
+from iclip.domains.conversations.whole_film_schemas import FinalCutTranslationsIn
 from tests.helpers.references import FakeArk, ark_translator, model_unavailable, responses_body
 
 ENTRIES = (
@@ -200,3 +206,79 @@ async def test_a_model_that_is_not_enabled_is_reported_as_unavailable() -> None:
         )
 
     assert caught.value.code == "model_unavailable"
+
+
+def request_body(**overrides: Any) -> dict[str, Any]:
+    return {"targetLocale": "fr", "entries": [{"id": "a", "text": "你好"}]} | overrides
+
+
+def full_batch(extra_chars: int) -> list[dict[str, str]]:
+    """每条都是最长的 500 字，凑满总字数上限，再在最后一条之外多 ``extra_chars`` 字。"""
+
+    count, rest = divmod(MAX_TRANSLATION_TOTAL_CHARS, MAX_TRANSLATION_TEXT_CHARS)
+    entries = [{"id": f"e{n}", "text": "字" * MAX_TRANSLATION_TEXT_CHARS} for n in range(count)]
+    if rest + extra_chars:
+        entries.append({"id": "last", "text": "字" * (rest + extra_chars)})
+    return entries
+
+
+@pytest.mark.parametrize("locale", ["zh", "en", "de", "es", "fr"])
+def test_each_supported_locale_is_accepted(locale: str) -> None:
+    parsed = FinalCutTranslationsIn.model_validate(request_body(targetLocale=locale))
+
+    assert parsed.target_locale == locale
+    assert parsed.texts() == (FinalCutText(id="a", text="你好"),)
+
+
+def test_entry_count_and_id_length_limits_are_inclusive() -> None:
+    entries = [
+        {"id": f"{index:0{MAX_TRANSLATION_ID_CHARS}d}", "text": "字"}
+        for index in range(MAX_TRANSLATION_ENTRIES)
+    ]
+
+    parsed = FinalCutTranslationsIn.model_validate(request_body(entries=entries))
+
+    assert len(parsed.entries) == MAX_TRANSLATION_ENTRIES
+
+
+def test_total_char_limit_is_inclusive_and_one_over_refuses_the_batch() -> None:
+    parsed = FinalCutTranslationsIn.model_validate(request_body(entries=full_batch(0)))
+    assert sum(len(one.text) for one in parsed.entries) == MAX_TRANSLATION_TOTAL_CHARS
+
+    with pytest.raises(ValidationError) as caught:
+        FinalCutTranslationsIn.model_validate(request_body(entries=full_batch(1)))
+
+    assert f"一批最多 {MAX_TRANSLATION_TOTAL_CHARS} 字" in str(caught.value)
+    assert f"这一批有 {MAX_TRANSLATION_TOTAL_CHARS + 1} 字" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"targetLocale": "ja"}, id="unsupported-locale"),
+        pytest.param({"targetLocale": None}, id="no-locale"),
+        pytest.param({"entries": []}, id="no-entries"),
+        pytest.param(
+            {"entries": [{"id": str(n), "text": "字"} for n in range(MAX_TRANSLATION_ENTRIES + 1)]},
+            id="too-many-entries",
+        ),
+        pytest.param({"entries": [{"id": "a", "text": ""}]}, id="empty-text"),
+        pytest.param({"entries": [{"id": "a", "text": " \n\t"}]}, id="blank-text"),
+        pytest.param(
+            {"entries": [{"id": "a", "text": "字" * (MAX_TRANSLATION_TEXT_CHARS + 1)}]},
+            id="text-too-long",
+        ),
+        pytest.param({"entries": [{"id": "", "text": "字"}]}, id="empty-id"),
+        pytest.param(
+            {"entries": [{"id": "i" * (MAX_TRANSLATION_ID_CHARS + 1), "text": "字"}]},
+            id="id-too-long",
+        ),
+        pytest.param(
+            {"entries": [{"id": "a", "text": "一"}, {"id": "a", "text": "二"}]}, id="duplicate-id"
+        ),
+        pytest.param({"sourceLocale": "zh"}, id="source-locale-is-not-accepted"),
+    ],
+)
+def test_irregular_requests_are_refused(overrides: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        FinalCutTranslationsIn.model_validate(request_body(**overrides))

@@ -20,6 +20,7 @@ from iclip.domains.conversations.infra_sql import (
     SqlAgentPreviewStore,
     SqlConversationRepository,
 )
+from iclip.domains.conversations.repository import MISSING_COLLECTION
 from iclip.domains.conversations.service import ConversationService
 from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.generation.models import GenerationJob, GenerationOutput
@@ -317,6 +318,19 @@ async def test_turn_beyond_the_end_and_conversations_that_never_ran_are_422(
 
     source = await open_conversation(client)
     await seed_turns(pg_url, source, ["第一句", "第二句"])
+    async with connected(pg_url) as conn:
+        before_sessions = (
+            await conn.execute(text("SELECT count(*) FROM agent_runtime.sessions"))
+        ).scalar_one()
+    bad_collection = await fork(client, source, turn=1, collectionId=str(uuid.uuid4()))
+    assert bad_collection.status_code == 422, bad_collection.text
+    assert bad_collection.json()["detail"] == MISSING_COLLECTION
+    async with connected(pg_url) as conn:
+        after_sessions = (
+            await conn.execute(text("SELECT count(*) FROM agent_runtime.sessions"))
+        ).scalar_one()
+    assert after_sessions == before_sessions, "缺少分组时不能提前在运行时分叉"
+
     assert (await fork(client, source, turn=2)).status_code == 201
     assert (await fork(client, source, turn=3)).status_code == 422
 

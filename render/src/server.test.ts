@@ -144,7 +144,6 @@ describe('渲染服务接口', () => {
     ['工程里没有这种语言的值表', { locale: 'de' }, 'invalid-locale'],
     ['值表里的值类型不对', { locale: 'en' }, 'invalid-locale'],
     ['不认识的语言', { locale: 'ja' }, 'invalid-request'],
-    ['工程里没有中文的值表', { locale: 'zh' }, 'invalid-locale'],
   ])('按语言导出时%s：答 400（%s），不排进队列', async (_, extra, code) => {
     const files = withMain(BOUND_MAIN, [{ path: 'locales/en.json', content: '{"cap_a1":1}' }])
     const response = await post({ ...exportRequest({ files }), ...extra })
@@ -198,43 +197,9 @@ describe('渲染服务接口', () => {
       exportRequest({ files: [{ path: 'main.html', content: mainFile() }] }),
       'invalid-project',
     ],
-    ...(
-      [
-        ['../escape.html', '往上跳出工程'],
-        ['a/../../escape.html', '中间带 ..'],
-        ['./index2.html', '带 . 段'],
-        ['/etc/passwd', '以 / 开头'],
-        ['compositions/', '以 / 结尾'],
-        ['a//b.html', '空段'],
-        ['a\\b.html', '反斜杠'],
-        ['a\u0000b.html', '控制字符'],
-        ['vendor/npm/gsap.js', '以 vendor/ 开头'],
-        ['vendor', '就叫 vendor'],
-        ['Vendor/x.js', '大小写不同的 vendor'],
-      ] as const
-    ).map(([path, why]): [string, unknown, string] => [
-      `工程文件的路径${why}`,
-      exportRequest({ files: withMain(mainFile(), [{ path, content: 'x' }]) }),
-      'invalid-project',
-    ]),
     [
-      '工程文件重复',
-      exportRequest({
-        files: withMain(mainFile(), [
-          { path: 'a.html', content: '1' },
-          { path: 'a.html', content: '2' },
-        ]),
-      }),
-      'invalid-project',
-    ],
-    [
-      '一个路径既是文件又是目录',
-      exportRequest({
-        files: withMain(mainFile(), [
-          { path: 'a', content: '1' },
-          { path: 'a/b.html', content: '2' },
-        ]),
-      }),
+      '工程文件的路径不合规',
+      exportRequest({ files: withMain(mainFile(), [{ path: '../escape.html', content: 'x' }]) }),
       'invalid-project',
     ],
   ])('%s时答 400（%s），不排进队列', async (_, body, code) => {

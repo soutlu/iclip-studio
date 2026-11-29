@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import difflib
 import json
 from pathlib import Path
 from typing import Any, Final, NoReturn
+
+import pytest
+
+from iclip_video.iclip_studio.film.checks import check
+from iclip_video.iclip_studio.film.film import Film
 
 _EXAMPLE: Final = Path(__file__).parent / "film_example"
 
@@ -83,6 +89,50 @@ class UnusedFilmPage:
         raise AssertionError("这里用不到制作页")
 
 
+def checked(project: str = FILM, run: str | None = RUN) -> Film:
+    film = check(project, run)
+    assert isinstance(film, Film) and not film.errors, film
+    return film
+
+
+def problems(project: str = FILM, run: str | None = RUN) -> list[str]:
+    film = check(project, run)
+    return film if isinstance(film, list) else film.errors
+
+
+def changed(source: str, old: str, new: str) -> str:
+    assert old in source, old
+    return source.replace(old, new, 1)
+
+
+def line_of(source: str, anchor: str) -> int:
+    return source.count("\n", 0, source.index(anchor)) + 1
+
+
+def at(source: str, anchor: str, message: str) -> str:
+    return f"film.icml 第 {line_of(source, anchor)} 行：{message}"
+
+
+def changed_lines(before: str, after: str) -> list[str]:
+    return [
+        line
+        for line in difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=0)
+        if line[:1] in "+-" and not line.startswith(("+++", "---"))
+    ]
+
+
+def fault(
+    old: str,
+    new: str,
+    message: str,
+    *,
+    anchor: str | None = None,
+    also: tuple[tuple[str, str], ...] = (),
+    id: str,
+) -> object:
+    return pytest.param((old, new), also, anchor or new, message, id=id)
+
+
 __all__ = [
     "EXPECTED",
     "FILM",
@@ -97,6 +147,13 @@ __all__ = [
     "STATES",
     "VIEW04",
     "UnusedFilmPage",
+    "at",
+    "changed",
+    "changed_lines",
+    "checked",
+    "fault",
+    "line_of",
+    "problems",
     "project_of",
     "run_of",
 ]
