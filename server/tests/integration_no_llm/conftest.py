@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import os
 from collections.abc import AsyncGenerator, Generator, Mapping
 from pathlib import Path
@@ -31,7 +32,12 @@ from tests.helpers.app import (
 )
 from tests.helpers.media_probe import offline_media_checks
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
-from tests.helpers.pg import connected, reset_database
+from tests.helpers.pg import (
+    clone_worker_database,
+    connected,
+    drop_worker_database,
+    reset_database,
+)
 from tests.helpers.runtime_backed import (
     RUNTIME_APP_KEY,
     RUNTIME_INTERNAL_TOKEN,
@@ -77,11 +83,39 @@ def _offline_media_checks(monkeypatch: pytest.MonkeyPatch) -> None:
 TEST_SECRET = "test-secret-0123456789-0123456789-xyz"
 
 
+def _run_migrations(url: str) -> None:
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = url
+    command.upgrade(cfg, "head")
+    upgrade_runtime(url)
+
+
 @pytest.fixture(scope="session")
-def pg_url() -> Generator[str]:
+def pg_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Generator[str]:
     explicit = os.environ.get("TEST_DATABASE_URL", "").strip()
     if explicit:
-        yield explicit
+        if worker_id == "master":
+            yield explicit
+            return
+        # pytest-xdist 并行执行：各 worker 通过共享文件锁确保模板库只迁移一次，
+        # 随后各自从模板库克隆一份独立的 worker 库；pg_url 与 migrated_pg 一致指向该库。
+        root_tmp = tmp_path_factory.getbasetemp().parent
+        lock_path = root_tmp / "migrated_pg.lock"
+        done_path = root_tmp / "migrated_pg.done"
+        with lock_path.open("w", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            try:
+                if not done_path.exists():
+                    _run_migrations(explicit)
+                    done_path.write_text("ok", encoding="utf-8")
+                worker_url = clone_worker_database(explicit, worker_id)
+            finally:
+                fcntl.flock(lock_file, fcntl.LOCK_UN)
+        try:
+            yield worker_url
+        finally:
+            drop_worker_database(worker_url)
         return
     try:
         from testcontainers.community.postgres import PostgresContainer
@@ -99,12 +133,9 @@ def pg_url() -> Generator[str]:
 
 
 @pytest.fixture(scope="session")
-def migrated_pg(pg_url: str) -> str:
-    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
-    cfg.attributes["sqlalchemy_url"] = pg_url
-    command.upgrade(cfg, "head")
-    upgrade_runtime(pg_url)
+def migrated_pg(pg_url: str, worker_id: str) -> str:
+    if worker_id == "master" or not os.environ.get("TEST_DATABASE_URL", "").strip():
+        _run_migrations(pg_url)
     return pg_url
 
 
