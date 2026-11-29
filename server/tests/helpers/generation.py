@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from iclip.config import (
     ImageGenerationSection,
@@ -39,7 +40,6 @@ from iclip.domains.generation.provider import (
     ProviderSubmission,
 )
 from iclip.domains.generation.queue import GenerationQueue, GenerationQueueSettings, ProviderLane
-from iclip.domains.generation.repository import GenerationRepository
 from iclip.domains.generation.schemas import (
     KIND_AUDIO,
     KIND_DUBBING,
@@ -78,7 +78,6 @@ from iclip.platform.object_store.layout import MEDIA_PATHS
 from iclip.platform.object_store.store import StoredObject
 from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.fetch_url import as_is
-from tests.helpers.identity import InMemoryUserRepository
 from tests.helpers.model_groups import default_only
 
 FAKE_VIDEO_PROVIDER = "video_fake"
@@ -764,15 +763,18 @@ async def _keep_completion(_conversation_id: uuid.UUID, _owner: uuid.UUID) -> No
 
 
 def film_image_service(
-    repo: GenerationRepository,
+    engine: AsyncEngine,
     lineage: FixedLineage | None = None,
     *,
     image_models: Sequence[str] = ("nano_banana_pro", "gpt-image-2.5"),
 ) -> GenerationService:
+    from iclip.domains.generation.infra_sql import SqlGenerationRepository
+    from iclip.domains.identity.infra_sql import SqlUserRepository
+
     store = MemoryObjectStore()
     return build_generation_module(
-        repo,
-        act_as=ActAs(InMemoryUserRepository()),
+        SqlGenerationRepository(engine),
+        act_as=ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))),
         clear_completion=_keep_completion,
         lineage=lineage or FixedLineage(),
         references=FakeReferenceAssets(),

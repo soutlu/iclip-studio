@@ -5,12 +5,18 @@ from typing import Any
 
 import httpx
 import pytest
+import structlog
 from agent_runtime.plugins.base import PluginRegistry
 from fastapi import FastAPI
 from pydantic_ai.capabilities import Capability
 from pydantic_ai.tools import Tool
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from iclip.domains.identity.acting import ActAs
+from iclip.domains.identity.infra_sql import SqlUserRepository
+from iclip.domains.identity.models import Principal
+from iclip.domains.identity.rbac import ACT_AS_PERMISSION
 from iclip.platform.db.engine import build_engine
 from tests.helpers.agents import CONVERSABLE_SEEDS, SEEDER, AgentSeed, seed_agents
 from tests.helpers.app import make_client, settled
@@ -398,3 +404,54 @@ async def sso_login(app: FastAPI, jwt: str) -> dict[str, Any]:
         callback = await client.get("/auth/sso/callback", params={"jwt": jwt})
         assert callback.status_code == 204, callback.text
         return (await client.get("/users/me")).json()["user"]
+
+
+async def test_act_as_blank_names_and_log_context(engine: AsyncEngine) -> None:
+    import uuid
+
+    users = SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))
+    act_as = ActAs(users)
+    browser = Principal(
+        kind="user",
+        user_id=uuid.uuid4(),
+        permissions=frozenset({"agent:run"}),
+        audit_label="logan",
+        username="logan",
+    )
+    plain_key = Principal(
+        kind="api_key",
+        user_id=uuid.uuid4(),
+        permissions=frozenset({"agent:run"}),
+        audit_label="logan#partner-app",
+        api_key_id=uuid.uuid4(),
+        username="logan",
+        key_name="partner-app",
+    )
+    act_as_key = Principal(
+        kind="api_key",
+        user_id=plain_key.user_id,
+        permissions=frozenset({ACT_AS_PERMISSION}),
+        audit_label="logan#partner-app",
+        api_key_id=plain_key.api_key_id,
+        username="logan",
+        key_name="partner-app",
+    )
+    structlog.contextvars.clear_contextvars()
+    try:
+        assert await act_as(browser, "logan") is browser
+        assert await act_as(plain_key, "Sara.Hong") is plain_key
+        for blank in (None, "", "   "):
+            assert await act_as(act_as_key, blank) is act_as_key
+        assert structlog.contextvars.get_contextvars() == {}
+        assert (await users.list_page(offset=0, limit=10))[1] == 0
+
+        structlog.contextvars.bind_contextvars(principal="logan#partner-app")
+        acting = await act_as(act_as_key, "Sara.Hong")
+        assert acting.username == "Sara.Hong"
+        assert acting.audit_label == "Sara.Hong#partner-app"
+        assert structlog.contextvars.get_contextvars() == {
+            "principal": "logan#partner-app",
+            "acting_as": "Sara.Hong",
+        }
+    finally:
+        structlog.contextvars.clear_contextvars()

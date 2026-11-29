@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from iclip.common.errors import NotFound
-from iclip.domains.identity.models import ApiKeyRecord, Principal, UserAccount
+from iclip.domains.identity.models import Principal, UserAccount
 
 
 def make_account(
@@ -109,37 +109,3 @@ class InMemoryUserRepository:
 
     async def sync_sso_profile(self, user_id: uuid.UUID, **_: object) -> None:
         pass
-
-
-class InMemoryApiKeyRepository:
-    def __init__(self) -> None:
-        self.records: dict[uuid.UUID, ApiKeyRecord] = {}
-        self.hashes: dict[str, uuid.UUID] = {}
-
-    async def add(self, record: ApiKeyRecord, *, token_hash: str) -> None:
-        stored = replace(record, created_at=datetime.now(UTC))
-        self.records[record.id] = stored
-        self.hashes[token_hash] = record.id
-
-    async def get(self, key_id: uuid.UUID) -> ApiKeyRecord | None:
-        return self.records.get(key_id)
-
-    async def get_by_hash(self, token_hash: str) -> ApiKeyRecord | None:
-        key_id = self.hashes.get(token_hash)
-        return self.records.get(key_id) if key_id else None
-
-    async def list_for_owner(self, owner: uuid.UUID | None) -> tuple[ApiKeyRecord, ...]:
-        records = self.records.values()
-        if owner is not None:
-            records = [r for r in records if r.owner_user_id == owner]
-        return tuple(records)
-
-    async def revoke(self, key_id: uuid.UUID, at: datetime) -> None:
-        record = self.records.get(key_id)
-        if record is not None and record.revoked_at is None:
-            self.records[key_id] = replace(record, revoked_at=at)
-
-    async def touch_last_used(self, key_id: uuid.UUID, at: datetime) -> None:
-        record = self.records.get(key_id)
-        if record is not None:
-            self.records[key_id] = replace(record, last_used_at=at)
