@@ -5,7 +5,7 @@ import { expect } from 'vitest'
 import { USER_QUERY_KEY } from '@/shared/auth/session'
 import { Toaster } from '@/shared/ui/toast'
 import type { ArtifactRendererProps } from '@/shared/workbench'
-import type { ShotsDocument } from '@/features/storyboard/shot-document'
+import type { Shot, ShotsDocument } from '@/features/storyboard/shot-document'
 import type { GenerationJob } from '@/features/storyboard/storyboard.api'
 import { StoryboardReader } from '@/features/storyboard/components/storyboard-reader'
 import { pasteFilesIntoComposer, pasteTextIntoComposer } from './editor'
@@ -16,7 +16,7 @@ import { renderWithProviders } from './render'
 export const STORYBOARD_CONVERSATION_ID = 'ff2c1c0e-6c4f-4f0e-9a2b-0f2f3a4b5c6d'
 export const STORYBOARD_PATH = 'video_shot.json'
 
-export const STORYBOARD_ARTIFACT: ArtifactRendererProps['artifact'] = {
+const STORYBOARD_ARTIFACT: ArtifactRendererProps['artifact'] = {
   id: `file:${STORYBOARD_PATH}`,
   source: { kind: 'file', path: STORYBOARD_PATH, version: 1 },
   title: '分镜',
@@ -81,18 +81,6 @@ export const STORYBOARD_JOBS: GenerationJob[] = [
   }),
 ]
 
-const historyPrompt = [
-  '根据下面的全局设定要求和镜头描述生成一段写实视频。',
-  '',
-  '历史版参考锁定：人物和产品保持一致。',
-  '剪辑形式：硬切。',
-  '',
-  '镜头：',
-  '0–2.5秒 历史版：模特走出门厅 @Image2。',
-  '2.5–6秒 历史版：转身看向鞋面 @Image1。',
-  '不要生成字幕，不要生成背景音乐。',
-].join('\n')
-
 export const STORYBOARD_HISTORY_SHOT = {
   global_settings: '  历史版参考锁定：人物和产品保持一致。\n剪辑形式：硬切。\n',
   timeline: [
@@ -105,7 +93,7 @@ export const STORYBOARD_EDITABLE_JOB = makeGenerationJob({
   id: 'e5b1c0de-6c1e-4f1a-9b3d-8c0a1f2e3d40',
   createdAt: '2026-09-01T10:02:00Z',
   outputUrl: 'https://example.com/history.mp4',
-  request: { prompt: historyPrompt, shot: STORYBOARD_HISTORY_SHOT },
+  request: { prompt: '历史提示词', shot: STORYBOARD_HISTORY_SHOT },
   shotIndex: 1,
 })
 
@@ -135,6 +123,14 @@ export const EMPTY_STORYBOARD_DOC: ShotsDocument = {
   ],
 }
 
+export const deferred = () => {
+  let release = () => {}
+  const promise = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { promise, release }
+}
+
 export const provideStoryboard = (
   content: ShotsDocument | string = STORYBOARD_DOC,
   version = 1,
@@ -142,19 +138,28 @@ export const provideStoryboard = (
   let stored = typeof content === 'string' ? content : JSON.stringify(content)
   let storedVersion = version
   let failure: string | undefined
-  const writes: { content: string; expectedVersion: number }[] = []
+  let saveDelay: Promise<void> | undefined
+  let readDelay: Promise<void> | undefined
+  const reads: number[] = []
+  const writes: { content: string; expectedVersion: number; path: string }[] = []
   server.use(
     http.get('*/api/conversations/:conversationId/workspace/files', () =>
       HttpResponse.json({ files: [{ path: STORYBOARD_PATH, version: storedVersion }] }),
     ),
-    http.get('*/api/conversations/:conversationId/workspace/file', () =>
-      HttpResponse.json({
-        file: { content: stored, path: STORYBOARD_PATH, version: storedVersion },
-      }),
-    ),
+    http.get('*/api/conversations/:conversationId/workspace/file', async () => {
+      const snapshot = { content: stored, path: STORYBOARD_PATH, version: storedVersion }
+      reads.push(snapshot.version)
+      await readDelay
+      return HttpResponse.json({ file: snapshot })
+    }),
     http.put('*/api/conversations/:conversationId/workspace/file', async ({ request }) => {
-      const body = (await request.json()) as { content: string; expectedVersion: number }
+      const body = (await request.json()) as {
+        content: string
+        expectedVersion: number
+        path: string
+      }
       writes.push(body)
+      await saveDelay
       if (failure !== undefined) return HttpResponse.json({ detail: failure }, { status: 503 })
       if (body.expectedVersion !== storedVersion)
         return HttpResponse.json({ detail: '版本冲突' }, { status: 409 })
@@ -172,10 +177,21 @@ export const provideStoryboard = (
     }),
   )
   return {
+    reads,
     writes,
     snapshot: () => JSON.parse(stored) as ShotsDocument,
     failSave: (message: string | undefined) => {
       failure = message
+    },
+    delaySave: (delay: Promise<void> | undefined) => {
+      saveDelay = delay
+    },
+    delayRead: (delay: Promise<void> | undefined) => {
+      readDelay = delay
+    },
+    mutateRemote: (update: (doc: ShotsDocument) => ShotsDocument) => {
+      stored = JSON.stringify(update(JSON.parse(stored) as ShotsDocument))
+      storedVersion += 1
     },
   }
 }
@@ -189,22 +205,20 @@ export const replaceText = async (editor: HTMLElement, text: string) => {
 }
 
 export const delayedUpload = (status = 200) => {
-  let release = () => {}
-  const pending = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const gate = deferred()
   server.use(
     http.put('*/mock-oss/:uploadId', async () => {
-      await pending
+      await gate.promise
       return new HttpResponse(null, { status })
     }),
   )
-  return release
+  return gate.release
 }
 
 export const renderStoryboardReader = async (
   initialPath = '/?shot=1&content=scene:1',
   readOnly = false,
+  saveDelayMs = 20,
 ) => {
   const rendered = await renderWithProviders(
     <>
@@ -212,6 +226,7 @@ export const renderStoryboardReader = async (
         artifact={STORYBOARD_ARTIFACT}
         conversationId={STORYBOARD_CONVERSATION_ID}
         readOnly={readOnly}
+        saveDelayMs={saveDelayMs}
       />
       <Toaster />
     </>,
@@ -262,6 +277,11 @@ export const countSigns = () => {
 }
 
 export const groupPill = () => screen.getByRole('button', { name: /展开镜头组列表/ })
+
+export const patchShot1 = (doc: ShotsDocument, patch: (shot: Shot) => Shot): ShotsDocument => ({
+  ...doc,
+  shots: doc.shots.map((shot) => (shot.index === 1 ? patch(shot) : shot)),
+})
 
 export const openShot = async (index: number) => {
   await userEvent.click(groupPill())

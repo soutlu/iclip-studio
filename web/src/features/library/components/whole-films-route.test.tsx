@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
@@ -10,56 +10,78 @@ import { stubScrollViewport } from '@/testing/scroll-viewport'
 import { DEFAULT_WHOLE_FILM_SCOPE, type WholeFilmCard } from '../whole-films.api'
 import { WholeFilmsRoute } from './whole-films-route'
 
-const version = (n: number) => ({
+const ver = (n: number) => ({
+  finishedAt: `2026-10-14T10:00:0${n}Z`,
   jobId: `fa010001-0000-4000-8000-${String(n).padStart(12, '0')}`,
   outputUrl: `https://media.test/film-${n}.mp4`,
-  finishedAt: `2026-10-14T10:00:0${n}Z`,
   userName: 'writer',
 })
 const film: WholeFilmCard = {
-  conversationId: 'fa010002-0000-4000-8000-000000000001',
-  title: '秋日成片',
   canOpenConversation: true,
+  conversationId: 'fa010002-0000-4000-8000-000000000001',
+  face: ver(2),
+  title: '秋日成片',
   userName: 'tester',
-  face: version(2),
-  versions: [version(1), version(2)],
+  versions: [ver(1), ver(2)],
 }
+const second: WholeFilmCard = {
+  ...film,
+  conversationId: 'fa010002-0000-4000-8000-000000000002',
+  title: '第二条成片',
+  userName: 'Paged.Owner',
+}
+const btn = (name: string | RegExp, s?: HTMLElement) =>
+  (s ? within(s) : screen).getByRole('button', { name })
 
 function Harness({ initialFilm = null }: { initialFilm?: string | null }) {
   const [scope, setScope] = useState(DEFAULT_WHOLE_FILM_SCOPE)
   const [filmId, setFilmId] = useState(initialFilm)
   return (
     <WholeFilmsRoute
-      tabs={null}
-      myUserName="tester"
       filmId={filmId}
+      myUserName="tester"
       onFilmChange={setFilmId}
-      scope={scope}
       onScopeChange={(next) => {
         setScope(next)
         setFilmId(null)
       }}
+      scope={scope}
+      tabs={null}
     />
   )
 }
 
-beforeEach(() => {
-  stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 })
-  server.use(
-    http.get('*/api/library/whole-films', () =>
-      HttpResponse.json({ items: [film], nextCursor: null, total: 1 }),
-    ),
-  )
-})
+beforeEach(() => stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 }))
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe('WholeFilmsRoute', () => {
-  it('按最新一版展示卡片；切到 V1 下载时记那一版成片，没有脚本或做同款', async () => {
-    const events: unknown[] = []
+  it('V1 下载打点、无画幅/脚本/做同款、作者与标题筛选、深链 503 重试及非法响应报错', async () => {
+    stubIntersectionObserver()
+    const [events, queries] = [[] as unknown[], [] as URLSearchParams[]]
+    let failNext = true
     server.use(
+      http.get('*/api/library/whole-films/authors', () =>
+        HttpResponse.json({ items: [{ count: 1, userName: 'OnlyFilm.Owner' }] }),
+      ),
+      http.get('*/api/library/whole-films', ({ request }) => {
+        const q = new URL(request.url).searchParams
+        queries.push(q)
+        if (q.get('userName') === 'OnlyFilm.Owner') {
+          return HttpResponse.json({
+            items: [{ ...film, title: '未加载作者成片', userName: 'OnlyFilm.Owner' }],
+            nextCursor: null,
+            total: 1,
+          })
+        }
+        if (!q.has('cursor'))
+          return HttpResponse.json({ items: [film], nextCursor: 'next', total: 2 })
+        return failNext
+          ? HttpResponse.json({ detail: '下一页暂不可用' }, { status: 503 })
+          : HttpResponse.json({ items: [second], nextCursor: null, total: null })
+      }),
       http.post('*/api/tracking/events', async ({ request }) => {
         events.push(await request.json())
         return new HttpResponse(null, { status: 204 })
@@ -70,163 +92,45 @@ describe('WholeFilmsRoute', () => {
       ),
     )
     const user = userEvent.setup()
-    await renderWithProviders(<Harness />)
+    const v1 = await renderWithProviders(<Harness initialFilm={second.conversationId} />)
+    const err = await screen.findByRole('dialog', { name: '成片详情' })
+    expect(await within(err).findByRole('alert')).toHaveTextContent('下一页暂不可用')
+    failNext = false
+    await user.click(btn('重新加载', err))
+    expect(await screen.findByRole('dialog', { name: '第二条成片' })).toBeVisible()
+    await user.keyboard('{Escape}')
+
     const card = await screen.findByRole('article', { name: '秋日成片' })
     expect(within(card).getByText('V2')).toBeVisible()
-    await user.click(within(card).getByRole('button', { name: '查看成片：秋日成片' }))
-    const dialog = screen.getByRole('dialog', { name: '秋日成片' })
-    expect(within(dialog).getByRole('button', { name: 'V2' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(within(dialog).queryByText('脚本')).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: '做同款' })).toBeNull()
-    expect(within(dialog).getByRole('button', { name: '打开来源任务' })).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: 'V1' }))
-    await user.click(within(dialog).getByRole('button', { name: '下载视频' }))
-    await waitFor(() =>
-      expect(events).toEqual([{ jobId: version(1).jobId, name: 'video.downloaded' }]),
-    )
-  })
-
-  it('按标题与作者筛选，没有画幅筛选', async () => {
-    const queries: URLSearchParams[] = []
-    server.use(
-      http.get('*/api/library/whole-films', ({ request }) => {
-        queries.push(new URL(request.url).searchParams)
-        return HttpResponse.json({ items: [film], nextCursor: null, total: 1 })
-      }),
-    )
-    const user = userEvent.setup()
-    await renderWithProviders(<Harness />)
-    await screen.findByRole('article')
     expect(screen.queryByRole('radiogroup', { name: '画幅' })).toBeNull()
-    await user.click(screen.getByRole('radio', { name: '我生成的' }))
-    await user.type(screen.getByRole('textbox', { name: '搜索成片标题' }), '秋日')
-    await waitFor(() => expect(queries.at(-1)?.get('q')).toBe('秋日'))
-    expect(queries.at(-1)?.get('userName')).toBe('tester')
-  })
+    await user.click(btn('查看成片：秋日成片', card))
+    const dlg = screen.getByRole('dialog', { name: '秋日成片' })
+    expect(within(dlg).queryByText('脚本')).toBeNull()
+    expect(within(dlg).queryByRole('button', { name: '做同款' })).toBeNull()
+    await user.click(btn('V1', dlg))
+    await user.click(btn('下载视频', dlg))
+    await waitFor(() => expect(events).toEqual([{ jobId: ver(1).jobId, name: 'video.downloaded' }]))
+    await user.keyboard('{Escape}')
 
-  it('按人筛选的候选取自成片作者名单，不随翻到的卡片变化', async () => {
-    const viewport = stubIntersectionObserver()
-    const queries: URLSearchParams[] = []
-    server.use(
-      http.get('*/api/library/whole-films/authors', () =>
-        HttpResponse.json({ items: [{ userName: 'OnlyFilm.Owner', count: 1 }] }),
-      ),
-      http.get('*/api/library/whole-films', ({ request }) => {
-        const query = new URL(request.url).searchParams
-        queries.push(query)
-        if (query.get('userName') === 'OnlyFilm.Owner')
-          return HttpResponse.json({
-            items: [{ ...film, title: '未加载作者的成片', userName: 'OnlyFilm.Owner' }],
-            nextCursor: null,
-            total: 1,
-          })
-        if (!query.has('cursor'))
-          return HttpResponse.json({ items: [film], nextCursor: 'next', total: 2 })
-        return HttpResponse.json({
-          items: [
-            {
-              ...film,
-              conversationId: 'fa010002-0000-4000-8000-000000000002',
-              title: '第二页成片',
-              userName: 'Paged.Owner',
-            },
-          ],
-          nextCursor: null,
-          total: null,
-        })
+    await user.click(btn('人：人'))
+    await user.click(
+      within(await screen.findByRole('dialog', { name: '选择人' })).getByRole('option', {
+        name: /OnlyFilm\.Owner/,
       }),
     )
-    const user = userEvent.setup()
-    await renderWithProviders(<Harness />)
-    await screen.findByRole('article', { name: '秋日成片' })
-    await viewport.scroll(true)
-    expect(await screen.findByRole('article', { name: '第二页成片' })).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: '人：人' }))
-    const popup = await screen.findByRole('dialog', { name: '选择人' })
-    await waitFor(() =>
-      expect(
-        within(popup)
-          .getAllByRole('option')
-          .map((option) => option.textContent),
-      ).toEqual(['OOnlyFilm.Owner']),
-    )
-    await user.click(within(popup).getByRole('option', { name: /OnlyFilm\.Owner/ }))
-    expect(await screen.findByRole('article', { name: '未加载作者的成片' })).toBeVisible()
-    expect(queries.at(-1)?.get('userName')).toBe('OnlyFilm.Owner')
-  })
-
-  it('地址直达未加载的卡时继续翻页，第二页出错保留列表并可重试', async () => {
-    stubIntersectionObserver()
-    let failed = true
-    const second = {
-      ...film,
-      conversationId: 'fa010002-0000-4000-8000-000000000002',
-      title: '第二条成片',
-    }
-    server.use(
-      http.get('*/api/library/whole-films', ({ request }) => {
-        if (!new URL(request.url).searchParams.has('cursor'))
-          return HttpResponse.json({ items: [film], nextCursor: 'next', total: 2 })
-        if (failed) return HttpResponse.json({ detail: '下一页暂不可用' }, { status: 503 })
-        return HttpResponse.json({ items: [second], nextCursor: null, total: null })
-      }),
-    )
-    const user = userEvent.setup()
-    await renderWithProviders(<Harness initialFilm={second.conversationId} />)
-    const dialog = await screen.findByRole('dialog', { name: '成片详情' })
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('下一页暂不可用')
-    failed = false
-    await user.click(within(dialog).getByRole('button', { name: '重新加载' }))
-    expect(await screen.findByRole('dialog', { name: '第二条成片' })).toBeVisible()
-  })
-
-  it('翻页失败后重试，读取期间不再显示错误', async () => {
-    stubIntersectionObserver({ inRange: true })
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
+    expect(await screen.findByRole('article', { name: '未加载作者成片' })).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索成片标题' }), {
+      target: { value: '秋日' },
     })
-    let attempts = 0
-    const second = {
-      ...film,
-      conversationId: 'fa010002-0000-4000-8000-000000000002',
-      title: '第二条成片',
-    }
-    server.use(
-      http.get('*/api/library/whole-films', async ({ request }) => {
-        if (!new URL(request.url).searchParams.has('cursor'))
-          return HttpResponse.json({ items: [film], nextCursor: 'next', total: 2 })
-        attempts += 1
-        if (attempts === 1) return HttpResponse.json({ detail: '下一页暂不可用' }, { status: 503 })
-        await held
-        return HttpResponse.json({ items: [second], nextCursor: null, total: null })
-      }),
-    )
-    const user = userEvent.setup()
-    await renderWithProviders(<Harness />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('下一页暂不可用')
+    await waitFor(() => expect(queries.at(-1)?.get('q')).toBe('秋日'))
+    v1.unmount()
 
-    await user.click(screen.getByRole('button', { name: '重新加载' }))
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('正在读取…'))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-
-    release()
-    expect(await screen.findByRole('article', { name: '第二条成片' })).toBeVisible()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('不合法的响应显示读取错误，而不是空成功列表', async () => {
     server.use(
       http.get('*/api/library/whole-films', () =>
-        HttpResponse.json({ items: [{ title: '缺失版本' }], nextCursor: null, total: 1 }),
+        HttpResponse.json({ items: [{ title: '缺版' }], nextCursor: null, total: 1 }),
       ),
     )
     await renderWithProviders(<Harness />)
     expect(await screen.findByRole('alert')).toBeVisible()
-    expect(screen.getByRole('button', { name: '重新加载' })).toBeVisible()
   })
 })

@@ -2,97 +2,55 @@ import { describe, expect, it } from 'vitest'
 import { compileEditRequest, restoreEditParts } from './image-edit.api'
 import type { EditDraftPart } from './image-edit-types'
 
-const BASE = 'https://cdn.test/frame.png'
-const ANNOTATED = 'https://cdn.test/annotated.png'
-const JACKET = 'https://cdn.test/jacket.png'
-const SHOE = 'https://cdn.test/shoe.png'
-const NOTICE = '\n图中的编号和圈选只表示位置，输出干净的图片，不保留标注。'
-const text = (value: string): EditDraftPart => ({ kind: 'text', text: value })
-const image = (url: string, name = 'x.png'): EditDraftPart => ({ kind: 'image', name, url })
-const mark = (id: string, number: number): EditDraftPart => ({ kind: 'annotation', id, number })
-const numberOf = (id: string) => ({ a1: 3, a2: 2 })[id]
+const u = (n: string) => `https://cdn.test/${n}.png`
+const [BASE, ANN, JKT, SHOE] = [u('frame'), u('annotated'), u('jacket'), u('shoe')]
+const NOTE = '\n图中的编号和圈选只表示位置，输出干净的图片，不保留标注。'
+const t = (text: string): EditDraftPart => ({ kind: 'text', text })
+const img = (url: string, name = 'x.png'): EditDraftPart => ({ kind: 'image', name, url })
+const mk = (id: string, number: number): EditDraftPart => ({ kind: 'annotation', id, number })
+const num = (id: string) => ({ a1: 3, a2: 2 })[id]
+const compile = (parts: EditDraftPart[], annotatedUrl?: string) =>
+  compileEditRequest(parts, { annotatedUrl, baseUrl: BASE, numberOf: num })
+const restore = (prompt: string, referenceImageUrls: string[]) =>
+  restoreEditParts({ prompt, referenceImageUrls }, BASE)
 
-describe('compileEditRequest', () => {
-  it.each<[string, EditDraftPart[], string | undefined, { prompt: string; urls: string[] }]>([
-    [
-      '没引用标注：@图片1 是干净底图，其余图片按出现顺序排在后面',
-      [text('鞋面换成'), image(JACKET), text('的颜色，参考'), image(SHOE)],
-      undefined,
-      { prompt: '鞋面换成@图片2的颜色，参考@图片3', urls: [BASE, JACKET, SHOE] },
-    ],
-    [
-      '引用了标注：@图片1 换成标注图，不再发干净底图，末尾补一句说明',
-      [text('把'), mark('a1', 1), text('换成'), image(JACKET), text('的材质')],
-      ANNOTATED,
-      { prompt: `把@标注3换成@图片2的材质${NOTICE}`, urls: [ANNOTATED, JACKET] },
-    ],
-    [
-      '帧 @1 恰好是底图：并进隐式的那张，落成 @图片1，不另占一张',
-      [text('保持'), image(BASE, '帧 @1 · 编辑底图'), text('的光线，参考'), image(SHOE)],
-      undefined,
-      { prompt: '保持@图片1的光线，参考@图片2', urls: [BASE, SHOE] },
-    ],
-    [
-      '引用了标注时提到底图：同样指向 @图片1（标注图）',
-      [mark('a2', 2), text('以外保持'), image(BASE, '编辑底图'), text('不变')],
-      ANNOTATED,
-      { prompt: `@标注2以外保持@图片1不变${NOTICE}`, urls: [ANNOTATED] },
-    ],
-    [
-      '同一张图提到两次：只发一次，两处同一个编号',
-      [image(JACKET), text('和'), image(SHOE), text('，再看'), image(JACKET)],
-      undefined,
-      { prompt: '@图片2和@图片3，再看@图片2', urls: [BASE, JACKET, SHOE] },
-    ],
-  ])('%s', (_, parts, annotatedUrl, expected) => {
-    expect(compileEditRequest(parts, { annotatedUrl, baseUrl: BASE, numberOf })).toEqual({
-      prompt: expected.prompt,
-      referenceImageUrls: expected.urls,
+describe('image-edit.api', () => {
+  it('compileEditRequest 编排底图/标注图与去重编号，失效标注抛错', () => {
+    expect(compile([t('换'), img(JKT), t('和'), img(SHOE)])).toEqual({
+      prompt: '换@图片2和@图片3',
+      referenceImageUrls: [BASE, JKT, SHOE],
     })
+    expect(compile([t('把'), mk('a1', 1), t('换'), img(JKT)], ANN)).toEqual({
+      prompt: `把@标注3换@图片2${NOTE}`,
+      referenceImageUrls: [ANN, JKT],
+    })
+    expect(compile([t('保'), img(BASE, '帧 @1'), t('参'), img(SHOE)])).toEqual({
+      prompt: '保@图片1参@图片2',
+      referenceImageUrls: [BASE, SHOE],
+    })
+    expect(compile([mk('a2', 2), t('外'), img(BASE, '编辑底图')], ANN)).toEqual({
+      prompt: `@标注2外@图片1${NOTE}`,
+      referenceImageUrls: [ANN],
+    })
+    expect(compile([img(JKT), t('与'), img(SHOE), t('再'), img(JKT)])).toEqual({
+      prompt: '@图片2与@图片3再@图片2',
+      referenceImageUrls: [BASE, JKT, SHOE],
+    })
+    expect(() => compile([mk('a1', 1)])).toThrow()
+    expect(() => compile([mk('gone', 4)], ANN)).toThrow()
   })
 
-  it.each<[string, EditDraftPart[], string | undefined]>([
-    ['引用了标注却没给标注图', [mark('a1', 1)], undefined],
-    ['标注已不在画布上（漏了终校）', [mark('gone', 4)], ANNOTATED],
-  ])('%s：抛错，不编出指向空处的引用', (_, parts, annotatedUrl) => {
-    expect(() => compileEditRequest(parts, { annotatedUrl, baseUrl: BASE, numberOf })).toThrow()
-  })
-})
-
-describe('restoreEditParts', () => {
-  it.each<[string, { prompt: string; referenceImageUrls: string[] }, EditDraftPart[]]>([
-    [
-      '@图片N 装回图片 chip，底图叫「编辑底图」，其余取文件名',
-      { prompt: '保持@图片1的光线，参考@图片2', referenceImageUrls: [BASE, SHOE] },
-      [text('保持'), image(BASE, '编辑底图'), text('的光线，参考'), image(SHOE, 'shoe.png')],
-    ],
-    [
-      '引用过标注：收尾那句去掉，@标注N 留成文字，排第一的标注图不装回',
-      { prompt: `把@标注1换成@图片2的材质${NOTICE}`, referenceImageUrls: [ANNOTATED, JACKET] },
-      [text('把@标注1换成'), image(JACKET, 'jacket.png'), text('的材质')],
-    ],
-    [
-      '编号超出图片张数：当普通文字留着',
-      { prompt: '参考@图片9', referenceImageUrls: [BASE] },
-      [text('参考@图片9')],
-    ],
-    [
-      '早先的请求带了正文没提到的图：接在末尾装回，底图本身不装',
-      { prompt: '换个背景', referenceImageUrls: [JACKET, BASE, SHOE] },
-      [text('换个背景'), image(JACKET, 'jacket.png'), image(SHOE, 'shoe.png')],
-    ],
-  ])('%s', (_, request, expected) => {
-    expect(restoreEditParts(request, BASE)).toEqual(expected)
-  })
-
-  it('恢复出来的再编一次，得到同一份请求', () => {
-    const request = {
-      prompt: '鞋面换成@图片2的颜色，参考@图片3',
-      referenceImageUrls: [BASE, JACKET, SHOE],
-    }
-    const parts = restoreEditParts(request, BASE)
-    expect(compileEditRequest(parts, { annotatedUrl: undefined, baseUrl: BASE, numberOf })).toEqual(
-      request,
-    )
+  it('restoreEditParts 还原图文/标注/越界/旧图并往返一致', () => {
+    const p1 = restore('保@图片1参@图片2', [BASE, SHOE])
+    expect(p1).toEqual([t('保'), img(BASE, '编辑底图'), t('参'), img(SHOE, 'shoe.png')])
+    expect(restore(`把@标注1换@图片2${NOTE}`, [ANN, JKT])).toEqual([
+      t('把@标注1换'),
+      img(JKT, 'jacket.png'),
+    ])
+    expect(restore('参考@图片9', [BASE])).toEqual([t('参考@图片9')])
+    const legacy = restore('换背景', [JKT, BASE, SHOE])
+    expect(legacy).toEqual([t('换背景'), img(JKT, 'jacket.png'), img(SHOE, 'shoe.png')])
+    const req = { prompt: '换@图片2参@图片3', referenceImageUrls: [BASE, JKT, SHOE] }
+    expect(compile(restore(req.prompt, req.referenceImageUrls))).toEqual(req)
   })
 })

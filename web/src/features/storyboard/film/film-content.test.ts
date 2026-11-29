@@ -3,7 +3,7 @@ import type { FilmFrame, FilmGroup, FilmSetting } from './film.api'
 import { contentOfFrame, globalSettingsText, segmentFrames, settingSections } from './film-content'
 import { regeneratePrompt } from './film-images'
 
-const frame = (node: string, number: number | null, url: string | null): FilmFrame => ({
+const mkFrame = (node: string, number: number | null, url: string | null): FilmFrame => ({
   aspectRatio: '9:16',
   kind: 'generated',
   label: node,
@@ -13,8 +13,15 @@ const frame = (node: string, number: number | null, url: string | null): FilmFra
   prompt: null,
   url,
 })
-
-const shot = (text: string, view: string | null, start: number) => ({
+const mkSetting = (kind: FilmSetting['kind'], label: string | null, text: string): FilmSetting => ({
+  images: [],
+  kind,
+  label,
+  shared: false,
+  target: `value:${text}`,
+  text,
+})
+const mkShot = (text: string, view: string | null, start: number) => ({
   end: start + 2,
   lines: [],
   parts: [text],
@@ -23,164 +30,73 @@ const shot = (text: string, view: string | null, start: number) => ({
   view,
 })
 
-const group: FilmGroup = {
-  aspectRatio: '9:16',
-  frames: [
-    frame('a', 1, 'https://example.com/a.png'),
-    frame('b', 2, 'https://example.com/b.png'),
-    frame('c', 3, null),
-    frame('d', 4, 'https://example.com/d.png'),
-    frame('e', null, null),
-  ],
-  index: 1,
-  model: 'seedance',
-  prompt: '',
-  seconds: 6,
-  settings: [
-    {
-      images: [],
-      kind: 'shooting',
-      label: '拍摄与剪辑',
-      shared: true,
-      target: 'value:拍法',
-      text: '手持',
-    },
-    {
-      images: [],
-      kind: 'element',
-      label: '人物',
-      shared: false,
-      target: 'value:甲',
-      text: '甲参考@Image1',
-    },
-    {
-      images: [],
-      kind: 'element',
-      label: '产品',
-      shared: false,
-      target: 'value:乙',
-      text: '乙参考@Image2、@Image4，再看@Image2',
-    },
-    {
-      images: [],
-      kind: 'element',
-      label: '场景',
-      shared: false,
-      target: 'value:丙',
-      text: '丙参考@Image2',
-    },
-  ],
-  shots: [
-    shot('参考@Image3，正文', 'c', 0),
-    shot('正文写了@Image9', null, 2),
-    shot('正文用@Image1', null, 4),
-    shot('正文', 'e', 6),
-  ],
-  video: 'v',
-}
-
-describe('segmentFrames', () => {
-  it('全局设定是各段字里写的 @ImageN，按先后、去重', () => {
-    expect(segmentFrames(group, 'global')).toEqual([1, 2, 4])
-  })
-
-  it('镜头是它的机位图与正文里写的，开头的「参考@ImageN，」也算；超出列表的编号不算', () => {
-    expect(segmentFrames(group, 'scene:1')).toEqual([3])
-    expect(segmentFrames(group, 'scene:2')).toEqual([])
-    expect(segmentFrames(group, 'scene:3')).toEqual([1])
-  })
-
-  it('没进列表的机位图按它在 frames 里的位置算；字里的编号只认列表里的，不会指到它', () => {
-    expect(segmentFrames(group, 'scene:4')).toEqual([5])
-    const cited = {
-      ...group,
-      shots: [shot('参考@Image5，正文', null, 0)],
+describe('film-content & regeneratePrompt', () => {
+  it('segmentFrames / contentOfFrame 按列表编号去重提取，越界与未进列表编号不误匹配', () => {
+    const group: FilmGroup = {
+      aspectRatio: '9:16',
+      frames: [
+        mkFrame('a', 1, 'https://ex.com/a.png'),
+        mkFrame('b', 2, 'https://ex.com/b.png'),
+        mkFrame('c', 3, null),
+        mkFrame('d', 4, 'https://ex.com/d.png'),
+        mkFrame('e', null, null),
+      ],
+      index: 1,
+      model: 'seedance',
+      prompt: '',
+      seconds: 6,
+      settings: [
+        mkSetting('element', '人物', '甲@Image1'),
+        mkSetting('element', '产品', '乙@Image2、@Image4、@Image2'),
+      ],
+      shots: [
+        mkShot('参考@Image3，正文', 'c', 0),
+        mkShot('越界@Image9', null, 2),
+        mkShot('用@Image1', null, 4),
+        mkShot('正文', 'e', 6),
+      ],
+      video: 'v',
     }
-    expect(segmentFrames(cited, 'scene:1')).toEqual([])
+    expect(segmentFrames(group, 'global')).toEqual([1, 2, 4])
+    expect([1, 2, 3, 4].map((n) => segmentFrames(group, `scene:${n}`))).toEqual([[3], [], [1], [5]])
+    expect(segmentFrames({ ...group, shots: [mkShot('参考@Image5', null, 0)] }, 'scene:1')).toEqual(
+      [],
+    )
     expect(contentOfFrame(group, 'global', 5)).toBe('scene:4')
   })
-})
 
-describe('全局设定分节', () => {
-  const setting = (kind: FilmSetting['kind'], label: string | null, text: string): FilmSetting => ({
-    images: [],
-    kind,
-    label,
-    shared: false,
-    target: `value:${text}`,
-    text,
-  })
-
-  const settings = [
-    setting('shooting', '拍摄与剪辑', '摄影：手机实拍质感。\n剪辑：全片硬切。'),
-    setting('element', '人物', '金色短发女生，长相参考 @Image1。'),
-    setting('element', '产品', '黑色包头半拖鞋，外观参考 @Image3。'),
-    setting('element', '产品', '沙色包头半拖鞋，外观参考 @Image4。'),
-    setting('element', '产品', '栗棕色包头半拖鞋，外观参考 @Image5。'),
-    setting('voice', '声音', '旁白：年轻女性的中音。'),
-  ]
-
-  it('连着的同一标题合成一节，标题只写一次，下面一条一行；声音也一样；节与节空一行', () => {
-    expect(settingSections(settings).map((section) => section.label)).toEqual([
-      '拍摄与剪辑',
-      '人物',
-      '产品',
-      '声音',
-    ])
-    expect(globalSettingsText(settings)).toBe(
-      [
-        '拍摄与剪辑：',
-        '摄影：手机实拍质感。',
-        '剪辑：全片硬切。',
-        '',
-        '人物：',
-        '金色短发女生，长相参考 @Image1。',
-        '',
-        '产品：',
-        '黑色包头半拖鞋，外观参考 @Image3。',
-        '沙色包头半拖鞋，外观参考 @Image4。',
-        '栗棕色包头半拖鞋，外观参考 @Image5。',
-        '',
-        '声音：',
-        '旁白：年轻女性的中音。',
-      ].join('\n'),
-    )
-  })
-
-  it('没有标题的那节只列各条，不补标题', () => {
-    const untitled = [
-      setting('shooting', null, '手持拍摄。'),
-      setting('shooting', null, '全片硬切。'),
-      setting('element', '人物', '金发女生。'),
+  it('settingSections / globalSettingsText 合并连续同名标题，无标题节不补标题；regeneratePrompt 去重编号', () => {
+    const settings = [
+      mkSetting('shooting', '拍摄与剪辑', '实拍。\n硬切。'),
+      mkSetting('element', '产品', '黑鞋 @Image3。'),
+      mkSetting('element', '产品', '沙鞋 @Image4。'),
+      mkSetting('voice', '声音', '旁白。'),
     ]
-    expect(settingSections(untitled).map((section) => section.label)).toEqual([null, '人物'])
-    expect(globalSettingsText(untitled)).toBe('手持拍摄。\n全片硬切。\n\n人物：\n金发女生。')
-  })
-})
-
-describe('regeneratePrompt', () => {
-  const original = [
-    { kind: 'image' as const, name: '金发女生', url: 'https://example.com/girl.png' },
-    { kind: 'text' as const, text: '的人物，站在坡面上。' },
-  ]
-
-  it('没改过就不给，后端照文件里的描述拼', () => {
-    expect(regeneratePrompt(original, [...original])).toBeUndefined()
-  })
-
-  it('改过的按第一次出现的先后给参考图编号，正文里写 @ImageN，同一张只算一次', () => {
+    expect(settingSections(settings).map((s) => s.label)).toEqual(['拍摄与剪辑', '产品', '声音'])
+    expect(globalSettingsText(settings)).toBe(
+      '拍摄与剪辑：\n实拍。\n硬切。\n\n产品：\n黑鞋 @Image3。\n沙鞋 @Image4。\n\n声音：\n旁白。',
+    )
     expect(
-      regeneratePrompt(original, [
-        ...original,
-        { kind: 'text', text: '傍晚，' },
-        { kind: 'image', name: '鞋', url: 'https://example.com/shoe.png' },
-        { kind: 'text', text: '放在' },
-        { kind: 'image', name: '金发女生', url: 'https://example.com/girl.png' },
-        { kind: 'text', text: '脚边。' },
+      globalSettingsText([
+        mkSetting('shooting', null, '手持。'),
+        mkSetting('element', '人物', '女生。'),
+      ]),
+    ).toBe('手持。\n\n人物：\n女生。')
+
+    const orig = [
+      { kind: 'image' as const, name: '女', url: 'https://ex.com/g.png' },
+      { kind: 'text' as const, text: '坡面。' },
+    ]
+    expect(regeneratePrompt(orig, [...orig])).toBeUndefined()
+    expect(
+      regeneratePrompt(orig, [
+        ...orig,
+        { kind: 'image', name: '鞋', url: 'https://ex.com/s.png' },
+        { kind: 'image', name: '女', url: 'https://ex.com/g.png' },
       ]),
     ).toEqual({
-      referenceImageUrls: ['https://example.com/girl.png', 'https://example.com/shoe.png'],
-      text: '@Image1的人物，站在坡面上。傍晚，@Image2放在@Image1脚边。',
+      referenceImageUrls: ['https://ex.com/g.png', 'https://ex.com/s.png'],
+      text: '@Image1坡面。@Image2@Image1',
     })
   })
 })

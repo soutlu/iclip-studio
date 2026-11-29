@@ -8,7 +8,6 @@ const nodeTests = [
   'scripts/**/*.test.mjs',
   'src/features/agent-config/*.test.ts',
   'src/features/conversations/conversation-rows.test.ts',
-  'src/features/conversations/components/*.test.ts',
   'src/features/storyboard/!(storyboard.api).test.ts',
   'src/features/storyboard/{editing,film,video-editor}/!(*.api).test.ts',
   'src/features/storyboard/image-edit/*.test.ts',

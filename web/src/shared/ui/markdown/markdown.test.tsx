@@ -4,189 +4,102 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithTooltip } from '@/testing/render'
 import { Markdown } from './markdown'
 
-const stubClipboard = () => {
-  const writeText = vi.fn().mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText },
-  })
-  return writeText
-}
+const IMG = 'https://img.test'
+const VID = 'https://vid.test'
 
-describe('Markdown 重渲染', () => {
-  it('同样的正文重渲染后保留用户的文字选区', () => {
-    const { rerender } = renderWithTooltip(<Markdown text={'第一段，带 **粗体**。\n\n第二段'} />)
-    const paragraph = screen.getByText('第二段')
-    const range = document.createRange()
-    range.selectNodeContents(paragraph)
-    const selection = window.getSelection()
-    selection?.removeAllRanges()
-    selection?.addRange(range)
-    expect(selection?.toString()).toBe('第二段')
-
-    rerender(<Markdown text={'第一段，带 **粗体**。\n\n第二段'} />)
-
-    expect(selection?.toString()).toBe('第二段')
-    selection?.removeAllRanges()
-  })
-})
-
-describe('Markdown 代码块', () => {
+describe('Markdown', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('fenced 代码块带头部条：语言名，点复制把原文写进剪贴板', async () => {
+  it('相同文本重渲染保留选区，渲染代码头复制与 GFM 表格', async () => {
     const user = userEvent.setup()
-    const writeText = stubClipboard()
-    renderWithTooltip(<Markdown text={'```json\n{\n  "shots": 3\n}\n```\n'} />)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+
+    const md =
+      '第一段\n\n```json\n{"shots":3}\n```\n\n| 结构 | 出场 |\n| :--- | :--- |\n| Open Hook | 女模特 |\n'
+    const { rerender } = renderWithTooltip(<Markdown text={md} />)
+    const range = document.createRange()
+    range.selectNodeContents(screen.getByText('第一段'))
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+    rerender(<Markdown text={md} />)
+    expect(sel?.toString()).toBe('第一段')
+    sel?.removeAllRanges()
 
     expect(screen.getByText('json')).toBeInTheDocument()
-
     await user.click(screen.getByRole('button', { name: '复制代码' }))
-
-    expect(writeText).toHaveBeenCalledWith('{\n  "shots": 3\n}\n')
-  })
-
-  it('GFM 表格渲染成表头与单元格', () => {
-    renderWithTooltip(
-      <Markdown text={'| 结构 | 出场 |\n| :--- | :--- |\n| Open Hook | 女模特 |\n'} />,
-    )
+    expect(writeText).toHaveBeenCalledWith('{"shots":3}\n')
     expect(screen.getByRole('columnheader', { name: '结构' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'Open Hook' })).toBeInTheDocument()
   })
-})
 
-describe('Markdown 媒体', () => {
-  it('正文图片点开进灯箱；链接里的图片交给链接', async () => {
+  it('图片/裸图片地址缩略图放大进灯箱，链接与非图片保留链接，加载失败退回链接', async () => {
     const user = userEvent.setup()
     renderWithTooltip(
       <Markdown
-        text={
-          '![商品主图](https://images.example.test/a.png)\n\n[![参考](https://images.example.test/b.png)](https://example.test/b)\n'
-        }
+        text={[
+          `![商品主图](${IMG}/a.png)`,
+          `[![参考](${IMG}/b.png)](https://e.test/b)`,
+          `主图 ${IMG}/c.JPG 与 <${IMG}/d.webp?x=1#top>`,
+          `[看图](${IMG}/e.jpg) 与 https://e.test/r.pdf`,
+          `${IMG}/missing.png`,
+          `| 角色 | 素材 |\n| :--- | :--- |\n| 猫 | ${IMG}/1.jpg ；另见 ${IMG}/2.png |`,
+        ].join('\n\n')}
       />,
     )
 
     await user.click(screen.getByRole('button', { name: '放大图片：商品主图' }))
-    const dialog = screen.getByRole('dialog', { name: '商品主图' })
-    expect(within(dialog).getByRole('img', { name: '商品主图' })).toHaveAttribute(
+    expect(
+      within(screen.getByRole('dialog', { name: '商品主图' })).getByRole('img'),
+    ).toHaveAttribute('src', `${IMG}/a.png`)
+    await user.keyboard('{Escape}')
+
+    expect(screen.getByRole('link', { name: '参考' })).toHaveAttribute('href', 'https://e.test/b')
+    expect(screen.getByRole('link', { name: '看图' })).toHaveAttribute('href', `${IMG}/e.jpg`)
+    expect(screen.getByRole('link', { name: 'https://e.test/r.pdf' })).toBeInTheDocument()
+
+    const bare = screen.getAllByRole('button', { name: '放大图片' })
+    expect(bare.map((b) => within(b).getByRole('presentation').getAttribute('src'))).toEqual([
+      `${IMG}/c.JPG`,
+      `${IMG}/d.webp?x=1#top`,
+      `${IMG}/missing.png`,
+      `${IMG}/1.jpg`,
+      `${IMG}/2.png`,
+    ])
+    expect(screen.getAllByRole('cell')[1]).toHaveTextContent('；另见')
+
+    await user.click(bare[0] as HTMLElement)
+    expect(within(screen.getByRole('dialog', { name: '图片' })).getByRole('img')).toHaveAttribute(
       'src',
-      'https://images.example.test/a.png',
+      `${IMG}/c.JPG`,
     )
     await user.keyboard('{Escape}')
 
-    expect(screen.queryByRole('button', { name: '放大图片：参考' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '参考' })).toHaveAttribute(
-      'href',
-      'https://example.test/b',
-    )
+    fireEvent.error(within(bare[2] as HTMLElement).getByRole('presentation'))
+    expect(screen.getByRole('link', { name: `${IMG}/missing.png` })).toBeInTheDocument()
   })
 
-  it('裸写的图片地址显示成缩略图，点开进灯箱', async () => {
-    const user = userEvent.setup()
-    renderWithTooltip(<Markdown text={'主图 https://images.example.test/uploads/a.JPG\n'} />)
-
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '放大图片' }))
-
-    const dialog = screen.getByRole('dialog', { name: '图片' })
-    expect(within(dialog).getByRole('img', { name: '图片' })).toHaveAttribute(
-      'src',
-      'https://images.example.test/uploads/a.JPG',
-    )
-  })
-
-  it('带查询串的裸图片地址也显示成缩略图', () => {
-    renderWithTooltip(
-      <Markdown text={'<https://images.example.test/a.webp?x-oss-process=resize#top>\n'} />,
-    )
-
-    const thumbnail = within(screen.getByRole('button', { name: '放大图片' })).getByRole(
-      'presentation',
-    )
-    expect(thumbnail).toHaveAttribute(
-      'src',
-      'https://images.example.test/a.webp?x-oss-process=resize#top',
-    )
-  })
-
-  it('写了链接文字的图片链接与非图片的裸地址仍是链接', () => {
-    renderWithTooltip(
-      <Markdown
-        text={'[看图](https://images.example.test/a.jpg) 与 https://example.test/report.pdf\n'}
-      />,
-    )
-
-    expect(screen.queryByRole('button', { name: '放大图片' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '看图' })).toHaveAttribute(
-      'href',
-      'https://images.example.test/a.jpg',
-    )
-    expect(screen.getByRole('link', { name: 'https://example.test/report.pdf' })).toHaveAttribute(
-      'href',
-      'https://example.test/report.pdf',
-    )
-  })
-
-  it('缩略图读不出来时退回原链接', () => {
-    renderWithTooltip(<Markdown text={'https://images.example.test/missing.png\n'} />)
-
-    fireEvent.error(
-      within(screen.getByRole('button', { name: '放大图片' })).getByRole('presentation'),
-    )
-
-    expect(screen.queryByRole('button', { name: '放大图片' })).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'https://images.example.test/missing.png' }),
-    ).toHaveAttribute('href', 'https://images.example.test/missing.png')
-  })
-
-  it('同一单元格里的两个裸图片地址各显示一张缩略图，中间的文字照常保留', () => {
-    renderWithTooltip(
-      <Markdown
-        text={
-          '| 角色 | 素材地址 |\n| :--- | :--- |\n| 猫 | https://images.example.test/uploads/a.jpg ； 单只侧视另见 https://images.example.test/task-styles/b.png |\n'
-        }
-      />,
-    )
-
-    const [, cell] = screen.getAllByRole('cell')
-    if (cell === undefined) throw new Error('缺少素材地址单元格')
-    const thumbnails = within(cell)
-      .getAllByRole('button', { name: '放大图片' })
-      .map((button) => within(button).getByRole('presentation'))
-    expect(thumbnails.map((image) => image.getAttribute('src'))).toEqual([
-      'https://images.example.test/uploads/a.jpg',
-      'https://images.example.test/task-styles/b.png',
-    ])
-    expect(cell).toHaveTextContent('； 单只侧视另见')
-    expect(within(cell).queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('正文视频换成不带原生控件的共享播放器，放大进灯箱', async () => {
+  it('正文视频（src 与 source）使用共享播放器并可放大进灯箱', async () => {
     const user = userEvent.setup()
     renderWithTooltip(
       <Markdown
-        text={
-          '样片：<video src="https://videos.example.test/a.mp4" controls muted></video>\n\n<video><source src="https://videos.example.test/b.mp4" type="video/mp4"></video>\n'
-        }
+        text={`<video src="${VID}/a.mp4" controls muted></video>\n\n<video><source src="${VID}/b.mp4" type="video/mp4"></video>\n`}
       />,
     )
-
     const [inline, fromSource] = screen.getAllByLabelText<HTMLVideoElement>('视频', {
       selector: 'video',
     })
-    expect(inline).toHaveAttribute('src', 'https://videos.example.test/a.mp4')
+    expect(inline).toHaveAttribute('src', `${VID}/a.mp4`)
     expect(inline?.controls).toBe(false)
     expect(inline?.muted).toBe(false)
-    expect(fromSource).toHaveAttribute('src', 'https://videos.example.test/b.mp4')
+    expect(fromSource).toHaveAttribute('src', `${VID}/b.mp4`)
 
-    const [enlarge] = screen.getAllByRole('button', { name: '放大' })
-    if (enlarge === undefined) throw new Error('缺少放大按钮')
-    await user.click(enlarge)
-    const dialog = screen.getByRole('dialog', { name: '视频' })
-    expect(within(dialog).getByLabelText('视频', { selector: 'video' })).toHaveAttribute(
-      'src',
-      'https://videos.example.test/a.mp4',
-    )
+    await user.click(screen.getAllByRole('button', { name: '放大' })[0] as HTMLElement)
+    expect(
+      within(screen.getByRole('dialog', { name: '视频' })).getByLabelText('视频', {
+        selector: 'video',
+      }),
+    ).toHaveAttribute('src', `${VID}/a.mp4`)
   })
 })

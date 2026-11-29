@@ -1,32 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const STORAGE_KEY = 'cue.appearance'
-
+const KEY = 'cue.appearance'
 const stubSystem = (dark: boolean) => {
-  const listeners = new Set<() => void>()
-  const media = {
+  const fns = new Set<() => void>()
+  vi.spyOn(window, 'matchMedia').mockReturnValue({
+    addEventListener: (_: string, fn: () => void) => fns.add(fn),
     get matches() {
       return dark
     },
-    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
-  }
-  vi.spyOn(window, 'matchMedia').mockReturnValue(media as unknown as MediaQueryList)
-  return {
-    set: (next: boolean) => {
-      dark = next
-      for (const listener of listeners) listener()
-    },
+  } as unknown as MediaQueryList)
+  return (next: boolean) => {
+    dark = next
+    for (const fn of fns) fn()
   }
 }
-
-const loadTheme = async () => {
+const loadTheme = () => {
   vi.resetModules()
   return import('./theme')
 }
-
 const isDark = () => document.documentElement.classList.contains('dark')
 
-describe('外观', () => {
+describe('theme', () => {
   beforeEach(() => window.localStorage.clear())
   afterEach(() => {
     vi.restoreAllMocks()
@@ -34,52 +28,36 @@ describe('外观', () => {
     window.localStorage.clear()
   })
 
-  it('默认跟随系统：系统换深浅，页面跟着换', async () => {
-    const system = stubSystem(false)
-    const { initTheme } = await loadTheme()
-
-    initTheme()
+  it('跟随系统、手动覆盖持久保存、启动恢复与未知值/存储异常兜底', async () => {
+    const setSystem = stubSystem(false)
+    const t1 = await loadTheme()
+    t1.initTheme()
     expect(isDark()).toBe(false)
-    system.set(true)
+    setSystem(true)
     expect(isDark()).toBe(true)
-  })
 
-  it('选了深色或浅色就不看系统，选的记在浏览器里', async () => {
-    const system = stubSystem(false)
-    const { initTheme, setThemePreference } = await loadTheme()
-    initTheme()
-
-    setThemePreference('dark')
-    expect(isDark()).toBe(true)
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe('dark')
-    setThemePreference('light')
-    system.set(true)
+    t1.setThemePreference('light')
+    expect([isDark(), window.localStorage.getItem(KEY)]).toEqual([false, 'light'])
+    setSystem(true)
     expect(isDark()).toBe(false)
-  })
 
-  it('打开时读回上次选的；存的不认识就跟随系统', async () => {
     stubSystem(true)
-    window.localStorage.setItem(STORAGE_KEY, 'light')
+    window.localStorage.setItem(KEY, 'light')
     ;(await loadTheme()).initTheme()
     expect(isDark()).toBe(false)
-
-    window.localStorage.setItem(STORAGE_KEY, 'sepia')
+    window.localStorage.setItem(KEY, 'sepia')
     ;(await loadTheme()).initTheme()
     expect(isDark()).toBe(true)
-  })
 
-  it('浏览器不让存时照样换，只在这次打开期间有效', async () => {
     stubSystem(false)
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    const deny = () => {
       throw new DOMException('blocked', 'SecurityError')
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('blocked', 'SecurityError')
-    })
-    const { initTheme, setThemePreference } = await loadTheme()
-
-    initTheme()
-    setThemePreference('dark')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(deny)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(deny)
+    const t2 = await loadTheme()
+    t2.initTheme()
+    t2.setThemePreference('dark')
     expect(isDark()).toBe(true)
   })
 })

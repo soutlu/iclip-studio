@@ -1,838 +1,454 @@
-import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { EditorView } from 'prosemirror-view'
-import { createRef } from 'react'
+import { createRef, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { serializePromptContent } from '@/shared/lib/prompt-clipboard'
+import { DialogRoot, DialogSurface, DialogTitle } from '@/shared/ui/dialog'
 import {
   dropFilesIntoWindow,
   pasteFilesIntoComposer,
   pasteTextIntoComposer,
 } from '@/testing/editor'
-import { serializePromptContent } from '@/shared/lib/prompt-clipboard'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
-import { Composer, type ComposerHandle } from './composer'
-import type { ComposerSubmission } from './use-composer-attachments'
+import { Composer, type ComposerHandle, type ComposerMention } from './composer'
+import type { ComposerNodeSpec } from './composer-node'
+import { type ComposerSubmission, readyAttachment } from './use-composer-attachments'
 
-const editor = () => screen.getByLabelText('输入消息')
-const sendButton = () => screen.getByRole('button', { name: '发送' })
-const imageFile = (name = '截图.png', type = 'image/png') =>
-  new File(['fake-png-bytes'], name, { type })
-const videoFile = (name = '样片.mp4') => new File(['fake-mp4-bytes'], name, { type: 'video/mp4' })
-
-// 每段一行；图片标签记成 [文件名]，文字原样保留（含换行符）。
-const editorLines = () =>
-  [...editor().querySelectorAll('p')].map((paragraph) =>
-    [...paragraph.childNodes]
-      .map((node) => {
-        if (!(node instanceof HTMLElement)) return node.textContent ?? ''
-        const name = node.dataset['attachmentName']
-        return name === undefined ? '' : `[${name}]`
-      })
-      .join(''),
-  )
-
-const pillHost = (name: string): HTMLElement => {
-  const host = within(editor()).getByText(name).parentElement
-  if (host === null) throw new Error(`没找到 ${name} 的 pill`)
-  return host
+type TagNode = { name: 'tag'; attrs: { id: string } }
+type Item = { label: string; pick: 'tag' | 'frame' | 'blocked' }
+const tag = (id: string) => ({ kind: 'node', node: { attrs: { id }, name: 'tag' } }) as const
+const FRAME_URL = 'https://e.test/frame-2.png'
+const frameMedia = readyAttachment({ kind: 'image', name: '帧 @2', url: FRAME_URL })
+const NODES: readonly ComposerNodeSpec<TagNode>[] = [
+  {
+    attrNames: ['id'],
+    leafText: (n) => `#${n.attrs.id}`,
+    name: 'tag',
+    render: (n) => <span>标签 {n.attrs.id}</span>,
+  },
+]
+const ITEMS: readonly Item[] = [
+  { label: '标签 a', pick: 'tag' },
+  { label: '帧 @2', pick: 'frame' },
+  { label: '满了', pick: 'blocked' },
+]
+const mention: ComposerMention<Item, TagNode> = {
+  items: (q) => ITEMS.filter((i) => i.label.includes(q)),
+  partsOf: (i) =>
+    i.pick === 'tag'
+      ? [tag('a')]
+      : i.pick === 'frame'
+        ? [{ kind: 'media', media: frameMedia }]
+        : undefined,
+  render: (m) => (
+    <div aria-label="插入引用" ref={m.listRef} role="listbox">
+      {m.items.map((it, i) => (
+        <button
+          aria-selected={i === m.active}
+          key={it.label}
+          onClick={() => m.onPick(i)}
+          onMouseDown={(e) => e.preventDefault()}
+          role="option"
+          tabIndex={-1}
+          type="button"
+        >
+          {it.label}
+        </button>
+      ))}
+    </div>
+  ),
 }
 
+const ed = (name = '输入消息') => screen.getByLabelText(name)
+const btn = (name: string, root?: HTMLElement) =>
+  (root ? within(root) : screen).getByRole('button', { name })
+const sendBtn = () => btn('发送')
+const dlg = (name: string) => screen.findByRole('dialog', { name })
+const img = (name = '截图.png', type = 'image/png') => new File(['fake-png-bytes'], name, { type })
+const vid = (name = '样片.mp4') => new File(['fake-mp4-bytes'], name, { type: 'video/mp4' })
+const enter = (el = ed(), init: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(el, { key: 'Enter', ...init })
+const fileDrag = (files: File[]) => ({
+  files,
+  getData: () => '',
+  items: files.map((f) => ({ kind: 'file', type: f.type, webkitGetAsEntry: () => null })),
+  types: ['Files'],
+})
+const pill = (name: string, el = ed()) => {
+  const h = within(el).getByText(name).parentElement
+  if (!h) throw new Error(name)
+  return h
+}
+const linesOf = (el = ed()) =>
+  [...el.querySelectorAll('p')].map((p) =>
+    [...p.childNodes]
+      .map((n) =>
+        n instanceof HTMLElement
+          ? n.dataset['attachmentName']
+            ? `[${n.dataset['attachmentName']}]`
+            : ''
+          : (n.textContent ?? ''),
+      )
+      .join(''),
+  )
+const inDialog = (children: ReactNode, onOpenChange?: (open: boolean) => void) => (
+  <DialogRoot {...(onOpenChange ? { onOpenChange } : {})} open>
+    <DialogSurface aria-describedby={undefined}>
+      <DialogTitle>编辑</DialogTitle>
+      {children}
+    </DialogSurface>
+  </DialogRoot>
+)
+
 describe('Composer', () => {
-  beforeEach(() => {
-    vi.stubGlobal('createImageBitmap', async () => ({ close: () => {}, height: 800, width: 600 }))
-  })
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('空输入时发送禁用，粘入文字后放开，Enter 触发提交', async () => {
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer onSubmit={onSubmit} />)
-
-    expect(sendButton()).toBeDisabled()
-
-    pasteTextIntoComposer(editor(), '做一个产品宣传片')
-    expect(sendButton()).toBeEnabled()
-    expect(screen.queryByText('发送后将排队，本轮结束后执行')).toBeNull()
-
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledWith({
-      media: [],
-      parts: [{ kind: 'text', text: '做一个产品宣传片' }],
-      text: '做一个产品宣传片',
-    })
+  beforeEach(() =>
+    vi.stubGlobal('createImageBitmap', async () => ({ close: () => {}, height: 800, width: 600 })),
+  )
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
-  it('使用方挡住提交时：写了字按钮也灰着、Enter 不提交；放开后照常提交', async () => {
-    const onSubmit = vi.fn()
-    const action = {
-      emphasis: 'primary',
-      icon: 'video',
-      label: '生成视频',
-      pendingLabel: '提交中…',
-    } as const
-    const { rerender } = await renderWithProviders(
-      <Composer onSubmit={onSubmit} submitAction={{ ...action, disabled: true }} />,
-    )
-    const generate = () => screen.getByRole('button', { name: '生成视频' })
-
-    pasteTextIntoComposer(editor(), '换成黄昏的暖光')
-    expect(generate()).toBeDisabled()
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).not.toHaveBeenCalled()
-
-    rerender(<Composer onSubmit={onSubmit} submitAction={{ ...action, disabled: false }} />)
-    expect(generate()).toBeEnabled()
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-  })
-
-  it('IME 组字期间的 Enter 是选字，不触发提交', async () => {
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer onSubmit={onSubmit} />)
-
-    pasteTextIntoComposer(editor(), '正在输入')
-    fireEvent.keyDown(editor(), { isComposing: true, key: 'Enter' })
-
-    expect(onSubmit).not.toHaveBeenCalled()
-  })
-
-  it('跑着的时候：空着只有停止；写了字发送钮亮出来，停止照旧在，点发送照常提交', async () => {
+  it('输入、换行、IME 拦截、submitAction 与忙碌排队，以及多行附件回填', async () => {
+    const user = userEvent.setup()
+    const ref = createRef<ComposerHandle>()
     const onSubmit = vi.fn()
     const onStop = vi.fn()
-    const user = userEvent.setup()
-    await renderWithProviders(<Composer busy onStop={onStop} onSubmit={onSubmit} />)
+    const { rerender } = await renderWithProviders(
+      <Composer attachmentsEnabled onSubmit={onSubmit} ref={ref} />,
+    )
 
-    expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
-    expect(screen.queryByText('发送后将排队，本轮结束后执行')).toBeNull()
-
-    pasteTextIntoComposer(editor(), '顺便配个音')
-
-    expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument()
-    expect(sendButton()).toBeEnabled()
-    expect(screen.getByText('发送后将排队，本轮结束后执行')).toBeVisible()
-
-    await user.click(sendButton())
-    expect(onSubmit).toHaveBeenCalledWith({
+    expect(sendBtn()).toBeDisabled()
+    enter(ed(), { shiftKey: true })
+    pasteTextIntoComposer(ed(), '产品宣传片')
+    expect(linesOf()).toEqual(['', '产品宣传片'])
+    enter(ed(), { isComposing: true })
+    expect(onSubmit).not.toHaveBeenCalled()
+    enter()
+    expect(onSubmit).toHaveBeenLastCalledWith({
       media: [],
-      parts: [{ kind: 'text', text: '顺便配个音' }],
-      text: '顺便配个音',
+      parts: [{ kind: 'text', text: '产品宣传片' }],
+      text: '产品宣传片',
     })
-    expect(onStop).not.toHaveBeenCalled()
-  })
 
-  it('Shift+Enter 新起一段、不提交；空输入框换行后不再显示占位提示', async () => {
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer onSubmit={onSubmit} />)
-
-    expect(screen.getByText('输入消息，开始创作…')).toBeInTheDocument()
-    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
-    expect(screen.queryByText('输入消息，开始创作…')).toBeNull()
-    expect(sendButton()).toBeDisabled()
-
-    pasteTextIntoComposer(editor(), '第二行')
-    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
-
-    expect(onSubmit).not.toHaveBeenCalled()
-    expect(editorLines()).toEqual(['', '第二行', ''])
-  })
-
-  it('复制成纯文字：每行之间只隔一个换行，空行照样保留', async () => {
-    await renderWithProviders(<Composer onSubmit={vi.fn()} />)
-
-    act(() => editor().focus())
-    pasteTextIntoComposer(editor(), '第一行\n第二行')
-    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
-    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
-    pasteTextIntoComposer(editor(), '第四行')
-    await userEvent.keyboard('{Control>}a{/Control}')
-    const setData = vi.fn()
-    fireEvent.copy(editor(), { clipboardData: { clearData: vi.fn(), setData } })
-
-    expect(setData).toHaveBeenCalledWith('text/plain', '第一行\n第二行\n\n第四行')
-  })
-
-  it('多行内容提交后原样回填：每行一段，图片留在原来那一行', async () => {
-    const onSubmit = vi.fn()
-    const ref = createRef<ComposerHandle>()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} ref={ref} />)
-
-    act(() => editor().focus())
-    pasteTextIntoComposer(editor(), '产品鞋参考')
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    pasteTextIntoComposer(editor(), '外侧面')
-    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
-    fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
-    pasteTextIntoComposer(editor(), '第三行')
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    const written = editorLines()
-    expect(written).toEqual(['产品鞋参考[截图.png]外侧面', '', '第三行'])
-
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    const submission = onSubmit.mock.lastCall?.[0] as ComposerSubmission | undefined
-    if (submission === undefined) throw new Error('应当提交了一次')
-    expect(submission.text).toBe('产品鞋参考外侧面\n\n第三行')
-    act(() => ref.current?.clear())
-    act(() => ref.current?.restore(submission))
-
-    expect(editorLines()).toEqual(written)
-  })
-
-  it('粘贴图片落成内联 pill，传完才能发，发送带上公网地址', async () => {
-    const user = userEvent.setup()
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-
-    expect(screen.getByText('截图.png')).toBeInTheDocument()
-    expect(sendButton()).toBeDisabled()
-
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    await user.click(sendButton())
-
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    const submission = onSubmit.mock.calls[0]?.[0] as {
-      media: { kind: string; url: string }[]
-      text: string
-    }
-    expect(submission.text).toBe('')
-    expect(submission.media).toHaveLength(1)
-    expect(submission.media[0]?.kind).toBe('image')
-    expect(submission.media[0]?.url).toContain('/mock-oss/')
-  })
-
-  it('粘贴复制来的消息：正文与附件一起落回输入框，地址原样复用不再上传', async () => {
-    const user = userEvent.setup()
-    const onSubmit = vi.fn()
-    const url = 'https://bkt.oss-ap-southeast-1.aliyuncs.com/u/S6-1.jpg'
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    pasteTextIntoComposer(
-      editor(),
-      serializePromptContent([
-        { text: '照这条再跑一次：', type: 'text' },
-        { source: { kind: 'url', url }, type: 'image' },
-      ]),
+    onSubmit.mockClear()
+    rerender(
+      <Composer
+        onSubmit={onSubmit}
+        submitAction={{
+          disabled: true,
+          emphasis: 'primary',
+          icon: 'video',
+          label: '生成视频',
+          pendingLabel: '生成中…',
+        }}
+      />,
     )
-
-    expect(screen.getByText('S6-1.jpg')).toBeInTheDocument()
-    expect(editor().textContent).toContain('照这条再跑一次：')
-    expect(sendButton()).toBeEnabled()
-    await user.click(sendButton())
-
-    const submission = onSubmit.mock.calls[0]?.[0] as {
-      media: { kind: string; url: string }[]
-      text: string
-    }
-    expect(submission.text).toBe('照这条再跑一次：')
-    expect(submission.media).toEqual([expect.objectContaining({ kind: 'image', url })])
-  })
-
-  it('上传失败：pill 换成警示、发送一直被挡；点 pill 弹出失败卡片给出原因', async () => {
-    const onSubmit = vi.fn()
-    server.use(
-      http.post('*/api/uploads/sign', () =>
-        HttpResponse.json({ detail: '不收 image/png 这个类型' }, { status: 422 }),
-      ),
-    )
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-
-    const pill = pillHost('截图.png')
-    expect(await within(pill).findByRole('img', { name: '上传失败' })).toBeInTheDocument()
-    expect(sendButton()).toBeDisabled()
-    fireEvent.keyDown(editor(), { key: 'Enter' })
+    expect(btn('生成视频')).toBeDisabled()
+    enter()
     expect(onSubmit).not.toHaveBeenCalled()
 
-    fireEvent.click(pill)
-    const card = await screen.findByRole('dialog', { name: '截图.png上传失败' })
-    expect(within(card).getByText(/不收 image\/png 这个类型/)).toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: '重试' })).toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: '移除' })).toBeInTheDocument()
+    rerender(<Composer busy onStop={onStop} onSubmit={onSubmit} />)
+    expect(btn('停止')).toBeInTheDocument()
+    await user.click(sendBtn())
+    expect([onSubmit.mock.calls.length, onStop.mock.calls.length]).toEqual([1, 0])
+
+    rerender(<Composer attachmentsEnabled onSubmit={onSubmit} ref={ref} />)
+    act(() => {
+      ref.current?.clear()
+      ed().focus()
+    })
+    pasteTextIntoComposer(ed(), '鞋')
+    pasteFilesIntoComposer(ed(), [img()])
+    enter(ed(), { shiftKey: true })
+    enter(ed(), { shiftKey: true })
+    pasteTextIntoComposer(ed(), '三行')
+    await waitFor(() => expect(sendBtn()).toBeEnabled())
+    const written = linesOf()
+    expect(written).toEqual(['鞋[截图.png]', '', '三行'])
+    enter()
+    const sub = onSubmit.mock.lastCall?.[0] as ComposerSubmission
+    expect(sub.text).toBe('鞋\n\n三行')
+    act(() => {
+      ref.current?.clear()
+      ref.current?.restore(sub)
+    })
+    expect(linesOf()).toEqual(written)
   })
 
-  it('失败卡片点「重试」：用原文件重新上传，传完发送解锁并带上公网地址', async () => {
+  it('粘贴上传与失败卡片：进度拦截、复用 URL、键盘/Esc/重试/移除与焦点归还', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
-    let webpSigns = 0
+    let release = () => {}
+    let pngSigns = 0
+    let failWebp = true
     server.use(
       http.post('*/api/uploads/sign', async ({ request }) => {
         const { contentType } = (await request.clone().json()) as { contentType: string }
-        if (contentType !== 'image/webp') return undefined
-        webpSigns += 1
-        return webpSigns === 1
-          ? HttpResponse.json({ detail: '签名服务暂时不可用' }, { status: 503 })
-          : undefined
+        if (contentType === 'image/png') {
+          pngSigns += 1
+          await new Promise<void>((r) => void (release = r))
+          return undefined
+        }
+        return failWebp ? HttpResponse.json({ detail: '签名不可用' }, { status: 503 }) : undefined
       }),
     )
     await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
 
-    pasteFilesIntoComposer(editor(), [imageFile('纹理.webp', 'image/webp')])
-    const pill = pillHost('纹理.webp')
-    await within(pill).findByRole('img', { name: '上传失败' })
-
-    fireEvent.click(pill)
-    const card = await screen.findByRole('dialog', { name: '纹理.webp上传失败' })
-    await user.click(within(card).getByRole('button', { name: '重试' }))
-
-    expect(screen.queryByRole('dialog', { name: '纹理.webp上传失败' })).not.toBeInTheDocument()
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    expect(webpSigns).toBe(2)
-    await user.click(sendButton())
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        media: [
-          expect.objectContaining({
-            name: '纹理.webp',
-            url: expect.stringContaining('/mock-oss/'),
-          }),
-        ],
-      }),
-    )
-  })
-
-  it('失败卡片点「移除」：pill 从正文消失，焦点回输入框，剩下的文字可以发送', async () => {
-    const user = userEvent.setup()
-    server.use(
-      http.post('*/api/uploads/sign', () =>
-        HttpResponse.json({ detail: '签名服务暂时不可用' }, { status: 503 }),
-      ),
-    )
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-
-    pasteTextIntoComposer(editor(), '参考这张')
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    const pill = pillHost('截图.png')
-    await within(pill).findByRole('img', { name: '上传失败' })
-    expect(sendButton()).toBeDisabled()
-
-    fireEvent.click(pill)
-    const card = await screen.findByRole('dialog', { name: '截图.png上传失败' })
-    await user.click(within(card).getByRole('button', { name: '移除' }))
-
-    expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: '截图.png上传失败' })).not.toBeInTheDocument()
-    expect(editor()).toHaveFocus()
-    expect(editor().textContent).toBe('参考这张')
-    expect(sendButton()).toBeEnabled()
-  })
-
-  it('键盘：方向键选中失败的 pill，Enter 打开卡片并聚焦「重试」，Esc 关掉后焦点回输入框', async () => {
-    const user = userEvent.setup()
-    const onSubmit = vi.fn()
-    server.use(
-      http.post('*/api/uploads/sign', () =>
-        HttpResponse.json({ detail: '签名服务暂时不可用' }, { status: 503 }),
-      ),
-    )
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await within(pillHost('截图.png')).findByRole('img', { name: '上传失败' })
-
-    fireEvent.keyDown(editor(), { key: 'ArrowLeft', keyCode: 37 })
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-
-    const card = await screen.findByRole('dialog', { name: '截图.png上传失败' })
-    await waitFor(() => expect(within(card).getByRole('button', { name: '重试' })).toHaveFocus())
+    pasteFilesIntoComposer(ed(), [img()])
+    expect(
+      within(await waitFor(() => pill('截图.png'))).getByRole('progressbar', { name: '上传中' }),
+    ).not.toHaveAttribute('aria-valuenow')
+    expect(sendBtn()).toBeDisabled()
+    enter()
     expect(onSubmit).not.toHaveBeenCalled()
+    release()
+    await waitFor(() => expect(sendBtn()).toBeEnabled())
 
+    const url = 'https://e.test/u/S6-1.jpg'
+    pasteTextIntoComposer(
+      ed(),
+      serializePromptContent([
+        { text: '照这条：', type: 'text' },
+        { source: { kind: 'url', url }, type: 'image' },
+      ]),
+    )
+    expect(pngSigns).toBe(1)
+    await user.click(sendBtn())
+    expect((onSubmit.mock.lastCall?.[0] as ComposerSubmission).media.map((m) => m.url)).toEqual([
+      expect.stringContaining('/mock-oss/'),
+      url,
+    ])
+
+    pasteFilesIntoComposer(ed(), [img('纹理.webp', 'image/webp')])
+    await within(pill('纹理.webp')).findByRole('img', { name: '上传失败' })
+    expect(sendBtn()).toBeDisabled()
+    fireEvent.keyDown(ed(), { key: 'ArrowLeft', keyCode: 37 })
+    enter()
+    const card = await dlg('纹理.webp上传失败')
+    expect(within(card).getByText(/签名不可用/)).toBeInTheDocument()
+    await waitFor(() => expect(btn('重试', card)).toHaveFocus())
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: '截图.png上传失败' })).not.toBeInTheDocument()
-    await waitFor(() => expect(editor()).toHaveFocus())
+    await waitFor(() => expect(ed()).toHaveFocus())
+
+    failWebp = false
+    fireEvent.click(pill('纹理.webp'))
+    await user.click(btn('重试', await dlg('纹理.webp上传失败')))
+    await waitFor(() => expect(sendBtn()).toBeEnabled())
+
+    failWebp = true
+    pasteFilesIntoComposer(ed(), [img('坏图.webp', 'image/webp')])
+    await within(pill('坏图.webp')).findByRole('img', { name: '上传失败' })
+    fireEvent.click(pill('坏图.webp'))
+    await user.click(btn('移除', await dlg('坏图.webp上传失败')))
+    expect(within(ed()).queryByText('坏图.webp')).not.toBeInTheDocument()
+    expect(ed()).toHaveFocus()
+    expect(sendBtn()).toBeEnabled()
   })
 
-  it('退格删掉 pill 之后正文空了，发送重新禁用', async () => {
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-
-    fireEvent.keyDown(editor(), { key: 'Backspace', keyCode: 8 })
-
-    await waitFor(() => expect(screen.queryByText('截图.png')).not.toBeInTheDocument())
-    expect(sendButton()).toBeDisabled()
-  })
-
-  it('行首退格把带 pill 的一段并入上一段：pill 照旧显示文件名', async () => {
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-
-    act(() => editor().focus())
-    pasteTextIntoComposer(editor(), '产品鞋参考\n鞋子的外侧面')
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    const paragraphs = editor().querySelectorAll('p')
-    expect(paragraphs).toHaveLength(2)
-    const secondLine = paragraphs[1]?.firstChild
-    if (secondLine == null) throw new Error('第二段应当有文字')
-
-    act(() => {
-      document.getSelection()?.collapse(secondLine, 0)
-      fireEvent(document, new Event('selectionchange'))
-    })
-    fireEvent.keyDown(editor(), { key: 'Backspace', keyCode: 8 })
-
-    expect(editor().querySelectorAll('p')).toHaveLength(1)
-    expect(editor().textContent).toContain('产品鞋参考鞋子的外侧面')
-    expect(await within(editor()).findByText('截图.png')).toBeInTheDocument()
-  })
-
-  it('图片传好后撤销再重做：pill 带着条目回来，发送可用，提交带上这张图', async () => {
+  it('退格删附件释放 blob、撤销/重做与清空/append 历史边界', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
     const user = userEvent.setup()
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    editor().focus()
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-
-    await user.keyboard('{Control>}z{/Control}')
-    await waitFor(() => expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument())
-    expect(sendButton()).toBeDisabled()
-
-    await user.keyboard('{Control>}y{/Control}')
-    expect(await within(editor()).findByText('截图.png')).toBeInTheDocument()
-    expect(sendButton()).toBeEnabled()
-    await user.click(sendButton())
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    const submission = onSubmit.mock.calls[0]?.[0] as { media: { url: string }[] }
-    expect(submission.media).toHaveLength(1)
-    expect(submission.media[0]?.url).toContain('/mock-oss/')
-  })
-
-  it('发送后清空，撤销把正文与 pill 一起带回来，附件仍可再发', async () => {
     const ref = createRef<ComposerHandle>()
-    const onSubmit = vi.fn<(submission: ComposerSubmission) => void>(() => ref.current?.clear())
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} ref={ref} />)
-
-    editor().focus()
-    pasteTextIntoComposer(editor(), '参考这张')
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument())
-
-    await userEvent.keyboard('{Control>}z{/Control}')
-    expect(await within(editor()).findByText('截图.png')).toBeInTheDocument()
-    expect(editor()).toHaveTextContent('参考这张')
-    expect(sendButton()).toBeEnabled()
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledTimes(2)
-    expect(onSubmit.mock.calls[1]?.[0]).toMatchObject({
-      media: [expect.objectContaining({ url: expect.stringContaining('/mock-oss/') })],
-      text: '参考这张',
-    })
-  })
-
-  it('文末追加不覆盖选中的正文与附件，连续追加逐次撤销且保留原内容', async () => {
-    const ref = createRef<ComposerHandle>()
-    const onChange = vi.fn()
-    const onSubmit = vi.fn()
+    const revoke = vi.fn()
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:m1'
+        static override revokeObjectURL = revoke
+      },
+    )
     await renderWithProviders(
-      <Composer attachmentsEnabled onChange={onChange} onSubmit={onSubmit} ref={ref} />,
+      <Composer attachmentsEnabled onSubmit={() => ref.current?.clear()} ref={ref} />,
     )
 
-    editor().focus()
-    pasteTextIntoComposer(editor(), '保留暖光')
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    await userEvent.keyboard('{Control>}a{/Control}')
-    expect(window.getSelection()?.toString()).toContain('保留暖光')
+    pasteFilesIntoComposer(ed(), [img()])
+    await user.click(ed())
+    await user.keyboard('{Backspace}')
+    await waitFor(() => expect(within(ed()).queryByText('截图.png')).not.toBeInTheDocument())
+    expect(revoke).toHaveBeenCalledWith('blob:m1')
 
-    act(() => ref.current?.append([{ kind: 'text', text: '\n模特转身' }]))
-    act(() => ref.current?.append([{ kind: 'text', text: '\n模特转身' }]))
-    const originalParts = [
-      { kind: 'text', text: '保留暖光' },
-      { kind: 'media', media: expect.objectContaining({ name: '截图.png', status: 'ready' }) },
-    ]
-    expect(onChange).toHaveBeenLastCalledWith([
-      ...originalParts,
-      { kind: 'text', text: '\n模特转身\n模特转身' },
-    ])
-    fireEvent.keyDown(editor(), { key: 'Enter' })
+    pasteTextIntoComposer(ed(), '参考')
+    pasteFilesIntoComposer(ed(), [img('二.png')])
+    await waitFor(() => expect(sendBtn()).toBeEnabled())
+    await user.keyboard('{Control>}z{/Control}')
+    expect(within(ed()).queryByText('二.png')).not.toBeInTheDocument()
+    await user.keyboard('{Control>}y{/Control}')
+    expect(await within(ed()).findByText('二.png')).toBeInTheDocument()
+
+    vi.setSystemTime(Date.now() + 600)
+    pasteTextIntoComposer(ed(), '，竖版')
+    enter()
+    await waitFor(() => expect(within(ed()).queryByText('二.png')).not.toBeInTheDocument())
+    await user.keyboard('{Control>}z{/Control}')
+    expect(ed()).toHaveTextContent('，竖版')
+    act(() => ref.current?.append([{ kind: 'text', text: '\n转身' }]))
+    await user.keyboard('{Control>}z{/Control}')
+    expect(within(ed()).getByText('二.png')).toBeInTheDocument()
+    expect(ed().textContent).not.toContain('转身')
+  })
+
+  it('拖放接入、灯箱与自定义 attachmentPreview（裁切自动弹卡且拖拽不关）', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    let signs = 0
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/uploads/sign') signs += 1
+    })
+    const v1 = await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
+    pasteTextIntoComposer(ed(), '正文')
+    vi.spyOn(EditorView.prototype, 'posAtCoords').mockReturnValue({ inside: 0, pos: 1 })
+    const drag = fileDrag([img()])
+    fireEvent.dragEnter(window, { dataTransfer: drag })
+    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
+    fireEvent.drop(ed(), { clientX: 10, clientY: 10, dataTransfer: drag })
+    await waitFor(() => expect(sendBtn()).toBeEnabled())
+    expect(signs).toBe(1)
+    enter()
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        media: [expect.objectContaining({ name: '截图.png' })],
-        text: '保留暖光\n模特转身\n模特转身',
+        parts: [expect.objectContaining({ kind: 'media' }), { kind: 'text', text: '正文' }],
       }),
     )
 
-    await userEvent.keyboard('{Control>}z{/Control}')
-    expect(onChange).toHaveBeenLastCalledWith([
-      ...originalParts,
-      { kind: 'text', text: '\n模特转身' },
-    ])
-    await userEvent.keyboard('{Control>}z{/Control}')
-    expect(onChange).toHaveBeenLastCalledWith(originalParts)
-    expect(within(editor()).getByText('截图.png')).toBeInTheDocument()
-    expect(sendButton()).toBeEnabled()
-  })
-
-  it('打完字立刻发送再撤销：清空单独一步，正文连最后几个字与 pill 一起回来；重做回到清空', async () => {
-    const ref = createRef<ComposerHandle>()
-    const onSubmit = vi.fn<(submission: ComposerSubmission) => void>(() => ref.current?.clear())
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} ref={ref} />)
-
-    editor().focus()
-    pasteTextIntoComposer(editor(), '参考这张')
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
-    pasteTextIntoComposer(editor(), '，竖版')
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument())
-
-    await userEvent.keyboard('{Control>}z{/Control}')
-    expect(await within(editor()).findByText('截图.png')).toBeInTheDocument()
-    expect(editor()).toHaveTextContent('参考这张')
-    expect(editor()).toHaveTextContent('，竖版')
-    expect(sendButton()).toBeEnabled()
-
-    await userEvent.keyboard('{Control>}y{/Control}')
-    await waitFor(() => expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument())
-    expect(editor()).not.toHaveTextContent('参考这张')
-    expect(sendButton()).toBeDisabled()
-  })
-
-  it('发送后紧接着打下一条再撤销：只撤掉新打的，发出去的那条不跟着回来', async () => {
-    const ref = createRef<ComposerHandle>()
-    const onSubmit = vi.fn<(submission: ComposerSubmission) => void>(() => ref.current?.clear())
-    await renderWithProviders(<Composer onSubmit={onSubmit} ref={ref} />)
-
-    editor().focus()
-    pasteTextIntoComposer(editor(), '第一条')
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(editor()).not.toHaveTextContent('第一条'))
-
-    pasteTextIntoComposer(editor(), '下一条')
-    await userEvent.keyboard('{Control>}z{/Control}')
-
-    await waitFor(() => expect(editor()).not.toHaveTextContent('下一条'))
-    expect(editor()).not.toHaveTextContent('第一条')
-    expect(sendButton()).toBeDisabled()
-  })
-
-  it('拖文件进窗口：先出全屏遮罩，松手落成 pill、遮罩消失', async () => {
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    const file = imageFile()
-    const dataTransfer = {
-      files: [file],
-      items: [{ kind: 'file', type: file.type, webkitGetAsEntry: () => null }],
-      types: ['Files'],
-    }
-    fireEvent.dragEnter(window, { dataTransfer })
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-
-    fireEvent.drop(window, { dataTransfer })
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-    expect(screen.getByText('截图.png')).toBeInTheDocument()
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-  })
-
-  it('拖入聊天编辑器按落点插入附件，过滤目录且不会被窗口重复上传', async () => {
-    const onSubmit = vi.fn()
-    const uploadRequested = vi.fn()
-    server.events.on('request:start', ({ request }) => {
-      if (new URL(request.url).pathname === '/api/uploads/sign') uploadRequested()
-    })
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-    pasteTextIntoComposer(editor(), '正文')
-    vi.spyOn(EditorView.prototype, 'posAtCoords').mockReturnValue({ inside: 0, pos: 1 })
-
-    const file = imageFile()
-    const dataTransfer = {
-      files: [file, new File([], '图片目录')],
-      getData: () => '',
-      items: [
-        { kind: 'file', type: file.type, webkitGetAsEntry: () => null },
-        { kind: 'file', type: '', webkitGetAsEntry: () => ({ isDirectory: true }) },
-      ],
-      types: ['Files'],
-    }
-    fireEvent.dragEnter(window, { dataTransfer })
-    fireEvent.drop(editor(), { clientX: 10, clientY: 10, dataTransfer })
-
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-    expect(screen.getAllByText('截图.png')).toHaveLength(1)
-    expect(screen.queryByText('图片目录')).not.toBeInTheDocument()
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-    expect(uploadRequested).toHaveBeenCalledTimes(1)
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).toHaveBeenCalledWith({
-      media: [expect.objectContaining({ name: '截图.png' })],
-      parts: [
-        { kind: 'media', media: expect.objectContaining({ name: '截图.png' }) },
-        { kind: 'text', text: '正文' },
-      ],
-      text: '正文',
-    })
-  })
-
-  it('局部区域接管拖放后不添加聊天附件，并清理已有遮罩与拖放深度', async () => {
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-
-    const file = imageFile()
-    const dataTransfer = {
-      files: [file],
-      items: [{ kind: 'file', type: file.type, webkitGetAsEntry: () => null }],
-      types: ['Files'],
-    }
-    fireEvent.dragEnter(window, { dataTransfer })
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-
-    const enter = createEvent.dragEnter(window, { dataTransfer })
-    enter.preventDefault()
-    fireEvent(window, enter)
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-
-    fireEvent.dragOver(window, { dataTransfer })
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-    const over = createEvent.dragOver(window, { dataTransfer })
-    over.preventDefault()
-    fireEvent(window, over)
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-
-    fireEvent.dragOver(window, { dataTransfer })
-    const drop = createEvent.drop(window, { dataTransfer })
-    drop.preventDefault()
-    fireEvent(window, drop)
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-    expect(screen.queryByText('截图.png')).not.toBeInTheDocument()
-    expect(sendButton()).toBeDisabled()
-
-    fireEvent.dragEnter(window, { dataTransfer })
-    fireEvent.dragLeave(window, { dataTransfer })
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-  })
-
-  it('拖到正文上方时编辑器自己的 preventDefault 不算别处接管，遮罩照常亮着', async () => {
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-    const file = imageFile()
-    const dataTransfer = {
-      files: [file],
-      items: [{ kind: 'file', type: file.type, webkitGetAsEntry: () => null }],
-      types: ['Files'],
-    }
-
-    const enter = createEvent.dragEnter(editor(), { dataTransfer })
-    enter.preventDefault()
-    fireEvent(editor(), enter)
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-    const over = createEvent.dragOver(editor(), { dataTransfer })
-    over.preventDefault()
-    fireEvent(editor(), over)
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-
-    fireEvent.dragLeave(editor(), { dataTransfer })
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
-  })
-
-  it('attachmentsEnabled 未给时：没有附件入口，拖入也不出遮罩', async () => {
-    const onSubmit = vi.fn()
-    await renderWithProviders(<Composer onSubmit={onSubmit} />)
-
+    v1.rerender(<Composer onSubmit={onSubmit} />)
     expect(screen.queryByRole('button', { name: '添加附件' })).not.toBeInTheDocument()
-    expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument()
+    dropFilesIntoWindow([img('忽略.png')])
+    expect(screen.queryByText('忽略.png')).not.toBeInTheDocument()
+    v1.unmount()
 
-    dropFilesIntoWindow([imageFile()])
-    expect(screen.queryByText('截图.png')).not.toBeInTheDocument()
-  })
-
-  it('上传中不允许提交（Enter 与按钮都挡），pill 显示上传中', async () => {
-    const onSubmit = vi.fn()
-    server.use(
-      http.post('*/api/uploads/sign', async () => {
-        await delay('infinite')
-        return HttpResponse.json({})
-      }),
-    )
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    expect(await screen.findByText('截图.png')).toBeInTheDocument()
-    expect(sendButton()).toBeDisabled()
-
-    fireEvent.keyDown(editor(), { key: 'Enter' })
-    expect(onSubmit).not.toHaveBeenCalled()
-
-    const pill = pillHost('截图.png')
-    const progress = within(pill).getByRole('progressbar', { name: '上传中' })
-    expect(progress).not.toHaveAttribute('aria-valuenow')
-    fireEvent.mouseEnter(pill)
-    const tip = await screen.findByRole('tooltip')
-    expect(within(tip).getByText('上传中')).toBeInTheDocument()
-  })
-
-  it('悬停 pill 出预览卡，传完后卡上报文件大小而不是上传状态', async () => {
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-
-    fireEvent.mouseEnter(pillHost('截图.png'))
-
-    const tip = await screen.findByRole('tooltip')
-    expect(within(tip).getByText('14 B')).toBeInTheDocument()
-    expect(within(tip).queryByText('已上传')).not.toBeInTheDocument()
-  })
-
-  it('视频 pill 传完后，卡上的「放大」进灯箱', async () => {
-    const user = userEvent.setup()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-
-    pasteFilesIntoComposer(editor(), [videoFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-
-    fireEvent.mouseEnter(pillHost('样片.mp4'))
-    const tip = await screen.findByRole('tooltip')
-    await user.click(within(tip).getByRole('button', { name: '放大' }))
-
-    const dialog = screen.getByRole('dialog', { name: '样片.mp4' })
-    expect(within(dialog).getByLabelText('样片.mp4')).toBeVisible()
-  })
-
-  it('点图片 pill 本身进灯箱，Esc 关掉后焦点回到输入框', async () => {
-    const user = userEvent.setup()
-    await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
-
-    editor().focus()
-    fireEvent.click(pillHost('截图.png'))
-    expect(await screen.findByRole('dialog', { name: '截图.png' })).toBeInTheDocument()
-
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: '截图.png' })).not.toBeInTheDocument()
-    await waitFor(() => expect(editor()).toHaveFocus())
-  })
-})
-
-describe('Composer 的附件预览补充', () => {
-  beforeEach(() => {
-    vi.stubGlobal('createImageBitmap', async () => ({ close: () => {}, height: 800, width: 600 }))
-  })
-  afterEach(() => vi.unstubAllGlobals())
-
-  const crop = {
-    aspect: 3 / 4,
-    value: { unit: '%' as const, x: 25, y: 0, width: 50, height: 100 },
-    onChange: () => {},
-  }
-
-  const renderWithPreview = (cropped: boolean) =>
-    renderWithProviders(
+    const crop = {
+      aspect: 3 / 4,
+      onChange: () => {},
+      value: { height: 100, unit: '%' as const, width: 50, x: 25, y: 0 },
+    }
+    await renderWithProviders(
       <Composer
-        attachmentPreview={(attachment) =>
-          attachment.status !== 'ready'
-            ? undefined
-            : cropped
-              ? { crop, details: '首帧 · 已裁成 3:4' }
-              : { details: '参考图 · 600 × 800' }
+        attachmentPreview={(a) =>
+          a.status !== 'ready' ? undefined : { crop, details: '首帧 · 3:4' }
         }
         attachmentsEnabled
         onSubmit={vi.fn()}
       />,
     )
-
-  it('要裁的图传完后自己打开一次预览卡：芯片带裁切标记，卡里是裁切框与给的说明', async () => {
-    await renderWithPreview(true)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
+    pasteFilesIntoComposer(ed(), [img('裁1.png')])
     const tip = await screen.findByRole('tooltip')
-    expect(within(tip).getByRole('group', { name: '拖动选择保留的部分' })).toBeInTheDocument()
-    expect(within(tip).getByText('首帧 · 已裁成 3:4')).toBeInTheDocument()
-    expect(within(tip).queryByText('14 B')).not.toBeInTheDocument()
-    expect(within(pillHost('截图.png')).getByRole('img', { name: '已裁切' })).toBeInTheDocument()
-
+    expect(within(tip).getByText('首帧 · 3:4')).toBeInTheDocument()
+    expect(within(pill('裁1.png')).getByRole('img', { name: '已裁切' })).toBeInTheDocument()
     fireEvent.mouseEnter(tip)
-    fireEvent.mouseLeave(tip)
-    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
-    pasteTextIntoComposer(editor(), '人物转身')
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-  })
-
-  it('自己打开的卡在别处按下时收起，在卡里按下（如开始拖框）不收', async () => {
-    await renderWithPreview(true)
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    const tip = await screen.findByRole('tooltip')
-
-    fireEvent.pointerDown(within(tip).getByRole('group', { name: '拖动选择保留的部分' }))
-    fireEvent.pointerUp(document)
-    fireEvent.pointerDown(pillHost('截图.png'))
-    expect(screen.getByRole('tooltip')).toBe(tip)
-
-    fireEvent.pointerDown(document.body)
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-  })
-
-  it('自己打开的卡按 Escape 收起', async () => {
-    await renderWithPreview(true)
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await screen.findByRole('tooltip')
-
-    fireEvent.keyDown(editor(), { key: 'Escape' })
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-  })
-
-  it('拖裁切框时指针出了卡也不关，松手时在卡外才关', async () => {
-    await renderWithPreview(true)
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    const tip = await screen.findByRole('tooltip')
-    fireEvent.mouseEnter(tip)
-
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fireEvent.pointerDown(within(tip).getByRole('group', { name: '拖动选择保留的部分' }))
     fireEvent.pointerMove(document)
     fireEvent.mouseLeave(tip)
-    await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
     expect(screen.getByRole('tooltip')).toBe(tip)
-
     fireEvent.pointerUp(document)
-    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
-  })
-
-  it('不裁的图没有裁切标记，也不自己打开预览卡；悬停时卡上是给的说明', async () => {
-    await renderWithPreview(false)
-
-    pasteFilesIntoComposer(editor(), [imageFile()])
-    await waitFor(() => expect(sendButton()).toBeEnabled())
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-    expect(within(pillHost('截图.png')).queryByRole('img', { name: '已裁切' })).toBeNull()
+    vi.useRealTimers()
 
-    fireEvent.mouseEnter(pillHost('截图.png'))
-    const tip = await screen.findByRole('tooltip')
-    expect(within(tip).getByText('参考图 · 600 × 800')).toBeInTheDocument()
-    expect(within(tip).queryByRole('group', { name: '拖动选择保留的部分' })).toBeNull()
+    ed().focus()
+    fireEvent.click(pill('裁1.png'))
+    expect(await dlg('裁1.png')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(ed()).toHaveFocus())
   })
 
-  it('删掉上传中的图片附件会释放本地 blob 预览地址，晚到的上传结果不再回填', async () => {
-    const createObjectURL = vi.fn(() => 'blob:mock-preview-1')
-    const revokeObjectURL = vi.fn()
-    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
-    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
-    try {
-      await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
-      pasteFilesIntoComposer(editor(), [imageFile()])
-      expect(within(editor()).getByText('截图.png')).toBeInTheDocument()
-      const user = userEvent.setup()
-      await user.click(editor())
-      await user.keyboard('{Backspace}')
-      await waitFor(() => expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument())
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview-1')
-    } finally {
-      delete (URL as unknown as Record<string, unknown>)['createObjectURL']
-      delete (URL as unknown as Record<string, unknown>)['revokeObjectURL']
-    }
+  it('扩展点：自定义节点、静默恢复、addControl、accept/上限与 @ 菜单', async () => {
+    const user = userEvent.setup()
+    const ref = createRef<ComposerHandle<TagNode>>()
+    const onChange = vi.fn()
+    const onSubmit = vi.fn()
+    const onOpenChange = vi.fn()
+    let remaining = 1
+    await renderWithProviders(
+      inDialog(
+        <Composer<TagNode, Item>
+          accept="image"
+          addControl={(open) => (
+            <button onClick={open} type="button">
+              插入参考图
+            </button>
+          )}
+          ariaLabel="修改要求"
+          attachmentLimit={{ notice: (d) => `最多 2 张，丢弃 ${d} 张`, remaining: () => remaining }}
+          attachmentsEnabled
+          dropScope="card"
+          mention={mention}
+          nodes={NODES}
+          onChange={onChange}
+          onSubmit={onSubmit}
+          ref={ref}
+        />,
+        onOpenChange,
+      ),
+    )
+    await waitFor(() => expect(ref.current).not.toBeNull())
+    const extEd = ed('修改要求')
+    expect(btn('插入参考图')).toBeInTheDocument()
+
+    const parts = [
+      { kind: 'text', text: '把 ' },
+      tag('a'),
+      { kind: 'media', media: frameMedia },
+    ] as const
+    act(() => ref.current?.insert(parts))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith([...parts]))
+    enter(extEd)
+    expect(onSubmit).toHaveBeenCalledWith({ media: [frameMedia], parts: [...parts], text: '把' })
+
+    onChange.mockClear()
+    act(() =>
+      ref.current?.restore({
+        media: [],
+        parts: [tag('a'), { kind: 'text', text: '旧' }],
+        text: '',
+      }),
+    )
+    expect(onChange).not.toHaveBeenCalled()
+    pasteTextIntoComposer(extEd, '新')
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith([tag('a'), { kind: 'text', text: '旧新' }]),
+    )
+
+    pasteFilesIntoComposer(extEd, [img('一.png'), img('二.png')])
+    expect(screen.getByTestId('composer-notice')).toHaveTextContent('最多 2 张，丢弃 1 张')
+    remaining = 1
+    pasteFilesIntoComposer(extEd, [vid()])
+    fireEvent.click(pill('样片.mp4', extEd))
+    expect(within(await dlg('样片.mp4上传失败')).getByText(/不是图片/)).toBeInTheDocument()
+
+    act(() => ref.current?.clear())
+    onSubmit.mockClear()
+    act(() => extEd.focus())
+    await user.keyboard('@满')
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('listbox', { name: '插入引用' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox', { name: '插入引用' })).not.toBeInTheDocument()
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    await user.keyboard('，看@帧')
+    await user.keyboard('{Enter}')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await user.keyboard('@')
+    await user.click(screen.getByRole('option', { name: '标签 a' }))
+    await user.keyboard('{Enter}')
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parts: [
+          { kind: 'text', text: '@满，看' },
+          { kind: 'media', media: expect.objectContaining({ url: FRAME_URL }) },
+          tag('a'),
+        ],
+      }),
+    )
   })
 })

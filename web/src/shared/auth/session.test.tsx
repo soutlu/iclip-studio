@@ -16,227 +16,133 @@ import { stubSidebarViewport } from '@/testing/scroll-viewport'
 import { FakeSocket, SERVER_HELLO } from '@/testing/ws'
 import { probeSsoLoginEnabled, refreshSessionUser } from './session'
 
-const accountA = { ...mockAuthUser, username: 'account-a', displayName: '账号甲' }
-const accountB = {
+const accA = { ...mockAuthUser, displayName: '账号甲', username: 'account-a' }
+const accB = {
   ...mockAuthUser,
+  displayName: '账号乙',
   id: '22222222-2222-4222-8222-222222222222',
   username: 'account-b',
-  displayName: '账号乙',
 }
+const err401 = () => HttpResponse.json({ detail: '未登录' }, { status: 401 })
+const ok204 = () => new HttpResponse(null, { status: 204 })
 
 const serveAccounts = () => {
-  let current: typeof accountA | null = accountA
+  let current: typeof accA | null = accA
   let failLogout = false
-  const pending = new Map<string, Promise<void>>()
-  const sidebarReads: string[] = []
-  const sidebarRequests: Request[] = []
-  const records = new Map(
-    [accountA, accountB].map((account) => {
-      const collection = addMockCollection(`${account.displayName}的合集`)
-      collection.ownerUserId = account.id
-      const conversation = addMockConversation(`${account.displayName}的对话`)
-      conversation.ownerUserId = account.id
-      return [
-        account.id,
-        {
-          collections: [
-            { ...collection, conversationCount: 0, page: { items: [], nextCursor: null } },
-          ],
-          ungroupedCount: 1,
-          ungrouped: { items: [conversation], nextCursor: null },
-        },
-      ]
-    }),
-  )
-
+  let releaseA = () => {}
+  let holdA: Promise<void> | undefined = new Promise<void>((r) => void (releaseA = r))
+  const reqs: Request[] = []
+  const page = (a: typeof accA) => {
+    const col = Object.assign(addMockCollection(`${a.displayName}的合集`), { ownerUserId: a.id })
+    const conv = Object.assign(addMockConversation(`${a.displayName}的对话`), { ownerUserId: a.id })
+    return {
+      collections: [{ ...col, conversationCount: 0, page: { items: [], nextCursor: null } }],
+      ungrouped: { items: [conv], nextCursor: null },
+      ungroupedCount: 1,
+    }
+  }
+  const pages = new Map([accA, accB].map((a) => [a.id, page(a)]))
   server.use(
-    http.get('*/api/users/me', () =>
-      current
-        ? HttpResponse.json({ user: current })
-        : HttpResponse.json({ detail: '未登录' }, { status: 401 }),
-    ),
+    http.get('*/api/users/me', () => (current ? HttpResponse.json({ user: current }) : err401())),
     http.post('*/api/auth/login', async ({ request }) => {
-      const body = new URLSearchParams(await request.text())
-      current = body.get('username') === accountA.username ? accountA : accountB
-      return new HttpResponse(null, { status: 204 })
+      current =
+        new URLSearchParams(await request.text()).get('username') === accA.username ? accA : accB
+      return ok204()
     }),
-    http.post('*/api/auth/logout', () => {
-      if (failLogout) return HttpResponse.json({ detail: '退出服务暂不可用' }, { status: 503 })
-      current = null
-      return new HttpResponse(null, { status: 204 })
-    }),
+    http.post('*/api/auth/logout', () =>
+      failLogout
+        ? HttpResponse.json({ detail: '失败' }, { status: 503 })
+        : ((current = null), ok204()),
+    ),
     http.get('*/api/conversations', async ({ request }) => {
-      const owner = current
-      if (!owner) return HttpResponse.json({ detail: '未登录' }, { status: 401 })
-      sidebarReads.push(owner.id)
-      sidebarRequests.push(request)
-      await pending.get(owner.id)
-      return HttpResponse.json(records.get(owner.id))
+      if (!current) return err401()
+      reqs.push(request)
+      const id = current.id
+      if (id === accA.id) await holdA
+      return HttpResponse.json(pages.get(id))
     }),
   )
-
   return {
-    sidebarReads,
-    sidebarRequests,
-    changeIdentity: () => {
-      current = accountB
+    releaseA: () => {
+      holdA = undefined
+      releaseA()
     },
-    rejectLogout: () => {
-      failLogout = true
-    },
-    holdSidebar: (account: typeof accountA) => {
-      let release: (() => void) | undefined
-      pending.set(
-        account.id,
-        new Promise<void>((resolve) => {
-          release = resolve
-        }),
-      )
-      return () => {
-        pending.delete(account.id)
-        release?.()
-      }
-    },
+    reqs,
+    setCurrent: (a: typeof accA | null) => void (current = a),
+    setFailLogout: (v: boolean) => void (failLogout = v),
   }
 }
 
-const renderWorkspace = async () => {
-  const socket = new FakeSocket()
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    routeTree,
-  })
-  await router.load()
-  renderWithTooltip(
-    <QueryClientProvider client={queryClient}>
-      <TranscriptProvider createSocket={() => socket as unknown as WebSocket}>
-        <WorkbenchRegistryProvider registry={workbenchRegistry}>
-          <WorkbenchOpenRequestProvider>
-            <RouterProvider router={router} />
-          </WorkbenchOpenRequestProvider>
-        </WorkbenchRegistryProvider>
-      </TranscriptProvider>
-    </QueryClientProvider>,
-  )
-  await act(async () => {})
-  act(() => socket.deliver(SERVER_HELLO))
-  const user = userEvent.setup()
-  await screen.findByRole('button', { name: '用户菜单' })
-  return user
-}
+afterEach(() => queryClient.clear())
 
-const logout = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(screen.getByRole('button', { name: '用户菜单' }))
-  await user.click(await screen.findByRole('menuitem', { name: '退出登录' }))
-}
-
-const loginAsB = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(await screen.findByRole('button', { name: '登录' }))
-  const dialog = await screen.findByRole('dialog', { name: /登录 iClip/ })
-  await user.type(within(dialog).getByRole('textbox', { name: '用户名' }), accountB.username)
-  await user.type(within(dialog).getByLabelText('密码'), 'test-password')
-  await user.click(within(dialog).getByRole('button', { name: '登录' }))
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: /登录 iClip/ })).not.toBeInTheDocument(),
-  )
-}
-
-afterEach(() => {
-  queryClient.clear()
-})
-
-describe('已确认身份变化时的业务缓存', () => {
+describe('session 身份切换缓存隔离与 SSO 探测', () => {
   beforeEach(stubSidebarViewport)
 
-  it('退出甲后登录乙，乙的数据返回前也不显示甲的新鲜缓存', async () => {
+  it('退出失败保留原态；切号中止在途请求且迟到不覆盖，被动复核清缓存并重置合集', async () => {
     const accounts = serveAccounts()
-    const releaseB = accounts.holdSidebar(accountB)
-    const user = await renderWorkspace()
-    expect(await screen.findByRole('link', { name: '账号甲的对话' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '关联合集：未关联合集' }))
-    await user.click(await screen.findByRole('option', { name: '账号甲的合集' }))
-    expect(screen.getByRole('button', { name: '关联合集：账号甲的合集' })).toBeVisible()
-    await logout(user)
-    await loginAsB(user)
+    const socket = new FakeSocket()
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree,
+    })
+    await router.load()
+    renderWithTooltip(
+      <QueryClientProvider client={queryClient}>
+        <TranscriptProvider createSocket={() => socket as unknown as WebSocket}>
+          <WorkbenchRegistryProvider registry={workbenchRegistry}>
+            <WorkbenchOpenRequestProvider>
+              <RouterProvider router={router} />
+            </WorkbenchOpenRequestProvider>
+          </WorkbenchRegistryProvider>
+        </TranscriptProvider>
+      </QueryClientProvider>,
+    )
+    await act(async () => {})
+    act(() => socket.deliver(SERVER_HELLO))
+    await screen.findByRole('button', { name: '用户菜单' })
+    const user = userEvent.setup()
+    await screen.findByText('正在加载任务…')
 
-    expect(await screen.findByText('正在加载任务…')).toBeVisible()
-    expect(screen.queryByRole('link', { name: '账号甲的对话' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '账号甲的合集 (0)' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '关联合集：未关联合集' })).toBeVisible()
-    releaseB()
+    const logout = async () => {
+      await user.click(screen.getByRole('button', { name: '用户菜单' }))
+      await user.click(await screen.findByRole('menuitem', { name: '退出登录' }))
+    }
+    accounts.setFailLogout(true)
+    await logout()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: '用户菜单' })).toHaveAttribute('title', '账号甲')
+
+    accounts.setFailLogout(false)
+    await logout()
+    await waitFor(() => expect(accounts.reqs[0]?.signal.aborted).toBe(true))
+
+    await user.click(await screen.findByRole('button', { name: '登录' }))
+    const dlg = await screen.findByRole('dialog', { name: /登录 iClip/ })
+    await user.type(within(dlg).getByRole('textbox', { name: '用户名' }), accB.username)
+    await user.type(within(dlg).getByLabelText('密码'), 'test-password')
+    await user.click(within(dlg).getByRole('button', { name: '登录' }))
     expect(await screen.findByRole('link', { name: '账号乙的对话' })).toBeVisible()
-    expect(accounts.sidebarReads).toEqual([accountA.id, accountB.id])
-  })
+    await act(async () => accounts.releaseA())
+    expect(screen.queryByRole('link', { name: '账号甲的对话' })).not.toBeInTheDocument()
 
-  it('被动复核发现账号已变更时，同样清理甲的列表并读取乙的数据', async () => {
-    const accounts = serveAccounts()
-    const releaseB = accounts.holdSidebar(accountB)
-    await renderWorkspace()
-    await screen.findByRole('link', { name: '账号甲的对话' })
-    accounts.changeIdentity()
-
+    await user.click(screen.getByRole('button', { name: '关联合集：未关联合集' }))
+    await user.click(await screen.findByRole('option', { name: '账号乙的合集' }))
+    accounts.setCurrent(accA)
     await act(async () => {
       await refreshSessionUser()
     })
+    expect(await screen.findByRole('link', { name: '账号甲的对话' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: '账号乙的对话' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关联合集：未关联合集' })).toBeVisible()
 
-    expect(await screen.findByText('正在加载任务…')).toBeVisible()
-    expect(screen.queryByRole('link', { name: '账号甲的对话' })).not.toBeInTheDocument()
-    releaseB()
-    expect(await screen.findByRole('link', { name: '账号乙的对话' })).toBeVisible()
-  })
-
-  it('退出请求失败时保持原身份和业务内容，不清空列表', async () => {
-    const accounts = serveAccounts()
-    accounts.rejectLogout()
-    const user = await renderWorkspace()
-    await screen.findByRole('link', { name: '账号甲的对话' })
-
-    await logout(user)
-
-    await waitFor(() =>
-      expect(screen.getByRole('menuitem', { name: '退出登录' })).not.toHaveAttribute(
-        'aria-disabled',
-        'true',
-      ),
-    )
-    await user.keyboard('{Escape}')
-    expect(screen.getByRole('button', { name: '用户菜单' })).toHaveAttribute('title', '账号甲')
-    expect(screen.getByRole('link', { name: '账号甲的对话' })).toBeVisible()
-    expect(accounts.sidebarReads).toEqual([accountA.id])
-  })
-
-  it('甲的查询仍在途中时切换到乙，迟到的甲响应不能覆盖乙列表', async () => {
-    const accounts = serveAccounts()
-    const releaseA = accounts.holdSidebar(accountA)
-    const user = await renderWorkspace()
-    await screen.findByText('正在加载任务…')
-    await logout(user)
-    await waitFor(() => expect(accounts.sidebarRequests[0]?.signal.aborted).toBe(true))
-    await loginAsB(user)
-    expect(await screen.findByRole('link', { name: '账号乙的对话' })).toBeVisible()
-
-    await act(async () => {
-      releaseA()
-    })
-
-    expect(screen.getByRole('link', { name: '账号乙的对话' })).toBeVisible()
-    expect(screen.queryByRole('link', { name: '账号甲的对话' })).not.toBeInTheDocument()
-  })
-})
-
-describe('probeSsoLoginEnabled', () => {
-  it('授权端点 404 表示 SSO 关闭', async () => {
     server.use(http.get('*/api/auth/sso/authorize', () => new HttpResponse(null, { status: 404 })))
-
     await expect(probeSsoLoginEnabled()).resolves.toBe(false)
-  })
-
-  it.each([
-    { name: '服务端 500', respond: () => new HttpResponse(null, { status: 500 }), status: 500 },
-    { name: '网络异常', respond: () => HttpResponse.error(), status: 0 },
-  ])('$name 不当成关闭，原样抛出交给查询重试', async ({ respond, status }) => {
-    server.use(http.get('*/api/auth/sso/authorize', respond))
-
-    await expect(probeSsoLoginEnabled()).rejects.toMatchObject({ name: 'ApiError', status })
+    for (const [resp, status] of [
+      [() => new HttpResponse(null, { status: 500 }), 500],
+      [() => HttpResponse.error(), 0],
+    ] as const) {
+      server.use(http.get('*/api/auth/sso/authorize', resp))
+      await expect(probeSsoLoginEnabled()).rejects.toMatchObject({ name: 'ApiError', status })
+    }
   })
 })

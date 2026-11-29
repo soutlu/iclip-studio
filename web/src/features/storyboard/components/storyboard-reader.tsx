@@ -32,12 +32,19 @@ type ReaderSearch = {
   video?: string | undefined
 }
 
-export function StoryboardReader(props: ArtifactRendererProps) {
+type StoryboardReaderProps = ArtifactRendererProps & { saveDelayMs?: number | undefined }
+
+export function StoryboardReader(props: StoryboardReaderProps) {
   const path = props.artifact.source.kind === 'file' ? props.artifact.source.path : SHOTS_PATH
   return <StoryboardWorkspace key={`${props.conversationId}:${path}`} {...props} />
 }
 
-function StoryboardWorkspace({ artifact, conversationId, readOnly }: ArtifactRendererProps) {
+function StoryboardWorkspace({
+  artifact,
+  conversationId,
+  readOnly,
+  saveDelayMs,
+}: StoryboardReaderProps) {
   const path = artifact.source.kind === 'file' ? artifact.source.path : SHOTS_PATH
   const gate = useGenerationGate()
   const file = useWorkspaceFile(conversationId, path)
@@ -46,7 +53,7 @@ function StoryboardWorkspace({ artifact, conversationId, readOnly }: ArtifactRen
   useLiveGenerations(conversationId)
   const [seenFrameJobs, setSeenFrameJobs] = useState<ReadonlySet<string>>(() => new Set())
   const [imageEdit, setImageEdit] = useState<FrameEditSession | null>(null)
-  const draft = useShotsDraft({ conversationId, path, file: file.data?.file })
+  const draft = useShotsDraft({ conversationId, path, file: file.data?.file, saveDelayMs })
   const latestFrameJob = useMemo(
     () => latestFrameJobs(frameJobs.data?.items ?? []),
     [frameJobs.data],

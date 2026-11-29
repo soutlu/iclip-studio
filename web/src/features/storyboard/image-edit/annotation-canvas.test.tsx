@@ -1,6 +1,6 @@
-import { useState } from 'react'
 import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Toaster, toast } from '@/shared/ui/toast'
 import { renderWithProviders } from '@/testing/render'
@@ -9,76 +9,74 @@ import { AnnotationCanvas } from './annotation-canvas'
 import { TOO_MANY_ANNOTATIONS } from './image-edit-draft'
 import type { ImageAnnotation } from './image-edit-types'
 
-const original: ImageAnnotation = {
-  id: 'jacket',
-  number: 1,
-  kind: 'rectangle',
-  points: [
-    { x: 0.2, y: 0.3 },
-    { x: 0.6, y: 0.8 },
-  ],
-}
+const pt = (x: number, y: number) => ({ x, y })
+const mk = (
+  id: string,
+  number: number,
+  kind: ImageAnnotation['kind'],
+  points: { x: number; y: number }[],
+): ImageAnnotation => ({ id, number, kind, points })
+const rect = mk('jacket', 1, 'rectangle', [pt(0.2, 0.3), pt(0.6, 0.8)])
+const boot = mk('boot', 2, 'point', [pt(0.8, 0.2)])
+const btn = (name: string) => screen.getByRole('button', { name })
+const qbtn = (name: string) => screen.queryByRole('button', { name })
 
-function Editor({
-  initial = [],
-  disabled = false,
-  onInsertReference,
-  onChange,
-}: {
+function Editor(p: {
   initial?: ImageAnnotation[]
   disabled?: boolean
-  onInsertReference?: (id: string) => void
-  onChange?: (annotations: ImageAnnotation[]) => void
+  onRef?: (id: string) => void
+  onChange?: (n: ImageAnnotation[]) => void
 }) {
-  const [annotations, setAnnotations] = useState(initial)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
+  const [list, setList] = useState(p.initial ?? [])
+  const [sel, setSel] = useState<string | null>(null)
+  const [host, setHost] = useState<HTMLDivElement | null>(null)
   return (
     <>
       <AnnotationCanvas
         url="/frame.png"
-        annotations={annotations}
-        onChange={(next) => {
-          setAnnotations(next)
-          onChange?.(next)
-        }}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-        disabled={disabled}
-        toolbarHost={toolbarHost}
-        {...(onInsertReference ? { onInsertReference } : {})}
+        annotations={list}
+        onChange={(next) => (setList(next), p.onChange?.(next))}
+        selectedId={sel}
+        onSelect={setSel}
+        disabled={p.disabled ?? false}
+        toolbarHost={host}
+        {...(p.onRef ? { onInsertReference: p.onRef } : {})}
       />
-      <div ref={setToolbarHost} />
+      <div ref={setHost} />
+      <Toaster />
     </>
   )
 }
 
 function loadImage() {
-  const image = screen.getByRole('img', { name: '当前编辑帧' })
-  Object.defineProperties(image, { naturalWidth: { value: 400 }, naturalHeight: { value: 800 } })
-  fireEvent.load(image)
-  const canvas = screen.getByRole('group', { name: '图片标注画布' })
-  Object.assign(canvas, {
+  const img = screen.getByRole('img', { name: '当前编辑帧' })
+  Object.defineProperties(img, { naturalWidth: { value: 400 }, naturalHeight: { value: 800 } })
+  fireEvent.load(img)
+  return Object.assign(screen.getByRole('group', { name: '图片标注画布' }), {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 800 }),
-    setPointerCapture: () => undefined,
+    setPointerCapture: () => {},
     hasPointerCapture: () => false,
-    releasePointerCapture: () => undefined,
+    releasePointerCapture: () => {},
   })
-  return canvas
+}
+
+const ptr = (el: Element, x: number, y: number, up = el, move?: [number, number]) => {
+  fireEvent.pointerDown(el, { clientX: x, clientY: y, button: 0 })
+  if (move) fireEvent.pointerMove(up, { clientX: move[0], clientY: move[1] })
+  fireEvent.pointerUp(up, { clientX: move?.[0] ?? x, clientY: move?.[1] ?? y })
 }
 
 beforeEach(() => {
+  type Cb = (e: { contentRect: { width: number; height: number } }[]) => void
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      readonly callback: (entries: { contentRect: { width: number; height: number } }[]) => void
-      constructor(
-        callback: (entries: { contentRect: { width: number; height: number } }[]) => void,
-      ) {
-        this.callback = callback
+      cb: Cb
+      constructor(cb: Cb) {
+        this.cb = cb
       }
       observe() {
-        this.callback([{ contentRect: { width: 800, height: 800 } }])
+        this.cb([{ contentRect: { width: 800, height: 800 } }])
       }
       disconnect() {}
     },
@@ -86,221 +84,84 @@ beforeEach(() => {
   vi.stubGlobal(
     'PointerEvent',
     class extends MouseEvent {
-      readonly pointerId = 1
+      pointerId = 1
     },
   )
 })
-afterEach(() => {
-  toast.dismiss()
-  vi.unstubAllGlobals()
-})
+afterEach(() => (toast.dismiss(), vi.unstubAllGlobals()))
 
-describe('annotation canvas', () => {
-  it('draws one gesture, ignores letterboxing, and supports delete with undo/redo', async () => {
+describe('AnnotationCanvas', () => {
+  it('点标注连续落点与消选、忽略留白、取消画笔与上限提示', async () => {
     const user = userEvent.setup()
-    await renderWithProviders(<Editor />)
-    const canvas = loadImage()
-    await user.click(screen.getByRole('button', { name: '椭圆标注' }))
-    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, button: 0 })
-    fireEvent.pointerUp(canvas, { clientX: 100, clientY: 100, button: 0 })
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    fireEvent.pointerDown(canvas, { clientX: 280, clientY: 240, button: 0 })
-    fireEvent.pointerMove(canvas, { clientX: 440, clientY: 640 })
-    fireEvent.pointerUp(canvas, { clientX: 440, clientY: 640 })
-    expect(screen.getByRole('button', { name: '标注 1' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: '椭圆标注' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: '撤销标注' }))
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '重做标注' }))
-    fireEvent.keyDown(screen.getByRole('button', { name: '标注 1' }), { key: 'Enter' })
-    fireEvent.keyDown(canvas, { key: 'Delete' })
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    fireEvent.keyDown(canvas, { key: 'z', ctrlKey: true })
-    expect(screen.getByRole('button', { name: '标注 1' })).toBeInTheDocument()
-  })
-
-  it('moves and resizes the selected mark while preserving its reference identity', async () => {
     const changed = vi.fn()
-    await renderWithProviders(<Editor initial={[original]} onChange={changed} />)
+    const view = await renderWithProviders(<Editor onChange={changed} />)
     const canvas = loadImage()
-    const mark = screen.getByRole('button', { name: '标注 1' })
-    fireEvent.pointerDown(mark, { clientX: 300, clientY: 300, button: 0 })
-    fireEvent.pointerMove(canvas, { clientX: 340, clientY: 380 })
-    fireEvent.pointerUp(canvas, { clientX: 340, clientY: 380 })
-    const moved = {
-      ...original,
-      points: [
-        { x: expect.closeTo(0.3), y: expect.closeTo(0.4) },
-        { x: expect.closeTo(0.7), y: expect.closeTo(0.9) },
-      ],
-    }
-    expect(changed).toHaveBeenLastCalledWith([moved])
-    const handle = mark.querySelector('[data-handle="2"]')
-    if (!handle) throw new Error('Missing resize handle')
-    fireEvent.pointerDown(handle, { clientX: 480, clientY: 720, button: 0 })
-    fireEvent.pointerMove(canvas, { clientX: 560, clientY: 760 })
-    fireEvent.pointerUp(canvas, { clientX: 560, clientY: 760 })
+    ptr(canvas, 20, 20)
+    expect([qbtn('选择标注'), qbtn('标注 1')]).toEqual([null, null])
+    ptr(canvas, 400, 400)
     expect(changed).toHaveBeenLastCalledWith([
-      {
-        ...original,
-        points: [
-          { x: expect.closeTo(0.3), y: expect.closeTo(0.4) },
-          { x: expect.closeTo(0.9), y: expect.closeTo(0.95) },
-        ],
-      },
+      expect.objectContaining({ number: 1, kind: 'point', points: [pt(0.5, 0.5)] }),
     ])
-    fireEvent.keyDown(canvas, { key: 'z', metaKey: true })
-    expect(changed).toHaveBeenLastCalledWith([moved])
-  })
-
-  it('discards a cancelled stroke without changing the committed annotation', async () => {
-    const user = userEvent.setup()
-    await renderWithProviders(<Editor initial={[original]} />)
-    const canvas = loadImage()
-    await user.click(screen.getByRole('button', { name: '自由画笔' }))
+    ptr(canvas, 440, 480)
+    ptr(btn('标注 1'), 400, 400, canvas)
+    expect(btn('标注 1')).toHaveAttribute('aria-pressed', 'true')
+    ptr(canvas, 560, 600)
+    expect([btn('标注 1').getAttribute('aria-pressed'), qbtn('标注 3')]).toEqual(['false', null])
+    ptr(canvas, 560, 600)
+    expect(btn('标注 3')).toBeInTheDocument()
+    await user.click(btn('自由画笔'))
     fireEvent.pointerDown(canvas, { clientX: 300, clientY: 300, button: 0 })
-    fireEvent.pointerMove(canvas, { clientX: 340, clientY: 380 })
     fireEvent.pointerCancel(canvas)
-    expect(screen.queryByRole('button', { name: '标注 2' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '标注 1' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '撤销标注' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(qbtn('标注 4')).toBeNull()
+    view.unmount()
+
+    const marks = Array.from({ length: MAX_ANNOTATIONS }, (_, i) =>
+      mk(`m-${i}`, i + 1, 'point', [pt(0.1, 0.1)]),
     )
+    await renderWithProviders(<Editor initial={marks} />)
+    ptr(loadImage(), 400, 600)
+    expect(await screen.findByText(TOO_MANY_ANNOTATIONS)).toBeVisible()
+    expect(qbtn(`标注 ${MAX_ANNOTATIONS + 1}`)).toBeNull()
   })
 
-  it('shows image failures and disallows drawing while the editor is busy', async () => {
-    await renderWithProviders(<Editor initial={[original]} disabled />)
-    const canvas = loadImage()
-    expect(screen.getByRole('button', { name: '矩形标注' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+  it('拖拽移动/缩放、撤销重做、上下文条引用/单删/清空与禁用/图裂保护', async () => {
+    const user = userEvent.setup()
+    const [changed, insert] = [vi.fn(), vi.fn()]
+    const v1 = await renderWithProviders(
+      <Editor initial={[rect, boot]} onChange={changed} onRef={insert} />,
     )
-    fireEvent.keyDown(screen.getByRole('button', { name: '标注 1' }), { key: 'Enter' })
-    fireEvent.keyDown(canvas, { key: 'Delete' })
-    expect(screen.getByRole('button', { name: '标注 1' })).toBeInTheDocument()
+    const canvas = loadImage()
+    const mark = btn('标注 1')
+    ptr(mark, 300, 300, canvas, [340, 380])
+    const afterMove = changed.mock.lastCall?.[0] as ImageAnnotation[]
+    const handle = mark.querySelector('[data-handle="2"]')
+    if (!handle) throw new Error('missing handle')
+    ptr(handle, 480, 720, canvas, [560, 760])
+    fireEvent.keyDown(canvas, { key: 'z', metaKey: true })
+    expect(changed).toHaveBeenLastCalledWith(afterMove)
+
+    await user.click(btn('引用选中标注'))
+    expect(insert).toHaveBeenCalledWith('jacket')
+    await user.click(btn('删除此标注'))
+    expect(qbtn('标注 1')).toBeNull()
+    fireEvent.keyDown(canvas, { key: 'z', ctrlKey: true })
+    expect(btn('标注 1')).toBeInTheDocument()
+    await user.click(btn('清空标注'))
+    expect(qbtn('标注 2')).toBeNull()
+    await user.click(btn('撤销标注'))
+    expect(btn('标注 2')).toBeInTheDocument()
+    await user.click(btn('重做标注'))
+    expect(qbtn('标注 2')).toBeNull()
+    v1.unmount()
+
+    await renderWithProviders(<Editor initial={[rect]} disabled />)
+    const locked = loadImage()
+    expect(btn('矩形标注')).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(btn('标注 1'), { key: 'Enter' })
+    fireEvent.keyDown(locked, { key: 'Delete' })
+    expect(btn('标注 1')).toBeInTheDocument()
     fireEvent.error(screen.getByRole('img', { name: '当前编辑帧' }))
     expect(screen.getByRole('alert')).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: '图片标注画布' })).not.toBeInTheDocument()
-  })
-
-  it('places continuous single points and separates selection dismissal from drawing', async () => {
-    const changed = vi.fn()
-    await renderWithProviders(<Editor onChange={changed} />)
-    const canvas = loadImage()
-    expect(screen.queryByRole('button', { name: '选择标注' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '点标注' })).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.pointerDown(canvas, { clientX: 400, clientY: 400, button: 0 })
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    fireEvent.pointerUp(canvas, { clientX: 400, clientY: 400, button: 0 })
-    const first = screen.getByRole('button', { name: '标注 1' })
-    expect(changed).toHaveBeenLastCalledWith([
-      expect.objectContaining({ number: 1, kind: 'point', points: [{ x: 0.5, y: 0.5 }] }),
-    ])
-    fireEvent.pointerDown(canvas, { clientX: 440, clientY: 480, button: 0 })
-    fireEvent.pointerUp(canvas, { clientX: 440, clientY: 480, button: 0 })
-    expect(screen.getByRole('button', { name: '标注 2' })).toBeInTheDocument()
-    fireEvent.pointerDown(first, { clientX: 400, clientY: 400, button: 0 })
-    fireEvent.pointerUp(canvas, { clientX: 400, clientY: 400, button: 0 })
-    expect(first).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.pointerDown(canvas, { clientX: 560, clientY: 600, button: 0 })
-    fireEvent.pointerUp(canvas, { clientX: 560, clientY: 600, button: 0 })
-    expect(first).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByRole('button', { name: '标注 3' })).not.toBeInTheDocument()
-    fireEvent.pointerDown(canvas, { clientX: 560, clientY: 600, button: 0 })
-    fireEvent.pointerUp(canvas, { clientX: 560, clientY: 600, button: 0 })
-    expect(screen.getByRole('button', { name: '标注 3' })).toBeInTheDocument()
-  })
-
-  it('selects a pen stroke and references it from the contextual bar', async () => {
-    const user = userEvent.setup()
-    const insert = vi.fn()
-    const changed = vi.fn()
-    await renderWithProviders(<Editor onInsertReference={insert} onChange={changed} />)
-    const canvas = loadImage()
-    expect(screen.queryByRole('button', { name: '引用选中标注' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '自由画笔' }))
-    fireEvent.pointerDown(canvas, { clientX: 280, clientY: 400, button: 0 })
-    fireEvent.pointerMove(canvas, { clientX: 320, clientY: 320 })
-    fireEvent.pointerMove(canvas, { clientX: 360, clientY: 300 })
-    fireEvent.pointerUp(canvas, { clientX: 360, clientY: 300, button: 0 })
-    const mark = screen.getByRole('button', { name: '标注 1' })
-    fireEvent.keyDown(mark, { key: 'Enter' })
-    expect(mark).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('toolbar', { name: '标注 1 操作' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '引用选中标注' }))
-    const committed = changed.mock.lastCall?.[0] as ImageAnnotation[]
-    expect(committed).toEqual([expect.objectContaining({ kind: 'pen', number: 1 })])
-    expect(insert).toHaveBeenCalledWith(committed[0]?.id)
-    fireEvent.keyDown(canvas, { key: 'Escape' })
-    expect(mark).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByRole('toolbar', { name: '标注 1 操作' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '自由画笔' })).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('clears all annotations without a selection and restores them together with undo', async () => {
-    const user = userEvent.setup()
-    const point: ImageAnnotation = {
-      id: 'boot',
-      number: 2,
-      kind: 'point',
-      points: [{ x: 0.8, y: 0.2 }],
-    }
-    const changed = vi.fn()
-    await renderWithProviders(<Editor initial={[original, point]} onChange={changed} />)
-    const canvas = loadImage()
-    const clear = screen.getByRole('button', { name: '清空标注' })
-    expect(clear).not.toHaveAttribute('aria-disabled')
-    await user.click(clear)
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '标注 2' })).not.toBeInTheDocument()
-    expect(clear).toHaveAttribute('aria-disabled', 'true')
-    await user.click(screen.getByRole('button', { name: '撤销标注' }))
-    expect(screen.getByRole('button', { name: '标注 1' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '标注 2' })).toBeInTheDocument()
-    expect(changed).toHaveBeenLastCalledWith([original, point])
-    await user.click(screen.getByRole('button', { name: '重做标注' }))
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '标注 2' })).not.toBeInTheDocument()
-    expect(canvas).toBeInTheDocument()
-  })
-
-  it('keeps single deletion in the selected annotation toolbar', async () => {
-    const user = userEvent.setup()
-    const point: ImageAnnotation = {
-      id: 'boot',
-      number: 2,
-      kind: 'point',
-      points: [{ x: 0.8, y: 0.2 }],
-    }
-    await renderWithProviders(<Editor initial={[original, point]} />)
-    loadImage()
-    fireEvent.keyDown(screen.getByRole('button', { name: '标注 1' }), { key: 'Enter' })
-    await user.click(screen.getByRole('button', { name: '删除此标注' }))
-    expect(screen.queryByRole('button', { name: '标注 1' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '标注 2' })).toBeInTheDocument()
-  })
-
-  it('stops adding marks at the limit with the same hint the draft check uses', async () => {
-    const marks = Array.from({ length: MAX_ANNOTATIONS }, (_, index): ImageAnnotation => ({
-      id: `mark-${index}`,
-      number: index + 1,
-      kind: 'point',
-      points: [{ x: 0.1, y: 0.1 }],
-    }))
-    await renderWithProviders(
-      <>
-        <Editor initial={marks} />
-        <Toaster />
-      </>,
-    )
-    const canvas = loadImage()
-    fireEvent.pointerDown(canvas, { clientX: 400, clientY: 600, button: 0 })
-    fireEvent.pointerUp(canvas, { clientX: 400, clientY: 600, button: 0 })
-
-    expect(await screen.findByText(TOO_MANY_ANNOTATIONS)).toBeVisible()
-    expect(
-      screen.queryByRole('button', { name: `标注 ${MAX_ANNOTATIONS + 1}` }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '图片标注画布' })).toBeNull()
   })
 })

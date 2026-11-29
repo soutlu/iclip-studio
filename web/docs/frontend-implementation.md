@@ -53,7 +53,7 @@
 | 要验证的行为 | 选择的测试层与工具 |
 | --- | --- |
 | 跨页面的核心用户流程 | **Playwright E2E 测试**（`e2e/` 目录），由浏览器端 MSW 提供模拟后端响应 |
-| 单个业务模块内的组件交互、Hook 与接口联动 | **Vitest 组件测试**（jsdom 环境），使用 `src/testing/render.tsx` 的 `renderWithProviders` 挂载真实组件树，通过 MSW `server.use(...)` 模拟接口返回（参考 [login-form.test.tsx](../src/features/auth/components/login-form.test.tsx)） |
+| 单个业务模块内的组件交互、Hook 与接口联动 | **Vitest 组件测试**（jsdom 环境），使用 `src/testing/render.tsx` 的 `renderWithProviders` 挂载真实组件树，通过 MSW `server.use(...)` 模拟接口返回（参考 [login-dialog.test.tsx](../src/features/auth/components/login-dialog.test.tsx)） |
 | 纯函数、数据转换、时间线布局算法、解析器 | **Vitest 单元测试**（Node 环境），直接测输入与输出，不使用任何 Mock |
 | 接口路径、请求参数、Zod 校验边界与错误映射 | **API 契约测试**，验证发出的请求结构或解析结果 |
 

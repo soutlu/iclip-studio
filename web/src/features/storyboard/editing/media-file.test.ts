@@ -2,103 +2,75 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { errorMessageOf } from '@/shared/api/client'
 import { readAudioPeaks, readKeyframes } from './media-file'
 
-type FakeAudio = { timestamp: number; sampleRate: number; channels: number[][] }
-
-const media = vi.hoisted(() => ({
-  keyframes: [] as number[],
-  duration: 0,
-  audio: null as FakeAudio[] | null | 'undecodable',
+type Block = { timestamp: number; sampleRate: number; channels: number[][] }
+const m = vi.hoisted(() => ({
+  kf: [] as number[],
+  dur: 0,
+  audio: null as Block[] | null | 'bad',
   disposed: 0,
 }))
 
 vi.mock('mediabunny', () => {
-  type Packet = { timestamp: number }
-  class UrlSource {}
+  const at = (i: number) => (m.kf[i] === undefined ? null : { timestamp: m.kf[i] })
   class Input {
-    getPrimaryVideoTrack = () => Promise.resolve({})
-    getPrimaryAudioTrack = () =>
-      Promise.resolve(
-        media.audio === null
-          ? null
-          : { canDecode: () => Promise.resolve(media.audio !== 'undecodable') },
-      )
-    computeDuration = () => Promise.resolve(media.duration)
-    dispose = () => {
-      media.disposed += 1
-    }
+    getPrimaryVideoTrack = async () => ({})
+    getPrimaryAudioTrack = async () =>
+      m.audio === null ? null : { canDecode: async () => m.audio !== 'bad' }
+    computeDuration = async () => m.dur
+    dispose = () => void (m.disposed += 1)
   }
   class AudioSampleSink {
     async *samples() {
-      for (const block of Array.isArray(media.audio) ? media.audio : []) {
+      for (const b of Array.isArray(m.audio) ? m.audio : []) {
         yield {
-          timestamp: block.timestamp,
-          sampleRate: block.sampleRate,
-          numberOfFrames: block.channels[0]?.length ?? 0,
-          numberOfChannels: block.channels.length,
-          copyTo: (target: Float32Array, options: { planeIndex: number }) =>
-            target.set(block.channels[options.planeIndex] ?? []),
+          timestamp: b.timestamp,
+          sampleRate: b.sampleRate,
+          numberOfFrames: b.channels[0]?.length ?? 0,
+          numberOfChannels: b.channels.length,
+          copyTo: (t: Float32Array, o: { planeIndex: number }) =>
+            t.set(b.channels[o.planeIndex] ?? []),
           close: () => {},
         }
       }
     }
   }
   class EncodedPacketSink {
-    getFirstKeyPacket = () => Promise.resolve(this.at(0))
-    getNextKeyPacket = (packet: Packet) =>
-      Promise.resolve(this.at(media.keyframes.indexOf(packet.timestamp) + 1))
-    private at = (index: number): Packet | null => {
-      const timestamp = media.keyframes[index]
-      return timestamp === undefined ? null : { timestamp }
-    }
+    getFirstKeyPacket = async () => at(0)
+    getNextKeyPacket = async (p: { timestamp: number }) => at(m.kf.indexOf(p.timestamp) + 1)
   }
+  const f = {}
   return {
     AudioSampleSink,
     EncodedPacketSink,
     Input,
-    MP3: {},
-    MP4: {},
-    QTFF: {},
-    UrlSource,
-    WAVE: {},
+    MP3: f,
+    MP4: f,
+    QTFF: f,
+    UrlSource: class {},
+    WAVE: f,
   }
 })
 
-describe('readKeyframes', () => {
-  beforeEach(() => {
-    Object.assign(media, { keyframes: [0, 1.916667, 4.208333, 6.5], duration: 8.0416, disposed: 0 })
-  })
+describe('media-file', () => {
+  beforeEach(() =>
+    Object.assign(m, { kf: [0, 1.916667, 4.208333, 6.5], dur: 8.0416, audio: null, disposed: 0 }),
+  )
 
-  it('关键帧表与时长都取整到毫秒，读完释放', async () => {
-    expect(await readKeyframes('https://oss.example.com/take.mp4')).toEqual({
-      keyframes: [0, 1.917, 4.208, 6.5],
-      duration: 8.042,
-    })
-    expect(media.disposed).toBe(1)
-  })
+  it('readKeyframes 毫秒取整、释放并拒无效时长；readAudioPeaks 归一化/无声/解码错误', async () => {
+    const url = 'https://oss.example.com/take.mp4'
+    expect(await readKeyframes(url)).toEqual({ keyframes: [0, 1.917, 4.208, 6.5], duration: 8.042 })
+    for (const bad of [0, -1, Infinity, NaN]) {
+      m.dur = bad
+      await expect(readKeyframes(url)).rejects.toThrow('视频时长无效')
+    }
+    expect(m.disposed).toBe(5)
 
-  it.each([0, -1, Infinity, NaN])('拒绝无效时长 %s 并释放媒体', async (duration) => {
-    media.duration = duration
-    await expect(readKeyframes('https://oss.example.com/take.mp4')).rejects.toThrow('视频时长无效')
-    expect(media.disposed).toBe(1)
-  })
-})
-
-describe('readAudioPeaks', () => {
-  beforeEach(() => {
-    media.disposed = 0
-  })
-
-  it('每秒 50 个峰值，各声道取最大的绝对值，整条最响的是 1；带着音轨的时长', async () => {
-    media.duration = 0.06
-    media.audio = [
-      {
-        timestamp: 0,
-        sampleRate: 100,
-        channels: [
-          [0.1, -0.2, 0.05, 0],
-          [0, 0.1, -0.4, 0],
-        ],
-      },
+    m.disposed = 0
+    m.dur = 0.06
+    const ch1 = [0.1, -0.2, 0.05, 0]
+    const ch2 = [0, 0.1, -0.4, 0]
+    m.audio = [
+      { timestamp: 0, sampleRate: 100, channels: [ch1, ch2] },
       {
         timestamp: 0.04,
         sampleRate: 100,
@@ -108,26 +80,20 @@ describe('readAudioPeaks', () => {
         ],
       },
     ]
-    expect(await readAudioPeaks('https://oss.example.com/take.mp4')).toEqual({
+    const peaks = await readAudioPeaks(url)
+    expect(peaks).toEqual({
       rate: 50,
       peaks: [expect.closeTo(0.25), expect.closeTo(0.5), 1],
       duration: 0.06,
     })
-    expect(media.disposed).toBe(1)
-  })
-
-  it('没有音轨就是无声，返回 null', async () => {
-    media.audio = null
-    expect(await readAudioPeaks('https://oss.example.com/take.mp4')).toBeNull()
-  })
-
-  it('有音轨却解不了是错误，不当成无声', async () => {
-    media.audio = 'undecodable'
-    const error = await readAudioPeaks('https://oss.example.com/take.mp4').then(
+    m.audio = null
+    expect(await readAudioPeaks(url)).toBeNull()
+    m.audio = 'bad'
+    const err = await readAudioPeaks(url).then(
       () => undefined,
-      (reason: unknown) => reason,
+      (r: unknown) => r,
     )
-    expect(errorMessageOf(error, '兜底')).toBe('当前浏览器无法解码该视频的原声')
-    expect(media.disposed).toBe(1)
+    expect(errorMessageOf(err, '兜底')).toBe('当前浏览器无法解码该视频的原声')
+    expect(m.disposed).toBe(3)
   })
 })

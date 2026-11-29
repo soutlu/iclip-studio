@@ -107,7 +107,11 @@ const editIn = (view: FilmView, target: string, value: FilmSegmentValue): FilmTe
 const readView = (queryClient: ReturnType<typeof useQueryClient>, conversationId: string) =>
   queryClient.getQueryData<{ film: FilmView }>(filmQueryKey(conversationId))?.film
 
-export const useFilmDraft = (conversationId: string, server: FilmView | undefined) => {
+export const useFilmDraft = (
+  conversationId: string,
+  server: FilmView | undefined,
+  saveDelayMs = SAVE_DELAY_MS,
+) => {
   const queryClient = useQueryClient()
   const [edits, setEdits] = useState<ReadonlyMap<string, FilmEdit>>(() => new Map())
   const [state, setState] = useState<FilmSaveState>({ kind: 'idle' })
@@ -224,9 +228,9 @@ export const useFilmDraft = (conversationId: string, server: FilmView | undefine
       clearTimer()
       if (book.conflicts !== null) return
       setState(book.inFlight === null ? { kind: 'idle' } : { kind: 'saving' })
-      if (book.edits.size > 0) book.timer = setTimeout(() => void persist(), SAVE_DELAY_MS)
+      if (book.edits.size > 0) book.timer = setTimeout(() => void persist(), saveDelayMs)
     },
-    [clearTimer, conversationId, persist, publish, queryClient],
+    [clearTimer, conversationId, persist, publish, queryClient, saveDelayMs],
   )
 
   const resolveConflict = useCallback(
