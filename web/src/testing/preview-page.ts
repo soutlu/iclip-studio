@@ -18,6 +18,8 @@ export type ServedPreviewPage = {
   token: string
   /** 编辑器发来的命令，按收到的先后。 */
   commands: PreviewCommand[]
+  /** 非运行模式下已回传给编辑器的最新 `loaded` 序号。 */
+  ackedLoadSeq: number
   /** 以预览页的身份给编辑器发一条消息；`data` 可以不合规，`from` 可以换掉来源或发送方。 */
   post: (data: unknown, from?: { origin?: string; source?: MessageEventSource | null }) => void
   /** 跑着真的预览页逻辑时放播放器的地方（在编辑器外面）；只记命令时是 null。 */
@@ -25,7 +27,7 @@ export type ServedPreviewPage = {
 }
 
 type ServeOptions = {
-  /** 跑真的预览页逻辑（播放器用测试替身），不跑时只记下命令。 */
+  /** 跑真的预览页逻辑（播放器用测试替身），不跑时只记下命令并自动回传 loaded / patched。 */
   run: boolean
   /** 一嵌进来就报就绪；为 false 时由用例自己发 `{ type: 'ready' }`。 */
   ready?: boolean
@@ -56,6 +58,7 @@ export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
       origin: url.origin,
       token: decodeURIComponent(url.hash.slice(1)),
       commands: [],
+      ackedLoadSeq: 0,
       post,
       mount: null,
     }
@@ -73,7 +76,25 @@ export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
       const command = zPreviewCommand.parse(structuredClone(data))
       setTimeout(() => {
         served.commands.push(command)
-        page?.handle(command)
+        if (page !== null) {
+          page.handle(command)
+          return
+        }
+        if (command.type === 'load') {
+          const { seq } = command
+          setTimeout(() => {
+            window.dispatchEvent(
+              new MessageEvent('message', {
+                data: { type: 'loaded', duration: 0, seq },
+                origin: url.origin,
+                source: target,
+              }),
+            )
+            served.ackedLoadSeq = seq
+          })
+        } else if (command.type === 'patch') {
+          post({ type: 'patched', duration: 0, seq: command.seq })
+        }
       })
     }) as Window['postMessage']
     pages.push(served)

@@ -36,10 +36,7 @@ export const ORIGINAL_A = {
 }
 export const ORIGINAL_B = { kind: 'original', spans: [{ startMs: 900, endMs: 1_900 }] }
 
-export const KEEP_ORIGINAL_HINT = '当前语言保留原声；在「字幕」页签切到「配音」可生成配音'
-export const NOT_DUBBED_HINT = '当前语言还没有配音；在「字幕」页签点击「生成配音」'
-
-export type DubbingUser = ReturnType<typeof userEvent.setup>
+type DubbingUser = ReturnType<typeof userEvent.setup>
 
 export const legacyDub = (
   locale: string | null,
@@ -61,7 +58,7 @@ export const modeButton = (name: '原声' | '配音') =>
     name,
   })
 export const voiceButton = (name: string | RegExp) => within(panel()).getByRole('button', { name })
-export const voicePop = (name: string) => screen.getByRole('dialog', { name })
+const voicePop = (name: string) => screen.getByRole('dialog', { name })
 export const popVoices = (name: string) =>
   within(within(voicePop(name)).getByRole('list', { name: '音色' }))
     .queryAllByRole('button', { name: /^试听：/ })
@@ -260,7 +257,7 @@ export const pickLineVoice = async (user: DubbingUser, index: number, name: stri
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '选择本句音色' })).toBeNull())
 }
 
-export const sideTabs = () =>
+const sideTabs = () =>
   within(screen.getByRole('complementary', { name: '镜头、元素、模板、配乐、字幕和属性' }))
 
 export const inspectorVoice = () =>

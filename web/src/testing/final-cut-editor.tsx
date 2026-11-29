@@ -126,7 +126,7 @@ const renderEditor = async (records: GenerationJob[] = takes) => {
 
 /**
  * 挂载编辑器并等待其初始化就绪。若工作区尚无工程，预先写入一份按默认模板生成的空工程（版本 1），
- * 与工作台新建 final-cut 后的初始态一致；新建流程本身由 `create-final-cut.test.ts` 覆盖。
+ * 与工作台新建 final-cut 后的初始态一致；新建流程由 E2E `final-cut-editor.spec.ts` 覆盖。
  */
 export const openEditor = async (records: GenerationJob[] = takes) => {
   if (mockProjectMain(CONVERSATION) === undefined)
@@ -139,11 +139,17 @@ export const openEditor = async (records: GenerationJob[] = takes) => {
 /** 获取编辑器根节点：点击编辑器空白处时焦点落于此元素。 */
 export const editorRoot = () => screen.getByRole('group', { name: 'final-cut 编辑器' })
 
-// 预览页运行真实通信与控制逻辑，内部播放器替换为测试替身，编辑器通过 postMessage 协议与之交互
+// 预览页测试替身：默认只校验协议并记录命令，需要测播放内核的用例改用 `setUpEditorCaseWithPlayer`
 export let previewPages: ReturnType<typeof servePreviewPages>
 
-/** 供测试文件 `beforeEach` 调用：恢复 10ms 保存延迟并启动预览页测试替身。 */
+/** 供非播放类测试文件 `beforeEach` 调用：恢复 10ms 保存延迟并启动轻量预览页替身（不挂载播放器）。 */
 export const setUpEditorCase = () => {
+  saveDelay = { saveDelayMs: 10 }
+  previewPages = servePreviewPages({ run: false })
+}
+
+/** 供播放类测试文件 `beforeEach` 调用：启动运行真实预览页逻辑与播放器替身的预览页。 */
+export const setUpEditorCaseWithPlayer = () => {
   saveDelay = { saveDelayMs: 10 }
   previewPages = servePreviewPages({ run: true })
 }
@@ -170,10 +176,17 @@ export const previewPlayer = () => {
   return found
 }
 
-/** 等待预览页完成播放器加载与实例切换。 */
+/** 等待预览页完成最新一次加载（运行模式下同时等待播放器实例切换就绪）。 */
 export const previewSettled = () =>
   waitFor(() => {
-    expect(previewPages.latest().mount?.querySelectorAll('hyperframes-player')).toHaveLength(1)
+    const latest = previewPages.latest()
+    if (latest.mount === null) {
+      const lastLoad = latest.commands.findLast((command) => command.type === 'load')
+      expect(lastLoad).toBeDefined()
+      expect(latest.ackedLoadSeq).toBe(lastLoad?.seq)
+      return
+    }
+    expect(latest.mount.querySelectorAll('hyperframes-player')).toHaveLength(1)
     expect(previewPlayer()).toBeDefined()
   })
 

@@ -12,7 +12,7 @@ const nodeTests = [
   'src/features/storyboard/!(storyboard.api).test.ts',
   'src/features/storyboard/{editing,film,video-editor}/!(*.api).test.ts',
   'src/features/storyboard/image-edit/*.test.ts',
-  'src/features/storyboard/final-cut/!(canvas-layers|create-final-cut|layer-edits|material-media|preview-document|preview-page|preview-page-patching|preview-sync).test.ts',
+  'src/features/storyboard/final-cut/!(layer-edits|preview-document|preview-page|preview-sync).test.ts',
   'src/features/storyboard/final-cut/composition/!(film).test.ts',
   'src/features/storyboard/final-cut/vendor/**/*.test.ts',
   'src/features/tasks/task-*.test.ts',
