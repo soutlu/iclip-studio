@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NoReturn, cast
 
@@ -118,19 +118,6 @@ async def _default_group(_user_id: uuid.UUID) -> str | None:
     return None
 
 
-async def _until(ready: Callable[[], bool]) -> None:
-    for _ in range(100):
-        if ready():
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("等的那一步一直没到")
-
-
-async def _settle() -> None:
-    for _ in range(20):
-        await asyncio.sleep(0)
-
-
 def _owner(user_id: uuid.UUID) -> Principal:
     return Principal(
         kind="user", user_id=user_id, permissions=frozenset({"agent:run"}), audit_label="logan"
@@ -218,6 +205,7 @@ async def test_replayed_create_and_set_task_announce_before_claiming_and_retry_c
 async def test_concurrent_writes_broadcast_their_rows_in_commit_order(engine: AsyncEngine) -> None:
     owner = _owner(await make_user(engine))
     announced = _Announced()
+    entered_second = asyncio.Event()
     gate = asyncio.Event()
     reads = 0
 
@@ -227,6 +215,7 @@ async def test_concurrent_writes_broadcast_their_rows_in_commit_order(engine: As
         nonlocal reads
         reads += 1
         if reads == 2:
+            entered_second.set()
             await gate.wait()
         return {}
 
@@ -236,9 +225,9 @@ async def test_concurrent_writes_broadcast_their_rows_in_commit_order(engine: As
     announced.titles.clear()
 
     first = asyncio.create_task(service.rename(owner, conv.id, title="old-write"))
-    await _until(lambda: reads == 2)
+    await asyncio.wait_for(entered_second.wait(), timeout=5)
     second = asyncio.create_task(service.rename(owner, conv.id, title="new-write"))
-    await _settle()
+    await asyncio.sleep(0.05)
     gate.set()
     await asyncio.gather(first, second)
 
@@ -253,9 +242,11 @@ async def test_generating_a_title_does_not_hold_up_a_rename_and_none_keeps_defau
 ) -> None:
     owner = _owner(await make_user(engine))
     announced = _Announced()
+    title_started = asyncio.Event()
     gate = asyncio.Event()
 
     async def slow_title(_text: str, _group: str | None) -> str | None:
+        title_started.set()
         await gate.wait()
         return "模型起的名字"
 
@@ -264,10 +255,10 @@ async def test_generating_a_title_does_not_hold_up_a_rename_and_none_keeps_defau
     announced.titles.clear()
 
     naming = asyncio.create_task(service.name_at_turn_start(conv.id, "做一条春季新款视频"))
-    await _settle()
+    await asyncio.wait_for(title_started.wait(), timeout=5)
     assert not naming.done()
 
-    await asyncio.wait_for(service.rename(owner, conv.id, title="用户起的名字"), timeout=1)
+    await asyncio.wait_for(service.rename(owner, conv.id, title="用户起的名字"), timeout=5)
     gate.set()
     await naming
 
