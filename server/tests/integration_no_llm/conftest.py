@@ -41,6 +41,26 @@ from tests.helpers.runtime_backed import (
 )
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
+INTEGRATION_DIR = Path(__file__).resolve().parent
+MAX_LOCAL_FILES = 3
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """本地限流锁：筛选后选中的本目录测试文件超过上限时，在任何夹具执行前中止。
+
+    CI 上（``CI`` 有值）、开发者本人解锁、或只收集不运行时不拦。上限与规则见根 AGENTS.md。
+    """
+    if os.environ.get("CI") or os.environ.get("ALLOW_FULL_TEST") == "1":
+        return
+    if session.config.option.collectonly:
+        return
+    selected = {item.path for item in session.items if item.path.is_relative_to(INTEGRATION_DIR)}
+    if len(selected) > MAX_LOCAL_FILES:
+        raise pytest.UsageError(
+            f"本地一次最多跑 {MAX_LOCAL_FILES} 个集成测试文件，这次选中了 {len(selected)} 个。"
+            "只点名跑你新写或改过的集成测试文件，例如 "
+            "uv run pytest tests/integration_no_llm/agents/test_agent_deps.py；其余交给 CI。"
+        )
 
 
 @pytest.fixture(autouse=True)

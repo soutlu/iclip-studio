@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
+import { checkE2eCommand } from './vite/e2e-test-limit.ts'
 import { resolveMockPort } from './vite/mock-port.ts'
+import { isTestRunLimited } from './vite/test-run-limit.ts'
+
+checkE2eCommand()
 
 // 后端响应由浏览器 MSW 提供：本地跑 dev:mock 便于复用已开的服务，CI 用 mock 构建的 preview，
 // 避免 dev server 按需编译在并行用例下造成首屏超时。端口按 worktree 区分，复用的只会是本检出
@@ -12,7 +16,10 @@ export default defineConfig({
   forbidOnly: CI,
   fullyParallel: true,
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  reporter: CI ? 'github' : 'list',
+  // 数用例的 reporter 排在前面：超限时在 list 打出「Running N tests」之前就退出。
+  reporter: CI
+    ? 'github'
+    : [...(isTestRunLimited() ? [['./vite/e2e-test-limit.ts'] as const] : []), ['list']],
   retries: CI ? 1 : 0,
   // CI 机器 4 核；用例之间靠各自的浏览器上下文与 MSW 隔离，可以并行。
   workers: CI ? 3 : undefined,

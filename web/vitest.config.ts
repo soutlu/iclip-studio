@@ -42,6 +42,7 @@ export default defineConfig({
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
   test: {
+    globalSetup: ['./vite/vitest-file-limit.ts'],
     passWithNoTests: true,
     restoreMocks: true,
     projects: [

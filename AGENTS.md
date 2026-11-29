@@ -19,9 +19,9 @@
 | `make runtime-bump REF=vA.B.C` | 将 `runtime.ref` 更新为 `REF`，检出对应版本并执行 `make lock-sync` |
 | `make dev` | 启动视频后端与 Agent 运行时服务（环境准备见[本地启动](docs/deploy.md#本地启动)） |
 | `make db-upgrade` | 执行后端与运行时两边的 Alembic 数据库迁移（服务启动时不会自动建表） |
-| `make check` | 运行 Python 全套静态检查、单测/集成测试及合同、锁文件与文档检查（CI 自动执行，本地无需全量跑） |
-| `make web-check` | 运行前端全套检查 `pnpm ci:check`（CI 自动执行，本地无需全量跑） |
-| `make test` | 运行 `plugins/video/` 与 `server/` 的单元测试及不依赖真实大模型的集成测试 |
+| `make check` | 运行 Python 全套静态检查、单测/集成测试及合同、锁文件与文档检查（CI 自动执行；本地会被[限流锁](#本地按需验证原则)拦下） |
+| `make web-check` | 运行前端全套检查 `pnpm ci:check`（CI 自动执行；本地会被[限流锁](#本地按需验证原则)拦下） |
+| `make test` | 运行 `plugins/video/` 与 `server/` 的单元测试及不依赖真实大模型的集成测试（本地会被[限流锁](#本地按需验证原则)拦下） |
 | `make test-external` | 运行需要真实外部服务凭证的测试（环境配置与跳过规则见[测试规范](docs/test-design.md)） |
 | `make contract` | 仅导出视频后端的 `contract/openapi.json` |
 | `make contract-sync` | 导出 `contract/openapi.json`，并在 `web/` 生成前端类型与 Zod Schema（`pnpm contract:generate`） |
@@ -47,6 +47,7 @@
 - **修改成片渲染服务（`render/`，或其引用的前端 final-cut 主文件写法、组件目录）**：在 `render/` 目录下执行 `pnpm lint`、`pnpm typecheck` 和 `pnpm test`（若本机未安装 `chrome-headless-shell`，真实渲染集成测试会自动跳过，需在汇报中说明）。
 - **纯文档修改**：运行 `make docs-check`；若修改了 `web/` 目录下的 Markdown，还需在 `web/` 下运行 `pnpm format:check`。
 - **修改 SSO / PMS 登录接入**：必须在本地完整走通一次真实的登录回调流程。
+- **本地限流锁**：本地一次最多跑 10 条端到端用例、3 个 Vitest 测试文件、3 个后端集成测试文件（`server/tests/integration_no_llm/`），按筛选后实际选中的数量计，超了直接报错、一条不跑；端到端测试在本地还不接受 `--reporter`。后端单测、视频插件单测、`render/` 的测试和 `make test-external` 不受限。锁只在本地生效（CI 上不拦）；开发者本人要在本地整套跑时设 `ALLOW_FULL_TEST=1`，代理不得自行设置这个变量，也不得设置 `CI`。
 - **数据库测试安全**：测试只能连接一次性测试库或临时 Schema，`TEST_DATABASE_URL` 严禁指向真实业务数据库（详见[测试规范](docs/test-design.md)）。
 - **密钥泄露扫描（Gitleaks）**：本地提交钩子会扫描暂存区，CI 的 `secrets` 任务会扫描完整 Git 历史。两处共用 [.gitleaks.toml](.gitleaks.toml) 配置；如有误报，只能按「具体文件路径 + 固定测试值」精确放行，禁止将整个测试目录加入白名单。
 
@@ -57,6 +58,14 @@
 | [ci](.github/workflows/ci.yml) | 打开/重开 PR、推送新提交、修改目标分支（仅改标题/正文或合并后的 push 不触发）；发版前手动触发（见[发版与镜像发布](docs/release.md)） | 1. 必查文档链接与 Git 历史密钥泄露。<br>2. 目标为 `main` 的 PR 按改动路径裁剪检查范围：改 `plugins/video` 或 `runtime.ref` 会联动检查插件与 `server`；仅改 `web/*.md` 只查前端格式（运行时自身检查归 Cue）。<br>3. 目标为 `release/*` 的 PR 与手动触发均执行全量检查，最终汇总为 `ci` 状态 |
 | [cache-warm](.github/workflows/cache-warm.yml) | 推送到 `main`（含 PR 合入）、手动触发 | 仅安装依赖并保存缓存，供后续 PR 加速恢复 |
 | [release-images](.github/workflows/release-images.yml) | 推送 `vX.Y.Z` 标签、手动指定分支触发 | 构建并上传后端、运行时、前端、渲染全部四个镜像（见[发版与镜像发布](docs/release.md)） |
+
+### 测试规则
+
+1. **一个行为只在一层测**：前端挂出真实界面、模拟用户操作来测（端到端测试只留跨页面的主流程，纯函数只测复杂计算）；后端的接口行为和数据读写从 HTTP / WebSocket 入口测，连测试用的 Postgres，看响应和落库结果；视频插件调工具入口函数。同一个行为不在多层重复测。
+2. **只验外部结果**：不断言标签名和 DOM 层级、整句文案和标点、内部调用次数；位置不是功能本身时不断言像素坐标。
+3. **重构时可以删失效的旧测试**：只限因为绑死实现细节（内存版仓库、内部状态 Hook、DOM 结构）而失败的测试；PR 说明里逐条写删了哪条、同一行为由哪条外层测试覆盖，找不到覆盖的先补再删。不为迁就旧测试去改代码。
+
+后端与视频插件的测试分层、夹具和数据库环境见[测试规范](docs/test-design.md)。前端各类行为对应的测试层和写法见[前端实现规范](web/docs/frontend-implementation.md#测试)。
 
 ---
 
