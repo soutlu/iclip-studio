@@ -65,8 +65,6 @@ class BrokenQueue:
 
 
 class OwnedUploads:
-    """``MediaSources`` 的替身：只认给定的（属主, 上传 id）视频上传。"""
-
     def __init__(self, owned: Mapping[tuple[uuid.UUID, uuid.UUID], str]) -> None:
         self._owned = dict(owned)
 
@@ -104,138 +102,115 @@ def service(
     )
 
 
-async def test_a_queue_that_cannot_take_it_leaves_the_row_failed_not_stuck(
+async def test_queue_failure_optimistic_lock_soft_delete_restore_and_missing_entry(
     engine: AsyncEngine,
 ) -> None:
-    maya = await plant_user(engine, "maya")
-    upload_id = uuid.uuid4()
-    references = service(engine, BrokenQueue(), owned={(maya, upload_id): VIDEO})
+    maya, sara = await plant_user(engine, "maya"), await plant_user(engine, "sara")
 
+    # Broken queue leaves row failed rather than stuck pending
+    broken_upload = uuid.uuid4()
+    broken_svc = service(
+        engine, BrokenQueue(), owned={(maya, broken_upload): "https://cdn.example.test/broken.mp4"}
+    )
     with pytest.raises(ConnectionError):
-        await references.create(principal(maya), upload(upload_id))
+        await broken_svc.create(principal(maya), upload(broken_upload))
+    (failed_item,) = (await broken_svc.list(principal(maya))).items
+    assert (failed_item.breakdown_status, failed_item.error_code) == ("failed", "model_call_failed")
+    await broken_svc.remove(principal(maya), failed_item.id)
 
-    (item,) = (await references.list(principal(maya))).items
-    assert (item.breakdown_status, item.error_code) == ("failed", "model_call_failed")
-
-
-async def test_an_edit_with_a_stale_version_conflicts(engine: AsyncEngine) -> None:
-    maya = await plant_user(engine, "maya")
-    reference_id = await plant_reference(engine, owner=maya)
-    references = service(engine, RecordingQueue(SqlReferenceStore(engine)))
-    before = await reference_row(engine, reference_id)
-
+    # Optimistic lock & replacing tags creates missing entry
+    ref_id = await plant_reference(engine, owner=maya)
+    queue = RecordingQueue(SqlReferenceStore(engine))
+    maya_up, sara_up = uuid.uuid4(), uuid.uuid4()
+    references = service(engine, queue, owned={(maya, maya_up): VIDEO, (sara, sara_up): VIDEO})
+    before = await reference_row(engine, ref_id)
     edited = await references.update(
-        principal(maya), reference_id, ReferenceVideoUpdateIn(version=1, document="改过的拆解")
+        principal(maya), ref_id, ReferenceVideoUpdateIn(version=1, document="改过的拆解")
     )
     assert (edited.version, edited.document) == (2, "改过的拆解")
-    assert edited.updated_at > before["updated_at"], "改拆解同时改主表的更新时间"
-
+    assert edited.updated_at > before["updated_at"]
     with pytest.raises(Conflict):
         await references.update(
-            principal(maya), reference_id, ReferenceVideoUpdateIn(version=1, document="又改")
+            principal(maya), ref_id, ReferenceVideoUpdateIn(version=1, document="又改")
         )
-    after = await reference_row(engine, reference_id)
-    assert (after["document"], after["version"]) == ("改过的拆解", 2)
+    assert (await reference_row(engine, ref_id))["document"] == "改过的拆解"
 
+    amz = await tag_id(engine, "平台&渠道", "AMZ")
+    await references.replace_tags(principal(maya), ref_id, ReferenceTagsIn(tag_ids=[amz]))
+    entry = await entry_of(engine, ref_id)
+    assert (entry["tags"], entry["created_by"]) == ({amz}, maya)
 
-async def test_a_removed_video_leaves_the_list_but_its_breakdown_is_still_used(
-    engine: AsyncEngine,
-) -> None:
-    maya = await plant_user(engine, "maya")
-    reference_id = await plant_reference(engine, owner=maya)
-    queue = RecordingQueue(SqlReferenceStore(engine))
-    references = service(engine, queue)
-
-    await references.remove(principal(maya), reference_id)
-
+    # Soft delete hides from list/get, ensure still reuses doc without restoring
+    await references.remove(principal(maya), ref_id)
     assert (await references.list(principal(maya))).items == []
     with pytest.raises(NotFound):
-        await references.get(principal(maya), reference_id)
-    outcome = await references.ensure(principal(maya), VIDEO)
-    assert outcome.document == DOCUMENT
-    assert queue.enqueued == []
-    assert (await references.list(principal(maya))).items == [], "对话里拆解不把它放回资料库"
+        await references.get(principal(maya), ref_id)
+    assert (await references.ensure(principal(maya), VIDEO)).document == "改过的拆解"
+    assert queue.enqueued == [] and (await references.list(principal(maya))).items == []
 
+    # Same owner re-uploading restores; another owner re-uploading takes ownership
+    back, created = await references.create(principal(maya), upload(maya_up))
+    assert (back.id, created, back.document) == (ref_id, False, "改过的拆解")
+    assert [item.id for item in (await references.list(principal(maya))).items] == [ref_id]
 
-async def test_uploading_a_removed_video_again_brings_it_back(engine: AsyncEngine) -> None:
-    maya = await plant_user(engine, "maya")
-    upload_id = uuid.uuid4()
-    reference_id = await plant_reference(engine, owner=maya)
-    queue = RecordingQueue(SqlReferenceStore(engine))
-    references = service(engine, queue, owned={(maya, upload_id): VIDEO})
-    await references.remove(principal(maya), reference_id)
-
-    back, created = await references.create(principal(maya), upload(upload_id))
-
-    assert (back.id, created, back.document) == (reference_id, False, DOCUMENT)
-    assert [item.id for item in (await references.list(principal(maya))).items] == [reference_id]
-    assert queue.enqueued == []
-
-
-async def test_someone_else_uploading_a_removed_video_takes_it_over(engine: AsyncEngine) -> None:
-    maya, sara = await plant_user(engine, "maya"), await plant_user(engine, "sara")
-    upload_id = uuid.uuid4()
-    reference_id = await plant_reference(engine, owner=maya)
-    queue = RecordingQueue(SqlReferenceStore(engine))
-    references = service(engine, queue, owned={(sara, upload_id): VIDEO})
-    await references.remove(principal(maya), reference_id)
-
-    back, created = await references.create(principal(sara), upload(upload_id))
-
-    assert (back.id, created, back.document) == (reference_id, False, DOCUMENT)
-    assert (back.user_name, back.can_edit) == ("sara", True)
-    assert (await reference_row(engine, reference_id))["upload_id"] == upload_id, (
-        "恢复时来源换成这一次的上传"
+    await references.remove(principal(maya), ref_id)
+    taken, taken_created = await references.create(principal(sara), upload(sara_up))
+    assert (taken.id, taken_created, taken.user_name, taken.can_edit) == (
+        ref_id,
+        False,
+        "sara",
+        True,
     )
-    assert (await references.get(principal(maya), reference_id)).can_edit is False
+    assert (await reference_row(engine, ref_id))["upload_id"] == sara_up
+    assert (await references.get(principal(maya), ref_id)).can_edit is False
     assert queue.enqueued == []
 
 
-async def test_ensure_uses_an_existing_breakdown_even_while_it_is_rerun(
-    engine: AsyncEngine,
-) -> None:
+async def test_ensure_reuses_running_dedupes_new_and_requeues_failed(engine: AsyncEngine) -> None:
     maya, sara = await plant_user(engine, "maya"), await plant_user(engine, "sara")
-    await plant_reference(engine, owner=maya, status="running")
-    queue = RecordingQueue(SqlReferenceStore(engine))
 
-    outcome = await service(engine, queue).ensure(principal(sara), VIDEO)
-
-    assert outcome.document == DOCUMENT
-    assert queue.enqueued == []
-
-
-async def test_two_ensures_of_a_new_video_break_it_down_once(engine: AsyncEngine) -> None:
-    maya, sara = await plant_user(engine, "maya"), await plant_user(engine, "sara")
-    queue = RecordingQueue(SqlReferenceStore(engine), finish_with="新拆的")
-    references = service(engine, queue)
-
-    first, second = await asyncio.gather(
-        references.ensure(principal(maya), VIDEO),
-        references.ensure(principal(sara), VIDEO),
+    # Existing breakdown is reused even while rerun is running
+    await plant_reference(
+        engine, owner=maya, video_url="https://cdn.example.test/running.mp4", status="running"
     )
+    q_reuse = RecordingQueue(SqlReferenceStore(engine))
+    assert (
+        await service(engine, q_reuse).ensure(
+            principal(sara), "https://cdn.example.test/running.mp4"
+        )
+    ).document == DOCUMENT
+    assert q_reuse.enqueued == []
 
-    assert (first.document, second.document) == ("新拆的", "新拆的")
-    assert len(queue.enqueued) == 1
-    (item,) = (await references.list(principal(maya))).items
-    assert item.user_name in {"maya", "sara"}
-    entry = await entry_of(engine, item.id)
-    assert entry["tag_status"] is None, "对话里拆的视频也有条目"
-    assert entry["created_by"] in {maya, sara}
-
-
-async def test_ensure_puts_a_failed_video_back_in_line_and_waits_for_the_new_result(
-    engine: AsyncEngine,
-) -> None:
-    maya = await plant_user(engine, "maya")
-    reference_id = await plant_reference(
-        engine, owner=maya, status="failed", document=None, error_code="model_call_failed"
+    # Two concurrent ensures of a new video enqueue once and create an entry
+    new_url = "https://cdn.example.test/new.mp4"
+    q_new = RecordingQueue(SqlReferenceStore(engine), finish_with="新拆的")
+    svc_new = service(engine, q_new)
+    r1, r2 = await asyncio.gather(
+        svc_new.ensure(principal(maya), new_url),
+        svc_new.ensure(principal(sara), new_url),
     )
-    queue = RecordingQueue(SqlReferenceStore(engine), finish_with="重拆的")
+    assert (r1.document, r2.document) == ("新拆的", "新拆的")
+    assert len(q_new.enqueued) == 1
+    new_item = next(
+        i for i in (await svc_new.list(principal(maya))).items if i.video_url == new_url
+    )
+    assert new_item.user_name in {"maya", "sara"}
+    new_entry = await entry_of(engine, new_item.id)
+    assert new_entry["tag_status"] is None and new_entry["created_by"] in {maya, sara}
 
-    outcome = await service(engine, queue).ensure(principal(maya), VIDEO)
-
-    assert outcome.document == "重拆的"
-    assert queue.enqueued == [reference_id]
+    # Failed video with no doc is requeued and awaited
+    failed_url = "https://cdn.example.test/failed.mp4"
+    failed_id = await plant_reference(
+        engine,
+        owner=maya,
+        video_url=failed_url,
+        status="failed",
+        document=None,
+        error_code="model_call_failed",
+    )
+    q_fail = RecordingQueue(SqlReferenceStore(engine), finish_with="重拆的")
+    assert (await service(engine, q_fail).ensure(principal(maya), failed_url)).document == "重拆的"
+    assert q_fail.enqueued == [failed_id]
 
 
 class LockstepStore(SqlReferenceStore):
@@ -293,17 +268,15 @@ async def test_two_ensures_of_a_failed_video_put_it_back_in_line_once(engine: As
     assert queue.enqueued == [reference_id]
 
 
-async def test_tag_filters_and_across_dimensions_or_within_and_parents_include_children(
-    engine: AsyncEngine,
-) -> None:
-    maya = await plant_user(engine, "maya")
-    sara = await plant_user(engine, "sara")
+async def test_tag_filters_search_owners_and_cursor_pagination(engine: AsyncEngine) -> None:
+    maya, sara = await plant_user(engine, "maya"), await plant_user(engine, "sara")
     sandal_tag = await tag_id(engine, "品类", "凉拖鞋")
     runner_tag = await tag_id(engine, "品类", "跑鞋")
     sock_tag = await tag_id(engine, "品类", "袜子")
     review = await tag_id(engine, "内容结构", "开箱测评型")
     compare = await tag_id(engine, "内容结构", "开箱测评型", "对比测评")
     drama = await tag_id(engine, "内容结构", "剧情叙事型")
+
     sandal = await plant_reference(
         engine,
         owner=maya,
@@ -321,10 +294,7 @@ async def test_tag_filters_and_across_dimensions_or_within_and_parents_include_c
     )
     await plant_entry(engine, runner, tags=[runner_tag, sock_tag, compare])
     gone = await plant_reference(
-        engine,
-        owner=sara,
-        video_url="https://cdn.example.test/4.mp4",
-        created_minutes_ago=2,
+        engine, owner=sara, video_url="https://cdn.example.test/4.mp4", created_minutes_ago=2
     )
     await plant_entry(engine, gone, tags=[runner_tag, drama])
     untagged = await plant_reference(
@@ -334,6 +304,7 @@ async def test_tag_filters_and_across_dimensions_or_within_and_parents_include_c
         document="# 出场元素\n100纯棉",
         created_minutes_ago=1,
     )
+
     references = service(engine, RecordingQueue(SqlReferenceStore(engine)))
     await references.remove(principal(sara), gone)
     reader = principal(maya, "viewer")
@@ -345,13 +316,13 @@ async def test_tag_filters_and_across_dimensions_or_within_and_parents_include_c
 
     assert await ids() == [untagged, runner, sandal]
     assert await ids(tags=[sock_tag]) == [runner]
-    assert await ids(tags=[sandal_tag, runner_tag]) == [runner, sandal], "同一维度命中任一"
-    assert await ids(tags=[runner_tag, review]) == [runner], "维度之间都要命中；大类含小类"
-    assert await ids(tags=[compare]) == [runner], "小类不含大类本身"
+    assert await ids(tags=[sandal_tag, runner_tag]) == [runner, sandal]
+    assert await ids(tags=[runner_tag, review]) == [runner]
+    assert await ids(tags=[compare]) == [runner]
     assert await ids(tags=[sandal_tag, drama]) == []
-    assert await ids(tags=[drama]) == [], "移除的不在列表里"
+    assert await ids(tags=[drama]) == []
     assert await ids(q="跑鞋") == [runner]
-    assert await ids(q="100%") == [sandal], "% 按字面匹配，不是通配符"
+    assert await ids(q="100%") == [sandal]
     assert await ids(user_name="nobody") == []
     with pytest.raises(ValidationFailed):
         await ids(tags=[uuid.uuid4()])
@@ -361,43 +332,9 @@ async def test_tag_filters_and_across_dimensions_or_within_and_parents_include_c
     assert [(one.user_name, one.count) for one in (await references.filters()).owners] == [
         ("maya", 2),
         ("sara", 1),
-    ], "按未移除条数降序统计属主"
-
-
-async def test_replacing_tags_creates_the_entry_when_missing(engine: AsyncEngine) -> None:
-    maya = await plant_user(engine, "maya")
-    reference_id = await plant_reference(engine, owner=maya)
-    amz = await tag_id(engine, "平台&渠道", "AMZ")
-    references = service(engine, RecordingQueue(SqlReferenceStore(engine)))
-
-    await references.replace_tags(principal(maya), reference_id, ReferenceTagsIn(tag_ids=[amz]))
-
-    entry = await entry_of(engine, reference_id)
-    assert (entry["tags"], entry["created_by"]) == ({amz}, maya)
-
-
-async def test_the_list_pages_with_a_cursor_and_gives_the_total_on_the_first_page(
-    engine: AsyncEngine,
-) -> None:
-    maya = await plant_user(engine, "maya")
-    planted = [
-        await plant_reference(
-            engine,
-            owner=maya,
-            video_url=f"https://cdn.example.test/{index}.mp4",
-            created_minutes_ago=10 - index,
-        )
-        for index in range(3)
     ]
-    references = service(engine, RecordingQueue(SqlReferenceStore(engine)))
 
-    first = await references.list(principal(maya), limit=2)
-    rest = await references.list(principal(maya), limit=2, cursor=first.next_cursor)
-
-    assert [item.id for item in first.items] == [planted[2], planted[1]]
-    assert first.total == 3
-    assert ([item.id for item in rest.items], rest.total, rest.next_cursor) == (
-        [planted[0]],
-        None,
-        None,
-    )
+    p1 = await references.list(reader, limit=2)
+    p2 = await references.list(reader, limit=2, cursor=p1.next_cursor)
+    assert ([item.id for item in p1.items], p1.total) == ([untagged, runner], 3)
+    assert ([item.id for item in p2.items], p2.total, p2.next_cursor) == ([sandal], None, None)

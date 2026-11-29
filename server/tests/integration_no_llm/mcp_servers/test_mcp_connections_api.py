@@ -97,7 +97,9 @@ async def states(client: httpx.AsyncClient, **params: str) -> dict[str, str]:
     return {one["serverId"]: one["state"] for one in listed.json()["items"]}
 
 
-async def test_member_connects_as_themselves_with_the_configured_callback(
+async def test_mcp_connections_oauth_agent_draft_filters_and_conversation_guards(
+    app: FastAPI,
+    engine: AsyncEngine,
     client: httpx.AsyncClient,
     member: httpx.AsyncClient,
     migrated_pg: str,
@@ -107,12 +109,11 @@ async def test_member_connects_as_themselves_with_the_configured_callback(
     await create(client, per_user("calc"))
     await create(client, {**per_user("shared"), "authMode": "shared"})
 
+    # OAuth authorize, callback URL protection, complete, isolation, disconnect
     assert await states(member) == {"calc": "none"}
-
     started = await member.post(
         "/mcp-connections/calc/authorize",
         params={"redirectUri": "https://evil.test/steal"},
-        # Origin 要过写请求的来源检查，只能是请求自己的 Host；它与配置的回调地址不同。
         headers={"Origin": "http://test", "Referer": "https://evil.test/page"},
         json={"redirectUri": "https://evil.test/steal"},
     )
@@ -120,38 +121,27 @@ async def test_member_connects_as_themselves_with_the_configured_callback(
     sent = authorization_query(started.json()["authorizationUrl"])["redirect_uri"]
     assert sent == CALLBACK
     assert list(auth_server.redirect_uris.values()) == [[CALLBACK]]
-    shown = await client.get("/mcp-servers:callback-url")
-    assert shown.status_code == 200, shown.text
-    assert shown.json() == {"callbackUrl": sent}
+    assert (await client.get("/mcp-servers:callback-url")).json() == {"callbackUrl": sent}
     assert (await member.get("/mcp-servers:callback-url")).status_code == 403
 
-    # 运行时拒绝的错误码原样透传给前端
     expired = await member.post("/mcp-connections/complete", json={"state": "nope", "code": "x"})
-    assert expired.status_code == 409
-    assert expired.json()["code"] == "mcp_sign_in_expired"
+    assert (expired.status_code, expired.json()["code"]) == (409, "mcp_sign_in_expired")
 
     state, code = auth_server.consent(started.json()["authorizationUrl"], email="mia@corp.test")
     done = await member.post(
         "/mcp-connections/complete", json={"state": state, "code": code, "iss": ISSUER}
     )
-    assert done.status_code == 200, done.text
+    assert done.status_code == 200
     assert done.json() == {"serverId": "calc", "name": "calc", "account": "mia@corp.test"}
 
-    listed = await member.get("/mcp-connections")
-    (mine,) = listed.json()["items"]
+    (mine,) = (await member.get("/mcp-connections")).json()["items"]
     assert (mine["state"], mine["account"]) == ("connected", "mia@corp.test")
     assert "surveys:read" in mine["scopes"] and mine["connectedAt"] is not None
     assert await states(client) == {"calc": "none"}
-
     assert (await member.delete("/mcp-connections/calc")).status_code == 204
     assert await states(member) == {"calc": "none"}
 
-
-async def test_agent_filter_and_the_draft_listing_for_managers(
-    client: httpx.AsyncClient, member: httpx.AsyncClient, migrated_pg: str
-) -> None:
-    await login_as_root(client, migrated_pg)
-    await create(client, per_user("calc"))
+    # Agent & draft filter
     await create(client, per_user("other"))
     assert (await client.post("/agents", json={"id": "director", "name": "导演"})).is_success
     tools = [
@@ -162,9 +152,7 @@ async def test_agent_filter_and_the_draft_listing_for_managers(
         "/agents/director/draft",
         json={"config": {"schema_version": 1, "tools": tools}, "skillIds": [], "lockVersion": 0},
     )
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["draft"]["config"]["tools"] == tools
-
+    assert saved.status_code == 200 and saved.json()["draft"]["config"]["tools"] == tools
     assert await states(client, agentId="director", draft="true") == {"other": "none"}
     assert await states(member, agentId="director") == {}
     assert (
@@ -172,51 +160,21 @@ async def test_agent_filter_and_the_draft_listing_for_managers(
     ).status_code == 403
     assert (await member.get("/mcp-connections", params={"agentId": "nobody"})).status_code == 404
 
-
-async def seed_writer(app: FastAPI, engine: AsyncEngine) -> None:
+    # Conversation scoping & query parameter mutual exclusion
     await seed_agents(config_services_of(app), engine, (AgentSeed(WRITER),))
-
-
-async def open_preview(client: httpx.AsyncClient) -> str:
-    opened = await client.post(f"/agents/{WRITER}/previews")
-    assert opened.status_code == 201, opened.text
-    return str(opened.json()["id"])
-
-
-async def test_other_peoples_conversations_are_not_found(
-    app: FastAPI,
-    engine: AsyncEngine,
-    client: httpx.AsyncClient,
-    member: httpx.AsyncClient,
-    migrated_pg: str,
-) -> None:
-    await login_as_root(client, migrated_pg)
-    await create(client, per_user("calc"))
-    await seed_writer(app, engine)
     theirs = await new_conversation(member, WRITER)
-    preview = await open_preview(client)
+    preview = str((await client.post(f"/agents/{WRITER}/previews")).json()["id"])
     assert (await client.get(f"/conversations/{theirs}")).status_code == 200
-
-    for asker, conversation_id in (
-        (client, theirs),
-        (member, preview),
-        (member, str(uuid.uuid4())),
-    ):
-        refused = await asker.get("/mcp-connections", params={"conversationId": conversation_id})
-        assert refused.status_code == 404, refused.text
-
-
-@pytest.mark.parametrize(
-    "extra", [{"agentId": WRITER}, {"draft": "true"}], ids=["agent-id", "draft"]
-)
-async def test_a_conversation_id_goes_alone(
-    member: httpx.AsyncClient, extra: dict[str, str]
-) -> None:
-    refused = await member.get(
-        "/mcp-connections", params={"conversationId": str(uuid.uuid4()), **extra}
-    )
-
-    assert refused.status_code == 422, refused.text
+    for asker, cid in ((client, theirs), (member, preview), (member, str(uuid.uuid4()))):
+        assert (
+            await asker.get("/mcp-connections", params={"conversationId": cid})
+        ).status_code == 404
+    for extra in ({"agentId": WRITER}, {"draft": "true"}):
+        assert (
+            await member.get(
+                "/mcp-connections", params={"conversationId": str(uuid.uuid4()), **extra}
+            )
+        ).status_code == 422
 
 
 @pytest.mark.parametrize("sso_on", [False])
@@ -227,7 +185,6 @@ async def test_sign_in_needs_the_configured_front_end_address(
     await create(client, per_user("calc"))
 
     refused = await member.post("/mcp-connections/calc/authorize")
-
     assert refused.status_code == 409
     assert refused.json()["code"] == "mcp_callback_unconfigured"
     assert await states(member) == {"calc": "none"}

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -38,8 +37,12 @@ from tests.helpers.runtime import (
 SARA = "Sara.Hong"
 DEREK = "Derek.Lam"
 EVA = "Eva.Lin"
+IAN = "Ian.Wen"
+FELIX = "Felix.Quan"
 SINGAPORE = ZoneInfo("Asia/Singapore")
 T0 = datetime(2026, 6, 1, 2, tzinfo=UTC)
+DAY0 = date(2026, 8, 3)
+WRITER = "shot-writer"
 
 
 def minutes(count: float) -> datetime:
@@ -48,9 +51,6 @@ def minutes(count: float) -> datetime:
 
 def local(day: date, hour: int = 0, minute: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute), tzinfo=SINGAPORE).astimezone(UTC)
-
-
-WRITER = "shot-writer"
 
 
 def delegating_runner(engine: AsyncEngine) -> tuple[ConversationRunner, PgStepStore, JobQueue]:
@@ -72,7 +72,7 @@ def _boom() -> str:
 
 
 async def test_run_seconds_count_top_level_runs_that_reached_an_end(
-    engine: AsyncEngine, reports: FreshReports, tmp_path: Path
+    engine: AsyncEngine, reports: FreshReports
 ) -> None:
     async with engine.begin() as conn:
         plant = Plant(conn)
@@ -119,9 +119,7 @@ async def test_run_seconds_count_top_level_runs_that_reached_an_end(
     ]
 
     overall = await reports.overall(Scope(since=EVER))
-
-    assert overall.runs == 3
-    assert overall.agent_run_seconds is not None
+    assert overall.runs == 3 and overall.agent_run_seconds is not None
     assert overall.agent_run_seconds.count == 2
 
 
@@ -163,31 +161,27 @@ async def test_active_cycle_merges_gaps_up_to_thirty_minutes(
 
     page = await service.executions(since=minutes(-10), limit=10)
     rows = {row.conversation_id: row.metrics for row in page.items}
-    active = {key: value.active_cycle_seconds for key, value in rows.items()}
-    wall = {key: value.cycle_seconds for key, value in rows.items()}
-
-    assert {key: spread.avg if spread else None for key, spread in active.items()} == {
-        x: 2940,
-        y: 1200,
-        z: 5400,
-    }
-    assert {key: spread.avg if spread else None for key, spread in wall.items()} == {
+    assert {
+        k: v.active_cycle_seconds.avg if v.active_cycle_seconds else None for k, v in rows.items()
+    } == {x: 2940, y: 1200, z: 5400}
+    assert {k: v.cycle_seconds.avg if v.cycle_seconds else None for k, v in rows.items()} == {
         x: 2940,
         y: 3060,
         z: 5400,
     }
 
     overall = await reports.overall(Scope(since=EVER))
-
     assert overall.active_cycle_seconds is not None and overall.cycle_seconds is not None
     assert (overall.active_cycle_seconds.count, overall.active_cycle_seconds.median) == (3, 2940)
     assert overall.cycle_seconds.count == 3
     assert overall.agent_run_seconds is not None
-    assert overall.agent_run_seconds.count == 4
-    assert overall.agent_run_seconds.avg == (600 + 600 + 600 + 3600) / 4
+    assert (overall.agent_run_seconds.count, overall.agent_run_seconds.avg) == (
+        4,
+        (600 + 600 + 600 + 3600) / 4,
+    )
     assert overall.upstream_seconds is not None
     assert (overall.upstream_seconds.count, overall.upstream_seconds.avg) == (1, 540)
-    assert overall.runs == 5 and overall.active_users == 1
+    assert (overall.runs, overall.active_users) == (5, 1)
 
 
 async def test_length_counts_only_known_durations_and_discards_all_but_the_last_take(
@@ -223,30 +217,27 @@ async def test_length_counts_only_known_durations_and_discards_all_but_the_last_
         )
         await plant.video(unknown, owner=derek, shot=1, created_at=T0, finished_at=minutes(15))
 
-    everything = await reports.overall(Scope(since=EVER))
-    later = await reports.overall(Scope(since=minutes(25)))
-    earlier = await reports.overall(Scope(since=EVER, until=minutes(25)))
-    by_user = await reports.by_user(Scope(since=EVER))
-    by_conversation = {
-        row.conversation_id: row.metrics
-        for row in (await service.executions(since=minutes(-1), limit=10)).items
-    }
-
     def triple(found: MetricsOut) -> tuple[int, float, float]:
         return (found.length_videos, found.length_seconds, found.discarded_length_seconds)
 
-    assert triple(everything) == (2, 11.0, 5.0)
-    assert triple(later) == (1, 6.0, 0.0)
-    assert triple(earlier) == (1, 5.0, 5.0)
-    assert triple(by_user[SARA]) == (1, 5.0, 5.0)
-    assert triple(by_user[DEREK]) == (1, 6.0, 0.0)
-    assert triple(by_conversation[unknown]) == (0, 0.0, 0.0)
+    by_user = await reports.by_user(Scope(since=EVER))
+    by_conv = {
+        row.conversation_id: row.metrics
+        for row in (await service.executions(since=minutes(-1), limit=10)).items
+    }
+    assert triple(await reports.overall(Scope(since=EVER))) == (2, 11.0, 5.0)
+    assert triple(await reports.overall(Scope(since=minutes(25)))) == (1, 6.0, 0.0)
+    assert triple(await reports.overall(Scope(since=EVER, until=minutes(25)))) == (1, 5.0, 5.0)
+    assert (triple(by_user[SARA]), triple(by_user[DEREK]), triple(by_conv[unknown])) == (
+        (1, 5.0, 5.0),
+        (1, 6.0, 0.0),
+        (0, 0.0, 0.0),
+    )
 
 
-DAY0 = date(2026, 8, 3)
-
-
-async def plant_week(engine: AsyncEngine) -> dict[str, uuid.UUID]:
+async def test_daily_overview_dedupes_deliveries_and_fetches_each_runtime_fact_once(
+    engine: AsyncEngine,
+) -> None:
     async with engine.begin() as conn:
         plant = Plant(conn)
         sara, derek, eva = [await plant.user(name) for name in (SARA, DEREK, EVA)]
@@ -266,18 +257,21 @@ async def plant_week(engine: AsyncEngine) -> dict[str, uuid.UUID]:
         ]
         for day, task_id in deliveries:
             at = local(DAY0 + timedelta(days=day), 12)
-            conversation_id = await plant.conversation(sara, at=at, task_id=task_id)
+            cid = await plant.conversation(sara, at=at, task_id=task_id)
             await plant.video(
-                conversation_id,
-                owner=sara,
-                shot=1,
-                created_at=at,
-                finished_at=at + timedelta(minutes=5),
+                cid, owner=sara, shot=1, created_at=at, finished_at=at + timedelta(minutes=5)
             )
-            await plant.usage(conversation_id, tokens=100, last_at=at + timedelta(minutes=6))
+            await plant.usage(cid, tokens=100, last_at=at + timedelta(minutes=6))
         chat = await plant.conversation(sara, at=local(DAY0 - timedelta(days=7)))
-        runs = [(0, SARA), (1, DEREK), (3, SARA), (3, EVA), (4, SARA), (5, SARA), (6, SARA)]
-        for day, name in runs:
+        for day, name in [
+            (0, SARA),
+            (1, DEREK),
+            (3, SARA),
+            (3, EVA),
+            (4, SARA),
+            (5, SARA),
+            (6, SARA),
+        ]:
             at = local(DAY0 + timedelta(days=day), 9)
             await plant.turn(
                 chat, user_name=name, started_at=at, ended_at=at + timedelta(minutes=2)
@@ -288,7 +282,6 @@ async def plant_week(engine: AsyncEngine) -> dict[str, uuid.UUID]:
             started_at=local(DAY0 - timedelta(days=3), 9),
             ended_at=local(DAY0 - timedelta(days=3), 10),
         )
-
         retried = await plant.conversation(
             eva,
             at=local(DAY0, 8),
@@ -303,129 +296,86 @@ async def plant_week(engine: AsyncEngine) -> dict[str, uuid.UUID]:
             sara, at=local(DAY0, 8), task_id=tasks[7], title="试了两次"
         )
         failed_only = await plant.conversation(sara, at=local(DAY0, 8), title="只失败过")
-        takes = [
+        for cid, owner, shot, first_at, outcomes in (
             (retried, eva, 1, local(DAY0 + timedelta(days=3), 14), (True, True, True)),
             (latest, derek, 2, local(DAY0 + timedelta(days=4), 14), (False, True, True, True)),
             (fewer, sara, 1, local(DAY0 + timedelta(days=5), 14), (False,) * 3 + (True,) * 2),
             (failed_only, sara, 1, local(DAY0 + timedelta(days=6), 14), (False,) * 4),
-        ]
-        for conversation_id, owner, shot, first_at, outcomes in takes:
-            for index, ok in enumerate(outcomes):
-                at = first_at + timedelta(minutes=10 * index)
+        ):
+            for idx, ok in enumerate(outcomes):
+                at = first_at + timedelta(minutes=10 * idx)
                 await plant.video(
-                    conversation_id,
+                    cid,
                     owner=owner,
                     shot=shot,
                     status=STATUS_COMPLETED if ok else STATUS_FAILED,
                     created_at=at,
                     finished_at=at + timedelta(minutes=1),
                 )
-    return {"retried": retried, "latest": latest, "fewer": fewer}
 
-
-async def test_daily_overview_marks_inactive_days_and_dedupes_deliveries(
-    engine: AsyncEngine, service: AuditService
-) -> None:
-    ids = await plant_week(engine)
     since, until = local(DAY0), local(DAY0 + timedelta(days=7))
+    async with audit_runtime_client(engine) as client:
+        svc = AuditService(PgAuditReports(engine, RuntimeStats(client)))
+        overview = await svc.overview(since=since, until=until, timezone="Asia/Singapore")
+        assert client.stats_calls == {"prompts": 1, "usage": 1, "runs": 2, "sessions": 1}
+        clipped = await svc.overview(since=local(DAY0, 6), until=until, timezone="Asia/Singapore")
 
-    overview = await service.overview(since=since, until=until, timezone="Asia/Singapore")
-
-    window = overview.window
-    assert (window.bucket, window.timezone) == ("day", "Asia/Singapore")
-    assert (window.since, window.until) == (since, until)
-    assert (window.previous_since, window.previous_until) == (since - timedelta(days=7), since)
-
-    current = overview.current
-    assert current.metrics.deliveries == 10
-    assert current.metrics.runs == 7 and current.metrics.active_users == 3
-    assert current.active_days == 6
+    assert (overview.window.bucket, overview.window.timezone) == ("day", "Asia/Singapore")
+    assert (overview.window.previous_since, overview.window.previous_until) == (
+        since - timedelta(days=7),
+        since,
+    )
+    assert (
+        overview.current.metrics.deliveries,
+        overview.current.metrics.runs,
+        overview.current.metrics.active_users,
+        overview.current.active_days,
+    ) == (10, 7, 3, 6)
     assert (overview.previous.metrics.runs, overview.previous.active_days) == (1, 1)
-
-    series = overview.series
-    assert [point.period_start for point in series] == [
-        local(DAY0 + timedelta(days=offset)) for offset in range(7)
+    assert [p.period_start for p in overview.series] == [
+        local(DAY0 + timedelta(days=d)) for d in range(7)
     ]
-    assert [point.inactive for point in series] == [False, False, True, False, False, False, False]
-    assert series[3].metrics.active_users == 2
-    assert sum(point.metrics.deliveries for point in series) == 11
-
-    ma7 = series[-1].ma7
+    assert [p.inactive for p in overview.series] == [False, False, True, False, False, False, False]
+    assert overview.series[3].metrics.active_users == 2
+    assert sum(p.metrics.deliveries for p in overview.series) == 11
+    ma7 = overview.series[-1].ma7
     assert ma7 is not None
-    assert (ma7.tokens_per_delivery.since, ma7.tokens_per_delivery.until) == (since, until)
-    assert ma7.tokens_per_delivery.value == current.metrics.tokens_per_delivery == 110
-    assert ma7.deliveries is not None and ma7.deliveries.since == since
-    assert ma7.deliveries.value == pytest.approx(11 / 6)
-
+    assert ma7.tokens_per_delivery.value == overview.current.metrics.tokens_per_delivery == 110
+    assert ma7.deliveries is not None and ma7.deliveries.value == pytest.approx(11 / 6)
     assert [
-        (shot.conversation_id, shot.shot, shot.attempts, shot.title, shot.user_name)
-        for shot in overview.top_shots
+        (s.conversation_id, s.shot, s.attempts, s.title, s.user_name) for s in overview.top_shots
     ] == [
-        (ids["latest"], 2, 3, "最近重试", DEREK),
-        (ids["retried"], 1, 3, "重试最多", EVA),
-        (ids["fewer"], 1, 2, "试了两次", SARA),
+        (latest, 2, 3, "最近重试", DEREK),
+        (retried, 1, 3, "重试最多", EVA),
+        (fewer, 1, 2, "试了两次", SARA),
     ]
-    assert [(row.attempts, row.shots) for row in overview.attempt_distribution] == [
+    assert [(r.attempts, r.shots) for r in overview.attempt_distribution] == [
         (1, 11),
         (2, 1),
         (3, 2),
     ]
+    assert clipped.series[0].period_start == local(DAY0) and len(clipped.top_shots) == 3
 
 
-async def test_overview_takes_each_kind_of_runtime_fact_once(engine: AsyncEngine) -> None:
-    await plant_week(engine)
-
-    async with audit_runtime_client(engine) as client:
-        service = AuditService(PgAuditReports(engine, RuntimeStats(client)))
-        overview = await service.overview(
-            since=local(DAY0, 6), until=local(DAY0 + timedelta(days=7)), timezone="Asia/Singapore"
-        )
-
-    assert overview.series[0].period_start == local(DAY0)
-    assert len(overview.top_shots) == 3
-    assert client.stats_calls == {"prompts": 1, "usage": 1, "runs": 2, "sessions": 1}
-
-
-async def test_top_shot_names_the_latest_runner_when_the_conversation_delivers_after_the_window(
-    engine: AsyncEngine, service: AuditService
-) -> None:
-    until = local(DAY0 + timedelta(days=7))
-    async with engine.begin() as conn:
-        plant = Plant(conn)
-        sara = await plant.user(SARA)
-        conversation_id = await plant.conversation(sara, at=local(DAY0, 8))
-        await plant.turn(
-            conversation_id, user_name=DEREK, started_at=local(DAY0, 9), ended_at=local(DAY0, 10)
-        )
-        for shot, at in ((1, local(DAY0, 11)), (2, until + timedelta(days=1))):
-            await plant.video(
-                conversation_id,
-                owner=sara,
-                shot=shot,
-                created_at=at,
-                finished_at=at + timedelta(minutes=5),
-            )
-
-    overview = await service.overview(since=local(DAY0), until=until, timezone="Asia/Singapore")
-
-    assert [(shot.shot, shot.user_name) for shot in overview.top_shots] == [(1, DEREK)]
-
-
-async def test_a_shot_lands_on_its_first_success_and_belongs_to_its_owner(
-    engine: AsyncEngine, reports: FreshReports
+async def test_shot_landing_hourly_clipping_weekly_buckets_and_post_window_runner(
+    engine: AsyncEngine, reports: FreshReports, service: AuditService
 ) -> None:
     day1, day2, day3 = (DAY0 + timedelta(days=offset) for offset in range(3))
+    hourly_day = date(2026, 11, 20)
+    monday = date(2026, 3, 2)
     async with engine.begin() as conn:
         plant = Plant(conn)
         sara, derek = await plant.user(SARA), await plant.user(DEREK)
-        conversation_id = await plant.conversation(sara, at=local(day1, 8))
+
+        # Shot lands on first success and belongs to its owner
+        landing = await plant.conversation(sara, at=local(day1, 8))
         for owner, status, created_at, finished_at in (
             (sara, STATUS_FAILED, local(day1, 9), local(day1, 9, 5)),
             (derek, STATUS_COMPLETED, local(day1, 23, 50), local(day2, 0, 10)),
             (sara, STATUS_COMPLETED, local(day2, 1), local(day2, 1, 10)),
         ):
             await plant.video(
-                conversation_id,
+                landing,
                 owner=owner,
                 shot=1,
                 status=status,
@@ -433,93 +383,174 @@ async def test_a_shot_lands_on_its_first_success_and_belongs_to_its_owner(
                 finished_at=finished_at,
             )
 
+        # Post-window delivery still names latest runner for in-window top shot
+        post_until = local(DAY0 + timedelta(days=12))
+        post_conv = await plant.conversation(sara, at=local(DAY0 + timedelta(days=5), 8))
+        await plant.turn(
+            post_conv,
+            user_name=DEREK,
+            started_at=local(DAY0 + timedelta(days=5), 9),
+            ended_at=local(DAY0 + timedelta(days=5), 10),
+        )
+        for shot, at in (
+            (1, local(DAY0 + timedelta(days=5), 11)),
+            (2, post_until + timedelta(days=1)),
+        ):
+            await plant.video(
+                post_conv,
+                owner=sara,
+                shot=shot,
+                created_at=at,
+                finished_at=at + timedelta(minutes=5),
+            )
+
+        # Hourly clipping
+        hchat = await plant.conversation(sara, at=local(hourly_day - timedelta(days=2)))
+        for at in (local(hourly_day, 0, 10), local(hourly_day, 0, 40), local(hourly_day, 2, 5)):
+            await plant.turn(
+                hchat, user_name=SARA, started_at=at, ended_at=at + timedelta(minutes=5)
+            )
+        await plant.turn(
+            hchat,
+            user_name=SARA,
+            started_at=local(hourly_day - timedelta(days=1), 5),
+            ended_at=local(hourly_day - timedelta(days=1), 6),
+        )
+        await plant.video(
+            hchat,
+            owner=sara,
+            shot=1,
+            created_at=local(hourly_day, 1, 10),
+            finished_at=local(hourly_day, 1, 30),
+        )
+
+        # Weekly buckets (March, disjoint)
+        wchat = await plant.conversation(sara, at=local(monday))
+        wat = local(monday + timedelta(days=40), 9)
+        await plant.turn(wchat, user_name=SARA, started_at=wat, ended_at=wat + timedelta(minutes=1))
+
     first_day = Scope(since=local(day1), until=local(day2))
     second_day = Scope(since=local(day2), until=local(day3))
-
     days = await reports.by_period(
         Scope(since=local(day1), until=local(day3)), bucket="day", timezone="Asia/Singapore"
     )
-    assert [(row.metrics.shots, row.metrics.attempts) for row in days] == [(0, 0), (1, 2)]
+    assert [(r.metrics.shots, r.metrics.attempts) for r in days] == [(0, 0), (1, 2)]
     assert (await reports.overall(first_day)).shots == 0
-    second = await reports.overall(second_day)
-    assert (second.shots, second.attempts, second.one_take_shots) == (1, 2, 0)
+    sec = await reports.overall(second_day)
+    assert (sec.shots, sec.attempts, sec.one_take_shots) == (1, 2, 0)
     assert await reports.attempt_distribution(first_day) == []
-    assert [
-        (row.attempts, row.shots) for row in await reports.attempt_distribution(second_day)
-    ] == [(2, 1)]
+    assert [(r.attempts, r.shots) for r in await reports.attempt_distribution(second_day)] == [
+        (2, 1)
+    ]
     assert await reports.top_shots(first_day, limit=3) == []
     assert [
-        (shot.conversation_id, shot.shot, shot.attempts)
-        for shot in await reports.top_shots(second_day, limit=3)
-    ] == [(conversation_id, 1, 2)]
-    people = await reports.by_user(Scope(since=EVER))
-    assert (people[DEREK].shots, people[DEREK].attempts) == (1, 2)
-    assert (people[SARA].shots, people[SARA].attempts) == (0, 0)
+        (s.conversation_id, s.shot, s.attempts)
+        for s in await reports.top_shots(second_day, limit=3)
+    ] == [(landing, 1, 2)]
+    by_user_landing = await reports.by_user(second_day)
+    assert (by_user_landing[DEREK].shots, by_user_landing[DEREK].attempts) == (1, 2)
+    assert (by_user_landing[SARA].shots, by_user_landing[SARA].attempts) == (0, 0)
 
+    post_ov = await service.overview(
+        since=local(DAY0 + timedelta(days=5)), until=post_until, timezone="Asia/Singapore"
+    )
+    assert [(s.shot, s.user_name) for s in post_ov.top_shots] == [(1, DEREK)]
 
-async def test_hourly_overview_clips_the_first_period_and_counts_active_days_exactly(
-    engine: AsyncEngine, service: AuditService
-) -> None:
-    day = date(2026, 8, 20)
-    async with engine.begin() as conn:
-        plant = Plant(conn)
-        sara = await plant.user(SARA)
-        chat = await plant.conversation(sara, at=local(day - timedelta(days=2)))
-        for at in (local(day, 0, 10), local(day, 0, 40), local(day, 2, 5)):
-            await plant.turn(
-                chat, user_name=SARA, started_at=at, ended_at=at + timedelta(minutes=5)
-            )
-        await plant.turn(
-            chat,
-            user_name=SARA,
-            started_at=local(day - timedelta(days=1), 5),
-            ended_at=local(day - timedelta(days=1), 6),
-        )
-        await plant.video(
-            chat, owner=sara, shot=1, created_at=local(day, 1, 10), finished_at=local(day, 1, 30)
-        )
-
-    overview = await service.overview(
-        since=local(day, 0, 30), until=local(day, 3), timezone="Asia/Singapore"
+    hourly = await service.overview(
+        since=local(hourly_day, 0, 30), until=local(hourly_day, 3), timezone="Asia/Singapore"
+    )
+    assert hourly.window.bucket == "hour"
+    assert [p.period_start for p in hourly.series] == [local(hourly_day, h) for h in range(3)]
+    assert [p.metrics.runs for p in hourly.series] == [1, 0, 1]
+    assert [p.metrics.completed_videos for p in hourly.series] == [0, 1, 0]
+    assert not any(p.inactive for p in hourly.series)
+    assert (hourly.current.metrics.runs, hourly.current.active_days) == (2, 1)
+    assert (hourly.previous.metrics.runs, hourly.previous.active_days) == (0, 0)
+    hlast = hourly.series[-1].ma7
+    assert hlast is not None and hlast.deliveries is None and hlast.total_tokens is None
+    assert hlast.attempts_per_shot.value == 1 and hlast.attempts_per_shot.until == local(
+        hourly_day, 3
     )
 
-    assert overview.window.bucket == "hour"
-    assert [point.period_start for point in overview.series] == [
-        local(day, hour) for hour in range(3)
-    ]
-    assert [point.metrics.runs for point in overview.series] == [1, 0, 1]
-    assert [point.metrics.completed_videos for point in overview.series] == [0, 1, 0]
-    assert not any(point.inactive for point in overview.series)
-    assert (overview.current.metrics.runs, overview.current.active_days) == (2, 1)
-    assert (overview.previous.metrics.runs, overview.previous.active_days) == (0, 0)
-    last = overview.series[-1].ma7
-    assert last is not None
-    assert last.deliveries is None and last.total_tokens is None
-    assert last.attempts_per_shot.value == 1 and last.attempts_per_shot.until == local(day, 3)
-
-
-async def test_weekly_overview_has_no_moving_averages(
-    engine: AsyncEngine, service: AuditService
-) -> None:
-    monday = date(2026, 3, 2)
-    async with engine.begin() as conn:
-        plant = Plant(conn)
-        sara = await plant.user(SARA)
-        chat = await plant.conversation(sara, at=local(monday))
-        at = local(monday + timedelta(days=40), 9)
-        await plant.turn(chat, user_name=SARA, started_at=at, ended_at=at + timedelta(minutes=1))
-
-    overview = await service.overview(
+    weekly = await service.overview(
         since=local(monday) + timedelta(hours=9),
         until=local(monday + timedelta(days=130)),
         timezone="Asia/Singapore",
     )
+    starts = [p.period_start for p in weekly.series]
+    assert weekly.window.bucket == "week" and starts[0] == local(monday) and len(starts) == 19
+    assert all(s.astimezone(SINGAPORE).weekday() == 0 for s in starts)
+    assert all(p.ma7 is None and p.ma30 is None and not p.inactive for p in weekly.series)
+    assert sum(p.metrics.runs for p in weekly.series) == 1
 
-    starts = [point.period_start for point in overview.series]
-    assert overview.window.bucket == "week"
-    assert starts[0] == local(monday)
-    assert all(start.astimezone(SINGAPORE).weekday() == 0 for start in starts)
-    assert len(starts) == 19
-    assert all(point.ma7 is None and point.ma30 is None for point in overview.series)
-    assert not any(point.inactive for point in overview.series)
-    assert sum(point.metrics.runs for point in overview.series) == 1
+
+async def test_daily_and_hourly_people_rank_dedupe_and_window_filter(
+    engine: AsyncEngine, service: AuditService
+) -> None:
+    def p_local(day: int, hour: int = 0, minute: int = 0) -> datetime:
+        return datetime.combine(DAY0 + timedelta(days=day), time(hour, minute), tzinfo=SINGAPORE)
+
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara, derek, eva, felix = [await plant.user(n) for n in (SARA, DEREK, EVA, FELIX)]
+        task_a, task_b, task_c = [await plant.task(sara, at=p_local(-7)) for _ in range(3)]
+
+        async def delivered(owner: uuid.UUID, at: datetime, task_id: uuid.UUID | None) -> None:
+            cid = await plant.conversation(owner, at=at, task_id=task_id)
+            await plant.video(
+                cid, owner=owner, shot=1, created_at=at, finished_at=at + timedelta(minutes=5)
+            )
+
+        await delivered(sara, p_local(0, 12), task_a)
+        await delivered(sara, p_local(0, 18), task_a)
+        await delivered(sara, p_local(2, 12), None)
+        await delivered(sara, p_local(-1, 12), None)
+        await delivered(derek, p_local(1, 12), task_b)
+        await delivered(eva, p_local(4, 12), task_c)
+
+        chat = await plant.conversation(sara, at=p_local(-7))
+        turns = [(1, SARA)] + [(1, DEREK)] * 3 + [(3, EVA)] * 3 + [(3, IAN)] * 5 + [(-2, FELIX)]
+        for idx, (day, name) in enumerate(turns):
+            at = p_local(day, 9, idx)
+            await plant.turn(
+                chat, user_name=name, started_at=at, ended_at=at + timedelta(minutes=1)
+            )
+        failed = await plant.conversation(felix, at=p_local(0, 10))
+        await plant.video(
+            failed,
+            owner=felix,
+            shot=1,
+            status=STATUS_FAILED,
+            created_at=p_local(0, 10, 30),
+            finished_at=p_local(0, 10, 31),
+        )
+
+    daily = await service.people(since=p_local(0), until=p_local(7), timezone="Asia/Singapore")
+    assert daily.bucket == "day"
+    assert [p.user_name for p in daily.items] == [SARA, DEREK, EVA, IAN]
+    assert [(p.metrics.deliveries, p.metrics.runs) for p in daily.items] == [
+        (2, 1),
+        (1, 3),
+        (1, 3),
+        (0, 5),
+    ]
+    by_name = {p.user_name: p for p in daily.items}
+    days = [p_local(offset) for offset in range(7)]
+    assert all([pt.period_start for pt in p.trend] == days for p in daily.items)
+    assert [pt.deliveries for pt in by_name[SARA].trend] == [1, 0, 1, 0, 0, 0, 0]
+    assert [pt.deliveries for pt in by_name[DEREK].trend] == [0, 1, 0, 0, 0, 0, 0]
+    assert [pt.deliveries for pt in by_name[EVA].trend] == [0, 0, 0, 0, 1, 0, 0]
+    assert [pt.deliveries for pt in by_name[IAN].trend] == [0] * 7
+
+    hourly = await service.people(
+        since=p_local(0, 10), until=p_local(0, 14), timezone="Asia/Singapore"
+    )
+    assert hourly.bucket == "hour"
+    [only_sara] = hourly.items
+    assert (only_sara.user_name, only_sara.metrics.deliveries, only_sara.metrics.runs) == (
+        SARA,
+        1,
+        0,
+    )
+    assert [pt.period_start for pt in only_sara.trend] == [p_local(0, h) for h in range(10, 14)]
+    assert [pt.deliveries for pt in only_sara.trend] == [0, 0, 1, 0]

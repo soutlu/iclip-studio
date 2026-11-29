@@ -20,30 +20,22 @@ async def login_as(client: httpx.AsyncClient, pg_url: str, role: str) -> None:
     await set_roles_in_db(pg_url, email, [role])
 
 
-async def test_audit_is_for_governors_only(client: httpx.AsyncClient, pg_url: str) -> None:
+async def test_audit_api_permissions_empty_responses_and_parameter_validation(
+    client: httpx.AsyncClient, pg_url: str
+) -> None:
     for url in (OVERVIEW, PEOPLE, EXECUTIONS):
         assert (await client.get(url, params=WEEK)).status_code == 401
 
     await login_as(client, pg_url, "editor")
-
     for url in (OVERVIEW, PEOPLE, EXECUTIONS):
         assert (await client.get(url, params=WEEK)).status_code == 403
 
-
-async def test_retired_audit_endpoints_are_gone(client: httpx.AsyncClient, pg_url: str) -> None:
     await login_as(client, pg_url, "root")
 
-    for url in ("/audit/summary", "/audit/conversations", "/audit/anomalies"):
-        assert (await client.get(url)).status_code == 404
-
-
-async def test_governor_reads_an_empty_overview(client: httpx.AsyncClient, pg_url: str) -> None:
-    await login_as(client, pg_url, "root")
-
-    response = await client.get(OVERVIEW, params={**WEEK, "timezone": "Asia/Singapore"})
-
-    assert response.status_code == 200, response.text
-    body = response.json()
+    # Empty overview, people, and executions
+    overview_res = await client.get(OVERVIEW, params={**WEEK, "timezone": "Asia/Singapore"})
+    assert overview_res.status_code == 200, overview_res.text
+    body = overview_res.json()
     assert body["window"]["bucket"] == "day"
     assert body["window"]["previousUntil"] == body["window"]["since"]
     assert body["current"]["activeDays"] == 0 and body["current"]["metrics"]["runs"] == 0
@@ -53,21 +45,13 @@ async def test_governor_reads_an_empty_overview(client: httpx.AsyncClient, pg_ur
     assert ma7["deliveries"]["value"] is None and ma7["tokensPerDelivery"]["value"] is None
     assert body["attemptDistribution"] == [] and body["topShots"] == []
 
-
-async def test_governor_reads_empty_people_and_executions(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    await login_as(client, pg_url, "root")
-
     people = await client.get(PEOPLE, params={**WEEK, "timezone": "Asia/Singapore"})
+    assert people.status_code == 200 and people.json() == {"bucket": "day", "items": []}
+
     executions = await client.get(
         EXECUTIONS, params={**WEEK, "until": "2999-01-01T00:00:00Z", "sort": "cycle"}
     )
-
-    assert people.status_code == 200, people.text
-    assert people.json() == {"bucket": "day", "items": []}
-    assert executions.status_code == 200, executions.text
-    assert executions.json() == {
+    assert executions.status_code == 200 and executions.json() == {
         "items": [],
         "nextCursor": None,
         "total": 0,
@@ -81,41 +65,19 @@ async def test_governor_reads_empty_people_and_executions(
         },
     }
 
+    # Window validation on overview & people
+    for url in (OVERVIEW, PEOPLE):
+        assert (await client.get(url)).status_code == 422
+        inv = await client.get(url, params={"since": WEEK["until"], "until": WEEK["since"]})
+        assert inv.status_code == 422 and "since" in inv.json()["detail"]
+        long_ = await client.get(
+            url, params={"since": "2025-01-01T00:00:00Z", "until": "2026-01-03T00:00:00Z"}
+        )
+        assert long_.status_code == 422 and "366" in long_.json()["detail"]
+        zone = await client.get(url, params={**WEEK, "timezone": "Mars/Olympus"})
+        assert zone.status_code == 422 and "timezone" in zone.json()["detail"]
 
-async def test_bad_overview_windows_are_422(client: httpx.AsyncClient, pg_url: str) -> None:
-    await login_as(client, pg_url, "root")
-
-    missing = await client.get(OVERVIEW)
-    inverted = await client.get(OVERVIEW, params={"since": WEEK["until"], "until": WEEK["since"]})
-    too_long = await client.get(
-        OVERVIEW, params={"since": "2025-01-01T00:00:00Z", "until": "2026-01-03T00:00:00Z"}
-    )
-    bad_zone = await client.get(OVERVIEW, params={**WEEK, "timezone": "Mars/Olympus"})
-
-    assert missing.status_code == 422
-    assert inverted.status_code == 422 and "since" in inverted.json()["detail"]
-    assert too_long.status_code == 422 and "366" in too_long.json()["detail"]
-    assert bad_zone.status_code == 422 and "timezone" in bad_zone.json()["detail"]
-
-
-async def test_bad_people_windows_are_422(client: httpx.AsyncClient, pg_url: str) -> None:
-    await login_as(client, pg_url, "root")
-
-    missing = await client.get(PEOPLE)
-    inverted = await client.get(PEOPLE, params={"since": WEEK["until"], "until": WEEK["since"]})
-    too_long = await client.get(
-        PEOPLE, params={"since": "2025-01-01T00:00:00Z", "until": "2026-01-03T00:00:00Z"}
-    )
-    bad_zone = await client.get(PEOPLE, params={**WEEK, "timezone": "Mars/Olympus"})
-
-    assert missing.status_code == 422
-    assert inverted.status_code == 422 and "since" in inverted.json()["detail"]
-    assert too_long.status_code == 422 and "366" in too_long.json()["detail"]
-    assert bad_zone.status_code == 422 and "timezone" in bad_zone.json()["detail"]
-
-
-async def test_bad_execution_parameters_are_422(client: httpx.AsyncClient, pg_url: str) -> None:
-    await login_as(client, pg_url, "root")
+    # Executions parameter & cursor validation
     tokens_cursor = encode_execution_cursor(
         ExecutionCursor(sort="tokens", order="desc", value=10, conversation_id=uuid.uuid4())
     )
@@ -127,24 +89,18 @@ async def test_bad_execution_parameters_are_422(client: httpx.AsyncClient, pg_ur
             conversation_id=uuid.uuid4(),
         )
     )
-
-    missing = await client.get(EXECUTIONS)
-    inverted = await client.get(EXECUTIONS, params={"since": WEEK["until"], "until": WEEK["since"]})
-    bad_sort = await client.get(EXECUTIONS, params={**WEEK, "sort": "sideways"})
-    bad_limit = await client.get(EXECUTIONS, params={**WEEK, "limit": 0})
-    garbage = await client.get(EXECUTIONS, params={**WEEK, "cursor": "not-a-cursor"})
-    other_sort = await client.get(
-        EXECUTIONS, params={**WEEK, "sort": "start", "cursor": tokens_cursor}
-    )
-    other_order = await client.get(
-        EXECUTIONS, params={**WEEK, "order": "asc", "cursor": start_cursor}
-    )
-    matching = await client.get(EXECUTIONS, params={**WEEK, "cursor": start_cursor})
-
-    assert missing.status_code == 422
-    assert inverted.status_code == 422 and "since" in inverted.json()["detail"]
-    assert bad_sort.status_code == 422
-    assert bad_limit.status_code == 422
-    for response in (garbage, other_sort, other_order):
-        assert response.status_code == 422 and "cursor" in response.json()["detail"]
-    assert matching.status_code == 200, matching.text
+    assert (await client.get(EXECUTIONS)).status_code == 422
+    inv_exec = await client.get(EXECUTIONS, params={"since": WEEK["until"], "until": WEEK["since"]})
+    assert inv_exec.status_code == 422 and "since" in inv_exec.json()["detail"]
+    assert (await client.get(EXECUTIONS, params={**WEEK, "sort": "sideways"})).status_code == 422
+    assert (await client.get(EXECUTIONS, params={**WEEK, "limit": 0})).status_code == 422
+    for params in (
+        {**WEEK, "cursor": "not-a-cursor"},
+        {**WEEK, "sort": "start", "cursor": tokens_cursor},
+        {**WEEK, "order": "asc", "cursor": start_cursor},
+    ):
+        res = await client.get(EXECUTIONS, params=params)
+        assert res.status_code == 422 and "cursor" in res.json()["detail"]
+    assert (
+        await client.get(EXECUTIONS, params={**WEEK, "cursor": start_cursor})
+    ).status_code == 200

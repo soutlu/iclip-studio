@@ -112,45 +112,36 @@ async def upload(engine: AsyncEngine, owner: uuid.UUID, kind: MediaKind) -> Medi
     )
 
 
-async def test_only_a_listed_voice_is_a_voice(engine: AsyncEngine) -> None:
-    owner = await make_user(engine)
-    voice = await audio(engine, owner, "voice", transcript="欢迎光临")
-    removed_voice = await audio(engine, owner, "voice", removed=True)
-    music = await audio(engine, owner, "bgm")
-    a_video = await video(engine, owner)
+async def test_reference_lookup_voice_unlisted_and_own_audio_upload(engine: AsyncEngine) -> None:
+    me, other = await make_user(engine), await make_user(engine)
     lookup = assets(engine)
 
+    # Only a listed voice counts as a voice
+    voice = await audio(engine, me, "voice", transcript="欢迎光临")
+    removed_voice = await audio(engine, me, "voice", removed=True)
+    music = await audio(engine, me, "bgm")
+    sfx = await audio(engine, me, "sfx")
+    listed_video = await video(engine, me)
+    removed_video = await video(engine, me, removed=True)
     stored = await SqlReferenceAudioStore(engine).get(voice)
     assert stored is not None
-
     assert await lookup.voice(voice) == VoiceSample(url=stored.url, transcript="欢迎光临")
-    for not_a_voice in (removed_voice, music, a_video, uuid.uuid4()):
+    for not_a_voice in (removed_voice, music, listed_video, uuid.uuid4()):
         assert await lookup.voice(not_a_voice) is None
 
-
-async def test_unlisted_keeps_the_order_of_what_is_missing_or_removed(engine: AsyncEngine) -> None:
-    owner = await make_user(engine)
-    listed_video = await video(engine, owner)
-    listed_audio = await audio(engine, owner, "sfx")
-    removed_video = await video(engine, owner, removed=True)
-    removed_audio = await audio(engine, owner, "voice", removed=True)
+    # unlisted preserves order of missing or removed items
     unknown = uuid.uuid4()
-
-    unlisted = await assets(engine).unlisted(
-        [removed_audio, listed_video, unknown, listed_audio, removed_video]
+    assert await lookup.unlisted([removed_voice, listed_video, unknown, sfx, removed_video]) == (
+        removed_voice,
+        unknown,
+        removed_video,
     )
+    assert await lookup.unlisted([listed_video, sfx]) == ()
 
-    assert unlisted == (removed_audio, unknown, removed_video)
-    assert await assets(engine).unlisted([listed_video, listed_audio]) == ()
-
-
-async def test_only_ones_own_audio_upload_counts(engine: AsyncEngine) -> None:
-    me, other = await make_user(engine), await make_user(engine)
+    # Only caller's own audio upload counts
     mine = await upload(engine, me, "audio")
     theirs = await upload(engine, other, "audio")
     my_video = await upload(engine, me, "video")
-    lookup = assets(engine)
-
     assert await lookup.own_audio_upload(principal(me), mine.id) == mine.url
     assert await lookup.own_audio_upload(principal(me), theirs.id) is None
     assert await lookup.own_audio_upload(principal(me), my_video.id) is None

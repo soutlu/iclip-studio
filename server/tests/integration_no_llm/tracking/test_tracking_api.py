@@ -8,6 +8,7 @@ from datetime import timedelta
 import httpx
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.generation.models import STATUS_COMPLETED, STATUS_FAILED
 from iclip.domains.generation.schemas import (
@@ -23,7 +24,6 @@ from iclip.domains.generation.schemas import (
 )
 from iclip.domains.tracking.models import VIDEO_DOWNLOADED
 from tests.helpers.auth import register_and_login, set_roles_in_db
-from tests.helpers.pg import connected
 
 EVENTS = "/tracking/events"
 
@@ -49,10 +49,10 @@ async def login_as(client: httpx.AsyncClient, pg_url: str, username: str, role: 
     return uuid.UUID(user_id)
 
 
-async def plant_jobs(pg_url: str, *, owner: uuid.UUID) -> dict[str, uuid.UUID]:
+async def plant_jobs(engine: AsyncEngine, *, owner: uuid.UUID) -> dict[str, uuid.UUID]:
     conversation_id = uuid.uuid4()
     ids = {label: uuid.uuid4() for label, *_ in _JOBS}
-    async with connected(pg_url) as conn:
+    async with engine.begin() as conn:
         await conn.execute(
             text(
                 "INSERT INTO iclip.conversations (id, owner_user_id, agent_id, title, created_at,"
@@ -116,8 +116,8 @@ async def plant_jobs(pg_url: str, *, owner: uuid.UUID) -> dict[str, uuid.UUID]:
     return ids
 
 
-async def recorded(pg_url: str) -> Sequence[RowMapping]:
-    async with connected(pg_url) as conn:
+async def recorded(engine: AsyncEngine) -> Sequence[RowMapping]:
+    async with engine.connect() as conn:
         return (
             (
                 await conn.execute(
@@ -136,36 +136,32 @@ def download(job_id: uuid.UUID) -> dict[str, str]:
     return {"name": VIDEO_DOWNLOADED, "jobId": str(job_id)}
 
 
-async def test_anonymous_is_401(client: httpx.AsyncClient) -> None:
+async def test_tracking_events_auth_validation_not_found_and_download_recording(
+    client: httpx.AsyncClient, engine: AsyncEngine, pg_url: str
+) -> None:
     assert (await client.post(EVENTS, json=download(uuid.uuid4()))).status_code == 401
 
-
-async def test_anyone_who_reads_generations_records_a_download_of_any_finished_video_file(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
     owner = await login_as(client, pg_url, "nora", "editor")
-    jobs = await plant_jobs(pg_url, owner=owner)
-    viewer = await login_as(client, pg_url, "lena", "viewer")
+    jobs = await plant_jobs(engine, owner=owner)
+    video = jobs["video"]
 
-    responses = [await client.post(EVENTS, json=download(jobs[label])) for label in DOWNLOADABLE]
+    # Invalid payloads are 422 and record nothing
+    conversation = str(uuid.uuid4())
+    for body in (
+        {"name": "video.played", "jobId": str(video)},
+        {"name": VIDEO_DOWNLOADED},
+        {"name": VIDEO_DOWNLOADED, "conversationId": conversation},
+        {**download(video), "conversationId": conversation},
+        {**download(video), "userId": str(uuid.uuid4())},
+        {**download(video), "occurredAt": "2026-09-01T00:00:00Z"},
+    ):
+        assert (await client.post(EVENTS, json=body)).status_code == 422
+    assert await recorded(engine) == []
 
-    assert [(r.status_code, r.content) for r in responses] == [(204, b"")] * len(DOWNLOADABLE)
-    rows = await recorded(pg_url)
-    assert {
-        (row["name"], row["job_id"], row["conversation_id"], row["user_id"], row["api_key_id"])
-        for row in rows
-    } == {(VIDEO_DOWNLOADED, jobs[label], None, viewer, None) for label in DOWNLOADABLE}
-    assert all(timedelta(0) <= row["age"] < timedelta(minutes=1) for row in rows)
-
-
-async def test_anything_but_a_downloadable_video_is_the_same_404(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    owner = await login_as(client, pg_url, "nora", "editor")
-    jobs = await plant_jobs(pg_url, owner=owner)
+    # Non-downloadable jobs, uploads, and missing UUIDs return identical 404
     refused = [jobs[label] for label, *_ in _JOBS if label not in DOWNLOADABLE]
     uploaded_video = uuid.uuid4()
-    async with connected(pg_url) as conn:
+    async with engine.begin() as conn:
         await conn.execute(
             text(
                 "INSERT INTO iclip.media_uploads (id, owner_user_id, kind, url, content_type)"
@@ -173,33 +169,21 @@ async def test_anything_but_a_downloadable_video_is_the_same_404(
             ),
             {"id": uploaded_video, "owner": owner},
         )
-
-    responses = [
+    not_found = [
         await client.post(EVENTS, json=download(job_id))
         for job_id in (*refused, uploaded_video, uuid.uuid4())
     ]
+    assert [r.status_code for r in not_found] == [404] * len(not_found)
+    assert len({r.json()["detail"] for r in not_found}) == 1
+    assert await recorded(engine) == []
 
-    assert [r.status_code for r in responses] == [404] * len(responses)
-    assert len({r.json()["detail"] for r in responses}) == 1
-    assert await recorded(pg_url) == []
-
-
-async def test_the_body_names_a_known_event_and_exactly_its_subject(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-    owner = await login_as(client, pg_url, "nora", "editor")
-    video = (await plant_jobs(pg_url, owner=owner))["video"]
-    conversation = str(uuid.uuid4())
-
-    bodies = (
-        {"name": "video.played", "jobId": str(video)},
-        {"name": VIDEO_DOWNLOADED},
-        {"name": VIDEO_DOWNLOADED, "conversationId": conversation},
-        {**download(video), "conversationId": conversation},
-        {**download(video), "userId": str(uuid.uuid4())},
-        {**download(video), "occurredAt": "2026-09-01T00:00:00Z"},
-    )
-    responses = [await client.post(EVENTS, json=body) for body in bodies]
-
-    assert [r.status_code for r in responses] == [422] * len(bodies)
-    assert await recorded(pg_url) == []
+    # Any reader records downloads for all finished video kinds
+    viewer = await login_as(client, pg_url, "lena", "viewer")
+    ok = [await client.post(EVENTS, json=download(jobs[label])) for label in DOWNLOADABLE]
+    assert [(r.status_code, r.content) for r in ok] == [(204, b"")] * len(DOWNLOADABLE)
+    rows = await recorded(engine)
+    assert {
+        (row["name"], row["job_id"], row["conversation_id"], row["user_id"], row["api_key_id"])
+        for row in rows
+    } == {(VIDEO_DOWNLOADED, jobs[label], None, viewer, None) for label in DOWNLOADABLE}
+    assert all(timedelta(0) <= row["age"] < timedelta(minutes=1) for row in rows)

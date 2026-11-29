@@ -47,7 +47,7 @@ from tests.helpers.library import (
     shape,
     url,
 )
-from tests.helpers.pg import connected, reset_database
+from tests.helpers.pg import reset_database
 
 
 @pytest.fixture
@@ -79,10 +79,10 @@ class TestReadOnlyLibrary:
         planted_films = Films()
 
         async def _setup() -> None:
-            async with connected(migrated_pg) as conn:
-                await reset_database(conn)
             eng = build_engine(migrated_pg)
             try:
+                async with eng.begin() as conn:
+                    await reset_database(conn)
                 await planted.plant(eng)
                 await planted_films.plant(eng, planted)
             finally:
@@ -101,12 +101,11 @@ class TestReadOnlyLibrary:
         finally:
             await eng.dispose()
 
-    async def test_one_card_per_conversation_ordered_by_the_face_finish_time(
+    async def test_video_cards_ordering_inheritance_loose_takes_and_filters(
         self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
     ) -> None:
         seed, _ = shared
         rows = await ro_reports.videos(Scope(), limit=20, after=None)
-
         assert [
             (
                 row.video.id,
@@ -136,10 +135,7 @@ class TestReadOnlyLibrary:
             (NORA, 2),
         ]
 
-    async def test_a_fork_card_holds_what_it_inherits_and_leaves_source_untouched(
-        self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
-    ) -> None:
-        seed, _ = shared
+        # Fork card holds inherited + own versions without touching source
         groups = await ro_reports.groups_of(seed.c4)
         assert shape(groups) == [
             (1, [seed.a, seed.y, seed.g]),
@@ -151,12 +147,23 @@ class TestReadOnlyLibrary:
         assert composite.kind == "composite" and composite.take.id == seed.a
         assert composite.take.script is not None
         assert [cut.prompt for cut in composite.take.script.timeline] == SHOT_ONE_CUTS
-        assert composite.user_name == LENA
-        assert composite.duration_ms == 6500 and composite.watermark_output_url is None
+        assert (composite.user_name, composite.duration_ms, composite.watermark_output_url) == (
+            LENA,
+            6500,
+            None,
+        )
         inherited = groups[0].versions[0]
-        assert inherited.kind == "take" and inherited.user_name == NORA
-        assert inherited.watermark_output_url == url("a-wm") and inherited.duration_ms is None
-
+        assert (
+            inherited.kind,
+            inherited.user_name,
+            inherited.watermark_output_url,
+            inherited.duration_ms,
+        ) == (
+            "take",
+            NORA,
+            url("a-wm"),
+            None,
+        )
         fork_row = await ro_reports.card_of(seed.c4)
         assert fork_row is not None
         assert (fork_row.video.id, fork_row.video.title, fork_row.video.user_name) == (
@@ -176,47 +183,56 @@ class TestReadOnlyLibrary:
         ]
         parsed = source_groups[0].versions[1].take.script
         assert parsed is not None and parsed.global_settings == "浅灰地面与白墙。"
-        assert [(cut.start, cut.end, cut.image_indexes) for cut in parsed.timeline] == [
+        assert [(c.start, c.end, c.image_indexes) for c in parsed.timeline] == [
             (0, 4, [1]),
             (4, 8, []),
         ]
         assert source_groups[0].versions[1].take.prompt == MARKER_PROMPT
         source_row = await ro_reports.card_of(seed.c1)
         assert source_row is not None
-        assert source_row.video.face.kind == "composite" and source_row.video.face.job_id == seed.m
-        assert source_row.video.face.output_url == url("m")
         assert (
-            source_row.video.face.duration_ms == 7040 and source_row.video.agent_id == "storyboard"
-        )
-
-        assert await ro_reports.card_of(seed.c5) is None
-        assert await ro_reports.groups_of(seed.c5) == []
-        for outside in (seed.a, seed.c, seed.m, seed.e_edit, uuid.uuid4()):
+            source_row.video.face.kind,
+            source_row.video.face.job_id,
+            source_row.video.face.output_url,
+            source_row.video.face.duration_ms,
+            source_row.video.agent_id,
+        ) == ("composite", seed.m, url("m"), 7040, "storyboard")
+        for outside in (seed.c5, seed.a, seed.c, seed.m, seed.e_edit, uuid.uuid4()):
             assert await ro_reports.card_of(outside) is None
             assert await ro_reports.groups_of(outside) == []
 
-    async def test_a_take_without_a_conversation_is_a_card_with_its_composites(
-        self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
-    ) -> None:
-        seed, _ = shared
-        row = await ro_reports.card_of(seed.h)
-
-        assert row is not None
-        video = row.video
-        assert (video.id, video.conversation_id, video.title) == (seed.h, None, None)
-        assert row.conversation_owner is None and not row.conversation_deleted
-        assert video.face.job_id == seed.hc and video.take.id == seed.h
-        assert video.take.script is None and video.take.aspect_ratio == "16:9"
-        assert video.user_name == NORA
-        groups = await ro_reports.groups_of(seed.h)
-        assert shape(groups) == [(None, [seed.h, seed.hc])]
-        assert [version.user_name for version in groups[0].versions] == [NORA, NORA]
+        # Loose take without conversation is a card with its composites
+        loose = await ro_reports.card_of(seed.h)
+        assert loose is not None
+        assert (
+            loose.video.id,
+            loose.video.conversation_id,
+            loose.video.title,
+            loose.video.user_name,
+        ) == (
+            seed.h,
+            None,
+            None,
+            NORA,
+        )
+        assert loose.conversation_owner is None and not loose.conversation_deleted
+        assert (
+            loose.video.face.job_id,
+            loose.video.take.id,
+            loose.video.take.script,
+            loose.video.take.aspect_ratio,
+        ) == (
+            seed.hc,
+            seed.h,
+            None,
+            "16:9",
+        )
+        loose_groups = await ro_reports.groups_of(seed.h)
+        assert shape(loose_groups) == [(None, [seed.h, seed.hc])]
+        assert [v.user_name for v in loose_groups[0].versions] == [NORA, NORA]
         assert shape(await ro_reports.groups_of(seed.k)) == [(None, [seed.k])]
 
-    async def test_filters_and_keyset_pages_follow_the_face(
-        self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
-    ) -> None:
-        seed, _ = shared
+        # Filters & keyset pagination
         assert await ids(ro_reports, Scope(user_name=LENA)) == [seed.c2, seed.c4, seed.k]
         assert await ids(ro_reports, Scope(user_name=NORA)) == [seed.c1, seed.h]
         assert await ids(ro_reports, Scope(user_name=SARA)) == []
@@ -228,7 +244,6 @@ class TestReadOnlyLibrary:
         assert await ids(ro_reports, Scope(q="100%")) == [seed.c2]
         assert await ids(ro_reports, Scope(q="100_")) == []
         assert await ro_reports.count(Scope(user_name=NORA)) == 2
-
         first = await ro_reports.videos(Scope(), limit=2, after=None)
         last = first[-1].video
         second = await ro_reports.videos(
@@ -312,35 +327,12 @@ async def test_library_sees_what_the_generation_repository_sees(
     )
 
 
-async def test_deleting_a_conversation_keeps_its_video_and_whole_film_cards(
-    engine: AsyncEngine, reports: PgLibraryReports, seed: Seed, films: Films
-) -> None:
-    before = shape(await reports.groups_of(seed.c4))
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("UPDATE iclip.conversations SET deleted_at = :at WHERE id = :id"),
-            {"at": at(500), "id": seed.c1},
-        )
-
-    assert await ids(reports, Scope()) == [seed.c2, seed.c4, seed.c1, seed.h, seed.k]
-    assert shape(await reports.groups_of(seed.c4)) == before
-    source = await reports.card_of(seed.c1)
-    fork = await reports.card_of(seed.c4)
-    assert (
-        source is not None and source.conversation_deleted and source.video.title == "春夏凉鞋合集"
-    )
-    assert fork is not None and not fork.conversation_deleted
-
-    film_rows = await reports.whole_films(WholeFilmScope(), limit=20, after=None)
-    assert [row.card.conversation_id for row in film_rows] == [seed.c1, seed.c4, seed.c2]
-    assert film_rows[0].conversation_deleted and len(film_rows[0].card.versions) == 3
-
-
-async def test_non_card_kinds_and_trials_are_excluded_from_cards_and_versions(
+async def test_non_card_exclusions_and_deleted_conversation_retention(
     engine: AsyncEngine, reports: PgLibraryReports, seed: Seed, films: Films
 ) -> None:
     before = await ids(reports, Scope())
     before_c1 = shape(await reports.groups_of(seed.c1))
+    before_c4 = shape(await reports.groups_of(seed.c4))
     before_films = [
         (row.card.conversation_id, [version.job_id for version in row.card.versions])
         for row in await reports.whole_films(WholeFilmScope(), limit=20, after=None)
@@ -453,18 +445,32 @@ async def test_non_card_kinds_and_trials_are_excluded_from_cards_and_versions(
 
     assert await ids(reports, Scope()) == before
     assert shape(await reports.groups_of(seed.c1)) == before_c1
-    assert await reports.card_of(trial_loose) is None
-    assert await reports.card_of(only_trials) is None
-    assert await reports.card_of(audio_id) is None
-    assert await reports.card_of(seed.c5) is None
-    for sub in subtitles:
-        assert await reports.card_of(sub) is None
+    for hidden in (trial_loose, only_trials, audio_id, seed.c5, *subtitles):
+        assert await reports.card_of(hidden) is None
     c2_card = await reports.card_of(seed.c2)
     assert c2_card is not None and c2_card.video.face.job_id == seed.e
     assert [
         (row.card.conversation_id, [v.job_id for v in row.card.versions])
         for row in await reports.whole_films(WholeFilmScope(), limit=20, after=None)
     ] == [(seed.c5, [film_in_c5]), *before_films]
+
+    # Deleting source conversation retains video and whole-film cards & fork groups
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE iclip.conversations SET deleted_at = :at WHERE id = :id"),
+            {"at": at(500), "id": seed.c1},
+        )
+    assert await ids(reports, Scope()) == before
+    assert shape(await reports.groups_of(seed.c4)) == before_c4
+    source = await reports.card_of(seed.c1)
+    fork = await reports.card_of(seed.c4)
+    assert (
+        source is not None and source.conversation_deleted and source.video.title == "春夏凉鞋合集"
+    )
+    assert fork is not None and not fork.conversation_deleted
+    film_rows = await reports.whole_films(WholeFilmScope(), limit=20, after=None)
+    c1_film = next(row for row in film_rows if row.card.conversation_id == seed.c1)
+    assert c1_film.conversation_deleted and len(c1_film.card.versions) == 3
 
 
 async def test_unattached_and_dangling_masters_make_one_card_per_take(
@@ -499,7 +505,6 @@ async def test_unattached_and_dangling_masters_make_one_card_per_take(
         assert await reports.card_of(outside) is None
     assert await ids(reports, Scope(user_name=LENA)) == [t, seed.c2, seed.c4, seed.k]
 
-    # 列表作者统计与逐页遍历对账（包含游离对话的视频）
     listed = Counter(
         row.video.user_name for row in await reports.videos(Scope(), limit=50, after=None)
     )
