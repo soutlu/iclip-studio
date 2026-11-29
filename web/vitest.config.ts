@@ -63,6 +63,8 @@ export default defineConfig({
         test: {
           name: 'jsdom',
           environment: 'jsdom',
+          // jsdom 套件均挂载真实组件树、路由与 MSW 走完多步交互；CI 共享 Runner 抖动时单场景可能超过默认 5s。
+          testTimeout: 15_000,
           include: ['src/**/*.test.{ts,tsx}'],
           exclude: [...configDefaults.exclude, ...nodeTests],
           setupFiles: ['src/testing/setup.ts'],
