@@ -28,7 +28,7 @@ from iclip.domains.generation.schemas import (
 )
 from iclip.platform.db.engine import build_engine
 from tests.helpers.audit import EVER, FreshReports, Plant, audit_reports, open_session
-from tests.helpers.pg import connected, reset_database
+from tests.helpers.pg import reset_database
 
 BASE = datetime.now(UTC).replace(microsecond=0)
 SARA = "Sara.Hong"
@@ -99,15 +99,15 @@ class Seed:
                         " VALUES (:id, :owner, 'agent', :title, :task_id, :created_at,"
                         " :updated_at, :deleted_at)"
                     ),
-                    {
-                        "id": conversation_id,
-                        "owner": owner,
-                        "title": f"对话 {conversation_id}",
-                        "task_id": task_id,
-                        "created_at": created_at,
-                        "updated_at": updated_at,
-                        "deleted_at": deleted_at,
-                    },
+                    dict(
+                        id=conversation_id,
+                        owner=owner,
+                        title=f"对话 {conversation_id}",
+                        task_id=task_id,
+                        created_at=created_at,
+                        updated_at=updated_at,
+                        deleted_at=deleted_at,
+                    ),
                 )
                 await open_session(conn, conversation_id)
 
@@ -125,9 +125,16 @@ class Seed:
                 finished_at: datetime | None = None,
                 video_id: uuid.UUID | None = None,
                 edit_of: uuid.UUID | None = None,
-                metadata: dict[str, object] | None = None,
+                metadata: dict[str, Any] | None = None,
             ) -> uuid.UUID:
                 job_id = video_id or uuid.uuid4()
+                req: dict[str, Any] = {
+                    "model": "m",
+                    "prompt": "p",
+                    "user_name": label or names[owner],
+                }
+                if edit_of is not None:
+                    req.update(range_start_ms=1000, range_end_ms=4000)
                 await conn.execute(
                     text(
                         "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id,"
@@ -137,28 +144,21 @@ class Seed:
                         " CAST(:request AS jsonb), :status, :shot, CAST(:metadata AS jsonb),"
                         " :edit_of, :edit_of, :created_at, :submitted_at, :finished_at)"
                     ),
-                    {
-                        "id": job_id,
-                        "kind": KIND_VIDEO,
-                        "operation": OPERATION_GENERATE,
-                        "owner": owner,
-                        "conversation_id": conversation_id,
-                        "request": json.dumps(
-                            {"model": "m", "prompt": "p", "user_name": label or names[owner]}
-                            | (
-                                {}
-                                if edit_of is None
-                                else {"range_start_ms": 1000, "range_end_ms": 4000}
-                            )
-                        ),
-                        "status": status,
-                        "shot": shot,
-                        "metadata": None if metadata is None else json.dumps(metadata),
-                        "edit_of": edit_of,
-                        "created_at": created_at,
-                        "submitted_at": submitted_at,
-                        "finished_at": finished_at,
-                    },
+                    dict(
+                        id=job_id,
+                        kind=KIND_VIDEO,
+                        operation=OPERATION_GENERATE,
+                        owner=owner,
+                        conversation_id=conversation_id,
+                        request=json.dumps(req),
+                        status=status,
+                        shot=shot,
+                        metadata=None if metadata is None else json.dumps(metadata),
+                        edit_of=edit_of,
+                        created_at=created_at,
+                        submitted_at=submitted_at,
+                        finished_at=finished_at,
+                    ),
                 )
                 return job_id
 
@@ -179,6 +179,12 @@ class Seed:
                     finished_at=created_at - timedelta(seconds=30),
                     edit_of=root,
                 )
+                seg = {
+                    "sourceJobId": str(edit),
+                    "url": "https://example.test/e.mp4",
+                    "start": 0,
+                    "end": 3,
+                }
                 await conn.execute(
                     text(
                         "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id,"
@@ -189,29 +195,18 @@ class Seed:
                         " jsonb_build_object('url', 'https://example.test/master.mp4'),"
                         " :at, :at, :at)"
                     ),
-                    {
-                        "id": master_id,
-                        "owner": self.sara,
-                        "conversation_id": conversation_id,
-                        "kind": KIND_VIDEO,
-                        "operation": OPERATION_COMPOSE,
-                        "request": json.dumps(
-                            {
-                                "segments": [
-                                    {
-                                        "sourceJobId": str(edit),
-                                        "url": "https://example.test/e.mp4",
-                                        "start": 0,
-                                        "end": 3,
-                                    }
-                                ]
-                            }
-                        ),
-                        "status": STATUS_COMPLETED,
-                        "shot": shot,
-                        "root": root,
-                        "at": created_at,
-                    },
+                    dict(
+                        id=master_id,
+                        owner=self.sara,
+                        conversation_id=conversation_id,
+                        kind=KIND_VIDEO,
+                        operation=OPERATION_COMPOSE,
+                        request=json.dumps({"segments": [seg]}),
+                        status=STATUS_COMPLETED,
+                        shot=shot,
+                        root=root,
+                        at=created_at,
+                    ),
                 )
 
             async def usage(
@@ -230,19 +225,18 @@ class Seed:
                         "INSERT INTO agent_runtime.conversation_usage (conversation_id, model_name,"
                         " requests, input_tokens, cache_read_tokens, cache_write_tokens,"
                         " output_tokens, first_at, last_at)"
-                        " VALUES (:conversation_id, :model, :requests, :input_tokens, :cache_read,"
-                        " :cache_write, :output, :last_at, :last_at)"
+                        " VALUES (:cid, :model, :requests, :inp, :cr, :cw, :out, :at, :at)"
                     ),
-                    {
-                        "conversation_id": str(conversation_id),
-                        "model": model,
-                        "requests": requests,
-                        "input_tokens": input_tokens,
-                        "cache_read": cache_read,
-                        "cache_write": cache_write,
-                        "output": output,
-                        "last_at": last_at,
-                    },
+                    dict(
+                        cid=str(conversation_id),
+                        model=model,
+                        requests=requests,
+                        inp=input_tokens,
+                        cr=cache_read,
+                        cw=cache_write,
+                        out=output,
+                        at=last_at,
+                    ),
                 )
 
             await conversation(
@@ -253,71 +247,27 @@ class Seed:
                 updated_at=ago(minutes=40),
             )
             await plant.prompt(self.c1, user_name=SARA, at=self.c1_agent_job_at)
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=1,
-                status=STATUS_COMPLETED,
-                created_at=ago(minutes=100),
-                submitted_at=ago(minutes=99),
-                finished_at=ago(minutes=90),
-                video_id=self.c1_shot1_video,
-            )
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=1,
-                status=STATUS_COMPLETED,
-                created_at=ago(minutes=95),
-                submitted_at=ago(minutes=94),
-                finished_at=ago(minutes=85),
-            )
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=2,
-                status=STATUS_FAILED,
-                created_at=ago(minutes=80),
-                finished_at=ago(minutes=75),
-            )
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=2,
-                status=STATUS_COMPLETED,
-                created_at=ago(minutes=70),
-                submitted_at=ago(minutes=69),
-                finished_at=ago(minutes=60),
-                video_id=self.c1_shot2_video,
-            )
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=2,
-                status=STATUS_COMPLETED,
-                created_at=ago(minutes=50),
-                submitted_at=ago(minutes=49),
-                finished_at=ago(minutes=40),
-            )
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=None,
-                status=STATUS_COMPLETED,
-                created_at=ago(minutes=10),
-                finished_at=ago(minutes=5),
-                video_id=self.missing_shot_video,
-                metadata={"shot": 1},
-            )
-            await video(
-                self.c1,
-                owner=self.sara,
-                shot=None,
-                status=STATUS_COMPLETED,
-                created_at=ago(minutes=8),
-                finished_at=ago(minutes=4),
-                edit_of=self.missing_shot_video,
-            )
+            for shot, status, c_m, s_m, f_m, vid, meta, edit_of in (
+                (1, STATUS_COMPLETED, 100, 99, 90, self.c1_shot1_video, None, None),
+                (1, STATUS_COMPLETED, 95, 94, 85, None, None, None),
+                (2, STATUS_FAILED, 80, None, 75, None, None, None),
+                (2, STATUS_COMPLETED, 70, 69, 60, self.c1_shot2_video, None, None),
+                (2, STATUS_COMPLETED, 50, 49, 40, None, None, None),
+                (None, STATUS_COMPLETED, 10, None, 5, self.missing_shot_video, {"shot": 1}, None),
+                (None, STATUS_COMPLETED, 8, None, 4, None, None, self.missing_shot_video),
+            ):
+                await video(
+                    self.c1,
+                    owner=self.sara,
+                    shot=shot,
+                    status=status,
+                    created_at=ago(minutes=c_m),
+                    submitted_at=None if s_m is None else ago(minutes=s_m),
+                    finished_at=ago(minutes=f_m),
+                    video_id=vid,
+                    metadata=meta,
+                    edit_of=edit_of,
+                )
             await master(
                 self.c1_shot2_master,
                 self.c1,
@@ -447,7 +397,7 @@ async def executions_by_id(service: AuditService) -> dict[uuid.UUID, ExecutionOu
 
 
 class TestReadOnlyReports:
-    """只读聚合查询共用同一份类级 Seed，省去重复 47 表清空与重灌。"""
+    """只读聚合查询共用同一份类级 Seed，省去重复清空与重灌。"""
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -455,10 +405,10 @@ class TestReadOnlyReports:
         planted = Seed()
 
         async def _setup() -> None:
-            async with connected(migrated_pg) as conn:
-                await reset_database(conn)
             eng = build_engine(migrated_pg)
             try:
+                async with eng.begin() as conn:
+                    await reset_database(conn)
                 await planted.plant(eng)
             finally:
                 await eng.dispose()
@@ -479,25 +429,20 @@ class TestReadOnlyReports:
     def ro_service(self, ro_reports: FreshReports) -> AuditService:
         return AuditService(ro_reports)
 
-    async def test_overall_counts_every_metric_on_its_own_anchor(
+    async def test_overall_window_empty_scope_and_attempt_distribution(
         self, ro_reports: FreshReports, shared_seed: Seed
     ) -> None:
         overall = await ro_reports.overall(Scope(since=EVER))
-
         assert overall.completed_videos == 6
         assert (overall.delivered_tasks, overall.delivered_orphan_conversations) == (1, 1)
-        assert overall.deliveries == 2
-        assert overall.producers == 2
+        assert (overall.deliveries, overall.producers) == (2, 2)
         assert (overall.shots, overall.attempts, overall.one_take_shots) == (4, 6, 2)
-        assert overall.attempts_per_shot == 1.5
-        assert overall.one_take_rate == 0.5
-        assert overall.runs == 4
-        assert overall.delivered_conversations == 3
+        assert (overall.attempts_per_shot, overall.one_take_rate) == (1.5, 0.5)
+        assert (overall.runs, overall.delivered_conversations) == (4, 3)
         assert overall.cycle_seconds is not None
         assert (overall.cycle_seconds.avg, overall.cycle_seconds.median) == (5200, 4800)
         assert overall.cycle_seconds.p90 == pytest.approx(6720)
-        assert overall.upstream_seconds is not None
-        assert overall.upstream_seconds.avg == 1540
+        assert overall.upstream_seconds is not None and overall.upstream_seconds.avg == 1540
         assert (
             overall.usage.requests,
             overall.usage.input_tokens,
@@ -507,89 +452,141 @@ class TestReadOnlyReports:
         ) == (7, 1400, 600, 100, 310)
         assert overall.usage.cache_hit_rate == pytest.approx(600 / 2100)
         assert overall.tokens_per_delivery == 2410 / 2
+        assert (overall.effective_shots, overall.effective_rate) == (2, 0.5)
 
-    async def test_window_applies_to_each_metric_anchor(
-        self, ro_reports: FreshReports, shared_seed: Seed
-    ) -> None:
         recent = await ro_reports.overall(Scope(since=ago(hours=2)))
-
-        assert recent.completed_videos == 4
-        assert (recent.delivered_tasks, recent.delivered_orphan_conversations) == (1, 0)
+        assert (
+            recent.completed_videos,
+            recent.delivered_tasks,
+            recent.delivered_orphan_conversations,
+        ) == (
+            4,
+            1,
+            0,
+        )
         assert (recent.shots, recent.attempts, recent.one_take_shots) == (2, 4, 0)
-        assert recent.runs == 2
-        assert recent.delivered_conversations == 1
+        assert (recent.effective_shots, recent.effective_rate) == (2, 1)
+        assert (recent.runs, recent.delivered_conversations, recent.usage.requests) == (2, 1, 5)
         assert recent.cycle_seconds is not None and recent.cycle_seconds.avg == 4800
-        assert recent.usage.requests == 5
 
-    async def test_empty_scope_is_all_zeros(
-        self, ro_reports: FreshReports, shared_seed: Seed
-    ) -> None:
         nothing = await ro_reports.overall(Scope(since=EVER, user_name="Nobody"))
-
-        assert nothing.completed_videos == 0
-        assert nothing.deliveries == 0
-        assert nothing.cycle_seconds is None
-        assert nothing.usage.requests == 0
-
-    async def test_attempt_distribution_buckets_shots_by_their_attempt_count(
-        self, ro_reports: FreshReports, shared_seed: Seed
-    ) -> None:
-        everything = await ro_reports.attempt_distribution(Scope(since=EVER))
-        recent = await ro_reports.attempt_distribution(Scope(since=ago(hours=2)))
-        by_derek = await ro_reports.attempt_distribution(Scope(since=EVER, user_name=DEREK))
-        nobody = await ro_reports.attempt_distribution(Scope(since=EVER, user_name="Nobody"))
-
-        assert [(row.attempts, row.shots) for row in everything] == [(1, 2), (2, 2)]
-        assert [(row.attempts, row.shots) for row in recent] == [(2, 2)]
-        assert [(row.attempts, row.shots) for row in by_derek] == [(1, 1)]
-        assert nobody == []
-
-    async def test_by_user_attributes_videos_by_owner_and_conversations_by_latest_run(
-        self, ro_reports: FreshReports, shared_seed: Seed
-    ) -> None:
-        rows = await ro_reports.by_user(Scope(since=EVER))
-
-        assert set(rows) == {SARA, DEREK, EVA}
-        sara, derek, eva = rows[SARA], rows[DEREK], rows[EVA]
-        assert (sara.completed_videos, sara.deliveries) == (5, 2)
-        assert (sara.shots, sara.attempts, sara.one_take_shots) == (3, 5, 1)
-        assert sara.runs == 2 and sara.delivered_conversations == 2 and sara.usage.requests == 7
-        assert (derek.completed_videos, derek.deliveries) == (1, 1)
-        assert (derek.shots, derek.attempts, derek.one_take_shots) == (1, 1, 1)
-        assert derek.runs == 1 and derek.delivered_conversations == 1
-        assert derek.cycle_seconds is not None and derek.cycle_seconds.avg == 7200
-        assert derek.usage.requests == 0
-        assert (eva.runs, eva.deliveries, eva.shots, eva.usage.requests) == (1, 0, 0, 0)
-        assert eva.cycle_seconds is None
-
-    async def test_by_period_buckets_and_fills_every_day_in_timezone(
-        self, ro_reports: FreshReports, shared_seed: Seed
-    ) -> None:
-        singapore = ZoneInfo("Asia/Singapore")
-        since = ago(days=3)
-
-        rows = await ro_reports.by_period(
-            Scope(since=since), bucket="day", timezone="Asia/Singapore"
+        assert (
+            nothing.completed_videos,
+            nothing.deliveries,
+            nothing.cycle_seconds,
+            nothing.usage.requests,
+        ) == (
+            0,
+            0,
+            None,
+            0,
         )
 
-        starts = [row.period_start.astimezone(singapore) for row in rows]
-        assert len(starts) == 4
-        assert all(start.hour == 0 for start in starts)
+        assert [
+            (r.attempts, r.shots) for r in await ro_reports.attempt_distribution(Scope(since=EVER))
+        ] == [
+            (1, 2),
+            (2, 2),
+        ]
+        assert [
+            (r.attempts, r.shots)
+            for r in await ro_reports.attempt_distribution(Scope(since=ago(hours=2)))
+        ] == [(2, 2)]
+        assert [
+            (r.attempts, r.shots)
+            for r in await ro_reports.attempt_distribution(Scope(since=EVER, user_name=DEREK))
+        ] == [(1, 1)]
+        assert await ro_reports.attempt_distribution(Scope(since=EVER, user_name="Nobody")) == []
+
+    async def test_by_user_by_period_and_executions_with_effective_shots(
+        self, ro_reports: FreshReports, ro_service: AuditService, shared_seed: Seed
+    ) -> None:
+        by_user = await ro_reports.by_user(Scope(since=EVER))
+        assert set(by_user) == {SARA, DEREK, EVA}
+        sara, derek, eva = by_user[SARA], by_user[DEREK], by_user[EVA]
+        assert (
+            sara.completed_videos,
+            sara.deliveries,
+            sara.shots,
+            sara.attempts,
+            sara.one_take_shots,
+        ) == (
+            5,
+            2,
+            3,
+            5,
+            1,
+        )
+        assert (
+            sara.runs,
+            sara.delivered_conversations,
+            sara.usage.requests,
+            sara.effective_shots,
+        ) == (
+            2,
+            2,
+            7,
+            2,
+        )
+        assert (
+            derek.completed_videos,
+            derek.deliveries,
+            derek.shots,
+            derek.attempts,
+            derek.one_take_shots,
+        ) == (
+            1,
+            1,
+            1,
+            1,
+            1,
+        )
+        assert (derek.runs, derek.delivered_conversations, derek.usage.requests) == (1, 1, 0)
+        assert (derek.effective_shots, derek.effective_rate) == (0, 0)
+        assert derek.cycle_seconds is not None and derek.cycle_seconds.avg == 7200
+        assert (
+            eva.runs,
+            eva.deliveries,
+            eva.shots,
+            eva.usage.requests,
+            eva.cycle_seconds,
+            eva.effective_rate,
+        ) == (
+            1,
+            0,
+            0,
+            0,
+            None,
+            None,
+        )
+
+        singapore = ZoneInfo("Asia/Singapore")
+        since = ago(days=3)
+        period_rows = await ro_reports.by_period(
+            Scope(since=since), bucket="day", timezone="Asia/Singapore"
+        )
+        starts = [row.period_start.astimezone(singapore) for row in period_rows]
+        assert len(starts) == 4 and all(s.hour == 0 for s in starts)
         assert starts[0].date() == since.astimezone(singapore).date()
         assert all(later - earlier == timedelta(days=1) for earlier, later in pairwise(starts))
-        assert sum(row.metrics.completed_videos for row in rows) == 6
-        assert sum(row.metrics.shots for row in rows) == 4
-        assert sum(row.metrics.runs for row in rows) == 4
-        assert sum(row.metrics.delivered_conversations for row in rows) == 3
-        assert sum(row.metrics.usage.requests for row in rows) == 7
-        quiet = [row.metrics for row in rows if row.metrics.completed_videos == 0]
-        assert all(m.cycle_seconds is None and m.upstream_seconds is None for m in quiet)
+        assert (
+            sum(r.metrics.completed_videos for r in period_rows),
+            sum(r.metrics.shots for r in period_rows),
+            sum(r.metrics.effective_shots for r in period_rows),
+            sum(r.metrics.runs for r in period_rows),
+            sum(r.metrics.delivered_conversations for r in period_rows),
+            sum(r.metrics.usage.requests for r in period_rows),
+        ) == (6, 4, 2, 4, 3, 7)
+        quiet = [r.metrics for r in period_rows if r.metrics.completed_videos == 0]
+        assert quiet and all(
+            m.cycle_seconds is None
+            and m.upstream_seconds is None
+            and m.effective_shots == 0
+            and m.effective_rate is None
+            for m in quiet
+        )
 
-    async def test_executions_carry_detail_and_filter_by_window_and_user(
-        self, ro_service: AuditService, shared_seed: Seed
-    ) -> None:
         rows = await executions_by_id(ro_service)
-
         assert set(rows) == {
             shared_seed.c1,
             shared_seed.c2,
@@ -597,80 +594,76 @@ class TestReadOnlyReports:
             shared_seed.c4,
             shared_seed.c5,
         }
-        c1, c2, c3 = rows[shared_seed.c1], rows[shared_seed.c2], rows[shared_seed.c3]
+        c1, c2, c3, c4, c5 = (
+            rows[shared_seed.c1],
+            rows[shared_seed.c2],
+            rows[shared_seed.c3],
+            rows[shared_seed.c4],
+            rows[shared_seed.c5],
+        )
         assert (c1.user_name, c1.task_id, c1.task_title) == (SARA, shared_seed.task, "夏季连衣裙")
-        assert (c1.created_at, c1.started_at) == (ago(hours=3), shared_seed.c1_agent_job_at)
-        assert (c1.delivered_at, c1.deleted_at) == (ago(minutes=40), None)
-        assert (c1.metrics.completed_videos, c1.metrics.runs) == (4, 1)
+        assert (c1.created_at, c1.started_at, c1.delivered_at, c1.deleted_at) == (
+            ago(hours=3),
+            shared_seed.c1_agent_job_at,
+            ago(minutes=40),
+            None,
+        )
+        assert (c1.metrics.completed_videos, c1.metrics.runs, c1.metrics.effective_rate) == (
+            4,
+            1,
+            1,
+        )
         assert c1.metrics.cycle_seconds is not None and c1.metrics.cycle_seconds.avg == 4800
-        assert [(shot.shot, shot.attempts, shot.one_take) for shot in c1.shots] == [
-            (1, 2, False),
-            (2, 2, False),
+        assert [(s.shot, s.attempts, s.one_take, s.effective) for s in c1.shots] == [
+            (1, 2, False, True),
+            (2, 2, False, True),
         ]
-        assert [(item.model_name, item.usage.requests) for item in c1.usage] == [
-            ("m-a", 4),
-            ("m-b", 1),
-        ]
-        assert (c2.user_name, c2.started_at, c2.task_title) == (
+        assert [(u.model_name, u.usage.requests) for u in c1.usage] == [("m-a", 4), ("m-b", 1)]
+        assert (
+            c2.user_name,
+            c2.started_at,
+            c2.task_title,
+            c2.usage,
+            c2.metrics.effective_rate,
+        ) == (
             DEREK,
             shared_seed.c2_created_at,
             "夏季连衣裙",
+            [],
+            0,
         )
-        assert [(shot.shot, shot.attempts, shot.one_take) for shot in c2.shots] == [(1, 1, True)]
-        assert c2.usage == []
-        assert (c3.task_id, c3.task_title) == (None, None)
-        assert c3.metrics.delivered_orphan_conversations == 1
-        c4, c5 = rows[shared_seed.c4], rows[shared_seed.c5]
-        assert (c4.delivered_at, c4.shots, c4.metrics.runs) == (None, [], 1)
-        assert c5.deleted_at == ago(hours=1) and c5.user_name == EVA
-
-        recent = await ro_service.executions(since=ago(hours=4), limit=10)
-        by_derek = await ro_service.executions(since=ago(days=3), user_name=DEREK, limit=10)
-        assert [row.conversation_id for row in recent.items] == [shared_seed.c5, shared_seed.c1]
-        assert recent.total == 2
-        assert {row.conversation_id for row in by_derek.items} == {shared_seed.c2, shared_seed.c4}
-
-    async def test_effective_shots_are_downloaded_shots(
-        self, ro_reports: FreshReports, ro_service: AuditService, shared_seed: Seed
-    ) -> None:
-        overall = await ro_reports.overall(Scope(since=EVER))
-        assert (overall.shots, overall.effective_shots, overall.effective_rate) == (4, 2, 0.5)
-
-        recent = await ro_reports.overall(Scope(since=ago(hours=2)))
-        assert (recent.shots, recent.effective_shots, recent.effective_rate) == (2, 2, 1)
-
-        by_user = await ro_reports.by_user(Scope(since=EVER))
-        assert (by_user[SARA].shots, by_user[SARA].effective_shots) == (3, 2)
-        derek = by_user[DEREK]
-        assert (derek.shots, derek.effective_shots, derek.effective_rate) == (1, 0, 0)
-        assert by_user[EVA].shots == 0 and by_user[EVA].effective_rate is None
-
-        series = await ro_reports.by_period(
-            Scope(since=ago(days=3)), bucket="day", timezone="Asia/Singapore"
-        )
-        assert sum(row.metrics.shots for row in series) == 4
-        assert sum(row.metrics.effective_shots for row in series) == 2
-        quiet = [row.metrics for row in series if row.metrics.shots == 0]
-        assert quiet and all(m.effective_shots == 0 and m.effective_rate is None for m in quiet)
-
-        rows = await executions_by_id(ro_service)
-        assert [(shot.shot, shot.effective) for shot in rows[shared_seed.c1].shots] == [
-            (1, True),
-            (2, True),
+        assert [(s.shot, s.attempts, s.one_take, s.effective) for s in c2.shots] == [
+            (1, 1, True, False)
         ]
-        assert [(shot.shot, shot.effective) for shot in rows[shared_seed.c2].shots] == [(1, False)]
-        assert rows[shared_seed.c1].metrics.effective_rate == 1
-        assert rows[shared_seed.c2].metrics.effective_rate == 0
+        assert (c3.task_id, c3.task_title, c3.metrics.delivered_orphan_conversations) == (
+            None,
+            None,
+            1,
+        )
+        assert (c4.delivered_at, c4.shots, c4.metrics.runs) == (None, [], 1)
+        assert (c5.deleted_at, c5.user_name) == (ago(hours=1), EVA)
+
+        recent_exec = await ro_service.executions(since=ago(hours=4), limit=10)
+        by_derek = await ro_service.executions(since=ago(days=3), user_name=DEREK, limit=10)
+        assert ([r.conversation_id for r in recent_exec.items], recent_exec.total) == (
+            [shared_seed.c5, shared_seed.c1],
+            2,
+        )
+        assert {r.conversation_id for r in by_derek.items} == {shared_seed.c2, shared_seed.c4}
 
 
-async def test_forks_do_not_count_toward_any_metric(
+async def test_forks_and_non_video_or_cut_records_do_not_count_toward_any_metric(
     reports: FreshReports, service: AuditService, seed: Seed, engine: AsyncEngine
 ) -> None:
     before = await reports.overall(Scope(since=EVER))
+    before_users = await reports.by_user(Scope(since=EVER))
     before_executions = await executions_by_id(service)
     at = ago(hours=1)
+    grid, cell = uuid.uuid4(), uuid.uuid4()
+
     async with engine.begin() as conn:
         plant = Plant(conn)
+        # Fork with video, prompt, usage, download
         fork_id = await plant.conversation(
             seed.sara, at=at, task_id=seed.task, title="副本", forked_from=seed.c1
         )
@@ -699,7 +692,82 @@ async def test_forks_do_not_count_toward_any_metric(
         await plant.usage(fork_id, tokens=900, last_at=at, model="test-model", requests=9)
         await plant.download(fork_video, user_id=seed.sara)
 
+        # Images, cuts, subtitles, and audio records
+        insert = text(
+            "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id,"
+            " kind, operation, provider, request, status, source_job_id, output,"
+            " created_at, submitted_at, finished_at)"
+            " VALUES (:id, :owner, :conversation_id, :kind, :operation, :provider,"
+            " CAST(:request AS jsonb), :status, :source, CAST(:output AS jsonb),"
+            " :at, :at, :finished_at)"
+        )
+        non_video_rows: list[dict[str, Any]] = [
+            {
+                "id": grid,
+                "kind": KIND_IMAGE,
+                "operation": OPERATION_GENERATE,
+                "provider": "p",
+                "request": '{"prompt": "p"}',
+                "status": STATUS_COMPLETED,
+                "source": None,
+                "output": json.dumps({"url": f"https://example.test/{grid}"}),
+                "finished_at": at,
+            },
+            {
+                "id": cell,
+                "kind": KIND_IMAGE,
+                "operation": OPERATION_CUT,
+                "provider": "p",
+                "request": None,
+                "status": STATUS_COMPLETED,
+                "source": grid,
+                "output": json.dumps({"url": f"https://example.test/{cell}"}),
+                "finished_at": at,
+            },
+        ]
+        for status, sentences in (
+            (STATUS_COMPLETED, '{"sentences": []}'),
+            (STATUS_FAILED, None),
+            (STATUS_SUBMITTED, None),
+        ):
+            non_video_rows.append(
+                {
+                    "id": uuid.uuid4(),
+                    "kind": KIND_SUBTITLE,
+                    "operation": OPERATION_GENERATE,
+                    "provider": "qwen_asr",
+                    "request": json.dumps({"model": "m", "videoUrl": "https://example.test/v"}),
+                    "status": status,
+                    "source": seed.c1_shot1_video,
+                    "output": sentences,
+                    "finished_at": None if status == STATUS_SUBMITTED else at,
+                }
+            )
+        for status in (STATUS_COMPLETED, STATUS_FAILED, STATUS_SUBMITTED):
+            non_video_rows.append(
+                {
+                    "id": uuid.uuid4(),
+                    "kind": KIND_AUDIO,
+                    "operation": OPERATION_GENERATE,
+                    "provider": "qwen_music",
+                    "request": json.dumps({"model": "m", "prompt": "轻快"}),
+                    "status": status,
+                    "source": None,
+                    "output": json.dumps(
+                        {"url": "https://example.test/m.m4a", "duration_ms": 30_000}
+                    )
+                    if status == STATUS_COMPLETED
+                    else None,
+                    "finished_at": None if status == STATUS_SUBMITTED else at,
+                }
+            )
+        for row in non_video_rows:
+            await conn.execute(
+                insert, {"owner": seed.sara, "conversation_id": seed.c1, "at": at, **row}
+            )
+
     assert await reports.overall(Scope(since=EVER)) == before
+    assert await reports.by_user(Scope(since=EVER)) == before_users
     assert await executions_by_id(service) == before_executions
 
 
@@ -755,95 +823,7 @@ async def test_videos_of_an_owner_without_username_count_overall_only(
     after = await reports.overall(Scope(since=EVER))
     rows = await reports.by_user(Scope(since=EVER))
     executions = await executions_by_id(service)
-
     assert after.completed_videos == before.completed_videos + 1
-    assert after.producers == before.producers
-    assert set(rows) == before_users
+    assert after.producers == before.producers and set(rows) == before_users
     assert executions[conversation_id].user_name is None
     assert [(shot.shot, shot.attempts) for shot in executions[conversation_id].shots] == [(1, 1)]
-
-
-async def test_non_video_and_cut_records_do_not_count_toward_any_metric(
-    reports: FreshReports, service: AuditService, seed: Seed, engine: AsyncEngine
-) -> None:
-    before = await reports.overall(Scope(since=EVER))
-    before_users = await reports.by_user(Scope(since=EVER))
-    before_executions = await executions_by_id(service)
-    grid, cell = uuid.uuid4(), uuid.uuid4()
-    at = ago(hours=1)
-    insert = text(
-        "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id,"
-        " kind, operation, provider, request, status, source_job_id, output,"
-        " created_at, submitted_at, finished_at)"
-        " VALUES (:id, :owner, :conversation_id, :kind, :operation, :provider,"
-        " CAST(:request AS jsonb), :status, :source, CAST(:output AS jsonb),"
-        " :at, :at, :finished_at)"
-    )
-    rows: list[dict[str, Any]] = [
-        {
-            "id": grid,
-            "kind": KIND_IMAGE,
-            "operation": OPERATION_GENERATE,
-            "provider": "p",
-            "request": '{"prompt": "p"}',
-            "status": STATUS_COMPLETED,
-            "source": None,
-            "output": json.dumps({"url": f"https://example.test/{grid}"}),
-            "finished_at": at,
-        },
-        {
-            "id": cell,
-            "kind": KIND_IMAGE,
-            "operation": OPERATION_CUT,
-            "provider": "p",
-            "request": None,
-            "status": STATUS_COMPLETED,
-            "source": grid,
-            "output": json.dumps({"url": f"https://example.test/{cell}"}),
-            "finished_at": at,
-        },
-    ]
-    for status, sentences in (
-        (STATUS_COMPLETED, '{"sentences": []}'),
-        (STATUS_FAILED, None),
-        (STATUS_SUBMITTED, None),
-    ):
-        rows.append(
-            {
-                "id": uuid.uuid4(),
-                "kind": KIND_SUBTITLE,
-                "operation": OPERATION_GENERATE,
-                "provider": "qwen_asr",
-                "request": json.dumps({"model": "m", "videoUrl": "https://example.test/v"}),
-                "status": status,
-                "source": seed.c1_shot1_video,
-                "output": sentences,
-                "finished_at": None if status == STATUS_SUBMITTED else at,
-            }
-        )
-    for status in (STATUS_COMPLETED, STATUS_FAILED, STATUS_SUBMITTED):
-        rows.append(
-            {
-                "id": uuid.uuid4(),
-                "kind": KIND_AUDIO,
-                "operation": OPERATION_GENERATE,
-                "provider": "qwen_music",
-                "request": json.dumps({"model": "m", "prompt": "轻快"}),
-                "status": status,
-                "source": None,
-                "output": json.dumps({"url": "https://example.test/m.m4a", "duration_ms": 30_000})
-                if status == STATUS_COMPLETED
-                else None,
-                "finished_at": None if status == STATUS_SUBMITTED else at,
-            }
-        )
-
-    async with engine.begin() as conn:
-        for row in rows:
-            await conn.execute(
-                insert, {"owner": seed.sara, "conversation_id": seed.c1, "at": at, **row}
-            )
-
-    assert await reports.overall(Scope(since=EVER)) == before
-    assert await reports.by_user(Scope(since=EVER)) == before_users
-    assert await executions_by_id(service) == before_executions

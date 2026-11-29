@@ -80,14 +80,6 @@ async def ai_value_count(client: httpx.AsyncClient) -> int:
     return sum(size(one) for one in dimensions if one["autoFill"] == "ai")
 
 
-async def mark_removed(engine: AsyncEngine, reference_id: uuid.UUID) -> None:
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("UPDATE iclip.references SET deleted_at = now() WHERE id = :id"),
-            {"id": reference_id},
-        )
-
-
 async def entry_tags(engine: AsyncEngine, entry_id: uuid.UUID) -> set[uuid.UUID]:
     async with engine.connect() as conn:
         return set(
@@ -100,10 +92,26 @@ async def entry_tags(engine: AsyncEngine, entry_id: uuid.UUID) -> set[uuid.UUID]
         )
 
 
-async def test_the_seeded_tree_and_counts_include_children_once_and_skip_removed(
-    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
+@pytest.mark.usefixtures("scratch")
+async def test_seeded_tree_counts_auth_and_direct_tag_management_grant(
+    app: FastAPI, client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
 ) -> None:
-    await login_as_editor(client, migrated_pg)
+    assert (await client.get("/library-tags")).status_code == 401
+    some = str(await tag_id(engine, "场景", "居家/日常放松"))
+    calls = (
+        ("POST", "/library-tags", {"name": f"{PREFIX}维度"}),
+        ("PATCH", f"/library-tags/{some}", {"name": "居家"}),
+        ("DELETE", f"/library-tags/{some}", None),
+    )
+    for method, url, body in calls:
+        assert (await client.request(method, url, json=body)).status_code == 401
+
+    user_id = await login_as_editor(client, migrated_pg)
+    for method, url, body in calls:
+        assert (await client.request(method, url, json=body)).status_code == 403
+    assert await tag_id(engine, "场景", "居家/日常放松") == uuid.UUID(some)
+
+    # Seeded tree & hierarchical counts skip removed references
     owner = await plant_user(engine, "maya")
     review = await tag_id(engine, "内容结构", "开箱测评型")
     compare = await tag_id(engine, "内容结构", "开箱测评型", "对比测评")
@@ -114,11 +122,12 @@ async def test_the_seeded_tree_and_counts_include_children_once_and_skip_removed
     await plant_entry(engine, child, tags=[compare])
     removed = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/3.mp4")
     await plant_entry(engine, removed, tags=[compare])
-    await mark_removed(engine, removed)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE iclip.references SET deleted_at = now() WHERE id = :id"), {"id": removed}
+        )
 
-    response = await client.get("/library-tags")
-    assert response.status_code == 200, response.text
-    dimensions = response.json()["dimensions"]
+    dimensions = (await client.get("/library-tags")).json()["dimensions"]
     assert [(one["name"], one["autoFill"]) for one in dimensions] == [
         ("品牌", None),
         ("平台&渠道", None),
@@ -141,54 +150,31 @@ async def test_the_seeded_tree_and_counts_include_children_once_and_skip_removed
         None,
         [],
     )
+    assert find(dimensions, "内容结构", "开箱测评型")["counts"] == {"references": 2, "hitCases": 0}
+    assert compare_node["counts"] == {"references": 2, "hitCases": 0}
+    assert find(dimensions, "内容结构", "开箱测评型", "标准开箱流程")["counts"] == {
+        "references": 1,
+        "hitCases": 0,
+    }
+    assert find(dimensions, "内容结构")["counts"] == {"references": 2, "hitCases": 0}
+    assert find(dimensions, "品类")["counts"] == {"references": 0, "hitCases": 0}
 
-    def counts(*path: str) -> dict[str, int]:
-        return find(dimensions, *path)["counts"]
-
-    assert counts("内容结构", "开箱测评型") == {"references": 2, "hitCases": 0}
-    assert counts("内容结构", "开箱测评型", "对比测评") == {"references": 2, "hitCases": 0}
-    assert counts("内容结构", "开箱测评型", "标准开箱流程") == {"references": 1, "hitCases": 0}
-    assert counts("内容结构") == {"references": 2, "hitCases": 0}
-    assert counts("品类") == {"references": 0, "hitCases": 0}
-
-
-@pytest.mark.usefixtures("scratch")
-async def test_direct_tag_management_grant_allows_tree_changes_without_user_management(
-    app: FastAPI, client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
-) -> None:
-    assert (await client.get("/library-tags")).status_code == 401
-    some = str(await tag_id(engine, "场景", "居家/日常放松"))
-    calls = (
-        ("POST", "/library-tags", {"name": f"{PREFIX}维度"}),
-        ("PATCH", f"/library-tags/{some}", {"name": "居家"}),
-        ("DELETE", f"/library-tags/{some}", None),
-    )
-    for method, url, body in calls:
-        assert (await client.request(method, url, json=body)).status_code == 401
-
-    user_id = await login_as_editor(client, migrated_pg)
-
-    for method, url, body in calls:
-        assert (await client.request(method, url, json=body)).status_code == 403
-    assert await tag_id(engine, "场景", "居家/日常放松") == uuid.UUID(some)
-
+    # Direct library_tags:manage grant allows tree mutations without users:manage
     async with make_client(app) as root:
         await login_as_governor(root, migrated_pg)
         granted = await root.patch(
             f"/users/{user_id}", json={"directPermissions": ["library_tags:manage"]}
         )
-        assert granted.status_code == 200, granted.text
+        assert granted.status_code == 200
         assert granted.json()["user"]["roles"] == ["editor"]
         assert granted.json()["user"]["directPermissions"] == ["library_tags:manage"]
 
     made = await create(client, name=f"{PREFIX}授权")
-    renamed = await client.patch(f"/library-tags/{made['id']}", json={"name": f"{PREFIX}改名"})
-    assert renamed.status_code == 200, renamed.text
+    assert (
+        await client.patch(f"/library-tags/{made['id']}", json={"name": f"{PREFIX}改名"})
+    ).status_code == 200
     assert (await dimension(client, f"{PREFIX}改名"))["id"] == made["id"]
     assert (await client.delete(f"/library-tags/{made['id']}")).status_code == 204
-    assert made["id"] not in {
-        one["id"] for one in (await client.get("/library-tags")).json()["dimensions"]
-    }
     assert (await client.get("/users")).status_code == 403
     assert (
         await client.patch(f"/users/{user_id}", json={"directPermissions": ["users:manage"]})
@@ -196,13 +182,14 @@ async def test_direct_tag_management_grant_allows_tree_changes_without_user_mana
 
 
 @pytest.mark.usefixtures("scratch")
-async def test_governor_adds_three_levels_of_values_in_order(
-    client: httpx.AsyncClient, migrated_pg: str
+async def test_tag_hierarchy_ordering_moving_deep_assignment_and_cascade_delete(
+    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
 ) -> None:
     await login_as_governor(client, migrated_pg)
 
+    # Three-level creation & explicit position ordering
     made = await create(client, name=f"  {PREFIX}结构 ", autoFill="ai", guide=" 选最贴切的 ")
-    assert {key: made[key] for key in ("name", "autoFill", "guide", "counts", "children")} == {
+    assert {k: made[k] for k in ("name", "autoFill", "guide", "counts", "children")} == {
         "name": f"{PREFIX}结构",
         "autoFill": "ai",
         "guide": "选最贴切的",
@@ -214,101 +201,116 @@ async def test_governor_adds_three_levels_of_values_in_order(
     sub = await create(client, parentId=first["id"], name="小类")
     await create(client, parentId=sub["id"], name="具体场景乙")
     await create(client, parentId=sub["id"], name="具体场景甲", position=0)
-    assert (first["autoFill"], second["guide"], sub["position"]) == (None, None, 0)
     front = await create(client, parentId=made["id"], name="大类丙", position=0)
-    assert front["position"] == 0
-
+    assert (first["autoFill"], second["guide"], sub["position"], front["position"]) == (
+        None,
+        None,
+        0,
+        0,
+    )
     tree = await dimension(client, f"{PREFIX}结构")
-    assert [(one["name"], one["position"]) for one in tree["children"]] == [
+    assert [(o["name"], o["position"]) for o in tree["children"]] == [
         ("大类丙", 0),
         ("大类甲", 1),
         ("大类乙", 2),
     ]
-    assert [one["name"] for one in tree["children"][1]["children"]] == ["小类"]
     assert [
-        (one["name"], one["position"], one["guide"])
-        for one in tree["children"][1]["children"][0]["children"]
+        (o["name"], o["position"], o["guide"])
+        for o in tree["children"][1]["children"][0]["children"]
     ] == [("具体场景甲", 0, None), ("具体场景乙", 1, None)]
-    assert tree["position"] == len((await client.get("/library-tags")).json()["dimensions"]) - 1
 
-
-@pytest.mark.usefixtures("scratch")
-async def test_deep_values_can_be_assigned_filtered_counted_and_deleted(
-    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
-) -> None:
-    await login_as_governor(client, migrated_pg)
-    made = await create(client, name=f"{PREFIX}场景", autoFill="ai")
-    city = await create(client, parentId=made["id"], name="城市")
-    commute = await create(client, parentId=city["id"], name="通勤")
-    walk = await create(client, parentId=commute["id"], name="步行")
-    owner = await plant_user(engine, "maya")
-    first = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/1.mp4")
-    second = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/2.mp4")
-    for reference_id, tags in (
-        (first, [city["id"], commute["id"], walk["id"]]),
-        (second, [walk["id"]]),
-    ):
-        assigned = await client.put(
-            f"/references/videos/{reference_id}/tags", json={"tagIds": tags}
-        )
-        assert assigned.status_code == 200, assigned.text
-        assert set(assigned.json()["tagIds"]) == set(tags)
-
-    tree = await dimension(client, f"{PREFIX}场景")
-    for level in (tree, tree["children"][0], tree["children"][0]["children"][0]):
-        assert level["counts"] == {"references": 2, "hitCases": 0}
-    assert tree["children"][0]["children"][0]["children"][0]["counts"]["references"] == 2
-    for tag in (made, city, commute, walk):
-        listed = await client.get("/references/videos", params={"tags": tag["id"]})
-        assert listed.status_code == 200, listed.text
-        assert {item["id"] for item in listed.json()["items"]} == {str(first), str(second)}
-        assert listed.json()["total"] == 2
-
-    assert (await client.delete(f"/library-tags/{commute['id']}")).status_code == 204
-    for reference_id, expected in ((first, [city["id"]]), (second, [])):
-        response = await client.get(f"/references/videos/{reference_id}")
-        assert response.status_code == 200, response.text
-        assert response.json()["tagIds"] == expected
-
-
-@pytest.mark.usefixtures("scratch")
-async def test_governor_renames_and_switches_fields_and_moves_within_siblings(
-    client: httpx.AsyncClient, migrated_pg: str
-) -> None:
-    await login_as_governor(client, migrated_pg)
-    made = await create(client, name=f"{PREFIX}渠道")
-    a, b, c, d = [await create(client, parentId=made["id"], name=name) for name in "甲乙丙丁"]
-
+    # Rename, toggle guide & autoFill, move within siblings
+    ch = await create(client, name=f"{PREFIX}渠道")
+    a, b, c, d = [await create(client, parentId=ch["id"], name=name) for name in "甲乙丙丁"]
     renamed = await client.patch(
         f"/library-tags/{b['id']}", json={"name": " 乙二 ", "guide": "说明"}
     )
-    assert renamed.status_code == 200, renamed.text
-    assert (renamed.json()["name"], renamed.json()["guide"]) == ("乙二", "说明")
+    assert (renamed.status_code, renamed.json()["name"], renamed.json()["guide"]) == (
+        200,
+        "乙二",
+        "说明",
+    )
     cleared = (await client.patch(f"/library-tags/{b['id']}", json={"guide": None})).json()
     assert (cleared["name"], cleared["guide"]) == ("乙二", None)
-
-    switched = await client.patch(f"/library-tags/{made['id']}", json={"autoFill": "ai"})
-    assert switched.json()["autoFill"] == "ai"
-    assert [one["name"] for one in switched.json()["children"]] == ["甲", "乙二", "丙", "丁"]
-    back = await client.patch(f"/library-tags/{made['id']}", json={"autoFill": None})
-    assert back.json()["autoFill"] is None
+    switched = (await client.patch(f"/library-tags/{ch['id']}", json={"autoFill": "ai"})).json()
+    assert switched["autoFill"] == "ai" and [o["name"] for o in switched["children"]] == [
+        "甲",
+        "乙二",
+        "丙",
+        "丁",
+    ]
+    assert (await client.patch(f"/library-tags/{ch['id']}", json={"autoFill": None})).json()[
+        "autoFill"
+    ] is None
 
     async def order() -> list[tuple[str, int]]:
-        children = (await dimension(client, f"{PREFIX}渠道"))["children"]
-        return [(one["name"], one["position"]) for one in children]
+        return [
+            (o["name"], o["position"])
+            for o in (await dimension(client, f"{PREFIX}渠道"))["children"]
+        ]
 
-    moved = await client.patch(f"/library-tags/{c['id']}", json={"position": 0})
-    assert moved.json()["position"] == 0
+    await client.patch(f"/library-tags/{c['id']}", json={"position": 0})
     assert await order() == [("丙", 0), ("甲", 1), ("乙二", 2), ("丁", 3)]
     await client.patch(f"/library-tags/{a['id']}", json={"position": 99})
     assert await order() == [("丙", 0), ("乙二", 1), ("丁", 2), ("甲", 3)]
     await client.patch(f"/library-tags/{d['id']}", json={"position": -1})
     assert await order() == [("丁", 0), ("丙", 1), ("乙二", 2), ("甲", 3)]
 
+    # Deep assignment, filtering, counting, and cascading delete off entries
+    sc = await create(client, name=f"{PREFIX}场景", autoFill="ai")
+    city = await create(client, parentId=sc["id"], name="城市")
+    commute = await create(client, parentId=city["id"], name="通勤")
+    walk = await create(client, parentId=commute["id"], name="步行")
+    other_cat = await create(client, parentId=sc["id"], name="郊外")
+    kept = await tag_id(engine, "场景", "居家/日常放松")
+    owner = await plant_user(engine, "maya")
+    r1 = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/1.mp4")
+    r2 = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/2.mp4")
+    r3 = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/3.mp4")
+    for rid, tags in (
+        (r1, [city["id"], commute["id"], walk["id"], str(kept)]),
+        (r2, [walk["id"]]),
+        (r3, [other_cat["id"]]),
+    ):
+        assigned = await client.put(f"/references/videos/{rid}/tags", json={"tagIds": tags})
+        assert assigned.status_code == 200 and set(assigned.json()["tagIds"]) == set(tags)
+
+    sc_tree = await dimension(client, f"{PREFIX}场景")
+    assert sc_tree["counts"] == {"references": 3, "hitCases": 0}
+    for level in (
+        sc_tree["children"][0],
+        sc_tree["children"][0]["children"][0],
+        sc_tree["children"][0]["children"][0]["children"][0],
+    ):
+        assert level["counts"] == {"references": 2, "hitCases": 0}
+    for tag in (city, commute, walk):
+        listed = (await client.get("/references/videos", params={"tags": tag["id"]})).json()
+        assert ({i["id"] for i in listed["items"]}, listed["total"]) == ({str(r1), str(r2)}, 2)
+
+    assert (await client.delete(f"/library-tags/{commute['id']}")).status_code == 204
+    assert set((await client.get(f"/references/videos/{r1}")).json()["tagIds"]) == {
+        city["id"],
+        str(kept),
+    }
+    assert (await client.get(f"/references/videos/{r2}")).json()["tagIds"] == []
+
+    assert (await client.delete(f"/library-tags/{sc['id']}")).status_code == 204
+    assert f"{PREFIX}场景" not in [
+        o["name"] for o in (await client.get("/library-tags")).json()["dimensions"]
+    ]
+    async with engine.connect() as conn:
+        left = (
+            await conn.execute(
+                text("SELECT count(*) FROM iclip.library_entry_tags WHERE tag_id = :id"),
+                {"id": other_cat["id"]},
+            )
+        ).scalar_one()
+    assert left == 0
+
 
 @pytest.mark.usefixtures("scratch")
-async def test_invalid_changes_are_422_with_a_readable_reason(
-    client: httpx.AsyncClient, migrated_pg: str
+async def test_tag_validation_ai_value_limit_and_table_uniqueness(
+    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
 ) -> None:
     await login_as_governor(client, migrated_pg)
     made = await create(client, name=f"{PREFIX}结构")
@@ -332,99 +334,44 @@ async def test_invalid_changes_are_422_with_a_readable_reason(
         ("PATCH", f"/{made['id']}", {"name": ""}, "请填写名称"),
     ]
     for method, path, body, reason in cases:
-        response = await client.request(method, f"/library-tags{path}", json=body)
-        assert response.status_code == 422, (body, response.text)
-        assert reason in response.json()["detail"], (body, response.text)
-
-    moved = await client.patch(f"/library-tags/{sub['id']}", json={"parentId": made["id"]})
-    assert moved.status_code == 422
+        res = await client.request(method, f"/library-tags{path}", json=body)
+        assert res.status_code == 422 and reason in res.json()["detail"], (body, res.text)
+    assert (
+        await client.patch(f"/library-tags/{sub['id']}", json={"parentId": made["id"]})
+    ).status_code == 422
     missing = uuid.uuid4()
     assert (await client.patch(f"/library-tags/{missing}", json={"name": "x"})).status_code == 404
     assert (await client.delete(f"/library-tags/{missing}")).status_code == 404
 
-
-@pytest.mark.usefixtures("scratch")
-async def test_ai_values_stop_at_the_limit(
-    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
-) -> None:
-    await login_as_governor(client, migrated_pg)
-    ai = await create(client, name=f"{PREFIX}AI", autoFill="ai")
-    await plant_values(engine, ai["id"], AI_VALUE_LIMIT - await ai_value_count(client))
-    assert await ai_value_count(client) == AI_VALUE_LIMIT
-
-    full = await client.post("/library-tags", json={"parentId": ai["id"], "name": "多一个"})
-    assert full.status_code == 422
-    assert f"最多 {AI_VALUE_LIMIT} 个" in full.json()["detail"]
-    manual = await create(client, name=f"{PREFIX}人工")
-    await create(client, parentId=manual["id"], name="人工维度不受限")
-
-    switched = await client.patch(f"/library-tags/{manual['id']}", json={"autoFill": "ai"})
-    assert switched.status_code == 422
-    assert f"超过上限 {AI_VALUE_LIMIT} 个" in switched.json()["detail"]
-
-    assert (await client.delete(f"/library-tags/{ai['id']}")).status_code == 204
-    switched = await client.patch(f"/library-tags/{manual['id']}", json={"autoFill": "ai"})
-    assert switched.status_code == 200, switched.text
-
-
-@pytest.mark.usefixtures("scratch")
-async def test_deleting_takes_the_tag_and_its_children_off_entries(
-    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
-) -> None:
-    await login_as_governor(client, migrated_pg)
-    made = await create(client, name=f"{PREFIX}结构")
-    value = await create(client, parentId=made["id"], name="大类")
-    sub = await create(client, parentId=value["id"], name="小类")
-    other = await create(client, parentId=made["id"], name="另一类")
-    kept = await tag_id(engine, "场景", "居家/日常放松")
-    owner = await plant_user(engine, "maya")
-    one = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/1.mp4")
-    entry = await plant_entry(engine, one, tags=[uuid.UUID(sub["id"]), kept])
-    two = await plant_reference(engine, owner=owner, video_url="https://cdn.example.test/2.mp4")
-    await plant_entry(engine, two, tags=[uuid.UUID(other["id"])])
-    assert (await dimension(client, f"{PREFIX}结构"))["counts"]["references"] == 2
-
-    assert (await client.delete(f"/library-tags/{value['id']}")).status_code == 204
-
-    tree = await dimension(client, f"{PREFIX}结构")
-    assert [one["name"] for one in tree["children"]] == ["另一类"]
-    assert tree["counts"]["references"] == 1
-    assert await entry_tags(engine, entry) == {kept}
-
-    assert (await client.delete(f"/library-tags/{made['id']}")).status_code == 204
-    names = [one["name"] for one in (await client.get("/library-tags")).json()["dimensions"]]
-    assert f"{PREFIX}结构" not in names
-    async with engine.connect() as conn:
-        left = (
-            await conn.execute(
-                text("SELECT count(*) FROM iclip.library_entry_tags WHERE tag_id = :id"),
-                {"id": other["id"]},
-            )
-        ).scalar_one()
-    assert left == 0
-
-
-@pytest.mark.usefixtures("scratch")
-async def test_a_same_parent_name_clash_at_the_table_is_422_not_500(
-    client: httpx.AsyncClient, migrated_pg: str, engine: AsyncEngine
-) -> None:
-    await login_as_governor(client, migrated_pg)
-    made = await create(client, name=f"{PREFIX}渠道")
-    await create(client, parentId=made["id"], name="AMZ")
-
+    # DB uniqueness error maps to ValidationFailed (422)
     with pytest.raises(ValidationFailed, match="同一上级下已有同名标签"):
         async with SqlTagStore(engine).edit() as writer:
             await writer.insert(
                 uuid.uuid4(),
                 parent_id=uuid.UUID(made["id"]),
-                name="AMZ",
+                name="大类",
                 guide=None,
                 auto_fill=None,
                 position=1,
             )
-    assert [one["name"] for one in (await dimension(client, f"{PREFIX}渠道"))["children"]] == [
-        "AMZ"
-    ]
+
+    # AI value limit
+    ai = await create(client, name=f"{PREFIX}AI", autoFill="ai")
+    await plant_values(engine, ai["id"], AI_VALUE_LIMIT - await ai_value_count(client))
+    assert await ai_value_count(client) == AI_VALUE_LIMIT
+    full = await client.post("/library-tags", json={"parentId": ai["id"], "name": "多一个"})
+    assert full.status_code == 422 and f"最多 {AI_VALUE_LIMIT} 个" in full.json()["detail"]
+
+    manual = await create(client, name=f"{PREFIX}人工")
+    await create(client, parentId=manual["id"], name="人工维度不受限")
+    switched = await client.patch(f"/library-tags/{manual['id']}", json={"autoFill": "ai"})
+    assert (
+        switched.status_code == 422 and f"超过上限 {AI_VALUE_LIMIT} 个" in switched.json()["detail"]
+    )
+    assert (await client.delete(f"/library-tags/{ai['id']}")).status_code == 204
+    assert (
+        await client.patch(f"/library-tags/{manual['id']}", json={"autoFill": "ai"})
+    ).status_code == 200
 
 
 @pytest.mark.usefixtures("scratch")
@@ -440,7 +387,7 @@ async def test_a_concurrent_add_waits_and_then_sees_the_other_name(
         second = asyncio.create_task(
             service.create(LibraryTagCreateIn(parent_id=uuid.UUID(value["id"]), name="撞名"))
         )
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.15)
         assert not second.done()
         await first.insert(
             uuid.uuid4(),

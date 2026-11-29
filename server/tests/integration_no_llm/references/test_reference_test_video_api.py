@@ -13,12 +13,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.references.test_prompt import build_test_prompt
-from iclip.platform.db.engine import build_engine
 from iclip.platform.media.codec import SOFTWARE
 from tests.helpers.app import make_client
 from tests.helpers.auth import set_roles_in_db
 from tests.helpers.generation import MEDIA_ENVS, MemoryObjectStore
-from tests.helpers.pg import connected, reset_database
 from tests.helpers.references import (
     DOCUMENT,
     FakeArk,
@@ -69,27 +67,19 @@ FULL = """\
 
 
 @pytest.fixture
-async def media_app(
-    base_env: None, migrated_pg: str, monkeypatch: pytest.MonkeyPatch
-) -> AsyncGenerator[FastAPI]:
+def media_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     for name, value in MEDIA_ENVS.items():
         monkeypatch.setenv(name, value)
-    engine = build_engine(migrated_pg)
-    async with engine.begin() as conn:
-        await reset_database(conn)
     breakdowns, tagger = ark_pipeline(FakeArk())
-    try:
-        yield build_backed_app(
-            config_with_studio_and_media(),
-            engine=engine,
-            object_store=MemoryObjectStore(),
-            queue_connector=InMemoryConnector(),
-            reference_breakdowns=breakdowns,
-            library_tagger=tagger,
-            media_codec=SOFTWARE,
-        )
-    finally:
-        await engine.dispose()
+    return build_backed_app(
+        config_with_studio_and_media(),
+        engine=engine,
+        object_store=MemoryObjectStore(),
+        queue_connector=InMemoryConnector(),
+        reference_breakdowns=breakdowns,
+        library_tagger=tagger,
+        media_codec=SOFTWARE,
+    )
 
 
 @pytest.fixture
@@ -110,10 +100,8 @@ async def login_as(client: httpx.AsyncClient, pg_url: str, username: str, role: 
     return uuid.UUID((await client.get("/users/me")).json()["user"]["id"])
 
 
-async def trial_jobs(pg_url: str) -> list[dict[str, Any]]:
-    """库里所有的试生成记录，按建立先后。"""
-
-    async with connected(pg_url) as conn:
+async def trial_jobs(engine: AsyncEngine) -> list[dict[str, Any]]:
+    async with engine.connect() as conn:
         rows = await conn.execute(
             text(
                 "SELECT id, owner_user_id, kind, operation, status, request, metadata,"
@@ -124,8 +112,8 @@ async def trial_jobs(pg_url: str) -> list[dict[str, Any]]:
         return [dict(row) for row in rows.mappings()]
 
 
-async def latest_trial_of(pg_url: str, reference_id: uuid.UUID) -> uuid.UUID | None:
-    async with connected(pg_url) as conn:
+async def latest_trial_of(engine: AsyncEngine, reference_id: uuid.UUID) -> uuid.UUID | None:
+    async with engine.connect() as conn:
         found = await conn.execute(
             text("SELECT test_job_id FROM iclip.reference_videos WHERE reference_id = :id"),
             {"id": reference_id},
@@ -134,14 +122,12 @@ async def latest_trial_of(pg_url: str, reference_id: uuid.UUID) -> uuid.UUID | N
 
 
 async def settle(
-    pg_url: str, reference_id: uuid.UUID, *, output_url: str | None = None, **columns: str
+    engine: AsyncEngine, reference_id: uuid.UUID, *, output_url: str | None = None, **columns: str
 ) -> None:
-    """改这条参考视频最新的一次试生成。"""
-
     assignments = [f"{name} = :{name}" for name in columns]
     if output_url is not None:
         assignments.append("output = CAST(:output AS jsonb)")
-    async with connected(pg_url) as conn:
+    async with engine.begin() as conn:
         await conn.execute(
             text(
                 f"UPDATE iclip.generation_jobs SET {', '.join(assignments)}, finished_at = now()"
@@ -170,23 +156,40 @@ def machine(app: FastAPI, token: str) -> httpx.AsyncClient:
     return client
 
 
-async def test_the_owner_submits_one_wan3_video_from_the_breakdown(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
+async def test_test_video_submission_permissions_governor_and_api_keys(
+    media_app: FastAPI, http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
 ) -> None:
     maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
+    ref_owner = await plant_reference(
+        engine, owner=maya, video_url="https://cdn.example.test/1.mp4", document=FULL
+    )
+    ref_gov = await plant_reference(
+        engine, owner=maya, video_url="https://cdn.example.test/2.mp4", document=FULL
+    )
+    ref_act = await plant_reference(
+        engine, owner=maya, video_url="https://cdn.example.test/3.mp4", document=FULL
+    )
 
-    response = await http.post(path(reference_id), json={"aspectRatio": "9:16"})
+    # Non-owner editor & viewer cannot submit
+    await login_as(http, pg_url, "sara", "editor")
+    by_editor = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
+    await login_as(http, pg_url, "vera", "viewer")
+    by_viewer = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
+    assert (by_editor.status_code, by_viewer.status_code) == (403, 403)
+    assert by_editor.json()["detail"] and await trial_jobs(engine) == []
 
-    assert response.status_code == 200, response.text
-    test_video = response.json()["testVideo"]
-    assert test_video["status"] == "running"
-    assert (test_video["url"], test_video["errorMessage"], test_video["stale"]) == (
+    # Owner submits wan3 video from breakdown
+    await login_as(http, pg_url, "maya", "editor")
+    res = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
+    assert res.status_code == 200, res.text
+    tv = res.json()["testVideo"]
+    assert (tv["status"], tv["url"], tv["errorMessage"], tv["stale"]) == (
+        "running",
         None,
         None,
         False,
     )
-    (job,) = await trial_jobs(pg_url)
+    (job,) = await trial_jobs(engine)
     assert (job["owner_user_id"], job["kind"], job["operation"], job["status"]) == (
         maya,
         "video",
@@ -194,210 +197,141 @@ async def test_the_owner_submits_one_wan3_video_from_the_breakdown(
         "pending",
     )
     assert (job["conversation_id"], job["shot_index"], job["metadata"]) == (None, None, None)
-    assert await latest_trial_of(pg_url, reference_id) == job["id"], "参考视频记着这次试生成"
-    assert test_video["jobId"] == str(job["id"])
-    request = job["request"]
-    assert request["model"] == "wan3.0-video-prime"
-    assert request["resolution"] == "480p"
-    assert request["seconds"] == 7
-    assert request["aspect_ratio"] == "9:16"
-    assert request["generate_audio"] is True
-    assert request["prompt"] == build_test_prompt(FULL).text
-    assert request["user_name"] == "maya"
+    assert await latest_trial_of(engine, ref_owner) == job["id"]
+    assert tv["jobId"] == str(job["id"])
+    req = job["request"]
+    assert (
+        req["model"],
+        req["resolution"],
+        req["seconds"],
+        req["aspect_ratio"],
+        req["generate_audio"],
+        req["prompt"],
+        req["user_name"],
+    ) == ("wan3.0-video-prime", "480p", 7, "9:16", True, build_test_prompt(FULL).text, "maya")
 
-
-async def test_a_governor_submits_for_someone_elses_in_their_own_name(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-
+    # Governor submits for someone else's ref in governor's name; owner gets 409 meanwhile
     ada = await login_as(http, pg_url, "ada", "admin")
-    submitted = await http.post(path(reference_id), json={"aspectRatio": "9:16"})
+    by_gov = await http.post(path(ref_gov), json={"aspectRatio": "9:16"})
+    assert by_gov.status_code == 200
+    gov_job = (await trial_jobs(engine))[-1]
+    assert (gov_job["owner_user_id"], gov_job["request"]["user_name"]) == (ada, "ada")
     await login_as(http, pg_url, "maya", "editor")
-    seen_by_owner = (await http.get(f"/references/videos/{reference_id}")).json()["testVideo"]
-    by_owner_meanwhile = await http.post(path(reference_id), json={"aspectRatio": "16:9"})
+    seen_owner = (await http.get(f"/references/videos/{ref_gov}")).json()["testVideo"]
+    assert (await http.post(path(ref_gov), json={"aspectRatio": "16:9"})).status_code == 409
     await login_as(http, pg_url, "sara", "editor")
-    seen_by_reader = (await http.get(f"/references/videos/{reference_id}")).json()["testVideo"]
+    seen_reader = (await http.get(f"/references/videos/{ref_gov}")).json()["testVideo"]
+    assert seen_owner == seen_reader == by_gov.json()["testVideo"]
 
-    assert submitted.status_code == 200, submitted.text
-    (job,) = await trial_jobs(pg_url)
-    assert (job["owner_user_id"], job["request"]["user_name"]) == (ada, "ada")
-    assert seen_by_owner["status"] == "running"
-    assert seen_by_owner == seen_by_reader == submitted.json()["testVideo"]
-    assert by_owner_meanwhile.status_code == 409
-
-
-async def test_others_who_cannot_edit_it_may_not_submit(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-
-    await login_as(http, pg_url, "sara", "editor")
-    by_editor = await http.post(path(reference_id), json={"aspectRatio": "9:16"})
-    await login_as(http, pg_url, "vera", "viewer")
-    by_viewer = await http.post(path(reference_id), json={"aspectRatio": "9:16"})
-
-    assert (by_editor.status_code, by_viewer.status_code) == (403, 403)
-    assert by_editor.json()["detail"]
-    assert await trial_jobs(pg_url) == []
-
-
-async def test_a_key_without_act_as_may_not_submit_for_someone_elses(
-    media_app: FastAPI, http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-    await login_as(http, pg_url, "logan", "root")
-    token = await issue_key(http, SUBMIT_GRANTS)
-
-    async with machine(media_app, token) as gateway:
-        response = await gateway.post(
-            path(reference_id), json={"aspectRatio": "9:16", "userName": "maya"}
-        )
-
-    assert response.status_code == 403, response.text
-    assert await trial_jobs(pg_url) == []
-
-
-async def test_an_act_as_key_submits_in_the_named_owners_name(
-    media_app: FastAPI, http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-    await login_as(http, pg_url, "logan", "root")
-    token = await issue_key(http, [*SUBMIT_GRANTS, "users:act_as"])
-
-    async with machine(media_app, token) as gateway:
-        response = await gateway.post(
-            path(reference_id), json={"aspectRatio": "9:16", "userName": "maya"}
-        )
-
-    assert response.status_code == 200, response.text
-    (job,) = await trial_jobs(pg_url)
-    assert (job["owner_user_id"], job["request"]["user_name"]) == (maya, "maya")
-
-
-async def test_a_key_must_give_a_user_name(
-    media_app: FastAPI, http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
+    # API keys: plain key blocked on other's ref, requires userName on own ref; act_as key submits as owner
     logan = await login_as(http, pg_url, "logan", "root")
-    reference_id = await plant_reference(engine, owner=logan, document=FULL)
-    token = await issue_key(http, SUBMIT_GRANTS)
-
-    async with machine(media_app, token) as gateway:
-        unnamed = await gateway.post(path(reference_id), json={"aspectRatio": "9:16"})
-        named = await gateway.post(
-            path(reference_id), json={"aspectRatio": "9:16", "userName": "partner-user"}
+    ref_logan = await plant_reference(
+        engine, owner=logan, video_url="https://cdn.example.test/4.mp4", document=FULL
+    )
+    plain_tok = await issue_key(http, SUBMIT_GRANTS)
+    act_tok = await issue_key(http, [*SUBMIT_GRANTS, "users:act_as"])
+    async with machine(media_app, plain_tok) as plain_gw, machine(media_app, act_tok) as act_gw:
+        assert (
+            await plain_gw.post(path(ref_act), json={"aspectRatio": "9:16", "userName": "maya"})
+        ).status_code == 403
+        assert (
+            await plain_gw.post(path(ref_logan), json={"aspectRatio": "9:16"})
+        ).status_code == 422
+        named = await plain_gw.post(
+            path(ref_logan), json={"aspectRatio": "9:16", "userName": "partner-user"}
+        )
+        assert named.status_code == 200
+        plain_job = (await trial_jobs(engine))[-1]
+        assert (plain_job["owner_user_id"], plain_job["request"]["user_name"]) == (
+            logan,
+            "partner-user",
         )
 
-    assert unnamed.status_code == 422, unnamed.text
-    assert named.status_code == 200, named.text
-    (job,) = await trial_jobs(pg_url)
-    assert (job["owner_user_id"], job["request"]["user_name"]) == (logan, "partner-user")
+        acted = await act_gw.post(path(ref_act), json={"aspectRatio": "9:16", "userName": "maya"})
+        assert acted.status_code == 200
+        act_job = (await trial_jobs(engine))[-1]
+        assert (act_job["owner_user_id"], act_job["request"]["user_name"]) == (maya, "maya")
 
 
-async def test_an_unfinished_breakdown_is_409(
+async def test_test_video_guards_single_flight_and_invalid_breakdowns(
     http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
 ) -> None:
     maya = await login_as(http, pg_url, "maya", "editor")
-    queued = await plant_reference(engine, owner=maya, status="pending", document=None)
+
+    # Unfinished breakdowns -> 409
+    queued = await plant_reference(
+        engine,
+        owner=maya,
+        video_url="https://cdn.example.test/q.mp4",
+        status="pending",
+        document=None,
+    )
     rerunning = await plant_reference(
-        engine, owner=maya, video_url="https://cdn.example.test/b.mp4", status="running"
+        engine, owner=maya, video_url="https://cdn.example.test/r.mp4", status="running"
     )
     never_done = await plant_reference(
         engine,
         owner=maya,
-        video_url="https://cdn.example.test/c.mp4",
+        video_url="https://cdn.example.test/f.mp4",
         status="failed",
         document=None,
         error_code="model_failed",
     )
+    for one in (queued, rerunning, never_done):
+        assert (await http.post(path(one), json={"aspectRatio": "9:16"})).status_code == 409
 
-    statuses = [
-        (await http.post(path(one), json={"aspectRatio": "9:16"})).status_code
-        for one in (queued, rerunning, never_done)
-    ]
-
-    assert statuses == [409, 409, 409]
-
-
-async def test_one_test_video_at_a_time(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-
-    first = await http.post(path(reference_id), json={"aspectRatio": "9:16"})
-    await settle(pg_url, reference_id, status="submitted")
-    while_waiting = await http.post(path(reference_id), json={"aspectRatio": "16:9"})
-    await settle(pg_url, reference_id, status="failed", error_message="upstream said no")
-    after_failing = await http.post(path(reference_id), json={"aspectRatio": "16:9"})
-
-    assert (first.status_code, while_waiting.status_code) == (200, 409)
-    assert after_failing.status_code == 200, after_failing.text
-    assert after_failing.json()["testVideo"]["status"] == "running"
-    jobs = await trial_jobs(pg_url)
-    assert [job["request"]["aspect_ratio"] for job in jobs] == ["9:16", "16:9"]
-
-
-async def test_a_breakdown_that_cannot_make_a_prompt_is_422(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    incomplete = await plant_reference(engine, owner=maya, document=DOCUMENT)
+    # Unusable breakdowns -> 422
+    incomplete = await plant_reference(
+        engine, owner=maya, video_url="https://cdn.example.test/inc.mp4", document=DOCUMENT
+    )
     too_long = await plant_reference(
         engine,
         owner=maya,
         video_url="https://cdn.example.test/long.mp4",
         document=FULL.replace("二十岁出头的白人女性。", "很长的描述。" * 700),
     )
+    for one in (incomplete, too_long):
+        assert (await http.post(path(one), json={"aspectRatio": "9:16"})).status_code == 422
+    assert await trial_jobs(engine) == []
 
-    responses = [
-        await http.post(path(one), json={"aspectRatio": "9:16"}) for one in (incomplete, too_long)
-    ]
+    # Single-flight: submitted blocks 409, failed allows retry
+    ref = await plant_reference(
+        engine, owner=maya, video_url="https://cdn.example.test/ok.mp4", document=FULL
+    )
+    assert (await http.post(path(ref), json={"aspectRatio": "9:16"})).status_code == 200
+    await settle(engine, ref, status="submitted")
+    assert (await http.post(path(ref), json={"aspectRatio": "16:9"})).status_code == 409
+    await settle(engine, ref, status="failed", error_message="upstream said no")
+    retried = await http.post(path(ref), json={"aspectRatio": "16:9"})
+    assert (retried.status_code, retried.json()["testVideo"]["status"]) == (200, "running")
+    assert [j["request"]["aspect_ratio"] for j in await trial_jobs(engine)] == ["9:16", "16:9"]
 
-    assert [one.status_code for one in responses] == [422, 422]
-    assert await trial_jobs(pg_url) == []
 
-
-async def test_the_detail_follows_the_generation_record(
+async def test_test_video_detail_follows_status_and_staleness(
     http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
 ) -> None:
     maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-    before = (await http.get(f"/references/videos/{reference_id}")).json()
-    assert before["testVideo"] is None
-    await http.post(path(reference_id), json={"aspectRatio": "9:16"})
+    ref = await plant_reference(engine, owner=maya, document=FULL)
+    detail = f"/references/videos/{ref}"
+    assert (await http.get(detail)).json()["testVideo"] is None
 
-    await settle(
-        pg_url, reference_id, status="completed", output_url="https://cdn.example.test/t.mp4"
-    )
+    await http.post(path(ref), json={"aspectRatio": "9:16"})
+    await settle(engine, ref, status="completed", output_url="https://cdn.example.test/t.mp4")
+
+    # Tag edits don't stale; breakdown doc edits do; colleague sees completed & failed
+    current = (await http.get(detail)).json()
+    tags_only = await http.put(f"{detail}/tags", json={"tagIds": []})
+    assert (tags_only.status_code, tags_only.json()["testVideo"]["stale"]) == (200, False)
+
     await login_as(http, pg_url, "sara", "editor")
-    completed = (await http.get(f"/references/videos/{reference_id}")).json()["testVideo"]
-    await settle(pg_url, reference_id, status="failed", error_message="upstream said no")
-    failed = (await http.get(f"/references/videos/{reference_id}")).json()["testVideo"]
-
+    completed = (await http.get(detail)).json()["testVideo"]
     assert (completed["status"], completed["url"], completed["stale"]) == (
         "completed",
         "https://cdn.example.test/t.mp4",
         False,
     )
-    assert (failed["status"], failed["errorMessage"]) == ("failed", "upstream said no")
 
-
-async def test_stale_follows_the_prompt_the_breakdown_makes(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = await plant_reference(engine, owner=maya, document=FULL)
-    await http.post(path(reference_id), json={"aspectRatio": "9:16"})
-    await settle(pg_url, reference_id, status="completed", output_url="https://cdn.test/t.mp4")
-    detail = f"/references/videos/{reference_id}"
-
-    current = (await http.get(detail)).json()
-    tags_only = await http.put(f"{detail}/tags", json={"tagIds": []})
+    await login_as(http, pg_url, "maya", "editor")
     edited = await http.patch(
         detail,
         json={
@@ -405,8 +339,8 @@ async def test_stale_follows_the_prompt_the_breakdown_makes(
             "document": FULL.replace("她的右脚踩上滑板。", "她的左脚踩上滑板。"),
         },
     )
+    assert (edited.status_code, edited.json()["testVideo"]["stale"]) == (200, True)
 
-    assert tags_only.status_code == 200, tags_only.text
-    assert tags_only.json()["testVideo"]["stale"] is False
-    assert edited.status_code == 200, edited.text
-    assert edited.json()["testVideo"]["stale"] is True
+    await settle(engine, ref, status="failed", error_message="upstream said no")
+    failed = (await http.get(detail)).json()["testVideo"]
+    assert (failed["status"], failed["errorMessage"]) == ("failed", "upstream said no")

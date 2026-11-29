@@ -107,24 +107,62 @@ async def finished(engine: AsyncEngine, job: GenerationJob, url: str) -> Generat
     return created
 
 
-async def test_anonymous_is_401(http: httpx.AsyncClient) -> None:
+async def test_audio_auth_sources_length_bounds_and_malformed_bodies(
+    http: httpx.AsyncClient,
+    pg_url: str,
+    engine: AsyncEngine,
+    bucket: MemoryObjectStore,
+    durations: FixedMeasurements,
+) -> None:
     for path in (URL, f"{URL}/filters", f"{URL}/{uuid.uuid4()}"):
         assert (await http.get(path)).status_code == 401
 
+    maya = await login_as(http, pg_url, "maya", "editor")
 
-async def test_an_own_audio_upload_becomes_a_reference_audio_with_its_measured_length(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
-) -> None:
-    await login_as(http, pg_url, "maya", "editor")
+    # Length bounds and unmeasurable duration checks
+    for audio_kind, ms, expected in (
+        ("voice", 2_000, 422),
+        ("voice", 3_000, 201),
+        ("voice", 30_000, 201),
+        ("voice", 31_000, 422),
+        ("bgm", 31_000, 201),
+        ("sfx", 500, 201),
+        ("voice", None, 422),
+    ):
+        before = (await http.get(URL)).json()["total"]
+        uid, url = await upload_audio(http, bucket)
+        if ms is not None:
+            durations.durations[url] = ms
+        res = await http.post(URL, json=voice(uid, audioKind=audio_kind))
+        assert res.status_code == expected, (audio_kind, ms, res.text)
+        if expected == 422:
+            assert (await http.get(URL)).json()["total"] == before
+
+    # Malformed request bodies
+    valid_uid = await own_audio(http, bucket, durations, 5_000)
+    for bad in (
+        {"audioKind": "bgm", "transcript": "这句不该有"},
+        {"audioKind": "piano"},
+        {"title": "   "},
+        {"sourceJobId": str(uuid.uuid4())},
+        {"locale": "ja"},
+        {"mood": "warm"},
+        {"sfxCategory": "ui"},
+        {"audioKind": "bgm", "gender": "female"},
+        {"audioKind": "sfx", "bpm": 100},
+        {"scenarios": ["social", "trailers", "wellness"]},
+        {"scenarios": ["social", "social"]},
+        {"audioKind": "bgm", "bpm": 301},
+    ):
+        assert (await http.post(URL, json=voice(valid_uid, **bad))).status_code == 422, bad
+
+    # Own upload creates distinct reference audios with measured length and peaks
     upload_id = await own_audio(http, bucket, durations, 12_340)
-
     created = await http.post(
-        URL,
-        json=voice(upload_id, description="门店口播", locale="zh", transcript="欢迎光临"),
+        URL, json=voice(upload_id, description="门店口播", locale="zh", transcript="欢迎光临")
     )
     again = await http.post(URL, json=voice(upload_id))
-
-    assert created.status_code == 201, created.text
+    assert created.status_code == 201 and again.status_code == 201
     body = created.json()
     assert {key: body[key] for key in ("title", "description", "durationMs")} == {
         "title": "温柔女声",
@@ -140,141 +178,48 @@ async def test_an_own_audio_upload_becomes_a_reference_audio_with_its_measured_l
         "maya",
         True,
     )
-    assert again.status_code == 201, "每次加都是新的一条"
     assert again.json()["id"] != body["id"]
 
-
-async def test_a_finished_music_the_caller_can_see_becomes_a_reference_audio(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
+    # Finished music job succeeds; non-music job & non-audio/missing/others' uploads are 404
     music = await finished(engine, make_music(owner_user_id=maya, conversation_id=None), MUSIC_URL)
     take = await finished(
         engine, make_job(video_request(), owner_user_id=maya), "https://cdn.example.test/t.mp4"
     )
-
-    created = await http.post(
+    from_music = await http.post(
         URL, json={"sourceJobId": str(music.id), "title": "轻快", "audioKind": "bgm"}
     )
-    not_music = await http.post(
-        URL, json={"sourceJobId": str(take.id), "title": "x", "audioKind": "bgm"}
-    )
-    await login_as(http, pg_url, "sara", "editor")
-    not_hers = await http.post(
-        URL, json={"sourceJobId": str(music.id), "title": "x", "audioKind": "bgm"}
-    )
+    assert from_music.status_code == 201
+    assert (
+        from_music.json()["url"],
+        from_music.json()["sourceJobId"],
+        from_music.json()["durationMs"],
+    ) == (MUSIC_URL, str(music.id), 95_000)
+    assert (
+        await http.post(URL, json={"sourceJobId": str(take.id), "title": "x", "audioKind": "bgm"})
+    ).status_code == 404
 
-    assert created.status_code == 201, created.text
-    assert (created.json()["url"], created.json()["sourceJobId"], created.json()["durationMs"]) == (
-        MUSIC_URL,
-        str(music.id),
-        95_000,
-    )
-    assert (not_music.status_code, not_hers.status_code) == (404, 404)
-
-
-async def test_someone_elses_or_a_non_audio_upload_is_404(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
-) -> None:
-    await login_as(http, pg_url, "maya", "editor")
-    mayas = await own_audio(http, bucket, durations, 5_000)
     signed = await http.post("/uploads/sign", json={"contentType": "video/mp4"})
     video_id = signed.json()["uploadId"]
     await bucket.put_public_object(
         object_key=f"iclip/agent/uploads/{video_id}.mp4", content=b"x", content_type="video/mp4"
     )
     assert (await http.post(f"/uploads/{video_id}/confirm")).status_code == 200
+    assert (await http.post(URL, json=voice(video_id))).status_code == 404
+    assert (await http.post(URL, json=voice(str(uuid.uuid4())))).status_code == 404
 
-    video = await http.post(URL, json=voice(video_id))
-    missing = await http.post(URL, json=voice(str(uuid.uuid4())))
     await login_as(http, pg_url, "sara", "editor")
-    others = await http.post(URL, json=voice(mayas))
+    assert (
+        await http.post(URL, json={"sourceJobId": str(music.id), "title": "x", "audioKind": "bgm"})
+    ).status_code == 404
+    assert (await http.post(URL, json=voice(upload_id))).status_code == 404
 
-    assert (video.status_code, missing.status_code, others.status_code) == (404, 404, 404)
 
-
-@pytest.mark.parametrize(
-    ("audio_kind", "ms", "status"),
-    [
-        ("voice", 2_000, 422),
-        ("voice", 3_000, 201),
-        ("voice", 30_000, 201),
-        ("voice", 31_000, 422),
-        ("bgm", 31_000, 201),
-        ("sfx", 500, 201),
-        ("voice", None, 422),
-    ],
-    ids=["音色2秒", "音色3秒", "音色30秒", "音色31秒", "配乐31秒", "音效半秒", "量不出时长"],
-)
-async def test_the_length_is_checked_when_added(
+async def test_audio_list_filters_traits_and_pagination(
     http: httpx.AsyncClient,
     pg_url: str,
+    engine: AsyncEngine,
     bucket: MemoryObjectStore,
     durations: FixedMeasurements,
-    audio_kind: str,
-    ms: int | None,
-    status: int,
-) -> None:
-    await login_as(http, pg_url, "maya", "editor")
-    upload_id, url = await upload_audio(http, bucket)
-    if ms is not None:
-        durations.durations[url] = ms
-
-    response = await http.post(URL, json=voice(upload_id, audioKind=audio_kind))
-
-    assert response.status_code == status, response.text
-    if status == 422:
-        assert (await http.get(URL)).json()["total"] == 0
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"audioKind": "bgm", "transcript": "这句不该有"},
-        {"audioKind": "piano"},
-        {"title": "   "},
-        {"sourceJobId": str(uuid.uuid4())},
-        {"locale": "ja"},
-        {"mood": "warm"},
-        {"sfxCategory": "ui"},
-        {"audioKind": "bgm", "gender": "female"},
-        {"audioKind": "sfx", "bpm": 100},
-        {"scenarios": ["social", "trailers", "wellness"]},
-        {"scenarios": ["social", "social"]},
-        {"audioKind": "bgm", "bpm": 301},
-    ],
-    ids=[
-        "配乐带台词",
-        "不认识的子类",
-        "标题空白",
-        "两个来源都给",
-        "不认识的语种",
-        "音色带情绪",
-        "音色带音效类别",
-        "配乐带性别",
-        "音效带bpm",
-        "场景超过2个",
-        "场景重复",
-        "bpm超出范围",
-    ],
-)
-async def test_a_malformed_body_is_422(
-    http: httpx.AsyncClient,
-    pg_url: str,
-    bucket: MemoryObjectStore,
-    durations: FixedMeasurements,
-    body: dict[str, Any],
-) -> None:
-    await login_as(http, pg_url, "maya", "editor")
-    upload_id = await own_audio(http, bucket, durations, 5_000)
-
-    response = await http.post(URL, json=voice(upload_id, **body))
-
-    assert response.status_code == 422, response.text
-
-
-async def test_the_list_filters_pages_and_counts(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
 ) -> None:
     await login_as(http, pg_url, "maya", "editor")
     added: dict[str, str] = {}
@@ -283,34 +228,36 @@ async def test_the_list_filters_pages_and_counts(
         ("en_voice", "voice", "en", "English voice"),
         ("bgm", "bgm", None, "夏日配乐"),
     ):
-        upload_id = await own_audio(http, bucket, durations, 5_000)
-        created = await http.post(
-            URL, json={"uploadId": upload_id, "title": title, "audioKind": kind, "locale": locale}
-        )
-        added[name] = created.json()["id"]
+        uid = await own_audio(http, bucket, durations, 5_000)
+        added[name] = (
+            await http.post(
+                URL, json={"uploadId": uid, "title": title, "audioKind": kind, "locale": locale}
+            )
+        ).json()["id"]
     await login_as(http, pg_url, "sara", "editor")
-    upload_id = await own_audio(http, bucket, durations, 5_000)
+    sara_uid = await own_audio(http, bucket, durations, 5_000)
     saras = (
-        await http.post(URL, json={"uploadId": upload_id, "title": "音效", "audioKind": "sfx"})
+        await http.post(URL, json={"uploadId": sara_uid, "title": "音效", "audioKind": "sfx"})
     ).json()["id"]
     removed = (
-        await http.post(URL, json={"uploadId": upload_id, "title": "删掉", "audioKind": "sfx"})
+        await http.post(URL, json={"uploadId": sara_uid, "title": "删掉", "audioKind": "sfx"})
     ).json()["id"]
     assert (await http.delete(f"{URL}/{removed}")).status_code == 204
 
-    async def ids(**params: Any) -> list[str]:
-        page = (await http.get(URL, params=params)).json()
-        return [item["id"] for item in page["items"]]
+    async def ordered_ids(**params: Any) -> list[str]:
+        res = await http.get(URL, params=params)
+        assert res.status_code == 200, res.text
+        return [item["id"] for item in res.json()["items"]]
 
-    assert await ids() == [saras, added["bgm"], added["en_voice"], added["zh_voice"]]
-    assert await ids(audioKind="voice") == [added["en_voice"], added["zh_voice"]]
-    assert await ids(locale="zh") == [added["zh_voice"]]
-    assert await ids(userName="sara") == [saras]
-    assert await ids(q="配乐") == [added["bgm"]]
+    assert await ordered_ids() == [saras, added["bgm"], added["en_voice"], added["zh_voice"]]
+    assert await ordered_ids(audioKind="voice") == [added["en_voice"], added["zh_voice"]]
+    assert await ordered_ids(locale="zh") == [added["zh_voice"]]
+    assert await ordered_ids(userName="sara") == [saras]
+    assert await ordered_ids(q="配乐") == [added["bgm"]]
     first = (await http.get(URL, params={"limit": 2})).json()
     rest = (await http.get(URL, params={"limit": 2, "cursor": first["nextCursor"]})).json()
     assert (first["total"], rest["total"]) == (4, None)
-    assert [item["id"] for item in first["items"] + rest["items"]] == await ids()
+    assert [i["id"] for i in first["items"] + rest["items"]] == await ordered_ids()
     assert (await http.get(URL, params={"audioKind": "piano"})).status_code == 422
     assert (await http.get(f"{URL}/filters")).json() == {
         "audioKinds": [
@@ -321,17 +268,16 @@ async def test_the_list_filters_pages_and_counts(
         "owners": [{"userName": "maya", "count": 3}, {"userName": "sara", "count": 1}],
     }
 
-
-async def test_the_list_filters_by_traits_any_within_a_parameter_and_all_across(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
-) -> None:
+    # Trait filtering: OR within parameter, AND across parameters, BPM tempo bands
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE iclip.references CASCADE"))
     await login_as(http, pg_url, "maya", "editor")
 
     async def add(**fields: Any) -> str:
-        upload_id = await own_audio(http, bucket, durations, 5_000)
-        created = await http.post(URL, json={"uploadId": upload_id, "title": "x", **fields})
-        assert created.status_code == 201, created.text
-        return str(created.json()["id"])
+        uid = await own_audio(http, bucket, durations, 5_000)
+        res = await http.post(URL, json={"uploadId": uid, "title": "x", **fields})
+        assert res.status_code == 201, res.text
+        return str(res.json()["id"])
 
     zh_young = await add(
         audioKind="voice",
@@ -352,39 +298,73 @@ async def test_the_list_filters_by_traits_any_within_a_parameter_and_all_across(
     await add(audioKind="sfx", sfxCategory="transition")
     impact = await add(audioKind="sfx", sfxCategory="impact")
 
-    async def ids(**params: Any) -> set[str]:
-        listed = await http.get(URL, params=params)
-        assert listed.status_code == 200, listed.text
-        return {item["id"] for item in listed.json()["items"]}
+    async def id_set(**params: Any) -> set[str]:
+        return set(await ordered_ids(**params))
 
-    assert await ids(gender="female") == {zh_young, unset_locale}
-    assert await ids(gender=["female", "male"]) == {zh_young, en_senior, unset_locale}
-    assert await ids(gender="female", age="young") == {zh_young}
-    assert await ids(scenario="social") == {zh_young}
-    assert await ids(scenario=["social", "documentaries"]) == {zh_young, en_senior}
-    assert await ids(audioKind="voice", locale="none") == {unset_locale}
-    assert await ids(audioKind="voice", locale=["zh", "none"]) == {zh_young, unset_locale}
-    assert await ids(tempo="slow") == {bpm_89}
-    assert await ids(tempo="medium") == {bpm_90, bpm_120}
-    assert await ids(tempo="fast") == {bpm_121}
-    assert await ids(tempo=["slow", "fast"]) == {bpm_89, bpm_121}, "没填 bpm 的不落在任何档"
-    assert await ids(mood="warm") == {bpm_89, bpm_120}
-    assert await ids(mood=["warm", "relaxed"], genre="piano") == {bpm_89}
-    assert await ids(sfxCategory="impact") == {impact}
+    assert await id_set(gender="female") == {zh_young, unset_locale}
+    assert await id_set(gender=["female", "male"]) == {zh_young, en_senior, unset_locale}
+    assert await id_set(gender="female", age="young") == {zh_young}
+    assert await id_set(scenario="social") == {zh_young}
+    assert await id_set(scenario=["social", "documentaries"]) == {zh_young, en_senior}
+    assert await id_set(audioKind="voice", locale="none") == {unset_locale}
+    assert await id_set(audioKind="voice", locale=["zh", "none"]) == {zh_young, unset_locale}
+    assert await id_set(tempo="slow") == {bpm_89}
+    assert await id_set(tempo="medium") == {bpm_90, bpm_120}
+    assert await id_set(tempo="fast") == {bpm_121}
+    assert await id_set(tempo=["slow", "fast"]) == {bpm_89, bpm_121}
+    assert await id_set(mood="warm") == {bpm_89, bpm_120}
+    assert await id_set(mood=["warm", "relaxed"], genre="piano") == {bpm_89}
+    assert await id_set(sfxCategory="impact") == {impact}
     assert (await http.get(URL, params={"mood": "relaxed"})).json()["total"] == 2
     for bad in ({"tempo": "quick"}, {"locale": "ja"}, {"scenario": "ads"}):
         assert (await http.get(URL, params=bad)).status_code == 422, bad
 
 
-async def test_traits_are_set_changed_and_cleared_within_their_kind(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
+async def test_audio_traits_editing_legacy_row_and_permissions(
+    http: httpx.AsyncClient,
+    pg_url: str,
+    engine: AsyncEngine,
+    bucket: MemoryObjectStore,
+    durations: FixedMeasurements,
 ) -> None:
-    await login_as(http, pg_url, "maya", "editor")
+    maya = await login_as(http, pg_url, "maya", "editor")
+
+    # Legacy row stored without traits or peaks reads as unset and edits cleanly
+    legacy_id = uuid.uuid4()
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO iclip.references (id, kind, title, url, duration_ms, owner_user_id)"
+                " VALUES (:id, 'audio', '旧配乐', 'https://cdn.example.test/old.mp3', 5000, :owner)"
+            ),
+            {"id": legacy_id, "owner": maya},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO iclip.reference_audios (reference_id, audio_kind) VALUES (:id, 'bgm')"
+            ),
+            {"id": legacy_id},
+        )
+    listed = (await http.get(URL)).json()["items"]
+    assert [(item["id"], item["peaks"]) for item in listed] == [(str(legacy_id), None)]
+    assert {key: listed[0][key] for key in TRAIT_KEYS} == NO_TRAITS
+    legacy_edit = await http.patch(f"{URL}/{legacy_id}", json={"mood": "warm"})
+    assert (legacy_edit.status_code, legacy_edit.json()["mood"], legacy_edit.json()["peaks"]) == (
+        200,
+        "warm",
+        None,
+    )
+    assert (await http.delete(f"{URL}/{legacy_id}")).status_code == 204
+
+    # Traits set/changed/cleared within kind
+    voice_uid = await own_audio(http, bucket, durations, 5_000)
     voice_id = (
         await http.post(
             URL,
             json=voice(
-                await own_audio(http, bucket, durations, 5_000),
+                voice_uid,
+                description="旧备注",
+                transcript="旧台词",
                 gender="female",
                 age="young",
                 scenarios=["social", "explainers"],
@@ -413,70 +393,76 @@ async def test_traits_are_set_changed_and_cleared_within_their_kind(
             "sfxCategory": "ui",
         },
     )
+    assert sfx.json()["sfxCategory"] == "ui"
 
     def traits(response: httpx.Response) -> dict[str, Any]:
         assert response.status_code == 200, response.text
-        assert response.json()["peaks"] == list(FIXED_PEAKS), "改属性不动波形"
+        assert response.json()["peaks"] == list(FIXED_PEAKS)
         return {key: response.json()[key] for key in TRAIT_KEYS}
 
-    voice_path, bgm_path = f"{URL}/{voice_id}", f"{URL}/{bgm_id}"
-    assert traits(await http.get(voice_path)) == {
+    vpath, bpath = f"{URL}/{voice_id}", f"{URL}/{bgm_id}"
+    assert traits(await http.get(vpath)) == {
         **NO_TRAITS,
         "gender": "female",
         "age": "young",
         "scenarios": ["social", "explainers"],
     }
-    assert traits(await http.get(bgm_path)) == {
+    assert traits(await http.get(bpath)) == {
         **NO_TRAITS,
         "mood": "epic",
         "genre": "orchestral",
         "bpm": 128,
     }
-    assert sfx.json()["sfxCategory"] == "ui"
-
-    changed = await http.patch(voice_path, json={"age": "senior", "scenarios": ["wellness"]})
-    assert traits(changed) == {
+    assert traits(await http.patch(vpath, json={"age": "senior", "scenarios": ["wellness"]})) == {
         **NO_TRAITS,
         "gender": "female",
         "age": "senior",
         "scenarios": ["wellness"],
     }
-    cleared = await http.patch(voice_path, json={"gender": None, "scenarios": []})
-    assert traits(cleared) == {**NO_TRAITS, "age": "senior"}
-    no_bpm = await http.patch(bgm_path, json={"bpm": None})
+    assert traits(await http.patch(vpath, json={"gender": None, "scenarios": []})) == {
+        **NO_TRAITS,
+        "age": "senior",
+    }
+    no_bpm = await http.patch(bpath, json={"bpm": None})
     assert traits(no_bpm) == {**NO_TRAITS, "mood": "epic", "genre": "orchestral"}
-    assert (await http.patch(bgm_path, json={"gender": "male"})).status_code == 422
-    clearing_foreign = await http.patch(bgm_path, json={"gender": None, "scenarios": []})
-    assert traits(clearing_foreign) == traits(no_bpm), "清空别的子类的属性什么都不改"
+    assert (await http.patch(bpath, json={"gender": "male"})).status_code == 422
+    assert traits(await http.patch(bpath, json={"gender": None, "scenarios": []})) == traits(no_bpm)
 
+    # Owner, colleague, viewer, governor permissions & delete
+    await login_as(http, pg_url, "sara", "editor")
+    seen = await http.get(vpath)
+    assert (seen.status_code, seen.json()["canEdit"]) == (200, False)
+    assert (await http.patch(vpath, json={"title": "抢改"})).status_code == 403
+    assert (await http.delete(vpath)).status_code == 403
 
-async def test_an_entry_stored_without_traits_or_peaks_reads_as_unset(
-    http: httpx.AsyncClient, pg_url: str, engine: AsyncEngine
-) -> None:
-    maya = await login_as(http, pg_url, "maya", "editor")
-    reference_id = uuid.uuid4()
-    async with engine.begin() as conn:
-        await conn.execute(
-            text(
-                "INSERT INTO iclip.references (id, kind, title, url, duration_ms, owner_user_id)"
-                " VALUES (:id, 'audio', '旧配乐', 'https://cdn.example.test/old.mp3', 5000, :owner)"
-            ),
-            {"id": reference_id, "owner": maya},
-        )
-        await conn.execute(
-            text(
-                "INSERT INTO iclip.reference_audios (reference_id, audio_kind) VALUES (:id, 'bgm')"
-            ),
-            {"id": reference_id},
-        )
+    await login_as(http, pg_url, "vera", "viewer")
+    assert (await http.get(URL)).json()["canUpload"] is False
+    assert (await http.post(URL, json=voice(voice_uid))).status_code == 403
 
-    listed = (await http.get(URL)).json()["items"]
-    edited = await http.patch(f"{URL}/{reference_id}", json={"mood": "warm"})
+    await login_as(http, pg_url, "maya", "editor")
+    edited = await http.patch(
+        vpath, json={"title": "新标题", "description": None, "locale": "en", "transcript": "Hi"}
+    )
+    assert {k: edited.json()[k] for k in ("title", "description", "locale", "transcript")} == {
+        "title": "新标题",
+        "description": None,
+        "locale": "en",
+        "transcript": "Hi",
+    }
+    untouched = await http.patch(vpath, json={"locale": "de"})
+    assert (untouched.json()["title"], untouched.json()["locale"]) == ("新标题", "de")
+    assert (await http.patch(vpath, json={"title": None})).status_code == 422
+    assert (await http.patch(bpath, json={"transcript": "不该有"})).status_code == 422
 
-    assert [(item["id"], item["peaks"]) for item in listed] == [(str(reference_id), None)]
-    assert {key: listed[0][key] for key in TRAIT_KEYS} == NO_TRAITS
-    assert edited.status_code == 200, edited.text
-    assert (edited.json()["mood"], edited.json()["peaks"]) == ("warm", None)
+    await login_as(http, pg_url, "ada", "admin")
+    assert (await http.patch(vpath, json={"title": "治理者改的"})).status_code == 200
+
+    await login_as(http, pg_url, "maya", "editor")
+    assert (await http.delete(vpath)).status_code == 204
+    assert (await http.get(vpath)).status_code == 404
+    assert (await http.patch(vpath, json={"title": "x"})).status_code == 404
+    assert (await http.delete(f"{URL}/{sfx.json()['id']}")).status_code == 204
+    assert [item["id"] for item in (await http.get(URL)).json()["items"]] == [bgm_id]
 
 
 @pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
@@ -517,83 +503,6 @@ async def test_an_added_audio_carries_the_waveform_measured_from_its_file(
     assert abs(stored["durationMs"] - 3_500) <= 100
     peaks = stored["peaks"]
     assert (len(peaks), max(peaks)) == (PEAK_BUCKETS, 1.0)
-    assert (peaks[0], peaks[-1]) == (0.0, 0.0), "开头与结尾的静音在波形上是 0"
-    assert min(peaks[40:100]) > 0.9, "中间是等幅的正弦波"
+    assert (peaks[0], peaks[-1]) == (0.0, 0.0)
+    assert min(peaks[40:100]) > 0.9
     assert unreadable.status_code == 422, unreadable.text
-
-
-async def test_the_owner_or_a_governor_edits_and_removes(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
-) -> None:
-    await login_as(http, pg_url, "maya", "editor")
-    voice_id = (
-        await http.post(
-            URL,
-            json=voice(
-                await own_audio(http, bucket, durations, 5_000),
-                description="旧备注",
-                transcript="旧台词",
-            ),
-        )
-    ).json()["id"]
-    bgm_id = (
-        await http.post(
-            URL,
-            json={
-                "uploadId": await own_audio(http, bucket, durations, 5_000),
-                "title": "配乐",
-                "audioKind": "bgm",
-            },
-        )
-    ).json()["id"]
-    path = f"{URL}/{voice_id}"
-
-    await login_as(http, pg_url, "sara", "editor")
-    seen = await http.get(path)
-    assert (seen.status_code, seen.json()["canEdit"]) == (200, False)
-    assert (await http.patch(path, json={"title": "抢改"})).status_code == 403
-    assert (await http.delete(path)).status_code == 403
-
-    await login_as(http, pg_url, "maya", "editor")
-    edited = await http.patch(
-        path, json={"title": "新标题", "description": None, "locale": "en", "transcript": "Hi"}
-    )
-    untouched = await http.patch(path, json={"locale": "de"})
-    cleared_title = await http.patch(path, json={"title": None})
-    bgm_with_transcript = await http.patch(f"{URL}/{bgm_id}", json={"transcript": "不该有"})
-
-    assert edited.status_code == 200, edited.text
-    assert {
-        key: edited.json()[key] for key in ("title", "description", "locale", "transcript")
-    } == {
-        "title": "新标题",
-        "description": None,
-        "locale": "en",
-        "transcript": "Hi",
-    }
-    assert (untouched.json()["title"], untouched.json()["locale"]) == ("新标题", "de")
-    assert (cleared_title.status_code, bgm_with_transcript.status_code) == (422, 422)
-
-    await login_as(http, pg_url, "ada", "admin")
-    by_governor = await http.patch(path, json={"title": "治理者改的"})
-    assert by_governor.status_code == 200, by_governor.text
-
-    await login_as(http, pg_url, "maya", "editor")
-    assert (await http.delete(path)).status_code == 204
-    assert (await http.get(path)).status_code == 404
-    assert (await http.patch(path, json={"title": "x"})).status_code == 404
-    assert [item["id"] for item in (await http.get(URL)).json()["items"]] == [bgm_id]
-
-
-async def test_a_viewer_reads_but_cannot_add(
-    http: httpx.AsyncClient, pg_url: str, bucket: MemoryObjectStore, durations: FixedMeasurements
-) -> None:
-    await login_as(http, pg_url, "maya", "editor")
-    upload_id = await own_audio(http, bucket, durations, 5_000)
-    await login_as(http, pg_url, "vera", "viewer")
-
-    listed = await http.get(URL)
-    added = await http.post(URL, json=voice(upload_id))
-
-    assert (listed.status_code, listed.json()["canUpload"]) == (200, False)
-    assert added.status_code == 403

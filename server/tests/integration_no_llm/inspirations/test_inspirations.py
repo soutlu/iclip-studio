@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import httpx
-import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.domains.products.catalog_pg import PgStyleDirectory
 from tests.helpers.auth import register_and_login
 from tests.helpers.inspirations import seed_video, urls_of
 from tests.helpers.pdm import seed_pdm_style
@@ -13,6 +13,7 @@ URL = "/inspirations/videos/search"
 STYLE = "DEMO-STYLE-1"
 RUNNING = 901
 BOOTS = 902
+EMPTY_CAT = 903
 DEMO_BRAND = "B1"
 RIVAL_BRAND = "B2"
 
@@ -21,241 +22,188 @@ async def search(client: httpx.AsyncClient, **body: object) -> httpx.Response:
     return await client.post(URL, json={"styleNos": [STYLE], **body})
 
 
-async def test_anonymous_is_rejected(client: httpx.AsyncClient) -> None:
+async def test_style_directory_filters_and_search_fallbacks_thresholds_dedup_and_sorting(
+    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
+) -> None:
     assert (await search(client)).status_code == 401
-
-
-async def test_unknown_style_is_none_not_an_error(client: httpx.AsyncClient) -> None:
     await register_and_login(client)
 
-    found = await search(client)
+    # Request bounds and closed sort enum
+    assert (await search(client, sort_by="video_revenue_amt")).status_code == 422
+    assert (await client.post(URL, json={"styleNos": []})).status_code == 422
+    assert (
+        await client.post(URL, json={"styleNos": [f"S{i}" for i in range(21)]})
+    ).status_code == 422
+    assert (await search(client, limit=101)).status_code == 422
+    assert (await search(client, filters={"minOrders": -1})).status_code == 422
 
-    assert found.status_code == 200
-    assert found.json() == {
+    # Unknown style is none, not an error
+    unknown = await search(client)
+    assert unknown.status_code == 200
+    assert unknown.json() == {
         "videoUrls": [],
         "matches": [{"styleNo": STYLE, "matchLevel": "none"}],
     }
 
+    # PgStyleDirectory filtering: empty input, inactive/deleted, missing category/brand, batch resolve
+    directory = PgStyleDirectory(catalog_engine)
+    assert await directory.resolve([]) == {}
+    await seed_pdm_style(catalog_engine, style_no="GONE", entity_id=2, is_active=False)
+    await seed_pdm_style(catalog_engine, style_no="DELETED", entity_id=3, deleted=True)
+    await seed_pdm_style(catalog_engine, style_no="NO-CATEGORY", entity_id=4, category_id=None)
+    await seed_pdm_style(catalog_engine, style_no="NO-BRAND", entity_id=5, brand_code=None)
+    await seed_pdm_style(catalog_engine, style_no="EMPTY-BRAND", entity_id=6, brand_code="")
+    await seed_pdm_style(catalog_engine, style_no="BLANK-BRAND", entity_id=7, brand_code="  ")
+    assert (
+        await directory.resolve(
+            ["GONE", "DELETED", "NO-CATEGORY", "NO-BRAND", "EMPTY-BRAND", "BLANK-BRAND", "NOPE"]
+        )
+        == {}
+    )
 
-async def test_exact_match_returns_own_videos(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE)
-    await seed_video(business_engine, video_id="101", style_no=STYLE, orders=56)
+    # Seed styles covering exact, sameBrandCategory, sameCategory, and empty-category none
+    await seed_pdm_style(
+        catalog_engine, style_no=STYLE, entity_id=10, category_id=RUNNING, brand_code=DEMO_BRAND
+    )
+    await seed_pdm_style(
+        catalog_engine,
+        style_no="NO-OWN-DEMO",
+        entity_id=11,
+        category_id=RUNNING,
+        brand_code=DEMO_BRAND,
+    )
+    await seed_pdm_style(
+        catalog_engine,
+        style_no="NO-OWN-DEMO-2",
+        entity_id=12,
+        category_id=RUNNING,
+        brand_code=DEMO_BRAND,
+    )
+    await seed_pdm_style(
+        catalog_engine,
+        style_no="NO-OWN-RIVAL",
+        entity_id=13,
+        category_id=BOOTS,
+        brand_code=RIVAL_BRAND,
+    )
+    await seed_pdm_style(
+        catalog_engine,
+        style_no="NO-CAT-VIDEOS",
+        entity_id=14,
+        category_id=EMPTY_CAT,
+        brand_code=DEMO_BRAND,
+    )
+    resolved = await directory.resolve([STYLE, "NO-OWN-RIVAL", "MISSING"])
+    assert set(resolved) == {STYLE, "NO-OWN-RIVAL"}
+    assert (resolved["NO-OWN-RIVAL"].category_id, resolved["NO-OWN-RIVAL"].brand_code) == (
+        BOOTS,
+        RIVAL_BRAND,
+    )
 
-    found = (await search(client)).json()
-
-    assert found["videoUrls"] == urls_of(["101"])
-    assert found["matches"] == [{"styleNo": STYLE, "matchLevel": "exact"}]
-
-
-async def test_falls_back_to_same_brand_and_category(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE, category_id=RUNNING, brand_code=DEMO_BRAND)
+    await seed_video(
+        business_engine,
+        video_id="101",
+        style_no=STYLE,
+        category_id=RUNNING,
+        brand_code=DEMO_BRAND,
+        orders=20,
+        views=1,
+        revenue="10.5",
+    )
+    await seed_video(
+        business_engine,
+        video_id="102",
+        style_no=STYLE,
+        category_id=RUNNING,
+        brand_code=DEMO_BRAND,
+        orders=50,
+        views=90,
+        revenue="900.25",
+    )
     await seed_video(
         business_engine,
         video_id="201",
         style_no="OTHER-DEMO",
         category_id=RUNNING,
         brand_code=DEMO_BRAND,
+        orders=30,
     )
     await seed_video(
         business_engine,
         video_id="202",
-        style_no="OTHER-RIVAL",
+        style_no="OTHER-RIVAL-RUN",
         category_id=RUNNING,
         brand_code=RIVAL_BRAND,
         orders=999,
     )
-
-    found = (await search(client)).json()
-
-    assert found["matches"] == [{"styleNo": STYLE, "matchLevel": "sameBrandCategory"}]
-    assert found["videoUrls"] == urls_of(["201"])
-
-
-async def test_falls_back_to_same_category(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE, category_id=RUNNING, brand_code=DEMO_BRAND)
     await seed_video(
         business_engine,
         video_id="301",
-        style_no="OTHER-RIVAL",
-        category_id=RUNNING,
-        brand_code=RIVAL_BRAND,
-    )
-
-    found = (await search(client)).json()
-
-    assert found["matches"] == [{"styleNo": STYLE, "matchLevel": "sameCategory"}]
-    assert found["videoUrls"] == urls_of(["301"])
-
-
-async def test_none_when_the_whole_category_has_no_videos(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE, category_id=RUNNING, brand_code=DEMO_BRAND)
-    await seed_video(
-        business_engine,
-        video_id="401",
-        style_no="ELSEWHERE",
+        style_no="OTHER-BOOTS",
         category_id=BOOTS,
         brand_code=DEMO_BRAND,
+        orders=15,
     )
 
-    found = (await search(client)).json()
+    # Exact match, sameBrandCategory prefers own brand over higher-order rival, sameCategory, none
+    exact = (await search(client)).json()
+    assert exact["matches"] == [{"styleNo": STYLE, "matchLevel": "exact"}]
+    assert exact["videoUrls"] == urls_of(["102", "101"])
 
-    assert found == {"videoUrls": [], "matches": [{"styleNo": STYLE, "matchLevel": "none"}]}
+    same_bc = (await client.post(URL, json={"styleNos": ["NO-OWN-DEMO"]})).json()
+    assert same_bc["matches"] == [{"styleNo": "NO-OWN-DEMO", "matchLevel": "sameBrandCategory"}]
+    assert same_bc["videoUrls"] == urls_of(["102", "201", "101"])
 
+    same_cat = (await client.post(URL, json={"styleNos": ["NO-OWN-RIVAL"]})).json()
+    assert same_cat["matches"] == [{"styleNo": "NO-OWN-RIVAL", "matchLevel": "sameCategory"}]
+    assert same_cat["videoUrls"] == urls_of(["301"])
 
-async def test_style_without_a_category_cannot_fall_back(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE, category_id=None)
-    await seed_video(business_engine, video_id="501", style_no="OTHER", category_id=RUNNING)
+    for style_no in ("NO-CAT-VIDEOS", "NO-CATEGORY"):
+        empty = (await client.post(URL, json={"styleNos": [style_no]})).json()
+        assert empty == {"videoUrls": [], "matches": [{"styleNo": style_no, "matchLevel": "none"}]}
 
-    found = (await search(client)).json()
+    # Thresholds filter results without downgrading matchLevel
+    filtered = (await search(client, filters={"minOrders": 30, "minRevenue": "100"})).json()
+    assert filtered["videoUrls"] == urls_of(["102"])
+    for style_no, level in ((STYLE, "exact"), ("NO-OWN-DEMO", "sameBrandCategory")):
+        empty_high = (
+            await client.post(URL, json={"styleNos": [style_no], "filters": {"minOrders": 10000}})
+        ).json()
+        assert empty_high["matches"] == [{"styleNo": style_no, "matchLevel": level}]
+        assert empty_high["videoUrls"] == []
 
-    assert found == {"videoUrls": [], "matches": [{"styleNo": STYLE, "matchLevel": "none"}]}
-
-
-@pytest.mark.parametrize(
-    ("matched_style", "match_level"),
-    [(STYLE, "exact"), ("OTHER-DEMO", "sameBrandCategory")],
-)
-async def test_thresholds_do_not_change_match_level(
-    client: httpx.AsyncClient,
-    business_engine: AsyncEngine,
-    catalog_engine: AsyncEngine,
-    matched_style: str,
-    match_level: str,
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE, category_id=RUNNING, brand_code=DEMO_BRAND)
-    await seed_video(business_engine, video_id="601", style_no=matched_style, orders=1)
-    await seed_video(
-        business_engine,
-        video_id="602",
-        style_no="OTHER-RIVAL",
-        category_id=RUNNING,
-        brand_code=RIVAL_BRAND,
-        orders=500,
-    )
-
-    found = (await search(client, filters={"minOrders": 100})).json()
-
-    assert found["matches"] == [{"styleNo": STYLE, "matchLevel": match_level}]
-    assert found["videoUrls"] == []
-
-
-async def test_thresholds_filter_the_result(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE)
-    await seed_video(business_engine, video_id="701", style_no=STYLE, orders=5, revenue="10.5")
-    await seed_video(business_engine, video_id="702", style_no=STYLE, orders=50, revenue="900.25")
-
-    found = (await search(client, filters={"minOrders": 10, "minRevenue": "100"})).json()
-
-    assert found["videoUrls"] == urls_of(["702"])
-
-
-async def test_exact_and_fallback_scopes_share_one_deduplicated_top_n(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE, category_id=RUNNING, brand_code=DEMO_BRAND)
-    await seed_pdm_style(
-        catalog_engine, style_no="NO-OWN-DEMO", category_id=RUNNING, brand_code=DEMO_BRAND
-    )
-    await seed_pdm_style(
-        catalog_engine, style_no="NO-OWN-RIVAL", category_id=RUNNING, brand_code=RIVAL_BRAND
-    )
-    await seed_video(business_engine, video_id="801", style_no=STYLE, orders=20)
-    await seed_video(business_engine, video_id="802", style_no="OTHER-DEMO", orders=30)
-    await seed_video(business_engine, video_id="803", style_no="OTHER-DEMO", orders=10)
-
-    found = (
+    # Shared top-N deduplication across exact/fallback scopes and repeated styles
+    combined = (
         await client.post(
             URL,
             json={"styleNos": [STYLE, "NO-OWN-DEMO", "NO-OWN-RIVAL", STYLE], "limit": 2},
         )
     ).json()
-
-    assert found["videoUrls"] == urls_of(["802", "801"])
-    assert found["matches"] == [
+    assert combined["videoUrls"] == urls_of(["102", "201"])
+    assert combined["matches"] == [
         {"styleNo": STYLE, "matchLevel": "exact"},
         {"styleNo": "NO-OWN-DEMO", "matchLevel": "sameBrandCategory"},
         {"styleNo": "NO-OWN-RIVAL", "matchLevel": "sameCategory"},
     ]
-
-
-async def test_sort_by_selects_a_different_sample(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE)
-    await seed_video(business_engine, video_id="901", style_no=STYLE, orders=90, views=1)
-    await seed_video(business_engine, video_id="902", style_no=STYLE, orders=1, views=90)
-
-    by_views = (await search(client, sort_by="views", limit=1)).json()
-
-    assert by_views["videoUrls"] == urls_of(["902"])
-
-
-async def test_a_video_shared_by_two_styles_appears_once(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
-) -> None:
-    await register_and_login(client)
-    for style_no in (STYLE, "DEMO-STYLE-2"):
-        await seed_pdm_style(
-            catalog_engine, style_no=style_no, category_id=RUNNING, brand_code=DEMO_BRAND
-        )
-    await seed_video(
-        business_engine,
-        video_id="1001",
-        style_no="OTHER-DEMO",
-        category_id=RUNNING,
-        brand_code=DEMO_BRAND,
-    )
-
-    found = (await client.post(URL, json={"styleNos": [STYLE, "DEMO-STYLE-2"]})).json()
-
-    assert found["videoUrls"] == urls_of(["1001"])
-    assert found["matches"] == [
-        {"styleNo": STYLE, "matchLevel": "sameBrandCategory"},
-        {"styleNo": "DEMO-STYLE-2", "matchLevel": "sameBrandCategory"},
+    shared = (await client.post(URL, json={"styleNos": ["NO-OWN-DEMO", "NO-OWN-DEMO-2"]})).json()
+    assert shared["videoUrls"] == urls_of(["102", "201", "101"])
+    assert shared["matches"] == [
+        {"styleNo": "NO-OWN-DEMO", "matchLevel": "sameBrandCategory"},
+        {"styleNo": "NO-OWN-DEMO-2", "matchLevel": "sameBrandCategory"},
     ]
 
-
-async def test_sort_key_is_a_closed_enum(client: httpx.AsyncClient) -> None:
-    await register_and_login(client)
-
-    assert (await search(client, sort_by="video_revenue_amt")).status_code == 422
-
-
-async def test_request_shape_is_bounded(client: httpx.AsyncClient) -> None:
-    await register_and_login(client)
-
-    assert (await client.post(URL, json={"styleNos": []})).status_code == 422
-    assert (
-        await client.post(URL, json={"styleNos": [f"S{index}" for index in range(21)]})
-    ).status_code == 422
-    assert (await search(client, limit=101)).status_code == 422
-    assert (await search(client, filters={"minOrders": -1})).status_code == 422
+    # Sort keys
+    by_views = (await search(client, sort_by="views", limit=1)).json()
+    assert by_views["videoUrls"] == urls_of(["102"])
+    for sort_by in ("impressions", "views", "clicks", "orders", "revenue"):
+        res = await search(client, sort_by=sort_by)
+        assert res.status_code == 200 and set(res.json()["videoUrls"]) == set(
+            urls_of(["101", "102"])
+        )
 
 
 async def test_without_the_product_catalog_returns_exact_but_cannot_fall_back(
-    app_without_catalog: FastAPI,
-    business_engine: AsyncEngine,
+    app_without_catalog: FastAPI, business_engine: AsyncEngine
 ) -> None:
     await seed_video(business_engine, video_id="1201", style_no=STYLE)
 
@@ -263,31 +211,13 @@ async def test_without_the_product_catalog_returns_exact_but_cannot_fall_back(
         transport=httpx.ASGITransport(app=app_without_catalog), base_url="http://test"
     ) as client:
         await register_and_login(client)
-
         found = await client.post(URL, json={"styleNos": [STYLE, "UNKNOWN"]})
 
-        assert found.status_code == 200
-        assert found.json() == {
-            "videoUrls": urls_of(["1201"]),
-            "matches": [
-                {"styleNo": STYLE, "matchLevel": "exact"},
-                {"styleNo": "UNKNOWN", "matchLevel": "none"},
-            ],
-        }
-
-
-@pytest.mark.parametrize("sort_by", ["impressions", "views", "clicks", "orders", "revenue"])
-async def test_every_sort_key_is_accepted(
-    client: httpx.AsyncClient,
-    business_engine: AsyncEngine,
-    catalog_engine: AsyncEngine,
-    sort_by: str,
-) -> None:
-    await register_and_login(client)
-    await seed_pdm_style(catalog_engine, style_no=STYLE)
-    await seed_video(business_engine, video_id="1101", style_no=STYLE)
-
-    found = await search(client, sort_by=sort_by)
-
     assert found.status_code == 200
-    assert found.json()["videoUrls"] == urls_of(["1101"])
+    assert found.json() == {
+        "videoUrls": urls_of(["1201"]),
+        "matches": [
+            {"styleNo": STYLE, "matchLevel": "exact"},
+            {"styleNo": "UNKNOWN", "matchLevel": "none"},
+        ],
+    }

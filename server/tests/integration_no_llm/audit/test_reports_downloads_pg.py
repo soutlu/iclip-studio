@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -182,28 +181,15 @@ class ThreeShots:
         )
 
 
-async def plant_shots(conn: AsyncConnection) -> ThreeShots:
-    plant = Plant(conn)
-    sara = await plant.user("Sara.Hong")
-    derek = await plant.user("Derek.Lam")
-    conversation = await plant.conversation(sara, at=ago(hours=1))
+async def plant_shots_for(
+    conn: AsyncConnection, plant: Plant, *, owner: uuid.UUID, downloader: uuid.UUID
+) -> ThreeShots:
+    conversation = await plant.conversation(owner, at=ago(hours=1))
     first, second, _ = [
-        await plant_take(conn, conversation, owner=sara, shot=shot, at=ago(minutes=50))
+        await plant_take(conn, conversation, owner=owner, shot=shot, at=ago(minutes=50))
         for shot in (1, 2, 3)
     ]
-    return ThreeShots(conn, plant, conversation, sara, derek, first, second, ago(minutes=30))
-
-
-async def film_of_two_shots(shots: ThreeShots) -> uuid.UUID:
-    return await shots.film(shots.first, shots.second)
-
-
-async def high_definition_of_a_film(shots: ThreeShots) -> uuid.UUID:
-    return await shots.high_definition(await film_of_two_shots(shots))
-
-
-async def high_definition_of_a_take(shots: ThreeShots) -> uuid.UUID:
-    return await shots.high_definition(shots.first)
+    return ThreeShots(conn, plant, conversation, owner, downloader, first, second, ago(minutes=30))
 
 
 async def edit_of_a_take(shots: ThreeShots, *, status: str = STATUS_COMPLETED) -> uuid.UUID:
@@ -218,14 +204,6 @@ async def edit_of_a_take(shots: ThreeShots, *, status: str = STATUS_COMPLETED) -
     )
 
 
-async def film_holding_a_composite(shots: ThreeShots) -> uuid.UUID:
-    return await shots.film(
-        await plant_composite(
-            shots.conn, shots.conversation, owner=shots.owner, base=shots.first, at=shots.at
-        )
-    )
-
-
 async def report_of(engine: AsyncEngine) -> dict[uuid.UUID, bool]:
     async with engine.connect() as conn:
         rows = await conn.execute(
@@ -234,118 +212,113 @@ async def report_of(engine: AsyncEngine) -> dict[uuid.UUID, bool]:
         return {row.job_id: row.downloaded for row in rows}
 
 
-async def test_a_composite_downloaded_in_a_fork_counts_toward_the_ancestors_shot(
+async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_shots(
     reports: FreshReports, service: AuditService, engine: AsyncEngine
 ) -> None:
-    at = ago(minutes=30)
+    async def film_of_two(s: ThreeShots) -> uuid.UUID:
+        return await s.film(s.first, s.second)
+
+    async def hd_of_film(s: ThreeShots) -> uuid.UUID:
+        return await s.high_definition(await film_of_two(s))
+
+    async def hd_of_take(s: ThreeShots) -> uuid.UUID:
+        return await s.high_definition(s.first)
+
+    async def film_of_composite(s: ThreeShots) -> uuid.UUID:
+        return await s.film(
+            await plant_composite(s.conn, s.conversation, owner=s.owner, base=s.first, at=s.at)
+        )
+
+    cases: tuple[tuple[Callable[[ThreeShots], Awaitable[uuid.UUID]], list[bool]], ...] = (
+        (film_of_two, [True, True, False]),
+        (hd_of_film, [True, True, False]),
+        (hd_of_take, [True, False, False]),
+        (edit_of_a_take, [True, False, False]),
+        (film_of_composite, [True, False, False]),
+    )
+    expected_by_conv: dict[uuid.UUID, list[bool]] = {}
     async with engine.begin() as conn:
-        shots = await plant_shots(conn)
-        fork = await shots.plant.conversation(
-            shots.downloader, at=ago(minutes=40), forked_from=shots.conversation
+        plant = Plant(conn)
+        sara = await plant.user("Sara.Hong")
+        derek = await plant.user("Derek.Lam")
+
+        # Fork composite download credits ancestor shot without adding fork to executions
+        fork_ancestor = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
+        fork = await plant.conversation(
+            derek, at=ago(minutes=40), forked_from=fork_ancestor.conversation
         )
-        own = await plant_take(conn, fork, owner=shots.downloader, shot=4, at=at)
-        composite = await plant_composite(
-            conn, fork, owner=shots.downloader, base=shots.first, at=at
+        own = await plant_take(conn, fork, owner=derek, shot=4, at=ago(minutes=30))
+        comp = await plant_composite(
+            conn, fork, owner=derek, base=fork_ancestor.first, at=ago(minutes=30)
         )
-        await shots.plant.download(composite, user_id=shots.downloader)
-        await shots.plant.download(own, user_id=shots.downloader)
+        await plant.download(comp, user_id=derek)
+        await plant.download(own, user_id=derek)
+        expected_by_conv[fork_ancestor.conversation] = [True, False, False]
+
+        for builder, effective in cases:
+            shots = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
+            artifact = await builder(shots)
+            await plant.download(artifact, user_id=derek)
+            expected_by_conv[shots.conversation] = effective
 
     overall = await reports.overall(Scope(since=EVER))
-    assert (overall.shots, overall.effective_shots) == (3, 1)
+    assert (overall.shots, overall.effective_shots) == (
+        3 * len(expected_by_conv),
+        sum(sum(flags) for flags in expected_by_conv.values()),
+    )
     executions = await executions_by_id(service)
     assert fork not in executions
-    assert [(shot.shot, shot.effective) for shot in executions[shots.conversation].shots] == [
-        (1, True),
-        (2, False),
-        (3, False),
-    ]
+    for conv_id, effective in expected_by_conv.items():
+        assert [shot.effective for shot in executions[conv_id].shots] == effective
 
 
-@pytest.mark.parametrize(
-    ("downloaded", "effective"),
-    [
-        (film_of_two_shots, [True, True, False]),
-        (high_definition_of_a_film, [True, True, False]),
-        (high_definition_of_a_take, [True, False, False]),
-        (edit_of_a_take, [True, False, False]),
-        (film_holding_a_composite, [True, False, False]),
-    ],
-)
-async def test_a_download_makes_the_shots_it_came_from_effective(
-    reports: FreshReports,
-    service: AuditService,
-    engine: AsyncEngine,
-    downloaded: Callable[[ThreeShots], Awaitable[uuid.UUID]],
-    effective: list[bool],
-) -> None:
-    async with engine.begin() as conn:
-        shots = await plant_shots(conn)
-        file = await downloaded(shots)
-        await shots.plant.download(file, user_id=shots.downloader)
-
-    overall = await reports.overall(Scope(since=EVER))
-    assert (overall.shots, overall.effective_shots) == (3, sum(effective))
-    executions = await executions_by_id(service)
-    assert [shot.effective for shot in executions[shots.conversation].shots] == effective
-
-
-@pytest.mark.parametrize("status", [STATUS_COMPLETED, STATUS_FAILED])
-async def test_the_report_lists_takes_but_no_edit_segments(
-    engine: AsyncEngine, status: str
-) -> None:
-    async with engine.begin() as conn:
-        shots = await plant_shots(conn)
-        edit = await edit_of_a_take(shots, status=status)
-
-    report = await report_of(engine)
-    assert shots.first in report
-    assert edit not in report
-
-
-async def test_downloading_an_edit_segment_credits_its_take_without_listing_it(
+async def test_video_generation_report_excludes_edits_credits_downloads_and_appends_columns(
     engine: AsyncEngine,
 ) -> None:
     async with engine.begin() as conn:
-        shots = await plant_shots(conn)
-        edit = await edit_of_a_take(shots)
-        await shots.plant.download(edit, user_id=shots.downloader)
+        plant = Plant(conn)
+        sara = await plant.user("Sara.Hong")
+        derek = await plant.user("Derek.Lam")
 
-    report = await report_of(engine)
-    assert report[shots.first] is True
-    assert edit not in report
+        # Completed & failed edit segments never appear in report
+        s_plain = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
+        edit_done = await edit_of_a_take(s_plain, status=STATUS_COMPLETED)
+        edit_fail = await edit_of_a_take(s_plain, status=STATUS_FAILED)
 
+        # Downloading edit segment directly credits take
+        s_edit = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
+        dl_edit = await edit_of_a_take(s_edit)
+        await plant.download(dl_edit, user_id=derek)
 
-async def test_downloading_a_composite_of_an_edit_segment_credits_its_take(
-    engine: AsyncEngine,
-) -> None:
-    async with engine.begin() as conn:
-        shots = await plant_shots(conn)
-        edit = await edit_of_a_take(shots)
-        composite = await shots.derive(
+        # Downloading composite built from edit segment credits take
+        s_comp = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
+        comp_edit = await edit_of_a_take(s_comp)
+        composite = await s_comp.derive(
             kind=KIND_VIDEO,
             operation=OPERATION_COMPOSE,
             request={
                 "segments": [
                     {
-                        "sourceJobId": str(edit),
+                        "sourceJobId": str(comp_edit),
                         "url": "https://example.test/e.mp4",
                         "start": 0,
                         "end": 3,
                     }
                 ]
             },
-            source=shots.first,
-            root=shots.first,
-            conversation=shots.conversation,
+            source=s_comp.first,
+            root=s_comp.first,
+            conversation=s_comp.conversation,
         )
-        await shots.plant.download(composite, user_id=shots.downloader)
+        await plant.download(composite, user_id=derek)
 
-    assert (await report_of(engine))[shots.first] is True
+    report = await report_of(engine)
+    assert s_plain.first in report and report[s_plain.first] is False
+    assert edit_done not in report and edit_fail not in report and dl_edit not in report
+    assert report[s_edit.first] is True
+    assert report[s_comp.first] is True
 
-
-async def test_video_generation_report_appends_model_group_and_trial_columns(
-    engine: AsyncEngine,
-) -> None:
+    # Columns & model_group / upstream_model / trial values
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     grouped = await repo.create(
@@ -389,12 +362,12 @@ async def test_video_generation_report_appends_model_group_and_trial_columns(
         "model_group",
         "upstream_model",
         "trial",
-    ], "原有列的名字和顺序不动，新列追加在末尾"
+    ]
     assert {job_id: row.trial for job_id, row in rows.items()} == {
         grouped.id: False,
         default.id: False,
         trial.id: True,
-    }, "试生成也统计，单列标出"
+    }
     assert (
         rows[grouped.id].model,
         rows[grouped.id].model_group,
