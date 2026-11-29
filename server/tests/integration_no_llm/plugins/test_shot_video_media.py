@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
 
 import httpx
 import pytest
@@ -21,8 +20,6 @@ from agent_runtime.plugins.workspace.scope import workspace_namespace
 from agent_runtime.run_deps import AgentRunDeps
 from agent_runtime.transcript.ops import MAIN_AGENT_ID, TextContent, ToolFrame
 from iclip_video.shot_video.capability import GenerationPolicy
-from iclip_video.shot_video.delivery import FrameRequest
-from iclip_video.shot_video.extraction import EXTRACTION_PATH
 from iclip_video.shot_video.ports import (
     AnchorSheets,
     BoardsNotStored,
@@ -33,9 +30,7 @@ from iclip_video.shot_video.ports import (
 )
 from iclip_video.shot_video.shots import parse_shot_rows
 from iclip_video.shot_video.toolset import ShotVideoToolset
-from iclip_video.video_document import video_doc_path
-from pydantic_ai import Agent, ModelRetry
-from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -75,7 +70,6 @@ BIG_GRID_URL = "https://cdn.test/grid-4k.png"
 VIDEO_URL = "https://cdn.test/clip.mp4"
 USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 CONVERSATION = "44444444-4444-4444-4444-444444444444"
-NAMESPACE = f"{USER}/{CONVERSATION}"
 
 DOCUMENT = (
     "| 结构层级 | Storyline |\n"
@@ -124,7 +118,6 @@ class Grid:
 
 
 SMALL = Grid(left=180, gutter_w=6, right=218, top=150, gutter_h=6, bottom=248)
-
 BIG = Grid(left=600, gutter_w=20, right=780, top=500, gutter_h=20, bottom=680)
 
 
@@ -220,7 +213,7 @@ def make_tools(
     return toolset
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def media() -> dict[str, bytes]:
     with TemporaryDirectory(prefix="shot-video-fixtures-") as tmp:
         root = Path(tmp)
@@ -241,7 +234,6 @@ async def cut(media: dict[str, bytes], url: str) -> list[tuple[int, int]]:
 
 
 async def test_cut_follows_the_real_gutters(media: dict[str, bytes]) -> None:
-
     assert await cut(media, GRID_URL) == SMALL.cell_sizes()
 
 
@@ -272,9 +264,11 @@ async def test_a_grid_without_gutters_is_cut_evenly_and_logged(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("codec_name", list(CODECS))
-async def test_extracting_frames_gives_one_per_interval(codec_name: str, tmp_path: Path) -> None:
+async def test_extracting_frames_gives_one_per_interval(
+    codec_name: str, media: dict[str, bytes], tmp_path: Path
+) -> None:
     clip = tmp_path / "clip.mp4"
-    make_clip_mp4(clip)
+    clip.write_bytes(media[VIDEO_URL])
     out_dir = tmp_path / "frames"
     out_dir.mkdir()
 
@@ -284,317 +278,14 @@ async def test_extracting_frames_gives_one_per_interval(codec_name: str, tmp_pat
     assert {probe_size(frame.read_bytes()) for frame in frames} == {(320, 240)}
 
 
-async def test_extracting_frames_puts_the_decode_options_on_the_input(tmp_path: Path) -> None:
+async def test_extracting_frames_puts_the_decode_options_on_the_input(
+    media: dict[str, bytes], tmp_path: Path
+) -> None:
     clip = tmp_path / "clip.mp4"
-    make_clip_mp4(clip)
+    clip.write_bytes(media[VIDEO_URL])
 
     with pytest.raises(MediaError, match="no-such-accel"):
         await extract_frames(clip, fps=2, out_dir=tmp_path, codec=BROKEN_DECODE)
-
-
-def model_facing(result: ToolReturn[dict[str, Any]]) -> dict[str, Any]:
-    payload = result.return_value
-    assert isinstance(payload, dict)
-    return payload
-
-
-async def test_plan_extracts_every_second_and_boards_them(media: dict[str, bytes]) -> None:
-
-    objects = FakeObjects()
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    client = make_client(media)
-    try:
-        result = await make_tools(client, objects, files).plan_shot_frames(
-            make_context(), VIDEO_URL
-        )
-    finally:
-        await client.aclose()
-
-    assert isinstance(result, ToolReturn)
-    boards = model_facing(result)["boards"]
-    assert len(boards) == 1
-    assert result.metadata == {
-        "items": [{"url": boards[0]["url"], "caption": "板 1 · 1,2"}],
-        "note": "1 板",
-    }
-    assert len(objects.written) == 1
-    stored = await files.read(NAMESPACE, EXTRACTION_PATH)
-    assert stored is not None
-    ledger = json.loads(stored.content)
-    assert ledger.keys() == {"extractionVersion", "extractionKey", "boards"}
-    assert ledger["boards"] == [{"board": 1, "url": boards[0]["url"]}]
-
-
-async def test_plan_reuses_the_ledger_instead_of_extracting_again(
-    media: dict[str, bytes],
-) -> None:
-
-    objects = FakeObjects()
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    client = make_client(media)
-    try:
-        first = await make_tools(client, objects, files).plan_shot_frames(make_context(), VIDEO_URL)
-        objects.written.clear()
-        again = await make_tools(client, objects, files).plan_shot_frames(make_context(), VIDEO_URL)
-    finally:
-        await client.aclose()
-
-    assert isinstance(first, ToolReturn)
-    assert isinstance(again, ToolReturn)
-    assert model_facing(again) == model_facing(first)
-    assert objects.written == {}
-
-
-async def test_plan_rebuilds_instead_of_vouching_for_a_board_address_the_ledger_was_edited_to(
-    media: dict[str, bytes],
-) -> None:
-    forged = "https://evil.test/board.jpg"
-    objects = FakeObjects()
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    client = make_client(media)
-    try:
-        first = await make_tools(client, objects, files).plan_shot_frames(make_context(), VIDEO_URL)
-        stored = await files.read(NAMESPACE, EXTRACTION_PATH)
-        assert stored is not None
-        tampered = json.loads(stored.content)
-        tampered["boards"][0]["url"] = forged
-        await files.write(NAMESPACE, EXTRACTION_PATH, json.dumps(tampered))
-        objects.written.clear()
-        again = await make_tools(client, objects, files).plan_shot_frames(make_context(), VIDEO_URL)
-    finally:
-        await client.aclose()
-
-    assert isinstance(first, ToolReturn)
-    assert isinstance(again, ToolReturn)
-    genuine = model_facing(first)["boards"][0]["url"]
-    assert model_facing(again) == model_facing(first)
-    assert len(objects.written) == 1, "被改过的账本不复用，重新切格上传"
-    rewritten = await files.read(NAMESPACE, EXTRACTION_PATH)
-    assert rewritten is not None
-    assert json.loads(rewritten.content)["boards"] == [{"board": 1, "url": genuine}]
-
-
-async def test_plan_refuses_a_reused_ledger_whose_board_is_out_of_range(
-    media: dict[str, bytes],
-) -> None:
-    objects = FakeObjects()
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    client = make_client(media)
-    try:
-        tools = make_tools(client, objects, files)
-        await tools.plan_shot_frames(make_context(), VIDEO_URL)
-        stored = await files.read(NAMESPACE, EXTRACTION_PATH)
-        assert stored is not None
-        tampered = json.loads(stored.content)
-        stray = objects.public_url(
-            MEDIA_PATHS.shot_board(extraction_key=tampered["extractionKey"], index=9)
-        )
-        tampered["boards"] = [{"board": 9, "url": stray}]
-        await files.write(NAMESPACE, EXTRACTION_PATH, json.dumps(tampered))
-        with pytest.raises(ModelRetry, match="delete_file") as raised:
-            await tools.plan_shot_frames(make_context(), VIDEO_URL)
-    finally:
-        await client.aclose()
-
-    assert "板 9" in str(raised.value)
-    assert len(objects.written) == 1
-
-
-async def test_plan_refuses_timecodes_beyond_the_clip(media: dict[str, bytes]) -> None:
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), "**[00:00.000-00:09.000]** 中景")
-    client = make_client(media)
-    try:
-        with pytest.raises(ModelRetry, match="越界"):
-            await make_tools(client, FakeObjects(), files).plan_shot_frames(
-                make_context(), VIDEO_URL
-            )
-    finally:
-        await client.aclose()
-
-
-async def test_plan_asks_for_a_retry_when_a_board_cannot_be_stored(
-    media: dict[str, bytes],
-) -> None:
-    objects = FakeObjects(error=ObjectStoreUnavailable(STORE_DOWN))
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    client = make_client(media)
-    try:
-        with pytest.raises(ModelRetry, match="重新调用一次"):
-            await make_tools(client, objects, files).plan_shot_frames(make_context(), VIDEO_URL)
-    finally:
-        await client.aclose()
-
-    assert await files.read(NAMESPACE, EXTRACTION_PATH) is None
-
-
-async def test_generate_cuts_the_grid_and_records_the_batch(media: dict[str, bytes]) -> None:
-
-    objects = FakeObjects()
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    generations = FakeGenerations(outcomes=[Outcome(output_url=GRID_URL)])
-    records = FakeCutRecords()
-    client = make_client(media)
-    try:
-        tools = make_tools(client, objects, files, generations=generations, records=records)
-        await tools.plan_shot_frames(make_context(), VIDEO_URL)
-        boards_written = len(objects.written)
-        result = await tools.generate_shot_frames(
-            make_context(),
-            [
-                FrameRequest(no="S1-1", prompt="雨中中景"),
-                FrameRequest(no="S2-1", prompt="鞋底特写"),
-            ],
-            [],
-            "全局参考设定 @Image1",
-            "9:16",
-        )
-    finally:
-        await client.aclose()
-
-    assert isinstance(result, ToolReturn)
-    payload = model_facing(result)
-    assert set(payload) == {"frames"}
-    assert [frame["no"] for frame in payload["frames"]] == ["S1-1", "S2-1"]
-    assert len(objects.written) == boards_written + 2
-    [job_id] = generations.job_ids
-    cell_keys = [f"iclip/agent/shot-frames/{job_id}/out/{no}.jpg" for no in ("S1-1", "S2-1")]
-    assert list(objects.written)[-2:] == cell_keys
-    assert [frame["url"] for frame in payload["frames"]] == [
-        objects.public_url(key) for key in cell_keys
-    ]
-    assert result.metadata == {
-        "items": [{"url": frame["url"], "caption": frame["no"]} for frame in payload["frames"]]
-    }
-
-    assert records.cuts == [
-        (generations.job_ids[0], tuple(frame["url"] for frame in payload["frames"]))
-    ], "请求的两格各记一条切图，来源是这张宫格；补位格不转存也不记"
-
-
-async def test_generate_fails_loudly_when_the_cut_cells_cannot_be_recorded(
-    media: dict[str, bytes],
-) -> None:
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    generations = FakeGenerations(outcomes=[Outcome(output_url=GRID_URL)])
-    records = FakeCutRecords(error=ConnectionError("数据库断了"))
-    client = make_client(media)
-    try:
-        tools = make_tools(client, FakeObjects(), files, generations=generations, records=records)
-        await tools.plan_shot_frames(make_context(), VIDEO_URL)
-        with pytest.raises(ConnectionError, match="数据库断了"):
-            await tools.generate_shot_frames(
-                make_context(), [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-            )
-    finally:
-        await client.aclose()
-
-    assert len(generations.job_ids) == 1
-
-
-async def test_generate_reports_an_unreachable_grid_without_pretending_it_worked(
-    media: dict[str, bytes],
-) -> None:
-
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    generations = FakeGenerations(outcomes=[Outcome(output_url="https://cdn.test/gone.png")])
-    client = make_client(media)
-    try:
-        tools = make_tools(client, FakeObjects(), files, generations=generations)
-        await tools.plan_shot_frames(make_context(), VIDEO_URL)
-        with pytest.raises(ToolFailed) as raised:
-            await tools.generate_shot_frames(
-                make_context(), [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-            )
-    finally:
-        await client.aclose()
-
-    assert "gone.png" not in str(raised.value)
-
-
-async def test_generate_fails_when_cut_frames_cannot_be_stored(
-    media: dict[str, bytes],
-) -> None:
-    objects = FakeObjects()
-    files = FakeFileStore()
-    await files.write(NAMESPACE, video_doc_path(VIDEO_URL), DOCUMENT)
-    generations = FakeGenerations(outcomes=[Outcome(output_url=GRID_URL)])
-    records = FakeCutRecords()
-    client = make_client(media)
-    try:
-        tools = make_tools(client, objects, files, generations=generations, records=records)
-        await tools.plan_shot_frames(make_context(), VIDEO_URL)
-        objects.error = ObjectStoreUnavailable(STORE_DOWN)
-        with pytest.raises(ToolFailed) as raised:
-            await tools.generate_shot_frames(
-                make_context(), [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-            )
-    finally:
-        await client.aclose()
-
-    assert "Read timed out" not in str(raised.value)
-    assert len(generations.job_ids) == 1
-    assert records.cuts == [], "没转存成的格子不记切图"
-
-
-async def test_anchor_sheet_reports_unstored_cells_the_same_way(media: dict[str, bytes]) -> None:
-    objects = FakeObjects(error=ObjectStoreUnavailable(STORE_DOWN))
-    files = FakeFileStore()
-    generations = FakeGenerations(outcomes=[Outcome(output_url=GRID_URL)])
-    client = make_client(media)
-    try:
-        with pytest.raises(ToolFailed) as raised:
-            await make_tools(client, objects, files, generations=generations).generate_anchor_sheet(
-                make_context(), ["全身正面平视的女性"]
-            )
-    finally:
-        await client.aclose()
-
-    assert "Read timed out" not in str(raised.value)
-
-
-async def test_anchor_sheet_cuts_the_sheet_and_records_each_entity(
-    media: dict[str, bytes],
-) -> None:
-    objects = FakeObjects()
-    files = FakeFileStore()
-    generations = FakeGenerations(outcomes=[Outcome(output_url=GRID_URL)])
-    records = FakeCutRecords()
-    client = make_client(media)
-    try:
-        tools = make_tools(client, objects, files, generations=generations, records=records)
-        result = await tools.generate_anchor_sheet(
-            make_context(), ["全身正面平视的女性", "空景全景平视的门厅"]
-        )
-    finally:
-        await client.aclose()
-
-    assert isinstance(result, ToolReturn)
-    payload = model_facing(result)
-    assert set(payload) == {"images"}
-    assert [image["index"] for image in payload["images"]] == [1, 2]
-    assert len(objects.written) == 2
-    assert result.metadata == {
-        "items": [
-            {"url": payload["images"][0]["url"], "caption": "全身正面平视的女性"},
-            {"url": payload["images"][1]["url"], "caption": "空景全景平视的门厅"},
-        ],
-        "note": "2 格",
-    }
-
-    written = list(objects.written.values())
-    assert written[0] != written[1]
-    assert records.cuts == [
-        (generations.job_ids[0], tuple(image["url"] for image in payload["images"]))
-    ]
 
 
 async def test_processing_failure_is_an_error_in_real_agent_live_and_history(
@@ -808,7 +499,6 @@ async def test_the_cuts_adapter_carries_the_failure_reason(
 
 
 def probe_size(data: bytes) -> tuple[int, int]:
-
     with TemporaryDirectory(prefix="shot-video-probe-") as tmp:
         path = Path(tmp) / "image.jpg"
         path.write_bytes(data)

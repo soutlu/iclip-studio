@@ -209,12 +209,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - group: agents-collections
+          - group: agents-config
             tests: >-
               tests/integration_no_llm/agents
               --ignore-glob=tests/integration_no_llm/agents/test_transcript_ws*.py
               --ignore=tests/integration_no_llm/agents/test_transcript_relay.py
               tests/integration_no_llm/collections
+              tests/integration_no_llm/agent_config
+              tests/integration_no_llm/skills
+              tests/integration_no_llm/model_providers
+              tests/integration_no_llm/runtime_calls
+              tests/integration_no_llm/runtime_internal
+              tests/integration_no_llm/identity
           - group: realtime
             tests: >-
               tests/integration_no_llm/agents/test_transcript_ws*.py
@@ -223,46 +229,28 @@ jobs:
             tests: >-
               tests/integration_no_llm/conversations
               --ignore=tests/integration_no_llm/conversations/test_whole_film_export.py
-          - group: services
-            tests: >-
-              tests/integration_no_llm/runtime_service
-              tests/integration_no_llm/generation
-          - group: identity-library
-            tests: >-
-              tests/integration_no_llm/identity
-              tests/integration_no_llm/library
-              tests/integration_no_llm/references
-          - group: media
+          - group: media-services
             tests: >-
               tests/integration_no_llm/conversations/test_whole_film_export.py
+              tests/integration_no_llm/runtime_service
+              tests/integration_no_llm/generation
               tests/integration_no_llm/uploads
               tests/integration_no_llm/platform
               tests/integration_no_llm/plugins
-          - group: configuration-audit
-            tests: >-
-              tests/integration_no_llm/agent_config
-              tests/integration_no_llm/runtime_calls
-              tests/integration_no_llm/runtime_internal
-              tests/integration_no_llm/skills
-              tests/integration_no_llm/model_providers
-              tests/integration_no_llm/audit
-          - group: application
+          - group: library-app
             tests: >-
               tests/integration_no_llm
               --ignore=tests/integration_no_llm/agents
-              --ignore=tests/integration_no_llm/agent_config
-              --ignore=tests/integration_no_llm/runtime_calls
-              --ignore=tests/integration_no_llm/runtime_internal
-              --ignore=tests/integration_no_llm/conversations
               --ignore=tests/integration_no_llm/collections
-              --ignore=tests/integration_no_llm/identity
-              --ignore=tests/integration_no_llm/audit
-              --ignore=tests/integration_no_llm/runtime_service
-              --ignore=tests/integration_no_llm/generation
-              --ignore=tests/integration_no_llm/library
-              --ignore=tests/integration_no_llm/references
+              --ignore=tests/integration_no_llm/agent_config
               --ignore=tests/integration_no_llm/skills
               --ignore=tests/integration_no_llm/model_providers
+              --ignore=tests/integration_no_llm/runtime_calls
+              --ignore=tests/integration_no_llm/runtime_internal
+              --ignore=tests/integration_no_llm/identity
+              --ignore=tests/integration_no_llm/conversations
+              --ignore=tests/integration_no_llm/runtime_service
+              --ignore=tests/integration_no_llm/generation
               --ignore=tests/integration_no_llm/uploads
               --ignore=tests/integration_no_llm/platform
               --ignore=tests/integration_no_llm/plugins
@@ -537,7 +525,7 @@ jobs:
             printf '| video-plugins-unit | %s | %s |\n' "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_UNIT_RESULT"
             printf '| server-static | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_STATIC_RESULT"
             printf '| server-unit | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_UNIT_RESULT"
-            printf '| server-integration（8 组） | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT"
+            printf '| server-integration（5 组） | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT"
             printf '| runtime-image-lock | %s | %s |\n' "$SERVER_REQUIRED" "$RUNTIME_IMAGE_LOCK_RESULT"
             printf '| web-static | %s | %s |\n' "$WEB_REQUIRED" "$WEB_STATIC_RESULT"
             printf '| web-build | %s | %s |\n' "$WEB_REQUIRED" "$WEB_BUILD_RESULT"

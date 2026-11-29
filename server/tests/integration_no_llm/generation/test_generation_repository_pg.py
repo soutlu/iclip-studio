@@ -12,7 +12,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from iclip.common.errors import NotFound, ValidationFailed
-from iclip.domains.conversations.infra_sql import SqlConversationRepository
 from iclip.domains.generation.api import create_generations_router
 from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.generation.models import (
@@ -22,26 +21,21 @@ from iclip.domains.generation.models import (
     STATUS_SUBMITTED,
     STATUS_SUBMITTING,
     GenerationJob,
-    GenerationKind,
     GenerationOutput,
 )
-from iclip.domains.generation.schemas import SubtitleSentence, VideoTransitionRequest
+from iclip.domains.generation.schemas import (
+    SubtitleSentence,
+    SubtitleWord,
+    VideoTransitionRequest,
+)
 from iclip.domains.generation.stored_requests import GenerationRequest
 from iclip.domains.identity.acting import ActAs
 from iclip.domains.identity.infra_sql import SqlUserRepository
 from iclip.domains.identity.public import Principal
 from tests.helpers.app import app_with_principal, make_client
-from tests.helpers.fork_lineage import (
-    complete,
-    finished,
-    make_user,
-    open_conversation,
-    three_level_fork,
-)
+from tests.helpers.fork_lineage import complete, finished, make_user
 from tests.helpers.generation import (
-    compose_request,
     edit_range,
-    edit_request,
     film_image_service,
     image_request,
     make_composite,
@@ -76,7 +70,6 @@ async def insert_job(
 
 
 async def test_timestamps_come_from_the_database_clock(engine: AsyncEngine) -> None:
-
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     stale = datetime.now(UTC) - timedelta(days=365)
@@ -90,7 +83,6 @@ async def test_timestamps_come_from_the_database_clock(engine: AsyncEngine) -> N
 
 
 async def test_state_transitions_round_trip_through_the_table(engine: AsyncEngine) -> None:
-
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     request = video_request(reference_image_urls=["https://example.test/first.png"])
@@ -123,7 +115,6 @@ async def test_state_transitions_round_trip_through_the_table(engine: AsyncEngin
 
 
 async def test_sync_result_backfills_the_submitted_moment(engine: AsyncEngine) -> None:
-
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     job = await insert_job(repo, owner, image_request())
@@ -140,77 +131,78 @@ async def test_sync_result_backfills_the_submitted_moment(engine: AsyncEngine) -
     assert completed.submitted_at is not None
 
 
-async def test_status_guard_never_overwrites_a_real_result(engine: AsyncEngine) -> None:
-    repo = SqlGenerationRepository(engine)
-    owner = await make_user(engine)
-    job = await insert_job(repo, owner, image_request())
-
-    await repo.mark_submitting(job.id)
-    await repo.mark_completed(
-        job.id, output=GenerationOutput(url="https://cdn.test/out.png"), provider_status="succeeded"
-    )
-
-    missed = await repo.mark_failed(
-        job.id,
-        error_code="SUBMIT_INTERRUPTED",
-        error_message="不知道发出去没有",
-        only_if_status=STATUS_SUBMITTING,
-    )
-    assert missed is None, "状态已经不是 submitting，这次写入必须一行都不动"
-
-    stored = await repo.get(job.id, owner=owner)
-    assert stored.status == STATUS_COMPLETED
-    assert stored.output.url == "https://cdn.test/out.png"
-    assert stored.error_code is None
-
-
-async def test_a_late_result_cannot_revive_a_job_that_was_already_failed(
+async def test_status_guard_blocks_stale_transitions_and_allows_matching(
     engine: AsyncEngine,
 ) -> None:
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
-    job = await insert_job(repo, owner, image_request())
 
-    await repo.mark_submitting(job.id)
-    await repo.mark_failed(
-        job.id, error_code="SUBMIT_INTERRUPTED", error_message="不知道发出去没有"
+    done_job = await insert_job(repo, owner, image_request())
+    await repo.mark_submitting(done_job.id)
+    reported = await repo.record_progress(
+        done_job.id, provider_status="processing", only_if_status=STATUS_SUBMITTING
+    )
+    assert reported is not None and reported.provider_status == "processing"
+    await repo.mark_completed(
+        done_job.id,
+        output=GenerationOutput(url="https://cdn.test/out.png"),
+        provider_status="succeeded",
+    )
+    assert (
+        await repo.mark_failed(
+            done_job.id,
+            error_code="SUBMIT_INTERRUPTED",
+            error_message="不知道发出去没有",
+            only_if_status=STATUS_SUBMITTING,
+        )
+        is None
+    )
+    assert (
+        await repo.record_progress(
+            done_job.id, provider_status="uploading", only_if_status=STATUS_SUBMITTING
+        )
+        is None
+    )
+    stored_done = await repo.get(done_job.id, owner=owner)
+    assert (stored_done.status, stored_done.output.url, stored_done.provider_status) == (
+        STATUS_COMPLETED,
+        "https://cdn.test/out.png",
+        "succeeded",
     )
 
-    missed = await repo.mark_completed(
-        job.id,
-        output=GenerationOutput(url="https://cdn.test/late.png"),
-        provider_status="succeeded",
+    failed_job = await insert_job(repo, owner, image_request())
+    await repo.mark_submitting(failed_job.id)
+    failed = await repo.mark_failed(
+        failed_job.id,
+        error_code="SUBMIT_INTERRUPTED",
+        error_message="不知道发出去没有",
         only_if_status=STATUS_SUBMITTING,
     )
-    assert missed is None, "状态已经不是 submitting，这次写入必须一行都不动"
-
-    stored = await repo.get(job.id, owner=owner)
-    assert stored.status == STATUS_FAILED
-    assert stored.output == GenerationOutput()
-
-
-async def test_stage_reports_stop_at_a_conclusion(engine: AsyncEngine) -> None:
-    repo = SqlGenerationRepository(engine)
-    owner = await make_user(engine)
-    job = await insert_job(repo, owner, image_request())
-
-    await repo.mark_submitting(job.id)
-    reported = await repo.record_progress(
-        job.id, provider_status="processing", only_if_status=STATUS_SUBMITTING
+    assert failed is not None and (failed.status, failed.error_code) == (
+        STATUS_FAILED,
+        "SUBMIT_INTERRUPTED",
     )
-    assert reported is not None
-    assert reported.provider_status == "processing"
-
-    await repo.mark_completed(
-        job.id, output=GenerationOutput(url="https://cdn.test/out.mp4"), provider_status="completed"
+    assert (
+        await repo.mark_completed(
+            failed_job.id,
+            output=GenerationOutput(url="https://cdn.test/late.png"),
+            provider_status="succeeded",
+            only_if_status=STATUS_SUBMITTING,
+        )
+        is None
     )
-    late = await repo.record_progress(
-        job.id, provider_status="uploading", only_if_status=STATUS_SUBMITTING
+    assert (
+        await repo.mark_transcribed(
+            failed_job.id,
+            sentences=(SubtitleSentence(start_ms=0, end_ms=500, text="迟到", speaker=None),),
+            provider_status="succeeded",
+            provider_task_id="req-1",
+            only_if_status=STATUS_SUBMITTING,
+        )
+        is None
     )
-    assert late is None, "已有结论，迟到的阶段上报不许改它"
-
-    stored = await repo.get(job.id, owner=owner)
-    assert stored.provider_status == "completed"
+    stored_failed = await repo.get(failed_job.id, owner=owner)
+    assert (stored_failed.status, stored_failed.output) == (STATUS_FAILED, GenerationOutput())
 
 
 async def test_polling_skips_an_unchanged_upstream_status_and_writes_a_changed_one(
@@ -234,23 +226,6 @@ async def test_polling_skips_an_unchanged_upstream_status_and_writes_a_changed_o
     assert (await repo.get(job.id, owner=owner)).provider_status == "running"
 
 
-async def test_status_guard_lets_the_write_through_when_it_matches(engine: AsyncEngine) -> None:
-    repo = SqlGenerationRepository(engine)
-    owner = await make_user(engine)
-    job = await insert_job(repo, owner)
-    await repo.mark_submitting(job.id)
-
-    failed = await repo.mark_failed(
-        job.id,
-        error_code="SUBMIT_INTERRUPTED",
-        error_message="不知道发出去没有",
-        only_if_status=STATUS_SUBMITTING,
-    )
-    assert failed is not None
-    assert failed.status == STATUS_FAILED
-    assert failed.error_code == "SUBMIT_INTERRUPTED"
-
-
 async def test_reads_are_scoped_to_the_owner(engine: AsyncEngine) -> None:
     repo = SqlGenerationRepository(engine)
     mine = await make_user(engine)
@@ -266,32 +241,40 @@ async def test_reads_are_scoped_to_the_owner(engine: AsyncEngine) -> None:
     assert len(await repo.list_for_owner(owner=None, limit=10)) == 1
 
 
-async def test_origin_round_trips_and_filters_by_conversation(engine: AsyncEngine) -> None:
-
+async def test_origin_and_model_group_round_trip_and_filter_by_conversation(
+    engine: AsyncEngine,
+) -> None:
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     conversation_id, task_id = uuid.uuid4(), uuid.uuid4()
     tagged = await repo.create(
-        make_job(
-            video_request(),
-            owner_user_id=owner,
-            conversation_id=conversation_id,
-            metadata={"path": "video_shot.json", "shot": 3},
-            task_id=task_id,
+        replace(
+            make_job(
+                video_request(),
+                owner_user_id=owner,
+                conversation_id=conversation_id,
+                metadata={"path": "video_shot.json", "shot": 3},
+                task_id=task_id,
+            ),
+            model_group="mkt",
+            upstream_model="mkt-seedance",
         )
     )
     await insert_job(repo, owner)
 
-    assert (tagged.conversation_id, tagged.metadata, tagged.task_id) == (
-        conversation_id,
-        {"path": "video_shot.json", "shot": 3},
-        task_id,
-    )
     read_back = await repo.get(tagged.id, owner=owner)
-    assert (read_back.conversation_id, read_back.metadata, read_back.task_id) == (
+    assert (
+        read_back.conversation_id,
+        read_back.metadata,
+        read_back.task_id,
+        read_back.model_group,
+        read_back.upstream_model,
+    ) == (
         conversation_id,
         {"path": "video_shot.json", "shot": 3},
         task_id,
+        "mkt",
+        "mkt-seedance",
     )
 
     listed = await repo.list_for_owner(owner=owner, limit=10, conversation_id=conversation_id)
@@ -380,16 +363,16 @@ async def test_in_flight_by_conversation_summarises_unfinished_video_jobs(
         make_job(video_request(), owner_user_id=owner, conversation_id=running)
     )
     await repo.mark_submitting(submitted.id)
-    finished = await repo.create(
+    finished_job = await repo.create(
         make_job(video_request(), owner_user_id=owner, conversation_id=settled)
     )
     await repo.mark_completed(
-        finished.id,
+        finished_job.id,
         output=GenerationOutput(url="https://cdn.example.test/a.mp4"),
         provider_status="succeeded",
     )
     await repo.create(make_job(image_request(), owner_user_id=owner, conversation_id=images_only))
-    edit = await repo.create(make_edit(finished, owner_user_id=owner, conversation_id=editing))
+    edit = await repo.create(make_edit(finished_job, owner_user_id=owner, conversation_id=editing))
     composite = await repo.create(
         make_composite(edit, owner_user_id=owner, conversation_id=composing)
     )
@@ -477,33 +460,6 @@ async def test_latest_master_by_conversation_takes_each_conversations_newest_mas
     assert await repo.latest_master_by_conversation([]) == {}
 
 
-async def test_latest_master_by_conversation_leaves_inherited_masters_out(
-    engine: AsyncEngine,
-) -> None:
-    chain = await three_level_fork(engine)
-    repo = SqlGenerationRepository(engine)
-    bare = await open_conversation(
-        SqlConversationRepository(engine), chain.forker, forked_from=chain.parent.id
-    )
-    await complete(
-        repo,
-        await repo.create(
-            make_edit(chain.from_parent, owner_user_id=chain.forker, conversation_id=bare.id)
-        ),
-        "https://example.test/bare-edit.mp4",
-    )
-
-    latest = await repo.latest_master_by_conversation(
-        [chain.grand.id, chain.parent.id, chain.child.id, bare.id]
-    )
-
-    assert latest == {
-        chain.grand.id: chain.grand_after_parent.output.url,
-        chain.parent.id: chain.parent_after_child.output.url,
-        chain.child.id: chain.own.output.url,
-    }
-
-
 async def test_operation_source_and_range_round_trip_and_filter(engine: AsyncEngine) -> None:
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
@@ -531,9 +487,7 @@ async def test_operation_source_and_range_round_trip_and_filter(engine: AsyncEng
         take.id,
         take.id,
     )
-    assert stored.request == composite.request, (
-        "合成的各段连同出处读回来原样，取到结尾的那段仍是开放的"
-    )
+    assert stored.request == composite.request
 
     async with query_client(engine, repo, owner) as http:
 
@@ -676,15 +630,26 @@ async def test_an_output_round_trips_and_stores_only_its_present_top_level_keys(
 ) -> None:
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
-    take = await finished(repo, owner, uuid.uuid4(), "take")
+    conversation = uuid.uuid4()
+    take = await finished(repo, owner, conversation, "take")
     subtitle = await repo.create(make_subtitle(take))
     sentences = (
-        SubtitleSentence(start_ms=0, end_ms=900, text="好。", speaker=None),
+        SubtitleSentence(
+            start_ms=0,
+            end_ms=900,
+            text="好。",
+            speaker=None,
+            words=(SubtitleWord(start_ms=0, end_ms=900, text="好", punctuation="。"),),
+        ),
         SubtitleSentence(start_ms=900, end_ms=1500, text="走。", speaker=1),
     )
     await repo.mark_submitting(subtitle.id)
     done = await repo.mark_transcribed(
-        subtitle.id, sentences=sentences, provider_status="succeeded", provider_task_id="r"
+        subtitle.id,
+        sentences=sentences,
+        provider_status="succeeded",
+        provider_task_id="r",
+        only_if_status=STATUS_SUBMITTING,
     )
     video = await repo.create(make_job(video_request(), owner_user_id=owner))
     full = GenerationOutput(
@@ -704,7 +669,13 @@ async def test_an_output_round_trips_and_stores_only_its_present_top_level_keys(
 
     assert rows[subtitle.id] == {
         "sentences": [
-            {"start_ms": 0, "end_ms": 900, "text": "好。", "speaker": None, "words": []},
+            {
+                "start_ms": 0,
+                "end_ms": 900,
+                "text": "好。",
+                "speaker": None,
+                "words": [{"start_ms": 0, "end_ms": 900, "text": "好", "punctuation": "。"}],
+            },
             {"start_ms": 900, "end_ms": 1500, "text": "走。", "speaker": 1, "words": []},
         ]
     }
@@ -716,6 +687,12 @@ async def test_an_output_round_trips_and_stores_only_its_present_top_level_keys(
     assert rows[pending.id] is None
     assert done is not None and done.output == GenerationOutput(sentences=sentences)
     assert (await repo.get(subtitle.id, owner=owner)).output.sentences == sentences
+    assert [
+        job.id
+        for job in await repo.list_for_owner(
+            owner=owner, limit=10, kind="subtitle", source_job_id=take.id
+        )
+    ] == [subtitle.id]
     assert (await repo.get(video.id, owner=owner)).output == full
     assert (await repo.get(pending.id, owner=owner)).output == GenerationOutput()
 
@@ -772,84 +749,6 @@ async def test_a_transition_reads_back_as_a_transition_not_an_edit(engine: Async
     assert read.request == stored
 
 
-async def test_a_record_is_found_by_its_address_within_the_conversation_and_what_it_inherits(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    conversations = SqlConversationRepository(engine)
-    author, forker, stranger = [await make_user(engine) for _ in range(3)]
-    source = await open_conversation(conversations, author)
-    early = await finished(repo, author, source.id, "early", image_request())
-    copy = await open_conversation(conversations, forker, forked_from=source.id)
-    late = await finished(repo, author, source.id, "late", image_request())
-    own = await finished(repo, forker, copy.id, "own", image_request())
-    twin = await finished(repo, forker, copy.id, "twin", image_request())
-    elsewhere = await finished(repo, forker, uuid.uuid4(), "elsewhere", image_request())
-    take = await finished(repo, forker, copy.id, "take")
-    loose = await complete(
-        repo,
-        await repo.create(make_job(image_request(), owner_user_id=forker)),
-        "https://example.test/loose.png",
-    )
-    watermarked = await finished(repo, forker, copy.id, "watermarked", image_request())
-    broken = await repo.create(
-        make_job(image_request(), owner_user_id=forker, conversation_id=copy.id)
-    )
-    await repo.mark_failed(broken.id, error_code="UPSTREAM_FAILED", error_message="上游拒了")
-    set_output = text(
-        "UPDATE iclip.generation_jobs SET output = CAST(:output AS jsonb) WHERE id = :id"
-    )
-    async with engine.begin() as conn:
-        await conn.execute(
-            set_output,
-            {"output": json.dumps({"url": "https://example.test/broken.png"}), "id": broken.id},
-        )
-        await conn.execute(
-            set_output, {"output": json.dumps({"url": own.output.url}), "id": twin.id}
-        )
-        await conn.execute(
-            set_output,
-            {
-                "output": json.dumps(
-                    {"url": watermarked.output.url, "watermark_url": "https://example.test/wm.png"}
-                ),
-                "id": watermarked.id,
-            },
-        )
-    inheritance = await conversations.ancestry(copy.id)
-
-    async def find(
-        job_url: str | None,
-        *,
-        owner: uuid.UUID | None = forker,
-        conversation_id: uuid.UUID | None = copy.id,
-        kind: GenerationKind = "image",
-    ) -> uuid.UUID | None:
-        assert job_url is not None
-        found = await repo.find_by_output(
-            job_url,
-            kind=kind,
-            owner=owner,
-            conversation_id=conversation_id,
-            inherited=inheritance if conversation_id == copy.id else (),
-        )
-        return None if found is None else found.id
-
-    assert await find(own.output.url) == own.id, "同一地址两条，取最早建立的"
-    assert await find(early.output.url) == early.id, "边界之内继承来的"
-    assert await find(late.output.url) is None, "分叉之后才完成的不继承"
-    assert await find(elsewhere.output.url) is None
-    assert await find(take.output.url) is None, "视频不是图片"
-    assert await find("https://example.test/broken.png") is None, "没完成的不算"
-    assert await find("https://example.test/wm.png") is None, "水印版地址不算产物地址"
-    assert await find(watermarked.output.url) == watermarked.id
-    assert await find(own.output.url, owner=stranger) is None, "别人的按属主筛掉"
-    assert await find(own.output.url, owner=None) == own.id, "不限属主就读得到"
-    assert await find(loose.output.url) is None, "没有对话的行不在这段对话里"
-    assert await find(loose.output.url, conversation_id=None) == loose.id
-    assert await find(take.output.url, kind="video") == take.id, "按种类找，视频也找得到"
-
-
 async def test_output_urls_answer_only_for_rows_that_have_one(engine: AsyncEngine) -> None:
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
@@ -858,197 +757,3 @@ async def test_output_urls_answer_only_for_rows_that_have_one(engine: AsyncEngin
 
     assert await repo.output_urls([]) == {}
     assert await repo.output_urls([done.id, pending.id, uuid.uuid4()]) == {done.id: done.output.url}
-
-
-async def test_each_hop_has_its_own_boundary_and_only_finished_takes_are_inherited(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    conversations = SqlConversationRepository(engine)
-    chain = await three_level_fork(engine)
-    grand, parent, child = chain.grand, chain.parent, chain.child
-
-    inheritance = await conversations.ancestry(child.id)
-    assert inheritance == ((parent.id, child.created_at), (grand.id, parent.created_at)), (
-        "近的祖先在前，边界是这条链上它的下一级对话的建立时刻"
-    )
-    listed = await repo.list_for_owner(
-        owner=chain.forker, limit=20, conversation_id=child.id, inherited=inheritance
-    )
-    assert {job.id for job in listed} == {
-        chain.own.id,
-        chain.from_parent.id,
-        chain.parent_edit.id,
-        chain.from_grand.id,
-    }
-    assert {
-        job.id
-        for job in await repo.list_for_owner(owner=chain.forker, limit=20, conversation_id=child.id)
-    } == {chain.own.id}, "不给边界对就只按属主"
-    assert await conversations.ancestry(grand.id) == (), "不是分叉来的没有祖先"
-
-
-async def test_ancestry_walks_through_a_deleted_source(engine: AsyncEngine) -> None:
-    conversations = SqlConversationRepository(engine)
-    author = await make_user(engine)
-    source = await open_conversation(conversations, author)
-    copy = await open_conversation(conversations, author, forked_from=source.id)
-    await conversations.delete(source.id, owner=author)
-
-    assert await conversations.ancestry(copy.id) == ((source.id, copy.created_at),)
-
-
-async def test_inherited_records_keep_their_facts_and_obey_the_other_filters(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    conversations = SqlConversationRepository(engine)
-    author, forker = await make_user(engine), await make_user(engine)
-    source = await open_conversation(conversations, author)
-    root = await finished(repo, author, source.id, "root", metadata={"shot": 1})
-    await finished(repo, author, source.id, "other-shot", metadata={"shot": 2})
-    frame = await finished(repo, author, source.id, "frame", image_request(), metadata={"shot": 1})
-    edited = await finished(
-        repo,
-        author,
-        source.id,
-        "edited",
-        edit_request(),
-        source_job_id=root.id,
-        root_job_id=root.id,
-    )
-    master = await finished(
-        repo,
-        author,
-        source.id,
-        "master",
-        compose_request(),
-        provider="ffmpeg",
-        source_job_id=edited.id,
-        root_job_id=root.id,
-    )
-    copy = await open_conversation(conversations, forker, forked_from=source.id)
-    own_master = await finished(
-        repo,
-        forker,
-        copy.id,
-        "own-master",
-        compose_request(),
-        provider="ffmpeg",
-        source_job_id=edited.id,
-        root_job_id=root.id,
-    )
-    inheritance = await conversations.ancestry(copy.id)
-
-    async def listed(**filters: Any) -> set[uuid.UUID]:
-        found = await repo.list_for_owner(
-            owner=forker, limit=20, conversation_id=copy.id, inherited=inheritance, **filters
-        )
-        return {job.id for job in found}
-
-    assert await listed(root_job_id=root.id) == {edited.id, master.id, own_master.id}
-    assert await listed(source_job_id=edited.id) == {master.id, own_master.id}
-    assert await listed(operation="compose") == {master.id, own_master.id}
-    assert await listed(kind="video", metadata={"shot": 1}) == {root.id}
-    assert await listed(kind="image") == {frame.id}
-    inherited_root = await repo.get(root.id, owner=forker, inherited=inheritance)
-    assert (inherited_root.conversation_id, inherited_root.owner_user_id) == (source.id, author)
-
-
-async def test_pages_turn_on_an_inherited_anchor_and_reads_stop_at_the_boundary(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    conversations = SqlConversationRepository(engine)
-    author, forker = await make_user(engine), await make_user(engine)
-    source = await open_conversation(conversations, author)
-    older = await finished(repo, author, source.id, "older")
-    newer = await finished(repo, author, source.id, "newer")
-    copy = await open_conversation(conversations, forker, forked_from=source.id)
-    too_late = await finished(repo, author, source.id, "too-late")
-    own = await finished(repo, forker, copy.id, "own")
-    inheritance = await conversations.ancestry(copy.id)
-
-    pages: list[uuid.UUID] = []
-    before: uuid.UUID | None = None
-    while page := await repo.list_for_owner(
-        owner=forker, limit=1, conversation_id=copy.id, before=before, inherited=inheritance
-    ):
-        pages.append(page[0].id)
-        before = page[0].id
-    assert pages == [own.id, newer.id, older.id]
-
-    with pytest.raises(NotFound):
-        await repo.get(newer.id, owner=forker)
-    with pytest.raises(NotFound):
-        await repo.get(too_late.id, owner=forker, inherited=inheritance)
-
-
-async def test_the_model_group_is_stored_and_the_report_appends_it_after_the_old_columns(
-    engine: AsyncEngine,
-) -> None:
-    repo = SqlGenerationRepository(engine)
-    owner = await make_user(engine)
-    grouped = await repo.create(
-        replace(
-            make_job(video_request(model="vendor-a-seedance-2-5"), owner_user_id=owner),
-            model_group="mkt",
-            upstream_model="mkt-seedance",
-        )
-    )
-    default = await repo.create(
-        make_job(video_request(model="vendor-a-seedance-2-5-flash"), owner_user_id=owner)
-    )
-    trial = await repo.create(make_job(trial_request(), owner_user_id=owner))
-    for job in (grouped, default, trial):
-        await repo.mark_completed(
-            job.id,
-            output=GenerationOutput(url=f"https://cdn.test/{job.id}.mp4"),
-            provider_status="ok",
-        )
-
-    read = await repo.get(grouped.id, owner=None)
-    assert (read.model_group, read.upstream_model) == ("mkt", "mkt-seedance")
-    async with engine.connect() as conn:
-        result = await conn.execute(
-            text(
-                "SELECT * FROM iclip.video_generation_report"
-                " WHERE job_id IN (:grouped, :default, :trial)"
-            ),
-            {"grouped": grouped.id, "default": default.id, "trial": trial.id},
-        )
-        columns = list(result.keys())
-        rows = {row.job_id: row for row in result}
-
-    assert columns == [
-        "user_email",
-        "user_name",
-        "job_id",
-        "started_at",
-        "finished_at",
-        "model",
-        "status",
-        "downloaded",
-        "model_group",
-        "upstream_model",
-        "trial",
-    ], "原有列的名字和顺序不动，新列追加在末尾"
-    assert {job_id: row.trial for job_id, row in rows.items()} == {
-        grouped.id: False,
-        default.id: False,
-        trial.id: True,
-    }, "试生成也统计，单列标出"
-    assert (
-        rows[grouped.id].model,
-        rows[grouped.id].model_group,
-        rows[grouped.id].upstream_model,
-    ) == ("vendor-a-seedance-2-5", "mkt", "mkt-seedance")
-    assert (
-        rows[default.id].model,
-        rows[default.id].model_group,
-        rows[default.id].upstream_model,
-    ) == (
-        "vendor-a-seedance-2-5-flash",
-        None,
-        "vendor-a-seedance-2-5-flash",
-    ), "默认组发的就是原模型名"

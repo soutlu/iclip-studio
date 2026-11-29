@@ -56,10 +56,6 @@ MAX_EFFECTIVE_LINES = 800
 # 超线存量按登记时的有效行数封顶，只减不增。
 OVERSIZED_FILES: dict[str, int] = {
     "helpers/generation.py": 848,
-    "integration_no_llm/agents/test_transcript_scenarios.py": 1204,
-    "integration_no_llm/audit/test_reports_pg.py": 1194,
-    "integration_no_llm/generation/test_generation_repository_pg.py": 917,
-    "integration_no_llm/library/test_library_pg.py": 1028,
     "unit/domains/generation/test_generations_api.py": 2689,
 }
 

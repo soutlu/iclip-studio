@@ -5,10 +5,18 @@ from collections.abc import AsyncGenerator
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
+from structlog.testing import capture_logs
 
-from tests.helpers.app import RUNTIME_SERVICE_URL
-from tests.helpers.auth import register_and_login, set_roles_in_db
-from tests.helpers.runtime_backed import RUNTIME_APP_KEY
+from iclip.app.bootstrap import build_app
+from iclip.app.errors import RUNTIME_UNAVAILABLE_DETAIL
+from tests.helpers.app import RUNTIME_SERVICE_URL, make_client, make_runtime_config
+from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
+from tests.helpers.runtime_backed import RUNTIME_APP_KEY, build_backed_app
+
+WRONG_KEY = "runtime-wrong-app-key-0123456789-abcdef"
+REJECTED = "运行时拒绝了后端的应用密钥或权限，检查 RUNTIME_APP_KEY 与运行时 apps.video 配置"
+UNAVAILABLE = "运行时服务答不上"
 
 
 @pytest.fixture
@@ -103,3 +111,52 @@ async def test_an_export_carries_the_runtimes_filename(
     )
     assert imported.status_code == 200, imported.text
     assert answer_of(imported) == answer_of(checked)
+
+
+def _refuse(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("连接被拒绝", request=request)
+
+
+def _assert_unavailable(answered: httpx.Response) -> None:
+    assert answered.status_code == 503
+    assert answered.json() == {"detail": RUNTIME_UNAVAILABLE_DETAIL}
+    assert WRONG_KEY not in answered.text
+    assert RUNTIME_APP_KEY not in answered.text
+
+
+@pytest.mark.parametrize("mode", ["wrong-key", "unreachable"])
+async def test_runtime_rejection_and_unreachability_surface_as_503_without_leaking_keys(
+    base_env: None,
+    engine: AsyncEngine,
+    migrated_pg: str,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    if mode == "wrong-key":
+        monkeypatch.setenv("RUNTIME_APP_KEY", WRONG_KEY)
+        broken_app = build_backed_app(make_runtime_config(), engine=engine)
+    else:
+        broken_app = build_app(
+            make_runtime_config(), engine=engine, runtime_transport=httpx.MockTransport(_refuse)
+        )
+
+    async with make_client(broken_app) as editor, make_client(broken_app) as root_client:
+        await login_as_editor(editor, migrated_pg)
+        await register_and_login(root_client, username="root", email="root@example.com")
+        await set_roles_in_db(migrated_pg, "root@example.com", ["root"])
+
+        with capture_logs() as logs:
+            listed = await editor.get("/conversations/agents")
+            created = await editor.post("/conversations", json={"agentId": "director"})
+            relayed = await root_client.get("/skills")
+
+    for answered in (listed, created, relayed):
+        _assert_unavailable(answered)
+    assert WRONG_KEY not in repr(logs)
+    assert RUNTIME_APP_KEY not in repr(logs)
+    if mode == "wrong-key":
+        rejected = [entry for entry in logs if entry["event"] == REJECTED]
+        assert [(entry["log_level"], entry["status"]) for entry in rejected] == [("error", 401)] * 3
+        assert not [entry for entry in logs if entry["event"] == UNAVAILABLE]
+    else:
+        assert len([entry for entry in logs if entry["event"] == UNAVAILABLE]) == 3
