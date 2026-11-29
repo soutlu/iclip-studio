@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import MutableMapping
+from dataclasses import dataclass
+from typing import Any
+
 import httpx
 import pytest
+from fastapi import FastAPI
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
@@ -85,6 +90,25 @@ def _engine():
 def _keep_logging(_level: str, _fmt: str, *, token_path_prefixes: tuple[str, ...]) -> None: ...
 
 
+def _codec_choices(logs: list[MutableMapping[str, Any]]) -> list[tuple[Any, ...]]:
+    return [
+        (log["codec"], log["hardware"], log["compose_concurrency"], log["breakdown_concurrency"])
+        for log in logs
+        if log["event"] == "本地视频编解码已选定"
+    ]
+
+
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+@dataclass
+class Started:
+    app: FastAPI
+    logs: list[MutableMapping[str, Any]]
+    probes: int
+
+
 @pytest.fixture
 def base_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for k, v in (
@@ -105,42 +129,10 @@ def base_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-async def test_minimal_startup_checks_keys_skips_codec_probe_and_omits_media(
-    base_env: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    for missing in ("RUNTIME_APP_KEY", "RUNTIME_INTERNAL_TOKEN"):
-        with monkeypatch.context() as ctx:
-            ctx.delenv(missing)
-            with pytest.raises(ValidationError, match=missing):
-                build_app(_minimal(), engine=_engine())
-
-    def forbid_probe() -> MediaCodec:
-        raise AssertionError("不用 ffmpeg 的部署不该跑编解码探测")
-
-    monkeypatch.setattr("iclip.app.bootstrap.detect_codec", forbid_probe)
-    app = build_app(
-        _minimal().model_copy(update={"shot_video": ShotVideoSection()}), engine=_engine()
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        assert (await client.post("/generations", json={})).status_code == 404
-        services = await client.get("/internal/runtime/plugins/services", headers=INTERNAL_HEADERS)
-        assert services.status_code == 200 and services.json() == {
-            "shot_video": None,
-            "video_breakdown": False,
-        }
-
-
-async def test_media_startup_requires_ffmpeg_probes_codec_and_logs_disabled_subfeatures(
-    base_env: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def video_only_media(base_env: None, monkeypatch: pytest.MonkeyPatch) -> Started:
     monkeypatch.setenv("VIDEO_API_KEY", "vk")
     monkeypatch.setattr("iclip.app.bootstrap.configure_logging", _keep_logging)
-    monkeypatch.setattr("iclip.app.bootstrap.ffmpeg_available", lambda: False)
-    with pytest.raises(RuntimeError, match="ffmpeg"):
-        build_app(_with_media(), engine=_engine(), object_store=MemoryObjectStore())
-
     monkeypatch.setattr("iclip.app.bootstrap.ffmpeg_available", lambda: True)
     probes: list[None] = []
 
@@ -155,27 +147,11 @@ async def test_media_startup_requires_ffmpeg_probes_codec_and_logs_disabled_subf
             engine=_engine(),
             object_store=MemoryObjectStore(),
         )
-    assert len(probes) == 1
-    assert [
-        (log["codec"], log["hardware"], log["compose_concurrency"], log["breakdown_concurrency"])
-        for log in logs
-        if log["event"] == "本地视频编解码已选定"
-    ] == [("videotoolbox", True, 4, 4)]
-    assert {"字幕识别未启用", "音乐生成未启用", "配音未启用"} <= {log["event"] for log in logs}
-    assert app.state.generation.service.video_models().draft_models == []
-
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        for path in ("/generations/subtitles", "/generations/music", "/generations/dubbings"):
-            assert (await client.post(path, json={})).status_code == 401
-        services = await client.get("/internal/runtime/plugins/services", headers=INTERNAL_HEADERS)
-        assert services.json() == {"shot_video": None, "video_breakdown": True}
+    return Started(app, logs, len(probes))
 
 
-async def test_media_startup_enables_all_subfeatures_and_respects_written_concurrency(
-    base_env: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def full_media(base_env: None, monkeypatch: pytest.MonkeyPatch) -> Started:
     for k, v in (
         ("VIDEO_API_KEY", "vk"),
         ("QWEN_SUBTITLE_API_KEY", "sk-asr"),
@@ -209,16 +185,114 @@ async def test_media_startup_enables_all_subfeatures_and_respects_written_concur
         app = build_app(
             full, engine=_engine(), object_store=MemoryObjectStore(), media_codec=SOFTWARE
         )
-    assert [
-        (log["codec"], log["hardware"], log["compose_concurrency"], log["breakdown_concurrency"])
-        for log in logs
-        if log["event"] == "本地视频编解码已选定"
-    ] == [("software", False, 1, 3)]
-    assert not ({log["event"] for log in logs} & {"字幕识别未启用", "音乐生成未启用", "配音未启用"})
-    assert app.state.generation.service.video_models().draft_models == ["seedance-2-5"]
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    return Started(app, logs, 0)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param("RUNTIME_APP_KEY", id="app-key"),
+        pytest.param("RUNTIME_INTERNAL_TOKEN", id="internal-token"),
+    ],
+)
+def test_startup_fails_without_the_runtime_service_keys(
+    base_env: None, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    monkeypatch.delenv(missing)
+
+    with pytest.raises(ValidationError, match=missing):
+        build_app(_minimal(), engine=_engine())
+
+
+async def test_without_media_generation_nothing_is_probed_and_the_media_routes_are_absent(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbid_probe() -> MediaCodec:
+        raise AssertionError("不用 ffmpeg 的部署不该跑编解码探测")
+
+    monkeypatch.setattr("iclip.app.bootstrap.detect_codec", forbid_probe)
+    app = build_app(
+        _minimal().model_copy(update={"shot_video": ShotVideoSection()}), engine=_engine()
+    )
+    async with _client(app) as client:
+        assert (await client.post("/generations", json={})).status_code == 404
+        services = await client.get("/internal/runtime/plugins/services", headers=INTERNAL_HEADERS)
+        assert services.status_code == 200 and services.json() == {
+            "shot_video": None,
+            "video_breakdown": False,
+        }
+
+
+def test_media_generation_without_ffmpeg_fails_at_startup(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VIDEO_API_KEY", "vk")
+    monkeypatch.setattr("iclip.app.bootstrap.configure_logging", _keep_logging)
+    monkeypatch.setattr("iclip.app.bootstrap.ffmpeg_available", lambda: False)
+
+    with pytest.raises(RuntimeError, match="ffmpeg"):
+        build_app(_with_media(), engine=_engine(), object_store=MemoryObjectStore())
+
+
+def test_without_an_injected_codec_the_startup_probe_chooses_once_with_hardware_defaults(
+    video_only_media: Started,
+) -> None:
+    assert video_only_media.probes == 1
+    assert _codec_choices(video_only_media.logs) == [("videotoolbox", True, 4, 4)]
+
+
+def test_startup_says_which_subfeatures_are_off_and_drafts_stay_off_without_their_address(
+    video_only_media: Started,
+) -> None:
+    assert {"字幕识别未启用", "音乐生成未启用", "配音未启用"} <= {
+        log["event"] for log in video_only_media.logs
+    }
+    assert video_only_media.app.state.generation.service.video_models().draft_models == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/generations/subtitles", id="subtitles"),
+        pytest.param("/generations/music", id="music"),
+        pytest.param("/generations/dubbings", id="dubbings"),
+    ],
+)
+async def test_subfeature_routes_are_mounted_even_when_the_subfeature_is_off(
+    video_only_media: Started, path: str
+) -> None:
+    async with _client(video_only_media.app) as client:
+        assert (await client.post(path, json={})).status_code == 401
+
+
+async def test_plugin_services_offer_breakdown_without_shot_video_when_only_studio_is_on(
+    video_only_media: Started,
+) -> None:
+    async with _client(video_only_media.app) as client:
+        services = await client.get("/internal/runtime/plugins/services", headers=INTERNAL_HEADERS)
+        assert services.json() == {"shot_video": None, "video_breakdown": True}
+
+
+def test_local_queues_take_the_written_concurrency_with_an_injected_codec(
+    full_media: Started,
+) -> None:
+    assert _codec_choices(full_media.logs) == [("software", False, 1, 3)]
+
+
+def test_configured_subfeatures_start_without_off_notices_and_drafts_switch_on(
+    full_media: Started,
+) -> None:
+    assert not (
+        {log["event"] for log in full_media.logs}
+        & {"字幕识别未启用", "音乐生成未启用", "配音未启用"}
+    )
+    assert full_media.app.state.generation.service.video_models().draft_models == ["seedance-2-5"]
+
+
+async def test_plugin_services_offer_shot_video_image_models_and_breakdown_when_all_are_on(
+    full_media: Started,
+) -> None:
+    async with _client(full_media.app) as client:
         services = await client.get("/internal/runtime/plugins/services", headers=INTERNAL_HEADERS)
         assert services.json() == {
             "shot_video": {"image_models": ["nano_banana_pro"]},

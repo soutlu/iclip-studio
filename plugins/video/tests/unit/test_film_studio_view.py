@@ -59,9 +59,11 @@ def golden_prompt(state: str, video: str) -> str:
     )
 
 
-def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
+def test_a_group_lists_its_reference_list_as_it_is_numbered_by_position() -> None:
     film = checked()
+
     made, later = film_groups(film, FILM)
+
     assert [(f.node, f.label, f.kind, f.number, f.aspect_ratio) for f in made.frames] == [
         ("modelAPortraitPhoto", "modelAPortraitPhoto", "photo", 1, None),
         ("modelAFullBodyPhoto", "modelAFullBodyPhoto", "photo", 2, None),
@@ -96,13 +98,24 @@ def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
         "video02",
         15,
     )
-    assert made.prompt == golden_prompt("both", "video01")
-    assert groups(project_of("no-view04"), run_of("no-view04"))[1].prompt == golden_prompt(
-        "no-view04", "video02"
-    )
 
-    by_node = {f.node: f for f in made.frames}
+
+@pytest.mark.parametrize(
+    ("state", "index", "video"),
+    (
+        pytest.param("both", 0, "video01", id="both-video01"),
+        pytest.param("no-view04", 1, "video02", id="no-view04-video02"),
+    ),
+)
+def test_a_group_carries_the_prompt_it_sends(state: str, index: int, video: str) -> None:
+    assert groups(project_of(state), run_of(state))[index].prompt == golden_prompt(state, video)
+
+
+def test_a_generated_image_carries_its_prompt_with_the_references_in_place() -> None:
+    by_node = {f.node: f for f in first().frames}
+
     runs = by_node["view02"].prompt
+
     assert runs is not None and by_node["shoeFrontPhoto"].prompt is None
     imgs = [r for r in runs if isinstance(r, FilmPromptImage)]
     assert [(r.node, r.label, r.number) for r in imgs] == [
@@ -118,6 +131,10 @@ def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
         == EXPECTED["images"]["view02"]["prompt"]
     )
 
+
+def test_settings_follow_the_video_prompt_and_are_named_by_the_slot() -> None:
+    made, later = groups()
+
     assert [(i.kind, i.target, i.label, i.shared) for i in made.settings] == [
         ("shooting", "value:videoCapture", "拍摄与剪辑", True),
         ("element", "value:video01ModelA", "人物", False),
@@ -128,22 +145,38 @@ def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
         ("voice", "value:模特B声音", "声音", False),
     ]
     assert [i.label for i in later.settings] == ["拍摄与剪辑", "人物", "产品", "场景", "声音"]
-    op = made.shots[0]
+
+
+def test_shots_carry_their_lines_with_the_speaker_from_the_script() -> None:
+    op = first().shots[0]
+
     assert (op.target, op.start, op.end, op.view) == ("shot:video01Shots:1", 0.0, 6.0, "view01")
     assert [(ln.target, ln.role, ln.text) for ln in op.lines] == [
         ("line:hook", "模特A", "这一双，走起来很轻。"),
         ("line:reply", "模特B", "鞋底是软的吗？"),
     ]
 
+
+def test_a_group_that_cannot_be_sent_still_shows_its_prompt_with_the_number_in_place() -> None:
     no_p = first(project_of("no-personB"), run_of("no-personB"))
+
     assert no_p.prompt == golden_prompt("both", "video01")
+
+
+def test_an_image_without_a_picture_keeps_its_number_and_has_no_url() -> None:
+    no_p = first(project_of("no-personB"), run_of("no-personB"))
+
     assert [(f.node, f.number, f.url) for f in no_p.frames[:4]] == [
         ("modelAPortraitPhoto", 1, PHOTOS["modelAPortraitPhoto"]),
         ("modelAFullBodyPhoto", 2, PHOTOS["modelAFullBodyPhoto"]),
         ("personB", 3, None),
         ("shoeSidePhoto", 4, PHOTOS["shoeSidePhoto"]),
     ]
-    np_map = {f.node: f for f in no_p.frames}
+
+
+def test_a_reference_without_a_picture_is_split_out_without_a_url_and_named_as_missing() -> None:
+    np_map = {f.node: f for f in first(project_of("no-personB"), run_of("no-personB")).frames}
+
     assert np_map["view01"].prompt is not None
     assert [
         (r.node, r.number, r.url is None)
@@ -155,14 +188,21 @@ def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
         "view03": ("personB",),
     }
 
+
+def test_a_view_that_is_not_chosen_follows_the_list_without_a_number() -> None:
     _, no_v4 = groups(FILM_NO_VIEW04, RUN_NO_VIEW04)
+
     assert [(f.node, f.number, f.url) for f in no_v4.frames[5:]] == [
         ("scene", 6, GENERATED["scene"]),
         ("view05", 7, GENERATED["view05"]),
         ("view06", 8, GENERATED["view06"]),
         ("view04", None, None),
     ]
+
+
+def test_views_not_chosen_follow_the_list_in_shot_order() -> None:
     clr5 = dict(_choose("view05", None, FILM_NO_VIEW04, RUN_NO_VIEW04))
+
     assert [(f.node, f.number) for f in groups(clr5[FILM_PATH], clr5[RUN_PATH])[1].frames[5:]] == [
         ("scene", 6),
         ("view06", 7),
@@ -170,7 +210,10 @@ def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
         ("view05", None),
     ]
 
+
+def test_missing_views_are_named_by_the_group_that_asks() -> None:
     no_v1 = checked(FILM, RUN.replace(USE_VIEW01, ""))
+
     assert (missing_references(no_v1, "video01"), missing_references(no_v1, "view02")) == (
         ("镜头 1",),
         ("镜头 1",),
@@ -179,70 +222,140 @@ def test_group_frames_prompts_settings_shots_and_missing_labels() -> None:
         ("第 1 组镜头 1",),
         (),
     )
+
+
+def test_given_photos_are_never_missing() -> None:
     bare = first(FILM, None)
+
     assert (
         all(f.missing == () for f in bare.frames if f.kind == "photo")
         and [f.url for f in bare.frames if f.kind == "generated"] == [None] * 5
     )
 
 
-def test_choose_image_and_set_aspect_ratio_transitions_and_guards() -> None:
+def test_the_first_choice_creates_the_run_file() -> None:
     ((p, created),) = _choose("personB", GENERATED["personB"], run=None)
+
     assert p == RUN_PATH and checked(FILM, created).selected == {"personB": "personB-1"}
 
-    special, no_p_run = 'https://cdn.test/person & "x".png', run_of("no-personB")
-    ((_, reg),) = _choose("personB", special, run=no_p_run)
+
+def test_choosing_an_image_for_a_generated_node_registers_and_selects_it() -> None:
+    special = 'https://cdn.test/person & "x".png'
+
+    ((_, reg),) = _choose("personB", special, run=run_of("no-personB"))
+
     assert checked(FILM, reg).image_url("personB.image") == special and "&amp; &quot;x&quot;" in reg
+
+
+def test_an_image_already_registered_is_reused() -> None:
     ((_, reused),) = _choose("personB", GENERATED["view04"])
+
     assert '+  <use output="personB.image" image={view04-v1}/>' in changed_lines(RUN, reused)
 
+
+def test_clearing_a_choice_removes_its_use_and_leaves_the_image_empty() -> None:
     ((_, cleared),) = _choose("personB", None)
+
     assert (
-        cleared == no_p_run
+        cleared == run_of("no-personB")
         and checked(FILM, cleared).registered["personB-v1"] == GENERATED["personB"]
     )
+
+
+def test_nothing_is_written_when_the_image_is_already_the_one_in_use() -> None:
     assert (
         _choose("personB", GENERATED["personB"]) == []
-        and _choose("personB", None, run=no_p_run) == []
+        and _choose("personB", None, run=run_of("no-personB")) == []
         and _choose("shoeFrontPhoto", SHOE_FRONT) == []
     )
 
+
+def test_a_given_photo_gets_its_new_address_in_the_project_file() -> None:
     new_shoe = "https://cdn.test/new-shoe.jpg?size=2&crop=1"
+
     ((sp, new_film),) = _choose("shoeFrontPhoto", new_shoe)
+
     assert sp == FILM_PATH and checked(new_film).image_url("shoeFrontPhoto") == new_shoe
 
+
+def test_choosing_a_view_for_the_first_time_writes_it_into_its_group() -> None:
     changes = _choose("view04", VIEW04, FILM_NO_VIEW04, RUN_NO_VIEW04)
+
     assert [path for path, _ in changes] == [FILM_PATH, RUN_PATH] and changes[0][1] == FILM
+
+
+def test_clearing_a_view_takes_it_out_of_its_group() -> None:
     assert _choose("view04", None) == [(RUN_PATH, RUN_NO_VIEW04), (FILM_PATH, FILM_NO_VIEW04)]
+
+
+def test_switching_a_view_to_another_version_only_writes_the_run_file() -> None:
     assert _choose("view04", "https://cdn.test/view04-v2.png")[0][0] == RUN_PATH
 
+
+def test_choosing_a_cleared_view_in_the_middle_again_restores_the_project_file() -> None:
     mid = _choose("view05", None)
+
     assert _choose("view05", GENERATED["view05"], mid[1][1], mid[0][1])[0] == (FILM_PATH, FILM)
 
+
+def test_a_half_written_choice_still_passes_and_blocks_its_group_until_it_is_repeated() -> None:
     half = checked(FILM, RUN_NO_VIEW04)
+
     assert missing_references(half, "video02") == ("镜头 1",)
     assert choose_image(half, FILM, RUN_NO_VIEW04, "view04", VIEW04)[0][0] == RUN_PATH
     assert choose_image(half, FILM, RUN_NO_VIEW04, "view04", None) == [(FILM_PATH, FILM_NO_VIEW04)]
 
-    for img, url, proj, run in (
-        ("personB", GENERATED["scene"], FILM_NO_VIEW04, RUN_NO_VIEW04),
-        ("shoeFrontPhoto", PHOTOS["shoeSidePhoto"], FILM_NO_VIEW04, RUN_NO_VIEW04),
-        ("view04", GENERATED["scene"], FILM_NO_VIEW04, RUN_NO_VIEW04),
-        ("shoeFrontPhoto", None, FILM, RUN),
-        ("capture", "https://cdn.test/x.png", FILM, RUN),
-        ("没有这个", "https://cdn.test/x.png", FILM, RUN),
-        (
+
+@pytest.mark.parametrize(
+    ("img", "url", "proj", "run"),
+    (
+        pytest.param(
+            "personB",
+            GENERATED["scene"],
+            FILM_NO_VIEW04,
+            RUN_NO_VIEW04,
+            id="listed-generated-image",
+        ),
+        pytest.param(
+            "shoeFrontPhoto",
+            PHOTOS["shoeSidePhoto"],
+            FILM_NO_VIEW04,
+            RUN_NO_VIEW04,
+            id="listed-given-photo",
+        ),
+        pytest.param(
+            "view04",
+            GENERATED["scene"],
+            FILM_NO_VIEW04,
+            RUN_NO_VIEW04,
+            id="listed-image-for-a-first-view",
+        ),
+        pytest.param("shoeFrontPhoto", None, FILM, RUN, id="given-photo-cannot-clear"),
+        pytest.param("capture", "https://cdn.test/x.png", FILM, RUN, id="non-image-node"),
+        pytest.param("没有这个", "https://cdn.test/x.png", FILM, RUN, id="missing-node"),
+        pytest.param(
             "view04",
             VIEW04,
             FILM_NO_VIEW04.replace("她说：{stride} 音效", "她说：{stride}<!-- 待定 --> 音效"),
             RUN_NO_VIEW04,
+            id="view-shot-with-a-comment",
         ),
-    ):
-        with pytest.raises(FilmEditRejected):
-            _choose(img, url, proj, run)
+    ),
+)
+def test_a_choice_that_does_not_fit_the_image_is_refused(
+    img: str, url: str | None, proj: str, run: str
+) -> None:
+    with pytest.raises(FilmEditRejected):
+        _choose(img, url, proj, run)
 
+
+def test_nothing_is_written_when_the_aspect_ratio_is_already_the_one_in_the_file() -> None:
     assert set_aspect_ratio(checked(), FILM, "16:9") is None
+
+
+def test_the_aspect_ratio_is_rewritten_on_every_video_and_view_and_nowhere_else() -> None:
     updated = set_aspect_ratio(checked(), FILM, "9:16")
+
     assert updated is not None and len(changed_lines(FILM, updated)) == 16
     made = groups(updated, RUN)
     aspects = {f.node: f.aspect_ratio for g in made for f in g.frames}
@@ -251,25 +364,35 @@ def test_choose_image_and_set_aspect_ratio_transitions_and_guards() -> None:
     } == dict.fromkeys(VIEWS, "9:16")
     assert (aspects["scene"], aspects["personB"]) == ("16:9", "3:4")
 
+
+def test_the_aspect_ratio_keeps_the_quotes_it_was_written_with() -> None:
     quoted = FILM.replace('"15" aspect-ratio="16:9"', "\"15\" aspect-ratio='16:9'")
+
     q_up = set_aspect_ratio(checked(quoted), quoted, "1:1")
+
     assert (
         q_up is not None
         and "duration=\"15\" aspect-ratio='1:1'>" in q_up
         and 'duration="18" aspect-ratio="1:1">' in q_up
     )
 
+
+def test_a_view_that_is_a_given_photo_has_no_aspect_ratio_to_change() -> None:
     street = '  <media:Image id="streetPhoto" src="https://preview.invalid/uploads/street.jpg"/>\n'
     pview = FILM_NO_VIEW04.replace("view={view04.image}", "view={streetPhoto}").replace(
         '  <media:Image id="shoeSolePhoto"', f'{street}  <media:Image id="shoeSolePhoto"', 1
     )
+
     pv_up = set_aspect_ratio(checked(pview, RUN_NO_VIEW04), pview, "4:3")
+
     assert (
         pv_up is not None
         and street in pv_up
         and {g.aspect_ratio for g in groups(pv_up, RUN_NO_VIEW04)} == {"4:3"}
     )
 
-    for bad in ("2:3", "3:2", "adaptive", ""):
-        with pytest.raises(FilmEditRejected, match="画幅"):
-            set_aspect_ratio(checked(), FILM, bad)
+
+@pytest.mark.parametrize("bad", ("2:3", "3:2", "adaptive", pytest.param("", id="empty")))
+def test_an_aspect_ratio_videos_cannot_take_is_refused(bad: str) -> None:
+    with pytest.raises(FilmEditRejected, match="画幅"):
+        set_aspect_ratio(checked(), FILM, bad)

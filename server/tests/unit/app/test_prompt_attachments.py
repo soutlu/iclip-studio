@@ -73,7 +73,7 @@ async def _run(
     )
 
 
-async def test_attachment_import_concurrency_dedup_noop_random_ids_and_error_handling() -> None:
+async def test_only_images_that_cannot_carry_oss_parameters_are_replaced() -> None:
     fake = FakeImport()
     replaced = await _run(
         fake,
@@ -90,15 +90,21 @@ async def test_attachment_import_concurrency_dedup_noop_random_ids_and_error_han
         img(stored_url(ids[EXTERNAL])),
     )
 
+
+async def test_nothing_to_import_leaves_the_content_alone() -> None:
     noop_fake = FakeImport()
     noop = (TextContent(text="走"), img(OSS), vid(VIDEO), img("file:///etc/passwd"))
     assert await _run(noop_fake, noop) is noop and noop_fake.calls == []
 
+
+async def test_without_a_prompt_id_every_call_gets_a_fresh_upload_id() -> None:
     first, again = FakeImport(), FakeImport()
     await _run(first, (img(EXTERNAL),), prompt_id=None)
     await _run(again, (img(EXTERNAL),), prompt_id=None)
     assert first.calls[0][1] != again.calls[0][1]
 
+
+async def test_a_failed_image_names_its_attachment_position_and_the_rest_still_land() -> None:
     bad = "https://img.example.com/broken.jpg"
     err_fake = FakeImport(failures={bad: ValidationFailed("下载失败 404")})
     with pytest.raises(ValidationFailed) as raised:
@@ -109,6 +115,8 @@ async def test_attachment_import_concurrency_dedup_noop_random_ids_and_error_han
         and err_fake.in_flight == 0
     )
 
+
+async def test_an_object_store_failure_is_not_turned_into_a_validation_error() -> None:
     with pytest.raises(ObjectStoreUnavailable):
         await _run(
             FakeImport(failures={EXTERNAL: ObjectStoreUnavailable("OSS 失败")}), (img(EXTERNAL),)

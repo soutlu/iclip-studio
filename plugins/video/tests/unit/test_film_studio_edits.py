@@ -3,7 +3,12 @@ from __future__ import annotations
 import pytest
 
 from iclip_video.film_view import FilmGroup, FilmLineEdit, FilmTextEdit
-from iclip_video.iclip_studio.film.studio import FilmEditRejected, edit_text, film_groups
+from iclip_video.iclip_studio.film.studio import (
+    FilmEditRejected,
+    TextEdited,
+    edit_text,
+    film_groups,
+)
 from tests.helpers.film import FILM, GENERATED, RUN, SHOE_FRONT, changed_lines, checked
 
 HOOK = FilmLineEdit("line:hook", "这一双，走起来很轻。")
@@ -49,17 +54,35 @@ def numbered(group: FilmGroup) -> list[tuple[str, int | None]]:
     return [(frame.node, frame.number) for frame in group.frames]
 
 
-def test_in_place_text_shot_multiline_dialogue_and_rejection_guards() -> None:
+def _corner_photo_added() -> TextEdited:
+    return edit_text(
+        FILM, RUN, checked(), [setting("纽约红砖街区参考 @Image7，街角参考 @Image11。", NEW_PHOTO)]
+    )
+
+
+def _photo_into_bare() -> str:
+    return written(
+        [FilmTextEdit("value:场景", text="红砖街区参考 @Image1。", images=(NEW_PHOTO,))], BARE, None
+    )
+
+
+def test_a_value_with_image_numbers_is_rewritten_in_place_and_nothing_else_moves() -> None:
     typed = "清晨的纽约红砖街区，参考 @Image7。"
+
     val_up = written([FilmTextEdit("value:video01Setting", text=typed)])
+
     assert changed_lines(FILM, val_up) == [
         '-  <text:Value id="video01Setting">纽约红砖街区参考 @Image7。</text:Value>',
         f'+  <text:Value id="video01Setting">{typed}</text:Value>',
     ]
     assert first(val_up).settings[4].text == typed
 
+
+def test_shot_text_is_written_in_place_and_nothing_else_moves() -> None:
     parts = ("参考@Image8，开场。她把 {鞋} 举到 <镜头> 前 & 说：", " 她问：", " 音效：轻响")
+
     shot_up = written([shot(1, parts, HOOK, REPLY)])
+
     assert (
         "她把 ｛鞋｝ 举到 &lt;镜头&gt; 前 &amp; 说：{hook} 她问：{reply} 音效：轻响</film:Shot>"
         in changed_lines(FILM, shot_up)[1]
@@ -70,10 +93,15 @@ def test_in_place_text_shot_multiline_dialogue_and_rejection_guards() -> None:
         " 音效：轻响",
     )
 
+
+def test_multiline_text_keeps_its_indentation() -> None:
     ml = written([FilmTextEdit("value:videoCapture", text="摄影：手机拍摄。\n\n剪辑：硬切。")])
+
     assert changed_lines(FILM, ml)[3:] == ["+    摄影：手机拍摄。", "+", "+    剪辑：硬切。"]
     assert first(ml).settings[0].text == "摄影：手机拍摄。\n\n剪辑：硬切。"
 
+
+def test_a_line_and_a_voice_are_rewritten_where_they_are_written() -> None:
     dl = written(
         [
             shot(
@@ -82,6 +110,7 @@ def test_in_place_text_shot_multiline_dialogue_and_rejection_guards() -> None:
             FilmTextEdit("value:模特B声音", text="模特B：略低的女声。"),
         ]
     )
+
     assert changed_lines(FILM, dl) == [
         "-    <hook><模特A>这一双，走起来很轻。</hook>",
         "+    <hook><模特A>这一双 &amp; &lt;很轻&gt;！</hook>",
@@ -90,9 +119,12 @@ def test_in_place_text_shot_multiline_dialogue_and_rejection_guards() -> None:
     ]
     assert first(dl).shots[0].lines[0].text == "这一双 & <很轻>！"
 
+
+def test_a_line_written_on_its_own_line_stays_there() -> None:
     own = FILM.replace(
         "<answer><模特A>软，还回弹。</answer>", "<answer><模特A>\n      软，还回弹。\n    </answer>"
     )
+
     assert changed_lines(
         own,
         written(
@@ -100,68 +132,133 @@ def test_in_place_text_shot_multiline_dialogue_and_rejection_guards() -> None:
         ),
     ) == ["-      软，还回弹。", "+      软，而且回弹。"]
 
+
+def test_a_body_with_a_comment_in_it_cannot_be_edited_on_the_page() -> None:
     c_val = FILM.replace(
         "服装参考 @Image3。</text:Value>", "服装参考 @Image3。<!-- 待定 --></text:Value>", 1
     )
+
     assert (first(c_val).settings[2].label, first(c_val).settings[2].target) == ("人物", None)
     with pytest.raises(FilmEditRejected):
         written([FilmTextEdit("value:video01ModelB", text="x")], c_val)
+
+
+def test_a_shot_whose_line_has_a_comment_is_not_offered() -> None:
     c_line = FILM.replace("这一双，走起来很轻。</hook>", "这一双。<!-- 待定 --></hook>")
+
     assert (
         first(c_line).shots[0].target is None and first(c_line).shots[0].lines[0].text == "这一双。"
     )
 
-    bad_edits: tuple[list[FilmTextEdit], ...] = (
-        [],
-        [shot(1, ("只剩一段",), HOOK, REPLY)],
-        [FilmTextEdit("shot:video01Shots:1", parts=("x", "y"))],
-        [shot(1, (" ", "", ""), HOOK, REPLY)],
-        [shot(1, ("x", "", ""), FilmLineEdit("line:hook", "  "), REPLY)],
-        [shot(1, ("x", "", ""), REPLY, HOOK)],
-        [shot(1, ("x", ""), HOOK)],
-        [shot(1, ("x", "", "", ""), HOOK, REPLY, FilmLineEdit("line:answer", "x"))],
-        [shot(1, ("参考@Image8，x", "", ""), FilmLineEdit("line:hook", "a | b"), REPLY)],
-        [shot(1, ("参考@Image8，x", "", ""), FilmLineEdit("line:hook", "看 @Image1"), REPLY)],
-        [shot(1, ("中景，平视。", " ", ""), HOOK, REPLY)],
-        [shot(1, ("中景，参考@Image8，平视。", " ", ""), HOOK, REPLY)],
-        [FilmTextEdit("value:模特B声音", text="")],
-        [shot(9, ("x", ""), HOOK)],
-        [FilmTextEdit("line:hook", text="x")],
-        [FilmTextEdit("value:video01Shots", text="x")],
-        [FilmTextEdit("element:video01ModelA", text="x")],
-        [FilmTextEdit("value:模特B声音", text="a"), FilmTextEdit("value:模特B声音", text="b")],
-        [FilmTextEdit("value:video01Setting", text="街区参考 @Image11。")],
-        [FilmTextEdit("value:video01Setting", text="街区参考 @image7。")],
-        [FilmTextEdit("value:view01Framing", text="浅灰色" * 1400)],
-        [setting("纽约红砖街区参考 @Image7，与 @Image8 一致。")],
-        [setting("纽约红砖街区参考 @Image7，与 @Image11 一致。", GENERATED["view01"])],
-        [setting("纽约红砖街区参考 @Image7，@Image11。", GENERATED["view04"])],
-        [
-            FilmTextEdit(
-                "value:videoCapture", text="摄影：手机拍摄，参考 @Image11。", images=(NEW_PHOTO,)
-            )
-        ],
-        [FilmTextEdit("value:模特A声音", text="模特A：年轻女声，参考 @Image1。")],
-        [setting("纽约红砖街区参考 @Image7。", NEW_PHOTO)],
-        [setting("纽约红砖街区参考 @Image7，@Image12。", NEW_PHOTO)],
-        [
-            FilmTextEdit(
-                "value:view01Setting", text="街区参考 @Image6，@Image7。", images=(NEW_PHOTO,)
-            )
-        ],
-    )
-    for edits in bad_edits:
-        with pytest.raises(FilmEditRejected) as raised:
-            written(edits)
-        assert str(raised.value)
+
+@pytest.mark.parametrize(
+    "edits",
+    (
+        pytest.param([], id="empty-edits"),
+        pytest.param([shot(1, ("只剩一段",), HOOK, REPLY)], id="parts-count-mismatch"),
+        pytest.param([FilmTextEdit("shot:video01Shots:1", parts=("x", "y"))], id="missing-lines"),
+        pytest.param([shot(1, (" ", "", ""), HOOK, REPLY)], id="empty-shot-text"),
+        pytest.param(
+            [shot(1, ("x", "", ""), FilmLineEdit("line:hook", "  "), REPLY)], id="empty-line"
+        ),
+        pytest.param([shot(1, ("x", "", ""), REPLY, HOOK)], id="lines-reordered"),
+        pytest.param([shot(1, ("x", ""), HOOK)], id="line-dropped"),
+        pytest.param(
+            [shot(1, ("x", "", "", ""), HOOK, REPLY, FilmLineEdit("line:answer", "x"))],
+            id="line-added",
+        ),
+        pytest.param(
+            [shot(1, ("参考@Image8，x", "", ""), FilmLineEdit("line:hook", "a | b"), REPLY)],
+            id="invalid-line-separator",
+        ),
+        pytest.param(
+            [shot(1, ("参考@Image8，x", "", ""), FilmLineEdit("line:hook", "看 @Image1"), REPLY)],
+            id="image-tag-in-line",
+        ),
+        pytest.param(
+            [shot(1, ("中景，平视。", " ", ""), HOOK, REPLY)], id="view-reference-dropped"
+        ),
+        pytest.param(
+            [shot(1, ("中景，参考@Image8，平视。", " ", ""), HOOK, REPLY)],
+            id="view-reference-moved",
+        ),
+        pytest.param([FilmTextEdit("value:模特B声音", text="")], id="empty-value"),
+        pytest.param([shot(9, ("x", ""), HOOK)], id="unknown-shot"),
+        pytest.param([FilmTextEdit("line:hook", text="x")], id="line-target"),
+        pytest.param([FilmTextEdit("value:video01Shots", text="x")], id="non-text-node"),
+        pytest.param([FilmTextEdit("element:video01ModelA", text="x")], id="unknown-prefix"),
+        pytest.param(
+            [FilmTextEdit("value:模特B声音", text="a"), FilmTextEdit("value:模特B声音", text="b")],
+            id="duplicate-target",
+        ),
+        pytest.param(
+            [FilmTextEdit("value:video01Setting", text="街区参考 @Image11。")],
+            id="out-of-range-image-number",
+        ),
+        pytest.param(
+            [FilmTextEdit("value:video01Setting", text="街区参考 @image7。")],
+            id="lowercase-image-tag",
+        ),
+        pytest.param(
+            [FilmTextEdit("value:view01Framing", text="浅灰色" * 1400)],
+            id="exceeds-max-prompt-chars",
+        ),
+        pytest.param(
+            [setting("纽约红砖街区参考 @Image7，与 @Image8 一致。")], id="view-number-in-setting"
+        ),
+        pytest.param(
+            [setting("纽约红砖街区参考 @Image7，与 @Image11 一致。", GENERATED["view01"])],
+            id="view-image-inserted",
+        ),
+        pytest.param(
+            [setting("纽约红砖街区参考 @Image7，@Image11。", GENERATED["view04"])],
+            id="view-image-from-another-group",
+        ),
+        pytest.param(
+            [
+                FilmTextEdit(
+                    "value:videoCapture",
+                    text="摄影：手机拍摄，参考 @Image11。",
+                    images=(NEW_PHOTO,),
+                )
+            ],
+            id="shared-text-takes-images",
+        ),
+        pytest.param(
+            [FilmTextEdit("value:模特A声音", text="模特A：年轻女声，参考 @Image1。")],
+            id="shared-text-takes-image-number",
+        ),
+        pytest.param(
+            [setting("纽约红砖街区参考 @Image7。", NEW_PHOTO)], id="unused-inserted-image"
+        ),
+        pytest.param(
+            [setting("纽约红砖街区参考 @Image7，@Image12。", NEW_PHOTO)],
+            id="unmatched-image-number",
+        ),
+        pytest.param(
+            [
+                FilmTextEdit(
+                    "value:view01Setting", text="街区参考 @Image6，@Image7。", images=(NEW_PHOTO,)
+                )
+            ],
+            id="non-video-text",
+        ),
+    ),
+)
+def test_an_edit_that_would_break_the_film_is_not_written(edits: list[FilmTextEdit]) -> None:
+    with pytest.raises(FilmEditRejected) as raised:
+        written(edits)
+    assert str(raised.value)
 
 
-def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None:
+def test_a_setting_is_shared_when_another_generation_node_uses_it() -> None:
     shared_body = FILM.replace(
         '    <text:Append name="person" text={video01ModelB}/>\n',
         '    <text:Append name="person" text={video01ModelB}/>\n    <text:Append name="person" text={模特B身材}/>\n',
     )
+
     made, later = groups(shared_body)
+
     assert [(i.target, i.shared) for i in made.settings] == [
         ("value:videoCapture", True),
         ("value:video01ModelA", False),
@@ -183,14 +280,18 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
             shared_body,
         )
 
+
+def test_inserting_an_image_already_in_the_list_uses_its_number() -> None:
     reused = edit_text(
         FILM, RUN, checked(), [setting("纽约红砖街区参考 @Image7，鞋头参考 @Image11。", SHOE_FRONT)]
     )
+
     assert reused.inserted == () and "鞋头参考 @Image5。" in reused.source
 
-    added = edit_text(
-        FILM, RUN, checked(), [setting("纽约红砖街区参考 @Image7，街角参考 @Image11。", NEW_PHOTO)]
-    )
+
+def test_inserting_a_new_photo_puts_it_before_the_views_and_moves_their_numbers() -> None:
+    added = _corner_photo_added()
+
     assert added.inserted == (NEW_PHOTO,)
     m_add, l_add = groups(added.source)
     assert numbered(m_add)[6:] == [
@@ -202,14 +303,21 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
     ]
     assert m_add.frames[7].url == NEW_PHOTO and numbered(l_add) == numbered(groups()[1])
 
+
+def test_a_photo_already_in_the_materials_is_reused_for_another_group() -> None:
+    added = _corner_photo_added()
+
     second = edit_text(
         added.source,
         RUN,
         checked(added.source),
         [setting("纽约红砖街区参考 @Image6，街角参考 @Image10。", NEW_PHOTO, video="video02")],
     )
+
     assert numbered(groups(second.source)[1])[5:7] == [("scene", 6), ("素材照片1", 7)]
 
+
+def test_one_new_photo_inserted_into_two_groups_is_added_once() -> None:
     both = edit_text(
         FILM,
         RUN,
@@ -219,8 +327,11 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
             setting("纽约红砖街区参考 @Image6，街角参考 @Image10。", NEW_PHOTO, video="video02"),
         ],
     )
+
     assert both.source.count(f'src="{NEW_PHOTO}"') == 1 and both.inserted == (NEW_PHOTO,)
 
+
+def test_inserting_a_generated_image_references_its_node() -> None:
     gen_ref = edit_text(
         FILM,
         RUN,
@@ -233,6 +344,7 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
             )
         ],
     )
+
     assert "素材照片" not in gen_ref.source and numbered(groups(gen_ref.source)[1])[5:8] == [
         ("scene", 6),
         ("personB", 7),
@@ -245,18 +357,23 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
     )
     assert groups(gen_ref.source, rechosen)[1].frames[6].url == v2
 
-    bare_up = written(
-        [FilmTextEdit("value:场景", text="红砖街区参考 @Image1。", images=(NEW_PHOTO,))], BARE, None
-    )
-    assert changed_lines(BARE, bare_up)[:2] == [
+
+def test_a_photo_inserted_without_media_imported_brings_the_import() -> None:
+    assert changed_lines(BARE, _photo_into_bare())[:2] == [
         '+  <import as="media" from="@iclip/media@1"/>',
         f'+  <media:Image id="素材照片1" src="{NEW_PHOTO}"/>',
     ]
-    assert [(f.node, f.number, f.url) for f in groups(bare_up, None)[0].frames] == [
+
+
+def test_a_photo_inserted_into_an_empty_list_goes_inside_the_video() -> None:
+    assert [(f.node, f.number, f.url) for f in groups(_photo_into_bare(), None)[0].frames] == [
         ("素材照片1", 1, NEW_PHOTO)
     ]
 
+
+def test_removing_the_only_reference_to_an_image_takes_it_out_of_the_list() -> None:
     removed = written([FilmTextEdit("value:video01ModelB", text="模特B，短发。")])
+
     assert [n for n, _ in numbered(first(removed))] == [
         "modelAPortraitPhoto",
         "modelAFullBodyPhoto",
@@ -270,9 +387,12 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
     ]
     assert "personB" in checked(removed).project.nodes
 
+
+def test_removing_one_of_two_references_keeps_the_list() -> None:
     extra_ref = FILM.replace(
         SETTING_LINE, SETTING_LINE.replace("@Image7。", "@Image7，人行道参考 @Image4。")
     )
+
     assert changed_lines(
         extra_ref, written([setting("纽约红砖街区参考 @Image7。")], extra_ref)
     ) == [
@@ -280,12 +400,15 @@ def test_shared_settings_image_insertion_reuse_removal_and_renumbering() -> None
         f"+{SETTING_LINE.rstrip()}",
     ]
 
+
+def test_inserting_and_removing_in_one_edit_renumbers_once() -> None:
     combo = written(
         [
             FilmTextEdit("value:video01ModelB", text="模特B，短发。"),
             setting("纽约红砖街区参考 @Image7，街角参考 @Image11。", NEW_PHOTO),
         ]
     )
+
     cm = first(combo)
     assert numbered(cm)[5:] == [
         ("scene", 6),

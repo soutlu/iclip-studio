@@ -67,10 +67,23 @@ def _runner(sampler: FakeSampler, upstream: Upstream) -> BreakdownRunner:
     return BreakdownRunner(model=ArkBreakdownModel(rt, model=BREAKDOWN_MODEL), sampler=sampler)
 
 
-async def test_short_video_layout_audio_handling_long_video_fallback_and_errors() -> None:
+@pytest.fixture
+async def short_run() -> tuple[str, httpx.Request]:
     up = Upstream()
-    assert await _runner(FakeSampler(seconds=12.9), up).run(VIDEO, model_group="mkt") == DOCUMENT
+    document = await _runner(FakeSampler(seconds=12.9), up).run(VIDEO, model_group="mkt")
     (call,) = up.calls
+    return document, call
+
+
+def test_the_answer_text_is_the_breakdown_document(short_run: tuple[str, httpx.Request]) -> None:
+    document, _ = short_run
+    assert document == DOCUMENT
+
+
+def test_the_call_goes_through_the_runtimes_model_call_with_a_longer_wait(
+    short_run: tuple[str, httpx.Request],
+) -> None:
+    _, call = short_run
     assert (str(call.url), call.headers["Authorization"]) == (
         f"{RUNTIME}/v1/model-calls/responses",
         f"Bearer {APP_KEY}",
@@ -82,14 +95,26 @@ async def test_short_video_layout_audio_handling_long_video_fallback_and_errors(
         "doubao-seed-2-1-lite-260915",
         "mkt",
     )
-    payload = body["payload"]
+
+
+def test_the_payload_sets_the_model_reasoning_and_system_prompt(
+    short_run: tuple[str, httpx.Request],
+) -> None:
+    _, call = short_run
+    payload = json.loads(call.content)["payload"]
     assert (payload["model"], payload["reasoning"], payload["max_output_tokens"]) == (
         "doubao-seed-2-1-lite-260915",
         {"effort": "high"},
         65_536,
     )
     assert payload["input"][0]["content"] == [{"type": "input_text", "text": SYSTEM_PROMPT}]
-    content = payload["input"][1]["content"]
+
+
+def test_short_video_is_sent_frame_by_frame_with_timestamps_then_audio(
+    short_run: tuple[str, httpx.Request],
+) -> None:
+    _, call = short_run
+    content = json.loads(call.content)["payload"]["input"][1]["content"]
     assert [p["type"] for p in content] == [
         "input_text",
         "input_image",
@@ -108,10 +133,14 @@ async def test_short_video_layout_audio_handling_long_video_fallback_and_errors(
     ] == {"max_pixels": 677_376, "min_pixels": 1_764}
     assert content[4]["audio_url"].startswith("data:audio/mpeg;base64,")
 
+
+async def test_video_without_an_audio_track_sends_no_audio_part() -> None:
     silent = Upstream()
     await _runner(FakeSampler(seconds=60.0, audio=None), silent).run(VIDEO, model_group=None)
     assert "input_audio" not in [p["type"] for p in silent.requests[0]["input"][1]["content"]]
 
+
+async def test_videos_over_a_minute_are_sent_by_address() -> None:
     long_up, long_sampler = Upstream(), FakeSampler(seconds=60.1)
     await _runner(long_sampler, long_up).run(VIDEO, model_group=None)
     assert long_sampler.sampled == [] and long_up.requests[0]["input"][1]["content"] == [
@@ -119,31 +148,52 @@ async def test_short_video_layout_audio_handling_long_video_fallback_and_errors(
         {"type": "input_text", "text": USER_MESSAGE},
     ]
 
-    cases: tuple[tuple[httpx.Response | Exception, bool, bool], ...] = (
-        (httpx.Response(200, json=_body(status="incomplete")), True, False),
-        (httpx.Response(200, json=_body(text="   ")), True, False),
-        (httpx.Response(500, text="boom"), True, False),
-        (httpx.Response(429, text="slow"), True, False),
-        (httpx.Response(200, text="not json"), True, False),
-        (
+
+@pytest.mark.parametrize(
+    ("answer", "retryable", "unavailable"),
+    [
+        pytest.param(
+            httpx.Response(200, json=_body(status="incomplete")), True, False, id="incomplete"
+        ),
+        pytest.param(httpx.Response(200, json=_body(text="   ")), True, False, id="blank-text"),
+        pytest.param(httpx.Response(500, text="boom"), True, False, id="server-error"),
+        pytest.param(httpx.Response(429, text="slow"), True, False, id="rate-limited"),
+        pytest.param(httpx.Response(200, text="not json"), True, False, id="not-json"),
+        pytest.param(
             httpx.Response(502, json={"detail": "连不上", "code": "upstream_unreachable"}),
             True,
             False,
+            id="runtime-cannot-reach-ark",
         ),
-        (httpx.ConnectError("refused"), True, False),
-        (httpx.Response(400, text="too large"), False, False),
-        (httpx.ReadTimeout("timed out"), False, False),
-        (httpx.Response(504, json={"detail": "超时", "code": "upstream_timeout"}), False, False),
-        (httpx.Response(409, json={"detail": "无模型", "code": "model_unavailable"}), False, True),
+        pytest.param(httpx.ConnectError("refused"), True, False, id="runtime-unreachable"),
+        pytest.param(httpx.Response(400, text="too large"), False, False, id="rejected-request"),
+        pytest.param(httpx.ReadTimeout("timed out"), False, False, id="timeout"),
+        pytest.param(
+            httpx.Response(504, json={"detail": "超时", "code": "upstream_timeout"}),
+            False,
+            False,
+            id="runtime-timed-out-on-ark",
+        ),
+        pytest.param(
+            httpx.Response(409, json={"detail": "无模型", "code": "model_unavailable"}),
+            False,
+            True,
+            id="model-not-enabled",
+        ),
+    ],
+)
+async def test_a_failed_breakdown_says_whether_another_try_is_worth_it(
+    answer: httpx.Response | Exception, retryable: bool, unavailable: bool
+) -> None:
+    with pytest.raises(BreakdownError) as raised:
+        await _runner(FakeSampler(seconds=5), Upstream(answer)).run(VIDEO, model_group=None)
+    assert (raised.value.retryable, isinstance(raised.value, BreakdownModelUnavailable)) == (
+        retryable,
+        unavailable,
     )
-    for answer, retryable, unavailable in cases:
-        with pytest.raises(BreakdownError) as raised:
-            await _runner(FakeSampler(seconds=5), Upstream(answer)).run(VIDEO, model_group=None)
-        assert (raised.value.retryable, isinstance(raised.value, BreakdownModelUnavailable)) == (
-            retryable,
-            unavailable,
-        )
 
+
+async def test_a_video_that_cannot_be_read_fails_before_the_model_is_called() -> None:
     skipped = Upstream()
     with pytest.raises(MediaError):
         await _runner(FakeSampler(seconds=5, error=MediaError("ffprobe 失败")), skipped).run(

@@ -15,11 +15,26 @@ BODY: dict[str, object] = {
 @pytest.mark.parametrize(
     "inputs",
     [
-        {"products": [{"style_no": STYLE_NO, "image_oss_urls": ["file:///etc/passwd"]}]},
-        {"products": [{"style_no": STYLE_NO}], "reference_image_oss_urls": {"model": ["https://"]}},
-        {"products": [{"style_no": STYLE_NO}], "reference_video_oss_url": "file:///video.mp4"},
-        {"products": [{"style_no": "   "}]},
-        {"products": [{"style_no": STYLE_NO}, {"style_no": f" {STYLE_NO}"}]},
+        pytest.param(
+            {"products": [{"style_no": STYLE_NO, "image_oss_urls": ["file:///etc/passwd"]}]},
+            id="file-scheme-product-image",
+        ),
+        pytest.param(
+            {
+                "products": [{"style_no": STYLE_NO}],
+                "reference_image_oss_urls": {"model": ["https://"]},
+            },
+            id="hostless-reference-image",
+        ),
+        pytest.param(
+            {"products": [{"style_no": STYLE_NO}], "reference_video_oss_url": "file:///video.mp4"},
+            id="file-scheme-reference-video",
+        ),
+        pytest.param({"products": [{"style_no": "   "}]}, id="blank-style-no"),
+        pytest.param(
+            {"products": [{"style_no": STYLE_NO}, {"style_no": f" {STYLE_NO}"}]},
+            id="duplicate-style-no-after-trim",
+        ),
     ],
 )
 def test_custom_task_input_validators_reject_invalid_urls_and_style_nos(

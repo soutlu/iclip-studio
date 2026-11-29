@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import AsyncIterator, Collection, Mapping
+from typing import Any
 
 import httpx
+import pytest
 
 from iclip.domains.agent_config.api import create_agent_config_router
 from iclip.domains.identity.public import Principal
@@ -22,9 +24,13 @@ async def _names(_ids: Collection[uuid.UUID], /) -> Mapping[uuid.UUID, str]:
     return {}
 
 
-async def test_relay_url_encoding_sparse_patch_and_empty_native_tools_stripping() -> None:
-    reqs: list[httpx.Request] = []
+@pytest.fixture
+def reqs() -> list[httpx.Request]:
+    return []
 
+
+@pytest.fixture
+async def client(reqs: list[httpx.Request]) -> AsyncIterator[httpx.AsyncClient]:
     def handle(req: httpx.Request) -> httpx.Response:
         reqs.append(req)
         return httpx.Response(404, json={"detail": "not found"})
@@ -42,44 +48,76 @@ async def test_relay_url_encoding_sparse_patch_and_empty_native_tools_stripping(
         app.include_router(create_skills_router(rt, _names))
         app.include_router(create_model_providers_router(rt, model_groups=()))
         app.include_router(create_agent_config_router(rt, _names))
-        async with make_client(app) as client:
-            await client.get(f"/skills/{SKILL}/draft/files/references/sub/指南 1.md")
-            await client.get(f"/skills/{SKILL}/draft/files/references/%2E%2E/SKILL.md")
-            await client.patch(
-                f"/model-providers/{PROVIDER}/models/llm/qwen/qwen-max", json={"enabled": False}
-            )
-            await client.patch(
-                f"/model-providers/{PROVIDER}/models/llm/qwen/qwen-max", json={"contextSize": None}
-            )
-            for tools in ([], ["web_search"]):
-                await client.put(
-                    "/agents/director/draft",
-                    json={
-                        "config": {
-                            "schema_version": 1,
-                            "model": {
-                                "provider": "b",
-                                "name": "q",
-                                "settings": {"thinking": "low", "native_tools": tools},
-                            },
-                        },
-                        "skillIds": [],
-                        "lockVersion": 0,
-                    },
-                )
+        async with make_client(app) as http:
+            yield http
 
-    enc, dots, flag, cleared, empty_tools, with_tools = reqs
-    assert (enc.url.raw_path.decode(), dots.url.raw_path.decode()) == (
-        f"/v1/admin/skills/{SKILL}/draft/files/references/sub/%E6%8C%87%E5%8D%97%201.md",
-        f"/v1/admin/skills/{SKILL}/draft/files/references/%2E%2E/SKILL.md",
+
+@pytest.mark.parametrize(
+    ("file_path", "relayed"),
+    [
+        pytest.param(
+            "references/sub/指南 1.md",
+            "references/sub/%E6%8C%87%E5%8D%97%201.md",
+            id="non-ascii-and-space",
+        ),
+        pytest.param("references/%2E%2E/SKILL.md", "references/%2E%2E/SKILL.md", id="encoded-dots"),
+    ],
+)
+async def test_path_parameters_are_forwarded_segment_by_segment(
+    client: httpx.AsyncClient, reqs: list[httpx.Request], file_path: str, relayed: str
+) -> None:
+    await client.get(f"/skills/{SKILL}/draft/files/{file_path}")
+
+    (req,) = reqs
+    assert req.url.raw_path.decode() == f"/v1/admin/skills/{SKILL}/draft/files/{relayed}"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        pytest.param({"enabled": False}, id="flag"),
+        pytest.param({"contextSize": None}, id="cleared-field"),
+    ],
+)
+async def test_an_update_forwards_only_the_fields_it_was_given(
+    client: httpx.AsyncClient, reqs: list[httpx.Request], patch: dict[str, Any]
+) -> None:
+    await client.patch(f"/model-providers/{PROVIDER}/models/llm/qwen/qwen-max", json=patch)
+
+    (req,) = reqs
+    assert json.loads(req.read()) == patch
+
+
+@pytest.mark.parametrize(
+    ("tools", "relayed_settings"),
+    [
+        pytest.param([], {"thinking": "low"}, id="none-on"),
+        pytest.param(
+            ["web_search"], {"thinking": "low", "native_tools": ["web_search"]}, id="some-on"
+        ),
+    ],
+)
+async def test_a_draft_forwards_native_tools_only_when_some_are_on(
+    client: httpx.AsyncClient,
+    reqs: list[httpx.Request],
+    tools: list[str],
+    relayed_settings: dict[str, Any],
+) -> None:
+    await client.put(
+        "/agents/director/draft",
+        json={
+            "config": {
+                "schema_version": 1,
+                "model": {
+                    "provider": "b",
+                    "name": "q",
+                    "settings": {"thinking": "low", "native_tools": tools},
+                },
+            },
+            "skillIds": [],
+            "lockVersion": 0,
+        },
     )
-    assert (json.loads(flag.read()), json.loads(cleared.read())) == (
-        {"enabled": False},
-        {"contextSize": None},
-    )
-    assert [
-        json.loads(r.read())["config"]["model"]["settings"] for r in (empty_tools, with_tools)
-    ] == [
-        {"thinking": "low"},
-        {"thinking": "low", "native_tools": ["web_search"]},
-    ]
+
+    (req,) = reqs
+    assert json.loads(req.read())["config"]["model"]["settings"] == relayed_settings
