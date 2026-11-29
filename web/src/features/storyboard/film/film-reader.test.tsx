@@ -478,9 +478,19 @@ describe('FilmReader · 制作页完整流程', () => {
     await waitFor(() => expect(api.edits.at(-1)?.edits[0]?.parts?.[0]).toMatch(/^@Image2/))
     expect(api.edits.at(-1)?.edits[0]).not.toHaveProperty('images')
 
+    let releasePasteSave!: () => void
+    const pasteSave = new Promise<void>((r) => {
+      releasePasteSave = r
+    })
+    server.use(
+      http.patch('*/api/conversations/:id/film/text', async () => void (await pasteSave), {
+        once: true,
+      }),
+    )
     act(() => shot3.focus())
     pasteFilesIntoComposer(shot3, [photo()])
     expect(await within(shot3).findByRole('img', { name: '新插入的图片 新' })).toBeVisible()
+    releasePasteSave()
     await waitFor(() => expect(api.edits.at(-1)?.edits[0]?.images).toHaveLength(1))
     await waitFor(() => expect(stripNames(script)).toContain('在舞台查看素材照片1 @5'))
 

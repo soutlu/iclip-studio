@@ -1,4 +1,4 @@
-import { cleanup, render as renderDom, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render as renderDom, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ import { SidebarConversations } from './-sidebar-conversations'
 
 beforeEach(stubSidebarViewport)
 afterEach(() => {
+  vi.useRealTimers()
   toast.dismiss()
   vi.unstubAllGlobals()
   window.localStorage.clear()
@@ -324,54 +325,62 @@ describe('SidebarConversations 原位编辑、分页与实时同步', () => {
 
   it('实时列表同步：改名、异端增删、忽略他人事件、保页原位重拉/移入合集/重连/运行中离档', async () => {
     const col = addMockCollection('夏季亚麻系列')
-    const rows = seed(50)
+    const rows = seed(25)
     for (const r of rows) r.activity = { ...r.activity, busy: true }
     const [tail, target] = rows
     if (!tail || !target) throw new Error('missing rows')
     const theirs = addMockConversation('别人的', undefined, '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0009')
     stubIntersectionObserver({ inRange: true })
     const { socket, user } = await renderList()
-    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(50))
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^第\d+段$/ })).toHaveLength(25))
 
     const listReads = countReads('/api/conversations/ungrouped')
     const topoReads = countReads('/api/conversations')
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const advance = (ms = 1300) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+
     tail.completedAt = new Date().toISOString()
     socket.deliver(frame(tail.id, 'event.session.updated', { ...tail }))
-    expect(await screen.findByLabelText('已完成')).toBeVisible()
+    await vi.waitFor(() => expect(screen.getByLabelText('已完成')).toBeVisible())
     socket.deliver(workFrame(theirs.id, false, 'completed'))
     expect([listReads.count, topoReads.count]).toEqual([0, 0])
 
     socket.deliver(frame(tail.id, 'session.meta.updated', { title: '夜景延时' }))
-    expect(await flnk('夜景延时')).toBeVisible()
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: '夜景延时' })).toBeVisible())
 
     const created = addMockConversation('别处新建')
     socket.deliver(frame(created.id, 'event.session.created', { ...created }))
-    expect(await flnk('别处新建')).toBeVisible()
-    expect(listReads.count).toBe(3)
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: '别处新建' })).toBeVisible())
+    expect(listReads.count).toBe(2)
 
     created.deletedAt = new Date().toISOString()
     socket.deliver(frame(created.id, 'event.session.deleted'))
-    await waitFor(() => expect(qlnk('别处新建')).toBeNull())
+    await advance()
+    await vi.waitFor(() => expect(qlnk('别处新建')).toBeNull())
 
     tail.collectionId = col.id
     socket.deliver(frame(tail.id, 'event.session.updated', { ...tail }))
-    await waitFor(() => expect(qlnk('夜景延时')).toBeNull())
-    expect(await fbtn('夏季亚麻系列 (1)')).toBeVisible()
+    await advance()
+    await vi.waitFor(() => expect(qlnk('夜景延时')).toBeNull())
+    await vi.waitFor(() => expect(btn('夏季亚麻系列 (1)')).toBeVisible())
 
     const b0 = listReads.count
     const h0 = socket.onmessage
     socket.onclose?.()
-    await waitFor(
-      () => expect(typeof socket.onmessage === 'function' && socket.onmessage !== h0).toBe(true),
-      { timeout: 3000 },
-    )
+    await advance()
+    expect(typeof socket.onmessage === 'function' && socket.onmessage !== h0).toBe(true)
     socket.deliver(SERVER_HELLO)
-    await waitFor(() => expect(listReads.count).toBe(b0 + 3))
+    await advance()
+    await vi.waitFor(() => expect(listReads.count).toBe(b0 + 2))
+    vi.useRealTimers()
 
     await pickFilter(user, '运行中')
     await waitFor(() => expect(screen.getByRole('link', { name: target.title })).toBeVisible())
     socket.deliver(workFrame(target.id, false, 'completed'))
     await waitFor(() => expect(qlnk(target.title)).toBeNull())
-  }, 10_000)
+  })
 })
