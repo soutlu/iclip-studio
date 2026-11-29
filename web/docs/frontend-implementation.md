@@ -59,6 +59,6 @@
 
 ### 编写测试的注意事项
 
-- **按用户可见的方式查找元素**：优先使用 `getByRole`、无障碍名称（`aria-label` / 按钮文字）或必要的 `data-testid` 定位元素；**严禁通过 CSS 类名（`className`）或内联样式来定位元素或做行为断言**。
+- **按用户可见的方式查找元素**：优先使用 `getByRole` 和无障碍名称（`aria-label` / 按钮文字）定位元素，必要时用 `data-testid`；**严禁按 CSS 类名定位元素或断言类名**；内联样式只在位置或尺寸本身就是功能时断言（时间线、播放头、进度条）。
 - **使用 MSW 拦截网络请求**：所有 HTTP 请求测试统一通过 MSW 处理，禁止手写 `vi.spyOn(global, 'fetch')`；同样禁止对仓库内部的模块、Hook 或工具函数打 spy（`toHaveBeenCalled*` 只用于组件对外的回调 Prop，或 `navigator.clipboard`、`window.open` 等浏览器原生系统边界）。
 - **final-cut 编辑器测试使用内置固定夹具**：测试 `final-cut` 编辑器代码时，只使用仓库内置的测试组件库（`scripts/hyperframes-fixtures/`，单测直接用 `src/testing/final-cut.ts` 中的 `fixtureCatalog`），不依赖外部正式组件库。

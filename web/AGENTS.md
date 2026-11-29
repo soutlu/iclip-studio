@@ -42,11 +42,11 @@
 
 ### 核心编码约束
 
-- **统一使用 `apiFetch` 调接口**：所有后端 REST 请求必须使用 `@/shared/api/client` 的 `apiFetch`（需要读取响应头或状态码时用 `apiFetchWithResponse`），自动享受同源代理、登录态复核与 Zod 校验。原生的 `fetch` 或 `XMLHttpRequest` 仅允许用于 OSS 预签名文件直传、外部素材下载、读取组件库目录 `/hyperframes/catalog.json` 以及读取组件库里的条目文件（`/hyperframes/<版本>/<路径>`，拷进 final-cut 工程用）。
+- **统一使用 `apiFetch` 调接口**：所有后端 REST 请求必须使用 `@/shared/api/client` 的 `apiFetch`（需要读取响应头或状态码时用 `apiFetchWithResponse`），自动享受同源代理、登录态复核与 Zod 校验。原生 `fetch` / `XMLHttpRequest` 只在 ESLint 放行的几个底层文件里用。
 - **直接消费生成的合同 Schema**：接口请求与响应直接使用 `src/shared/api/generated/` 下的生成物（严禁手改生成文件）；如果后端某个字段返回 `null` 或缺省，保留其空值语义，不要在前端擅自编造业务默认值。
 - **权限控制只看 `user.permissions`**：页面守卫（见[前端实现规范](docs/frontend-implementation.md#登录与守卫)）与按钮显隐统一根据后端返回的 `user.permissions` 权限数组判断，严禁在代码里写死用户名白名单。
 - **final-cut 主文件写法（`composition/`）跨环境约束**：由于 `src/features/storyboard/final-cut/composition/` 会同时在浏览器和 Node.js（渲染服务 `../render/` 的导出和测试）中运行，该目录下严禁直接操作浏览器 DOM 或 `window` API，也不导入仓内其他模块。修改该目录后，需同时按[根开发约定](../AGENTS.md#1-命令与验证)跑一遍 `render/` 目录下的检查。
-- **静态门禁工具**：模块导入边界与语法规范由 [ESLint](eslint.config.js) 自动检查，未使用的死代码由 [knip](knip.json) 检查，基础视觉 Token 定义在根目录 [design-system.html](../design-system.html) 中。
+- **静态门禁工具**：模块导入边界与语法规范由 [ESLint](eslint.config.js) 自动检查，未使用的死代码由 [knip](knip.json) 检查，基础视觉 Token 定义在根目录 [design-system.html](../design-system.html) 中。ESLint 的存量违规记在 [eslint-suppressions.json](eslint-suppressions.json)，只减不增，修掉后跑 `pnpm lint:prune`。
 
 ---
 

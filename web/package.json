@@ -23,6 +23,7 @@
     "lint:design": "node --test scripts/check-design-system.node-test.mjs && node scripts/check-design-system.mjs && node scripts/design-guard.mjs",
     "lint:dead": "knip",
     "lint:fix": "eslint . --fix",
+    "lint:prune": "eslint . --prune-suppressions",
     "preview": "vite preview",
     "preview:mock": "PORT=$(node vite/mock-port.ts) && vite preview --mode mock --host 127.0.0.1 --port $PORT --strictPort",
     "serve": "bash scripts/start-prod.sh",
