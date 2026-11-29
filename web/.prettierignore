@@ -2,6 +2,8 @@ dist/
 dist-mock/
 coverage/
 pnpm-lock.yaml
+# ESLint 存量违规账本：每次 --suppress-* / --prune-suppressions 都按 ESLint 自己的格式整份重写。
+eslint-suppressions.json
 src/routeTree.gen.ts
 docs/
 public/lottie/

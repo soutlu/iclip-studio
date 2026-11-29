@@ -19,9 +19,60 @@ const LUCIDE_DEEP = ['lucide-react/*']
 
 const RADIX_LOCK = {
   name: 'radix-ui',
-  importNames: ['Dialog', 'DropdownMenu', 'Popover', 'ToggleGroup', 'Tooltip'],
+  importNames: [
+    'ContextMenu',
+    'Dialog',
+    'DropdownMenu',
+    'Popover',
+    'Slider',
+    'Switch',
+    'Tabs',
+    'ToggleGroup',
+    'Tooltip',
+  ],
   message:
-    '这些 primitive 已有契约组件：Dialog → @/shared/ui/dialog，DropdownMenu → @/shared/ui/menu，ToggleGroup → @/shared/ui/chip，Popover → @/shared/ui/popup，Tooltip → @/shared/ui/tooltip',
+    '这些 primitive 已有契约组件：Dialog → @/shared/ui/dialog，DropdownMenu、ContextMenu → @/shared/ui/menu，ToggleGroup → @/shared/ui/chip，Popover → @/shared/ui/popup，Tooltip → @/shared/ui/tooltip，Switch → @/shared/ui/switch，Tabs → @/shared/ui/tabs，Slider → @/shared/ui/slider',
+}
+const SONNER_LOCK = {
+  name: 'sonner',
+  message: '提示消息只经 @/shared/ui/toast 使用，不直接导入 sonner',
+}
+
+// 原生请求只留给几个底层文件：接口客户端本体、预签名直传、素材下载与解码、final-cut 读组件库文件
+const FETCH_ALLOWED_FILES = [
+  'src/shared/api/client.ts',
+  'src/shared/api/media-upload.ts',
+  'src/shared/api/media-download.ts',
+  'src/features/storyboard/final-cut/final-cut.api.ts',
+  'src/features/storyboard/final-cut/carve-decode.ts',
+  'src/features/storyboard/final-cut/component-catalog.ts',
+]
+const FETCH_MESSAGE =
+  '不直接用原生 fetch / XMLHttpRequest：后端接口用 @/shared/api/client 的 apiFetch（要读响应头或状态码用 apiFetchWithResponse）'
+const NO_RAW_FETCH_GLOBALS = ['fetch', 'XMLHttpRequest'].map((name) => ({
+  name,
+  message: FETCH_MESSAGE,
+}))
+const NO_RAW_FETCH_PROPERTIES = ['window', 'globalThis'].flatMap((object) =>
+  ['fetch', 'XMLHttpRequest'].map((property) => ({ object, property, message: FETCH_MESSAGE })),
+)
+
+// composition/ 也被渲染服务在 Node 里导入，浏览器全局对象和仓内其他模块在那边都不存在
+const COMPOSITION_DIR = 'src/features/storyboard/final-cut/composition'
+const NO_BROWSER_GLOBALS = [
+  'window',
+  'document',
+  'navigator',
+  'location',
+  'localStorage',
+  'sessionStorage',
+].map((name) => ({
+  name,
+  message: 'composition/ 也在 Node 里跑，不用浏览器全局对象：需要的值由调用方作为参数传进来',
+}))
+const NO_IMPORT_OUTSIDE_COMPOSITION = {
+  regex: '^(@/|\\.\\.(/|$))',
+  message: 'composition/ 也在 Node 里跑，只导入本目录文件和 npm 包，不导入目录外的仓内模块',
 }
 
 // 语法级禁令（no-restricted-syntax 同名规则整块覆盖，所以各处按需拼这几条）
@@ -40,8 +91,52 @@ const NO_MOCK_LOCAL_MODULE = {
   message:
     '不 vi.mock 同仓模块：渲染真实子树，网络走 MSW（docs/frontend-implementation.md 测试要求）',
 }
+const NO_STUB_FETCH = [
+  'CallExpression[callee.object.name="vi"][callee.property.name="spyOn"][arguments.1.value="fetch"]',
+  'CallExpression[callee.object.name="vi"][callee.property.name="stubGlobal"][arguments.0.value="fetch"]',
+].map((selector) => ({
+  selector,
+  message: '测试不替换 fetch：网络请求用 MSW 的 server.use(...) 模拟',
+}))
+const NO_RAW_FIELD = {
+  selector:
+    'JSXOpeningElement[name.name=/^(input|textarea|select)$/]:not(:has(JSXAttribute[name.name="type"][value.value="file"]))',
+  message:
+    '业务代码不手写裸 <input> / <textarea> / <select>：用 @/shared/ui/field 的 Input、Textarea、Select（type="file" 的 <input> 除外）',
+}
+// 选择器里方括号外出现「. + 名字」就是类选择器；方括号整段跳过，属性值里的点（如 [src$=".mp4"]）不算
+const CLASS_SELECTOR = '/^(?:[^[\\]]|\\[[^\\]]*\\])*\\.-?[_a-zA-Z]/'
+const NO_CLASS_SELECTOR_CALL = (callee, message) =>
+  [
+    `CallExpression[callee.property.name=${callee}] > Literal[value=${CLASS_SELECTOR}]`,
+    `CallExpression[callee.property.name=${callee}] > TemplateLiteral > TemplateElement:first-child[value.raw=${CLASS_SELECTOR}]`,
+  ].map((selector) => ({ selector, message }))
+const NO_CLASS_QUERY = NO_CLASS_SELECTOR_CALL(
+  '/^querySelector(All)?$/',
+  '测试不按 CSS 类名找元素：用 getByRole 和无障碍名称，或按标签、属性查找',
+)
+const NO_CLASS_LOCATOR = NO_CLASS_SELECTOR_CALL(
+  '"locator"',
+  '测试不按 CSS 类名定位：用 getByRole 和无障碍名称，或按标签、属性定位',
+)
+const NO_CLASS_ASSERTION = {
+  selector: 'MemberExpression[property.name="toHaveClass"]',
+  message: '测试不断言 CSS 类名：断言用户能感知的状态（角色、无障碍名称、aria 属性、文字）',
+}
+const UNIT_TEST_SYNTAX = [
+  NO_DEFAULT_EXPORT,
+  NO_RAW_IMPORT_META_ENV,
+  NO_MOCK_LOCAL_MODULE,
+  ...NO_STUB_FETCH,
+  ...NO_CLASS_QUERY,
+  NO_CLASS_ASSERTION,
+]
+const NO_RENDER_HOOK = {
+  selector: 'CallExpression[callee.name="renderHook"]',
+  message: '业务模块的 Hook 经界面测：挂出用它的组件、模拟用户操作；复杂计算抽成纯函数直接测',
+}
 
-// 单个源码文件的有效行上限：空行和只有注释的行不计，测试和 Mock 数据不算。超了就按职责拆成几个模块
+// 单个源码文件的有效行上限：空行和只有注释的行不计，测试和 Mock 数据另算。超了就按职责拆成几个模块
 const MAX_LINES = 500
 const maxLines = (max) => ['error', { max, skipBlankLines: true, skipComments: true }]
 
@@ -68,6 +163,32 @@ const OVERSIZED_FILES = {
   'src/features/tasks/components/task-hero.tsx': 979,
   'src/routes/-sidebar-conversations.tsx': 798,
   'src/shared/transcript/connection.ts': 501,
+}
+
+// 测试文件的有效行上限，算法同上（src/testing/ 下的辅助与 Mock 数据不算）。超了就按场景拆成几个测试文件
+const MAX_TEST_LINES = 800
+const MAX_E2E_LINES = 500
+
+// 加上限时已经超过的存量测试文件和它们当时的有效行，只减不增，维护方式同 OVERSIZED_FILES
+const OVERSIZED_TEST_FILES = {
+  'e2e/final-cut-editor.spec.ts': 4368,
+  'e2e/final-cut-materials.spec.ts': 1986,
+  'e2e/video-editor.spec.ts': 891,
+  'src/features/agent-config/components/mcp-servers.test.tsx': 886,
+  'src/features/library/components/references-route.test.tsx': 803,
+  'src/features/storyboard/components/storyboard-reader.test.tsx': 1947,
+  'src/features/storyboard/film/film-reader.test.tsx': 818,
+  'src/features/storyboard/final-cut/clip-edit.test.ts': 873,
+  'src/features/storyboard/final-cut/final-cut-editor-captions.test.tsx': 1015,
+  'src/features/storyboard/final-cut/final-cut-editor-dubbing.test.tsx': 1090,
+  'src/features/storyboard/final-cut/final-cut-editor-inspector.test.tsx': 1493,
+  'src/features/storyboard/final-cut/final-cut-editor-playback.test.tsx': 1100,
+  'src/features/storyboard/final-cut/final-cut-editor-timeline.test.tsx': 1787,
+  'src/features/storyboard/final-cut/preview-page.test.ts': 1065,
+  'src/features/storyboard/final-cut/use-film-session.test.tsx': 3009,
+  'src/features/storyboard/image-edit/frame-image-editor.test.tsx': 846,
+  'src/features/storyboard/video-editor/video-editor.test.tsx': 1893,
+  'src/routes/-sidebar-conversations.test.tsx': 1024,
 }
 
 export default tseslint.config(
@@ -142,9 +263,41 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': [
         'error',
-        { paths: [LUCIDE_LOCK, RADIX_LOCK], patterns: LUCIDE_DEEP },
+        { paths: [LUCIDE_LOCK, RADIX_LOCK, SONNER_LOCK], patterns: LUCIDE_DEEP },
       ],
       'no-restricted-syntax': ['error', NO_DEFAULT_EXPORT, NO_RAW_IMPORT_META_ENV],
+    },
+  },
+  // 业务代码的请求统一走 apiFetch（见 FETCH_ALLOWED_FILES）
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/testing/**', ...FETCH_ALLOWED_FILES],
+    rules: {
+      'no-restricted-globals': ['error', ...NO_RAW_FETCH_GLOBALS],
+      'no-restricted-properties': ['error', ...NO_RAW_FETCH_PROPERTIES],
+    },
+  },
+  // 业务目录的输入控件统一走契约组件；画布上直接改字的那一处本来就不该套输入框外观
+  {
+    files: ['src/{features,routes}/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/features/storyboard/final-cut/canvas-text.tsx'],
+    rules: {
+      'no-restricted-syntax': ['error', NO_DEFAULT_EXPORT, NO_RAW_IMPORT_META_ENV, NO_RAW_FIELD],
+    },
+  },
+  // final-cut 主文件写法：浏览器和 Node 两边都跑
+  {
+    files: [`${COMPOSITION_DIR}/**/*.{ts,tsx}`],
+    ignores: [`${COMPOSITION_DIR}/**/*.test.{ts,tsx}`],
+    rules: {
+      'no-restricted-globals': ['error', ...NO_RAW_FETCH_GLOBALS, ...NO_BROWSER_GLOBALS],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [LUCIDE_LOCK, RADIX_LOCK, SONNER_LOCK],
+          patterns: [{ group: LUCIDE_DEEP }, NO_IMPORT_OUTSIDE_COMPOSITION],
+        },
+      ],
     },
   },
   // ── 文件名 kebab-case（routes/ 按 TanStack 约定用 _ 前缀与 . 分段，不在此列） ──
@@ -163,12 +316,22 @@ export default tseslint.config(
   {
     files: ['src/shared/icons/icon.tsx'],
     rules: {
-      'no-restricted-imports': ['error', { paths: [RADIX_LOCK] }],
+      'no-restricted-imports': ['error', { paths: [RADIX_LOCK, SONNER_LOCK] }],
     },
   },
   // 契约组件本体：可以直连 radix
   {
     files: ['src/shared/ui/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: [LUCIDE_LOCK, SONNER_LOCK], patterns: LUCIDE_DEEP },
+      ],
+    },
+  },
+  // 提示消息组件本体：可以直连 sonner
+  {
+    files: ['src/shared/ui/toast/**'],
     rules: {
       'no-restricted-imports': ['error', { paths: [LUCIDE_LOCK], patterns: LUCIDE_DEEP }],
     },
@@ -244,6 +407,7 @@ export default tseslint.config(
         NO_DEFAULT_EXPORT,
         NO_RAW_IMPORT_META_ENV,
         NO_MOCK_LOCAL_MODULE,
+        ...NO_STUB_FETCH,
       ],
       // fetch/adapter mock 习惯写成 async () => value 以保持 Promise 返回类型
       '@typescript-eslint/require-await': 'off',
@@ -251,6 +415,27 @@ export default tseslint.config(
       '@typescript-eslint/unbound-method': 'off',
       // 测试用 mock 组件通过模块级变量向断言回传状态，不适用组件纯度检查
       'react-hooks/globals': 'off',
+    },
+  },
+  // 测试按用户看得到的方式找元素和断言（src/testing/ 的辅助代码不在此列）
+  {
+    files: ['src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...UNIT_TEST_SYNTAX],
+    },
+  },
+  // 业务模块的 Hook 只经界面测；src/shared/ 的通用 Hook 可以单独测
+  {
+    files: ['src/features/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...UNIT_TEST_SYNTAX, NO_RENDER_HOOK],
+    },
+  },
+  // 端到端测试同样按用户看得到的方式定位和断言
+  {
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...NO_CLASS_LOCATOR, NO_CLASS_ASSERTION],
     },
   },
 
@@ -281,13 +466,25 @@ export default tseslint.config(
     },
   },
 
-  // ── 文件长度（见 MAX_LINES、OVERSIZED_FILES） ───────────────────────────
+  // ── 文件长度（见 MAX_LINES、OVERSIZED_FILES、MAX_TEST_LINES、MAX_E2E_LINES、OVERSIZED_TEST_FILES） ──
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/testing/**'],
     rules: { 'max-lines': maxLines(MAX_LINES) },
   },
   ...Object.entries(OVERSIZED_FILES).map(([file, max]) => ({
+    files: [file],
+    rules: { 'max-lines': maxLines(max) },
+  })),
+  {
+    files: ['src/**/*.test.{ts,tsx}'],
+    rules: { 'max-lines': maxLines(MAX_TEST_LINES) },
+  },
+  {
+    files: ['e2e/**/*.spec.ts'],
+    rules: { 'max-lines': maxLines(MAX_E2E_LINES) },
+  },
+  ...Object.entries(OVERSIZED_TEST_FILES).map(([file, max]) => ({
     files: [file],
     rules: { 'max-lines': maxLines(max) },
   })),
