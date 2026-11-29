@@ -140,26 +140,6 @@
   opacity: 0;
 }
 
-/* 时间线上已经用上的目录页签右上角的品牌色圆点，配外圈表面色描边以区分图标 */
-.wf-side-dot {
-  position: absolute;
-  top: 5px;
-  right: 8px;
-  width: 5px;
-  height: 5px;
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  box-shadow: 0 0 0 1.5px var(--color-surface);
-}
-
-.wf-side-tab[aria-selected='true'] .wf-side-dot {
-  box-shadow: 0 0 0 1.5px var(--color-card);
-}
-
-.dark .wf-side-tab[aria-selected='true'] .wf-side-dot {
-  box-shadow: 0 0 0 1.5px var(--color-surface-container-high);
-}
-
 /* 收起态：纵向图标轨，展开按钮置顶、「属性」置底（页签内容仅隐藏而不卸载） */
 .wf-side.is-collapsed .wf-side-nav {
   height: 100%;
@@ -189,11 +169,6 @@
   height: 1px;
   margin: auto 0 2px;
   background: var(--color-panel-line-strong);
-}
-
-.wf-side.is-collapsed .wf-side-dot {
-  top: 4px;
-  right: 4px;
 }
 
 /* 页签内容外层横向滑动容器：右栏窄于 --wf-side-content 时支持触控板、Shift+滚轮或焦点自动滚动访问被裁区域；

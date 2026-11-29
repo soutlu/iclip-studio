@@ -128,7 +128,7 @@ describe('final-cut 编辑器 · 右栏页签、元素模板与折叠', () => {
     await waitSaved(() => expect(savedItems()).toHaveLength(1))
   })
 
-  it('选中片段自动切「属性」并标记已用页签，点空白/Esc/撤销删片回到原目录并恢复筛选；卡片按 ] 选中后可 Delete', async () => {
+  it('选中片段自动切「属性」，点空白/Esc/撤销删片回到原目录并恢复筛选；卡片按 ] 选中后可 Delete', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
     const user = userEvent.setup()
     await openEditor()
@@ -141,9 +141,8 @@ describe('final-cut 编辑器 · 右栏页签、元素模板与折叠', () => {
     const added = await within(row(2)).findByRole('button', { name: /^选中：测试画面，/ })
     await user.click(added)
     expect(tab('属性')).toHaveAttribute('aria-selected', 'true')
-    expect(tab('模板，已用')).toBeVisible()
 
-    // 撤销删掉选中片段回到模板页签并清除已用圆点、保留搜索词
+    // 撤销删掉选中片段回到模板页签并保留搜索词
     await user.click(undoButton())
     await waitFor(() => expect(screen.queryByRole('group', { name: '画面 2' })).toBeNull())
     expect(tab('模板')).toHaveAttribute('aria-selected', 'true')
