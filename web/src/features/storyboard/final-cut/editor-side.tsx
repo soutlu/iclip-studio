@@ -19,7 +19,6 @@ import { MaterialArea } from './material-area'
 import { NO_PICKS, orderedPicks, picksSummary, usedSpans } from './materials'
 import { firstFrameMs } from './selection'
 import { SideNav } from './side-nav'
-import { usedTabs } from './side-tabs'
 import type { useCaptionTools } from './use-caption-tools'
 import type { useClipCommands } from './use-clip-commands'
 import type { FilmView, useFilmSession } from './use-film-session'
@@ -164,11 +163,7 @@ export function EditorSide({
         orientation={layout.sideCollapsed ? 'vertical' : 'horizontal'}
         value={sideTab}
       >
-        <SideNav
-          collapsed={layout.sideCollapsed}
-          onCollapsedChange={setSideCollapsed}
-          used={usedTabs(film.clips, catalog)}
-        />
+        <SideNav collapsed={layout.sideCollapsed} onCollapsedChange={setSideCollapsed} />
         <div className="wf-side-scroll" ref={setSideScroll}>
           <TabsContent className="wf-side-body is-shots" value="shots" {...catalogPanel('shots')}>
             <MaterialArea
