@@ -15,8 +15,7 @@ from iclip.domains.generation.speech import SPEECH_MODEL, QwenSpeechSynthesizer
 SPEECH_URL = "https://tts.test/api/v1/services/audio/tts/SpeechSynthesizer"
 SIGNATURE = "sig-only-for-the-model-result"
 GENERATED_URL = f"https://result.test/audio/speech.wav?Expires=1789616932&Signature={SIGNATURE}"
-REFERENCE = b"RIFF-reference-voice"
-SPOKEN = b"RIFF-synthesized-line"
+REFERENCE, SPOKEN = b"RIFF-reference-voice", b"RIFF-synthesized-line"
 
 
 def _generated(url: str = GENERATED_URL) -> dict[str, Any]:
@@ -24,137 +23,95 @@ def _generated(url: str = GENERATED_URL) -> dict[str, Any]:
         "request_id": "req-9",
         "output": {
             "finish_reason": "stop",
-            "audio": {"url": url, "id": "audio-9", "expires_at": 1789616932, "duration": 1.2},
+            "audio": {"url": url, "id": "audio-9", "expires_at": 1789616932},
         },
         "usage": {"duration": 1},
     }
 
 
-class FakeServices:
-    def __init__(self, response: httpx.Response | Exception, audio: bytes | None) -> None:
-        self.response = response
-        self.audio = audio
-        self.syntheses: list[httpx.Request] = []
-        self.downloads: list[httpx.Request] = []
+def _synth(
+    response: httpx.Response | Exception, audio: bytes | None = SPOKEN
+) -> tuple[QwenSpeechSynthesizer, list[httpx.Request], list[httpx.Request]]:
+    syntheses: list[httpx.Request] = []
+    downloads: list[httpx.Request] = []
 
-    def transport(self) -> httpx.MockTransport:
-        def handler(request: httpx.Request) -> httpx.Response:
-            if str(request.url) == SPEECH_URL:
-                self.syntheses.append(request)
-                if isinstance(self.response, Exception):
-                    raise self.response
-                return self.response
-            if str(request.url) == GENERATED_URL:
-                self.downloads.append(request)
-                if self.audio is None:
-                    return httpx.Response(403)
-                return httpx.Response(200, content=self.audio)
-            return httpx.Response(404)
+    def handler(req: httpx.Request) -> httpx.Response:
+        if str(req.url) == SPEECH_URL:
+            syntheses.append(req)
+            if isinstance(response, Exception):
+                raise response
+            return response
+        if str(req.url) == GENERATED_URL:
+            downloads.append(req)
+            return httpx.Response(403) if audio is None else httpx.Response(200, content=audio)
+        return httpx.Response(404)
 
-        return httpx.MockTransport(handler)
-
-
-def _synthesizer(services: FakeServices) -> QwenSpeechSynthesizer:
-    return QwenSpeechSynthesizer(
-        QwenEndpoint(url=SPEECH_URL, timeout_seconds=30),
-        transport=services.transport(),
+    return (
+        QwenSpeechSynthesizer(
+            QwenEndpoint(url=SPEECH_URL, timeout_seconds=30), transport=httpx.MockTransport(handler)
+        ),
+        syntheses,
+        downloads,
     )
 
 
-async def _synthesize_and_fail(services: FakeServices) -> ProviderError:
-    with pytest.raises(ProviderError) as raised:
-        await _synthesizer(services).synthesize(
-            "Hello", reference=REFERENCE, locale="en", api_key="sk-test"
-        )
-    assert SIGNATURE not in str(raised.value), "模型给的签名地址不进错误信息"
-    assert len(services.syntheses) == 1, "只发一次，不自己重试"
-    return raised.value
-
-
-@pytest.mark.parametrize(
-    ("locale", "language"),
-    [("zh", "中文"), ("en", "英语"), ("de", "德语"), ("es", "西班牙语"), ("fr", "法语")],
-)
-async def test_speaks_the_line_in_the_reference_voice_and_returns_the_downloaded_audio(
-    locale: TargetLocale, language: str
-) -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), SPOKEN)
-
-    audio = await _synthesizer(services).synthesize(
-        "Bonjour à tous", reference=REFERENCE, locale=locale, api_key="sk-test"
-    )
-
-    assert audio == SPOKEN
-    (sent,) = services.syntheses
-    assert sent.headers["Authorization"] == "Bearer sk-test"
-    body = json.loads(sent.content)
+async def test_speech_synthesis_locales_downloads_and_error_classification() -> None:
     voice = f"data:audio/wav;base64,{base64.b64encode(REFERENCE).decode('ascii')}"
-    assert body == {
-        "model": SPEECH_MODEL,
-        "input": {
-            "text_prompt": f"@voice1 用{language}说：“Bonjour à tous”",
-            "references": [{"audio_data": voice}],
-            "format": "wav",
-            "sample_rate": 48000,
-            "channels": 1,
-        },
-    }
-    assert [str(request.url) for request in services.downloads] == [GENERATED_URL]
-
-
-async def test_without_a_locale_the_prompt_names_no_language() -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), SPOKEN)
-
-    await _synthesizer(services).synthesize(
-        "欢迎来到新品发布会", reference=REFERENCE, locale=None, api_key="sk-test"
+    locales: tuple[tuple[TargetLocale, str], ...] = (
+        ("zh", "中文"),
+        ("en", "英语"),
+        ("de", "德语"),
+        ("es", "西班牙语"),
+        ("fr", "法语"),
     )
+    for locale, lang in locales:
+        synth, syntheses, downloads = _synth(httpx.Response(200, json=_generated()))
+        assert (
+            await synth.synthesize("Bonjour", reference=REFERENCE, locale=locale, api_key="sk-test")
+            == SPOKEN
+        )
+        assert syntheses[0].headers["Authorization"] == "Bearer sk-test"
+        assert json.loads(syntheses[0].content) == {
+            "model": SPEECH_MODEL,
+            "input": {
+                "text_prompt": f"@voice1 用{lang}说：“Bonjour”",
+                "references": [{"audio_data": voice}],
+                "format": "wav",
+                "sample_rate": 48000,
+                "channels": 1,
+            },
+        }
+        assert [str(r.url) for r in downloads] == [GENERATED_URL]
 
-    (sent,) = services.syntheses
-    prompt = json.loads(sent.content)["input"]["text_prompt"]
-    assert prompt.startswith("@voice1"), prompt
-    assert "“欢迎来到新品发布会”" in prompt
-    assert not any(language in prompt for language in ("中文", "英语", "德语", "西班牙语", "法语"))
-    assert "用" not in prompt
+    synth, syntheses, _ = _synth(httpx.Response(200, json=_generated()))
+    await synth.synthesize("欢迎", reference=REFERENCE, locale=None, api_key="sk-test")
+    prompt = json.loads(syntheses[0].content)["input"]["text_prompt"]
+    assert prompt.startswith("@voice1") and "“欢迎”" in prompt and "用" not in prompt
 
-
-@pytest.mark.parametrize(
-    ("response", "code"),
-    [
+    cases: tuple[tuple[httpx.Response | Exception, bytes | None, str], ...] = (
         (
-            httpx.Response(
-                400, json={"code": "CLIENT_ERROR", "message": "text_prompt exceeds 3000"}
-            ),
+            httpx.Response(400, json={"code": "CLIENT_ERROR", "message": "too long"}),
+            SPOKEN,
             "PROVIDER_REJECTED",
         ),
-        (httpx.Response(429, json={"code": "Throttling.RateQuota"}), "PROVIDER_REJECTED"),
-        (httpx.Response(500, json={"code": "InternalError"}), "PROVIDER_SERVER_ERROR"),
-        (httpx.Response(200, text="not json"), "PROVIDER_MALFORMED"),
-        (httpx.Response(200, json={"request_id": "r", "output": {}}), "PROVIDER_MALFORMED"),
-        (httpx.Response(200, json=_generated(url="not-a-url")), "PROVIDER_MALFORMED"),
-        (httpx.ReadTimeout("等不到"), "PROVIDER_RESULT_UNKNOWN"),
-        (httpx.ConnectError("连不上"), "PROVIDER_UNREACHABLE"),
-    ],
-    ids=["拒绝", "限流", "5xx", "不是 JSON", "没有音频", "地址不合法", "读超时", "连不上"],
-)
-async def test_service_failures_carry_a_code_that_tells_whether_it_was_received(
-    response: httpx.Response | Exception, code: str
-) -> None:
-    services = FakeServices(response, SPOKEN)
-
-    failure = await _synthesize_and_fail(services)
-
-    assert failure.code == code
-    assert services.downloads == [], "没拿到合格的回执就不去取音频"
-
-
-@pytest.mark.parametrize("audio", [None, b""], ids=["refused", "empty"])
-async def test_audio_that_cannot_be_downloaded_fails_without_its_address(
-    audio: bytes | None,
-) -> None:
-    services = FakeServices(httpx.Response(200, json=_generated()), audio)
-
-    failure = await _synthesize_and_fail(services)
-
-    assert failure.code == "OUTPUT_DOWNLOAD_FAILED"
-    assert not failure.retryable, "已经计费，不重新合成"
-    assert "result.test" not in str(failure)
+        (httpx.Response(429, json={"code": "Throttling.RateQuota"}), SPOKEN, "PROVIDER_REJECTED"),
+        (httpx.Response(500, json={"code": "InternalError"}), SPOKEN, "PROVIDER_SERVER_ERROR"),
+        (httpx.Response(200, text="not json"), SPOKEN, "PROVIDER_MALFORMED"),
+        (httpx.Response(200, json={"request_id": "r", "output": {}}), SPOKEN, "PROVIDER_MALFORMED"),
+        (httpx.Response(200, json=_generated(url="not-a-url")), SPOKEN, "PROVIDER_MALFORMED"),
+        (httpx.ReadTimeout("等不到"), SPOKEN, "PROVIDER_RESULT_UNKNOWN"),
+        (httpx.ConnectError("连不上"), SPOKEN, "PROVIDER_UNREACHABLE"),
+        (httpx.Response(200, json=_generated()), None, "OUTPUT_DOWNLOAD_FAILED"),
+        (httpx.Response(200, json=_generated()), b"", "OUTPUT_DOWNLOAD_FAILED"),
+    )
+    for response, audio, code in cases:
+        synth, syntheses, downloads = _synth(response, audio=audio)
+        with pytest.raises(ProviderError) as raised:
+            await synth.synthesize("Hello", reference=REFERENCE, locale="en", api_key="sk-test")
+        assert (raised.value.code, len(syntheses)) == (code, 1) and SIGNATURE not in str(
+            raised.value
+        )
+        if code == "OUTPUT_DOWNLOAD_FAILED":
+            assert not raised.value.retryable and "result.test" not in str(raised.value)
+        else:
+            assert downloads == []

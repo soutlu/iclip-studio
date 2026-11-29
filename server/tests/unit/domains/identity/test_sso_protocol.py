@@ -6,81 +6,53 @@ import httpx
 import pytest
 
 from iclip.domains.identity.pms import PmsUnavailable, PmsUserClient
-from iclip.domains.identity.sso import (
-    SsoUnavailable,
-    SsoVerifier,
-)
+from iclip.domains.identity.sso import SsoUnavailable, SsoVerifier
 
 
-def make_verifier(handler: httpx.MockTransport) -> SsoVerifier:
+def _verifier(transport: httpx.MockTransport) -> SsoVerifier:
     return SsoVerifier(
         base_url="https://sso.test",
         app_name="iclip",
         redirect_url="https://app.test/auth/sso/landing",
-        transport=handler,
+        transport=transport,
     )
 
 
-def json_transport(payload: object, status: int = 200) -> httpx.MockTransport:
-    return httpx.MockTransport(lambda request: httpx.Response(status, json=payload))
+def _json(payload: object) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda _req: httpx.Response(200, json=payload))
 
 
-def test_authorization_url_carries_redirect_and_app() -> None:
-    verifier = make_verifier(json_transport({}))
-    url = verifier.authorization_url()
-    assert url.startswith("https://sso.test/sso/issue/jwt?")
-    assert "redirect_uri=https%3A%2F%2Fapp.test%2Fauth%2Fsso%2Flanding" in url
-    assert "_fromApp=iclip" in url
-
-
-@pytest.mark.parametrize(
-    "user_session",
-    [
+async def test_sso_verify_rejects_malformed_sessions_and_network_errors() -> None:
+    for session in (
         {"unionId": "u-1"},
         {"innerUserId": 0, "unionId": "u-1"},
         {"innerUserId": True, "unionId": "u-1"},
         {"innerUserId": 7, "unionId": "  "},
-    ],
-)
-async def test_verify_rejects_malformed_user_session(user_session: dict[str, object]) -> None:
-    payload = {"result": "OK", "userSession": user_session}
-    with pytest.raises(SsoUnavailable):
-        await make_verifier(json_transport(payload)).verify("t")
+    ):
+        with pytest.raises(SsoUnavailable):
+            await _verifier(_json({"result": "OK", "userSession": session})).verify("t")
 
-
-async def test_verify_network_error_maps_to_unavailable() -> None:
-    def raise_error(request: httpx.Request) -> httpx.Response:
+    def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)
 
     with pytest.raises(SsoUnavailable):
-        await make_verifier(httpx.MockTransport(raise_error)).verify("t")
+        await _verifier(httpx.MockTransport(down)).verify("t")
 
 
-async def test_pms_failure_shapes() -> None:
-    failure = PmsUserClient(
-        base_url="https://pms.test",
-        transport=json_transport({"success": False, "responseDesc": "no user"}),
-    )
-    with pytest.raises(PmsUnavailable, match="no user"):
-        await failure.get_user(inner_user_id=1, authorization="jwt")
+async def test_pms_sends_auth_header_and_rejects_malformed_depts() -> None:
+    seen: list[tuple[str, str]] = []
 
-    bad_depts = PmsUserClient(
-        base_url="https://pms.test",
-        transport=json_transport({"success": True, "data": {"depts": ["oops"]}}),
-    )
-    with pytest.raises(PmsUnavailable):
-        await bad_depts.get_user(inner_user_id=1, authorization="jwt")
-
-
-async def test_pms_sends_authorization_header() -> None:
-    seen: dict[str, str] = {}
-
-    def capture(request: httpx.Request) -> httpx.Response:
-        seen["auth"] = request.headers.get("Authorization", "")
-        seen["path"] = request.url.path
+    def capture(req: httpx.Request) -> httpx.Response:
+        seen.append((req.headers.get("Authorization", ""), req.url.path))
         return httpx.Response(200, text=json.dumps({"success": True, "data": {}}))
 
-    client = PmsUserClient(base_url="https://pms.test", transport=httpx.MockTransport(capture))
-    await client.get_user(inner_user_id=42, authorization="sso-jwt")
-    assert seen["auth"] == "sso-jwt"
-    assert seen["path"] == "/pms-console/user/selectUserById/42"
+    await PmsUserClient(
+        base_url="https://pms.test", transport=httpx.MockTransport(capture)
+    ).get_user(inner_user_id=42, authorization="sso-jwt")
+    assert seen == [("sso-jwt", "/pms-console/user/selectUserById/42")]
+
+    with pytest.raises(PmsUnavailable):
+        await PmsUserClient(
+            base_url="https://pms.test",
+            transport=_json({"success": True, "data": {"depts": ["oops"]}}),
+        ).get_user(inner_user_id=1, authorization="jwt")

@@ -19,25 +19,24 @@ from iclip.platform.runtime_api.transcript.ops import (
 )
 
 pytestmark = pytest.mark.unit
-
 OSS = "https://bkt.oss-ap-southeast-1.aliyuncs.com/iclip/agent/uploads/kept.png"
 EXTERNAL = "https://img.example.com/look.jpg"
 SIGNED = "https://bkt.oss-ap-southeast-1.aliyuncs.com/a.png?Signature=abc"
 VIDEO = "https://cdn.example.com/ref.mp4"
-CONVERSATION = "0b7e7c1e-9c55-4f3f-9a43-1d1c2b3a4d5e"
+CID = "0b7e7c1e-9c55-4f3f-9a43-1d1c2b3a4d5e"
 ME = Principal(
     kind="user",
     user_id=uuid.UUID("11111111-2222-3333-4444-555555555555"),
     permissions=frozenset({"agent:run"}),
-    audit_label="tester",
+    audit_label="t",
 )
 
 
-def image(url: str) -> ImageContent:
+def img(url: str) -> ImageContent:
     return ImageContent(source=AttachmentSource(kind="url", url=url))
 
 
-def video(url: str) -> VideoContent:
+def vid(url: str) -> VideoContent:
     return VideoContent(source=AttachmentSource(kind="url", url=url))
 
 
@@ -48,14 +47,13 @@ def stored_url(upload_id: uuid.UUID) -> str:
 @dataclass
 class FakeImport:
     failures: dict[str, Exception] = field(default_factory=dict[str, Exception])
-    calls: list[tuple[Principal, str, uuid.UUID]] = field(
-        default_factory=list[tuple[Principal, str, uuid.UUID]]
-    )
+    calls: list[tuple[str, uuid.UUID]] = field(default_factory=list)
     in_flight: int = 0
     peak: int = 0
 
     async def __call__(self, principal: Principal, url: str, *, upload_id: uuid.UUID) -> str:
-        self.calls.append((principal, url, upload_id))
+        _ = principal
+        self.calls.append((url, upload_id))
         self.in_flight += 1
         self.peak = max(self.peak, self.in_flight)
         try:
@@ -67,72 +65,51 @@ class FakeImport:
             self.in_flight -= 1
 
 
-async def run(
+async def _run(
     fake: FakeImport, content: tuple[PromptContent, ...], *, prompt_id: str | None = "prm_1"
 ) -> tuple[PromptContent, ...]:
     return await PromptAttachmentImporter(fake)(
-        ME, conversation_id=CONVERSATION, prompt_id=prompt_id, content=content
+        ME, conversation_id=CID, prompt_id=prompt_id, content=content
     )
 
 
-async def test_only_images_that_cannot_carry_oss_parameters_are_replaced() -> None:
+async def test_attachment_import_concurrency_dedup_noop_random_ids_and_error_handling() -> None:
     fake = FakeImport()
-    content = (
-        TextContent(text="照这两张"),
-        image(EXTERNAL),
-        image(OSS),
-        image(SIGNED),
-        video(VIDEO),
-        image(EXTERNAL),
+    replaced = await _run(
+        fake,
+        (TextContent(text="照"), img(EXTERNAL), img(OSS), img(SIGNED), vid(VIDEO), img(EXTERNAL)),
     )
-
-    replaced = await run(fake, content)
-
-    ids = {url: upload_id for _, url, upload_id in fake.calls}
-    assert sorted(ids) == sorted([EXTERNAL, SIGNED]), "同一个地址只转一次，OSS 地址与视频不转"
-    assert fake.peak == 2, "同一条消息里的几张并发转"
+    ids = dict(fake.calls)
+    assert sorted(ids) == sorted([EXTERNAL, SIGNED]) and fake.peak == 2
     assert replaced == (
-        TextContent(text="照这两张"),
-        image(stored_url(ids[EXTERNAL])),
-        image(OSS),
-        image(stored_url(ids[SIGNED])),
-        video(VIDEO),
-        image(stored_url(ids[EXTERNAL])),
+        TextContent(text="照"),
+        img(stored_url(ids[EXTERNAL])),
+        img(OSS),
+        img(stored_url(ids[SIGNED])),
+        vid(VIDEO),
+        img(stored_url(ids[EXTERNAL])),
     )
 
+    noop_fake = FakeImport()
+    noop = (TextContent(text="走"), img(OSS), vid(VIDEO), img("file:///etc/passwd"))
+    assert await _run(noop_fake, noop) is noop and noop_fake.calls == []
 
-async def test_without_a_prompt_id_every_call_gets_a_fresh_upload_id() -> None:
     first, again = FakeImport(), FakeImport()
-    await run(first, (image(EXTERNAL),), prompt_id=None)
-    await run(again, (image(EXTERNAL),), prompt_id=None)
+    await _run(first, (img(EXTERNAL),), prompt_id=None)
+    await _run(again, (img(EXTERNAL),), prompt_id=None)
+    assert first.calls[0][1] != again.calls[0][1]
 
-    assert first.calls[0][2] != again.calls[0][2]
-
-
-async def test_nothing_to_import_leaves_the_content_alone() -> None:
-    fake = FakeImport()
-    content = (TextContent(text="走"), image(OSS), video(VIDEO), image("file:///etc/passwd"))
-
-    assert await run(fake, content) is content
-    assert fake.calls == []
-
-
-async def test_a_failed_image_names_its_attachment_position_and_the_rest_still_land() -> None:
     bad = "https://img.example.com/broken.jpg"
-    fake = FakeImport(failures={bad: ValidationFailed("这张图下载不下来：对方回了 404")})
-    content = (TextContent(text="看"), video(VIDEO), image(EXTERNAL), image(bad))
-
+    err_fake = FakeImport(failures={bad: ValidationFailed("下载失败 404")})
     with pytest.raises(ValidationFailed) as raised:
-        await run(fake, content)
-    assert "3" in str(raised.value)
-    assert "这张图下载不下来" in str(raised.value)
-
-    assert sorted(url for _, url, _ in fake.calls) == sorted([EXTERNAL, bad])
-    assert fake.in_flight == 0
-
-
-async def test_an_object_store_failure_is_not_turned_into_a_validation_error() -> None:
-    fake = FakeImport(failures={EXTERNAL: ObjectStoreUnavailable("OSS 写入失败")})
+        await _run(err_fake, (TextContent(text="看"), vid(VIDEO), img(EXTERNAL), img(bad)))
+    assert "3" in str(raised.value) and "下载失败" in str(raised.value)
+    assert (
+        sorted(url for url, _ in err_fake.calls) == sorted([EXTERNAL, bad])
+        and err_fake.in_flight == 0
+    )
 
     with pytest.raises(ObjectStoreUnavailable):
-        await run(fake, (image(EXTERNAL),))
+        await _run(
+            FakeImport(failures={EXTERNAL: ObjectStoreUnavailable("OSS 失败")}), (img(EXTERNAL),)
+        )

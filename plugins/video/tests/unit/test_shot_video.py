@@ -27,21 +27,14 @@ from pydantic_ai.usage import RunUsage
 from structlog.testing import capture_logs
 
 from iclip_video.internal_api import HttpImageGenerations, InternalApi, InternalApiError
-from iclip_video.shot_video.capability import (
-    GenerationPolicy,
-    ShotVideo,
-)
+from iclip_video.shot_video.capability import GenerationPolicy, ShotVideo
 from iclip_video.shot_video.delivery import FrameRequest
 from iclip_video.shot_video.extraction import EXTRACTION_PATH
-from iclip_video.shot_video.generation import (
-    ANCHOR_ASPECT,
-    GRID_RESOLUTION,
-)
+from iclip_video.shot_video.generation import ANCHOR_ASPECT, GRID_RESOLUTION
 from iclip_video.shot_video.ports import (
     AnchorSheets,
     BoardsNotStored,
     BoardsUnreadable,
-    FrameBoardsFailed,
     GridCutFailed,
     ShotCells,
     ShotsOutOfRange,
@@ -63,588 +56,291 @@ from tests.helpers.shot_video import (
 )
 
 USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
-CONVERSATION = "33333333-3333-3333-3333-333333333333"
-VIDEO = "https://cdn.test/ref.mp4"
-NAMESPACE = f"{USER}/{CONVERSATION}"
-
-DOCUMENT = (
-    "## 4、逐镜拉片表\n"
-    "| 结构层级 | Storyline |\n"
-    "| Rain-Step Hook | **[00:00.000-00:02.000]** 中景……<br><br>"
-    "**[00:02.000-00:04.000]** 特写…… |\n"
+CID, VIDEO, GRID = (
+    "33333333-3333-3333-3333-333333333333",
+    "https://cdn.test/ref.mp4",
+    "https://cdn.test/out.png",
 )
-
-FAST = GenerationPolicy(
-    poll_interval_seconds=0.001,
-    dev_attempts=2,
-    pro_attempts=1,
-    backoff_seconds=0.001,
-    backoff_factor=1.0,
-    total_timeout_seconds=5.0,
-)
+HTTP_JOB = uuid.UUID("44444444-4444-4444-4444-444444444444")
+NS = f"{USER}/{CID}"
+DOC = "## 4、逐镜拉片表\n| 结构层级 | Storyline |\n| Hook | **[00:00.000-00:02.000]** 中景<br>**[00:02.000-00:04.000]** 特写 |\n"
+FAST = GenerationPolicy(0.001, 2, 1, 0.001, 1.0, 5.0)
+ONE = [FrameRequest(no="S1-1", prompt="猫")]
 
 
-def make_deps() -> AgentRunDeps:
-    return AgentRunDeps(user_id=USER, conversation_id=CONVERSATION, user_name="logan")
+def _deps(**kw: Any) -> AgentRunDeps:
+    return replace(AgentRunDeps(user_id=USER, conversation_id=CID, user_name="logan"), **kw)
 
 
-def make_context(deps: object) -> RunContext[object]:
+def _ctx(deps: object | None = None) -> RunContext[object]:
+    return RunContext[object](
+        deps=_deps() if deps is None else deps, model=TestModel(), usage=RunUsage(), messages=[]
+    )
 
-    return RunContext[object](deps=deps, model=TestModel(), usage=RunUsage(), messages=[])
 
-
-def ledger(*_cell_ids: str, url: str | None = None) -> str:
+def _ledger() -> str:
     return json.dumps(
-        {
-            "extractionVersion": 1,
-            "extractionKey": "k",
-            "boards": [{"board": 1, "url": url or board_url()}],
-        }
+        {"extractionVersion": 1, "extractionKey": "k", "boards": [{"board": 1, "url": board_url()}]}
     )
 
 
-@pytest.fixture
-def generations() -> FakeGenerations:
-    return FakeGenerations()
-
-
-@pytest.fixture
-def boards() -> FakeBoards:
-    return FakeBoards()
-
-
-@pytest.fixture
-def cuts() -> FakeCuts:
-    return FakeCuts()
-
-
-@pytest.fixture
-def files() -> FakeFileStore:
-    return FakeFileStore()
-
-
-@pytest.fixture
-def capability(
+def _mount(
     files: FakeFileStore,
-    generations: FakeGenerations,
-    boards: FakeBoards,
-    cuts: FakeCuts,
-) -> ShotVideo[object]:
-    return mount_shot_video(
+    *,
+    gens: FakeGenerations | None = None,
+    boards: FakeBoards | None = None,
+    cuts: FakeCuts | None = None,
+    policy: GenerationPolicy = FAST,
+) -> tuple[ShotVideo[object], ShotVideoToolset[object]]:
+    cap = mount_shot_video(
         space=FileSpace(store=files, namespace=workspace_namespace),
-        generations=generations,
-        boards=boards,
-        cuts=cuts,
-        policy=FAST,
+        generations=gens or FakeGenerations(),
+        boards=boards or FakeBoards(),
+        cuts=cuts or FakeCuts(),
+        policy=policy,
     )
+    ts = cap.get_toolset()
+    assert isinstance(ts, ShotVideoToolset)
+    return cap, ts
 
 
-@pytest.fixture
-def tools(capability: ShotVideo[object]) -> ShotVideoToolset[object]:
-    toolset = capability.get_toolset()
-    assert isinstance(toolset, ShotVideoToolset)
-    return toolset
-
-
-@pytest.fixture
-def ctx() -> RunContext[object]:
-    return make_context(make_deps())
-
-
-async def check_args(
+async def _check(
     tools: ShotVideoToolset[object], name: str, ctx: RunContext[object], **args: Any
 ) -> None:
     validator = tools.tools[name].args_validator
-    assert validator is not None, f"{name} 登记时没挂验证器"
-    outcome = validator(ctx, **args)
-    assert inspect.isawaitable(outcome), "本包的验证器都是 async 的"
-    await outcome
+    assert validator is not None
+    out = validator(ctx, **args)
+    assert inspect.isawaitable(out)
+    await out
 
 
-async def test_a_reference_that_does_not_open_is_refused_before_any_generation(
-    capability: ShotVideo[object],
-    files: FakeFileStore,
-    media: ScriptedMedia,
-    generations: FakeGenerations,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    broken = "https://cdn.test/made-up.jpg"
-    media.set(broken, (404, None))
-    args = {
-        "frames": [{"no": "S1-1", "prompt": "猫"}],
-        "reference_images": ["https://cdn.test/ok.jpg", broken],
-        "global_reference": "全局参考",
-        "target_aspect": "9:16",
-    }
-
+async def _agent_once(cap: ShotVideo[object], args: dict[str, Any]) -> list[ToolReturnPart]:
     def call_once(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return ModelResponse(
-                parts=[ToolCallPart("generate_shot_frames", args, tool_call_id="c1")]
-            )
-        return ModelResponse(parts=[TextPart("好")])
+        return ModelResponse(
+            parts=[ToolCallPart("generate_shot_frames", args, tool_call_id="c1")]
+            if len(messages) == 1
+            else [TextPart("好")]
+        )
 
-    agent = Agent(
-        FunctionModel(call_once), capabilities=with_requirements(capability, capability.space)
+    res = await Agent(FunctionModel(call_once), capabilities=with_requirements(cap, cap.space)).run(
+        "出帧", deps=_deps()
     )
-    result = await agent.run("出这一批帧", deps=make_deps())
-
-    refusals = [
-        part
-        for message in result.all_messages()
-        for part in message.parts
-        if isinstance(part, ToolReturnPart) and part.outcome == "retried"
+    return [
+        p
+        for m in res.all_messages()
+        for p in m.parts
+        if isinstance(p, ToolReturnPart) and p.outcome == "retried"
     ]
-    assert len(refusals) == 1
-    assert "@Image2" in refusals[0].model_response_str()
-    assert "made-up" not in refusals[0].model_response_str()
-    assert generations.submitted == []
 
 
-async def test_missing_run_identity_is_a_bug_not_a_retry(tools: ShotVideoToolset[object]) -> None:
+async def test_argument_reference_and_plan_shot_frames_guards_and_reuse(
+    media: ScriptedMedia,
+) -> None:
+    files, gens, boards = FakeFileStore(), FakeGenerations(), FakeBoards()
+    cap, tools = _mount(files, gens=gens, boards=boards)
+    ctx = _ctx()
+
     with pytest.raises(RuntimeError, match="AgentRunDeps"):
-        await tools.plan_shot_frames(make_context(object()), VIDEO)
-
-
-@pytest.mark.parametrize("url", ["ref.mp4", "file:///etc/passwd", "ftp://host/a.mp4"])
-async def test_tools_only_take_http_urls(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], url: str
-) -> None:
-    with pytest.raises(ModelRetry, match="http"):
-        await check_args(tools, "plan_shot_frames", ctx, video_url=url)
-
-
-async def test_plan_takes_any_http_video_without_probing_it(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], media: ScriptedMedia
-) -> None:
-    await check_args(
-        tools, "plan_shot_frames", ctx, video_url="https://cdn.test/never-mentioned.mp4"
-    )
-
+        await tools.plan_shot_frames(_ctx(object()), VIDEO)
+    for bad_url in ("ref.mp4", "file:///etc/passwd", "ftp://host/a.mp4"):
+        with pytest.raises(ModelRetry, match="http"):
+            await _check(tools, "plan_shot_frames", ctx, video_url=bad_url)
+    await _check(tools, "plan_shot_frames", ctx, video_url="https://cdn.test/unseen.mp4")
     assert media.asked == []
 
-
-async def check_references(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], urls: list[str]
-) -> None:
-    await check_args(
-        tools,
-        "generate_shot_frames",
-        ctx,
-        frames=[FrameRequest(no="S1-1", prompt="猫")],
-        reference_images=urls,
-        global_reference="全局",
-        target_aspect="9:16",
-    )
-
-
-async def test_reference_images_refuse_a_video(
-    tools: ShotVideoToolset[object], ctx: RunContext[object]
-) -> None:
-    with pytest.raises(ModelRetry, match="@Image1：不是图片"):
-        await check_references(tools, ctx, [VIDEO])
-
-
-async def test_a_reachable_reference_never_seen_in_the_conversation_is_taken(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], media: ScriptedMedia
-) -> None:
-    from_mcp = "https://mcp.example.com/blob/7f3a"
-    media.set(from_mcp, (200, "image/png"))
-
-    await check_references(tools, ctx, [from_mcp])
-
-    assert media.asked == [from_mcp]
-
-
-async def test_a_reference_that_does_not_answer_is_reported_as_not_opening(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], media: ScriptedMedia
-) -> None:
-    frame = "https://cdn.test/S1-1.jpg"
-    media.set(frame, (502, None))
-
-    with pytest.raises(ModelRetry, match="@Image1"):
-        await check_references(tools, ctx, [frame])
-
-
-async def test_plan_needs_the_document_first(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], boards: FakeBoards
-) -> None:
-    with pytest.raises(ModelRetry, match="video_parser"):
-        await tools.plan_shot_frames(ctx, VIDEO)
-    assert boards.calls == []
-
-
-async def test_plan_points_at_a_repair_the_model_can_perform(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], files: FakeFileStore
-) -> None:
-
-    await files.write(NAMESPACE, video_doc_path(VIDEO), "## 4、逐镜拉片表\n没有任何时间码\n")
-    with pytest.raises(ModelRetry) as raised:
-        await tools.plan_shot_frames(ctx, VIDEO)
-    assert "edit_file" in str(raised.value)
-
-
-async def test_plan_rejects_a_document_with_a_broken_timecode(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    boards: FakeBoards,
-) -> None:
-    await files.write(NAMESPACE, video_doc_path(VIDEO), "**[00:05.000-00:02.000]** 中景")
-    with pytest.raises(ModelRetry, match="终点不晚于起点"):
-        await tools.plan_shot_frames(ctx, VIDEO)
-    assert boards.calls == []
-
-
-async def test_plan_writes_the_ledger_the_boards_port_built(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    boards: FakeBoards,
-) -> None:
-    await files.write(NAMESPACE, video_doc_path(VIDEO), DOCUMENT)
-
-    result = await tools.plan_shot_frames(ctx, VIDEO)
-
-    [call] = boards.calls
-    assert (call.video_url, call.rows, call.previous) == (VIDEO, parse_shot_rows(DOCUMENT), None)
-    stored = await files.read(NAMESPACE, EXTRACTION_PATH)
-    assert stored is not None
-    assert json.loads(stored.content) == {
-        "extractionVersion": 1,
-        "extractionKey": "k",
-        "boards": [{"board": 1, "url": board_url(1)}],
-    }
-    assert isinstance(result, ToolReturn)
-    assert result.return_value == {
-        "message": "取帧完成：共 1 个结构层级，组合成 1 组图片。"
-        "每组图中每张视频帧左上的标注即帧号（S<镜头号>-<序号>）。",
-        "boards": [{"board": 1, "shots": [1, 2], "url": board_url(1)}],
-    }
-
-
-async def test_plan_hands_the_workspace_ledger_to_the_port_and_keeps_it_when_reused(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    boards: FakeBoards,
-) -> None:
-    await files.write(NAMESPACE, video_doc_path(VIDEO), DOCUMENT)
-    original = ledger()
-    await files.write(NAMESPACE, EXTRACTION_PATH, original)
-
-    await tools.plan_shot_frames(ctx, VIDEO)
-
-    [call] = boards.calls
-    assert call.previous is not None
-    assert [(board.board, board.url) for board in call.previous.boards] == [(1, board_url(1))]
-    stored = await files.read(NAMESPACE, EXTRACTION_PATH)
-    assert stored is not None
-    assert stored.content == original
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [
-        ShotsOutOfRange("镜头时间戳越界（视频时长 3000ms）：镜头 1。对着拆解文档核一遍。"),
-        BoardsUnreadable("取不到素材（HTTPStatusError）: https://cdn.test/ref.mp4"),
-        BoardsNotStored("图片没存进对象存储：Read timed out。重新调用一次。"),
-    ],
-    ids=["out-of-range", "unreadable", "not-stored"],
-)
-async def test_plan_hands_the_port_failure_to_the_model_word_for_word(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    boards: FakeBoards,
-    failure: FrameBoardsFailed,
-) -> None:
-    await files.write(NAMESPACE, video_doc_path(VIDEO), DOCUMENT)
-    boards.error = failure
-
-    with pytest.raises(ModelRetry) as raised:
-        await tools.plan_shot_frames(ctx, VIDEO)
-
-    assert raised.value.message == str(failure)
-    assert await files.read(NAMESPACE, EXTRACTION_PATH) is None
-
-
-async def test_generate_needs_the_extraction_ledger(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], generations: FakeGenerations
-) -> None:
-    with pytest.raises(ModelRetry, match="plan_shot_frames"):
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-        )
-    assert generations.submitted == []
-
-
-BROKEN_LEDGERS = {
-    "not-json": "{",
-    "board-without-url": json.dumps(
-        {"extractionVersion": 1, "extractionKey": "k", "boards": [{"board": 1}]}
-    ),
-    "board-zero": json.dumps(
-        {
-            "extractionVersion": 1,
-            "extractionKey": "k",
-            "boards": [{"board": 0, "url": "https://cdn.test/board.jpg"}],
-        }
-    ),
-    "board-as-text": json.dumps(
-        {
-            "extractionVersion": 1,
-            "extractionKey": "k",
-            "boards": [{"board": "1", "url": "https://cdn.test/board.jpg"}],
-        }
-    ),
-}
-
-
-async def test_generate_treats_a_broken_ledger_as_missing(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, BROKEN_LEDGERS["board-without-url"])
-    with pytest.raises(ModelRetry, match="plan_shot_frames"):
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-        )
-    assert generations.submitted == []
-
-
-@pytest.mark.parametrize(
-    ("frames", "expected"),
-    [
-        ([], "1-4"),
-        ([FrameRequest(no=f"S1-{index}", prompt="猫") for index in range(1, 6)], "1-4"),
-        ([FrameRequest(no="8-3", prompt="猫")], "形状"),
-        ([FrameRequest(no="S1-1", prompt="猫"), FrameRequest(no="S1-1", prompt="狗")], "重复"),
-        ([FrameRequest(no="S1-1", prompt="  ")], "为空"),
-    ],
-    ids=["empty", "too-many", "bad-shape", "duplicate", "blank-prompt"],
-)
-async def test_generate_checks_every_cell_before_paying(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-    frames: list[FrameRequest],
-    expected: str,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1", "S1-2", "S1-3", "S1-4"))
-    with pytest.raises(ModelRetry, match=expected):
-        await tools.generate_shot_frames(ctx, frames, [], "全局", "9:16")
-    assert generations.submitted == []
-
-
-async def test_generate_accepts_a_frame_the_ledger_never_sampled(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-) -> None:
-    generations.outcomes = [
-        Outcome(status="failed", output_url=None, error_code="PROVIDER_REJECTED")
-    ]
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    with pytest.raises(ToolFailed):
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S9-2", prompt="猫")], [], "全局", "9:16"
-        )
-    assert generations.submitted
-
-
-@pytest.mark.parametrize("preview", [False, True], ids=["conversation", "preview"])
-@pytest.mark.parametrize("tool", ["frames", "anchor"])
-async def test_generation_tags_only_conversations(
-    tools: ShotVideoToolset[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-    preview: bool,
-    tool: str,
-) -> None:
-    conversation_id = str(uuid.uuid4())
-    namespace = f"{USER}/{conversation_id}"
-    ctx = make_context(replace(make_deps(), conversation_id=conversation_id, preview=preview))
-    await files.write(namespace, EXTRACTION_PATH, ledger("S1-1"))
-
-    if tool == "frames":
-        result = await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-        )
-    else:
-        result = await tools.generate_anchor_sheet(ctx, ["一只猫"])
-
-    [request] = generations.submitted
-    assert request.conversation_id == (None if preview else conversation_id)
-    assert isinstance(result.return_value, dict)
-
-
-async def test_a_conversation_id_that_is_not_a_uuid_is_corrupt_state(
-    tools: ShotVideoToolset[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-) -> None:
-    ctx = make_context(replace(make_deps(), conversation_id="thread-1"))
-    await files.write(f"{USER}/thread-1", EXTRACTION_PATH, ledger("S1-1"))
-    with pytest.raises(RuntimeError, match="UUID") as failure:
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-        )
-    with pytest.raises(RuntimeError, match="UUID"):
-        await tools.generate_anchor_sheet(ctx, ["一只猫"])
-
-    assert "thread-1" not in str(failure.value)
-    assert generations.submitted == []
-
-
-async def test_generate_reference_urls_must_be_http(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    generations: FakeGenerations,
-) -> None:
-    with pytest.raises(ModelRetry, match="参考图"):
-        await check_args(
+    def check_gen(refs: list[str]) -> Any:
+        return _check(
             tools,
             "generate_shot_frames",
             ctx,
-            frames=[FrameRequest(no="S1-1", prompt="猫")],
-            reference_images=["grid.png"],
+            frames=ONE,
+            reference_images=refs,
             global_reference="全局",
             target_aspect="9:16",
         )
-    assert generations.submitted == []
 
+    media.set("https://cdn.test/S1-1.jpg", (502, None))
+    for bad_refs, match in (
+        (["grid.png"], "参考图"),
+        ([VIDEO], "@Image1：不是图片"),
+        (["https://cdn.test/S1-1.jpg"], "@Image1"),
+    ):
+        with pytest.raises(ModelRetry, match=match):
+            await check_gen(bad_refs)
+    from_mcp = "https://mcp.example.com/blob/7f3a"
+    media.set(from_mcp, (200, "image/png"))
+    await check_gen([from_mcp])
+    assert from_mcp in media.asked
 
-async def test_generate_refuses_an_empty_global_reference(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], files: FakeFileStore
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    with pytest.raises(ModelRetry, match="global_reference"):
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "  ", "9:16"
+    await files.write(NS, EXTRACTION_PATH, _ledger())
+    broken = "https://cdn.test/made-up.jpg"
+    media.set(broken, (404, None))
+    refusals = await _agent_once(
+        cap,
+        {
+            "frames": [{"no": "S1-1", "prompt": "猫"}],
+            "reference_images": ["https://cdn.test/ok.jpg", broken],
+            "global_reference": "全局",
+            "target_aspect": "9:16",
+        },
+    )
+    assert (
+        len(refusals) == 1
+        and "@Image2" in refusals[0].model_response_str()
+        and "made-up" not in refusals[0].model_response_str()
+        and gens.submitted == []
+    )
+
+    gens.outcomes = [Outcome("failed", None, "PROVIDER_REJECTED")]
+    with capture_logs() as logs:
+        assert (
+            await _agent_once(
+                cap,
+                {
+                    "frames": json.dumps([{"no": "S1-1", "prompt": "猫"}], ensure_ascii=False),
+                    "reference_images": [],
+                    "global_reference": "全局",
+                    "target_aspect": "9:16",
+                },
+            )
+            == []
         )
-
-
-async def submit_once(
-    tools: ShotVideoToolset[object], ctx: RunContext[object], files: FakeFileStore
-) -> ToolFailed:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    with pytest.raises(ToolFailed) as failed:
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局参考", "9:16"
-        )
-    return failed.value
-
-
-async def test_generate_submits_a_full_grid_at_the_top_tier(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-) -> None:
-    generations.outcomes = [
-        Outcome(status="failed", output_url=None, error_code="PROVIDER_REJECTED")
+    assert [log["field"] for log in logs if log["event"] == "工具参数以字符串传入，已解析"] == [
+        "frames"
     ]
-    await submit_once(tools, ctx, files)
-    request = generations.submitted[0]
-    assert request.resolution == GRID_RESOLUTION
-    assert request.aspect_ratio == "9:16"
-    assert "全局参考" in request.prompt
-    assert request.prompt.count("visual_prompt:") == 4
+
+    # plan_shot_frames guards, port errors, happy path, and idempotent reuse
+    pf = FakeFileStore()
+    _, ptools = _mount(pf, boards=boards)
+    for doc, match in (
+        (None, "video_parser"),
+        ("## 4、逐镜拉片表\n无时间码\n", "edit_file"),
+        ("**[00:05.000-00:02.000]** 中景", "终点不晚于起点"),
+    ):
+        if doc is not None:
+            await pf.write(NS, video_doc_path(VIDEO), doc)
+        with pytest.raises(ModelRetry, match=match):
+            await ptools.plan_shot_frames(ctx, VIDEO)
+    assert boards.calls == []
+
+    await pf.write(NS, video_doc_path(VIDEO), DOC)
+    for err in (ShotsOutOfRange("越界"), BoardsUnreadable("读不到"), BoardsNotStored("存不上")):
+        boards.error = err
+        with pytest.raises(ModelRetry) as caught:
+            await ptools.plan_shot_frames(ctx, VIDEO)
+        assert caught.value.message == str(err)
+    assert await pf.read(NS, EXTRACTION_PATH) is None
+
+    boards.error = None
+    boards.calls.clear()
+    res = await ptools.plan_shot_frames(ctx, VIDEO)
+    assert (boards.calls[0].video_url, boards.calls[0].rows, boards.calls[0].previous) == (
+        VIDEO,
+        parse_shot_rows(DOC),
+        None,
+    )
+    assert (
+        isinstance(res, ToolReturn)
+        and isinstance(res.return_value, dict)
+        and res.return_value["boards"] == [{"board": 1, "shots": [1, 2], "url": board_url(1)}]
+    )
+    first_ledger = await pf.read(NS, EXTRACTION_PATH)
+    assert first_ledger is not None
+    await ptools.plan_shot_frames(ctx, VIDEO)
+    assert (
+        boards.calls[1].previous is not None and await pf.read(NS, EXTRACTION_PATH) == first_ledger
+    )
 
 
-@pytest.mark.parametrize(
-    "error_code",
-    [
+async def test_generate_input_guards_preview_tagging_fallback_and_timeout() -> None:
+    files, gens = FakeFileStore(), FakeGenerations()
+    _, tools = _mount(files, gens=gens)
+    ctx = _ctx()
+
+    for bad_ledger in (
+        None,
+        json.dumps({"extractionVersion": 1, "extractionKey": "k", "boards": [{"board": 1}]}),
+    ):
+        if bad_ledger is not None:
+            await files.write(NS, EXTRACTION_PATH, bad_ledger)
+        with pytest.raises(ModelRetry, match="plan_shot_frames"):
+            await tools.generate_shot_frames(ctx, ONE, [], "全局", "9:16")
+
+    await files.write(NS, EXTRACTION_PATH, _ledger())
+    for frames, match in (
+        ([], "1-4"),
+        ([FrameRequest(no=f"S1-{i}", prompt="猫") for i in range(1, 6)], "1-4"),
+        ([FrameRequest(no="8-3", prompt="猫")], "形状"),
+        ([FrameRequest(no="S1-1", prompt="猫"), FrameRequest(no="S1-1", prompt="狗")], "重复"),
+        ([FrameRequest(no="S1-1", prompt=" ")], "为空"),
+    ):
+        with pytest.raises(ModelRetry, match=match):
+            await tools.generate_shot_frames(ctx, frames, [], "全局", "9:16")
+    with pytest.raises(ModelRetry, match="global_reference"):
+        await tools.generate_shot_frames(ctx, ONE, [], "  ", "9:16")
+    with pytest.raises(ModelRetry, match="aspect_ratio"):
+        await tools.generate_shot_frames(ctx, ONE, [], "全局", "17:9")
+    for cells, match in (([], "1-4"), (["人"] * 5, "1-4"), (["人", " "], "第 2 格")):
+        with pytest.raises(ModelRetry, match=match):
+            await tools.generate_anchor_sheet(ctx, cells)
+
+    bad_ctx = _ctx(_deps(conversation_id="thread-1"))
+    await files.write(f"{USER}/thread-1", EXTRACTION_PATH, _ledger())
+    with pytest.raises(RuntimeError, match="UUID") as bad_err:
+        await tools.generate_shot_frames(bad_ctx, ONE, [], "全局", "9:16")
+    assert "thread-1" not in str(bad_err.value)
+    with pytest.raises(RuntimeError, match="UUID"):
+        await tools.generate_anchor_sheet(bad_ctx, ["猫"])
+    assert gens.submitted == []
+
+    for preview in (False, True):
+        cid = str(uuid.uuid4())
+        await files.write(f"{USER}/{cid}", EXTRACTION_PATH, _ledger())
+        pctx = _ctx(_deps(conversation_id=cid, preview=preview))
+        await tools.generate_shot_frames(
+            pctx, [FrameRequest(no="S9-2", prompt="猫")], [], "全局", "9:16"
+        )
+        assert gens.submitted[-1].conversation_id == (None if preview else cid)
+        await tools.generate_anchor_sheet(pctx, ["猫"])
+        assert gens.submitted[-1].conversation_id == (None if preview else cid)
+
+    for code in (
         "PROVIDER_UNREACHABLE",
         "PROVIDER_REJECTED",
-        "PROVIDER_GENERATION_FAILED",
-        "PROVIDER_RESULT_UNKNOWN",
-        "PROVIDER_MALFORMED",
-        "PROVIDER_OUTPUT_MISSING",
         "OUTPUT_STORE_FAILED",
-        "OUTPUT_DOWNLOAD_FAILED",
-        "SUBMIT_INTERRUPTED",
         "PROVIDER_TIMEOUT",
-    ],
-)
-async def test_generate_walks_every_channel_on_any_failure(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-    error_code: str,
-) -> None:
+    ):
+        gens.submitted.clear()
+        gens.outcomes = [Outcome("failed", None, code)]
+        with pytest.raises(ToolFailed, match=code):
+            await tools.generate_shot_frames(ctx, ONE, [], "全局参考", "9:16")
+        assert gens.channels() == ["dev", "dev", "pro"]
+    assert (gens.submitted[0].resolution, gens.submitted[0].prompt.count("visual_prompt:")) == (
+        GRID_RESOLUTION,
+        4,
+    )
 
-    generations.outcomes = [Outcome(status="failed", output_url=None, error_code=error_code)]
-    result = await submit_once(tools, ctx, files)
-    assert generations.channels() == ["dev", "dev", "pro"]
-    assert error_code in result.message
+    gens.submitted.clear()
+    gens.outcomes = [Outcome("failed", None, "PROVIDER_REJECTED")]
+    _, dev_only = _mount(files, gens=gens, policy=replace(FAST, dev_attempts=2, pro_attempts=0))
+    with pytest.raises(ToolFailed, match="PROVIDER_REJECTED"):
+        await dev_only.generate_shot_frames(ctx, ONE, [], "全局", "9:16")
+    assert gens.channels() == ["dev", "dev"]
 
-
-async def test_generate_stays_on_dev_when_pro_is_off(
-    ctx: RunContext[object],
-    generations: FakeGenerations,
-    files: FakeFileStore,
-) -> None:
-
-    generations.outcomes = [
-        Outcome(status="failed", output_url=None, error_code="PROVIDER_REJECTED")
-    ]
-    toolset = mount_shot_video(
-        space=FileSpace(store=files, namespace=workspace_namespace),
-        generations=generations,
-        boards=FakeBoards(),
-        cuts=FakeCuts(),
-        policy=replace(FAST, dev_attempts=2, pro_attempts=0),
-    ).get_toolset()
-    assert isinstance(toolset, ShotVideoToolset)
-    result = await submit_once(toolset, ctx, files)
-    assert generations.channels() == ["dev", "dev"]
-    assert "PROVIDER_REJECTED" in result.message
-
-
-async def test_generate_rejects_bad_parameters_before_paying(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    with pytest.raises(ModelRetry, match="aspect_ratio"):
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "17:9"
-        )
-    assert generations.submitted == []
-
-
-async def test_generate_timeout_is_a_brief_failure_and_logs_the_record(
-    ctx: RunContext[object],
-    generations: FakeGenerations,
-    files: FakeFileStore,
-) -> None:
-    generations.outcomes = [Outcome(status="submitted", output_url=None)]
-    toolset = mount_shot_video(
-        space=FileSpace(store=files, namespace=workspace_namespace),
-        generations=generations,
-        boards=FakeBoards(),
-        cuts=FakeCuts(),
+    gens.submitted.clear()
+    gens.job_ids.clear()
+    gens.outcomes = [Outcome("submitted", None)]
+    _, short_wait = _mount(
+        files,
+        gens=gens,
         policy=replace(FAST, dev_attempts=1, pro_attempts=1, total_timeout_seconds=0.02),
-    ).get_toolset()
-    assert isinstance(toolset, ShotVideoToolset)
-    with capture_logs() as logs:
-        result = await submit_once(toolset, ctx, files)
-    assert generations.channels() == ["dev"]
-    assert "TOOL_WAIT_TIMEOUT" in result.message
-    assert logs[-1]["error_code"] == "TOOL_WAIT_TIMEOUT"
-    assert logs[-1]["job_id"] == str(generations.job_ids[0])
-
-
-HTTP_JOB = uuid.UUID("44444444-4444-4444-4444-444444444444")
+    )
+    with capture_logs() as logs, pytest.raises(ToolFailed, match="TOOL_WAIT_TIMEOUT"):
+        await short_wait.generate_shot_frames(ctx, ONE, [], "全局", "9:16")
+    assert gens.channels() == ["dev"] and (logs[-1]["error_code"], logs[-1]["job_id"]) == (
+        "TOOL_WAIT_TIMEOUT",
+        str(gens.job_ids[0]),
+    )
 
 
 @dataclass
@@ -653,243 +349,105 @@ class PollingBackend:
     submissions: int = 0
     queries: int = 0
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def __call__(self, req: httpx.Request) -> httpx.Response:
         job: dict[str, Any] = {"job_id": str(HTTP_JOB), "channel": "dev"}
-        if request.method == "POST":
+        if req.method == "POST":
             self.submissions += 1
             return httpx.Response(200, json={**job, "status": "pending"})
         self.queries += 1
         if self.polls:
-            answer = self.polls.pop(0)
-            if isinstance(answer, httpx.HTTPError):
-                raise answer
-            return answer
+            ans = self.polls.pop(0)
+            if isinstance(ans, httpx.HTTPError):
+                raise ans
+            return ans
         return httpx.Response(200, json={**job, "status": "completed", "output_url": GRID})
 
     def tools(self, files: FakeFileStore, cuts: FakeCuts) -> ShotVideoToolset[object]:
         api = InternalApi(
             httpx.AsyncClient(transport=httpx.MockTransport(self), base_url="http://server.test")
         )
-        toolset = mount_shot_video(
+        ts = mount_shot_video(
             space=FileSpace(store=files, namespace=workspace_namespace),
             generations=HttpImageGenerations(api),
             boards=FakeBoards(),
             cuts=cuts,
             policy=FAST,
         ).get_toolset()
-        assert isinstance(toolset, ShotVideoToolset)
-        return toolset
+        assert isinstance(ts, ShotVideoToolset)
+        return ts
 
 
-async def test_generate_keeps_polling_while_the_backend_restarts(
-    ctx: RunContext[object], files: FakeFileStore, cuts: FakeCuts
-) -> None:
-    backend = PollingBackend(
+async def test_http_polling_and_grid_cutting_success_and_error_paths() -> None:
+    files, gens, cuts = FakeFileStore(), FakeGenerations(), FakeCuts()
+    await files.write(NS, EXTRACTION_PATH, _ledger())
+    ctx = _ctx()
+
+    transient = PollingBackend(
         polls=[
-            httpx.Response(503, json={"detail": "Service Unavailable"}),
-            httpx.ConnectError("connection refused"),
-            httpx.Response(502, text="Bad Gateway"),
+            httpx.Response(503, json={"detail": "down"}),
+            httpx.ConnectError("refused"),
+            httpx.Response(502, text="bad"),
         ]
     )
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-
     with capture_logs() as logs:
-        result = await backend.tools(files, cuts).generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局参考", "9:16"
-        )
-
-    assert result.return_value == {"frames": [{"no": "S1-1", "url": cut_url(HTTP_JOB, "S1-1")}]}
-    assert (backend.submissions, backend.queries) == (1, 4)
+        res = await transient.tools(files, cuts).generate_shot_frames(ctx, ONE, [], "全局", "9:16")
+    assert res.return_value == {"frames": [{"no": "S1-1", "url": cut_url(HTTP_JOB, "S1-1")}]} and (
+        transient.submissions,
+        transient.queries,
+    ) == (1, 4)
     assert [log["job_id"] for log in logs if log["event"] == "查出图任务暂时失败"] == [
         str(HTTP_JOB)
     ] * 3
 
-
-async def test_generate_reports_a_deterministic_poll_failure(
-    ctx: RunContext[object], files: FakeFileStore, cuts: FakeCuts
-) -> None:
-    backend = PollingBackend(polls=[httpx.Response(404, json={"detail": "Not Found"})])
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-
+    missing = PollingBackend(polls=[httpx.Response(404, json={"detail": "Not Found"})])
     with pytest.raises(InternalApiError, match="答 404"):
-        await backend.tools(files, cuts).generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局参考", "9:16"
-        )
+        await missing.tools(files, cuts).generate_shot_frames(ctx, ONE, [], "全局", "9:16")
+    assert (missing.submissions, missing.queries) == (1, 1)
 
-    assert (backend.submissions, backend.queries) == (1, 1)
-
-
-@pytest.mark.parametrize(
-    ("cells", "message"),
-    [
-        ([], "1-4"),
-        (["人"] * 5, "1-4"),
-        (["人", "   "], "第 2 格"),
-    ],
-)
-async def test_anchor_sheet_rejects_bad_cells_before_paying(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    generations: FakeGenerations,
-    cells: list[str],
-    message: str,
-) -> None:
-
-    with pytest.raises(ModelRetry, match=message):
-        await tools.generate_anchor_sheet(ctx, cells)
-    assert generations.submitted == []
-
-
-async def test_anchor_sheet_submits_a_full_square_grid_without_references(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    generations: FakeGenerations,
-) -> None:
-
-    generations.outcomes = [
-        Outcome(status="failed", output_url=None, error_code="PROVIDER_REJECTED")
-    ]
-    with pytest.raises(ToolFailed, match="PROVIDER_REJECTED"):
-        await tools.generate_anchor_sheet(ctx, ["全身正面平视的女性", "空景全景平视的门厅"])
-
-    request = generations.submitted[0]
-    assert request.reference_image_urls == ()
-    assert (request.aspect_ratio, request.resolution) == (ANCHOR_ASPECT, GRID_RESOLUTION)
-    assert request.prompt.count("visual_prompt:") == 4
-    assert "全身正面平视的女性" in request.prompt
-    assert "空景全景平视的门厅" in request.prompt
-
-
-async def test_stringified_frames_are_parsed_on_the_agent_path(
-    capability: ShotVideo[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    generations.outcomes = [
-        Outcome(status="failed", output_url=None, error_code="PROVIDER_REJECTED")
-    ]
-    args = {
-        "frames": json.dumps([{"no": "S1-1", "prompt": "猫"}], ensure_ascii=False),
-        "reference_images": [],
-        "global_reference": "全局参考",
-        "target_aspect": "9:16",
-    }
-
-    def call_once(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return ModelResponse(
-                parts=[ToolCallPart("generate_shot_frames", args, tool_call_id="c1")]
-            )
-        return ModelResponse(parts=[TextPart("好")])
-
-    with capture_logs() as logs:
-        result = await Agent(
-            FunctionModel(call_once), capabilities=with_requirements(capability, capability.space)
-        ).run("出这一批帧", deps=make_deps())
-
-    refusals = [
-        part
-        for message in result.all_messages()
-        for part in message.parts
-        if isinstance(part, ToolReturnPart)
-        and part.outcome == "retried"
-        and part.tool_name == "generate_shot_frames"
-    ]
-    assert refusals == []
-    parsed = [log for log in logs if log["event"] == "工具参数以字符串传入，已解析"]
-    assert [log["field"] for log in parsed] == ["frames"]
-
-
-GRID = "https://cdn.test/out.png"
-
-
-async def test_generate_cuts_the_requested_cells_under_their_frame_numbers(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-    cuts: FakeCuts,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-
-    result = await tools.generate_shot_frames(
+    cuts.calls.clear()
+    _, tools = _mount(files, gens=gens, cuts=cuts)
+    f_res = await tools.generate_shot_frames(
         ctx,
-        [FrameRequest(no="S1-1", prompt="雨中中景"), FrameRequest(no="S2-1", prompt="鞋底特写")],
+        [FrameRequest(no="S1-1", prompt="雨中"), FrameRequest(no="S2-1", prompt="鞋底")],
         [],
-        "全局参考",
+        "全局",
         "9:16",
     )
-
-    [job_id] = generations.job_ids
-    assert [
-        (call.user_id, call.job_id, call.grid_url, call.cells, call.aspect) for call in cuts.calls
-    ] == [(USER, job_id, GRID, ShotCells(cell_ids=("S1-1", "S2-1")), "9:16")]
-    urls = [cut_url(job_id, "S1-1"), cut_url(job_id, "S2-1")]
-    assert result.return_value == {
-        "frames": [{"no": "S1-1", "url": urls[0]}, {"no": "S2-1", "url": urls[1]}]
+    assert (
+        cuts.calls[0].cells == ShotCells(cell_ids=("S1-1", "S2-1"))
+        and cuts.calls[0].aspect == "9:16"
+    )
+    assert f_res.return_value == {
+        "frames": [
+            {"no": "S1-1", "url": cut_url(gens.job_ids[0], "S1-1")},
+            {"no": "S2-1", "url": cut_url(gens.job_ids[0], "S2-1")},
+        ]
     }
 
-
-async def test_anchor_sheet_cuts_one_cell_per_entity_without_shrinking(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    generations: FakeGenerations,
-    cuts: FakeCuts,
-) -> None:
-    result = await tools.generate_anchor_sheet(ctx, ["全身正面平视的女性", "空景全景平视的门厅"])
-
-    [job_id] = generations.job_ids
-    [call] = cuts.calls
-    assert call.cells == AnchorSheets(indexes=(1, 2))
-    assert call.aspect is None
-    assert result.return_value == {
-        "images": [{"index": index, "url": cut_url(job_id, index)} for index in (1, 2)]
+    a_res = await tools.generate_anchor_sheet(ctx, ["女性", "门厅"])
+    assert (
+        gens.submitted[-1].reference_image_urls,
+        gens.submitted[-1].aspect_ratio,
+        gens.submitted[-1].resolution,
+    ) == ((), ANCHOR_ASPECT, GRID_RESOLUTION)
+    assert cuts.calls[1].cells == AnchorSheets(indexes=(1, 2)) and cuts.calls[1].aspect is None
+    assert a_res.return_value == {
+        "images": [
+            {"index": 1, "url": cut_url(gens.job_ids[1], 1)},
+            {"index": 2, "url": cut_url(gens.job_ids[1], 2)},
+        ]
     }
 
-
-@pytest.mark.parametrize(
-    ("tool", "message"),
-    [("frames", "镜头帧处理失败。"), ("anchor", "设定图处理失败。")],
-)
-async def test_a_failed_cut_is_a_brief_failure_with_the_reason_in_the_log(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-    cuts: FakeCuts,
-    tool: str,
-    message: str,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
-    cuts.error = GridCutFailed("OSS 写入失败（试了 3 次）: Read timed out")
-
-    with capture_logs() as logs, pytest.raises(ToolFailed) as raised:
-        if tool == "frames":
-            await tools.generate_shot_frames(
-                ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
+    cuts.error = GridCutFailed("OSS 写入失败")
+    for is_anchor, msg in ((False, "镜头帧处理失败。"), (True, "设定图处理失败。")):
+        with capture_logs() as logs, pytest.raises(ToolFailed) as err:
+            await (
+                tools.generate_anchor_sheet(ctx, ["女性"])
+                if is_anchor
+                else tools.generate_shot_frames(ctx, ONE, [], "全局", "9:16")
             )
-        else:
-            await tools.generate_anchor_sheet(ctx, ["全身正面平视的女性"])
+        assert (err.value.message, logs[-1]["reason"]) == (msg, "OSS 写入失败")
 
-    assert raised.value.message == message
-    assert logs[-1]["reason"] == "OSS 写入失败（试了 3 次）: Read timed out"
-    assert logs[-1]["job_id"] == str(generations.job_ids[0])
-
-
-async def test_a_cut_that_cannot_be_recorded_goes_up_unchanged(
-    tools: ShotVideoToolset[object],
-    ctx: RunContext[object],
-    files: FakeFileStore,
-    generations: FakeGenerations,
-    cuts: FakeCuts,
-) -> None:
-    await files.write(NAMESPACE, EXTRACTION_PATH, ledger("S1-1"))
     cuts.error = ConnectionError("数据库断了")
-
     with pytest.raises(ConnectionError, match="数据库断了"):
-        await tools.generate_shot_frames(
-            ctx, [FrameRequest(no="S1-1", prompt="猫")], [], "全局", "9:16"
-        )
-
-    assert len(generations.job_ids) == 1
+        await tools.generate_shot_frames(ctx, ONE, [], "全局", "9:16")

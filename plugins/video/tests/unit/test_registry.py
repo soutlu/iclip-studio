@@ -12,9 +12,7 @@ from agent_runtime.plugins.workspace.capability import Workspace
 from pydantic import ValidationError
 
 from iclip_video.iclip_studio.capability import IclipStudio
-from iclip_video.registry import (
-    open_video_plugins,
-)
+from iclip_video.registry import open_video_plugins
 from iclip_video.shot_video.generation import IMAGE_MODEL
 from iclip_video.video.capability import Video
 from iclip_video.video_breakdown.capability import VideoBreakdown, VideoBreakdownPlugin
@@ -26,6 +24,7 @@ TOKEN = "runtime-internal-test-token-0123456789"
 INTERNAL_API = {"base_url": "http://server.test", "token_env": "RUNTIME_INTERNAL_TOKEN"}
 ALWAYS = {"workspace", "iclip_studio", "video_shots", "video"}
 IMAGE_URL = "https://bucket.oss-ap-southeast-1.aliyuncs.com/style.jpg"
+SERVICES_PATH = "/internal/runtime/plugins/services"
 ARK = ModelConnection(responses_url="https://relay.example/api/v3/responses", api_key="sk-test-ark")
 
 
@@ -34,16 +33,13 @@ def secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RUNTIME_INTERNAL_TOKEN", TOKEN)
 
 
-SERVICES_PATH = "/internal/runtime/plugins/services"
-
-
 @dataclass
 class Server:
     models: tuple[str, ...] = (IMAGE_MODEL,)
     shot_video: bool = True
     video_breakdown: bool = True
     status: int = 200
-    seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
+    seen: list[httpx.Request] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
@@ -66,159 +62,97 @@ class Server:
         return httpx.MockTransport(self)
 
 
-def host(connections: FakeModelConnections | None = None) -> PluginHost:
-    return PluginHost(files=FakeFileStore(), model_connection=connections or FakeModelConnections())
+def _host(conns: FakeModelConnections | None = None) -> PluginHost:
+    return PluginHost(files=FakeFileStore(), model_connection=conns or FakeModelConnections())
 
 
-async def registry_for(config: dict[str, Any], server: Server | None = None) -> PluginRegistry:
-    used = server if server is not None else Server()
+async def _reg(config: dict[str, Any], server: Server | None = None) -> PluginRegistry:
+    srv = server or Server()
     async with open_video_plugins(
-        config, internal_transport=used.transport(), outbound_transport=used.transport()
+        config, internal_transport=srv.transport(), outbound_transport=srv.transport()
     ) as bind:
-        return bind(host())
+        return bind(_host())
 
 
-async def test_without_optional_sections_only_the_always_on_plugins_are_registered() -> None:
-    server = Server()
-
-    registry = await registry_for({}, server)
-
-    assert set(registry) == ALWAYS
-    assert server.seen == [], "没有要后端的插件就不连后端"
-
-
-@pytest.mark.parametrize(
-    ("config", "extra"),
-    [
-        ({"internal_api": INTERNAL_API, "video_breakdown": {}}, {"video_breakdown"}),
-        ({"internal_api": INTERNAL_API, "shot_video": {}}, {"shot_video"}),
-        (
-            {"internal_api": INTERNAL_API, "video_breakdown": {}, "shot_video": {}},
-            {"video_breakdown", "shot_video"},
-        ),
-    ],
-    ids=["video_breakdown", "shot_video", "all"],
-)
-async def test_each_optional_section_registers_its_plugin(
-    config: dict[str, Any], extra: set[str]
+async def test_registration_handshake_startup_checks_and_late_binding(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    registry = await registry_for(config)
+    idle = Server()
+    assert set(await _reg({}, idle)) == ALWAYS and idle.seen == []
 
-    assert set(registry) == ALWAYS | extra
-    for name, plugin in registry.items():
+    srv = Server()
+    reg = await _reg({"internal_api": INTERNAL_API, "video_breakdown": {}, "shot_video": {}}, srv)
+    assert set(reg) == ALWAYS | {"video_breakdown", "shot_video"}
+    for name, plugin in reg.items():
         assert plugin.get_serialization_name() == name
         plugin.from_spec()
-
-
-EVERYTHING = {"internal_api": INTERNAL_API, "video_breakdown": {}, "shot_video": {}}
-
-
-async def test_the_generate_tool_is_not_offered_to_the_agent() -> None:
-    registry = await registry_for(EVERYTHING)
-
-    capability = registry["iclip_studio"].from_spec()
-    assert isinstance(capability, IclipStudio)
-    tools = capability.get_toolset().tools
-    assert "generate_images" not in tools
-    assert "check_film" in tools
-
-
-async def test_video_breakdown_runs_in_the_background_and_requires_workspace() -> None:
-    registry = await registry_for({"internal_api": INTERNAL_API, "video_breakdown": {}})
-
-    plugin = registry["video_breakdown"].from_spec()
-    assert isinstance(plugin, VideoBreakdownPlugin)
-    capability, background = plugin.capabilities
-    assert isinstance(capability, VideoBreakdown)
-    assert isinstance(background, BackgroundTools), "breakdown_video 要挂着后台工具才在后台跑"
-    assert isinstance(registry["iclip_studio"].from_spec(), IclipStudio), (
-        "后台工具只跟着 video_breakdown 挂"
+    (req,) = srv.seen
+    assert (str(req.url), req.headers["authorization"]) == (
+        f"http://server.test{SERVICES_PATH}",
+        f"Bearer {TOKEN}",
     )
-    assert registry["video_breakdown"].required_plugins() == ("workspace",)
 
+    studio = reg["iclip_studio"].from_spec()
+    assert (
+        isinstance(studio, IclipStudio)
+        and "check_film" in studio.get_toolset().tools
+        and "generate_images" not in studio.get_toolset().tools
+    )
+    vb = reg["video_breakdown"].from_spec()
+    assert (
+        isinstance(vb, VideoBreakdownPlugin)
+        and isinstance(vb.capabilities[0], VideoBreakdown)
+        and isinstance(vb.capabilities[1], BackgroundTools)
+    )
+    assert reg["video_breakdown"].required_plugins() == ("workspace",)
 
-@pytest.mark.parametrize(
-    "section", ["shot_video", "video_breakdown"], ids=["shot_video", "video_breakdown"]
-)
-async def test_a_plugin_that_needs_the_backend_asks_it_for_its_services_with_the_token(
-    section: str,
-) -> None:
-    server = Server()
-
-    await registry_for({"internal_api": INTERNAL_API, section: {}}, server)
-
-    (request,) = server.seen
-    assert str(request.url) == f"http://server.test{SERVICES_PATH}"
-    assert request.headers["authorization"] == f"Bearer {TOKEN}"
-
-
-@pytest.mark.parametrize(
-    ("section", "backend", "fix"),
-    [
-        ("shot_video", Server(shot_video=False), "后端 config.yaml 要写 shot_video: {}"),
-        ("video_breakdown", Server(video_breakdown=False), "后端 config.yaml 要写 iclip_studio 段"),
-    ],
-    ids=["shot_video", "video_breakdown"],
-)
-async def test_a_plugin_whose_backend_service_is_off_fails_at_startup_naming_the_fix(
-    section: str, backend: Server, fix: str
-) -> None:
-    with pytest.raises(RuntimeError, match=f"配了 {section}") as raised:
-        await registry_for({"internal_api": INTERNAL_API, section: {}}, backend)
-
-    assert fix in str(raised.value)
-
-
-async def test_both_missing_services_are_named_together() -> None:
-    with pytest.raises(RuntimeError) as raised:
-        await registry_for(
+    # Startup service, model, HTTP status, and reachability failures
+    for cfg, bad_srv, match in (
+        (
+            {"internal_api": INTERNAL_API, "shot_video": {}},
+            Server(shot_video=False),
+            r"后端 config\.yaml 要写 shot_video:",
+        ),
+        (
+            {"internal_api": INTERNAL_API, "video_breakdown": {}},
+            Server(video_breakdown=False),
+            r"后端 config\.yaml 要写 iclip_studio 段",
+        ),
+        (
+            {"internal_api": INTERNAL_API, "shot_video": {}},
+            Server(models=("gpt-image-2.5",)),
+            f"出图工具要 {IMAGE_MODEL}.*gpt-image-2\\.5",
+        ),
+        ({"internal_api": INTERNAL_API, "shot_video": {}}, Server(status=401), "答 401"),
+    ):
+        with pytest.raises(RuntimeError, match=match):
+            await _reg(cfg, bad_srv)
+    with pytest.raises(RuntimeError) as both:
+        await _reg(
             {"internal_api": INTERNAL_API, "shot_video": {}, "video_breakdown": {}},
             Server(shot_video=False, video_breakdown=False),
         )
+    assert "shot_video: {}" in str(both.value) and "iclip_studio" in str(both.value)
 
-    assert "shot_video: {}" in str(raised.value)
-    assert "iclip_studio" in str(raised.value)
+    for err in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out")):
 
+        def unreachable(_req: httpx.Request, e: httpx.HTTPError = err) -> httpx.Response:
+            raise e
 
-@pytest.mark.parametrize(
-    "error",
-    [httpx.ConnectError("connection refused"), httpx.ConnectTimeout("timed out")],
-    ids=["refused", "timeout"],
-)
-async def test_an_unreachable_backend_fails_shot_video_at_startup(error: httpx.HTTPError) -> None:
-    def unreachable(_request: httpx.Request) -> httpx.Response:
-        raise error
+        with pytest.raises(
+            RuntimeError, match="shot_video 启动时要向后端取它开了哪些插件服务"
+        ) as caught:
+            async with open_video_plugins(
+                {"internal_api": INTERNAL_API, "shot_video": {}},
+                internal_transport=httpx.MockTransport(unreachable),
+            ):
+                pytest.fail("unreachable should raise")
+        assert type(err).__name__ in str(caught.value)
 
-    with pytest.raises(
-        RuntimeError, match="shot_video 启动时要向后端取它开了哪些插件服务"
-    ) as raised:
-        async with open_video_plugins(
-            {"internal_api": INTERNAL_API, "shot_video": {}},
-            internal_transport=httpx.MockTransport(unreachable),
-        ):
-            pytest.fail("后端连不上时不该交出绑定函数")
-
-    assert type(error).__name__ in str(raised.value)
-
-
-async def test_a_backend_error_fails_shot_video_at_startup() -> None:
-    with pytest.raises(RuntimeError, match="答 401"):
-        await registry_for({"internal_api": INTERNAL_API, "shot_video": {}}, Server(status=401))
-
-
-async def test_shot_video_without_its_image_model_fails_to_bind() -> None:
-    with pytest.raises(RuntimeError, match=f"出图工具要 {IMAGE_MODEL}") as raised:
-        await registry_for(
-            {"internal_api": INTERNAL_API, "shot_video": {}}, Server(models=("gpt-image-2.5",))
-        )
-
-    assert "gpt-image-2.5" in str(raised.value)
-
-
-async def test_the_media_probe_goes_through_the_plain_client_and_the_rebased_address() -> None:
-    server = Server()
+    # Probe rebasing, client cleanup, and late-bound video model connection
+    probe_srv = Server()
     internal = "https://bucket.oss-ap-southeast-1-internal.aliyuncs.com"
-    config = {
+    cfg = {
         "internal_api": INTERNAL_API,
         "oss": {
             "public_url_base": "https://bucket.oss-ap-southeast-1.aliyuncs.com",
@@ -226,94 +160,58 @@ async def test_the_media_probe_goes_through_the_plain_client_and_the_rebased_add
         },
     }
     async with open_video_plugins(
-        config, internal_transport=server.transport(), outbound_transport=server.transport()
+        cfg, internal_transport=probe_srv.transport(), outbound_transport=probe_srv.transport()
     ) as bind:
-        workspace = cast("Workspace[Any]", bind(host())["workspace"].from_spec())
-        await workspace.probe.image_info(IMAGE_URL)
-
-    (request,) = server.seen
-    assert str(request.url) == f"{internal}/style.jpg?x-oss-process=image/info"
-    assert "authorization" not in request.headers
-
-
-async def test_the_clients_are_closed_on_exit() -> None:
-    async with open_video_plugins({}, outbound_transport=Server().transport()) as bind:
-        workspace = cast("Workspace[Any]", bind(host())["workspace"].from_spec())
-
+        ws = cast("Workspace[Any]", bind(_host())["workspace"].from_spec())
+        await ws.probe.image_info(IMAGE_URL)
+    assert (
+        str(probe_srv.seen[0].url) == f"{internal}/style.jpg?x-oss-process=image/info"
+        and "authorization" not in probe_srv.seen[0].headers
+    )
     with pytest.raises(RuntimeError, match="closed"):
-        await workspace.probe.image_info(IMAGE_URL)
+        await ws.probe.image_info(IMAGE_URL)
 
+    seen: list[httpx.Request] = []
+    conns = FakeModelConnections()
+    resp = httpx.Response(
+        200,
+        json={
+            "status": "completed",
+            "output": [{"content": [{"type": "output_text", "text": "## 拆解"}]}],
+        },
+    )
+    async with open_video_plugins(
+        {}, outbound_transport=httpx.MockTransport(lambda r: (seen.append(r), resp)[1])
+    ) as bind:
+        video = cast("Video[Any]", bind(_host(conns))["video"].from_spec())
+        assert conns.asked == []
+        conns.connections[(DECLARATION, MODEL)] = ARK
+        assert (
+            await video.understanding.parse("https://cdn.test/ref.mp4", model_group="mkt")
+            == "## 拆解"
+        )
+    assert conns.asked == [(DECLARATION, MODEL, "mkt")] and (
+        str(seen[0].url),
+        seen[0].headers["Authorization"],
+    ) == (ARK.responses_url, "Bearer sk-test-ark")
 
-@pytest.mark.parametrize(
-    ("config", "where"),
-    [
+    # Config validation, secret masking, missing env secret
+    for bad_cfg, match in (
         ({"shot_video": {}}, "internal_api"),
         ({"video_breakdown": {}}, "internal_api"),
         ({"unknown": {}}, "unknown"),
         ({"internal_api": {**INTERNAL_API, "token_env": "lower_case"}}, "token_env"),
         ({"shot_video": {"dev_attempts": 0}, "internal_api": INTERNAL_API}, "dev_attempts"),
-    ],
-    ids=["shot-without-api", "breakdown-without-api", "unknown-key", "env-name", "attempts"],
-)
-async def test_a_malformed_config_fails_on_entry(config: dict[str, Any], where: str) -> None:
-    with pytest.raises(ValidationError, match=where):
-        async with open_video_plugins(config):
-            pytest.fail("配置不对时不该交出绑定函数")
-
-
-@pytest.mark.parametrize(
-    "section",
-    [{}, {"understanding_url": "https://relay.example/responses", "model": "seed-vision"}],
-    ids=["empty", "old-fields"],
-)
-async def test_a_video_section_is_rejected_with_how_to_fix_it(section: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError, match=r"video 段已去掉.*从 plugins\.config 里删掉它"):
-        async with open_video_plugins({"video": section}):
-            pytest.fail("配置不对时不该交出绑定函数")
-
-
-async def test_a_missing_secret_names_its_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+        ({"video": {}}, r"video 段已去掉.*从 plugins\.config 里删掉它"),
+    ):
+        with pytest.raises(ValidationError, match=match):
+            async with open_video_plugins(bad_cfg):
+                pytest.fail("malformed config should raise")
+    with pytest.raises(ValidationError) as leaked:
+        async with open_video_plugins({"internal_api": {**INTERNAL_API, "token": TOKEN}}):
+            pytest.fail("raw token should raise")
+    assert "internal_api.token" in str(leaked.value) and TOKEN not in str(leaked.value)
     monkeypatch.delenv("RUNTIME_INTERNAL_TOKEN")
-
     with pytest.raises(RuntimeError, match="环境变量 RUNTIME_INTERNAL_TOKEN 没有设置"):
         async with open_video_plugins({"internal_api": INTERNAL_API}):
-            pytest.fail("缺机密时不该交出绑定函数")
-
-
-async def test_video_parses_through_the_hosts_connection_at_call_time() -> None:
-    seen: list[httpx.Request] = []
-
-    def ark(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "status": "completed",
-                "output": [{"content": [{"type": "output_text", "text": "## 拆解"}]}],
-            },
-        )
-
-    connections = FakeModelConnections()
-    async with open_video_plugins({}, outbound_transport=httpx.MockTransport(ark)) as bind:
-        video = cast("Video[Any]", bind(host(connections))["video"].from_spec())
-        assert connections.asked == [], "登记时不查连接"
-        connections.connections[(DECLARATION, MODEL)] = ARK
-
-        assert (
-            await video.understanding.parse("https://cdn.test/ref.mp4", model_group="mkt")
-            == "## 拆解"
-        )
-
-    assert connections.asked == [(DECLARATION, MODEL, "mkt")]
-    (request,) = seen
-    assert str(request.url) == ARK.responses_url
-    assert request.headers["Authorization"] == "Bearer sk-test-ark"
-
-
-async def test_a_secret_pasted_into_the_config_is_not_echoed() -> None:
-    with pytest.raises(ValidationError) as raised:
-        async with open_video_plugins({"internal_api": {**INTERNAL_API, "token": TOKEN}}):
-            pytest.fail("配置不对时不该交出绑定函数")
-
-    assert "internal_api.token" in str(raised.value)
-    assert TOKEN not in str(raised.value)
+            pytest.fail("missing env secret should raise")

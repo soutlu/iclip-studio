@@ -16,6 +16,9 @@ from iclip.platform.media.codec import (
     MediaCodec,
     detect_codec,
 )
+from iclip.platform.media.errors import MediaError
+from iclip.platform.media.probe import probe_remote_duration_ms
+from iclip.platform.media.process import run as run_media_process
 
 
 @dataclass
@@ -24,56 +27,45 @@ class FakeFfmpeg:
     ran: list[list[str]] = field(default_factory=list)
 
     def __call__(self, args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
-        command = list(args)
-        self.ran.append(command)
-        codec = _codec_of(command)
+        cmd = list(args)
+        self.ran.append(cmd)
+        codec = _codec_of(cmd)
         if codec in self.broken:
-            return subprocess.CompletedProcess(command, 1, b"", f"{codec} 起不来".encode())
-        return subprocess.CompletedProcess(command, 0, b"", b"")
+            return subprocess.CompletedProcess(cmd, 1, b"", f"{codec} 起不来".encode())
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
 
-def _codec_of(command: Sequence[str]) -> str:
-    if "-c:v" in command:
-        encoder = command[command.index("-c:v") + 1]
-        return next(
-            codec.name for codec in (*HARDWARE_CANDIDATES, SOFTWARE) if encoder in codec.encode
+def _codec_of(cmd: Sequence[str]) -> str:
+    if "-c:v" in cmd:
+        enc = cmd[cmd.index("-c:v") + 1]
+        return next(c.name for c in (*HARDWARE_CANDIDATES, SOFTWARE) if enc in c.encode)
+    return Path(cmd[cmd.index("-i") + 1]).stem
+
+
+async def test_detect_codec_selection_fallback_and_process_probe_guards() -> None:
+    first_ok = FakeFfmpeg()
+    assert detect_codec(run=first_ok) is VIDEOTOOLBOX and not any(
+        "h264_nvenc" in c for c in first_ok.ran
+    )
+
+    with capture_logs() as logs:
+        assert detect_codec(run=FakeFfmpeg(broken=frozenset({VIDEOTOOLBOX.name}))) is NVENC
+    rej = [log for log in logs if log["event"] == "硬件编解码不可用"]
+    assert [log["codec"] for log in rej] == [VIDEOTOOLBOX.name] and "videotoolbox 起不来" in rej[0][
+        "reason"
+    ]
+
+    with capture_logs() as logs:
+        assert (
+            detect_codec(run=FakeFfmpeg(broken=frozenset({VIDEOTOOLBOX.name, NVENC.name})))
+            is SOFTWARE
         )
-    return Path(command[command.index("-i") + 1]).stem
+    assert [log["log_level"] for log in logs] == ["info", "info", "warning"] and logs[-1][
+        "tried"
+    ] == [VIDEOTOOLBOX.name, NVENC.name]
 
-
-def test_the_first_candidate_that_passes_is_chosen() -> None:
-    fake = FakeFfmpeg(broken=frozenset({VIDEOTOOLBOX.name}))
-
-    with capture_logs() as logs:
-        chosen = detect_codec(run=fake)
-
-    assert chosen is NVENC
-    rejected = [log for log in logs if log["event"] == "硬件编解码不可用"]
-    assert [log["codec"] for log in rejected] == [VIDEOTOOLBOX.name]
-    assert "videotoolbox 起不来" in rejected[0]["reason"], "原因带上 ffmpeg 的报错"
-
-
-def test_a_passing_candidate_stops_the_search() -> None:
     fake = FakeFfmpeg()
-
-    assert detect_codec(run=fake) is VIDEOTOOLBOX
-    assert not any("h264_nvenc" in command for command in fake.ran), "选中了就不再往下试"
-
-
-def test_when_every_candidate_fails_software_is_used_with_a_warning() -> None:
-    fake = FakeFfmpeg(broken=frozenset({VIDEOTOOLBOX.name, NVENC.name}))
-
-    with capture_logs() as logs:
-        chosen = detect_codec(run=fake)
-
-    assert chosen is SOFTWARE
-    assert [log["log_level"] for log in logs] == ["info", "info", "warning"]
-    assert logs[-1]["tried"] == [VIDEOTOOLBOX.name, NVENC.name]
-
-
-def test_a_candidate_that_cannot_decode_its_own_output_is_rejected() -> None:
-    fake = FakeFfmpeg()
-    failing_decode = MediaCodec(
+    bad_dec = MediaCodec(
         name="no-decode",
         hardware=True,
         decode=("-hwaccel", "none-here"),
@@ -81,30 +73,31 @@ def test_a_candidate_that_cannot_decode_its_own_output_is_rejected() -> None:
         concurrency=4,
     )
 
-    def run(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
-        if "-hwaccel" in args:
-            return subprocess.CompletedProcess(list(args), 1, b"", b"Device creation failed")
-        return fake(args)
+    def fail_decode(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+        return (
+            subprocess.CompletedProcess(list(args), 1, b"", b"Device creation failed")
+            if "-hwaccel" in args
+            else fake(args)
+        )
 
     with capture_logs() as logs:
-        chosen = detect_codec([failing_decode], run=run)
+        assert detect_codec([bad_dec], run=fail_decode) is SOFTWARE
+    rej = [log for log in logs if log["event"] == "硬件编解码不可用"]
+    assert (
+        [log["codec"] for log in rej] == ["no-decode"]
+        and "解码" in rej[0]["reason"]
+        and "Device creation failed" in rej[0]["reason"]
+    )
 
-    assert chosen is SOFTWARE
-    rejected = [log for log in logs if log["event"] == "硬件编解码不可用"]
-    assert [log["codec"] for log in rejected] == ["no-decode"]
-    assert "解码" in rejected[0]["reason"]
-    assert "Device creation failed" in rejected[0]["reason"]
+    for err in (FileNotFoundError("ffmpeg"), subprocess.TimeoutExpired("ffmpeg", 30)):
 
+        def boom(_args: Sequence[str], e: Exception = err) -> subprocess.CompletedProcess[bytes]:
+            raise e
 
-@pytest.mark.parametrize(
-    "error",
-    [FileNotFoundError("ffmpeg"), subprocess.TimeoutExpired("ffmpeg", 30)],
-    ids=["missing", "timeout"],
-)
-def test_a_command_that_cannot_run_rejects_the_candidate_instead_of_crashing(
-    error: Exception,
-) -> None:
-    def run(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
-        raise error
+        assert detect_codec(run=boom) is SOFTWARE
 
-    assert detect_codec(run=run) is SOFTWARE
+    with pytest.raises(MediaError, match="/nonexistent/ffmpeg"):
+        await run_media_process(["/nonexistent/ffmpeg", "-version"], timeout=5.0)
+    for url in ("file:///etc/passwd", "http://"):
+        with pytest.raises(MediaError):
+            await probe_remote_duration_ms(url)

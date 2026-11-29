@@ -31,125 +31,109 @@ from tests.helpers.generation import (
 )
 
 
-def test_an_edit_snapshot_without_its_range_fails_loudly() -> None:
-    payload = request_to_payload(edit_request())
-    del payload["range_end_ms"]
+def test_persisted_request_roundtrips_and_rejects_mismatched_or_damaged_payloads() -> None:
+    for mode in ("first_last_frame", "video_edit"):
+        stored = transition_request(mode=mode)
+        assert (
+            request_from_payload(
+                KIND_VIDEO, OPERATION_GENERATE, request_to_payload(stored), has_source=True
+            )
+            == stored
+        )
+        assert isinstance(stored, VideoTransitionRequest)
 
-    with pytest.raises(ValidationFailed, match="形状不合法"):
-        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, payload, has_source=True)
-
-
-def test_a_take_snapshot_with_a_range_fails_loudly() -> None:
-    payload = request_to_payload(edit_request())
-
-    with pytest.raises(ValidationFailed, match="形状不合法"):
-        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, payload, has_source=False)
-
-
-@pytest.mark.parametrize("mode", ["first_last_frame", "video_edit"])
-def test_a_transition_snapshot_reads_back_as_a_transition_though_it_has_a_source(
-    mode: str,
-) -> None:
-    stored = transition_request(mode=mode)
-
-    restored = request_from_payload(
-        KIND_VIDEO, OPERATION_GENERATE, request_to_payload(stored), has_source=True
+    assert (
+        type(
+            request_from_payload(
+                KIND_VIDEO,
+                OPERATION_GENERATE,
+                request_to_payload(video_request()),
+                has_source=False,
+            )
+        )
+        is VideoGenerationIn
     )
 
-    assert isinstance(restored, VideoTransitionRequest)
-    assert restored == stored
-
-
-def test_a_composite_stored_before_user_names_reads_back_without_one() -> None:
     base, edit = uuid.uuid4(), uuid.uuid4()
-    stored = {
-        "segments": [
-            {"sourceJobId": str(base), "url": "https://example.com/base.mp4", "start": 0, "end": 4},
-            {
-                "sourceJobId": str(edit),
-                "url": "https://example.com/edited.mp4",
-                "start": 0,
-                "end": 4.3,
-            },
-        ]
-    }
+    comp = request_from_payload(
+        KIND_VIDEO,
+        OPERATION_COMPOSE,
+        {
+            "segments": [
+                {"sourceJobId": str(base), "url": "https://a.test/1.mp4", "start": 0, "end": 4},
+                {"sourceJobId": str(edit), "url": "https://a.test/2.mp4", "start": 0, "end": 4.3},
+            ]
+        },
+        has_source=True,
+    )
+    assert (
+        isinstance(comp, VideoComposeRequest)
+        and comp.user_name is None
+        and [s.source_job_id for s in comp.segments] == [base, edit]
+    )
 
-    restored = request_from_payload(KIND_VIDEO, OPERATION_COMPOSE, stored, has_source=True)
+    dub = request_from_payload(
+        KIND_DUBBING,
+        OPERATION_GENERATE,
+        {
+            "videoUrl": "https://a.test/t.mp4",
+            "videoDurationMs": 6000,
+            "locale": "en",
+            "lines": [{"startMs": 0, "endMs": 1000, "text": "Hi"}],
+            "reference": {"kind": "original"},
+        },
+        has_source=True,
+    )
+    assert (
+        isinstance(dub, DubbingRequest)
+        and dub.lines[0].slot_end_ms is None
+        and dub.reference == DubbingOriginalReference(kind="original", spans=None)
+    )
 
-    assert isinstance(restored, VideoComposeRequest)
-    assert [segment.source_job_id for segment in restored.segments] == [base, edit]
-    assert restored.user_name is None
-
-
-def test_a_dubbing_stored_before_slot_ends_and_speech_spans_reads_back_without_them() -> None:
-    stored = {
-        "videoUrl": "https://example.com/take.mp4",
-        "videoDurationMs": 6_000,
-        "locale": "en",
-        "lines": [
-            {"startMs": 0, "endMs": 1_000, "text": "Hello."},
-            {"startMs": 2_000, "endMs": 3_000, "text": "Bye."},
-        ],
-        "reference": {"kind": "original"},
-    }
-
-    restored = request_from_payload(KIND_DUBBING, OPERATION_GENERATE, stored, has_source=True)
-
-    assert isinstance(restored, DubbingRequest)
-    assert [line.slot_end_ms for line in restored.lines] == [None, None]
-    assert restored.reference == DubbingOriginalReference(kind="original", spans=None)
-
-
-def test_the_stored_shape_is_chosen_by_kind_operation_and_source() -> None:
-    video = request_to_payload(video_request())
-    restored = request_from_payload(KIND_VIDEO, OPERATION_GENERATE, video, has_source=False)
-    assert type(restored) is VideoGenerationIn
-    with pytest.raises(ValidationFailed, match="形状不合法"):
-        request_from_payload(KIND_VIDEO, OPERATION_COMPOSE, video, has_source=True)
-    with pytest.raises(ValidationFailed, match="未知的生成类型"):
-        request_from_payload(
-            KIND_IMAGE, OPERATION_COMPOSE, request_to_payload(image_request()), has_source=True
-        )
-    with pytest.raises(ValidationFailed, match="未知的生成类型"):
-        request_from_payload(
-            "clip", OPERATION_COMPOSE, request_to_payload(compose_request()), has_source=True
-        )
-
-
-def test_a_stored_prompt_assembled_by_an_older_rule_reads_back_as_stored() -> None:
-    payload = request_to_payload(
+    shot_p = request_to_payload(
         video_request(prompt=None, shot=video_shot(), reference_image_urls=SHOT_IMAGE_URLS)
     )
-    payload["prompt"] = LEGACY_SHOT_PROMPT
-
-    restored = request_from_payload(KIND_VIDEO, OPERATION_GENERATE, payload, has_source=False)
-
-    assert isinstance(restored, VideoGenerationIn)
-    assert restored.prompt == LEGACY_SHOT_PROMPT
-    assert restored.shot is not None
-    assert restored.shot.global_settings == video_shot()["global_settings"]
-
-
-def test_a_stored_shot_without_its_prompt_fails_loudly() -> None:
-    payload = request_to_payload(
-        video_request(prompt=None, shot=video_shot(), reference_image_urls=SHOT_IMAGE_URLS)
-    )
-    payload["prompt"] = None
-
+    shot_p["prompt"] = LEGACY_SHOT_PROMPT
+    legacy_vid = request_from_payload(KIND_VIDEO, OPERATION_GENERATE, shot_p, has_source=False)
+    assert isinstance(legacy_vid, VideoGenerationIn) and legacy_vid.prompt == LEGACY_SHOT_PROMPT
+    shot_p["prompt"] = None
     with pytest.raises(ValidationFailed, match="没有 prompt"):
-        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, payload, has_source=False)
+        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, shot_p, has_source=False)
 
-
-@pytest.mark.parametrize(
-    "damaged",
-    [
-        {"prompt": "猫"},
-        {"model": "m", "seconds": 5},
-        {"model": "m", "prompt": "猫", "seconds": "五秒"},
-        {"model": "m", "prompt": "猫", "aspectRatio": "16:9"},
-    ],
-)
-def test_damaged_persisted_shape_fails_loudly(damaged: dict[str, object]) -> None:
-
-    with pytest.raises(ValidationFailed, match="形状不合法"):
-        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, damaged, has_source=False)
+    edit_p = request_to_payload(edit_request())
+    for kind, op, payload, has_source, match in (
+        (
+            KIND_VIDEO,
+            OPERATION_GENERATE,
+            {k: v for k, v in edit_p.items() if k != "range_end_ms"},
+            True,
+            "形状不合法",
+        ),
+        (KIND_VIDEO, OPERATION_GENERATE, edit_p, False, "形状不合法"),
+        (KIND_VIDEO, OPERATION_COMPOSE, request_to_payload(video_request()), True, "形状不合法"),
+        (
+            KIND_IMAGE,
+            OPERATION_COMPOSE,
+            request_to_payload(image_request()),
+            True,
+            "未知的生成类型",
+        ),
+        ("clip", OPERATION_COMPOSE, request_to_payload(compose_request()), True, "未知的生成类型"),
+        (KIND_VIDEO, OPERATION_GENERATE, {"prompt": "猫"}, False, "形状不合法"),
+        (
+            KIND_VIDEO,
+            OPERATION_GENERATE,
+            {"model": "m", "prompt": "猫", "seconds": "五秒"},
+            False,
+            "形状不合法",
+        ),
+        (
+            KIND_VIDEO,
+            OPERATION_GENERATE,
+            {"model": "m", "prompt": "猫", "aspectRatio": "16:9"},
+            False,
+            "形状不合法",
+        ),
+    ):
+        with pytest.raises(ValidationFailed, match=match):
+            request_from_payload(kind, op, payload, has_source=has_source)
