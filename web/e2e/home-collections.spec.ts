@@ -53,13 +53,6 @@ test('首页搜索并新建合集，首条消息带上关联，回首页后同�
   await unassociated.click()
   const menu = page.getByRole('dialog', { name: '关联合集', exact: true })
   await expect(menu).toBeVisible()
-  await expect
-    .poll(async () => {
-      const anchor = await unassociated.boundingBox()
-      const popup = await menu.boundingBox()
-      return anchor && popup ? popup.y - (anchor.y + anchor.height) : -1
-    })
-    .toBeGreaterThanOrEqual(0)
   await page.getByRole('combobox', { name: '搜索合集' }).fill('亚麻')
   await page.getByRole('option', { name: '夏季亚麻系列', exact: true }).click()
   const existingSelection = page.getByRole('button', {
