@@ -50,10 +50,10 @@ export const checkE2eCommand = (): void => {
   if (bare) stop(`本地不整套跑端到端测试。${narrowRunHint(NOUN, EXAMPLE)}`)
 }
 
-/** 用例加载完后按实际选中的条数拦；`--list` 也会走到这里，那时不拦。 */
+/** 用例加载完后按实际选中的条数拦；CI 上、解锁时不拦，`--list` 也会走到这里，同样不拦。 */
 export default class E2eTestLimitReporter implements Reporter {
   onBegin(_config: unknown, suite: Suite): void {
-    if (process.argv.includes('--list')) return
+    if (!isTestRunLimited() || process.argv.includes('--list')) return
     const selected = suite.allTests().length
     if (selected <= MAX_TESTS) return
     stop(

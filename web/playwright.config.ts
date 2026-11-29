@@ -1,7 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { checkE2eCommand } from './vite/e2e-test-limit.ts'
 import { resolveMockPort } from './vite/mock-port.ts'
-import { isTestRunLimited } from './vite/test-run-limit.ts'
 
 checkE2eCommand()
 
@@ -17,9 +16,8 @@ export default defineConfig({
   fullyParallel: true,
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   // 数用例的 reporter 排在前面：超限时在 list 打出「Running N tests」之前就退出。
-  reporter: CI
-    ? 'github'
-    : [...(isTestRunLimited() ? [['./vite/e2e-test-limit.ts'] as const] : []), ['list']],
+  // 它在哪里都注册、要不要拦由它自己判断，这样 knip 在本地和 CI 看到的引用一致。
+  reporter: [['./vite/e2e-test-limit.ts'], [CI ? 'github' : 'list']],
   retries: CI ? 1 : 0,
   // CI 机器 4 核；用例之间靠各自的浏览器上下文与 MSW 隔离，可以并行。
   workers: CI ? 3 : undefined,
