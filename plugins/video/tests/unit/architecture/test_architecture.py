@@ -27,6 +27,13 @@ FRAMEWORK_FENCES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("procrastinate",): (),
 }
 
+MAX_EFFECTIVE_TEST_LINES = 800
+# 超线存量按登记时的有效行数封顶，只减不增。
+OVERSIZED_TEST_FILES: dict[str, int] = {
+    "tests/unit/test_film_runtime.py": 1093,
+    "tests/unit/test_film_studio.py": 852,
+}
+
 
 def _python_files(root: Path) -> list[Path]:
     return sorted(root.rglob("*.py"))
@@ -41,6 +48,11 @@ def _imported_top_levels(path: Path) -> set[str]:
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             found.add(node.module.split(".")[0])
     return found
+
+
+def _effective_lines(path: Path) -> int:
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return sum(1 for line in lines if line and not line.startswith("#"))
 
 
 def test_plugins_never_import_the_server() -> None:
@@ -77,3 +89,26 @@ def test_no_silent_exception_fallbacks() -> None:
             elif len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
                 violations.append(f"{rel}:{node.lineno} except: pass")
     assert not violations, "\n".join(violations)
+
+
+def test_test_files_within_line_limit() -> None:
+    over: list[str] = []
+    for path in _python_files(TESTS):
+        rel = path.relative_to(PROJECT).as_posix()
+        limit = OVERSIZED_TEST_FILES.get(rel, MAX_EFFECTIVE_TEST_LINES)
+        count = _effective_lines(path)
+        if count > limit:
+            over.append(f"{rel}: {count} 行，上限 {limit}")
+    assert not over, "测试文件有效行超过上限，按行为拆成小文件:\n" + "\n".join(over)
+
+
+def test_oversized_test_registry_is_current() -> None:
+    stale = sorted(
+        rel
+        for rel in OVERSIZED_TEST_FILES
+        if not (PROJECT / rel).exists()
+        or _effective_lines(PROJECT / rel) <= MAX_EFFECTIVE_TEST_LINES
+    )
+    assert not stale, (
+        f"{stale} 已删除或降到 {MAX_EFFECTIVE_TEST_LINES} 行以内，把它们从 OVERSIZED_TEST_FILES 删掉"
+    )
