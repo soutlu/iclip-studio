@@ -21,6 +21,7 @@ export function BeatMarks({
       {beats.map((beat) => (
         <span
           className={cn('wf-beat', beat.strong && 'is-strong')}
+          data-strong={beat.strong ? 'true' : undefined}
           key={beat.ms}
           style={{ left: msToPx(beat.ms - startMs, pps) }}
         />

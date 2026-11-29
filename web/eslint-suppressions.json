@@ -14,22 +14,7 @@
       "count": 1
     }
   },
-  "src/features/auth/components/cue-user-menu.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/features/conversations/components/sidebar-row-editor.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/features/conversations/conversations.unread.test.ts": {
-    "no-restricted-syntax": {
-      "count": 5
-    }
-  },
-  "src/features/library/references.api.test.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -49,49 +34,9 @@
       "count": 1
     }
   },
-  "src/features/storyboard/final-cut/final-cut-editor-captions.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/features/storyboard/final-cut/final-cut-editor-timeline.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
-  "src/features/storyboard/final-cut/final-cut.api.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/features/storyboard/final-cut/preview-transport.tsx": {
     "no-restricted-imports": {
       "count": 1
-    }
-  },
-  "src/features/storyboard/final-cut/use-dubbing.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
-  "src/features/storyboard/final-cut/use-film-session.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/features/storyboard/final-cut/use-voice-control.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/features/storyboard/use-shots-draft.test.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/features/storyboard/use-submit-lock.test.ts": {
-    "no-restricted-syntax": {
-      "count": 6
     }
   },
   "src/features/storyboard/video-editor/duration-slider.tsx": {

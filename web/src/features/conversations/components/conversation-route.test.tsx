@@ -126,7 +126,10 @@ const queuedPrompt = (promptId: string, text: string) => ({
 })
 
 describe('ConversationRoute', () => {
-  it('输入框的连接器按这段对话问服务，不带 Agent', async () => {
+  it('输入框的连接器按这段对话问服务，不带 Agent；无上传权限时不显示添加附件', async () => {
+    loginAs(mockAuthUser, {
+      permissions: mockAuthUser.permissions.filter((permission) => permission !== 'uploads:write'),
+    })
     const conversation = addMockConversation('首帧吸引力调研')
     conversation.agentId = 'replica'
     setMockMcpConnections({ agents: { replica: ['pickfu'] } })
@@ -137,6 +140,7 @@ describe('ConversationRoute', () => {
     expect(
       within(await screen.findByRole('menu')).getByRole('menuitem', { name: '连接 PickFu' }),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加附件' })).not.toBeInTheDocument()
     expect(mockMcpConnectionQueries()).toEqual([`?conversationId=${conversation.id}`])
   })
 

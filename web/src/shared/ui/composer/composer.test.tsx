@@ -815,4 +815,24 @@ describe('Composer 的附件预览补充', () => {
     expect(within(tip).getByText('参考图 · 600 × 800')).toBeInTheDocument()
     expect(within(tip).queryByRole('group', { name: '拖动选择保留的部分' })).toBeNull()
   })
+
+  it('删掉上传中的图片附件会释放本地 blob 预览地址，晚到的上传结果不再回填', async () => {
+    const createObjectURL = vi.fn(() => 'blob:mock-preview-1')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
+    try {
+      await renderWithProviders(<Composer attachmentsEnabled onSubmit={vi.fn()} />)
+      pasteFilesIntoComposer(editor(), [imageFile()])
+      expect(within(editor()).getByText('截图.png')).toBeInTheDocument()
+      const user = userEvent.setup()
+      await user.click(editor())
+      await user.keyboard('{Backspace}')
+      await waitFor(() => expect(within(editor()).queryByText('截图.png')).not.toBeInTheDocument())
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview-1')
+    } finally {
+      delete (URL as unknown as Record<string, unknown>)['createObjectURL']
+      delete (URL as unknown as Record<string, unknown>)['revokeObjectURL']
+    }
+  })
 })

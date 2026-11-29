@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from '@/shared/ui/toast'
-import type { ArtifactRendererProps } from '@/shared/workbench'
+import { workspaceQueryKeys, type ArtifactRendererProps } from '@/shared/workbench'
 import { pasteFilesIntoComposer, pasteTextIntoComposer } from '@/testing/editor'
 import { USER_QUERY_KEY } from '@/shared/auth/session'
 import { loginAs, mockAuthUser } from '@/testing/mocks/handlers'
@@ -51,14 +51,19 @@ const provide = (document = fixture) => {
   let version = 1
   let saveError = false
   let saveDelay: Promise<void> | undefined
-  const writes: { content: string; path: string }[] = []
+  let readDelay: Promise<void> | undefined
+  const reads: number[] = []
+  const writes: { content: string; expectedVersion: number; path: string }[] = []
   const submissions: unknown[] = []
   const events: string[] = []
   server.use(
-    http.get('*/api/conversations/:conversationId/workspace/file', ({ request }) => {
+    http.get('*/api/conversations/:conversationId/workspace/file', async ({ request }) => {
       if (new URL(request.url).searchParams.get('path') !== PATH)
         return HttpResponse.json({ detail: '文件不存在' }, { status: 404 })
-      return HttpResponse.json({ file: { path: PATH, content: JSON.stringify(stored), version } })
+      const snapshot = { content: JSON.stringify(stored), path: PATH, version }
+      reads.push(snapshot.version)
+      await readDelay
+      return HttpResponse.json({ file: snapshot })
     }),
     http.put('*/api/conversations/:conversationId/workspace/file', async ({ request }) => {
       const body = (await request.json()) as {
@@ -92,10 +97,14 @@ const provide = (document = fixture) => {
     }),
   )
   return {
+    reads,
     writes,
     submissions,
     events,
-    delaySave: (delay: Promise<void>) => {
+    delayRead: (delay: Promise<void> | undefined) => {
+      readDelay = delay
+    },
+    delaySave: (delay: Promise<void> | undefined) => {
       saveDelay = delay
     },
     removeLastScene: () => {
@@ -125,11 +134,15 @@ const provide = (document = fixture) => {
       stored.aspect_ratio = '16:9'
       version += 1
     },
-    changeRemote: () => {
-      stored.shots = stored.shots.map((shot) => ({
-        ...shot,
-        prompt: { ...shot.prompt, global_settings: '远端改动 @Image1。' },
-      }))
+    changeRemote: (shotIndex?: number) => {
+      stored.shots = stored.shots.map((shot) =>
+        shotIndex !== undefined && shot.index !== shotIndex
+          ? shot
+          : {
+              ...shot,
+              prompt: { ...shot.prompt, global_settings: '远端改动 @Image1。' },
+            },
+      )
       version += 1
     },
   }
@@ -242,7 +255,7 @@ describe('StoryboardReader 全局设定与参考图', () => {
     await renderReader()
     await userEvent.click(await screen.findByRole('button', { name: '镜头 1' }))
     await replaceText(await screen.findByRole('textbox', { name: '镜头 1 的描述' }), '本地动作。')
-    state.changeRemote()
+    state.changeRemote(1)
     await userEvent.click(screen.getByRole('button', { name: '生成第 1 组' }))
     const dialog = await screen.findByRole('dialog', { name: '分镜版本冲突' })
     expect(state.submissions).toEqual([])
@@ -518,6 +531,109 @@ describe('StoryboardReader 全局设定与参考图', () => {
     } finally {
       save.release()
       server.events.removeListener('request:start', onRequest)
+    }
+  })
+
+  it('保存期间继续编辑，下一次请求带上新版本号与两次修改', async () => {
+    const firstSave = deferred()
+    const state = provide()
+    await renderReader()
+    state.delaySave(firstSave.promise)
+    try {
+      await userEvent.click(await screen.findByRole('button', { name: '镜头 1' }))
+      await replaceText(screen.getByRole('textbox', { name: '镜头 1 的描述' }), '第一次修改。')
+      await waitFor(() => expect(state.writes).toHaveLength(1), { timeout: 3000 })
+      expect(state.writes[0]?.expectedVersion).toBe(1)
+
+      await userEvent.click(screen.getByRole('button', { name: '镜头 2' }))
+      await replaceText(screen.getByRole('textbox', { name: '镜头 2 的描述' }), '保存期间的修改。')
+      state.delaySave(undefined)
+      firstSave.release()
+
+      await waitFor(() => expect(state.writes).toHaveLength(2), { timeout: 3000 })
+      expect(state.writes[1]?.expectedVersion).toBe(2)
+      expect(state.stored().shots[0]?.prompt.timeline.map((item) => item.prompt)).toEqual([
+        '第一次修改。',
+        '保存期间的修改。',
+      ])
+    } finally {
+      state.delaySave(undefined)
+      firstSave.release()
+    }
+  })
+
+  it('远端同组冲突选「采用最新版本」放弃冲突组，并续存其它非冲突组的修改', async () => {
+    const firstShot = fixture.shots[0]
+    if (firstShot === undefined) throw new Error('测试分镜缺少第一组')
+    const twoShots: ShotsDocument = {
+      ...fixture,
+      shots: [
+        firstShot,
+        {
+          index: 2,
+          seconds: 4,
+          image_urls: ['https://example.com/group2.png'],
+          prompt: {
+            global_settings: '第二组设定。',
+            timeline: [{ timestamps: [0, 4], prompt: '第二组原动作。', image_indexes: [] }],
+          },
+        },
+      ],
+    }
+    const state = provide(twoShots)
+    await renderReader()
+    await userEvent.click(await screen.findByRole('button', { name: '镜头 1' }))
+    await replaceText(screen.getByRole('textbox', { name: '镜头 1 的描述' }), '本地第一组。')
+    await userEvent.click(screen.getByRole('button', { name: /展开镜头组列表/ }))
+    await userEvent.click(
+      within(await screen.findByRole('menu', { name: '镜头组列表' })).getByRole('menuitemradio', {
+        name: /^第 2 组/,
+      }),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: '镜头 1' }))
+    await replaceText(screen.getByRole('textbox', { name: '镜头 1 的描述' }), '本地第二组。')
+
+    state.changeRemote(1)
+    await userEvent.click(screen.getByRole('button', { name: '生成第 2 组' }))
+    const dialog = await screen.findByRole('dialog', { name: '分镜版本冲突' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '采用最新版本' }))
+
+    await waitFor(() => expect(state.writes).toHaveLength(2))
+    expect(state.stored().shots[0]?.prompt.global_settings).toBe('远端改动 @Image1。')
+    expect(state.stored().shots[1]?.prompt.timeline[0]?.prompt).toBe('本地第二组。')
+  })
+
+  it('保存前发出的读取晚于保存返回时仍显示刚保存的内容，接着打字不会把旧正文存回去', async () => {
+    const state = provide()
+    const { queryClient } = await renderReader()
+    const fileKey = workspaceQueryKeys.file(CONVERSATION_ID, PATH)
+    const staleRead = deferred()
+    try {
+      await userEvent.click(await screen.findByRole('button', { name: '镜头 1' }))
+      state.delayRead(staleRead.promise)
+      void queryClient.invalidateQueries({ queryKey: fileKey })
+      await waitFor(() => expect(state.reads).toEqual([1, 1]))
+
+      await replaceText(screen.getByRole('textbox', { name: '镜头 1 的描述' }), '第一次保存。')
+      await waitFor(() => expect(state.writes).toHaveLength(1), { timeout: 3000 })
+
+      state.delayRead(undefined)
+      staleRead.release()
+      await waitFor(() =>
+        expect(queryClient.getQueryData<{ file: { version: number } }>(fileKey)?.file.version).toBe(
+          1,
+        ),
+      )
+      const box = screen.getByRole('textbox', { name: '镜头 1 的描述' })
+      expect(box).toHaveTextContent('第一次保存。')
+
+      await replaceText(box, '第一次保存。接着打字')
+      await waitFor(() => expect(state.writes).toHaveLength(2), { timeout: 3000 })
+      expect(state.writes[1]?.expectedVersion).toBe(2)
+      expect(state.stored().shots[0]?.prompt.timeline[0]?.prompt).toBe('第一次保存。接着打字')
+    } finally {
+      state.delayRead(undefined)
+      staleRead.release()
     }
   })
 })

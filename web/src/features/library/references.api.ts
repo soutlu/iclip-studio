@@ -135,6 +135,16 @@ export const useReferenceFilters = () =>
 
 const referencePath = (id: string) => `/references/videos/${encodeURIComponent(id)}`
 
+export const referenceRefetchInterval = (
+  data: ReferenceDetail | undefined,
+  error: unknown,
+): number | false =>
+  !(error instanceof ApiError && error.status === 404) &&
+  data !== undefined &&
+  (isReferenceBusy(data) || data.testVideo?.status === 'running')
+    ? POLL_MS
+    : false
+
 export const referenceDetailOptions = (id: string | null) =>
   queryOptions({
     queryFn:
@@ -158,12 +168,7 @@ export const referenceDetailOptions = (id: string | null) =>
             return reference
           },
     queryKey: referenceQueryKeys.detail(id ?? ''),
-    refetchInterval: ({ state }) =>
-      !(state.error instanceof ApiError && state.error.status === 404) &&
-      state.data !== undefined &&
-      (isReferenceBusy(state.data) || state.data.testVideo?.status === 'running')
-        ? POLL_MS
-        : false,
+    refetchInterval: ({ state }) => referenceRefetchInterval(state.data, state.error),
   })
 
 export const useReference = (id: string | null) => useQuery(referenceDetailOptions(id))

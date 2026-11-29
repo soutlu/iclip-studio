@@ -662,3 +662,11 @@ it('已有同地址视频不重复加入；取消同款只移除参考附件，�
   expect(within(editor).getByText('产品图.png')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'iClip' })).toBeInTheDocument()
 })
+
+it('没有上传权限时不显示添加附件入口', async () => {
+  loginAs(mockAuthUser, {
+    permissions: mockAuthUser.permissions.filter((permission) => permission !== 'uploads:write'),
+  })
+  await renderHome()
+  expect(screen.queryByRole('button', { name: '添加附件' })).not.toBeInTheDocument()
+})
