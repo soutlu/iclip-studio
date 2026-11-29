@@ -166,23 +166,7 @@ const MAX_TEST_LINES = 800
 const MAX_E2E_LINES = 500
 
 // 加上限时已经超过的存量测试文件和它们当时的有效行，只减不增，维护方式同 OVERSIZED_FILES
-const OVERSIZED_TEST_FILES = {
-  'src/features/agent-config/components/mcp-servers.test.tsx': 886,
-  'src/features/library/components/references-route.test.tsx': 803,
-  'src/features/storyboard/components/storyboard-reader.test.tsx': 1947,
-  'src/features/storyboard/film/film-reader.test.tsx': 818,
-  'src/features/storyboard/final-cut/clip-edit.test.ts': 873,
-  'src/features/storyboard/final-cut/final-cut-editor-captions.test.tsx': 1015,
-  'src/features/storyboard/final-cut/final-cut-editor-dubbing.test.tsx': 1090,
-  'src/features/storyboard/final-cut/final-cut-editor-inspector.test.tsx': 1493,
-  'src/features/storyboard/final-cut/final-cut-editor-playback.test.tsx': 1100,
-  'src/features/storyboard/final-cut/final-cut-editor-timeline.test.tsx': 1787,
-  'src/features/storyboard/final-cut/preview-page.test.ts': 1065,
-  'src/features/storyboard/final-cut/use-film-session.test.tsx': 3009,
-  'src/features/storyboard/image-edit/frame-image-editor.test.tsx': 846,
-  'src/features/storyboard/video-editor/video-editor.test.tsx': 1893,
-  'src/routes/-sidebar-conversations.test.tsx': 1024,
-}
+const OVERSIZED_TEST_FILES = {}
 
 export default tseslint.config(
   {

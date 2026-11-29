@@ -1,15 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { createElement, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '@/shared/api/client'
 import { server } from '@/testing/mocks/server'
 import {
   createReference,
   nearestTestAspectRatio,
-  useReference,
+  referenceRefetchInterval,
   type ReferenceDetail,
-  type TagStatus,
   type TestVideo,
 } from './references.api'
 
@@ -71,76 +68,31 @@ describe('nearestTestAspectRatio', () => {
   })
 })
 
-describe('useReference', () => {
-  const watch = (current: () => ReferenceDetail) => {
-    const counter = { reads: 0 }
-    server.use(
-      http.get('*/api/references/videos/:id', () => {
-        counter.reads += 1
-        return HttpResponse.json(current())
-      }),
-    )
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const { result } = renderHook(() => useReference(ID), {
-      wrapper: ({ children }: { children: ReactNode }) =>
-        createElement(QueryClientProvider, { client: queryClient }, children),
-    })
-    return { counter, result }
+describe('referenceRefetchInterval', () => {
+  const runningTestVideo: TestVideo = {
+    createdAt: '2026-09-23T12:00:00Z',
+    errorMessage: null,
+    jobId: '5ef00000-0000-4000-8000-000000009001',
+    stale: false,
+    status: 'running',
+    url: null,
   }
 
-  it('试生成进行中时轮询，结束后停', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      let testVideo: TestVideo = {
-        createdAt: '2026-09-23T12:00:00Z',
-        errorMessage: null,
-        jobId: '5ef00000-0000-4000-8000-000000009001',
-        stale: false,
-        status: 'running',
-        url: null,
-      }
-      const { counter, result } = watch(() => detailOf({ testVideo }))
-      await waitFor(() => expect(result.current.data?.testVideo?.status).toBe('running'))
-      expect(counter.reads).toBe(1)
-
-      await vi.advanceTimersByTimeAsync(5000)
-      await waitFor(() => expect(counter.reads).toBe(2))
-
-      testVideo = { ...testVideo, status: 'completed', url: 'https://assets.example.com/t.mp4' }
-      await vi.advanceTimersByTimeAsync(5000)
-      await waitFor(() => expect(result.current.data?.testVideo?.status).toBe('completed'))
-      const settled = counter.reads
-
-      await vi.advanceTimersByTimeAsync(20_000)
-      expect(counter.reads).toBe(settled)
-    } finally {
-      vi.useRealTimers()
-    }
+  it.each([
+    ['拆解中', detailOf({ breakdownStatus: 'running' }), null, 5000],
+    ['打标排队中', detailOf({ tagStatus: 'pending' }), null, 5000],
+    ['打标进行中', detailOf({ tagStatus: 'running' }), null, 5000],
+    ['试生成进行中', detailOf({ testVideo: runningTestVideo }), null, 5000],
+    [
+      '打标和试生成都已完成',
+      detailOf({ testVideo: { ...runningTestVideo, status: 'completed' } }),
+      null,
+      false,
+    ],
+    ['打标失败', detailOf({ tagStatus: 'failed' }), null, false],
+    ['尚未读取', undefined, null, false],
+    ['404 停止轮询', detailOf({ breakdownStatus: 'running' }), new ApiError(404, '不存在'), false],
+  ] as const)('%s → %s', (_label, data, error, expected) => {
+    expect(referenceRefetchInterval(data, error)).toBe(expected)
   })
-
-  it.each(['completed', 'failed'] as const)(
-    '打标排队或打标中时轮询，到 %s 就停',
-    async (terminal) => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      try {
-        let tagStatus: TagStatus = 'pending'
-        const { counter, result } = watch(() => detailOf({ tagStatus }))
-        await waitFor(() => expect(result.current.data?.tagStatus).toBe('pending'))
-
-        tagStatus = 'running'
-        await vi.advanceTimersByTimeAsync(5000)
-        await waitFor(() => expect(result.current.data?.tagStatus).toBe('running'))
-
-        tagStatus = terminal
-        await vi.advanceTimersByTimeAsync(5000)
-        await waitFor(() => expect(result.current.data?.tagStatus).toBe(terminal))
-        const settled = counter.reads
-
-        await vi.advanceTimersByTimeAsync(20_000)
-        expect(counter.reads).toBe(settled)
-      } finally {
-        vi.useRealTimers()
-      }
-    },
-  )
 })

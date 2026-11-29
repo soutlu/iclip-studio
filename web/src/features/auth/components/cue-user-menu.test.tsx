@@ -67,7 +67,7 @@ describe('CueUserMenu', () => {
     expect(system).toHaveAttribute('aria-checked', 'true')
     await user.click(dark)
 
-    expect(document.documentElement).toHaveClass('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(screen.getByRole('menu')).toBeInTheDocument()
     expect(dark).toHaveAttribute('aria-checked', 'true')
     expect(system).toHaveAttribute('aria-checked', 'false')

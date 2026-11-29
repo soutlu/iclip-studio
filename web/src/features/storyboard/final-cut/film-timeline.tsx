@@ -379,7 +379,7 @@ export function FilmTimeline({
   }
 
   return (
-    <div className="wf-tracks" ref={scrollRef}>
+    <div className="wf-tracks" data-testid="timeline-tracks" ref={scrollRef}>
       <div className="wf-track-inner">
         <TrackHeads
           clips={clips}

@@ -267,4 +267,35 @@ export const savedVariableTexts = () =>
     ) as { default: unknown }[]
   ).map((declaration) => declaration.default)
 
+/** 解析已落盘字幕场景中各句的 `[编号, 开始秒数, 时长秒数]`（保持文件顺序）。 */
+export const savedSceneEntries = () =>
+  [
+    ...new DOMParser()
+      .parseFromString(
+        (mockWorkspaceFile(CONVERSATION, SCENE_FILE)?.content ?? '').replace(/<\/?template>/g, ''),
+        'text/html',
+      )
+      .querySelectorAll('.caption'),
+  ].map((element) => [
+    element.id,
+    Number(element.getAttribute('data-start')),
+    Number(element.getAttribute('data-duration')),
+  ])
+
+/** 提取已落盘字幕场景中各句元素的行内样式（编号 → 样式，没有时是 null）。 */
+export const savedSceneStyles = () =>
+  Object.fromEntries(
+    [
+      ...new DOMParser()
+        .parseFromString(
+          (mockWorkspaceFile(CONVERSATION, SCENE_FILE)?.content ?? '').replace(
+            /<\/?template>/g,
+            '',
+          ),
+          'text/html',
+        )
+        .querySelectorAll('.caption'),
+    ].map((element) => [element.id, element.getAttribute('style')]),
+  )
+
 export const undoButton = () => within(toolbar()).getByRole('button', { name: '撤销' })

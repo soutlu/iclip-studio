@@ -1,4 +1,3 @@
-import { waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { mockAuthUser } from '@/testing/mocks/handlers'
@@ -44,49 +43,5 @@ describe('fetchUsersDirectory', () => {
         `用户 ${count}`,
       )
     }
-  })
-
-  it('后续页请求失败时抛出服务错误，不返回不完整名册', async () => {
-    const accounts = directoryUsers(200)
-    server.use(
-      http.get('*/api/users', ({ request }) => {
-        const page = Number(new URL(request.url).searchParams.get('page'))
-        if (page === 2) {
-          return HttpResponse.json({ detail: '用户服务暂不可用' }, { status: 503 })
-        }
-        return HttpResponse.json({ items: accounts, page, pageSize: 200, total: 201 })
-      }),
-    )
-
-    await expect(fetchUsersDirectory()).rejects.toThrow('读取用户名册失败：用户服务暂不可用')
-  })
-
-  it('取消查询时中断正在读取的后续页，并停止翻页', async () => {
-    const accounts = directoryUsers(200)
-    const requestedPages: number[] = []
-    let pendingRequest: Request | undefined
-    server.use(
-      http.get('*/api/users', async ({ request }) => {
-        const page = Number(new URL(request.url).searchParams.get('page'))
-        requestedPages.push(page)
-        if (page === 2) {
-          pendingRequest = request
-          await new Promise<void>((resolve) => {
-            request.signal.addEventListener('abort', () => resolve(), { once: true })
-          })
-        }
-        return HttpResponse.json({ items: accounts, page, pageSize: 200, total: 401 })
-      }),
-    )
-
-    const controller = new AbortController()
-    const response = fetchUsersDirectory(controller.signal)
-    const rejection = expect(response).rejects.toMatchObject({ name: 'AbortError' })
-    await waitFor(() => expect(pendingRequest).toBeDefined())
-    controller.abort()
-
-    await rejection
-    expect(pendingRequest?.signal.aborted).toBe(true)
-    expect(requestedPages).toEqual([1, 2])
   })
 })

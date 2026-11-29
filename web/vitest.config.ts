@@ -6,12 +6,25 @@ import { configDefaults, defineConfig } from 'vitest/config'
 // 这些目录只验证纯逻辑和构建脚本，不需要 DOM、组件替身或 MSW 状态。
 const nodeTests = [
   'scripts/**/*.test.mjs',
-  'src/features/audit/overview-*.test.ts',
+  'src/features/agent-config/*.test.ts',
+  'src/features/audit/*.test.ts',
+  'src/features/conversations/conversation-rows.test.ts',
+  'src/features/conversations/components/*.test.ts',
+  'src/features/library/audio-peaks.test.ts',
+  'src/features/storyboard/!(storyboard.api).test.ts',
+  'src/features/storyboard/{editing,film,video-editor}/!(*.api).test.ts',
+  'src/features/storyboard/image-edit/!(annotation-export).test.ts',
+  'src/features/storyboard/final-cut/!(canvas-layers|create-final-cut|layer-edits|material-media|preview-document|preview-page|preview-page-patching|preview-sync).test.ts',
+  'src/features/storyboard/final-cut/composition/!(film).test.ts',
+  'src/features/storyboard/final-cut/vendor/**/*.test.ts',
   'src/features/tasks/task-*.test.ts',
   'src/features/workspace/*.test.ts',
-  'src/features/storyboard/{film,video-editor}/!(*.api).test.ts',
-  'src/features/storyboard/final-cut/vendor/**/*.test.ts',
+  'src/shared/api/paging.test.ts',
+  'src/shared/lib/!(clipboard|theme).test.ts',
+  'src/shared/transcript/!(main-pool|sub-agent-pool).test.ts',
   'src/shared/transcript/vendor/**/*.test.ts',
+  'src/shared/ui/source-editor/lint.test.ts',
+  'src/shared/workbench/*.test.ts',
 ]
 
 // jsdom 画不了 Lottie，场记板动画在用例里只占位。占位模块在解析时换上，不用 vi.mock：

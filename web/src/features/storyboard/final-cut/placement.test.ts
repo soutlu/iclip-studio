@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { audio, caption, host, video } from '@/testing/final-cut'
+import { audio, caption, fixtureCatalog, host, video } from '@/testing/final-cut'
+import { audioPlayheadSpot } from './audio'
+import type { CatalogItem } from './composition/catalog'
 import { isDubClip, type FilmClip } from './composition/film'
+import { itemDurationMs, playheadSpot } from './items'
 import {
   landingOn,
   musicRowTarget,
@@ -495,5 +498,119 @@ describe('新开一行', () => {
 
   it('搬进新行的片段原来那一行还有别的片段：那一行照常算', () => {
     expect(opened(clips, 'visual', 1, 'b')).toEqual({ track: 1, renumber: [['c', 2]] })
+  })
+})
+
+describe('音频与条目点「加到播放头」的落点', () => {
+  const catalogItem = (name: string): CatalogItem => {
+    const found = fixtureCatalog.items.find((candidate) => candidate.name === name)
+    if (found === undefined) throw new Error(`测试组件库里没有 ${name}`)
+    return found
+  }
+  const scene = catalogItem('fixture-scene')
+  const overlay = catalogItem('fixture-overlay')
+
+  it('音频：无声音行时新开第一条，有空放第一行，占着则在下面新开一行，配乐不进原声行', () => {
+    expect(audioPlayheadSpot([], 1500, 30_000)).toEqual({
+      row: { zone: 'audio', insertAt: 0 },
+      start: 1500,
+    })
+    const visual = [video(), host({ track: 1 })]
+    expect(audioPlayheadSpot(visual, 1500, 30_000)).toEqual({
+      row: { zone: 'audio', insertAt: 2 },
+      start: 1500,
+    })
+    expect(rowOpening(visual, 'audio', 2).track).toBe(0)
+
+    const gapped = [
+      video({ duration: 9000 }),
+      audio({ id: 'a', track: 2, start: 0, duration: 1000 }),
+      audio({ id: 'b', track: 2, start: 9000, duration: 1000 }),
+      audio({ id: 'c', track: 3, start: 1000, duration: 6000 }),
+    ]
+    expect(audioPlayheadSpot(gapped, 1000, 8000)).toEqual({
+      row: { zone: 'audio', track: 2 },
+      start: 1000,
+    })
+
+    const busy = [
+      video({ duration: 9000 }),
+      host({ track: 1 }),
+      audio({ id: 'a', track: 0, start: 0, duration: 1000 }),
+      audio({ id: 'b', track: 1, start: 0, duration: 9000 }),
+    ]
+    expect(audioPlayheadSpot(busy, 999, 5000)).toEqual({
+      row: { zone: 'audio', insertAt: 3 },
+      start: 999,
+    })
+    expect(rowOpening(busy, 'audio', 3)).toEqual({ track: 1, renumber: new Map([['b', 2]]) })
+    expect(audioPlayheadSpot(busy, 1000, 5000).row).toEqual({ zone: 'audio', track: 0 })
+
+    const spoken = audio({ id: 'v', track: 0, start: 0, duration: 1000, syncOrigin: 'lk-1' })
+    const bgm = audio({ id: 'm', track: 1, start: 5000, duration: 1000 })
+    expect(audioPlayheadSpot([video(), spoken, bgm], 2000, 1000).row).toEqual({
+      zone: 'audio',
+      track: 1,
+    })
+    expect(audioPlayheadSpot([video(), spoken, bgm], 4500, 1000).row).toEqual({
+      zone: 'audio',
+      insertAt: 3,
+    })
+    expect(audioPlayheadSpot([video(), spoken], 2000, 1000).row).toEqual({
+      zone: 'audio',
+      insertAt: 2,
+    })
+  })
+
+  it('条目时长：写了时长就用它；没写取 10 秒与现有总长较大值', () => {
+    expect(itemDurationMs(scene, [])).toBe(6000)
+    const timeless = { ...scene, duration: null }
+    expect(itemDurationMs(timeless, [video({ duration: 4000 })])).toBe(10_000)
+    expect(itemDurationMs(timeless, [audio({ start: 9000, duration: 3500 })])).toBe(12_500)
+  })
+
+  it('条目落点：空轨/仅声音轨新开画面行；block 空放第一行、占着下开一行；component 总在画面最下新开一行', () => {
+    expect(playheadSpot([], scene, 1500, 6000)).toEqual({
+      row: { zone: 'visual', insertAt: 0 },
+      start: 1500,
+    })
+    expect(playheadSpot([audio({ duration: 8000 })], overlay, 0, 4000)).toEqual({
+      row: { zone: 'visual', insertAt: 0 },
+      start: 0,
+    })
+
+    const freeRow = [
+      video({ track: 2, start: 0, duration: 1000 }),
+      video({ id: 'clip-2', track: 2, start: 8000, duration: 1000 }),
+      video({ id: 'clip-3', track: 3, start: 1000, duration: 6000 }),
+    ]
+    expect(playheadSpot(freeRow, scene, 1000, 6000)).toEqual({
+      row: { zone: 'visual', track: 2 },
+      start: 1000,
+    })
+
+    const occupied = [
+      video({ start: 0, duration: 1000 }),
+      video({ id: 'clip-2', start: 6500, duration: 1000 }),
+      video({ id: 'clip-3', track: 1, duration: 9000 }),
+    ]
+    expect(playheadSpot(occupied, scene, 999, 6000)).toEqual({
+      row: { zone: 'visual', insertAt: 1 },
+      start: 999,
+    })
+    expect(playheadSpot(occupied, scene, 1000, 6000)).toEqual({
+      row: { zone: 'visual', insertAt: 1 },
+      start: 1000,
+    })
+
+    const layered = [
+      video({ start: 0, duration: 1000 }),
+      host({ track: 1, start: 0, duration: 1000 }),
+      audio(),
+    ]
+    expect(playheadSpot(layered, overlay, 5000, 4000)).toEqual({
+      row: { zone: 'visual', insertAt: 2 },
+      start: 5000,
+    })
   })
 })

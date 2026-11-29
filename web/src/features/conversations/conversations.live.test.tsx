@@ -6,7 +6,7 @@ import { USER_QUERY_KEY } from '@/shared/auth/session'
 import { addMockConversation, loginAs, mockAuthUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
-import { SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
+import { sessionEnvelope } from '@/testing/ws'
 import { DEFAULT_AUDIT_FILTERS, useAuditConversations } from './audit.api'
 import { conversationsQueryKeys, type Conversation } from './conversations.api'
 import { conversationRowsOf } from './conversation-rows'
@@ -88,13 +88,6 @@ const activityFrame = (
   type: 'event.session.work_changed',
 })
 
-const titleFrame = (conversationId: string, title: string) => ({
-  ...sessionEnvelope(conversationId),
-  payload: { title },
-  session_id: conversationId,
-  type: 'session.meta.updated',
-})
-
 const generationFrame = (
   conversationId: string,
   kind: 'video' | 'image',
@@ -159,28 +152,7 @@ afterEach(() => {
   server.events.removeAllListeners()
 })
 
-describe('useLiveConversations', () => {
-  it('自己对话的开跑帧改池里的行、抹掉收尾标记，重拉全部对话页并补读这一行，不动侧栏', async () => {
-    const row = conversationRow()
-    const reads = countRowReads()
-    const { queryClient, socket } = await mount()
-    seedCaches(queryClient, row)
-
-    row.activity = { ...row.activity, busy: true }
-    row.completedAt = null
-    socket.deliver(activityFrame(row.id, { busy: true }))
-    await settle()
-
-    expect(poolRow(queryClient, row.id)).toMatchObject({
-      activity: { busy: true, pendingInteraction: 'none' },
-      completedAt: null,
-    })
-    expect(invalidated(queryClient, AUDIT_KEY)).toBe(true)
-    await vi.waitFor(() => expect(reads).toEqual([`/api/conversations/${row.id}`]))
-    expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-    expect(invalidated(queryClient, MORE_KEY)).toBe(false)
-  })
-
+describe('useLiveConversations 协议与并发控制', () => {
   it('活动帧触发的单行补读以最后一次为准：同一拍的帧只读一次，在途时再来的帧中止旧读并重读', async () => {
     const frame = (id: string, index: number) =>
       activityFrame(
@@ -255,18 +227,31 @@ describe('useLiveConversations', () => {
     expect(poolRow(queryClient, row.id)?.lastRunId).toBe('run-3')
   })
 
-  it('轮状态没变的活动帧不补读', async () => {
+  it('轮状态没变的活动帧既不补读，也不重算筛选列表', async () => {
+    const OPEN_SIDEBAR_KEY = conversationsQueryKeys.sidebar('open')
+    const OPEN_MORE_KEY = conversationsQueryKeys.more({ state: 'open' })
     const row = conversationRow({
       activity: { busy: true, lastTurnReason: null, pendingInteraction: 'none' },
     })
     const reads = countRowReads()
     const { queryClient, socket } = await mount()
     seedCaches(queryClient, row)
+    queryClient.setQueryData(OPEN_SIDEBAR_KEY, {
+      collections: [],
+      ungrouped: { items: [row], nextCursor: null },
+      ungroupedCount: 1,
+    })
+    queryClient.setQueryData(OPEN_MORE_KEY, {
+      pageParams: [null],
+      pages: [{ items: [row], nextCursor: null }],
+    })
 
     socket.deliver(activityFrame(row.id, { busy: true }))
     await settle()
 
     expect(reads).toEqual([])
+    expect(invalidated(queryClient, OPEN_SIDEBAR_KEY)).toBe(false)
+    expect(invalidated(queryClient, OPEN_MORE_KEY)).toBe(false)
   })
 
   it('开跑的 updated 帧带出新的 lastRunId 与空收尾标记，读期间到达的帧盖得住晚回来的旧行', async () => {
@@ -291,41 +276,6 @@ describe('useLiveConversations', () => {
       completedAt: null,
       lastRunId: 'run-9',
     })
-  })
-
-  it('改名帧只换标题，不动分页也不重拉任何列表', async () => {
-    const row = conversationRow()
-    const { queryClient, socket } = await mount()
-    seedCaches(queryClient, row)
-
-    socket.deliver(titleFrame(row.id, '改过的名字'))
-    await settle()
-
-    expect(poolRow(queryClient, row.id)).toMatchObject({
-      completedAt: row.completedAt,
-      title: '改过的名字',
-    })
-    expect(invalidated(queryClient, MORE_KEY)).toBe(false)
-    expect(invalidated(queryClient, AUDIT_KEY)).toBe(false)
-    expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-  })
-
-  it('自己对话的视频帧在窗口到期后让视频进度重拉，不补读行，也不重拉分页与拓扑', async () => {
-    const row = conversationRow()
-    const reads = countRowReads()
-    const { queryClient, socket } = await mount()
-    seedCaches(queryClient, row)
-
-    socket.deliver(generationFrame(row.id, 'video'))
-    await settle(0)
-    expect(invalidated(queryClient, VIDEO_PROGRESS_KEY)).toBe(false)
-    await settle()
-
-    expect(invalidated(queryClient, VIDEO_PROGRESS_KEY)).toBe(true)
-    expect(reads).toEqual([])
-    expect(invalidated(queryClient, MORE_KEY)).toBe(false)
-    expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-    expect(invalidated(queryClient, AUDIT_KEY)).toBe(false)
   })
 
   it('没挂对话的视频帧不重拉视频进度', async () => {
@@ -372,177 +322,33 @@ describe('useLiveConversations', () => {
     expect(invalidated(queryClient, VIDEO_PROGRESS_KEY)).toBe(false)
   })
 
-  it('重连后原位重拉分页、拓扑、全部对话页与视频进度，已读的分页留着', async () => {
+  it('别人的新建只牵动全部对话页，不动自己的侧栏', async () => {
+    const mine = conversationRow()
+    const { queryClient, socket } = await mount()
+    seedCaches(queryClient, mine)
+    const theirs = conversationRow({ ownerUserId: OTHER_OWNER })
+
+    socket.deliver(rowFrame('created', theirs, OTHER_OWNER))
+    await settle()
+
+    expect(poolRow(queryClient, theirs.id)?.title).toBe(theirs.title)
+    expect(invalidated(queryClient, AUDIT_KEY)).toBe(true)
+    expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
+    expect(invalidated(queryClient, MORE_KEY)).toBe(false)
+  })
+
+  it('别处删掉了：记墓碑，晚到的旧行不会把它带回来', async () => {
     const row = conversationRow()
     const { queryClient, socket } = await mount()
     seedCaches(queryClient, row)
 
-    socket.onclose?.()
-    await settle(2000)
-    socket.deliver(SERVER_HELLO)
+    socket.deliver(deletedFrame(row.id))
     await settle()
 
-    expect(invalidated(queryClient, MORE_KEY)).toBe(true)
-    expect(queryClient.getQueryData(MORE_KEY)).toBeDefined()
+    const rows = conversationRowsOf(queryClient)
+    expect(rows.isDeleted(row.id)).toBe(true)
+    expect(mergeRead(queryClient, [{ ...row }])).toEqual([])
     expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(true)
-    expect(invalidated(queryClient, AUDIT_KEY)).toBe(true)
-    expect(invalidated(queryClient, VIDEO_PROGRESS_KEY)).toBe(true)
-  })
-
-  describe('别人的对话（治理者的连接收全平台的帧）', () => {
-    it.each([
-      [
-        '跑完一轮',
-        (id: string) =>
-          activityFrame(id, { busy: false, last_turn_reason: 'completed' }, OTHER_OWNER),
-      ],
-      ['视频任务跳状态', (id: string) => generationFrame(id, 'video', { owner: OTHER_OWNER })],
-    ])('%s：不重拉自己的侧栏，也不重拉已展开的分页', async (_label, frame) => {
-      const mine = conversationRow()
-      const { queryClient, socket } = await mount()
-      seedCaches(queryClient, mine)
-      const theirs = conversationRow({ ownerUserId: OTHER_OWNER })
-
-      socket.deliver(frame(theirs.id))
-      await settle()
-
-      expect(invalidated(queryClient, MORE_KEY)).toBe(false)
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-    })
-
-    it('别人的新建与删除只牵动全部对话页', async () => {
-      const mine = conversationRow()
-      const { queryClient, socket } = await mount()
-      seedCaches(queryClient, mine)
-      const theirs = conversationRow({ ownerUserId: OTHER_OWNER })
-
-      socket.deliver(rowFrame('created', theirs, OTHER_OWNER))
-      await settle()
-
-      expect(poolRow(queryClient, theirs.id)?.title).toBe(theirs.title)
-      expect(invalidated(queryClient, AUDIT_KEY)).toBe(true)
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-      expect(invalidated(queryClient, MORE_KEY)).toBe(false)
-    })
-  })
-
-  describe('行的新建、变化与删除', () => {
-    it('别处新建了自己的对话：行进池，侧栏重拉让它出现', async () => {
-      const mine = conversationRow()
-      const { queryClient, socket } = await mount()
-      seedCaches(queryClient, mine)
-      const created = conversationRow({ completedAt: null, title: '另一个窗口建的' })
-
-      socket.deliver(rowFrame('created', created))
-      await settle()
-
-      expect(poolRow(queryClient, created.id)?.title).toBe('另一个窗口建的')
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(true)
-    })
-
-    it('换了合集重拉侧栏；只换收尾标记只重算按状态筛选的列表；只改名什么都不重拉', async () => {
-      const row = conversationRow()
-      const { queryClient, socket } = await mount()
-      seedCaches(queryClient, row)
-      const OPEN_SIDEBAR_KEY = conversationsQueryKeys.sidebar('open')
-      queryClient.setQueryData(OPEN_SIDEBAR_KEY, {
-        collections: [],
-        ungrouped: { items: [row], nextCursor: null },
-        ungroupedCount: 1,
-      })
-
-      socket.deliver(rowFrame('updated', { ...row, title: '只改名' }))
-      await settle()
-      expect(poolRow(queryClient, row.id)?.title).toBe('只改名')
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-      expect(invalidated(queryClient, OPEN_SIDEBAR_KEY)).toBe(false)
-
-      socket.deliver(rowFrame('updated', { ...row, completedAt: null, title: '只改名' }))
-      await settle()
-      expect(poolRow(queryClient, row.id)?.completedAt).toBeNull()
-      expect(invalidated(queryClient, OPEN_SIDEBAR_KEY)).toBe(true)
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-
-      const collectionId = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff00c1'
-      socket.deliver(rowFrame('updated', { ...row, collectionId, completedAt: null }))
-      await settle()
-      expect(poolRow(queryClient, row.id)?.collectionId).toBe(collectionId)
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(true)
-    })
-
-    it('别处删掉了：记墓碑，侧栏重拉计数；晚到的旧行不会把它带回来', async () => {
-      const row = conversationRow()
-      const { queryClient, socket } = await mount()
-      seedCaches(queryClient, row)
-
-      socket.deliver(deletedFrame(row.id))
-      await settle()
-
-      const rows = conversationRowsOf(queryClient)
-      expect(rows.isDeleted(row.id)).toBe(true)
-      expect(mergeRead(queryClient, [{ ...row }])).toEqual([])
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(true)
-    })
-  })
-
-  describe('忙闲变化与筛选列表', () => {
-    const OPEN_SIDEBAR_KEY = conversationsQueryKeys.sidebar('open')
-    const OPEN_MORE_KEY = conversationsQueryKeys.more({ state: 'open' })
-
-    const seedFiltered = (queryClient: QueryClient, row: Conversation) => {
-      seedCaches(queryClient, row)
-      queryClient.setQueryData(OPEN_SIDEBAR_KEY, {
-        collections: [],
-        ungrouped: { items: [row], nextCursor: null },
-        ungroupedCount: 1,
-      })
-      queryClient.setQueryData(OPEN_MORE_KEY, {
-        pageParams: [null],
-        pages: [{ items: [row], nextCursor: null }],
-      })
-    }
-
-    it('自己的对话只让非 all 的筛选重算：原位重拉筛选下的分页与拓扑', async () => {
-      const row = conversationRow()
-      const { queryClient, socket } = await mount()
-      seedFiltered(queryClient, row)
-
-      socket.deliver(activityFrame(row.id, { busy: true }))
-      await settle()
-
-      expect(invalidated(queryClient, OPEN_SIDEBAR_KEY)).toBe(true)
-      expect(invalidated(queryClient, OPEN_MORE_KEY)).toBe(true)
-      expect(queryClient.getQueryData(OPEN_MORE_KEY)).toBeDefined()
-      expect(invalidated(queryClient, SIDEBAR_KEY)).toBe(false)
-      expect(invalidated(queryClient, MORE_KEY)).toBe(false)
-    })
-
-    it('轮状态没变的活动帧不重算筛选列表', async () => {
-      const row = conversationRow({
-        activity: { busy: true, lastTurnReason: null, pendingInteraction: 'none' },
-      })
-      const { queryClient, socket } = await mount()
-      seedFiltered(queryClient, row)
-
-      socket.deliver(activityFrame(row.id, { busy: true }))
-      await settle()
-
-      expect(invalidated(queryClient, OPEN_SIDEBAR_KEY)).toBe(false)
-      expect(invalidated(queryClient, OPEN_MORE_KEY)).toBe(false)
-    })
-
-    it('别人的对话只改池里的行，不动自己的筛选列表', async () => {
-      const row = conversationRow({ ownerUserId: OTHER_OWNER })
-      const { queryClient, socket } = await mount()
-      seedFiltered(queryClient, row)
-
-      socket.deliver(activityFrame(row.id, { busy: true }, OTHER_OWNER))
-      await settle()
-
-      expect(poolRow(queryClient, row.id)?.activity.busy).toBe(true)
-      expect(invalidated(queryClient, OPEN_SIDEBAR_KEY)).toBe(false)
-      expect(invalidated(queryClient, OPEN_MORE_KEY)).toBe(false)
-    })
   })
 
   it('只有待办变化的帧改池里的行就够，不重拉全部对话页', async () => {
