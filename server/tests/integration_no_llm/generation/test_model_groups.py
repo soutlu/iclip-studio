@@ -9,8 +9,11 @@ from tempfile import TemporaryDirectory
 import httpx
 import pytest
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from iclip.app.bootstrap import build_app
+from iclip.config import ModelGroupSection
 from iclip.domains.generation.dubbing import PROVIDER_NAME as DUBBING_PROVIDER
 from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
@@ -50,13 +53,17 @@ from iclip.domains.identity.models import Principal
 from iclip.domains.identity.public import ModelGroupAssignments
 from iclip.platform.media.codec import SOFTWARE
 from iclip.platform.media.process import ffmpeg_available
+from tests.helpers.app import make_client
+from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
 from tests.helpers.fetch_url import as_is
 from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import (
+    MEDIA_ENVS,
     MUSIC_PROMPT,
     FakeReferenceAssets,
     FixedLineage,
     MemoryObjectStore,
+    config_with_media,
     make_dubbing,
     make_job,
     make_music,
@@ -64,12 +71,12 @@ from tests.helpers.generation import (
     video_request,
 )
 from tests.helpers.media import synthesize_padded_music, synthesize_video
+from tests.helpers.model_groups import MKT, set_model_group_in_db
 
 pytestmark = pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
 
 MODEL = "vendor-a-seedance-2-5"
 ENHANCE_MODEL = "video-enhance"
-
 VIDEO_GENERATE_URL = "https://video.test/generate"
 VIDEO_STATUS_URL = "https://video.test/tasks"
 ENHANCE_URL = "https://video.test/videos/enhance/async"
@@ -77,7 +84,6 @@ ASR_URL = "https://asr.test/generation"
 MUSIC_URL = "https://music.test/SpeechSynthesizer"
 TAKE_URL = "https://cdn.test/take.mp4"
 GENERATED_MUSIC_URL = "https://result.test/generated.wav"
-
 CONVERSATION = uuid.uuid4()
 
 DEFAULT = ModelGroup(
@@ -88,7 +94,6 @@ DEFAULT = ModelGroup(
     music_api_key="music-default",
     speech_api_key="dub-default",
 )
-
 GROUPS = (
     ModelGroup(
         name="mkt",
@@ -105,7 +110,6 @@ GROUPS = (
         music_api_key="music-ecom",
     ),
 )
-
 SPARSE_MKT = ModelGroup(name="mkt", video_api_key="vk-mkt", video_models={MODEL: "mkt-seedance"})
 
 
@@ -117,8 +121,6 @@ class Sent:
 
 
 class Upstream:
-    """视频网关、千问识别与音乐接口的替身，记下每次调用带的 key 与 model。"""
-
     def __init__(self, video: bytes, music: bytes) -> None:
         self.video = video
         self.music = music
@@ -217,12 +219,10 @@ def _module(
         media_codec=SOFTWARE,
         fetch_url=as_is,
         subtitles=QwenServiceConfig(
-            endpoint=QwenEndpoint(url=ASR_URL, timeout_seconds=30),
-            concurrency=1,
+            endpoint=QwenEndpoint(url=ASR_URL, timeout_seconds=30), concurrency=1
         ),
         music=QwenServiceConfig(
-            endpoint=QwenEndpoint(url=MUSIC_URL, timeout_seconds=30),
-            concurrency=1,
+            endpoint=QwenEndpoint(url=MUSIC_URL, timeout_seconds=30), concurrency=1
         ),
         dubbing=DubbingSetup(
             synthesizer=QwenSpeechSynthesizer(
@@ -254,7 +254,6 @@ def _principal(user_id: uuid.UUID, username: str = "logan") -> Principal:
 async def _make_everything(
     module: GenerationModule, principal: Principal
 ) -> tuple[GenerationJob, ...]:
-    """出片、编辑片段、高清版、字幕、配乐各走一遍，每条都交给上游。"""
     user_name = principal.username
     take = await module.service.submit_video(
         principal,
@@ -293,60 +292,47 @@ async def _make_everything(
     return take, edit, enhance, subtitle, music
 
 
-@pytest.mark.parametrize(
-    ("group", "video_key", "video_model", "enhance_model", "asr_key", "music_key"),
-    [
+async def test_each_user_reaches_upstream_with_their_groups_key_and_model_id(
+    engine: AsyncEngine, media: tuple[bytes, bytes]
+) -> None:
+    users = SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))
+    repo = SqlGenerationRepository(engine)
+    for group, video_key, video_model, enhance_model, asr_key, music_key in (
         ("mkt", "vk-mkt", "mkt-seedance", "mkt-enhance", "asr-mkt", "music-mkt"),
         ("ecom", "vk-ecom", "ecom-seedance", "ecom-enhance", "asr-ecom", "music-ecom"),
         (None, "vk-default", "default-seedance", "default-enhance", "asr-default", "music-default"),
-    ],
-    ids=["mkt", "ecom", "default_group"],
-)
-async def test_each_user_reaches_upstream_with_their_groups_key_and_model_id(
-    engine: AsyncEngine,
-    media: tuple[bytes, bytes],
-    group: str | None,
-    video_key: str,
-    video_model: str,
-    enhance_model: str,
-    asr_key: str,
-    music_key: str,
-) -> None:
-    user_id = await make_user(engine)
-    users = SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))
-    if group is not None:
-        await users.set_model_group(user_id, group)
-    repo = SqlGenerationRepository(engine)
-    upstream = Upstream(*media)
-    module = _module(engine, upstream.transport())
-
-    jobs = await _make_everything(module, _principal(user_id))
-
-    take, edit, enhance, subtitle, music = [await repo.get(job.id, owner=user_id) for job in jobs]
-    assert [job.status for job in (take, edit, enhance, subtitle, music)] == [
-        STATUS_COMPLETED,
-        STATUS_SUBMITTED,
-        STATUS_SUBMITTED,
-        STATUS_COMPLETED,
-        STATUS_COMPLETED,
-    ], [job.error_message for job in (take, edit, enhance, subtitle, music)]
-    assert upstream.sent == [
-        Sent(VIDEO_GENERATE_URL, video_key, video_model),
-        Sent(f"{VIDEO_STATUS_URL}/t-1", video_key, None),
-        Sent(VIDEO_GENERATE_URL, video_key, video_model),
-        Sent(ENHANCE_URL, video_key, enhance_model),
-        Sent(ASR_URL, f"Bearer {asr_key}", SUBTITLE_MODEL),
-        Sent(MUSIC_URL, f"Bearer {music_key}", MUSIC_MODEL),
-    ]
-    assert [(job.model_group, job.upstream_model) for job in (take, edit, enhance)] == [
-        (group, video_model),
-        (group, video_model),
-        (group, enhance_model),
-    ]
-    assert [(job.model_group, job.upstream_model) for job in (subtitle, music)] == [
-        (group, None),
-        (group, None),
-    ]
+    ):
+        user_id = await make_user(engine)
+        if group is not None:
+            await users.set_model_group(user_id, group)
+        upstream = Upstream(*media)
+        module = _module(engine, upstream.transport())
+        jobs = await _make_everything(module, _principal(user_id))
+        take, edit, enhance, subtitle, music = [await repo.get(j.id, owner=user_id) for j in jobs]
+        assert [j.status for j in (take, edit, enhance, subtitle, music)] == [
+            STATUS_COMPLETED,
+            STATUS_SUBMITTED,
+            STATUS_SUBMITTED,
+            STATUS_COMPLETED,
+            STATUS_COMPLETED,
+        ]
+        assert upstream.sent == [
+            Sent(VIDEO_GENERATE_URL, video_key, video_model),
+            Sent(f"{VIDEO_STATUS_URL}/t-1", video_key, None),
+            Sent(VIDEO_GENERATE_URL, video_key, video_model),
+            Sent(ENHANCE_URL, video_key, enhance_model),
+            Sent(ASR_URL, f"Bearer {asr_key}", SUBTITLE_MODEL),
+            Sent(MUSIC_URL, f"Bearer {music_key}", MUSIC_MODEL),
+        ]
+        assert [(j.model_group, j.upstream_model) for j in (take, edit, enhance)] == [
+            (group, video_model),
+            (group, video_model),
+            (group, enhance_model),
+        ]
+        assert [(j.model_group, j.upstream_model) for j in (subtitle, music)] == [
+            (group, None),
+            (group, None),
+        ]
 
 
 async def test_grouped_records_missing_key_or_model_fail_without_calling_upstream_and_legacy_rows_submit(
@@ -361,7 +347,6 @@ async def test_grouped_records_missing_key_or_model_fail_without_calling_upstrea
         return httpx.Response(200, json={"task_id": "t-1"})
 
     module = _module(engine, httpx.MockTransport(handler), groups=(SPARSE_MKT,))
-
     completed_take = await repo.create(
         make_job(
             video_request(),
@@ -401,11 +386,7 @@ async def test_grouped_records_missing_key_or_model_fail_without_calling_upstrea
             "mkt",
         ),
         (
-            replace(
-                make_music(owner_user_id=owner),
-                provider=MUSIC_PROVIDER,
-                model_group="mkt",
-            ),
+            replace(make_music(owner_user_id=owner), provider=MUSIC_PROVIDER, model_group="mkt"),
             "MODEL_GROUP_KEY_MISSING",
             "mkt",
         ),
@@ -436,7 +417,7 @@ async def test_grouped_records_missing_key_or_model_fail_without_calling_upstrea
         failed = await repo.get(stored.id, owner=owner)
         assert (failed.status, failed.error_code) == (STATUS_FAILED, code)
         assert failed.error_message is not None and names in failed.error_message
-    assert sent == [], "缺什么都不拿别的 key 或原模型名兜底"
+    assert sent == []
 
     legacy = await repo.create(
         make_job(video_request(), owner_user_id=owner, provider=VIDEO_PROVIDER)
@@ -447,3 +428,77 @@ async def test_grouped_records_missing_key_or_model_fail_without_calling_upstrea
     (request,) = sent
     assert request.headers["X-API-Key"] == "vk-default"
     assert json.loads(request.content)["model"] == MODEL
+
+
+async def test_http_model_group_assignment_applies_immediately_and_blocks_retired_group(
+    base_env: None, engine: AsyncEngine, pg_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in MEDIA_ENVS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("VIDEO_API_KEY_MKT", "vk-mkt")
+    config = config_with_media()
+    config = config.model_copy(
+        update={
+            "model_groups": {
+                **(config.model_groups or {}),
+                MKT: ModelGroupSection(
+                    video_api_key_env="VIDEO_API_KEY_MKT", video_models={"seedance": "mkt-seedance"}
+                ),
+            }
+        }
+    )
+    grouped_app = build_app(
+        config,
+        engine=engine,
+        object_store=MemoryObjectStore(),
+        queue_connector=InMemoryConnector(),
+        media_codec=SOFTWARE,
+    )
+    video_body = {
+        "model": "seedance",
+        "prompt": "一只猫跳上窗台",
+        "aspect_ratio": "16:9",
+        "seconds": 5,
+        "user_name": "logan",
+    }
+
+    async with make_client(grouped_app) as root, make_client(grouped_app) as user:
+        await register_and_login(root, username="root", email="root@example.com")
+        await set_roles_in_db(pg_url, "root@example.com", ["root"])
+        user_id = await login_as_editor(user, pg_url, username="logan")
+
+        for group, expected in ((MKT, (MKT, "mkt-seedance")), (None, (None, "seedance"))):
+            picked = await root.put(f"/users/{user_id}/model-group", json={"modelGroup": group})
+            assert picked.status_code == 200 and picked.json()["user"]["modelGroup"] == group
+            resp = await user.post("/generations/video", json=video_body)
+            assert resp.status_code == 202, resp.text
+            async with engine.connect() as conn:
+                row = (
+                    await conn.execute(
+                        text(
+                            "SELECT model_group, upstream_model FROM iclip.generation_jobs"
+                            " WHERE id = :id"
+                        ),
+                        {"id": uuid.UUID(resp.json()["task_id"])},
+                    )
+                ).one()
+            assert (row.model_group, row.upstream_model) == expected
+
+        # Retired group rejected with 409 without creating a row
+        await set_model_group_in_db(pg_url, user_id, "retired")
+        async with engine.connect() as conn:
+            before = int(
+                (
+                    await conn.execute(text("SELECT count(*) FROM iclip.generation_jobs"))
+                ).scalar_one()
+            )
+        refused = await user.post("/generations/video", json=video_body)
+        assert (refused.status_code, refused.json()["code"]) == (409, "model_group_unavailable")
+        assert "retired" in refused.json()["detail"]
+        async with engine.connect() as conn:
+            after = int(
+                (
+                    await conn.execute(text("SELECT count(*) FROM iclip.generation_jobs"))
+                ).scalar_one()
+            )
+        assert after == before

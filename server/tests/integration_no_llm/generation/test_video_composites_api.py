@@ -402,12 +402,8 @@ async def test_composite_rejects_bad_bases_segments_out_of_scope_and_duration_bo
         assert r.status_code == (202 if accepted else 422), f"{duration_ms}/{end}: {r.text}"
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["/generations/video-edits", "/generations/video-transitions", "/generations/video-composites"],
-)
 async def test_edits_transitions_and_composites_settle_author_via_act_as(
-    engine: AsyncEngine, path: str
+    engine: AsyncEngine,
 ) -> None:
     owner = await make_principal(engine, "generation:submit")
     source = await seed_take(engine, owner=owner.user_id)
@@ -415,33 +411,39 @@ async def test_edits_transitions_and_composites_settle_author_via_act_as(
     world = await build_world(engine)
     sara = await world.users.ensure_by_name("Sara.Hong", email=placeholder_email("Sara.Hong"))
     key = await make_api_key(engine, "generation:submit", ACT_AS_PERMISSION)
-    seeded = await world.job_ids()
 
-    def _body(user_name: str | None) -> dict[str, object]:
-        if path.endswith("video-edits"):
-            b: dict[str, object] = {**EDIT_BODY, "source_job_id": str(source.id)}
-            return b if user_name is None else {**b, "user_name": user_name}
-        if path.endswith("video-transitions"):
-            b = _transition_body(source, other)
-            return b if user_name is None else {**b, "user_name": user_name}
-        b = {
-            "baseJobId": str(source.id),
-            "segments": [{"sourceJobId": str(source.id), "start": 0}],
-        }
-        return b if user_name is None else {**b, "userName": user_name}
+    for path in (
+        "/generations/video-edits",
+        "/generations/video-transitions",
+        "/generations/video-composites",
+    ):
+        before = await world.job_ids()
 
-    async with world.client(key) as http:
-        nameless = await http.post(path, json=_body(None))
-        acting = await http.post(path, json=_body("Sara.Hong"))
-    async with world.client(owner) as http:
-        someone_else = await http.post(path, json=_body("bob"))
+        def _body(user_name: str | None, p: str = path) -> dict[str, object]:
+            if p.endswith("video-edits"):
+                b: dict[str, object] = {**EDIT_BODY, "source_job_id": str(source.id)}
+                return b if user_name is None else {**b, "user_name": user_name}
+            if p.endswith("video-transitions"):
+                b = _transition_body(source, other)
+                return b if user_name is None else {**b, "user_name": user_name}
+            b = {
+                "baseJobId": str(source.id),
+                "segments": [{"sourceJobId": str(source.id), "start": 0}],
+            }
+            return b if user_name is None else {**b, "userName": user_name}
 
-    assert nameless.status_code == 422
-    assert acting.status_code == 202, acting.text
-    stored = await world.only_new(seeded)
-    assert (stored.owner_user_id, stored.api_key_id) == (sara, key.api_key_id)
-    assert stored_request(stored).model_dump()["user_name"] == "Sara.Hong"
-    assert someone_else.status_code == 422
+        async with world.client(key) as http:
+            nameless = await http.post(path, json=_body(None))
+            acting = await http.post(path, json=_body("Sara.Hong"))
+        async with world.client(owner) as http:
+            someone_else = await http.post(path, json=_body("bob"))
+
+        assert nameless.status_code == 422
+        assert acting.status_code == 202, acting.text
+        stored = await world.only_new(before)
+        assert (stored.owner_user_id, stored.api_key_id) == (sara, key.api_key_id)
+        assert stored_request(stored).model_dump()["user_name"] == "Sara.Hong"
+        assert someone_else.status_code == 422
 
 
 async def test_transitions_first_last_frame_video_edit_settings_one_side_and_read_back(

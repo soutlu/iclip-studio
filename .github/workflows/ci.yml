@@ -209,51 +209,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - group: agents-config
+          - group: app-runtime
             tests: >-
               tests/integration_no_llm/agents
-              --ignore-glob=tests/integration_no_llm/agents/test_transcript_ws*.py
-              --ignore=tests/integration_no_llm/agents/test_transcript_relay.py
               tests/integration_no_llm/collections
+              tests/integration_no_llm/conversations
+              --ignore=tests/integration_no_llm/conversations/test_whole_film_export.py
               tests/integration_no_llm/agent_config
               tests/integration_no_llm/skills
               tests/integration_no_llm/model_providers
               tests/integration_no_llm/runtime_calls
               tests/integration_no_llm/runtime_internal
               tests/integration_no_llm/identity
-          - group: realtime
-            tests: >-
-              tests/integration_no_llm/agents/test_transcript_ws*.py
-              tests/integration_no_llm/agents/test_transcript_relay.py
-          - group: conversations
-            tests: >-
-              tests/integration_no_llm/conversations
-              --ignore=tests/integration_no_llm/conversations/test_whole_film_export.py
-          - group: media-services
-            tests: >-
-              tests/integration_no_llm/conversations/test_whole_film_export.py
-              tests/integration_no_llm/runtime_service
-              tests/integration_no_llm/generation
-              tests/integration_no_llm/uploads
-              tests/integration_no_llm/platform
-              tests/integration_no_llm/plugins
-          - group: library-app
+              tests/integration_no_llm/mcp_servers
+          - group: domains-media
             tests: >-
               tests/integration_no_llm
               --ignore=tests/integration_no_llm/agents
               --ignore=tests/integration_no_llm/collections
+              --ignore=tests/integration_no_llm/conversations
               --ignore=tests/integration_no_llm/agent_config
               --ignore=tests/integration_no_llm/skills
               --ignore=tests/integration_no_llm/model_providers
               --ignore=tests/integration_no_llm/runtime_calls
               --ignore=tests/integration_no_llm/runtime_internal
               --ignore=tests/integration_no_llm/identity
-              --ignore=tests/integration_no_llm/conversations
-              --ignore=tests/integration_no_llm/runtime_service
-              --ignore=tests/integration_no_llm/generation
-              --ignore=tests/integration_no_llm/uploads
-              --ignore=tests/integration_no_llm/platform
-              --ignore=tests/integration_no_llm/plugins
+              --ignore=tests/integration_no_llm/mcp_servers
+              tests/integration_no_llm/conversations/test_whole_film_export.py
     defaults:
       run:
         working-directory: server
@@ -281,7 +263,7 @@ jobs:
         run: uv run pytest ${{ matrix.tests }} -m integration_no_llm --durations=10
       # 合同导出会装配媒体能力，需要本 job 已安装的 ffmpeg。
       - name: Check OpenAPI contract
-        if: matrix.group == 'library-app'
+        if: matrix.group == 'domains-media'
         run: uv run python scripts/dump_openapi.py --check
 
   # 运行时镜像按 deploy/runtime-video/uv.lock 安装，上面几组测的是 server/uv.lock 的版本。后端检查选中时

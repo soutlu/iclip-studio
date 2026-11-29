@@ -341,10 +341,7 @@ async def test_read_ownership_historical_model_origin_columns_and_list_guards(
     assert "shot_index" not in rec_shot["request"]
 
 
-@pytest.mark.parametrize("readable", [True, False], ids=["readable_fork", "unreadable_fork"])
-async def test_fork_listing_includes_inherited_only_when_readable(
-    engine: AsyncEngine, readable: bool
-) -> None:
+async def test_fork_listing_includes_inherited_only_when_readable(engine: AsyncEngine) -> None:
     forker = await make_principal(engine, "generation:read")
     source, fork = uuid.uuid4(), uuid.uuid4()
     forked_at = datetime.now(UTC)
@@ -357,17 +354,17 @@ async def test_fork_listing_includes_inherited_only_when_readable(
         output=GenerationOutput(url="https://example.com/source.mp4"),
     )
     own = make_job(video_request(), owner_user_id=forker.user_id, conversation_id=fork)
-    world = await build_world(
-        engine,
-        [inherited, own],
-        lineage=FixedLineage({fork: ((source, forked_at),)}, readable=readable),
-    )
-
-    async with world.client(forker) as http:
-        response = await http.get(f"/generations?conversationId={fork}")
-    assert response.status_code == 200
-    listed = {item["id"] for item in response.json()["items"]}
-    assert listed == ({str(own.id), str(inherited.id)} if readable else {str(own.id)})
+    for idx, readable in enumerate((True, False)):
+        world = await build_world(
+            engine,
+            [inherited, own] if idx == 0 else [],
+            lineage=FixedLineage({fork: ((source, forked_at),)}, readable=readable),
+        )
+        async with world.client(forker) as http:
+            response = await http.get(f"/generations?conversationId={fork}")
+        assert response.status_code == 200
+        listed = {item["id"] for item in response.json()["items"]}
+        assert listed == ({str(own.id), str(inherited.id)} if readable else {str(own.id)})
 
 
 async def test_read_back_fields_clip_stages_and_video_task_endpoint(engine: AsyncEngine) -> None:

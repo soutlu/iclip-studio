@@ -4,7 +4,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.generation.models import (
@@ -127,10 +126,7 @@ async def test_edit_on_take_and_composite_lineage_and_shot_index(engine: AsyncEn
     )
 
 
-@pytest.mark.parametrize("readable", [True, False], ids=["readable_fork", "unreadable_fork"])
-async def test_inherited_edit_base_requires_readable_fork(
-    engine: AsyncEngine, readable: bool
-) -> None:
+async def test_inherited_edit_base_requires_readable_fork(engine: AsyncEngine) -> None:
     forker = await make_principal(engine, "generation:submit")
     source, fork = uuid.uuid4(), uuid.uuid4()
     forked_at = datetime.now(UTC)
@@ -145,23 +141,27 @@ async def test_inherited_edit_base_requires_readable_fork(
             output=GenerationOutput(url="https://example.com/source.mp4"),
         ),
     )
-    world = await build_world(
-        engine, lineage=FixedLineage({fork: ((source, forked_at),)}, readable=readable)
-    )
-    async with world.client(forker) as http:
-        resp = await http.post(
-            "/generations/video-edits",
-            json={**EDIT_BODY, "conversation_id": str(fork), "source_job_id": str(inherited.id)},
+    for readable in (False, True):
+        world = await build_world(
+            engine, lineage=FixedLineage({fork: ((source, forked_at),)}, readable=readable)
         )
-
-    assert resp.status_code == (202 if readable else 422), resp.text
-    if readable:
-        edit = await world.repo.get(uuid.UUID(resp.json()["generation"]["id"]), owner=None)
-        assert (edit.conversation_id, edit.owner_user_id, edit.root_job_id) == (
-            fork,
-            forker.user_id,
-            inherited.id,
-        )
+        async with world.client(forker) as http:
+            resp = await http.post(
+                "/generations/video-edits",
+                json={
+                    **EDIT_BODY,
+                    "conversation_id": str(fork),
+                    "source_job_id": str(inherited.id),
+                },
+            )
+        assert resp.status_code == (202 if readable else 422), resp.text
+        if readable:
+            edit = await world.repo.get(uuid.UUID(resp.json()["generation"]["id"]), owner=None)
+            assert (edit.conversation_id, edit.owner_user_id, edit.root_job_id) == (
+                fork,
+                forker.user_id,
+                inherited.id,
+            )
 
 
 async def test_edit_rejects_out_of_scope_non_master_and_invalid_inputs(

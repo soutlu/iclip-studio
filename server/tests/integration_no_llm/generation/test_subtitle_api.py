@@ -5,7 +5,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.generation.models import (
@@ -164,10 +163,7 @@ async def test_transcribing_own_take_and_composite(engine: AsyncEngine) -> None:
     assert world.cleared.calls == []
 
 
-@pytest.mark.parametrize("readable", [True, False], ids=["readable_fork", "unreadable_fork"])
-async def test_inherited_take_transcribed_into_fork_only_when_readable(
-    engine: AsyncEngine, readable: bool
-) -> None:
+async def test_inherited_take_transcribed_into_fork_only_when_readable(engine: AsyncEngine) -> None:
     forker = await make_principal(engine, "generation:submit")
     source, fork = uuid.uuid4(), uuid.uuid4()
     forked_at = datetime.now(UTC)
@@ -176,29 +172,28 @@ async def test_inherited_take_transcribed_into_fork_only_when_readable(
         created_at=forked_at - timedelta(minutes=2),
         finished_at=forked_at - timedelta(minutes=1),
     )
-    world = await build_world(
-        engine,
-        [inherited],
-        subtitles=SUBTITLES,
-        lineage=FixedLineage({fork: ((source, forked_at),)}, readable=readable),
-    )
-
-    async with world.client(forker) as http:
-        response = await http.post(
-            "/generations/subtitles",
-            json={"sourceJobId": str(inherited.id), "conversationId": str(fork)},
+    for idx, readable in enumerate((False, True)):
+        world = await build_world(
+            engine,
+            [inherited] if idx == 0 else [],
+            subtitles=SUBTITLES,
+            lineage=FixedLineage({fork: ((source, forked_at),)}, readable=readable),
         )
-
-    assert response.status_code == (202 if readable else 404), response.text
-    if readable:
-        (subtitle,) = await world.by_kind("subtitle")
-        assert (subtitle.conversation_id, subtitle.owner_user_id, subtitle.source_job_id) == (
-            fork,
-            forker.user_id,
-            inherited.id,
-        )
-    else:
-        assert await world.by_kind("subtitle") == []
+        async with world.client(forker) as http:
+            response = await http.post(
+                "/generations/subtitles",
+                json={"sourceJobId": str(inherited.id), "conversationId": str(fork)},
+            )
+        assert response.status_code == (202 if readable else 404), response.text
+        if readable:
+            (subtitle,) = await world.by_kind("subtitle")
+            assert (subtitle.conversation_id, subtitle.owner_user_id, subtitle.source_job_id) == (
+                fork,
+                forker.user_id,
+                inherited.id,
+            )
+        else:
+            assert await world.by_kind("subtitle") == []
 
 
 async def test_subtitle_rejects_unreadable_non_master_unconfigured_and_missing_perm(
@@ -296,57 +291,56 @@ async def test_subtitle_settles_author_via_act_as_and_rejects_impersonation(
     assert someone_else.status_code == 422
 
 
-@pytest.mark.parametrize("sentences", [SENTENCES, ()], ids=["with_speech", "no_speech"])
 async def test_finished_subtitle_reads_back_by_id_kind_source_and_conversation(
-    engine: AsyncEngine, sentences: tuple[SubtitleSentence, ...]
+    engine: AsyncEngine,
 ) -> None:
     me = await make_principal(engine, "generation:read")
-    conversation = uuid.uuid4()
-    take = _completed_take(owner_user_id=me.user_id, conversation_id=conversation)
-    subtitle = make_subtitle(
-        take,
-        status=STATUS_COMPLETED,
-        output=GenerationOutput(sentences=sentences),
-        finished_at=datetime.now(UTC),
-    )
-    world = await build_world(engine, [take, subtitle], subtitles=SUBTITLES)
+    for sentences in (SENTENCES, ()):
+        conversation = uuid.uuid4()
+        take = _completed_take(owner_user_id=me.user_id, conversation_id=conversation)
+        subtitle = make_subtitle(
+            take,
+            status=STATUS_COMPLETED,
+            output=GenerationOutput(sentences=sentences),
+            finished_at=datetime.now(UTC),
+        )
+        world = await build_world(engine, [take, subtitle], subtitles=SUBTITLES)
 
-    async with world.client(me) as http:
-        single = await http.get(f"/generations/{subtitle.id}")
-        by_kind = await http.get(f"/generations?kind=subtitle&sourceJobId={take.id}")
-        by_conversation = await http.get(f"/generations?conversationId={conversation}")
-        as_video_task = await http.get(f"/generations/video/{subtitle.id}")
+        async with world.client(me) as http:
+            single = await http.get(f"/generations/{subtitle.id}")
+            by_kind = await http.get(f"/generations?kind=subtitle&sourceJobId={take.id}")
+            by_conversation = await http.get(f"/generations?conversationId={conversation}")
+            as_video_task = await http.get(f"/generations/video/{subtitle.id}")
 
-    assert single.status_code == 200, single.text
-    generation = single.json()["generation"]
-    expected = (
-        [
-            {
-                "startMs": 100,
-                "endMs": 1800,
-                "text": "第一句。",
-                "speaker": 0,
-                "words": [
-                    {"startMs": 100, "endMs": 900, "text": "第一", "punctuation": ""},
-                    {"startMs": 900, "endMs": 1800, "text": "句", "punctuation": "。"},
-                ],
-            },
-            {"startMs": 2000, "endMs": 3000, "text": "第二句。", "speaker": None, "words": []},
-        ]
-        if sentences
-        else []
-    )
-    assert generation["status"] == STATUS_COMPLETED
-    assert generation["sentences"] == expected
-    assert (generation["outputUrl"], generation["sourceJobId"], generation["sourceUrl"]) == (
-        None,
-        str(take.id),
-        TAKE_URL,
-    )
-    assert [item["id"] for item in by_kind.json()["items"]] == [str(subtitle.id)]
-    assert by_kind.json()["items"][0]["sentences"] == expected
-    assert {item["id"] for item in by_conversation.json()["items"]} == {
-        str(take.id),
-        str(subtitle.id),
-    }
-    assert as_video_task.status_code == 404
+        assert single.status_code == 200, single.text
+        generation = single.json()["generation"]
+        expected = (
+            [
+                {
+                    "startMs": 100,
+                    "endMs": 1800,
+                    "text": "第一句。",
+                    "speaker": 0,
+                    "words": [
+                        {"startMs": 100, "endMs": 900, "text": "第一", "punctuation": ""},
+                        {"startMs": 900, "endMs": 1800, "text": "句", "punctuation": "。"},
+                    ],
+                },
+                {"startMs": 2000, "endMs": 3000, "text": "第二句。", "speaker": None, "words": []},
+            ]
+            if sentences
+            else []
+        )
+        assert generation["status"] == STATUS_COMPLETED and generation["sentences"] == expected
+        assert (generation["outputUrl"], generation["sourceJobId"], generation["sourceUrl"]) == (
+            None,
+            str(take.id),
+            TAKE_URL,
+        )
+        assert [item["id"] for item in by_kind.json()["items"]] == [str(subtitle.id)]
+        assert by_kind.json()["items"][0]["sentences"] == expected
+        assert {item["id"] for item in by_conversation.json()["items"]} == {
+            str(take.id),
+            str(subtitle.id),
+        }
+        assert as_video_task.status_code == 404

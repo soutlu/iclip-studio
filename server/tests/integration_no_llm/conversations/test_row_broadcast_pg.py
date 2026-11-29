@@ -160,9 +160,7 @@ def _build(
     )
 
 
-async def test_replayed_create_and_set_task_announce_before_claiming_and_retry_claim(
-    engine: AsyncEngine,
-) -> None:
+async def test_replayed_create_set_task_and_completion_guards(engine: AsyncEngine) -> None:
     owner = _owner(await make_user(engine))
     tasks = SqlTaskRepository(engine)
     first_task, _ = await tasks.create_if_absent(make_task(creator_user_id=owner.user_id))
@@ -200,6 +198,20 @@ async def test_replayed_create_and_set_task_announce_before_claiming_and_retry_c
 
     await service.set_task(owner, conversation_id, task_id=second_task.id)
     assert claims.owners[second_task.id] == owner.user_id
+
+    # Completion clear & missing-conversation guards
+    await service.set_completed(owner, conversation_id, completed=True)
+    announced.rows.clear()
+    await service.clear_completed(conversation_id, owner.user_id)
+    assert [(kind, row["completedAt"]) for kind, _, _, row in announced.rows] == [("updated", None)]
+    announced.rows.clear()
+    await service.clear_completed(uuid.uuid4(), owner.user_id)
+    assert announced.rows == []
+    with pytest.raises(NotFound):
+        await service.begin_reported_run(
+            uuid.uuid4(), run_id="run-1", activity=ConversationActivity()
+        )
+    assert announced.rows == []
 
 
 async def test_concurrent_writes_broadcast_their_rows_in_commit_order(engine: AsyncEngine) -> None:
@@ -277,25 +289,3 @@ async def test_generating_a_title_does_not_hold_up_a_rename_and_none_keeps_defau
     kept = await repo.get(other.id, owner=owner.user_id)
     assert kept.title_kind == "default"
     assert other_announced.titles == []
-
-
-async def test_completion_clear_and_missing_conversation_guards(engine: AsyncEngine) -> None:
-    owner = _owner(await make_user(engine))
-    announced = _Announced()
-    service = _build(engine, announced)
-    conv, _ = await service.create(owner, agent_id="storyboard")
-    await service.set_completed(owner, conv.id, completed=True)
-    announced.rows.clear()
-
-    await service.clear_completed(conv.id, owner.user_id)
-    assert [(kind, row["completedAt"]) for kind, _, _, row in announced.rows] == [("updated", None)]
-
-    announced.rows.clear()
-    await service.clear_completed(uuid.uuid4(), owner.user_id)
-    assert announced.rows == []
-
-    with pytest.raises(NotFound):
-        await service.begin_reported_run(
-            uuid.uuid4(), run_id="run-1", activity=ConversationActivity()
-        )
-    assert announced.rows == []

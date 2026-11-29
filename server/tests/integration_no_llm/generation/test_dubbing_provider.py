@@ -39,11 +39,7 @@ from iclip.domains.generation.schemas import (
 )
 from iclip.platform.media.process import ffmpeg_available
 from tests.helpers.fetch_url import as_is
-from tests.helpers.generation import (
-    MemoryObjectStore,
-    make_dubbing,
-    make_job,
-)
+from tests.helpers.generation import MemoryObjectStore, make_dubbing, make_job
 from tests.helpers.media import synthesize_video
 
 pytestmark = [
@@ -55,9 +51,7 @@ VIDEO_URL = "https://cdn.example.test/iclip/agent/video-masters/take.mp4"
 VOICE_URL = "https://cdn.example.test/iclip/agent/uploads/voice.wav"
 RATE = 48_000
 MS_PER_CHAR = 100
-# 假合成在音后面带一段静音：加速了的句子结尾会留下这段静音，截掉的句子就没有。
 TAIL_MS = 400
-# AAC 按 1024 个采样点分帧，成品长度和要求的差几十毫秒以内。
 LENGTH_TOLERANCE_MS = 50
 AUDIBLE_DB = -40.0
 SILENT_DB = -60.0
@@ -106,8 +100,6 @@ class Synthesis:
 
 
 class CharTimedSynthesizer:
-    """每个字念 ``MS_PER_CHAR`` 毫秒的假合成：一段 440 Hz 的音，后面跟 ``TAIL_MS`` 毫秒静音。"""
-
     def __init__(self) -> None:
         self.calls: list[Synthesis] = []
 
@@ -127,18 +119,25 @@ class Files:
         def handler(request: httpx.Request) -> httpx.Response:
             url = str(request.url)
             self.requested.append(url)
-            if url not in self.files:
-                return httpx.Response(404)
-            return httpx.Response(200, content=self.files[url])
+            return (
+                httpx.Response(404)
+                if url not in self.files
+                else httpx.Response(200, content=self.files[url])
+            )
 
         return httpx.MockTransport(handler)
 
 
-def video(*, seconds: int, audio: bool = True) -> bytes:
+@pytest.fixture(scope="module")
+def media_samples() -> dict[str, bytes]:
     with TemporaryDirectory(prefix="dubbing-fixture-") as tmp:
-        return synthesize_video(
-            Path(tmp) / "take.mp4", size="160x120", seconds=seconds, audio=audio
-        )
+        root = Path(tmp)
+        return {
+            "video12": synthesize_video(root / "v12.mp4", size="160x120", seconds=12, audio=True),
+            "silent6": synthesize_video(root / "s6.mp4", size="160x120", seconds=6, audio=False),
+            "voice15": tone(15_000, frequency=220),
+            "voice5": tone(5_000, frequency=220),
+        }
 
 
 def take() -> GenerationJob:
@@ -197,15 +196,14 @@ def duration_ms(path: Path) -> int:
     return round(float(probe.stdout) * 1000)
 
 
-async def test_each_line_is_fitted_into_its_place_on_a_track_as_long_as_the_take(
-    tmp_path: Path,
+async def test_dubbing_line_fitting_slot_end_fade_and_group_keys(
+    tmp_path: Path, media_samples: dict[str, bytes]
 ) -> None:
-    # 合成出来的长度是 字数 × 100 + 400 毫秒；位置是到下一句开始，最后一句到 8 秒。
     lines = [
-        line(500, 1_500, 10),  # 1400 放进 2000：原速，音在 0.5–1.5 秒
-        line(2_500, 3_500, 20),  # 2400 放进 2000：1.2 倍，音在 2.5–4.17 秒，之后是带来的静音
-        line(4_500, 5_000, 30),  # 3400 放进 1500：1.25 倍也放不下，截到 6 秒、末尾淡出
-        line(6_000, 6_500, 5),  # 900 放进 2000：原速，音在 6–6.5 秒
+        line(500, 1_500, 10),
+        line(2_500, 3_500, 20),
+        line(4_500, 5_000, 30),
+        line(6_000, 6_500, 5),
     ]
     job = make_dubbing(
         take(),
@@ -215,12 +213,11 @@ async def test_each_line_is_fitted_into_its_place_on_a_track_as_long_as_the_take
             kind="reference_audio", reference_id=uuid.uuid4(), url=VOICE_URL, transcript="你好"
         ),
     )
-    files = Files({VOICE_URL: tone(15_000, frequency=220)})
+    files = Files({VOICE_URL: media_samples["voice15"]})
     synthesizer = CharTimedSynthesizer()
     store = MemoryObjectStore()
 
     submission = await provider(files, synthesizer, store).submit(job)
-
     assert submission.dubbed_lines == (
         DubbedLine(index=0, speed=1.0, trimmed=False),
         DubbedLine(index=1, speed=1.2, trimmed=False),
@@ -234,8 +231,10 @@ async def test_each_line_is_fitted_into_its_place_on_a_track_as_long_as_the_take
     track = tmp_path / "dubbing.m4a"
     track.write_bytes(content)
     assert abs(duration_ms(track) - 8_000) <= LENGTH_TOLERANCE_MS
-    assert submission.duration_ms is not None
-    assert abs(submission.duration_ms - 8_000) <= LENGTH_TOLERANCE_MS
+    assert (
+        submission.duration_ms is not None
+        and abs(submission.duration_ms - 8_000) <= LENGTH_TOLERANCE_MS
+    )
     heard = {
         span: mean_volume_db(track, *span)
         for span in [
@@ -250,212 +249,181 @@ async def test_each_line_is_fitted_into_its_place_on_a_track_as_long_as_the_take
             (6_700, 7_900),
         ]
     }
-    assert [span for span, db in heard.items() if db > AUDIBLE_DB] == [
+    assert [s for s, db in heard.items() if db > AUDIBLE_DB] == [
         (700, 1_300),
         (2_600, 4_000),
         (4_600, 5_400),
         (5_700, 5_900),
         (6_100, 6_400),
-    ], heard
-    assert [span for span, db in heard.items() if db < SILENT_DB] == [
+    ]
+    assert [s for s, db in heard.items() if db < SILENT_DB] == [
         (100, 400),
         (1_700, 2_400),
         (4_250, 4_450),
         (6_700, 7_900),
-    ], heard
-    assert mean_volume_db(track, 5_960, 6_000) < heard[(5_700, 5_900)] - 6, "截掉的那句末尾淡出"
-    assert [call.text for call in synthesizer.calls] == [item.text for item in lines]
-    assert {call.locale for call in synthesizer.calls} == {"en"}
-    assert wav_shape(synthesizer.calls[0].reference) == WavShape(
-        channels=1, rate=RATE, duration_ms=MAX_REFERENCE_MS
-    ), "参考音频只取前 10 秒"
-    assert files.requested == [VOICE_URL], "参考音频给了地址就不取视频"
-
-
-async def test_a_line_stops_at_its_slot_end_and_the_next_line_still_starts_where_it_says(
-    tmp_path: Path,
-) -> None:
-    # 第一句合成 2400 毫秒，只能占到 2 秒（1500 毫秒）：1.25 倍也放不下，截到 2 秒；之后到第二句开始是静音。
-    lines = [
-        DubbingLine(start_ms=500, end_ms=1_500, text="a" * 20, slot_end_ms=2_000),
-        line(4_000, 4_500, 5),  # 900 放进 2000：原速，音在 4–4.5 秒
     ]
-    job = make_dubbing(
+    assert mean_volume_db(track, 5_960, 6_000) < heard[(5_700, 5_900)] - 6
+    assert [c.text for c in synthesizer.calls] == [item.text for item in lines]
+    assert {c.locale for c in synthesizer.calls} == {"en"}
+    assert wav_shape(synthesizer.calls[0].reference) == WavShape(1, RATE, MAX_REFERENCE_MS)
+    assert files.requested == [VOICE_URL]
+
+    # Explicit slot_end_ms trims earlier and leaves silence until next line
+    slot_job = make_dubbing(
         take(),
-        lines,
+        [
+            DubbingLine(start_ms=500, end_ms=1_500, text="a" * 20, slot_end_ms=2_000),
+            line(4_000, 4_500, 5),
+        ],
         duration_ms=6_000,
         reference=DubbingUploadReference(kind="upload", upload_id=uuid.uuid4(), url=VOICE_URL),
     )
-    store = MemoryObjectStore()
-
-    submission = await provider(
-        Files({VOICE_URL: tone(5_000, frequency=220)}), CharTimedSynthesizer(), store
-    ).submit(job)
-
-    assert submission.dubbed_lines == (
+    slot_store = MemoryObjectStore()
+    slot_sub = await provider(
+        Files({VOICE_URL: media_samples["voice5"]}), CharTimedSynthesizer(), slot_store
+    ).submit(slot_job)
+    assert slot_sub.dubbed_lines == (
         DubbedLine(index=0, speed=1.25, trimmed=True),
         DubbedLine(index=1, speed=1.0, trimmed=False),
     )
-    track = tmp_path / "dubbing.m4a"
-    track.write_bytes(store.objects[f"iclip/agent/generated-dubbing/{job.id}.m4a"][0])
-    assert abs(duration_ms(track) - 6_000) <= LENGTH_TOLERANCE_MS
-    heard = {
-        span: mean_volume_db(track, *span)
+    slot_track = tmp_path / "slot.m4a"
+    slot_track.write_bytes(
+        slot_store.objects[f"iclip/agent/generated-dubbing/{slot_job.id}.m4a"][0]
+    )
+    assert abs(duration_ms(slot_track) - 6_000) <= LENGTH_TOLERANCE_MS
+    slot_heard = {
+        span: mean_volume_db(slot_track, *span)
         for span in [(700, 1_800), (2_100, 3_900), (4_100, 4_400), (5_000, 5_900)]
     }
-    assert [span for span, db in heard.items() if db > AUDIBLE_DB] == [
-        (700, 1_800),
-        (4_100, 4_400),
-    ], heard
-    assert [span for span, db in heard.items() if db < SILENT_DB] == [
-        (2_100, 3_900),
-        (5_000, 5_900),
-    ], heard
+    assert [s for s, db in slot_heard.items() if db > AUDIBLE_DB] == [(700, 1_800), (4_100, 4_400)]
+    assert [s for s, db in slot_heard.items() if db < SILENT_DB] == [(2_100, 3_900), (5_000, 5_900)]
+
+    # Group API key routing (mkt vs default)
+    for group, expected_key in (("mkt", "dub-mkt"), (None, "dub")):
+        g_job = replace(
+            make_dubbing(
+                take(),
+                [line(0, 1_000, 3), line(1_500, 2_500, 3)],
+                duration_ms=3_000,
+                reference=DubbingUploadReference(
+                    kind="upload", upload_id=uuid.uuid4(), url=VOICE_URL
+                ),
+            ),
+            model_group=group,
+        )
+        g_synth = CharTimedSynthesizer()
+        await provider(
+            Files({VOICE_URL: media_samples["voice5"]}), g_synth, MemoryObjectStore()
+        ).submit(g_job)
+        assert [c.api_key for c in g_synth.calls] == [expected_key, expected_key]
 
 
-async def test_the_original_voice_is_cut_from_the_stretch_with_the_most_speech() -> None:
+async def test_original_voice_reference_window_spans_and_error_guards(
+    media_samples: dict[str, bytes],
+) -> None:
     lines = [line(500, 1_500, 5), line(6_000, 9_000, 5), line(9_200, 11_800, 5)]
-    job = make_dubbing(take(), lines, duration_ms=12_000)
-    files = Files({VIDEO_URL: video(seconds=12)})
-    synthesizer = CharTimedSynthesizer()
-
-    submission = await provider(files, synthesizer, MemoryObjectStore()).submit(job)
-
+    synth = CharTimedSynthesizer()
+    sub = await provider(
+        Files({VIDEO_URL: media_samples["video12"]}), synth, MemoryObjectStore()
+    ).submit(make_dubbing(take(), lines, duration_ms=12_000))
     window = reference_window(lines, 12_000)
     assert (window.start_ms, window.end_ms) == (6_000, 11_800)
-    shape = wav_shape(synthesizer.calls[0].reference)
+    shape = wav_shape(synth.calls[0].reference)
     assert (shape.channels, shape.rate) == (1, RATE)
     assert abs(shape.duration_ms - (window.end_ms - window.start_ms)) <= LENGTH_TOLERANCE_MS
-    assert submission.dubbed_lines is not None and len(submission.dubbed_lines) == 3
+    assert sub.dubbed_lines is not None and len(sub.dubbed_lines) == 3
 
-
-async def test_one_short_line_takes_the_original_voice_from_the_speech_spans() -> None:
-    # 这次只配一句 1 秒的话（只按它算不到 3 秒会失败）；说话时段覆盖得最多的 10 秒在 6–11.8 秒
+    # Explicit speech spans override single short line
     spans = [
         DubbingSpeechSpan(start_ms=500, end_ms=1_500),
         DubbingSpeechSpan(start_ms=6_000, end_ms=9_000),
         DubbingSpeechSpan(start_ms=9_200, end_ms=11_800),
     ]
-    job = make_dubbing(
-        take(),
-        [line(500, 1_500, 5)],
-        duration_ms=12_000,
-        reference=DubbingOriginalReference(kind="original", spans=spans),
-    )
-    files = Files({VIDEO_URL: video(seconds=12)})
-    synthesizer = CharTimedSynthesizer()
-
-    submission = await provider(files, synthesizer, MemoryObjectStore()).submit(job)
-
-    assert submission.dubbed_lines == (DubbedLine(index=0, speed=1.0, trimmed=False),)
-    shape = wav_shape(synthesizer.calls[0].reference)
-    assert abs(shape.duration_ms - (11_800 - 6_000)) <= LENGTH_TOLERANCE_MS
-
-
-async def test_too_little_speech_in_the_original_fails_without_synthesizing() -> None:
-    job = make_dubbing(
-        take(),
-        [line(0, 1_000, 5), line(5_000, 6_500, 5)],
-        duration_ms=12_000,
-        provider=PROVIDER_NAME,
-    )
-    files = Files({VIDEO_URL: video(seconds=12)})
-    synthesizer = CharTimedSynthesizer()
-
-    with pytest.raises(ProviderError) as raised:
-        await provider(files, synthesizer, MemoryObjectStore()).submit(job)
-
-    assert (raised.value.code, raised.value.retryable) == ("DUBBING_REFERENCE_TOO_SHORT", False)
-    assert synthesizer.calls == []
-    assert files.requested == [], "说话不够就不去取视频"
-
-
-async def test_an_original_without_an_audio_track_fails_on_the_reference() -> None:
-    job = make_dubbing(take(), [line(0, 4_000, 5)], duration_ms=6_000)
-    files = Files({VIDEO_URL: video(seconds=6, audio=False)})
-    synthesizer = CharTimedSynthesizer()
-
-    with pytest.raises(ProviderError) as raised:
-        await provider(files, synthesizer, MemoryObjectStore()).submit(job)
-
-    assert raised.value.code == "DUBBING_REFERENCE_SILENT"
-    assert synthesizer.calls == []
-
-
-@pytest.mark.parametrize(
-    ("group", "key"), [("mkt", "dub-mkt"), (None, "dub")], ids=["mkt", "default_group"]
-)
-async def test_every_line_is_synthesized_with_the_records_group_key(
-    group: str | None, key: str
-) -> None:
-    job = replace(
+    span_synth = CharTimedSynthesizer()
+    span_sub = await provider(
+        Files({VIDEO_URL: media_samples["video12"]}), span_synth, MemoryObjectStore()
+    ).submit(
         make_dubbing(
             take(),
-            [line(0, 1_000, 3), line(1_500, 2_500, 3)],
-            duration_ms=3_000,
-            reference=DubbingUploadReference(kind="upload", upload_id=uuid.uuid4(), url=VOICE_URL),
-        ),
-        model_group=group,
-    )
-    files = Files({VOICE_URL: tone(5_000, frequency=220)})
-    synthesizer = CharTimedSynthesizer()
-
-    await provider(files, synthesizer, MemoryObjectStore()).submit(job)
-
-    assert [call.api_key for call in synthesizer.calls] == [key, key]
-
-
-def speech(chars: int, *, max_duration_ms: int | None = None) -> GenerationJob:
-    return make_job(
-        SpeechRequest(
-            text="a" * chars,
-            reference=DubbingVoiceReference(
-                kind="reference_audio", reference_id=uuid.uuid4(), url=VOICE_URL
-            ),
-            max_duration_ms=max_duration_ms,
+            [line(500, 1_500, 5)],
+            duration_ms=12_000,
+            reference=DubbingOriginalReference(kind="original", spans=spans),
         )
     )
+    assert span_sub.dubbed_lines == (DubbedLine(index=0, speed=1.0, trimmed=False),)
+    assert (
+        abs(wav_shape(span_synth.calls[0].reference).duration_ms - (11_800 - 6_000))
+        <= LENGTH_TOLERANCE_MS
+    )
+
+    # Too little speech fails before downloading; silent video fails with DUBBING_REFERENCE_SILENT
+    short_files = Files({VIDEO_URL: media_samples["video12"]})
+    short_synth = CharTimedSynthesizer()
+    with pytest.raises(ProviderError) as short_err:
+        await provider(short_files, short_synth, MemoryObjectStore()).submit(
+            make_dubbing(
+                take(),
+                [line(0, 1_000, 5), line(5_000, 6_500, 5)],
+                duration_ms=12_000,
+                provider=PROVIDER_NAME,
+            )
+        )
+    assert (short_err.value.code, short_err.value.retryable) == (
+        "DUBBING_REFERENCE_TOO_SHORT",
+        False,
+    )
+    assert short_synth.calls == [] and short_files.requested == []
+
+    silent_synth = CharTimedSynthesizer()
+    with pytest.raises(ProviderError) as silent_err:
+        await provider(
+            Files({VIDEO_URL: media_samples["silent6"]}), silent_synth, MemoryObjectStore()
+        ).submit(make_dubbing(take(), [line(0, 4_000, 5)], duration_ms=6_000))
+    assert silent_err.value.code == "DUBBING_REFERENCE_SILENT" and silent_synth.calls == []
 
 
-async def test_a_speech_without_a_limit_is_as_long_as_it_is_spoken(tmp_path: Path) -> None:
-    # 20 个字念 2000 毫秒，后面带 400 毫秒静音
-    job = speech(20)
-    files = Files({VOICE_URL: tone(15_000, frequency=220)})
-    synthesizer = CharTimedSynthesizer()
-    store = MemoryObjectStore()
+async def test_speech_synthesis_unbounded_and_limited_speedup_or_trim(
+    tmp_path: Path, media_samples: dict[str, bytes]
+) -> None:
+    def speech(chars: int, *, max_duration_ms: int | None = None) -> GenerationJob:
+        return make_job(
+            SpeechRequest(
+                text="a" * chars,
+                reference=DubbingVoiceReference(
+                    kind="reference_audio", reference_id=uuid.uuid4(), url=VOICE_URL
+                ),
+                max_duration_ms=max_duration_ms,
+            )
+        )
 
-    submission = await provider(files, synthesizer, store).submit(job)
+    free_job = speech(20)
+    free_files = Files({VOICE_URL: media_samples["voice15"]})
+    free_synth = CharTimedSynthesizer()
+    free_store = MemoryObjectStore()
+    free_sub = await provider(free_files, free_synth, free_store).submit(free_job)
+    assert free_sub.dubbed_lines == (DubbedLine(index=0, speed=1.0, trimmed=False),)
+    assert (
+        free_sub.duration_ms is not None
+        and abs(free_sub.duration_ms - 2_400) <= LENGTH_TOLERANCE_MS
+    )
+    assert free_sub.output_url == free_store.public_url(
+        f"iclip/agent/generated-dubbing/{free_job.id}.m4a"
+    )
+    assert [(c.text, c.locale) for c in free_synth.calls] == [("a" * 20, None)]
+    assert wav_shape(free_synth.calls[0].reference).duration_ms == MAX_REFERENCE_MS
+    assert free_files.requested == [VOICE_URL]
 
-    assert submission.dubbed_lines == (DubbedLine(index=0, speed=1.0, trimmed=False),)
-    assert submission.duration_ms is not None
-    assert abs(submission.duration_ms - 2_400) <= LENGTH_TOLERANCE_MS
-    key = f"iclip/agent/generated-dubbing/{job.id}.m4a"
-    assert submission.output_url == store.public_url(key)
-    assert [(call.text, call.locale) for call in synthesizer.calls] == [("a" * 20, None)]
-    assert wav_shape(synthesizer.calls[0].reference).duration_ms == MAX_REFERENCE_MS
-    assert files.requested == [VOICE_URL]
-
-
-@pytest.mark.parametrize(
-    ("limit_ms", "fitted"),
-    [
+    for limit_ms, fitted in (
         (2_000, DubbedLine(index=0, speed=1.2, trimmed=False)),
         (1_500, DubbedLine(index=0, speed=1.25, trimmed=True)),
-    ],
-    ids=["加速放得下", "加速到上限也放不下就截尾"],
-)
-async def test_a_speech_longer_than_its_limit_is_sped_up_then_trimmed_to_the_limit(
-    tmp_path: Path, limit_ms: int, fitted: DubbedLine
-) -> None:
-    job = speech(20, max_duration_ms=limit_ms)
-    store = MemoryObjectStore()
-
-    submission = await provider(
-        Files({VOICE_URL: tone(5_000, frequency=220)}), CharTimedSynthesizer(), store
-    ).submit(job)
-
-    assert submission.dubbed_lines == (fitted,)
-    audio = tmp_path / "speech.m4a"
-    audio.write_bytes(store.objects[f"iclip/agent/generated-dubbing/{job.id}.m4a"][0])
-    assert abs(duration_ms(audio) - limit_ms) <= LENGTH_TOLERANCE_MS
-    assert mean_volume_db(audio, 100, 1_300) > AUDIBLE_DB
+    ):
+        lim_job = speech(20, max_duration_ms=limit_ms)
+        lim_store = MemoryObjectStore()
+        lim_sub = await provider(
+            Files({VOICE_URL: media_samples["voice5"]}), CharTimedSynthesizer(), lim_store
+        ).submit(lim_job)
+        assert lim_sub.dubbed_lines == (fitted,)
+        audio = tmp_path / f"speech-{limit_ms}.m4a"
+        audio.write_bytes(lim_store.objects[f"iclip/agent/generated-dubbing/{lim_job.id}.m4a"][0])
+        assert abs(duration_ms(audio) - limit_ms) <= LENGTH_TOLERANCE_MS
+        assert mean_volume_db(audio, 100, 1_300) > AUDIBLE_DB

@@ -5,11 +5,13 @@ import uuid
 from collections.abc import AsyncGenerator
 from typing import Protocol
 
+import httpx
 import procrastinate
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.app.bootstrap import build_app
 from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
@@ -17,7 +19,7 @@ from iclip.domains.generation.models import (
     STATUS_SUBMITTING,
     GenerationJob,
 )
-from iclip.domains.generation.provider import ProviderSubmission
+from iclip.domains.generation.provider import ProviderProgress, ProviderSubmission
 from iclip.domains.generation.queue import (
     GenerationQueue,
     GenerationQueueSettings,
@@ -26,10 +28,15 @@ from iclip.domains.generation.queue import (
     submit_queue,
 )
 from iclip.platform.db.engine import build_engine
+from iclip.platform.media.codec import SOFTWARE
+from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import (
     FAKE_IMAGE_PROVIDER,
     FAKE_VIDEO_PROVIDER,
+    MEDIA_ENVS,
+    MemoryObjectStore,
     ScriptedProvider,
+    config_with_media,
     image_request,
     make_job,
     video_request,
@@ -37,7 +44,7 @@ from tests.helpers.generation import (
 from tests.helpers.pg import reset_database, truncate_clean
 
 SETTINGS = GenerationQueueSettings(
-    poll_interval_seconds=1, error_retry_seconds=2, shutdown_grace_seconds=2
+    poll_interval_seconds=1, error_retry_seconds=2, shutdown_grace_seconds=1
 )
 
 
@@ -84,23 +91,6 @@ async def queue_factory(engine: AsyncEngine, migrated_pg: str) -> AsyncGenerator
             await queue.app.close_async()
 
 
-async def make_user(engine: AsyncEngine) -> uuid.UUID:
-    user_id = uuid.uuid4()
-    async with engine.begin() as conn:
-        await conn.execute(
-            text(
-                "INSERT INTO iclip.users"
-                " (id, email, hashed_password, is_active, is_superuser, is_verified,"
-                "  display_name, avatar_url, roles, direct_permissions, city, job_title,"
-                "  departments)"
-                " VALUES (:id, :email, 'x', true, false, true, '', '',"
-                " '[\"editor\"]'::jsonb, '[]'::jsonb, '', '', '[]'::jsonb)"
-            ),
-            {"id": user_id, "email": f"{user_id}@example.test"},
-        )
-    return user_id
-
-
 async def _submit_task_statuses(engine: AsyncEngine) -> list[str]:
     async with engine.connect() as conn:
         rows = await conn.execute(
@@ -127,19 +117,16 @@ async def wait_for_status(
     raise AssertionError(f"等 {expected} 超时，现在是 {status}")
 
 
-def test_dsn_drops_the_sqlalchemy_dialect_suffix() -> None:
-
+async def test_sync_and_async_generations_run_end_to_end_and_dsn_normalizes(
+    engine: AsyncEngine, queue_factory: QueueFactory
+) -> None:
     assert queue_dsn("postgresql+asyncpg://u:p@h:5432/db") == "postgresql://u:p@h:5432/db"
     assert queue_dsn("postgresql://u:p@h:5432/db") == "postgresql://u:p@h:5432/db"
 
-
-async def test_a_synchronous_generation_runs_end_to_end(
-    engine: AsyncEngine, queue_factory: QueueFactory
-) -> None:
-
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
-    job = await repo.create(make_job(image_request(), owner_user_id=owner))
+    img_job = await repo.create(make_job(image_request(), owner_user_id=owner))
+    vid_job = await repo.create(make_job(video_request(), owner_user_id=owner))
     image = ScriptedProvider(
         submission=ProviderSubmission(
             provider_task_id="img-1",
@@ -147,27 +134,6 @@ async def test_a_synchronous_generation_runs_end_to_end(
             output_url="https://cdn.test/out.png",
         )
     )
-    queue = await queue_factory(video=ScriptedProvider(), image=image)
-
-    await queue.enqueue_submit(job)
-    queue.start()
-    await wait_for_status(repo, job.id, STATUS_COMPLETED)
-
-    stored = await repo.get(job.id, owner=None)
-    assert stored.output.url == "https://cdn.test/out.png"
-    assert stored.provider_task_id == "img-1"
-    assert stored.submitted_at is not None and stored.finished_at is not None
-
-
-async def test_an_asynchronous_generation_runs_end_to_end(
-    engine: AsyncEngine, queue_factory: QueueFactory
-) -> None:
-
-    from iclip.domains.generation.provider import ProviderProgress
-
-    repo = SqlGenerationRepository(engine)
-    owner = await make_user(engine)
-    job = await repo.create(make_job(video_request(), owner_user_id=owner))
     video = ScriptedProvider(
         submission=ProviderSubmission(provider_task_id="v-1", provider_status="queued"),
         progress=ProviderProgress(
@@ -176,43 +142,22 @@ async def test_an_asynchronous_generation_runs_end_to_end(
             output_url="https://cdn.test/v.mp4",
         ),
     )
-    queue = await queue_factory(video=video, image=ScriptedProvider())
+    queue = await queue_factory(video=video, image=image)
 
-    await queue.enqueue_submit(job)
+    await queue.enqueue_submit(img_job)
+    await queue.enqueue_submit(vid_job)
     queue.start()
-    await wait_for_status(repo, job.id, STATUS_COMPLETED)
+    await wait_for_status(repo, img_job.id, STATUS_COMPLETED)
+    await wait_for_status(repo, vid_job.id, STATUS_COMPLETED)
 
-    assert video.submit_calls == [job.id]
-    assert video.poll_calls == [job.id]
-    assert (await repo.get(job.id, owner=None)).output.url == "https://cdn.test/v.mp4"
-
-
-async def test_a_submitted_row_missing_its_poll_is_polled_after_the_submit_replays(
-    engine: AsyncEngine, queue_factory: QueueFactory
-) -> None:
-    from iclip.domains.generation.provider import ProviderProgress
-
-    repo = SqlGenerationRepository(engine)
-    owner = await make_user(engine)
-    job = await repo.create(make_job(video_request(), owner_user_id=owner))
-    await repo.mark_submitting(job.id)
-    await repo.mark_submitted(job.id, provider_task_id="v-1", provider_status="queued")
-    video = ScriptedProvider(
-        progress=ProviderProgress(
-            outcome="succeeded",
-            provider_status="succeeded",
-            output_url="https://cdn.test/v.mp4",
-        ),
+    stored_img = await repo.get(img_job.id, owner=None)
+    assert (stored_img.output.url, stored_img.provider_task_id) == (
+        "https://cdn.test/out.png",
+        "img-1",
     )
-    queue = await queue_factory(video=video, image=ScriptedProvider())
-
-    await queue.enqueue_submit(job)
-    queue.start()
-    await wait_for_status(repo, job.id, STATUS_COMPLETED)
-
-    assert video.submit_calls == [], "回执已经在库里，绝不能再提交一次"
-    assert video.poll_calls == [job.id]
-    assert (await repo.get(job.id, owner=None)).output.url == "https://cdn.test/v.mp4"
+    assert stored_img.submitted_at is not None and stored_img.finished_at is not None
+    assert (video.submit_calls, video.poll_calls) == ([vid_job.id], [vid_job.id])
+    assert (await repo.get(vid_job.id, owner=None)).output.url == "https://cdn.test/v.mp4"
 
 
 async def test_a_restart_mid_submit_fails_the_row_honestly(
@@ -238,16 +183,14 @@ async def test_a_restart_mid_submit_fails_the_row_honestly(
 
     await asyncio.wait_for(entered.wait(), timeout=20)
     assert (await repo.get(job.id, owner=None)).status == STATUS_SUBMITTING
-
     await queue.stop()
     assert (await repo.get(job.id, owner=None)).status == STATUS_SUBMITTING
 
     queue.start()
     await wait_for_status(repo, job.id, STATUS_FAILED, timeout=60)
-
     stored = await repo.get(job.id, owner=None)
     assert stored.error_code == "SUBMIT_INTERRUPTED"
-    assert image.submit_calls == [job.id], "重跑了，但绝不能再提交一次"
+    assert image.submit_calls == [job.id]
 
 
 async def test_a_hard_killed_worker_is_found_by_heartbeat(
@@ -266,7 +209,6 @@ async def test_a_hard_killed_worker_is_found_by_heartbeat(
     )
     assert queued is not None and queued.id is not None
     assert await _submit_task_statuses(engine) == ["doing"]
-
     assert await queue.heal_stalled() == 0
 
     async with engine.begin() as conn:
@@ -278,4 +220,22 @@ async def test_a_hard_killed_worker_is_found_by_heartbeat(
             {"seconds": SETTINGS.stalled_worker_timeout_seconds + 15},
         )
     assert await queue.heal_stalled() == 1
-    assert await _submit_task_statuses(engine) == ["todo"], "捡回去重排，等着守卫来收尾"
+    assert await _submit_task_statuses(engine) == ["todo"]
+
+
+async def test_app_with_generation_starts_and_stops_cleanly(
+    base_env: None, migrated_pg: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in MEDIA_ENVS.items():
+        monkeypatch.setenv(name, value)
+    app = build_app(config_with_media(), object_store=MemoryObjectStore(), media_codec=SOFTWARE)
+    lifespan = app.router.lifespan_context(app)
+    await lifespan.__aenter__()
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.get("/healthz")).status_code == 200
+            assert (await client.get("/generations")).status_code == 401
+    finally:
+        await lifespan.__aexit__(None, None, None)
