@@ -1,8 +1,9 @@
-"""翻译接口装进整个应用以后：真的登录与角色、真的对话行；校验与模型出错的各种答复在单测里。"""
+"""翻译接口装进整个应用以后：登录与角色、对话权限、输入校验与模型出错的 HTTP 响应。"""
 
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -11,12 +12,16 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.domains.conversations.final_cut_translation import (
+    MAX_TRANSLATION_TEXT_CHARS,
+    MAX_TRANSLATION_TOTAL_CHARS,
+)
 from tests.helpers.agents import CONVERSABLE_SEEDS, seed_agents
 from tests.helpers.app import make_client, make_runtime_config
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
 from tests.helpers.model_groups import MKT, set_model_group_in_db, with_model_groups
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
-from tests.helpers.references import FakeArk, ark_translator, responses_body
+from tests.helpers.references import FakeArk, ark_translator, model_unavailable, responses_body
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
 
 URL = "/conversations"
@@ -117,6 +122,7 @@ async def test_only_the_owner_of_a_live_conversation_translates(
     assert (await client.delete(f"{URL}/{doomed}")).status_code == 204
 
     assert (await translate(client, doomed)).status_code == 404
+    assert (await translate(client, str(uuid.uuid4()))).status_code == 404
     async with make_client(translate_app) as stranger:
         await login_as_editor(stranger, pg_url, username="mallory")
         assert (await translate(stranger, mine)).status_code == 404
@@ -124,5 +130,69 @@ async def test_only_the_owner_of_a_live_conversation_translates(
         await register_and_login(governor, username="gov", email="gov@example.com")
         await set_roles_in_db(pg_url, "gov@example.com", ["root"])
         assert (await translate(governor, mine)).status_code == 403
+        assert (await translate(governor, doomed)).status_code == 403
 
     assert ark.tag_requests == [], "没有权限的请求不调模型"
+
+
+async def test_invalid_batches_return_readable_422_without_calling_the_model(
+    client: httpx.AsyncClient, ark: FakeArk, pg_url: str
+) -> None:
+    await login_as_editor(client, pg_url)
+    mine = await open_conversation(client)
+
+    duplicate = await client.post(
+        f"{URL}/{mine}/final-cut/translations",
+        json={"targetLocale": "en", "entries": [{"id": "a", "text": "一"}] * 2},
+    )
+    assert duplicate.status_code == 422, duplicate.text
+    assert "a" in duplicate.json()["detail"]
+
+    count, rest = divmod(MAX_TRANSLATION_TOTAL_CHARS, MAX_TRANSLATION_TEXT_CHARS)
+    oversized = [{"id": f"e{n}", "text": "字" * MAX_TRANSLATION_TEXT_CHARS} for n in range(count)]
+    oversized.append({"id": "last", "text": "字" * (rest + 1)})
+    too_long = await client.post(
+        f"{URL}/{mine}/final-cut/translations",
+        json={"targetLocale": "en", "entries": oversized},
+    )
+    assert too_long.status_code == 422, too_long.text
+    assert str(MAX_TRANSLATION_TOTAL_CHARS) in too_long.json()["detail"]
+    assert ark.tag_requests == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "status", "code"),
+    [
+        pytest.param(model_unavailable(), 409, "model_unavailable", id="unavailable"),
+        pytest.param(httpx.Response(503, text="busy"), 502, "model_call_failed", id="call-failed"),
+        pytest.param(httpx.Response(400, text="rejected"), 502, "model_failed", id="rejected"),
+        pytest.param(
+            httpx.Response(
+                200,
+                json=responses_body(json.dumps({"translations": [{"id": "c1", "text": "only"}]})),
+            ),
+            502,
+            "model_failed",
+            id="missing-entry",
+        ),
+    ],
+)
+async def test_model_problems_return_status_and_code_without_leaking_upstream_text(
+    client: httpx.AsyncClient,
+    ark: FakeArk,
+    pg_url: str,
+    reply: httpx.Response,
+    status: int,
+    code: str,
+) -> None:
+    await login_as_editor(client, pg_url)
+    mine = await open_conversation(client)
+    ark.tag = reply
+
+    failed = await translate(client, mine)
+
+    assert failed.status_code == status, failed.text
+    answer = failed.json()
+    assert set(answer) == {"detail", "code"}
+    assert answer["code"] == code
+    assert "only" not in answer["detail"] and "busy" not in answer["detail"]

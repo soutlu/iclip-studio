@@ -93,21 +93,6 @@ def synthesize_video(
     return path.read_bytes()
 
 
-def synthesize_noise(path: Path, *, seconds: int) -> bytes:
-    subprocess.run(
-        [
-            "ffmpeg", "-v", "error", "-y",
-            "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "480x854", "-r", "25",
-            "-i", "/dev/urandom", "-t", str(seconds),
-            "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-crf", "26",
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path),
-        ],
-        check=True,
-        capture_output=True,
-    )  # fmt: skip
-    return path.read_bytes()
-
-
 def synthesize_padded_music(
     path: Path, *, lead: float, body: float, tail: float, volume: float = 0.3
 ) -> bytes:
@@ -126,18 +111,6 @@ def synthesize_padded_music(
         capture_output=True,
     )  # fmt: skip
     return path.read_bytes()
-
-
-@functools.cache
-def has_subtitles_filter() -> bool:
-    listing = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-filters"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
-        timeout=TRIAL_TIMEOUT_SECONDS,
-    )
-    return any(line.split()[1:2] == ["subtitles"] for line in listing.stdout.decode().splitlines())
 
 
 async def duration_ms_of(content: bytes) -> int:
@@ -167,11 +140,9 @@ __all__ = [
     "decode_all",
     "duration_ms_of",
     "encodes_here",
-    "has_subtitles_filter",
     "keyframes_of",
     "local_codec",
     "multi_picture_jpeg",
-    "synthesize_noise",
     "synthesize_padded_music",
     "synthesize_video",
 ]

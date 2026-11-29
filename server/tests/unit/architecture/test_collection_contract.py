@@ -28,9 +28,6 @@ IN_MEMORY_REPOSITORY_USERS = frozenset(
         "helpers/identity.py",
         "helpers/tasks.py",
         "helpers/uploads.py",
-        "integration_no_llm/generation/test_compose_provider.py",
-        "integration_no_llm/generation/test_dubbing_provider.py",
-        "integration_no_llm/generation/test_generation_repository_pg.py",
         "integration_no_llm/generation/test_model_groups.py",
         "integration_no_llm/generation/test_video_edit_submit.py",
         "integration_no_llm/generation/test_video_transition_submit.py",
@@ -41,7 +38,6 @@ IN_MEMORY_REPOSITORY_USERS = frozenset(
         "unit/app/test_shot_media.py",
         "unit/domains/generation/test_dubbing_records.py",
         "unit/domains/generation/test_generation_module.py",
-        "unit/domains/generation/test_generation_providers.py",
         "unit/domains/generation/test_generation_queue.py",
         "unit/domains/generation/test_generations_api.py",
         "unit/domains/generation/test_model_group_failures.py",
@@ -51,7 +47,6 @@ IN_MEMORY_REPOSITORY_USERS = frozenset(
         "unit/domains/identity/test_acting.py",
         "unit/domains/identity/test_api_key_service.py",
         "unit/domains/identity/test_model_groups.py",
-        "unit/domains/identity/test_principal_middleware.py",
         "unit/domains/tasks/test_tasks_api.py",
         "unit/domains/uploads/test_uploads_api.py",
     }
@@ -65,7 +60,6 @@ OVERSIZED_FILES: dict[str, int] = {
     "integration_no_llm/audit/test_reports_pg.py": 1194,
     "integration_no_llm/generation/test_generation_repository_pg.py": 917,
     "integration_no_llm/library/test_library_pg.py": 1028,
-    "unit/config/test_config.py": 862,
     "unit/domains/generation/test_generations_api.py": 2689,
 }
 

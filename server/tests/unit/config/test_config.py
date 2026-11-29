@@ -5,88 +5,29 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from iclip.config import (
-    load_runtime_config,
-    resolve_settings,
+from iclip.config import load_runtime_config, resolve_settings
+from tests.unit.config.fixtures import (
+    DB_URL,
+    DEFAULT,
+    DEFAULT_GROUP,
+    ENHANCE,
+    MEDIA,
+    MEDIA_ON,
+    MOVED_TO_CONFIG,
+    MUSIC,
+    OBJECT_STORE,
+    OBJECT_STORE_KEYS,
+    RUNTIME_KEY,
+    SPEECH,
+    SSO,
+    SUBTITLE,
+    VALID,
+    core_env,
+    groups,
+    media_env,
+    with_enhance,
+    write,
 )
-
-DB_URL = "postgresql+asyncpg://x"
-
-MOVED_TO_CONFIG = {
-    "SSO_BASE_URL": "sso.base_url",
-    "SSO_REDIRECT_URL": "sso.redirect_url",
-    "PMS_BASE_URL": "sso.pms_base_url",
-    "ROOT_EMAIL": "sso.root_email",
-    "SSO_OAUTH_NAME": "sso.oauth_name",
-    "OSS_BUCKET": "object_store.bucket",
-    "OSS_ENDPOINT": "object_store.endpoint",
-    "OSS_PUBLIC_URL_BASE": "object_store.public_url_base",
-    "OSS_INTERNAL_ENDPOINT": "object_store.internal_endpoint",
-    "VIDEO_SUBMIT_URL": "media_generation.video.submit_url",
-    "VIDEO_STATUS_BASE_URL": "media_generation.video.status_base_url",
-    "VIDEO_ENHANCE_SUBMIT_URL": "media_generation.video.enhance.submit_url",
-    "IMAGE_API_BASE": "media_generation.image.api_base",
-    "FINAL_CUT_RENDER_URL": "final_cut.render_url",
-    "FINAL_CUT_PREVIEW_ORIGIN": "final_cut.preview_origin",
-    "RUNTIME_URL": "runtime.url",
-}
-
-MANIFEST = (
-    *MOVED_TO_CONFIG,
-    "DATABASE_URL",
-    "AUTH_SECRET",
-    "VIDEO_API_KEY",
-    "OSS_ACCESS_KEY_ID",
-    "OSS_ACCESS_KEY_SECRET",
-    "PRODUCT_CATALOG_DATABASE_URL",
-    "QWEN_SUBTITLE_API_KEY",
-    "QWEN_MUSIC_API_KEY",
-    "QWEN_SPEECH_API_KEY",
-    "VIDEO_API_KEY_DEFAULT",
-    "ASR_KEY_DEFAULT",
-    "MUSIC_KEY_DEFAULT",
-    "SPEECH_KEY_DEFAULT",
-    "VIDEO_API_KEY_MKT",
-    "QWEN_SUBTITLE_API_KEY_MKT",
-    "QWEN_MUSIC_API_KEY_MKT",
-    "QWEN_SPEECH_API_KEY_MKT",
-    "VIDEO_API_KEY_ECOM",
-    "RUNTIME_INTERNAL_TOKEN",
-    "RUNTIME_APP_KEY",
-)
-
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in MANIFEST:
-        monkeypatch.delenv(name, raising=False)
-
-
-VALID = """
-app: {name: t}
-db: {schema: iclip}
-security: {}
-runtime: {url: "http://runtime:7790"}
-ops: {log_level: INFO}
-"""
-
-
-def write(tmp_path: Path, content: str) -> Path:
-    path = tmp_path / "config.yaml"
-    path.write_text(content, encoding="utf-8")
-    return path
-
-
-RUNTIME_KEY = "runtime-app-key-for-config-tests-0123"
-INTERNAL_TOKEN = "runtime-internal-token-for-config-0123"
-
-
-def _core(monkeypatch: pytest.MonkeyPatch) -> None:
-
-    monkeypatch.setenv("DATABASE_URL", DB_URL)
-    monkeypatch.setenv("AUTH_SECRET", "s" * 32)
-    monkeypatch.setenv("RUNTIME_APP_KEY", RUNTIME_KEY)
-    monkeypatch.setenv("RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
 
 
 @pytest.mark.parametrize(
@@ -109,7 +50,6 @@ def test_cors_wildcard_rejected(tmp_path: Path) -> None:
 
 
 def test_resolve_names_every_missing_variable_at_once(tmp_path: Path) -> None:
-
     config = load_runtime_config(write(tmp_path, VALID))
     with pytest.raises(ValidationError) as caught:
         resolve_settings(config)
@@ -139,7 +79,6 @@ def test_resolve_rejects_short_secret(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_blank_value_counts_as_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-
     config = load_runtime_config(write(tmp_path, VALID))
     monkeypatch.setenv("DATABASE_URL", DB_URL)
     monkeypatch.setenv("AUTH_SECRET", "   ")
@@ -152,7 +91,7 @@ def test_startup_fails_naming_a_missing_runtime_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID))
-    _core(monkeypatch)
+    core_env(monkeypatch)
     monkeypatch.delenv(missing)
 
     with pytest.raises(ValidationError, match=missing):
@@ -164,7 +103,7 @@ def test_a_short_runtime_key_fails_startup_without_echoing_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID))
-    _core(monkeypatch)
+    core_env(monkeypatch)
     monkeypatch.setenv(name, "too-short-runtime-key")
 
     with pytest.raises(ValidationError, match=name) as caught:
@@ -187,93 +126,6 @@ def test_the_runtime_url_must_be_http(tmp_path: Path, bad: str) -> None:
 
     with pytest.raises(ValidationError, match=r"runtime\.url"):
         load_runtime_config(write(tmp_path, content))
-
-
-SSO = """
-sso:
-  app_name: iclip
-  base_url: https://sso.example.test
-  redirect_url: https://app.example.test/auth/sso/landing
-"""
-
-OBJECT_STORE = """
-object_store:
-  bucket: iclip
-  endpoint: https://oss.example.test
-  public_url_base: https://cdn.example.test
-"""
-
-OBJECT_STORE_KEYS = {"OSS_ACCESS_KEY_ID": "ak-test", "OSS_ACCESS_KEY_SECRET": "sk-test"}
-
-MEDIA = """
-media_generation:
-  video:
-    submit_url: https://video.example.test/generate
-    status_base_url: https://video.example.test/tasks
-    model: seedance
-    allowed_models: [seedance, seedance-other]
-  image:
-    api_base: https://image.example.test/gateway
-    env: test
-    text_to_image_task: text-to-image
-    image_edit_task: image-edit
-    default: nano_banana_pro
-    models:
-      nano_banana_pro:
-        route: nano-banana-pro
-        concurrency: 4
-      gpt-image-2.5:
-        route: openai/gpt-image-2.5-flare-developer
-        concurrency: 2
-        text_to_image_task: text-to-image
-        image_edit_task: edit
-"""
-
-DEFAULT_GROUP = """  default:
-    video_api_key_env: VIDEO_API_KEY_DEFAULT
-    subtitle_api_key_env: ASR_KEY_DEFAULT
-    music_api_key_env: MUSIC_KEY_DEFAULT
-    speech_api_key_env: SPEECH_KEY_DEFAULT
-    video_models:
-      seedance: default-seedance
-      seedance-other: default-seedance-other
-"""
-
-MKT_GROUP = """  mkt:
-    video_api_key_env: VIDEO_API_KEY_MKT
-    subtitle_api_key_env: QWEN_SUBTITLE_API_KEY_MKT
-    music_api_key_env: QWEN_MUSIC_API_KEY_MKT
-    speech_api_key_env: QWEN_SPEECH_API_KEY_MKT
-    video_models:
-      seedance: mkt-seedance
-      seedance-other: mkt-seedance-other
-"""
-
-ECOM_GROUP = """  ecom:
-    video_api_key_env: VIDEO_API_KEY_ECOM
-    video_models:
-      seedance: ecom-seedance
-      seedance-other: ecom-seedance-other
-"""
-
-
-def groups(*entries: str) -> str:
-    return "model_groups:\n" + "".join(entries)
-
-
-DEFAULT = groups(DEFAULT_GROUP)
-
-GROUPS = groups(DEFAULT_GROUP, MKT_GROUP, ECOM_GROUP)
-
-MEDIA_ON = VALID + OBJECT_STORE + MEDIA
-
-MEDIA_KEYS = {**OBJECT_STORE_KEYS, "VIDEO_API_KEY_DEFAULT": "vk-default"}
-
-
-def _media_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    _core(monkeypatch)
-    for name, value in MEDIA_KEYS.items():
-        monkeypatch.setenv(name, value)
 
 
 FULL = (
@@ -312,7 +164,7 @@ def test_every_address_and_name_is_read_from_the_config_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, FULL))
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
 
     settings = resolve_settings(config)
 
@@ -363,9 +215,8 @@ def test_every_address_and_name_is_read_from_the_config_file(
 def test_optional_features_are_off_when_their_sections_are_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-
     config = load_runtime_config(write(tmp_path, VALID))
-    _core(monkeypatch)
+    core_env(monkeypatch)
     settings = resolve_settings(config)
     assert settings.sso is None
     assert settings.media_generation is None
@@ -382,7 +233,7 @@ def test_the_sso_section_alone_turns_sso_on_with_defaults(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID + SSO))
-    _core(monkeypatch)
+    core_env(monkeypatch)
 
     sso = resolve_settings(config).sso
 
@@ -407,7 +258,7 @@ def test_the_object_store_section_turns_it_on_and_needs_both_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID + OBJECT_STORE))
-    _core(monkeypatch)
+    core_env(monkeypatch)
     with pytest.raises(ValidationError) as caught:
         resolve_settings(config)
     assert "OSS_ACCESS_KEY_ID" in str(caught.value)
@@ -458,44 +309,25 @@ def test_media_generation_without_an_object_store_fails_loudly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID + MEDIA + DEFAULT))
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
     with pytest.raises(RuntimeError, match="object_store"):
         resolve_settings(config)
 
 
-ENHANCE = """
-    enhance:
-      submit_url: https://video.example.test/enhance
-      model: video-enhance
-      resolutions: [1080p, 720p]
-      fps: 30"""
-
-
-def _with_enhance(enhance: str = ENHANCE) -> str:
-    return MEDIA_ON.replace(
-        "allowed_models: [seedance, seedance-other]",
-        "allowed_models: [seedance, seedance-other]" + enhance,
-    )
-
-
-def test_enhance_is_off_without_its_section(
+def test_optional_media_subfeatures_default_to_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, MEDIA_ON + DEFAULT))
-    _media_env(monkeypatch)
-    media = resolve_settings(config).media_generation
+    media_env(monkeypatch)
+    settings = resolve_settings(config)
+    media = settings.media_generation
 
-    assert media is not None and media.video_enhance is None
-
-
-def test_drafts_are_off_without_their_address(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + DEFAULT))
-    _media_env(monkeypatch)
-    media = resolve_settings(config).media_generation
-
-    assert media is not None and media.video_draft_complete_url is None
+    assert media is not None
+    assert media.video_enhance is None
+    assert media.video_draft_complete_url is None
+    assert not settings.shot_video
+    assert settings.shot_tools_missing == ()
+    assert not settings.shot_tools_enabled
 
 
 def test_a_blank_draft_address_is_refused(tmp_path: Path) -> None:
@@ -520,25 +352,14 @@ def test_a_blank_draft_address_is_refused(tmp_path: Path) -> None:
 )
 def test_enhance_section_rejects_what_upstream_would(tmp_path: Path, enhance: str) -> None:
     with pytest.raises(ValidationError):
-        load_runtime_config(write(tmp_path, _with_enhance(enhance)))
+        load_runtime_config(write(tmp_path, with_enhance(enhance)))
 
 
 def test_an_enhance_section_without_its_address_names_it(tmp_path: Path) -> None:
     enhance = ENHANCE.replace("      submit_url: https://video.example.test/enhance\n", "")
 
     with pytest.raises(ValidationError, match="submit_url"):
-        load_runtime_config(write(tmp_path, _with_enhance(enhance)))
-
-
-SUBTITLE = """  subtitle:
-    url: https://asr.example.test/api/v1/services/aigc/multimodal-generation/generation
-"""
-MUSIC = """  music:
-    url: https://music.example.test/api/v1/services/audio/tts/SpeechSynthesizer
-"""
-SPEECH = """  speech:
-    url: https://tts.example.test/api/v1/services/audio/tts/SpeechSynthesizer
-"""
+        load_runtime_config(write(tmp_path, with_enhance(enhance)))
 
 
 DEFAULT_QWEN_KEYS = {
@@ -566,7 +387,7 @@ def test_subtitles_music_and_speech_each_turn_on_with_their_section(
     expected: tuple[str | None, str | None, str | None],
 ) -> None:
     config = load_runtime_config(write(tmp_path, MEDIA_ON + sections + DEFAULT))
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
     for name, value in DEFAULT_QWEN_KEYS.items():
         monkeypatch.setenv(name, value)
     media = resolve_settings(config).media_generation
@@ -583,7 +404,7 @@ def test_the_speech_section_needs_only_its_address(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, MEDIA_ON + SPEECH + DEFAULT))
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
     monkeypatch.setenv("SPEECH_KEY_DEFAULT", "dub-default")
     media = resolve_settings(config).media_generation
 
@@ -619,7 +440,7 @@ final_cut:
 def test_final_cut_render_is_off_until_its_url_is_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
     config = load_runtime_config(write(tmp_path, MEDIA_ON + DEFAULT))
     assert resolve_settings(config).final_cut_render is None
 
@@ -631,7 +452,7 @@ def test_final_cut_render_is_off_until_its_url_is_written(
 def test_final_cut_render_without_an_object_store_or_media_generation_fails_loudly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
     config = load_runtime_config(write(tmp_path, VALID + FINAL_CUT_RENDER))
     with pytest.raises(RuntimeError, match="object_store") as neither:
         resolve_settings(config)
@@ -661,7 +482,7 @@ def test_final_cut_render_url_must_be_http(tmp_path: Path, bad: str) -> None:
 def test_final_cut_preview_origin_is_read_as_a_bare_origin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str, resolved: str
 ) -> None:
-    _core(monkeypatch)
+    core_env(monkeypatch)
     content = VALID + f'final_cut:\n  preview_origin: "{given}"\n'
     config = load_runtime_config(write(tmp_path, content))
 
@@ -695,7 +516,7 @@ product_catalog: {}
 def test_the_product_catalog_section_turns_it_on_and_needs_its_database_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _core(monkeypatch)
+    core_env(monkeypatch)
     config = load_runtime_config(write(tmp_path, VALID + PRODUCT_CATALOG))
     with pytest.raises(ValidationError, match="PRODUCT_CATALOG_DATABASE_URL"):
         resolve_settings(config)
@@ -709,7 +530,7 @@ def test_the_product_catalog_section_turns_it_on_and_needs_its_database_url(
 def test_a_product_catalog_url_without_its_section_fails_startup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _core(monkeypatch)
+    core_env(monkeypatch)
     monkeypatch.setenv("PRODUCT_CATALOG_DATABASE_URL", "postgresql+asyncpg://pdm.example.test/pdm")
     config = load_runtime_config(write(tmp_path, VALID))
 
@@ -721,7 +542,7 @@ def test_a_product_catalog_url_without_its_section_fails_startup(
 def test_a_variable_moved_into_the_config_file_fails_startup_naming_its_new_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, path: str
 ) -> None:
-    _core(monkeypatch)
+    core_env(monkeypatch)
     monkeypatch.setenv(name, "https://left-over.example.test")
     config = load_runtime_config(write(tmp_path, VALID))
 
@@ -735,7 +556,7 @@ def test_a_variable_moved_into_the_config_file_fails_startup_naming_its_new_plac
 def test_every_variable_moved_into_the_config_file_is_listed_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _core(monkeypatch)
+    core_env(monkeypatch)
     for name in MOVED_TO_CONFIG:
         monkeypatch.setenv(name, "https://left-over.example.test")
     config = load_runtime_config(write(tmp_path, VALID))
@@ -753,7 +574,7 @@ def test_every_variable_moved_into_the_config_file_is_listed_at_once(
 def test_an_empty_moved_variable_is_ignored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    _core(monkeypatch)
+    core_env(monkeypatch)
     for name in MOVED_TO_CONFIG:
         monkeypatch.setenv(name, value)
     config = load_runtime_config(write(tmp_path, VALID))
@@ -770,24 +591,12 @@ def test_shot_video_without_media_generation_names_what_it_lacks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID + OBJECT_STORE + SHOT_VIDEO))
-    _media_env(monkeypatch)
+    media_env(monkeypatch)
     settings = resolve_settings(config)
 
     assert settings.media_generation is None
     assert settings.shot_video
     assert settings.shot_tools_missing == ("media_generation",)
-    assert not settings.shot_tools_enabled
-
-
-def test_shot_video_section_absent_means_off(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + DEFAULT))
-    _media_env(monkeypatch)
-    settings = resolve_settings(config)
-
-    assert not settings.shot_video
-    assert settings.shot_tools_missing == ()
     assert not settings.shot_tools_enabled
 
 
@@ -800,7 +609,7 @@ def test_the_iclip_studio_section_alone_turns_breakdown_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, section: str, concurrency: int | None
 ) -> None:
     config = load_runtime_config(write(tmp_path, VALID + section))
-    _core(monkeypatch)
+    core_env(monkeypatch)
 
     settings = resolve_settings(config)
 
@@ -820,260 +629,3 @@ def test_the_breakdown_model_is_no_longer_configured(tmp_path: Path) -> None:
 
     with pytest.raises(ValidationError, match="breakdown_model"):
         load_runtime_config(path)
-
-
-GROUP_KEYS = {
-    "VIDEO_API_KEY_MKT": "vk-mkt",
-    "QWEN_SUBTITLE_API_KEY_MKT": "asr-mkt",
-    "QWEN_MUSIC_API_KEY_MKT": "music-mkt",
-    "QWEN_SPEECH_API_KEY_MKT": "dub-mkt",
-    "VIDEO_API_KEY_ECOM": "vk-ecom",
-}
-
-
-def _group_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    _media_env(monkeypatch)
-    for name, value in GROUP_KEYS.items():
-        monkeypatch.setenv(name, value)
-
-
-def test_model_groups_resolve_in_config_order_with_their_keys(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS))
-    _group_env(monkeypatch)
-
-    settings = resolve_settings(config)
-
-    assert settings.model_groups == ("mkt", "ecom"), "default 不是能选给人的组"
-    media = settings.media_generation
-    assert media is not None
-    default = media.default_model_group
-    assert (default.name, default.video_api_key, dict(default.video_models)) == (
-        "default",
-        "vk-default",
-        {"seedance": "default-seedance", "seedance-other": "default-seedance-other"},
-    )
-    mkt, ecom = media.model_groups
-    assert (mkt.name, mkt.video_api_key, dict(mkt.video_models)) == (
-        "mkt",
-        "vk-mkt",
-        {"seedance": "mkt-seedance", "seedance-other": "mkt-seedance-other"},
-    )
-    assert (mkt.subtitle_api_key, mkt.music_api_key, mkt.speech_api_key) == (None, None, None), (
-        "字幕、配乐、配音没开通"
-    )
-    assert (ecom.name, ecom.video_api_key) == ("ecom", "vk-ecom")
-
-
-def test_the_default_group_is_left_out_of_the_choosable_groups_wherever_it_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    content = MEDIA_ON + groups(MKT_GROUP, DEFAULT_GROUP, ECOM_GROUP)
-    config = load_runtime_config(write(tmp_path, content))
-    _group_env(monkeypatch)
-
-    settings = resolve_settings(config)
-
-    assert settings.model_groups == ("mkt", "ecom")
-    assert settings.media_generation is not None
-    assert [group.name for group in settings.media_generation.model_groups] == ["mkt", "ecom"]
-
-
-def test_only_the_default_group_leaves_nothing_to_choose(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + DEFAULT))
-    _media_env(monkeypatch)
-
-    settings = resolve_settings(config)
-
-    assert settings.model_groups == ()
-    assert settings.media_generation is not None
-    assert settings.media_generation.model_groups == ()
-
-
-@pytest.mark.parametrize(
-    "written",
-    ["", groups(MKT_GROUP, ECOM_GROUP)],
-    ids=["no_model_groups", "named_groups_only"],
-)
-def test_media_generation_without_the_default_group_fails_at_startup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + written))
-    _group_env(monkeypatch)
-
-    with pytest.raises(RuntimeError, match="model_groups 中缺少 default"):
-        resolve_settings(config)
-
-
-def test_group_keys_are_not_checked_while_media_generation_is_off(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = load_runtime_config(write(tmp_path, VALID + GROUPS))
-    _core(monkeypatch)
-
-    settings = resolve_settings(config)
-
-    assert settings.media_generation is None
-    assert settings.model_groups == ("mkt", "ecom")
-
-
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        (("  mkt:\n", "  Mkt:\n"), "Mkt"),
-        (("  mkt:\n", "  1mkt:\n"), "1mkt"),
-        (("  mkt:\n", "  mkt-a:\n"), "mkt-a"),
-        (("seedance: ecom-seedance\n", "seedance: ''\n"), "seedance"),
-        (("    video_api_key_env: VIDEO_API_KEY_ECOM\n", ""), "video_api_key_env"),
-    ],
-    ids=["upper_case", "leading_digit", "dash", "empty_model", "no_video_key"],
-)
-def test_malformed_model_groups_are_refused_naming_what_is_wrong(
-    tmp_path: Path, change: tuple[str, str], message: str
-) -> None:
-    content = MEDIA_ON + GROUPS.replace(*change)
-
-    with pytest.raises(ValidationError, match=message):
-        load_runtime_config(write(tmp_path, content))
-
-
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        (
-            ("      seedance-other: ecom-seedance-other\n", ""),
-            "model_groups.ecom.video_models 缺少 seedance-other",
-        ),
-        (
-            ("seedance-other: ecom-seedance-other\n", "seedance-other: x\n      wan: y\n"),
-            "model_groups.ecom.video_models 包含多余项 wan",
-        ),
-        (
-            ("      seedance-other: default-seedance-other\n", ""),
-            "model_groups.default.video_models 缺少 seedance-other",
-        ),
-        (
-            ("seedance-other: default-seedance-other\n", "seedance-other: x\n      wan: y\n"),
-            "model_groups.default.video_models 包含多余项 wan",
-        ),
-    ],
-    ids=["missing_model", "unknown_model", "default_missing_model", "default_unknown_model"],
-)
-def test_video_models_must_cover_exactly_the_allowed_models(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: tuple[str, str], message: str
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS.replace(*change)))
-    _group_env(monkeypatch)
-
-    with pytest.raises(RuntimeError, match=message):
-        resolve_settings(config)
-
-
-def test_video_models_must_also_name_the_enhance_model_once_enhance_is_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _group_env(monkeypatch)
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS))
-    assert resolve_settings(config).media_generation is not None, "高清版没开，不要求"
-
-    config = load_runtime_config(write(tmp_path, _with_enhance() + GROUPS))
-    with pytest.raises(
-        RuntimeError, match=r"model_groups\.default\.video_models 缺少 video-enhance"
-    ):
-        resolve_settings(config)
-
-    default_with_enhance = GROUPS.replace(
-        "seedance-other: default-seedance-other\n",
-        "seedance-other: default-seedance-other\n      video-enhance: default-enhance\n",
-    )
-    config = load_runtime_config(write(tmp_path, _with_enhance() + default_with_enhance))
-    with pytest.raises(RuntimeError, match=r"model_groups\.mkt\.video_models 缺少 video-enhance"):
-        resolve_settings(config)
-
-    with_enhance = default_with_enhance.replace(
-        "seedance-other: mkt-seedance-other\n",
-        "seedance-other: mkt-seedance-other\n      video-enhance: mkt-enhance\n",
-    ).replace(
-        "seedance-other: ecom-seedance-other\n",
-        "seedance-other: ecom-seedance-other\n      video-enhance: ecom-enhance\n",
-    )
-    config = load_runtime_config(write(tmp_path, _with_enhance() + with_enhance))
-    media = resolve_settings(config).media_generation
-    assert media is not None
-    assert media.default_model_group.video_models["video-enhance"] == "default-enhance"
-    assert media.model_groups[0].video_models["video-enhance"] == "mkt-enhance"
-
-
-@pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
-@pytest.mark.parametrize(
-    ("group", "env"),
-    [("ecom", "VIDEO_API_KEY_ECOM"), ("default", "VIDEO_API_KEY_DEFAULT")],
-    ids=["ecom", "default"],
-)
-def test_a_group_video_key_must_have_a_value(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, group: str, env: str, value: str | None
-) -> None:
-    config = load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS))
-    _group_env(monkeypatch)
-    monkeypatch.delenv(env)
-    if value is not None:
-        monkeypatch.setenv(env, value)
-
-    with pytest.raises(RuntimeError, match=rf"model_groups\.{group}\.video_api_key_env.*{env}"):
-        resolve_settings(config)
-
-
-@pytest.mark.parametrize(
-    ("section", "field", "default_env", "group_env"),
-    [
-        (SUBTITLE, "subtitle_api_key_env", "ASR_KEY_DEFAULT", "QWEN_SUBTITLE_API_KEY_MKT"),
-        (MUSIC, "music_api_key_env", "MUSIC_KEY_DEFAULT", "QWEN_MUSIC_API_KEY_MKT"),
-        (SPEECH, "speech_api_key_env", "SPEECH_KEY_DEFAULT", "QWEN_SPEECH_API_KEY_MKT"),
-    ],
-    ids=["subtitle", "music", "speech"],
-)
-def test_once_a_qwen_service_is_on_every_group_needs_its_key(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    section: str,
-    field: str,
-    default_env: str,
-    group_env: str,
-) -> None:
-    _group_env(monkeypatch)
-    media_on = MEDIA_ON + section
-
-    no_default_key = DEFAULT_GROUP.replace(f"    {field}: {default_env}\n", "")
-    config = load_runtime_config(write(tmp_path, media_on + groups(no_default_key)))
-    with pytest.raises(RuntimeError, match=f"model_groups.default.{field} 未配置"):
-        resolve_settings(config)
-
-    config = load_runtime_config(write(tmp_path, media_on + groups(DEFAULT_GROUP)))
-    monkeypatch.setenv(default_env, " ")
-    with pytest.raises(RuntimeError, match=f"model_groups.default.{field}.*{default_env}"):
-        resolve_settings(config)
-
-    monkeypatch.setenv(default_env, "sk-default")
-    config = load_runtime_config(write(tmp_path, media_on + GROUPS))
-    with pytest.raises(RuntimeError, match=f"model_groups.ecom.{field} 未配置"):
-        resolve_settings(config)
-
-    config = load_runtime_config(write(tmp_path, media_on + groups(DEFAULT_GROUP, MKT_GROUP)))
-    monkeypatch.setenv(group_env, " ")
-    with pytest.raises(RuntimeError, match=f"model_groups.mkt.{field}.*{group_env}"):
-        resolve_settings(config)
-
-    monkeypatch.setenv(group_env, "sk-mkt")
-    media = resolve_settings(config).media_generation
-    assert media is not None
-    (mkt,) = media.model_groups
-    for group, key in ((media.default_model_group, "sk-default"), (mkt, "sk-mkt")):
-        keys = {
-            "subtitle_api_key_env": group.subtitle_api_key,
-            "music_api_key_env": group.music_api_key,
-            "speech_api_key_env": group.speech_api_key,
-        }
-        assert keys == {name: key if name == field else None for name in keys}

@@ -6,8 +6,6 @@ from typing import Any, Final, NoReturn
 
 _EXAMPLE: Final = Path(__file__).parent / "film_example"
 
-STATES: Final = ("both", "no-view04", "no-personB", "none")
-
 _PROJECTS: Final = {
     "both": "film-both.icml",
     "no-view04": "film-no-view04.icml",
@@ -94,7 +92,6 @@ __all__ = [
     "RUN",
     "RUN_NO_VIEW04",
     "SHOE_FRONT",
-    "STATES",
     "VIEW04",
     "UnusedFilmPage",
     "project_of",

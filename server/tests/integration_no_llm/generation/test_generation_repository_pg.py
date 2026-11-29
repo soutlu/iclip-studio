@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from iclip.common.errors import NotFound, ValidationFailed
 from iclip.domains.conversations.infra_sql import SqlConversationRepository
@@ -28,6 +28,7 @@ from iclip.domains.generation.models import (
 from iclip.domains.generation.schemas import SubtitleSentence, VideoTransitionRequest
 from iclip.domains.generation.stored_requests import GenerationRequest
 from iclip.domains.identity.acting import ActAs
+from iclip.domains.identity.infra_sql import SqlUserRepository
 from iclip.domains.identity.public import Principal
 from tests.helpers.app import app_with_principal, make_client
 from tests.helpers.fork_lineage import (
@@ -52,21 +53,17 @@ from tests.helpers.generation import (
     trial_request,
     video_request,
 )
-from tests.helpers.identity import InMemoryUserRepository
 
 
-def query_client(repo: SqlGenerationRepository, owner: uuid.UUID) -> httpx.AsyncClient:
-    app = app_with_principal(
-        Principal(
-            kind="user",
-            user_id=owner,
-            permissions=frozenset({"generation:read"}),
-            audit_label="reader",
-        )
+def query_client(
+    engine: AsyncEngine, repo: SqlGenerationRepository, owner: uuid.UUID
+) -> httpx.AsyncClient:
+    principal = Principal(
+        kind="user", user_id=owner, permissions=frozenset({"generation:read"}), audit_label="reader"
     )
-    app.include_router(
-        create_generations_router(film_image_service(repo), act_as=ActAs(InMemoryUserRepository()))
-    )
+    app = app_with_principal(principal)
+    act_as = ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False)))
+    app.include_router(create_generations_router(film_image_service(repo), act_as=act_as))
     return make_client(app)
 
 
@@ -339,7 +336,7 @@ async def test_metadata_containment_filtering_pagination_and_owner_scope(
     await repo.create(make_job(owner_user_id=owner))
     foreign = await repo.create(edit(1, other))
 
-    async with query_client(repo, owner) as http:
+    async with query_client(engine, repo, owner) as http:
 
         async def page_before(before: uuid.UUID | None = None) -> httpx.Response:
             params = {
@@ -538,7 +535,7 @@ async def test_operation_source_and_range_round_trip_and_filter(engine: AsyncEng
         "合成的各段连同出处读回来原样，取到结尾的那段仍是开放的"
     )
 
-    async with query_client(repo, owner) as http:
+    async with query_client(engine, repo, owner) as http:
 
         async def listed(**filters: str) -> set[uuid.UUID]:
             response = await http.get("/generations", params=filters)
@@ -595,7 +592,7 @@ async def test_shot_index_round_trips_and_filters_alongside_the_coordinates(
     assert (await repo.get(edit.id, owner=owner)).shot_index == 2
     assert (await repo.get(tagged_only.id, owner=owner)).shot_index is None
 
-    async with query_client(repo, owner) as http:
+    async with query_client(engine, repo, owner) as http:
 
         async def listed(**filters: str) -> set[uuid.UUID]:
             response = await http.get("/generations", params=filters)

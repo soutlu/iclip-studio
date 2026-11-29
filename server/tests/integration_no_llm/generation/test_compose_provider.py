@@ -4,7 +4,6 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -12,7 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
-from iclip.domains.generation.models import STATUS_COMPLETED, GenerationOutput
+from iclip.common.errors import NotFound
+from iclip.domains.generation.models import STATUS_COMPLETED, GenerationJob, GenerationOutput
 from iclip.domains.generation.processing import FfmpegComposeProvider, LocalClipProcessor
 from iclip.domains.generation.provider import ProviderError
 from iclip.domains.generation.schemas import ClipStage
@@ -21,7 +21,6 @@ from iclip.platform.media.probe import probe_video
 from iclip.platform.media.process import ffmpeg_available
 from tests.helpers.fetch_url import as_is, rewriting
 from tests.helpers.generation import (
-    InMemoryGenerationRepository,
     MemoryObjectStore,
     compose_request,
     make_job,
@@ -98,9 +97,13 @@ async def _compose(
     fetch_url: Callable[[str], str] = as_is,
 ) -> tuple[str, bytes]:
     store = MemoryObjectStore()
-    repo = InMemoryGenerationRepository()
     base = make_job(video_request(), status=STATUS_COMPLETED, output=GenerationOutput(url=base_url))
-    repo.jobs[base.id] = base
+
+    async def record_of(job_id: uuid.UUID) -> GenerationJob:
+        if job_id != base.id:
+            raise NotFound("没有这条记录")
+        return base
+
     provider = FfmpegComposeProvider(
         LocalClipProcessor(
             object_store=store,
@@ -110,7 +113,7 @@ async def _compose(
             transport=transport,
         ),
         report_stage=(stages or _Stages()).report,
-        record_of=partial(repo.get, owner=None),
+        record_of=record_of,
     )
     submission = await provider.submit(
         make_job(compose_request(segments=segments), provider="ffmpeg", source_job_id=base.id)

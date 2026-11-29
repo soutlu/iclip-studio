@@ -13,7 +13,6 @@ from tempfile import TemporaryDirectory
 
 import httpx
 import pytest
-from procrastinate.testing import InMemoryConnector
 
 from iclip.common.final_cut import TargetLocale
 from iclip.domains.generation.dubbing import (
@@ -25,12 +24,10 @@ from iclip.domains.generation.dubbing import (
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
-    STATUS_FAILED,
     GenerationJob,
     GenerationOutput,
 )
 from iclip.domains.generation.provider import ProviderError
-from iclip.domains.generation.queue import GenerationQueue, ProviderLane
 from iclip.domains.generation.schemas import (
     DubbedLine,
     DubbingLine,
@@ -43,8 +40,6 @@ from iclip.domains.generation.schemas import (
 from iclip.platform.media.process import ffmpeg_available
 from tests.helpers.fetch_url import as_is
 from tests.helpers.generation import (
-    QUEUE_SETTINGS,
-    InMemoryGenerationRepository,
     MemoryObjectStore,
     make_dubbing,
     make_job,
@@ -357,7 +352,7 @@ async def test_one_short_line_takes_the_original_voice_from_the_speech_spans() -
     assert abs(shape.duration_ms - (11_800 - 6_000)) <= LENGTH_TOLERANCE_MS
 
 
-async def test_too_little_speech_in_the_original_fails_the_record_without_synthesizing() -> None:
+async def test_too_little_speech_in_the_original_fails_without_synthesizing() -> None:
     job = make_dubbing(
         take(),
         [line(0, 1_000, 5), line(5_000, 6_500, 5)],
@@ -366,18 +361,11 @@ async def test_too_little_speech_in_the_original_fails_the_record_without_synthe
     )
     files = Files({VIDEO_URL: video(seconds=12)})
     synthesizer = CharTimedSynthesizer()
-    repo = InMemoryGenerationRepository([job])
-    queue = GenerationQueue(
-        repo,
-        lanes=(ProviderLane(provider(files, synthesizer, MemoryObjectStore()), 1),),
-        connector=InMemoryConnector(),
-        settings=QUEUE_SETTINGS,
-    )
 
-    await queue.run_submit(str(job.id))
+    with pytest.raises(ProviderError) as raised:
+        await provider(files, synthesizer, MemoryObjectStore()).submit(job)
 
-    stored = repo.jobs[job.id]
-    assert (stored.status, stored.error_code) == (STATUS_FAILED, "DUBBING_REFERENCE_TOO_SHORT")
+    assert (raised.value.code, raised.value.retryable) == ("DUBBING_REFERENCE_TOO_SHORT", False)
     assert synthesizer.calls == []
     assert files.requested == [], "说话不够就不去取视频"
 

@@ -29,10 +29,7 @@ FRAMEWORK_FENCES: dict[tuple[str, ...], tuple[str, ...]] = {
 
 MAX_EFFECTIVE_TEST_LINES = 800
 # 超线存量按登记时的有效行数封顶，只减不增。
-OVERSIZED_TEST_FILES: dict[str, int] = {
-    "tests/unit/test_film_runtime.py": 1093,
-    "tests/unit/test_film_studio.py": 852,
-}
+OVERSIZED_TEST_FILES: dict[str, int] = {}
 
 
 def _python_files(root: Path) -> list[Path]:
