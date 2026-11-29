@@ -9,8 +9,11 @@ def _ids(rows: tuple[tuple[ShotSpan, ...], ...]) -> list[list[str]]:
     return [[cell.cell_id for cell in row] for row in sample_rows(rows)]
 
 
-def test_sample_rows_maps_grid_points_per_level_and_rejects_nonpositive_shots() -> None:
+def test_sampling_points_go_to_the_shot_covering_them() -> None:
     assert _ids(((ShotSpan(shot_id=1, start_ms=0, end_ms=2000),),)) == [["S1-1", "S1-2"]]
+
+
+def test_the_grid_does_not_move_with_shot_boundaries() -> None:
     assert _ids(
         (
             (
@@ -19,6 +22,9 @@ def test_sample_rows_maps_grid_points_per_level_and_rejects_nonpositive_shots() 
             ),
         )
     ) == [["S1-1", "S1-2", "S2-1"]]
+
+
+def test_a_shot_between_two_grid_points_gets_nothing() -> None:
     assert _ids(
         (
             (
@@ -28,6 +34,9 @@ def test_sample_rows_maps_grid_points_per_level_and_rejects_nonpositive_shots() 
             ),
         )
     ) == [["S1-1", "S1-2", "S3-1"]]
+
+
+def test_each_structural_level_samples_on_its_own() -> None:
     assert _ids(
         (
             (ShotSpan(shot_id=1, start_ms=0, end_ms=1000),),
@@ -35,5 +44,7 @@ def test_sample_rows_maps_grid_points_per_level_and_rejects_nonpositive_shots() 
         )
     ) == [["S1-1"], ["S2-1"]]
 
+
+def test_a_nonpositive_shot_is_rejected() -> None:
     with pytest.raises(ValueError, match="时长必须为正"):
         sample_rows(((ShotSpan(shot_id=1, start_ms=1000, end_ms=1000),),))

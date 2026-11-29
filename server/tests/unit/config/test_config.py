@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from iclip.config import load_runtime_config, resolve_settings
+from iclip.config import RuntimeConfig, load_runtime_config, resolve_settings
 from tests.unit.config.fixtures import (
     DB_URL,
     DEFAULT,
@@ -48,13 +48,19 @@ FULL = (
     )
     + "\nfinal_cut:\n  render_url: http://render:8080/\n  preview_origin: https://preview.example.test/\n"
 )
+RENDER_YAML = "\nfinal_cut:\n  render_url: http://render:8080\n"
 
 
-def test_full_minimal_and_schema_validation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.fixture
+def cfg(tmp_path: Path) -> RuntimeConfig:
+    return load_runtime_config(write(tmp_path, VALID))
+
+
+def test_optional_features_are_off_when_their_sections_are_absent(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     core_env(monkeypatch)
-    minimal = resolve_settings(load_runtime_config(write(tmp_path, VALID)))
+    minimal = resolve_settings(cfg)
     assert (
         all(
             v is None
@@ -72,6 +78,10 @@ def test_full_minimal_and_schema_validation(
         and not minimal.ffmpeg_required
     )
 
+
+def test_every_address_and_name_is_read_from_the_config_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     media_env(monkeypatch)
     full = resolve_settings(load_runtime_config(write(tmp_path, FULL)))
     assert full.sso is not None and (
@@ -110,77 +120,176 @@ def test_full_minimal_and_schema_validation(
         RUNTIME_KEY,
     )
 
-    for content, match in (
-        (VALID + "\nextra_section: {}\n", "extra_section"),
-        (VALID.replace("db: {schema: iclip}", "db: {schema: iclip, retries: 3}"), "retries"),
-        (VALID.replace("security: {}", 'security: {cors_allow_origins: ["*"]}'), "cors"),
-        (VALID.replace('"http://runtime:7790"', "ftp://runtime"), r"runtime\.url"),
-        (VALID + MEDIA.replace("[seedance, seedance-other]", "[]"), "allowed_models"),
-        (VALID + MEDIA.replace("[seedance, seedance-other]", "[other]"), "model"),
-        (
+
+@pytest.mark.parametrize(
+    ("content", "match"),
+    [
+        pytest.param(VALID + "\nextra_section: {}\n", "extra_section", id="unknown-top-level-key"),
+        pytest.param(
+            VALID.replace("db: {schema: iclip}", "db: {schema: iclip, retries: 3}"),
+            "retries",
+            id="unknown-key-in-section",
+        ),
+        pytest.param(
+            VALID.replace("security: {}", 'security: {cors_allow_origins: ["*"]}'),
+            "cors",
+            id="cors-wildcard",
+        ),
+        pytest.param(
+            VALID.replace('"http://runtime:7790"', "ftp://runtime"),
+            r"runtime\.url",
+            id="runtime-url-not-http",
+        ),
+        pytest.param(
+            VALID + MEDIA.replace("[seedance, seedance-other]", "[]"),
+            "allowed_models",
+            id="no-allowed-models",
+        ),
+        pytest.param(
+            VALID + MEDIA.replace("[seedance, seedance-other]", "[other]"),
+            "model",
+            id="default-model-not-allowed",
+        ),
+        pytest.param(
             VALID + MEDIA.replace("[seedance, seedance-other]", "[seedance, '   ']"),
             "allowed_models",
+            id="blank-allowed-model",
         ),
-        (
+        pytest.param(
             MEDIA_ON.replace(
                 "allowed_models: [seedance, seedance-other]",
                 "allowed_models: [seedance, seedance-other]\n    draft_complete_url: '  '",
             ),
             "draft_complete_url",
+            id="blank-draft-address",
         ),
-        (with_enhance(ENHANCE.replace("[1080p, 720p]", "[]")), "resolutions"),
-        (with_enhance(ENHANCE.replace("[1080p, 720p]", "[1080p, 1080p]")), "resolutions"),
-        (with_enhance(ENHANCE.replace("[1080p, 720p]", "[4k]")), "resolutions"),
-        (with_enhance(ENHANCE.replace("fps: 30", "fps: 90")), "fps"),
-        (with_enhance(ENHANCE.replace("model: video-enhance", "model: ''")), "model"),
-        (MEDIA_ON + "  speech: {url: ''}\n", "url"),
-        (MEDIA_ON + SPEECH + "    concurrency: 0\n", "concurrency"),
-        (VALID + "final_cut:\n  render_url: ftp://render\n", r"final_cut\.render_url"),
-        (VALID + 'final_cut:\n  preview_origin: "https://preview.app.example.com/api"\n', "origin"),
-        (
+        pytest.param(
+            with_enhance(ENHANCE.replace("[1080p, 720p]", "[]")),
+            "resolutions",
+            id="enhance-no-resolutions",
+        ),
+        pytest.param(
+            with_enhance(ENHANCE.replace("[1080p, 720p]", "[1080p, 1080p]")),
+            "resolutions",
+            id="enhance-duplicate-resolutions",
+        ),
+        pytest.param(
+            with_enhance(ENHANCE.replace("[1080p, 720p]", "[4k]")),
+            "resolutions",
+            id="enhance-unknown-resolution",
+        ),
+        pytest.param(
+            with_enhance(ENHANCE.replace("fps: 30", "fps: 90")), "fps", id="enhance-fps-too-high"
+        ),
+        pytest.param(
+            with_enhance(ENHANCE.replace("model: video-enhance", "model: ''")),
+            "model",
+            id="enhance-blank-model",
+        ),
+        pytest.param(MEDIA_ON + "  speech: {url: ''}\n", "url", id="speech-blank-url"),
+        pytest.param(
+            MEDIA_ON + SPEECH + "    concurrency: 0\n", "concurrency", id="speech-zero-concurrency"
+        ),
+        pytest.param(
+            VALID + "final_cut:\n  render_url: ftp://render\n",
+            r"final_cut\.render_url",
+            id="render-url-not-http",
+        ),
+        pytest.param(
+            VALID + 'final_cut:\n  preview_origin: "https://preview.app.example.com/api"\n',
+            "origin",
+            id="preview-origin-with-path",
+        ),
+        pytest.param(
             VALID + 'final_cut:\n  preview_origin: "https://user@preview.app.example.com"\n',
             "origin",
+            id="preview-origin-with-user",
         ),
-        (VALID + 'final_cut:\n  preview_origin: "null"\n', "origin"),
-        (VALID + "video:\n  understanding_model: seed-vision\n", r"video 配置段已废弃"),
-        (VALID + "iclip_studio:\n  breakdown_model: seed-omni\n", "breakdown_model"),
-    ):
-        with pytest.raises(ValidationError, match=match):
-            load_runtime_config(write(tmp_path, content))
-
-
-def test_secret_masking_cross_section_guards_qwen_toggles_and_moved_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        pytest.param(
+            VALID + 'final_cut:\n  preview_origin: "null"\n', "origin", id="preview-origin-null"
+        ),
+        pytest.param(
+            VALID + "video:\n  understanding_model: seed-vision\n",
+            r"video 配置段已废弃",
+            id="old-video-section",
+        ),
+        pytest.param(
+            VALID + "iclip_studio:\n  breakdown_model: seed-omni\n",
+            "breakdown_model",
+            id="breakdown-model-no-longer-configured",
+        ),
+    ],
+)
+def test_invalid_configuration_is_refused_naming_the_field(
+    tmp_path: Path, content: str, match: str
 ) -> None:
-    cfg = load_runtime_config(write(tmp_path, VALID))
+    with pytest.raises(ValidationError, match=match):
+        load_runtime_config(write(tmp_path, content))
+
+
+def test_resolve_names_every_missing_variable_at_once(cfg: RuntimeConfig) -> None:
     with pytest.raises(ValidationError) as missing_all:
         resolve_settings(cfg)
     assert "DATABASE_URL" in str(missing_all.value) and "AUTH_SECRET" in str(missing_all.value)
 
+
+def test_resolve_rejects_non_asyncpg_url_without_echoing_it(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:hunter2@db.test/iclip")
     monkeypatch.setenv("AUTH_SECRET", "s" * 32)
     with pytest.raises(ValidationError, match="asyncpg") as bad_db:
         resolve_settings(cfg)
     assert "hunter2" not in str(bad_db.value)
 
+
+@pytest.mark.parametrize(
+    ("bad_secret", "match"),
+    [
+        pytest.param("short", "32", id="short"),
+        pytest.param("   ", "AUTH_SECRET", id="blank-counts-as-missing"),
+    ],
+)
+def test_resolve_rejects_unusable_auth_secret(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch, bad_secret: str, match: str
+) -> None:
     monkeypatch.setenv("DATABASE_URL", DB_URL)
-    for bad_secret, match in (("short", "32"), ("   ", "AUTH_SECRET")):
-        monkeypatch.setenv("AUTH_SECRET", bad_secret)
-        with pytest.raises(ValidationError, match=match):
-            resolve_settings(cfg)
+    monkeypatch.setenv("AUTH_SECRET", bad_secret)
+    with pytest.raises(ValidationError, match=match):
+        resolve_settings(cfg)
 
+
+RUNTIME_KEYS = [
+    pytest.param("RUNTIME_APP_KEY", id="app-key"),
+    pytest.param("RUNTIME_INTERNAL_TOKEN", id="internal-token"),
+]
+
+
+@pytest.mark.parametrize("name", RUNTIME_KEYS)
+def test_startup_fails_naming_a_missing_runtime_key(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     core_env(monkeypatch)
-    for name in ("RUNTIME_APP_KEY", "RUNTIME_INTERNAL_TOKEN"):
-        with monkeypatch.context() as ctx:
-            ctx.delenv(name)
-            with pytest.raises(ValidationError, match=name):
-                resolve_settings(cfg)
-        with monkeypatch.context() as ctx:
-            ctx.setenv(name, "too-short-runtime-key")
-            with pytest.raises(ValidationError, match=name) as short:
-                resolve_settings(cfg)
-            assert "32" in str(short.value) and "too-short-runtime-key" not in str(short.value)
+    monkeypatch.delenv(name)
+    with pytest.raises(ValidationError, match=name):
+        resolve_settings(cfg)
 
+
+@pytest.mark.parametrize("name", RUNTIME_KEYS)
+def test_a_short_runtime_key_fails_startup_without_echoing_it(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    core_env(monkeypatch)
+    monkeypatch.setenv(name, "too-short-runtime-key")
+    with pytest.raises(ValidationError, match=name) as short:
+        resolve_settings(cfg)
+    assert "32" in str(short.value) and "too-short-runtime-key" not in str(short.value)
+
+
+def test_the_object_store_section_turns_it_on_and_needs_both_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
     oss_cfg = load_runtime_config(write(tmp_path, VALID + OBJECT_STORE))
     with pytest.raises(ValidationError) as no_oss:
         resolve_settings(oss_cfg)
@@ -189,16 +298,33 @@ def test_secret_masking_cross_section_guards_qwen_toggles_and_moved_env(
         monkeypatch.setenv(k, v)
     assert resolve_settings(oss_cfg).object_store is not None
 
-    media_env(monkeypatch)
-    render_yaml = "\nfinal_cut:\n  render_url: http://render:8080\n"
-    for content, match in (
-        (VALID + MEDIA + DEFAULT, "object_store"),
-        (VALID + render_yaml, r"object_store.*media_generation|media_generation.*object_store"),
-        (VALID + OBJECT_STORE + render_yaml, "media_generation"),
-    ):
-        with pytest.raises(RuntimeError, match=match):
-            resolve_settings(load_runtime_config(write(tmp_path, content)))
 
+@pytest.mark.parametrize(
+    ("content", "match"),
+    [
+        pytest.param(VALID + MEDIA + DEFAULT, "object_store", id="media-without-object-store"),
+        pytest.param(
+            VALID + RENDER_YAML,
+            r"object_store.*media_generation|media_generation.*object_store",
+            id="render-without-either",
+        ),
+        pytest.param(
+            VALID + OBJECT_STORE + RENDER_YAML, "media_generation", id="render-without-media"
+        ),
+    ],
+)
+def test_a_section_without_the_sections_it_needs_fails_loudly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str, match: str
+) -> None:
+    media_env(monkeypatch)
+    with pytest.raises(RuntimeError, match=match):
+        resolve_settings(load_runtime_config(write(tmp_path, content)))
+
+
+def test_shot_video_without_media_generation_names_what_it_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    media_env(monkeypatch)
     shot_only = resolve_settings(
         load_runtime_config(write(tmp_path, VALID + OBJECT_STORE + "\nshot_video: {}\n"))
     )
@@ -206,54 +332,98 @@ def test_secret_masking_cross_section_guards_qwen_toggles_and_moved_env(
         shot_only.shot_tools_missing == ("media_generation",) and not shot_only.shot_tools_enabled
     )
 
-    preview = resolve_settings(
+
+def test_preview_origin_is_read_as_a_bare_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
+    settings = resolve_settings(
         load_runtime_config(
-            write(
-                tmp_path,
-                VALID
-                + 'final_cut:\n  preview_origin: " http://p.test:3014/ "\niclip_studio:\n  breakdown_concurrency: 3\n',
-            )
+            write(tmp_path, VALID + 'final_cut:\n  preview_origin: " http://p.test:3014/ "\n')
         )
     )
-    assert (
-        preview.final_cut_preview_origin == "http://p.test:3014"
-        and preview.iclip_studio is not None
-        and preview.iclip_studio.breakdown_concurrency == 3
-    )
+    assert settings.final_cut_preview_origin == "http://p.test:3014"
 
+
+def test_breakdown_concurrency_is_read_as_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
+    settings = resolve_settings(
+        load_runtime_config(write(tmp_path, VALID + "iclip_studio:\n  breakdown_concurrency: 3\n"))
+    )
+    assert settings.iclip_studio is not None and settings.iclip_studio.breakdown_concurrency == 3
+
+
+def test_the_product_catalog_section_turns_it_on_and_needs_its_database_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
     pc_cfg = load_runtime_config(write(tmp_path, VALID + "\nproduct_catalog: {}\n"))
     with pytest.raises(ValidationError, match="PRODUCT_CATALOG_DATABASE_URL"):
         resolve_settings(pc_cfg)
     monkeypatch.setenv("PRODUCT_CATALOG_DATABASE_URL", "postgresql+asyncpg://pdm.test/pdm")
     assert resolve_settings(pc_cfg).product_catalog is not None
+
+
+def test_a_product_catalog_url_without_its_section_fails_startup(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
+    monkeypatch.setenv("PRODUCT_CATALOG_DATABASE_URL", "postgresql+asyncpg://pdm.test/pdm")
     with pytest.raises(RuntimeError, match=r"PRODUCT_CATALOG_DATABASE_URL.*product_catalog: \{\}"):
         resolve_settings(cfg)
-    monkeypatch.delenv("PRODUCT_CATALOG_DATABASE_URL")
 
+
+@pytest.mark.parametrize(
+    ("secs", "exp"),
+    [
+        pytest.param("", (None, None, None), id="none"),
+        pytest.param(SUBTITLE, ("asr-default", None, None), id="subtitle"),
+        pytest.param(MUSIC, (None, "music-default", None), id="music"),
+        pytest.param(SPEECH, (None, None, "dub-default"), id="speech"),
+        pytest.param(
+            SUBTITLE + MUSIC + SPEECH,
+            ("asr-default", "music-default", "dub-default"),
+            id="all-three",
+        ),
+    ],
+)
+def test_subtitles_music_and_speech_each_turn_on_with_their_section(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    secs: str,
+    exp: tuple[str | None, str | None, str | None],
+) -> None:
+    media_env(monkeypatch)
     for k, v in (
         ("ASR_KEY_DEFAULT", "asr-default"),
         ("MUSIC_KEY_DEFAULT", " music-default "),
         ("SPEECH_KEY_DEFAULT", "dub-default"),
     ):
         monkeypatch.setenv(k, v)
-    for secs, exp in (
-        ("", (None, None, None)),
-        (SUBTITLE, ("asr-default", None, None)),
-        (MUSIC, (None, "music-default", None)),
-        (SPEECH, (None, None, "dub-default")),
-        (SUBTITLE + MUSIC + SPEECH, ("asr-default", "music-default", "dub-default")),
-    ):
-        media = resolve_settings(
-            load_runtime_config(write(tmp_path, MEDIA_ON + secs + DEFAULT))
-        ).media_generation
-        assert media is not None
-        d = media.default_model_group
-        assert (d.subtitle_api_key, d.music_api_key, d.speech_api_key) == exp
+    media = resolve_settings(
+        load_runtime_config(write(tmp_path, MEDIA_ON + secs + DEFAULT))
+    ).media_generation
+    assert media is not None
+    d = media.default_model_group
+    assert (d.subtitle_api_key, d.music_api_key, d.speech_api_key) == exp
 
-    for blank in ("", "  "):
-        for name in MOVED_TO_CONFIG:
-            monkeypatch.setenv(name, blank)
-        assert resolve_settings(cfg).runtime_service.url == "http://runtime:7790"
+
+@pytest.mark.parametrize("blank", [pytest.param("", id="empty"), pytest.param("  ", id="blank")])
+def test_an_empty_moved_variable_is_ignored(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch, blank: str
+) -> None:
+    core_env(monkeypatch)
+    for name in MOVED_TO_CONFIG:
+        monkeypatch.setenv(name, blank)
+    assert resolve_settings(cfg).runtime_service.url == "http://runtime:7790"
+
+
+def test_every_variable_moved_into_the_config_file_is_listed_at_once(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
     for name in MOVED_TO_CONFIG:
         monkeypatch.setenv(name, "https://left-over.example.test")
     with pytest.raises(RuntimeError) as moved:

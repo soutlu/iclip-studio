@@ -34,6 +34,11 @@ SHOT1 = (
     " 模特B侧头问：",
     " 音效：两人的脚步声与街道环境声。",
 )
+SHOT_EDIT = FilmTextEdit(
+    "shot:video01Shots:1",
+    parts=SHOT1,
+    lines=(FilmLineEdit("line:hook", "改"), FilmLineEdit("line:reply", "软吗？")),
+)
 
 
 class RecordingStore(WorkspaceOver):
@@ -82,8 +87,7 @@ def _frame_url(view: FilmView, node: str, group: int = 0) -> str | None:
     return next(f.url for f in view.groups[group].frames if f.node == node)
 
 
-async def test_view_probing_guards_and_write_order_with_halfway_conflict() -> None:
-    # View never probes; broken film blocks edits; text & rejected shared edits skip probing
+async def test_opening_the_page_checks_no_address_and_a_broken_image_still_shows() -> None:
     broken_img = "https://gone.test/model.jpg"
     no_probe, _, _ = await _setup(
         {FILM_PATH: FILM.replace(GIVEN_IMAGES[0], broken_img), RUN_PATH: RUN}, probe=NoProbing()
@@ -95,6 +99,8 @@ async def test_view_probing_guards_and_write_order_with_halfway_conflict() -> No
         and broken_img in {f.url for g in view.groups for f in g.frames}
     )
 
+
+async def test_a_film_with_problems_refuses_edits_until_the_director_fixes_it() -> None:
     bad_film, _, _ = await _setup(
         {
             FILM_PATH: FILM.replace(
@@ -102,96 +108,124 @@ async def test_view_probing_guards_and_write_order_with_halfway_conflict() -> No
             )
         }
     )
-    edit = FilmTextEdit(
-        "shot:video01Shots:1",
-        parts=SHOT1,
-        lines=(FilmLineEdit("line:hook", "改"), FilmLineEdit("line:reply", "软吗？")),
-    )
     with pytest.raises(ValidationFailed, match="等 AI 导演改好"):
-        await bad_film.edit_text(PRINCIPAL, OWNER, CID, [edit], film_version=1)
+        await bad_film.edit_text(PRINCIPAL, OWNER, CID, [SHOT_EDIT], film_version=1)
 
+
+async def test_a_text_edit_without_images_probes_nothing_and_writes_only_the_film() -> None:
     adapter, store, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-    await adapter.edit_text(PRINCIPAL, OWNER, CID, [edit], film_version=1)
+    await adapter.edit_text(PRINCIPAL, OWNER, CID, [SHOT_EDIT], film_version=1)
     assert (probe.asked, store.written) == ([], [FILM_PATH])
+
+
+async def test_an_image_inserted_into_a_shared_value_is_refused_without_probing() -> None:
+    adapter, _, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
     with pytest.raises(ValidationFailed, match="无法插入图片"):
         await adapter.edit_text(
             PRINCIPAL,
             OWNER,
             CID,
             [FilmTextEdit("value:videoCapture", text="拍 @Image11。", images=(UPLOADED,))],
-            film_version=2,
+            film_version=1,
         )
     assert probe.asked == []
 
-    # Unreachable/non-image insert or choose writes nothing
-    for bad in (FetchFailed("404"), "text/html"):
-        fresh, fstore, fprobe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-        fprobe.answers[UPLOADED] = bad
-        with pytest.raises(ValidationFailed):
-            await fresh.edit_text(
-                PRINCIPAL,
-                OWNER,
-                CID,
-                [
-                    FilmTextEdit(
-                        "value:video01Setting", text="街 @Image7，角 @Image11。", images=(UPLOADED,)
-                    )
-                ],
-                film_version=1,
-            )
-        assert fstore.written == []
-    for bad in (FetchFailed("502"), "video/mp4"):
-        fresh, fstore, fprobe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-        fprobe.answers[UPLOADED] = bad
-        with pytest.raises(ValidationFailed):
-            await fresh.choose_image(
-                PRINCIPAL, OWNER, CID, node="scene", url=UPLOADED, film_version=1, run_version=1
-            )
-        assert fstore.written == []
 
-    # Two-file write order (choose: film->run; clear: run->film without probing)
-    add_ad, add_st, _ = await _setup({FILM_PATH: FILM_NO_VIEW04, RUN_PATH: RUN_NO_VIEW04})
-    added = await add_ad.choose_image(
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(FetchFailed("404"), id="unreachable"),
+        pytest.param("text/html", id="not-an-image"),
+    ],
+)
+async def test_inserting_a_bad_image_into_text_writes_nothing(bad: FetchFailed | str) -> None:
+    adapter, store, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
+    probe.answers[UPLOADED] = bad
+    with pytest.raises(ValidationFailed):
+        await adapter.edit_text(
+            PRINCIPAL,
+            OWNER,
+            CID,
+            [
+                FilmTextEdit(
+                    "value:video01Setting", text="街 @Image7，角 @Image11。", images=(UPLOADED,)
+                )
+            ],
+            film_version=1,
+        )
+    assert store.written == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(FetchFailed("502"), id="unreachable"),
+        pytest.param("video/mp4", id="not-an-image"),
+    ],
+)
+async def test_choosing_a_bad_image_writes_nothing(bad: FetchFailed | str) -> None:
+    adapter, store, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
+    probe.answers[UPLOADED] = bad
+    with pytest.raises(ValidationFailed):
+        await adapter.choose_image(
+            PRINCIPAL, OWNER, CID, node="scene", url=UPLOADED, film_version=1, run_version=1
+        )
+    assert store.written == []
+
+
+async def test_choosing_a_view_writes_the_film_before_the_run() -> None:
+    adapter, store, _ = await _setup({FILM_PATH: FILM_NO_VIEW04, RUN_PATH: RUN_NO_VIEW04})
+    added = await adapter.choose_image(
         PRINCIPAL, OWNER, CID, node="view04", url=VIEW04, film_version=1, run_version=1
     )
     assert (
-        add_st.written,
+        store.written,
         added.film_version,
         added.run_version,
         _frame_url(added, "view04", 1),
     ) == ([FILM_PATH, RUN_PATH], 2, 2, VIEW04)
 
-    clr_ad, clr_st, clr_pr = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-    await clr_ad.choose_image(
+
+async def test_clearing_a_view_probes_nothing_and_writes_the_run_before_the_film() -> None:
+    adapter, store, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
+    await adapter.choose_image(
         PRINCIPAL, OWNER, CID, node="view04", url=None, film_version=1, run_version=1
     )
-    assert (clr_pr.asked, clr_st.written) == ([], [RUN_PATH, FILM_PATH])
+    assert (probe.asked, store.written) == ([], [RUN_PATH, FILM_PATH])
 
-    # Halfway conflict leaves valid view with missing ref that blocks generation
-    for proj, run, url, failing, versions in (
-        (FILM_NO_VIEW04, RUN_NO_VIEW04, VIEW04, RUN_PATH, (2, 1)),
-        (FILM, RUN, None, FILM_PATH, (1, 2)),
-    ):
-        ad, st, _ = await _setup(
-            {FILM_PATH: proj, RUN_PATH: run}, gen=cast("GenerationService", object())
+
+@pytest.mark.parametrize(
+    ("proj", "run", "url", "failing", "versions"),
+    [
+        pytest.param(
+            FILM_NO_VIEW04, RUN_NO_VIEW04, VIEW04, RUN_PATH, (2, 1), id="choose-run-write-fails"
+        ),
+        pytest.param(FILM, RUN, None, FILM_PATH, (1, 2), id="clear-film-write-fails"),
+    ],
+)
+async def test_a_view_choice_that_fails_halfway_leaves_its_group_blocked(
+    proj: str, run: str, url: str | None, failing: str, versions: tuple[int, int]
+) -> None:
+    ad, st, _ = await _setup(
+        {FILM_PATH: proj, RUN_PATH: run}, gen=cast("GenerationService", object())
+    )
+    st.failing = failing
+    with pytest.raises(Conflict):
+        await ad.choose_image(
+            PRINCIPAL, OWNER, CID, node="view04", url=url, film_version=1, run_version=1
         )
-        st.failing = failing
-        with pytest.raises(Conflict):
-            await ad.choose_image(
-                PRINCIPAL, OWNER, CID, node="view04", url=url, film_version=1, run_version=1
-            )
-        v = await ad.view(PRINCIPAL, OWNER, CID)
-        assert v is not None and v.problems == 0 and _frame_url(v, "view04", 1) is None
-        with pytest.raises(ValidationFailed, match=r"^以下参考图尚未选用：镜头 1；无法生成$"):
-            await ad.generate_video(
-                PRINCIPAL,
-                OWNER,
-                CID,
-                video="video02",
-                model="vendor-a-seedance-2-5",
-                resolution="720p",
-                generate_audio=True,
-                draft=False,
-                film_version=versions[0],
-                run_version=versions[1],
-            )
+    v = await ad.view(PRINCIPAL, OWNER, CID)
+    assert v is not None and v.problems == 0 and _frame_url(v, "view04", 1) is None
+    with pytest.raises(ValidationFailed, match=r"^以下参考图尚未选用：镜头 1；无法生成$"):
+        await ad.generate_video(
+            PRINCIPAL,
+            OWNER,
+            CID,
+            video="video02",
+            model="vendor-a-seedance-2-5",
+            resolution="720p",
+            generate_audio=True,
+            draft=False,
+            film_version=versions[0],
+            run_version=versions[1],
+        )

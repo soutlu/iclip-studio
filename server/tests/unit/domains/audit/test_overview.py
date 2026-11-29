@@ -56,64 +56,125 @@ def _week(zone: ZoneInfo = UTC_Z) -> OverviewWindow:
     )
 
 
-def test_window_planning_axes_and_trend_widening() -> None:
-    s0 = _mid(date(2026, 9, 1), SG)
-    for until, bucket, days in (
-        (_mid(date(2026, 9, 3), SG), "hour", 2),
-        (_mid(date(2026, 9, 3), SG) + timedelta(microseconds=1), "day", 3),
-        (_mid(date(2026, 12, 30), SG), "day", 120),
-        (_mid(date(2026, 12, 31), SG), "week", 121),
-    ):
-        w = plan_window(since=s0, until=until, zone=SG, now=FAR)
-        assert (w.bucket, w.days) == (bucket, days)
+S0 = _mid(date(2026, 9, 1), SG)
+YEAR_START = _mid(date(2025, 1, 1), UTC_Z)
 
+
+@pytest.mark.parametrize(
+    ("until", "bucket", "days"),
+    [
+        pytest.param(_mid(date(2026, 9, 3), SG), "hour", 2, id="two-days-hourly"),
+        pytest.param(
+            _mid(date(2026, 9, 3), SG) + timedelta(microseconds=1), "day", 3, id="three-days-daily"
+        ),
+        pytest.param(_mid(date(2026, 12, 30), SG), "day", 120, id="120-days-daily"),
+        pytest.param(_mid(date(2026, 12, 31), SG), "week", 121, id="121-days-weekly"),
+    ],
+)
+def test_bucket_follows_calendar_days_spanned_in_the_timezone(
+    until: datetime, bucket: str, days: int
+) -> None:
+    w = plan_window(since=S0, until=until, zone=SG, now=FAR)
+
+    assert (w.bucket, w.days) == (bucket, days)
+
+
+def test_a_short_window_straddling_local_midnight_spans_two_days() -> None:
     late = datetime(2026, 9, 1, 23, tzinfo=SG).astimezone(UTC)
+
     assert plan_window(since=late, until=late + timedelta(hours=2), zone=SG, now=FAR).days == 2
+
+
+def test_previous_period_keeps_local_wall_clock_across_dst() -> None:
     dst_s = _mid(date(2026, 11, 2), NY)
+
     dst = plan_window(since=dst_s, until=_mid(date(2026, 11, 9), NY), zone=NY, now=FAR)
+
     assert (dst.days, dst.previous_since, dst_s - dst.previous_since) == (
         7,
         _mid(date(2026, 10, 26), NY),
         timedelta(days=7, hours=1),
     )
 
+
+def test_until_is_capped_at_now() -> None:
     now, s = datetime(2026, 9, 15, 10, 30, tzinfo=UTC), datetime(2026, 9, 15, tzinfo=UTC)
+
     assert (
         plan_window(since=s, until=None, zone=UTC_Z, now=now).until
         == plan_window(since=s, until=now + timedelta(days=1), zone=UTC_Z, now=now).until
         == now
     )
-    assert _week(SG).lookback == _mid(date(2026, 7, 3), SG)
-    assert plan_window(
-        since=s0, until=_mid(date(2026, 12, 10), SG), zone=SG, now=FAR
-    ).lookback == _mid(date(2026, 5, 24), SG)
 
-    y = _mid(date(2025, 1, 1), UTC_Z)
-    assert plan_window(since=y, until=y + timedelta(days=366), zone=UTC_Z, now=FAR).days == 366
-    with pytest.raises(ValidationFailed, match="366"):
-        plan_window(since=y, until=y + timedelta(days=367), zone=UTC_Z, now=FAR)
-    for bad_s, bad_u, bad_now in ((y, y, FAR), (FAR, None, y)):
-        with pytest.raises(ValidationFailed, match="since"):
-            plan_window(since=bad_s, until=bad_u, zone=UTC_Z, now=bad_now)
 
+@pytest.mark.parametrize(
+    ("until", "lookback"),
+    [
+        pytest.param(date(2026, 9, 8), date(2026, 7, 3), id="sixty-days-back"),
+        pytest.param(date(2026, 12, 10), date(2026, 5, 24), id="previous-start"),
+    ],
+)
+def test_lookback_is_the_earlier_of_previous_start_and_sixty_days_back(
+    until: date, lookback: date
+) -> None:
+    w = plan_window(since=S0, until=_mid(until, SG), zone=SG, now=FAR)
+
+    assert w.lookback == _mid(lookback, SG)
+
+
+def test_a_span_of_366_days_is_accepted() -> None:
+    w = plan_window(since=YEAR_START, until=YEAR_START + timedelta(days=366), zone=UTC_Z, now=FAR)
+
+    assert w.days == 366
+
+
+@pytest.mark.parametrize(
+    ("since", "until", "now", "match"),
+    [
+        pytest.param(YEAR_START, YEAR_START + timedelta(days=367), FAR, "366", id="over-366-days"),
+        pytest.param(YEAR_START, YEAR_START, FAR, "since", id="empty-window"),
+        pytest.param(FAR, None, YEAR_START, "since", id="since-in-the-future"),
+    ],
+)
+def test_span_over_366_days_and_inverted_windows_are_rejected(
+    since: datetime, until: datetime | None, now: datetime, match: str
+) -> None:
+    with pytest.raises(ValidationFailed, match=match):
+        plan_window(since=since, until=until, zone=UTC_Z, now=now)
+
+
+def test_daily_axis_keeps_local_midnight_across_dst() -> None:
     dst_starts = period_starts(
         plan_window(
             since=_mid(date(2026, 10, 30), NY), until=_mid(date(2026, 11, 3), NY), zone=NY, now=FAR
         )
     )
+
     assert dst_starts[3] - dst_starts[2] == timedelta(hours=25)
+
+
+def test_weekly_axis_starts_on_the_local_monday() -> None:
     ws = datetime(2026, 3, 4, 9, tzinfo=SG).astimezone(UTC)
+
     wk_starts = period_starts(
         plan_window(since=ws, until=ws + timedelta(days=130), zone=SG, now=FAR)
     )
+
     assert wk_starts[0] == _mid(date(2026, 3, 2), SG) and all(
         b - a == timedelta(days=7) for a, b in pairwise(wk_starts)
     )
+
+
+def test_fill_periods_refuses_counts_before_the_first_period() -> None:
     sg_starts = period_starts(_week(SG))
+
     with pytest.raises(ValueError, match="早于"):
         fill_periods(sg_starts, {sg_starts[0] - timedelta(days=1): 1})
 
+
+def test_fewer_than_three_active_days_widen_the_window_day_by_day() -> None:
     w = _week()
+
     sparse = trend(
         _cells(
             w,
@@ -130,6 +191,10 @@ def test_window_planning_axes_and_trend_widening() -> None:
         and sparse.deliveries is not None
         and (sparse.deliveries.since, sparse.deliveries.value) == (w.since - timedelta(days=3), 2)
     )
+
+
+def test_sample_groups_widen_on_their_own_until_they_have_enough() -> None:
+    w = _week()
 
     mixed = trend(
         _cells(
@@ -160,7 +225,12 @@ def test_window_planning_axes_and_trend_widening() -> None:
     ) == (w.since, w.since, 50)
     assert mixed.active_cycle_seconds.value == pytest.approx((100 * 6 + 200 * 4) / 10)
 
+
+def test_widening_stops_at_lookback_and_reports_it() -> None:
+    w = _week()
+
     capped = trend(_cells(w, {0: _m(shots=1, attempts=2)}), w)[-1].ma30
+
     assert capped is not None and capped.deliveries is not None
     assert (
         capped.deliveries.since,
@@ -169,10 +239,14 @@ def test_window_planning_axes_and_trend_widening() -> None:
         capped.upstream_seconds.value,
     ) == (w.lookback, None, 2, None)
 
+
+def test_head_metrics_replace_only_the_first_period() -> None:
     since = _mid(date(2026, 9, 1), UTC_Z) + timedelta(hours=9)
     hw = plan_window(since=since, until=since + timedelta(days=4), zone=UTC_Z, now=FAR)
     whole, clipped = _m(users=1, delivered_tasks=5), _m(delivered_tasks=1)
+
     series = trend(_cells(hw, {b: whole for b in range(5)}), hw, head_metrics=clipped)
+
     assert (
         series[0].metrics == clipped
         and series[0].inactive

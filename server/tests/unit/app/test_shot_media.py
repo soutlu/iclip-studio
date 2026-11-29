@@ -39,6 +39,7 @@ from tests.helpers.shot_video import FakeCutRecords, FakeObjects
 KEY = "k"
 INTERNAL = "https://iclip.oss-cn-shenzhen-internal.aliyuncs.com"
 ROWS = parse_shot_rows("**[00:00.000-00:02.000]** 中景")
+JID = uuid.UUID("55555555-5555-5555-5555-555555555555")
 
 
 def _board_url(key: str = KEY, index: int = 1) -> str:
@@ -68,25 +69,34 @@ def _downloads(internal: httpx.AsyncClient, public: httpx.AsyncClient) -> MediaD
     )
 
 
-def test_reusable_ledger_checks_version_and_forged_board_urls() -> None:
+def test_a_ledger_of_another_version_is_not_reusable() -> None:
     assert not reusable(
         _ledger().model_copy(update={"extraction_version": EXTRACTION_VERSION + 1}),
         key=KEY,
         public_url=FakeObjects().public_url,
     )
-    for url in (
-        "https://evil.test/board.jpg",
-        f"https://evil.test/{MEDIA_PATHS.shot_board(extraction_key=KEY, index=1)}",
-        _board_url(key="other"),
-        _board_url(index=2),
-        f"{_board_url()}?v=1",
-    ):
-        with capture_logs() as logs:
-            assert not reusable(_ledger(url), key=KEY, public_url=FakeObjects().public_url)
-        assert [log["boards"] for log in logs] == [[1]] and url not in repr(logs)
 
 
-async def test_frame_boards_routing_and_grid_cut_adapters() -> None:
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("https://evil.test/board.jpg", id="external"),
+        pytest.param(
+            f"https://evil.test/{MEDIA_PATHS.shot_board(extraction_key=KEY, index=1)}",
+            id="our-key-on-a-foreign-host",
+        ),
+        pytest.param(_board_url(key="other"), id="another-extraction"),
+        pytest.param(_board_url(index=2), id="another-board"),
+        pytest.param(f"{_board_url()}?v=1", id="extra-query"),
+    ],
+)
+def test_a_reused_ledger_only_vouches_for_the_boards_this_extraction_published(url: str) -> None:
+    with capture_logs() as logs:
+        assert not reusable(_ledger(url), key=KEY, public_url=FakeObjects().public_url)
+    assert [log["boards"] for log in logs] == [[1]] and url not in repr(logs)
+
+
+async def test_frame_boards_download_an_own_object_from_the_rewritten_address() -> None:
     int_asked, pub_asked = list[str](), list[str]()
     adapter = FrameBoardsAdapter(
         _downloads(_refusing(int_asked), _refusing(pub_asked)),
@@ -98,7 +108,9 @@ async def test_frame_boards_routing_and_grid_cut_adapters() -> None:
     assert (int_asked, pub_asked) == ([f"{INTERNAL}/ref.mp4"], [])
     assert err.value.__cause__ is not None and str(err.value) == str(err.value.__cause__)
 
-    int_asked.clear()
+
+async def test_frame_boards_download_other_addresses_through_the_public_only_client() -> None:
+    int_asked = list[str]()
     async with (
         loopback_server({"/ref.mp4": Route(status="404 Not Found")}) as server,
         public_client(timeout=5, policy=loopback_policy(server)) as pub,
@@ -109,30 +121,52 @@ async def test_frame_boards_routing_and_grid_cut_adapters() -> None:
             ).boards(video_url=server.url("/ref.mp4"), rows=ROWS, previous=None)
     assert server.paths == ["/ref.mp4"] and int_asked == []
 
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        pytest.param("http://10.0.0.5/ref.mp4", id="internal-address"),
+        pytest.param("http://a.test:abc/ref.mp4", id="unparseable-port"),
+        pytest.param("http://xn--a.test/ref.mp4", id="invalid-idna-host"),
+    ],
+)
+async def test_frame_boards_refuse_an_internal_or_malformed_address(bad_url: str) -> None:
+    int_asked = list[str]()
     async with public_client(timeout=5) as pub:
         guarded = FrameBoardsAdapter(
             _downloads(_refusing(int_asked), pub), objects=FakeObjects(), codec=SOFTWARE
         )
-        for bad_url in (
-            "http://10.0.0.5/ref.mp4",
-            "http://a.test:abc/ref.mp4",
-            "http://xn--a.test/ref.mp4",
-        ):
-            with pytest.raises(BoardsUnreadable) as bad_err:
-                await guarded.boards(video_url=bad_url, rows=ROWS, previous=None)
-            assert isinstance(bad_err.value.__cause__, MediaError)
+        with pytest.raises(BoardsUnreadable) as bad_err:
+            await guarded.boards(video_url=bad_url, rows=ROWS, previous=None)
+        assert isinstance(bad_err.value.__cause__, MediaError)
     assert int_asked == []
 
-    jid = uuid.UUID("55555555-5555-5555-5555-555555555555")
-    assert cut_object_keys(jid, ShotCells(cell_ids=("S1-1", "S12-3"))) == [
-        f"iclip/agent/shot-frames/{jid}/out/S1-1.jpg",
-        f"iclip/agent/shot-frames/{jid}/out/S12-3.jpg",
-    ]
-    assert cut_object_keys(jid, AnchorSheets(indexes=(1, 2))) == [
-        f"iclip/agent/anchor-sheets/{jid}/1.jpg",
-        f"iclip/agent/anchor-sheets/{jid}/2.jpg",
-    ]
 
+@pytest.mark.parametrize(
+    ("cells", "keys"),
+    [
+        pytest.param(
+            ShotCells(cell_ids=("S1-1", "S12-3")),
+            [
+                f"iclip/agent/shot-frames/{JID}/out/S1-1.jpg",
+                f"iclip/agent/shot-frames/{JID}/out/S12-3.jpg",
+            ],
+            id="shot-cells",
+        ),
+        pytest.param(
+            AnchorSheets(indexes=(1, 2)),
+            [f"iclip/agent/anchor-sheets/{JID}/1.jpg", f"iclip/agent/anchor-sheets/{JID}/2.jpg"],
+            id="anchor-sheets",
+        ),
+    ],
+)
+def test_cut_cells_keep_the_object_keys_the_plugin_used_to_compute(
+    cells: ShotCells | AnchorSheets, keys: list[str]
+) -> None:
+    assert cut_object_keys(JID, cells) == keys
+
+
+async def test_cutting_a_grid_downloads_it_from_the_rewritten_address() -> None:
     asked, records = list[str](), FakeCutRecords()
     cuts = GridCutsAdapter(
         _refusing(asked),
@@ -151,6 +185,8 @@ async def test_frame_boards_routing_and_grid_cut_adapters() -> None:
     assert asked == [f"{INTERNAL}/iclip/agent/generated-images/grid.png"] and records.cuts == []
     assert cerr.value.__cause__ is not None and str(cerr.value) == str(cerr.value.__cause__)
 
+
+async def test_cut_records_let_a_resolver_failure_through() -> None:
     with pytest.raises(NotFound, match="用户不存在"):
         await CutRecordsAdapter(cast("SettledRecords", object()), FakePrincipals()).record_cuts(
             uuid.uuid4(), uuid.uuid4(), ["https://cdn.test/cells/S1-1.jpg"]

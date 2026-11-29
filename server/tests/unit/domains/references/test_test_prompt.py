@@ -25,14 +25,16 @@ ANALYSIS = "# 整片分析\n\n## 想达到什么\n记住这双拖鞋。\n"
 DOCUMENT = f"{ELEMENTS}\n{TIMELINE}\n{ANALYSIS}"
 
 
-def test_build_test_prompt_extracts_shots_excludes_bgm_packaging_rounds_and_rejects_incomplete() -> (
-    None
-):
+@pytest.mark.parametrize(
+    ("end", "seconds"),
+    [pytest.param("9.25", 10, id="fraction-rounds-up"), pytest.param("9.0", 9, id="whole")],
+)
+def test_seconds_round_the_last_shots_end_up(end: str, seconds: int) -> None:
+    assert build_test_prompt(DOCUMENT.replace("6.8-9.25", f"6.8-{end}")).seconds == seconds
+
+
+def test_takes_elements_and_each_shots_lens_picture_and_sound() -> None:
     prompt = build_test_prompt(DOCUMENT)
-    assert (
-        prompt.seconds == 10
-        and build_test_prompt(DOCUMENT.replace("6.8-9.25", "6.8-9.0")).seconds == 9
-    )
 
     script = parse_shot_prompt(prompt.text)
     assert script is not None
@@ -48,16 +50,31 @@ def test_build_test_prompt_extracts_shots_excludes_bgm_packaging_rounds_and_reje
     )
     for shot, details in zip(script.timeline, expected, strict=True):
         assert all(d in shot.prompt for d in details)
+
+
+def test_leaves_out_bgm_packaging_and_analysis() -> None:
+    prompt = build_test_prompt(DOCUMENT)
+
     assert all(
         x not in prompt.text for x in ("轻快吉他曲", "音乐渐弱", "白色大字", "记住这双拖鞋。")
     )
 
-    for bad in (
-        f"{TIMELINE}\n{ANALYSIS}",
-        "# 出场元素\n\n| 类型 | 名字 | 辨识特征 | 首次出现 |\n| :--- | :--- | :--- | :--- |\n"
-        + TIMELINE,
-        f"{ELEMENTS}\n# 时间线\n\n## 0.0-6.8 · 引入\n\n{ANALYSIS}",
-        DOCUMENT.replace("**画面**：右脚踩上滑板。\n", ""),
-    ):
-        with pytest.raises(ValidationFailed):
-            build_test_prompt(bad)
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param(f"{TIMELINE}\n{ANALYSIS}", id="missing-elements"),
+        pytest.param(
+            "# 出场元素\n\n| 类型 | 名字 | 辨识特征 | 首次出现 |\n| :--- | :--- | :--- | :--- |\n"
+            + TIMELINE,
+            id="empty-elements",
+        ),
+        pytest.param(
+            f"{ELEMENTS}\n# 时间线\n\n## 0.0-6.8 · 引入\n\n{ANALYSIS}", id="missing-shots"
+        ),
+        pytest.param(DOCUMENT.replace("**画面**：右脚踩上滑板。\n", ""), id="missing-picture"),
+    ],
+)
+def test_incomplete_breakdowns_cannot_be_built(document: str) -> None:
+    with pytest.raises(ValidationFailed):
+        build_test_prompt(document)

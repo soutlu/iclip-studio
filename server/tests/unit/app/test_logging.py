@@ -29,23 +29,13 @@ def restore_logging() -> Iterator[None]:
         structlog.contextvars.clear_contextvars()
 
 
-def _access(path: str, status: int, method: str = "GET") -> None:
-    logging.getLogger("uvicorn.access").info(
-        '%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", method, path, "1.1", status
-    )
-
-
-def test_console_local_time_access_lifecycle_and_json_reconfigure(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+@pytest.fixture
+def kolkata_time() -> Iterator[None]:
     saved_tz = os.environ.get("TZ")
     os.environ["TZ"] = "Asia/Kolkata"
     time.tzset()
     try:
-        configure_logging("INFO", "console")
-        before = datetime.now().strftime("%H:%M:%S")
-        structlog.stdlib.get_logger("iclip.test").info("生成任务提交失败", job_id="j1")
-        after = datetime.now().strftime("%H:%M:%S")
+        yield
     finally:
         if saved_tz is None:
             os.environ.pop("TZ", None)
@@ -53,13 +43,15 @@ def test_console_local_time_access_lifecycle_and_json_reconfigure(
             os.environ["TZ"] = saved_tz
         time.tzset()
 
-    (app_line,) = capsys.readouterr().err.splitlines()
-    assert app_line[:8] in {before, after} and app_line[:5] != datetime.now(UTC).strftime("%H:%M")
-    assert (
-        app_line[9:].startswith("后端   [info")
-        and "生成任务提交失败 [iclip.test] job_id=j1" in app_line
+
+def _access(path: str, status: int, method: str = "GET") -> None:
+    logging.getLogger("uvicorn.access").info(
+        '%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", method, path, "1.1", status
     )
 
+
+def _console_access_and_lifecycle_lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    configure_logging("INFO", "console")
     for path, status, method in (
         ("/conversations", 200, "GET"),
         ("/assets/cover.png", 304, "GET"),
@@ -75,8 +67,51 @@ def test_console_local_time_access_lifecycle_and_json_reconfigure(
     srv.info("Application startup complete.")
     srv.warning("%s detected changes in %s. Reloading...", "WatchFiles", "'src/app.py'")
     srv.info("Shutting down")
+    return capsys.readouterr().err.splitlines()
 
+
+def _noise_and_preview_events(capsys: pytest.CaptureFixture[str], fmt: LogFormat) -> list[str]:
+    configure_logging("INFO", fmt, token_path_prefixes=("/final-cut/preview",))
+    _access("/healthz", 200)
+    _access("/healthz", 503)
+    ws = logging.getLogger("uvicorn.error")
+    ws.info('%s - "WebSocket %s" [accepted]', "127.0.0.1:50000", "/ws")
+    ws.info("connection open")
+    ws.info("connection closed")
+    logging.getLogger("procrastinate.worker").info("Starting job")
+    logging.getLogger("procrastinate.worker").warning("Job failed")
+    logging.getLogger("watchfiles.main").info("%d change%s detected", 3, "s")
+    _access("/final-cut/preview/ticket-1/files/index.html", 404)
+    _access("/final-cut/preview/ticket-1", 404)
+    _access("/conversations/c1/final-cut/preview", 200, "POST")
     lines = capsys.readouterr().err.splitlines()
+    return [json.loads(line)["event"] for line in lines] if fmt == "json" else lines
+
+
+BOTH_FORMATS = [pytest.param("console", id="console"), pytest.param("json", id="json")]
+
+
+@pytest.mark.usefixtures("kolkata_time")
+def test_console_line_starts_with_local_time_and_service(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO", "console")
+    before = datetime.now().strftime("%H:%M:%S")
+    structlog.stdlib.get_logger("iclip.test").info("生成任务提交失败", job_id="j1")
+    after = datetime.now().strftime("%H:%M:%S")
+
+    (app_line,) = capsys.readouterr().err.splitlines()
+    assert app_line[:8] in {before, after} and app_line[:5] != datetime.now(UTC).strftime("%H:%M")
+    assert (
+        app_line[9:].startswith("后端   [info")
+        and "生成任务提交失败 [iclip.test] job_id=j1" in app_line
+    )
+
+
+def test_console_shows_only_writes_and_failures_among_access_lines(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lines = _console_access_and_lifecycle_lines(capsys)
     assert len(lines) == 6
     assert (
         '"POST /conversations/c1/prompts HTTP/1.1" 202' in lines[0]
@@ -85,6 +120,12 @@ def test_console_local_time_access_lifecycle_and_json_reconfigure(
     assert '"GET /conversations/c1/files/notes.md HTTP/1.1" 404' in lines[2] and lines[2].endswith(
         "[uvicorn.access]"
     )
+
+
+def test_console_shows_server_lines_as_uvicorn_and_hides_routine_lifecycle(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lines = _console_access_and_lifecycle_lines(capsys)
     assert "Uvicorn running on http://localhost:7788" in lines[3]
     assert (
         lines[4].endswith("Application startup complete. [uvicorn]")
@@ -92,19 +133,34 @@ def test_console_local_time_access_lifecycle_and_json_reconfigure(
     )
     assert "WatchFiles detected changes" in lines[5]
 
-    # Reconfigure to json is idempotent, keeps routine lines + contextvars + UTC Z timestamp
+
+def test_reconfiguring_does_not_stack_handlers_or_filters() -> None:
+    configure_logging("INFO", "console")
     configure_logging("INFO", "json")
     (handler,) = logging.getLogger().handlers
     assert len(handler.filters) == 1 and all(
         logging.getLogger(n).filters == [] for n in ("uvicorn.access", "uvicorn.error")
     )
-    structlog.contextvars.bind_contextvars(request_id="req-1")
+
+
+def test_json_keeps_routine_access_and_lifecycle_lines(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO", "json")
     _access("/conversations", 200)
-    srv.info("Waiting for application startup.")
-    structlog.stdlib.get_logger("iclip.test").warning("捡回中断的生成任务", count=2)
-    access, lifecycle, ours = (json.loads(line) for line in capsys.readouterr().err.splitlines())
+    logging.getLogger("uvicorn.error").info("Waiting for application startup.")
+    access, lifecycle = (json.loads(line) for line in capsys.readouterr().err.splitlines())
     assert access["event"] == '127.0.0.1:50000 - "GET /conversations HTTP/1.1" 200'
     assert lifecycle["event"] == "Waiting for application startup."
+
+
+def test_json_lines_keep_iso_utc_and_carry_request_context(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO", "json")
+    structlog.contextvars.bind_contextvars(request_id="req-1")
+    structlog.stdlib.get_logger("iclip.test").warning("捡回中断的生成任务", count=2)
+    (ours,) = (json.loads(line) for line in capsys.readouterr().err.splitlines())
     assert (ours["event"], ours["count"], ours["logger"], ours["level"], ours["request_id"]) == (
         "捡回中断的生成任务",
         2,
@@ -117,44 +173,32 @@ def test_console_local_time_access_lifecycle_and_json_reconfigure(
     ).utcoffset() == timedelta(0)
 
 
-def test_noise_filtering_and_token_path_masking_in_both_formats(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize("fmt", BOTH_FORMATS)
+def test_routine_noise_is_dropped_in_both_formats(
+    capsys: pytest.CaptureFixture[str], fmt: LogFormat
 ) -> None:
-    formats: tuple[LogFormat, ...] = ("console", "json")
-    for fmt in formats:
-        configure_logging("INFO", fmt, token_path_prefixes=("/final-cut/preview",))
-        _access("/healthz", 200)
-        _access("/healthz", 503)
-        ws = logging.getLogger("uvicorn.error")
-        ws.info('%s - "WebSocket %s" [accepted]', "127.0.0.1:50000", "/ws")
-        ws.info("connection open")
-        ws.info("connection closed")
-        logging.getLogger("procrastinate.worker").info("Starting job")
-        logging.getLogger("procrastinate.worker").warning("Job failed")
-        logging.getLogger("watchfiles.main").info("%d change%s detected", 3, "s")
-        _access("/final-cut/preview/ticket-1/files/index.html", 404)
-        _access("/final-cut/preview/ticket-1", 404)
-        _access("/conversations/c1/final-cut/preview", 200, "POST")
+    lines = _noise_and_preview_events(capsys, fmt)
+    err = "\n".join(lines)
+    assert (
+        len(lines) == 6
+        and '"GET /healthz HTTP/1.1" 503' in err
+        and '"GET /healthz HTTP/1.1" 200' not in err
+    )
+    assert (
+        '"WebSocket /ws" [accepted]' in err
+        and "connection open" not in err
+        and "Job failed" in err
+        and "Starting job" not in err
+        and "changes detected" not in err
+    )
 
-        lines = capsys.readouterr().err.splitlines()
-        err = (
-            "\n".join(json.loads(line)["event"] for line in lines)
-            if fmt == "json"
-            else "\n".join(lines)
-        )
-        assert (
-            len(lines) == 6
-            and '"GET /healthz HTTP/1.1" 503' in err
-            and '"GET /healthz HTTP/1.1" 200' not in err
-        )
-        assert (
-            '"WebSocket /ws" [accepted]' in err
-            and "connection open" not in err
-            and "Job failed" in err
-            and "Starting job" not in err
-            and "changes detected" not in err
-        )
-        assert "ticket-1" not in err and '"/final-cut/preview/***/files/index.html' not in err
-        assert '"GET /final-cut/preview/***/files/index.html HTTP/1.1" 404' in err
-        assert '"GET /final-cut/preview/*** HTTP/1.1" 404' in err
-        assert '"POST /conversations/c1/final-cut/preview HTTP/1.1" 200' in err
+
+@pytest.mark.parametrize("fmt", BOTH_FORMATS)
+def test_token_in_the_path_is_masked_in_both_formats(
+    capsys: pytest.CaptureFixture[str], fmt: LogFormat
+) -> None:
+    err = "\n".join(_noise_and_preview_events(capsys, fmt))
+    assert "ticket-1" not in err and '"/final-cut/preview/***/files/index.html' not in err
+    assert '"GET /final-cut/preview/***/files/index.html HTTP/1.1" 404' in err
+    assert '"GET /final-cut/preview/*** HTTP/1.1" 404' in err
+    assert '"POST /conversations/c1/final-cut/preview HTTP/1.1" 200' in err

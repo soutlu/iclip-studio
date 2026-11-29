@@ -27,66 +27,108 @@ def _oss(
     )
 
 
-async def test_oss_media_probe_reads_info_rebases_urls_and_handles_unknown_format() -> None:
+def _recording() -> tuple[list[str], Callable[[httpx.Request], httpx.Response]]:
     asked: list[str] = []
 
     def ok(req: httpx.Request) -> httpx.Response:
         asked.append(str(req.url))
         return httpx.Response(200, json=INFO_BODY)
 
+    return asked, ok
+
+
+async def test_the_probe_reads_the_oss_image_info() -> None:
+    asked, ok = _recording()
+
     assert await _oss(ok).image_info(IMAGE_URL) == ImageInfo(
         media_type="image/jpeg", size_bytes=21839, width=400, height=267
     )
     assert asked == [f"{IMAGE_URL}?x-oss-process=image/info"]
 
+
+async def test_the_probe_asks_the_rewritten_address_for_image_info() -> None:
+    asked, ok = _recording()
     internal = "https://bucket.oss-ap-southeast-1-internal.aliyuncs.com"
+
     await _oss(
         ok, fetch_url=rebased_fetch_url("https://bucket.oss-ap-southeast-1.aliyuncs.com", internal)
     ).image_info(IMAGE_URL)
+
     assert asked[-1] == f"{internal}/style.jpg?x-oss-process=image/info"
 
+
+async def test_an_unknown_format_keeps_its_own_name() -> None:
     assert (
         await _oss(
             lambda _: httpx.Response(200, json={**INFO_BODY, "Format": {"value": "bmp"}})
         ).image_info(IMAGE_URL)
     ).media_type == "image/bmp"
 
+
+@pytest.mark.parametrize(
+    ("url", "fetched"),
+    (
+        pytest.param(
+            "https://cdn.test/a/b.jpg?x=1",
+            "https://bucket.internal.test/a/b.jpg?x=1",
+            id="under-the-base",
+        ),
+        pytest.param("https://cdn.test", "https://cdn.test", id="the-bare-host"),
+        pytest.param("https://cdn.testing/b.jpg", "https://cdn.testing/b.jpg", id="longer-host"),
+        pytest.param("https://other.test/b.jpg", "https://other.test/b.jpg", id="other-host"),
+    ),
+)
+def test_only_addresses_under_the_public_base_are_rebased(url: str, fetched: str) -> None:
     rebase = rebased_fetch_url("https://cdn.test/", "https://bucket.internal.test")
-    assert rebase("https://cdn.test/a/b.jpg?x=1") == "https://bucket.internal.test/a/b.jpg?x=1"
-    for unchanged in ("https://cdn.test", "https://cdn.testing/b.jpg", "https://other.test/b.jpg"):
-        assert rebase(unchanged) == unchanged
+
+    assert rebase(url) == fetched
 
 
-async def test_oss_media_probe_rejects_bad_urls_http_errors_malformed_bodies_and_network_errors() -> (
-    None
-):
-    asked: list[str] = []
+@pytest.mark.parametrize(
+    "bad_url",
+    (
+        pytest.param("https://cdn.test/style.jpg", id="not-oss"),
+        pytest.param(f"{IMAGE_URL}?Expires=1&Signature=abc", id="signed"),
+    ),
+)
+async def test_an_address_that_cannot_carry_the_info_parameter_is_refused_unasked(
+    bad_url: str,
+) -> None:
+    asked, record = _recording()
 
-    def record(req: httpx.Request) -> httpx.Response:
-        asked.append(str(req.url))
-        return httpx.Response(200, json=INFO_BODY)
-
-    for bad_url in ("https://cdn.test/style.jpg", f"{IMAGE_URL}?Expires=1&Signature=abc"):
-        with pytest.raises(MediaProbeFailed, match="OSS 处理参数") as err:
-            await _oss(record).image_info(bad_url)
-        assert bad_url not in str(err.value)
+    with pytest.raises(MediaProbeFailed, match="OSS 处理参数") as err:
+        await _oss(record).image_info(bad_url)
+    assert bad_url not in str(err.value)
     assert asked == []
 
-    cases: tuple[tuple[httpx.Response | Exception, str], ...] = (
-        (httpx.Response(404, text="NoSuchKey"), "对方返回 404"),
-        (httpx.Response(200, json={"Format": {"value": "jpg"}}), "不是图片信息"),
-        (httpx.Response(200, json={**INFO_BODY, "ImageWidth": {"value": "宽"}}), "不是图片信息"),
-        (httpx.Response(200, content=b"\xff\xd8\xff\xe0"), "不是图片信息"),
-        (httpx.ConnectError("connection refused"), "地址访问不到"),
-    )
-    for answer, match in cases:
 
-        def respond(
-            _req: httpx.Request, out: httpx.Response | Exception = answer
-        ) -> httpx.Response:
-            if isinstance(out, Exception):
-                raise out
-            return out
+@pytest.mark.parametrize(
+    ("answer", "match"),
+    (
+        pytest.param(httpx.Response(404, text="NoSuchKey"), "对方返回 404", id="non-success"),
+        pytest.param(
+            httpx.Response(200, json={"Format": {"value": "jpg"}}),
+            "不是图片信息",
+            id="missing-fields",
+        ),
+        pytest.param(
+            httpx.Response(200, json={**INFO_BODY, "ImageWidth": {"value": "宽"}}),
+            "不是图片信息",
+            id="unreadable-field",
+        ),
+        pytest.param(
+            httpx.Response(200, content=b"\xff\xd8\xff\xe0"), "不是图片信息", id="non-json"
+        ),
+        pytest.param(httpx.ConnectError("connection refused"), "地址访问不到", id="network"),
+    ),
+)
+async def test_an_answer_that_is_not_image_info_is_a_probe_failure(
+    answer: httpx.Response | Exception, match: str
+) -> None:
+    def respond(_req: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-        with pytest.raises(MediaProbeFailed, match=match):
-            await _oss(respond).image_info(IMAGE_URL)
+    with pytest.raises(MediaProbeFailed, match=match):
+        await _oss(respond).image_info(IMAGE_URL)

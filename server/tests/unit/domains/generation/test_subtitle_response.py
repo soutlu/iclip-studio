@@ -43,8 +43,9 @@ def _sent(b: int, e: int, text: str, speaker: Any = 0, words: Any = None) -> dic
     }
 
 
-def test_subtitle_word_parsing_optional_fields_and_stored_output_validation() -> None:
+def test_words_keep_their_times_text_and_following_punctuation_in_order() -> None:
     no_punct = {k: v for k, v in _word(0, 215, "秋").items() if k != "punctuation"}
+
     (s,) = sentences_from_response(
         _body(
             [
@@ -61,22 +62,42 @@ def test_subtitle_word_parsing_optional_fields_and_stored_output_validation() ->
             ]
         )
     )
+
     assert s.words == (
         SubtitleWord(start_ms=0, end_ms=215, text="秋", punctuation=""),
         SubtitleWord(start_ms=215, end_ms=645, text="天来了", punctuation="，"),
         SubtitleWord(start_ms=645, end_ms=3440, text="散步", punctuation="。"),
     )
 
-    no_words = {k: v for k, v in _sent(0, 900, "嗯。", speaker=None).items() if k != "words"}
-    null_words = {k: v for k, v in _sent(0, 900, "嗯。").items() if k != "speaker_id"} | {
-        "words": None
-    }
-    first, second = sentences_from_response(_body([no_words, null_words]))
-    assert (first.words, first.speaker, second.words, second.speaker) == ((), None, (), None)
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        pytest.param(
+            {k: v for k, v in _sent(0, 900, "嗯。", speaker=None).items() if k != "words"},
+            id="words-key-omitted-speaker-null",
+        ),
+        pytest.param(
+            {k: v for k, v in _sent(0, 900, "嗯。").items() if k != "speaker_id"} | {"words": None},
+            id="words-null-speaker-key-omitted",
+        ),
+    ],
+)
+def test_a_sentence_without_words_or_speaker_has_no_words_and_keeps_null(
+    sentence: dict[str, Any],
+) -> None:
+    (s,) = sentences_from_response(_body([sentence]))
+
+    assert (s.words, s.speaker) == ((), None)
+
+
+def test_a_stored_sentence_from_before_word_timing_reads_back_without_words() -> None:
     assert GenerationOutput.model_validate(
         {"sentences": [{"start_ms": 0, "end_ms": 900, "text": "好", "speaker": 0}]}
     ).sentences == (SubtitleSentence(start_ms=0, end_ms=900, text="好", speaker=0, words=()),)
+
+
+def test_a_stored_word_with_reversed_times_is_refused() -> None:
     with pytest.raises(ValidationError, match="end_ms 不能早于 start_ms"):
         GenerationOutput.model_validate(
             {
@@ -95,34 +116,75 @@ def test_subtitle_word_parsing_optional_fields_and_stored_output_validation() ->
         )
 
 
-def test_malformed_sentences_or_words_fail_explicitly() -> None:
-    ok = _sent(0, 100, "x")
-    for body, fragment in (
-        (_body(None), "不是数组"),
-        (_body(["不是对象"]), "不是对象"),
-        (_body([{"begin_time": 0, "text": "缺"}]), "begin_time / end_time / text"),
-        (_body([ok | {"begin_time": True}]), "begin_time / end_time / text"),
-        (_body([_sent(0, 100, "x", speaker="甲")]), "speaker_id 不是整数"),
-        (_body([_sent(500, 100, "倒", words=[])]), r"output\.sentences\[0\] 的时间不合法"),
-        (_body([ok, _sent(200, 300, "y", words="坏")]), r"sentences\[1\]\.words 不是数组"),
-        (
-            _body([ok, _sent(200, 300, "y", words=[_word(0, 50, "a"), "坏"])]),
+@pytest.mark.parametrize(
+    ("body", "fragment"),
+    [
+        pytest.param(_body(None), "不是数组", id="sentences-null"),
+        pytest.param(_body(["不是对象"]), "不是对象", id="sentence-not-object"),
+        pytest.param(
+            _body([{"begin_time": 0, "text": "缺"}]),
+            "begin_time / end_time / text",
+            id="sentence-missing-end",
+        ),
+        pytest.param(
+            _body([_sent(0, 100, "x") | {"begin_time": True}]),
+            "begin_time / end_time / text",
+            id="sentence-bool-begin",
+        ),
+        pytest.param(
+            _body([_sent(0, 100, "x", speaker="甲")]),
+            "speaker_id 不是整数",
+            id="sentence-speaker-not-int",
+        ),
+        pytest.param(
+            _body([_sent(500, 100, "倒", words=[])]),
+            r"output\.sentences\[0\] 的时间不合法",
+            id="sentence-reversed-times",
+        ),
+        pytest.param(
+            _body([_sent(0, 100, "x"), _sent(200, 300, "y", words="坏")]),
+            r"sentences\[1\]\.words 不是数组",
+            id="words-not-array",
+        ),
+        pytest.param(
+            _body([_sent(0, 100, "x"), _sent(200, 300, "y", words=[_word(0, 50, "a"), "坏"])]),
             r"words\[1\] 不是对象",
+            id="word-not-object",
         ),
-        (
-            _body([ok, _sent(200, 300, "y", words=[_word(0, 50, "a") | {"begin_time": True}])]),
+        pytest.param(
+            _body(
+                [
+                    _sent(0, 100, "x"),
+                    _sent(200, 300, "y", words=[_word(0, 50, "a") | {"begin_time": True}]),
+                ]
+            ),
             r"words\[0\] 缺 begin_time",
+            id="word-bool-begin",
         ),
-        (
-            _body([ok, _sent(200, 300, "y", words=[_word(0, 50, "a") | {"punctuation": 1}])]),
+        pytest.param(
+            _body(
+                [
+                    _sent(0, 100, "x"),
+                    _sent(200, 300, "y", words=[_word(0, 50, "a") | {"punctuation": 1}]),
+                ]
+            ),
             r"punctuation 不是字符串",
+            id="word-punctuation-not-string",
         ),
-        (_body([ok, _sent(200, 300, "y", words=[_word(50, 0, "倒")])]), r"words\[0\] 的时间不合法"),
-        (
-            _body([ok, _sent(200, 300, "y", words=[_word(-10, 0, "负")])]),
+        pytest.param(
+            _body([_sent(0, 100, "x"), _sent(200, 300, "y", words=[_word(50, 0, "倒")])]),
             r"words\[0\] 的时间不合法",
+            id="word-reversed-times",
         ),
-    ):
-        with pytest.raises(ProviderError, match=fragment) as err:
-            sentences_from_response(body)
-        assert (err.value.code, err.value.retryable) == ("PROVIDER_MALFORMED", False)
+        pytest.param(
+            _body([_sent(0, 100, "x"), _sent(200, 300, "y", words=[_word(-10, 0, "负")])]),
+            r"words\[0\] 的时间不合法",
+            id="word-negative-start",
+        ),
+    ],
+)
+def test_malformed_sentences_or_words_fail_explicitly(body: dict[str, Any], fragment: str) -> None:
+    with pytest.raises(ProviderError, match=fragment) as err:
+        sentences_from_response(body)
+
+    assert (err.value.code, err.value.retryable) == ("PROVIDER_MALFORMED", False)

@@ -22,7 +22,7 @@ from iclip_video.iclip_studio.film.prompts import render_picture, render_video
 from iclip_video.iclip_studio.ports import InvalidNodeImageRequest, NodeImageJob, NodeImageRequest
 from iclip_video.shot_prompt import OUTPUT_CONSTRAINT, format_shot_prompt
 from tests.helpers.file_store import FakeFileStore
-from tests.helpers.film import EXPECTED, FILM, GENERATED, RUN, SHOE_FRONT, run_of
+from tests.helpers.film import EXPECTED, FILM, GENERATED, RUN, SHOE_FRONT, checked, run_of
 from tests.helpers.media_probe import ScriptedMedia
 
 USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
@@ -66,7 +66,18 @@ class FakeNodeImages:
         return self._settled(job_id, req)
 
 
-def _ctx() -> RunContext[object]:
+@pytest.fixture
+def files() -> FakeFileStore:
+    return FakeFileStore()
+
+
+@pytest.fixture
+def images() -> FakeNodeImages:
+    return FakeNodeImages()
+
+
+@pytest.fixture
+def ctx() -> RunContext[object]:
     return RunContext[object](
         deps=AgentRunDeps(user_id=USER, conversation_id="thread-1", user_name="logan"),
         model=TestModel(),
@@ -111,39 +122,87 @@ async def _ws(
     return _cap(files, gen).get_toolset()
 
 
-async def test_check_film_problems_probing_and_show_prompts(media: ScriptedMedia) -> None:
-    files, ctx = FakeFileStore(), _ctx()
+async def test_checking_needs_the_project_file(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
     with pytest.raises(ModelRetry, match=r"没有 film\.icml"):
         await (await _ws(files, project=None, run=None)).check_film(ctx)
 
+
+async def test_problems_come_back_with_file_and_line(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
     broken = FILM.replace('aspect-ratio="3:4" resolution="2k"', 'aspect-ratio="3:4" size="2k"')
+
     res = await (await _ws(files, project=broken)).check_film(ctx)
+
     head, *listed = _text(res).splitlines()
     assert (head, res.metadata) == ("工程规范检查未通过，本次发现 2 处问题：", {"chip": "2 处问题"})
     assert "gpt:Image 没有属性 size" in listed[0] and "gpt:Image 缺属性 resolution" in listed[1]
 
+
+async def test_the_run_file_is_checked_together_with_the_project_file(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
     run_err = await (
         await _ws(files, run=RUN.replace("personB.image", "personC.image"))
     ).check_film(ctx)
+
     assert "film.icrun 第 15 行：film.icml 里没有叫 personC 的生图节点" in _text(run_err)
 
+
+async def test_a_wrong_show_is_rejected_before_any_address_is_probed(
+    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
     tools = await _ws(files)
-    # Invalid show rejected before probing
+
     with pytest.raises(ModelRetry, match="show 要填某张图或某段视频的 id"):
         await tools.check_film(ctx, show=["view02", "view02Prompt"])
     assert media.asked == []
+
+
+async def test_show_must_name_a_generation_node(
+    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
+    tools = await _ws(files)
+
     with pytest.raises(ModelRetry, match="view06、video01、video02"):
         await tools.check_film(ctx, show="view02Prompt")
+    assert media.asked == []
+
+
+async def test_the_check_probes_every_address_written_in_the_files_once(
+    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
+    tools = await _ws(files)
 
     assert _text(await tools.check_film(ctx)).startswith("工程规范检查通过")
     film = check(FILM, RUN)
     assert isinstance(film, Film)
     assert sorted(media.asked) == sorted({n.attrs["src"] for _, n in film.given_images()})
 
+
+async def test_show_takes_several_nodes_and_prints_each_once_in_order(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    tools = await _ws(files)
+
     image = _text(await tools.check_film(ctx, show="view02"))
     video = _text(await tools.check_film(ctx, show="video01"))
     both = _text(await tools.check_film(ctx, show=["view02", "video01", "view02"]))
+
     assert both.splitlines() == [*image.splitlines(), "", *video.splitlines()[2:]]
+
+
+async def test_show_prints_the_assembled_prompt_of_one_node(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    tools = await _ws(files)
+    film = checked(FILM, RUN)
+
+    image = _text(await tools.check_film(ctx, show="view02"))
+    video = _text(await tools.check_film(ctx, show="video01"))
+
     assert (
         image.splitlines()[2] == "view02：画幅 16:9，分辨率 2k"
         and EXPECTED["images"]["view02"]["prompt"] in image
@@ -152,33 +211,53 @@ async def test_check_film_problems_probing_and_show_prompts(media: ScriptedMedia
         format_shot_prompt(render_video(film, film.project.nodes["video01"])) in video
         and video.splitlines()[-1] == OUTPUT_CONSTRAINT
     )
+
+
+async def test_show_names_the_references_that_have_no_image(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
     assert "@Image3 = personB（尚未选用图片）" in _text(
         await (await _ws(files, run=run_of("no-personB"))).check_film(ctx, show="view01")
     )
 
+
+async def test_addresses_that_do_not_open_are_reported_at_their_nodes_without_echoing_them(
+    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
+    tools = await _ws(files)
     media.set(GENERATED["personB"], (404, None))
     media.set(GENERATED["scene"], (200, "text/html"))
     media.set(SHOE_FRONT, (200, "video/mp4"))
     media.set(GENERATED["view01"], httpx.ConnectTimeout("慢"))
+
     out = _text(await tools.check_film(ctx))
+
     assert (
         out.startswith("工程规范检查未通过，本次发现 4 处问题：")
         and "src 不是图片，换成能打开的图片地址" in out
         and "preview.invalid" not in out
     )
+
+
+def test_loading_checks_only_the_structure() -> None:
     assert isinstance(load_film(FILM.replace(SHOE_FRONT, "https://gone.invalid/x.jpg"), RUN), Film)
 
 
-async def test_generate_images_lifecycle_polling_and_guards(
-    media: ScriptedMedia, monkeypatch: pytest.MonkeyPatch
+def test_the_generate_tool_is_offered_only_when_its_model_is_connected(
+    files: FakeFileStore, images: FakeNodeImages
 ) -> None:
-    files, images, ctx = FakeFileStore(), FakeNodeImages(), _ctx()
     assert "generate_images" in _cap(files, images).get_toolset().tools
     assert "generate_images" not in _cap(files, images, can_generate=False).get_toolset().tools
     assert "generate_images" not in _cap(files, None).get_toolset().tools
 
+
+async def test_listed_nodes_get_one_image_each(
+    files: FakeFileStore, images: FakeNodeImages, ctx: RunContext[object]
+) -> None:
     tools = await _ws(files, run=None, gen=images)
+
     res = await tools.generate_images(ctx, ["view02", "view01", "scene", "personB"])
+
     assert [r.node for r in images.requests] == ["personB", "scene"]
     req0 = images.requests[0]
     assert (
@@ -203,27 +282,45 @@ async def test_generate_images_lifecycle_polling_and_guards(
         ],
         "note": "2 张",
     }
+
+
+async def test_a_node_whose_references_lack_images_is_not_generated(
+    files: FakeFileStore, images: FakeNodeImages, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
+    tools = await _ws(files, run=None, gen=images)
+
+    res = await tools.generate_images(ctx, ["view02", "view01", "scene", "personB"])
+
     assert (
         "view01：没有生成，参考图 personB、scene 还没有选用图" in _text(res) and media.asked == []
     )
 
-    images.requests.clear()
+
+async def test_a_node_with_a_selection_in_the_run_file_is_not_generated(
+    files: FakeFileStore, images: FakeNodeImages, ctx: RunContext[object]
+) -> None:
     skip = await (await _ws(files, run=_without("personB"), gen=images)).generate_images(
         ctx, ["personB", "scene"]
     )
+
     assert [r.node for r in images.requests] == [
         "personB"
     ] and "scene：没有生成，运行文件里选用了「scene-v1」" in _text(skip)
 
-    images.requests.clear()
+
+async def test_one_failure_does_not_stop_the_others(
+    files: FakeFileStore, images: FakeNodeImages, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
     images.failing, images.rejecting = (
         {"personB": "上游报告生成失败"},
         {"view05": "图片生成仅支持模型 nano_banana_pro"},
     )
     run = _without("personB", "view02", "view05")
+
     partial = await (await _ws(files, run=run, gen=images)).generate_images(
         ctx, ["view05", "personB", "view02"]
     )
+
     assert _text(partial).splitlines() == [
         "生成结束：1 张成功，2 张失败，0 个没有生成。",
         "personB：生成失败，上游报告生成失败",
@@ -238,37 +335,79 @@ async def test_generate_images_lifecycle_polling_and_guards(
         for u in render_picture(film, film.project.nodes[n]).image_urls
     }
 
-    images.failing.clear()
-    images.rejecting.clear()
+
+async def test_generation_waits_for_a_job_that_is_still_running(
+    files: FakeFileStore,
+    images: FakeNodeImages,
+    ctx: RunContext[object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(studio, "IMAGE_POLL_SECONDS", 0.0)
     images.pending_polls = 2
+
     assert _text(
         await (await _ws(files, run=None, gen=images)).generate_images(ctx, ["personB"])
     ).startswith("生成结束：1 张成功")
+
+
+async def test_a_job_that_outlasts_the_wait_is_reported_and_left_running(
+    files: FakeFileStore,
+    images: FakeNodeImages,
+    ctx: RunContext[object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(studio, "IMAGE_POLL_SECONDS", 0.0)
     monkeypatch.setattr(studio, "IMAGE_WAIT_SECONDS", 0.0)
     images.pending_polls = 5
+
     assert "personB：生成失败，等超时了" in _text(
         await (await _ws(files, run=None, gen=images)).generate_images(ctx, ["personB"])
     )
 
-    # Input, broken-film, and broken-reference guards
-    images.requests.clear()
-    guard_tools = await _ws(files, gen=images)
-    for bad_nodes, msg in (
-        ([], "1–10 个不重复的生图节点名"),
-        (["view01", "view01"], "1–10 个不重复的生图节点名"),
-        ([f"图{n}" for n in range(11)], "1–10 个不重复的生图节点名"),
-        (["view01Prompt", "video01"], "view01Prompt、video01 不是生图节点"),
-    ):
-        with pytest.raises(ModelRetry, match=msg):
-            await guard_tools.generate_images(ctx, bad_nodes)
-    with pytest.raises(ModelRetry, match="检查没通过，没有生成"):
-        await (
-            await _ws(files, project=FILM.replace('duration="18"', 'duration="17"'), gen=images)
-        ).generate_images(ctx, ["personB"])
 
+@pytest.mark.parametrize(
+    ("project", "bad_nodes", "msg"),
+    (
+        pytest.param(FILM, [], "1–10 个不重复的生图节点名", id="empty"),
+        pytest.param(FILM, ["view01", "view01"], "1–10 个不重复的生图节点名", id="duplicate"),
+        pytest.param(
+            FILM, [f"图{n}" for n in range(11)], "1–10 个不重复的生图节点名", id="over-ten"
+        ),
+        pytest.param(
+            FILM,
+            ["view01Prompt", "video01"],
+            "view01Prompt、video01 不是生图节点",
+            id="not-image-nodes",
+        ),
+        pytest.param(
+            FILM.replace('duration="18"', 'duration="17"'),
+            ["personB"],
+            "检查没通过，没有生成",
+            id="check-fails",
+        ),
+    ),
+)
+async def test_nothing_is_generated_for_bad_nodes_or_while_the_check_fails(
+    files: FakeFileStore,
+    images: FakeNodeImages,
+    ctx: RunContext[object],
+    project: str,
+    bad_nodes: list[str],
+    msg: str,
+) -> None:
+    guard_tools = await _ws(files, project=project, gen=images)
+
+    with pytest.raises(ModelRetry, match=msg):
+        await guard_tools.generate_images(ctx, bad_nodes)
+    assert images.requests == []
+
+
+async def test_a_reference_that_does_not_open_stops_the_generation_and_names_the_node(
+    files: FakeFileStore, images: FakeNodeImages, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
     refs = EXPECTED["images"]["view02"]["input_str_list"]
     media.set(refs[1], (404, None))
+
     with pytest.raises(ModelRetry) as err:
         await (await _ws(files, run=_without("view02"), gen=images)).generate_images(
             ctx, ["view02"]

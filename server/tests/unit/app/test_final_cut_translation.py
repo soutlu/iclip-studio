@@ -38,15 +38,23 @@ def _ark_resp(raw: str, *, status: str = "completed") -> httpx.Response:
     return httpx.Response(200, json=responses_body(raw, status=status))
 
 
-def test_request_builder_isolates_locale_keeps_newlines_and_validates_answers() -> None:
-    locales: tuple[TargetLocale, ...] = ("zh", "en", "de", "es", "fr")
-    for locale in locales:
-        req = build_translation_request(ENTRIES, locale)
-        assert LANGUAGE_NAMES[locale] in req.system_prompt
-        assert not any(
-            name in req.system_prompt for k, name in LANGUAGE_NAMES.items() if k != locale
-        )
+@pytest.mark.parametrize(
+    "locale",
+    [
+        pytest.param("zh", id="zh"),
+        pytest.param("en", id="en"),
+        pytest.param("de", id="de"),
+        pytest.param("es", id="es"),
+        pytest.param("fr", id="fr"),
+    ],
+)
+def test_the_system_prompt_names_the_target_language_and_no_other(locale: TargetLocale) -> None:
+    req = build_translation_request(ENTRIES, locale)
+    assert LANGUAGE_NAMES[locale] in req.system_prompt
+    assert not any(name in req.system_prompt for k, name in LANGUAGE_NAMES.items() if k != locale)
 
+
+def test_the_request_carries_every_entry_with_its_newlines_and_limits_answer_ids() -> None:
     en_req = build_translation_request(ENTRIES, "en")
     assert "第一行\\n第二行" in en_req.user_text
     item = en_req.text_format["schema"]["properties"]["translations"]["items"]
@@ -56,25 +64,41 @@ def test_request_builder_isolates_locale_keeps_newlines_and_validates_answers() 
         item["properties"]["id"]["enum"],
     ) == ("json_schema", True, ["t1", "t2", "t3"])
 
-    for raw, reason in (
-        (_answer(("t1", "a"), ("t2", "b")), "缺了 id 't3'"),
-        (_answer(("t1", "a"), ("t2", "b"), ("t3", "c"), ("t4", "d")), "多出了请求里没有的 id 't4'"),
-        (_answer(("t1", "a"), ("t1", "a"), ("t2", "b"), ("t3", "c")), "id 't1' 出现了不止一次"),
-        (_answer(("t1", "a"), ("t2", "  \n"), ("t3", "c")), "'t2' 的译文是空的"),
-        ("not json", "不是 JSON"),
-        (json.dumps([{"id": "t1", "text": "a"}]), "结构不对"),
-        (_answer(("t1", "a"), note="x"), "结构不对"),
-        (json.dumps({"translations": [{"id": 1, "text": "a"}]}), "结构不对"),
-    ):
-        with pytest.raises(FinalCutTranslationFailed) as err:
-            parse_translation_answer(raw, ENTRIES)
-        assert err.value.code == "model_failed" and reason in str(err.value)
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        pytest.param(_answer(("t1", "a"), ("t2", "b")), "缺了 id 't3'", id="missing"),
+        pytest.param(
+            _answer(("t1", "a"), ("t2", "b"), ("t3", "c"), ("t4", "d")),
+            "多出了请求里没有的 id 't4'",
+            id="extra-id",
+        ),
+        pytest.param(
+            _answer(("t1", "a"), ("t1", "a"), ("t2", "b"), ("t3", "c")),
+            "id 't1' 出现了不止一次",
+            id="duplicate",
+        ),
+        pytest.param(
+            _answer(("t1", "a"), ("t2", "  \n"), ("t3", "c")), "'t2' 的译文是空的", id="blank"
+        ),
+        pytest.param("not json", "不是 JSON", id="not-json"),
+        pytest.param(json.dumps([{"id": "t1", "text": "a"}]), "结构不对", id="top-level-array"),
+        pytest.param(_answer(("t1", "a"), note="x"), "结构不对", id="extra-key"),
+        pytest.param(
+            json.dumps({"translations": [{"id": 1, "text": "a"}]}), "结构不对", id="non-string-id"
+        ),
+    ],
+)
+def test_unusable_answers_fail_without_falling_back_to_the_source(raw: str, reason: str) -> None:
+    with pytest.raises(FinalCutTranslationFailed) as err:
+        parse_translation_answer(raw, ENTRIES)
+    assert err.value.code == "model_failed" and reason in str(err.value)
 
 
-async def test_ark_translator_parameters_log_redaction_and_transient_errors() -> None:
+async def test_the_call_goes_to_the_translation_model_with_the_built_request() -> None:
     ark = FakeArk(tag=_ark_resp(_answer(("t2", "DOS"), ("t1", "UNO"), ("t3", "TRES"))))
-    with capture_logs() as ok_logs:
-        await ark_translator(ark).translate(ENTRIES, locale="es", model_group="mkt")
+    await ark_translator(ark).translate(ENTRIES, locale="es", model_group="mkt")
     (call,) = ark.calls
     assert (call["declaration"], call["model"], call["model_group"], call["read_timeout"]) == (
         "volcengine",
@@ -87,24 +111,34 @@ async def test_ark_translator_parameters_log_redaction_and_transient_errors() ->
         TRANSLATE_MAX_OUTPUT_TOKENS,
     )
 
-    # Logs carry count/locale on both success and failure, never user text or translations
-    with capture_logs() as fail_logs, contextlib.suppress(FinalCutTranslationFailed):
-        await ark_translator(FakeArk(tag=_ark_resp(_answer(("t1", "UNO"))))).translate(
-            ENTRIES, locale="es", model_group=None
-        )
-    for logs in (ok_logs, fail_logs):
-        (ev,) = [one for one in logs if str(one["event"]).startswith("final-cut 翻译")]
-        assert (ev["locale"], ev["count"]) == ("es", 3)
-        assert all(t not in repr(logs) for t in (*(e.text for e in ENTRIES), "UNO", "DOS", "TRES"))
 
-    for reply, code in (
-        (httpx.Response(429, text="slow down"), "model_call_failed"),
-        (httpx.ConnectError("refused"), "model_call_failed"),
-        (_ark_resp("", status="incomplete"), "model_call_failed"),
-        (_ark_resp("不是 JSON"), "model_failed"),
-    ):
-        with pytest.raises(FinalCutTranslationFailed) as err:
-            await ark_translator(FakeArk(tag=reply)).translate(
-                ENTRIES, locale="en", model_group=None
-            )
-        assert err.value.code == code
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(_ark_resp(_answer(("t2", "DOS"), ("t1", "UNO"), ("t3", "TRES"))), id="done"),
+        pytest.param(_ark_resp(_answer(("t1", "UNO"))), id="failed"),
+    ],
+)
+async def test_logs_carry_counts_but_never_the_texts(reply: httpx.Response) -> None:
+    with capture_logs() as logs, contextlib.suppress(FinalCutTranslationFailed):
+        await ark_translator(FakeArk(tag=reply)).translate(ENTRIES, locale="es", model_group=None)
+    (ev,) = [one for one in logs if str(one["event"]).startswith("final-cut 翻译")]
+    assert (ev["locale"], ev["count"]) == ("es", 3)
+    assert all(t not in repr(logs) for t in (*(e.text for e in ENTRIES), "UNO", "DOS", "TRES"))
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        pytest.param(httpx.Response(429, text="slow down"), "model_call_failed", id="429"),
+        pytest.param(httpx.ConnectError("refused"), "model_call_failed", id="unreachable"),
+        pytest.param(_ark_resp("", status="incomplete"), "model_call_failed", id="incomplete"),
+        pytest.param(_ark_resp("不是 JSON"), "model_failed", id="bad-answer"),
+    ],
+)
+async def test_call_failures_split_by_whether_another_try_may_help(
+    reply: httpx.Response | httpx.ConnectError, code: str
+) -> None:
+    with pytest.raises(FinalCutTranslationFailed) as err:
+        await ark_translator(FakeArk(tag=reply)).translate(ENTRIES, locale="en", model_group=None)
+    assert err.value.code == code
