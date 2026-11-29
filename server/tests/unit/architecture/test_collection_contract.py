@@ -9,36 +9,11 @@ TESTS = Path(__file__).resolve().parents[2]
 ALLOWED_TOP = {"unit", "integration_no_llm", "integration_llm", "e2e_full", "helpers"}
 
 IN_MEMORY_REPOSITORY = re.compile(r"InMemory\w*Repository")
-IN_MEMORY_REPOSITORY_HINT = (
-    "新的数据读写行为写在 tests/integration_no_llm/、连测试用的 Postgres；名单只减不增，勿追加"
-)
-# 内存版仓库是存量，类和引用它们的文件都只减不增。
-ALLOWED_IN_MEMORY_REPOSITORIES = frozenset(
-    {
-        "InMemoryGenerationRepository",
-        "InMemoryUserRepository",
-    }
-)
-IN_MEMORY_REPOSITORY_USERS = frozenset(
-    {
-        "helpers/generation.py",
-        "helpers/identity.py",
-        "unit/domains/generation/test_dubbing_records.py",
-        "unit/domains/generation/test_generation_module.py",
-        "unit/domains/generation/test_generation_queue.py",
-        "unit/domains/generation/test_generations_api.py",
-        "unit/domains/generation/test_music_records.py",
-        "unit/domains/generation/test_subtitle_records.py",
-        "unit/domains/generation/test_video_enhance.py",
-    }
-)
+FAKE_REPO_CLASS = re.compile(r".*Repo(sitory)?$")
+IN_MEMORY_REPOSITORY_HINT = "新的数据读写行为写在 tests/integration_no_llm/、连测试用的 Postgres；不得新增内存版或手写假仓库"
 
 MAX_EFFECTIVE_LINES = 800
-# 超线存量按登记时的有效行数封顶，只减不增。
-OVERSIZED_FILES: dict[str, int] = {
-    "helpers/generation.py": 848,
-    "unit/domains/generation/test_generations_api.py": 2689,
-}
+OVERSIZED_FILES: dict[str, int] = {}
 
 
 def _python_files() -> list[Path]:
@@ -93,27 +68,32 @@ def test_no_private_imports_from_src() -> None:
     assert not violations, f"测试不导入 _ 开头的私有符号，改从公开入口测: {sorted(violations)}"
 
 
-def test_no_new_in_memory_repositories() -> None:
-    found = {
-        node.name
+def test_no_in_memory_or_fake_repositories() -> None:
+    in_memory_classes = sorted(
+        f"{_rel(path)}:{node.name}"
         for path in _python_files()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.ClassDef) and IN_MEMORY_REPOSITORY.fullmatch(node.name)
-    }
-    added = sorted(found - ALLOWED_IN_MEMORY_REPOSITORIES)
-    assert not added, f"新增了内存版仓库 {added}，{IN_MEMORY_REPOSITORY_HINT}"
+    )
+    assert not in_memory_classes, f"发现内存版仓库 {in_memory_classes}，{IN_MEMORY_REPOSITORY_HINT}"
 
-
-def test_in_memory_repository_users_are_frozen() -> None:
-    users = {
+    in_memory_users = sorted(
         _rel(path)
         for path in _python_files()
         if any(IN_MEMORY_REPOSITORY.fullmatch(name) for name in _identifiers(path))
-    }
-    added = sorted(users - IN_MEMORY_REPOSITORY_USERS)
-    assert not added, f"{added} 新引用了内存版仓库，{IN_MEMORY_REPOSITORY_HINT}"
-    stale = sorted(IN_MEMORY_REPOSITORY_USERS - users)
-    assert not stale, f"{stale} 已不再引用内存版仓库，把它们从 IN_MEMORY_REPOSITORY_USERS 删掉"
+    )
+    assert not in_memory_users, f"{in_memory_users} 引用了内存版仓库，{IN_MEMORY_REPOSITORY_HINT}"
+
+    unit_or_helper_repos = sorted(
+        f"{_rel(path)}:{node.name}"
+        for folder in ("unit", "helpers")
+        for path in sorted((TESTS / folder).rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ClassDef) and FAKE_REPO_CLASS.fullmatch(node.name)
+    )
+    assert not unit_or_helper_repos, (
+        f"unit/helpers 中不得定义手写假仓库类 {unit_or_helper_repos}，{IN_MEMORY_REPOSITORY_HINT}"
+    )
 
 
 def test_test_files_within_line_limit() -> None:
