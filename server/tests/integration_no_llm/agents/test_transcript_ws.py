@@ -30,55 +30,35 @@ def agent_seeds() -> tuple[AgentSeed, ...]:
     return (AgentSeed(AGENT_ID),)
 
 
-def test_closing_the_connection_releases_every_pin_and_listener(
-    ws_agent_app: FastAPI, pg_url: str
-) -> None:
-    store: TranscriptStore = ws_agent_app.state.transcript_store
-    with TestClient(ws_agent_app) as tc:
-        sign_in(tc, pg_url)
-        first = open_conversation(tc)
-        second = open_conversation(tc)
-        assert not store.holds(first)
-        assert not store.holds(second)
-
-        with tc.websocket_connect("/ws") as ws:
-            assert ws.receive_json()["type"] == "server_hello"
-            subscribe(ws, first, frame_id="s1")
-            subscribe(ws, second, frame_id="s2", grade="turn")
-            until(ws, "transcript.reset")
-            until(ws, "transcript.reset")
-            assert store.holds(first)
-            assert store.holds(second)
-
-        assert not store.holds(first)
-        assert not store.holds(second)
+async def _seed_file(pg_url: str, namespace: str, path: str, content: str) -> None:
+    async with connected(pg_url) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO agent_runtime.workspace_files "
+                "(namespace, path, content, version, created_at, updated_at) "
+                "VALUES (:ns, :path, :content, 1, now(), now())"
+            ),
+            {"ns": namespace, "path": path, "content": content},
+        )
 
 
-def test_subscribing_with_a_dashless_conversation_id_receives_frames(
-    ws_agent_app: FastAPI, pg_url: str
-) -> None:
-    with TestClient(ws_agent_app) as tc:
-        sign_in(tc, pg_url)
-        conversation_id = open_conversation(tc)
-        dashless = uuid.UUID(conversation_id).hex
-
-        with tc.websocket_connect("/ws") as ws:
-            assert ws.receive_json()["type"] == "server_hello"
-            subscribe(ws, dashless)
-
-            assert until(ws, "transcript.reset")["session_id"] == conversation_id
-            assert until(ws, "ack")["payload"]["accepted"] == [conversation_id]
-
-            sent = tc.post(
-                f"/conversations/{dashless}/prompts",
-                json={"prompt_id": "prm_dashless", "content": [{"type": "text", "text": "走"}]},
-            )
-            assert sent.status_code == 200, sent.text
-            assert until(ws, "transcript.ops")["session_id"] == conversation_id
-
-            settled(tc, conversation_id)
+def _put(tc: TestClient, conversation_id: str, path: str, body: str) -> None:
+    written = tc.put(
+        f"/conversations/{conversation_id}/workspace/file",
+        json={"path": path, "content": body, "expectedVersion": 1},
+    )
+    assert written.status_code == 200, written.text
 
 
+def _ack(ws: Any, frame_id: str) -> dict[str, Any]:
+    for _ in range(200):
+        frame: dict[str, Any] = ws.receive_json()
+        if frame["type"] == "ack" and frame["id"] == frame_id:
+            return frame
+    raise AssertionError(f"没等到 {frame_id} 的回执")
+
+
+@pytest.mark.parametrize("cors_allow_origins", [("https://allowed.example",)], ids=["allowlisted"])
 def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
     ws_agent_app: FastAPI, pg_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -86,10 +66,7 @@ def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
         caplog.at_level(logging.INFO, logger="iclip.domains.agents.transcript_api"),
         TestClient(ws_agent_app) as tc,
     ):
-        with (
-            pytest.raises(WebSocketDisconnect) as anonymous,
-            tc.websocket_connect("/ws"),
-        ):
+        with pytest.raises(WebSocketDisconnect) as anonymous, tc.websocket_connect("/ws"):
             pass
         assert anonymous.value.code == 1008
 
@@ -121,8 +98,9 @@ def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
             for record in caplog.records
         )
 
-        with tc.websocket_connect("/ws", headers={**root, "origin": "http://testserver"}) as ws:
-            assert ws.receive_json()["type"] == "server_hello"
+        for origin in ("http://testserver", "https://allowed.example"):
+            with tc.websocket_connect("/ws", headers={**root, "origin": origin}) as ws:
+                assert ws.receive_json()["type"] == "server_hello"
 
         issued = tc.post(
             "/api-keys", json={"name": "ws", "permissions": ["agent:run"]}, headers=root
@@ -133,129 +111,81 @@ def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
             assert ws.receive_json()["type"] == "server_hello"
 
 
-@pytest.mark.parametrize("cors_allow_origins", [("https://allowed.example",)], ids=["allowlisted"])
-def test_allowlisted_cross_origin_upgrade_is_accepted(ws_agent_app: FastAPI, pg_url: str) -> None:
-    with TestClient(ws_agent_app) as tc:
-        sign_in(tc, pg_url)
-        with tc.websocket_connect("/ws", headers={"origin": "https://allowed.example"}) as ws:
-            assert ws.receive_json()["type"] == "server_hello"
-
-
-async def _seed_file(pg_url: str, namespace: str, path: str, content: str) -> None:
-    async with connected(pg_url) as conn:
-        await conn.execute(
-            text(
-                "INSERT INTO agent_runtime.workspace_files "
-                "(namespace, path, content, version, created_at, updated_at) "
-                "VALUES (:ns, :path, :content, 1, now(), now())"
-            ),
-            {"ns": namespace, "path": path, "content": content},
-        )
-
-
-def _subscribed_off(ws: Any, conversation_id: str, frame_id: str = "s1") -> dict[str, Any]:
-    subscribe(ws, conversation_id, grade="off", frame_id=frame_id)
-    ack = until(ws, "ack")
-    assert ack["id"] == frame_id
-    return ack
-
-
-def _put(tc: TestClient, conversation_id: str, path: str, body: str) -> None:
-    written = tc.put(
-        f"/conversations/{conversation_id}/workspace/file",
-        json={"path": path, "content": body, "expectedVersion": 1},
-    )
-    assert written.status_code == 200, written.text
-
-
-def test_a_subscribed_connection_gets_every_file_change_of_the_conversation_as_is(
+def test_subscription_pins_dashless_ids_file_changes_and_unsubscribed_activity(
     ws_agent_app: FastAPI, pg_url: str
 ) -> None:
+    store: TranscriptStore = ws_agent_app.state.transcript_store
     with TestClient(ws_agent_app) as tc:
         sign_in(tc, pg_url)
-        conversation_id = open_conversation(tc)
+        first = open_conversation(tc)
+        second = open_conversation(tc)
+        dashless = uuid.UUID(first).hex
         owner = tc.get("/users/me").json()["user"]["id"]
-        namespace = f"{owner}/{conversation_id}"
-        asyncio.run(_seed_file(pg_url, namespace, "storyboard.md", "初稿"))
-        asyncio.run(_seed_file(pg_url, namespace, "frames/grids/a.json", "{}"))
+        asyncio.run(_seed_file(pg_url, f"{owner}/{second}", "storyboard.md", "初稿"))
+        asyncio.run(_seed_file(pg_url, f"{owner}/{second}", "frames/grids/a.json", "{}"))
+        assert not store.holds(first)
+        assert not store.holds(second)
 
         with tc.websocket_connect("/ws") as ws:
             assert ws.receive_json()["type"] == "server_hello"
-            assert _subscribed_off(ws, conversation_id)["payload"]["accepted"] == [conversation_id]
-            _put(tc, conversation_id, "frames/grids/a.json", '{"v": 2}')
-            _put(tc, conversation_id, "storyboard.md", "二稿")
-            first = until(ws, "event.fs.changed")
-            second = until(ws, "event.fs.changed")
-
-    assert set(first) == {"type", "session_id", "timestamp", "payload"}
-    assert first["session_id"] == conversation_id
-    assert first["payload"] == {"changes": [{"path": "frames/grids/a.json", "change": "modified"}]}
-    assert second["payload"] == {"changes": [{"path": "storyboard.md", "change": "modified"}]}
-
-
-def test_activity_frames_reach_a_connection_that_subscribed_nothing(
-    ws_agent_app: FastAPI, pg_url: str
-) -> None:
-    with TestClient(ws_agent_app) as tc:
-        sign_in(tc, pg_url)
-        conversation_id = open_conversation(tc)
-
-        with tc.websocket_connect("/ws") as ws:
-            assert ws.receive_json()["type"] == "server_hello"
-
             sent = tc.post(
-                f"/conversations/{conversation_id}/prompts",
+                f"/conversations/{first}/prompts",
                 json={"prompt_id": "prm_act", "content": [{"type": "text", "text": "走"}]},
             )
             assert sent.status_code == 200, sent.text
-
             busy = until(ws, "event.session.work_changed")
-            assert busy["session_id"] == conversation_id
+            assert busy["session_id"] == first
             assert busy["payload"] == {"busy": True, "pending_interaction": "none"}
-
             idle = until(ws, "event.session.work_changed")
-            assert idle["session_id"] == conversation_id
+            assert idle["session_id"] == first
             assert idle["payload"] == {
                 "busy": False,
                 "pending_interaction": "none",
                 "last_turn_reason": "completed",
             }
-
             listed = tc.get("/conversations").json()
-            row = next(
-                item for item in listed["ungrouped"]["items"] if item["id"] == conversation_id
-            )
+            row = next(item for item in listed["ungrouped"]["items"] if item["id"] == first)
             assert row["activity"] == {
                 "busy": False,
                 "pendingInteraction": "none",
                 "lastTurnReason": "completed",
             }
 
+            subscribe(ws, dashless, frame_id="s1")
+            assert until(ws, "transcript.reset")["session_id"] == first
+            assert _ack(ws, "s1")["payload"]["accepted"] == [first]
 
-def test_governor_can_subscribe_to_a_deleted_conversation_but_its_owner_cannot(
-    ws_agent_app: FastAPI, pg_url: str
-) -> None:
-    with TestClient(ws_agent_app) as tc:
-        owner = sign_in_as(tc, pg_url, username="logan", roles=("editor",))
-        governor = sign_in_as(tc, pg_url, username="gov", roles=("root",))
-        conversation_id = open_conversation(tc, headers=owner)
-        assert tc.delete(f"/conversations/{conversation_id}", headers=owner).status_code == 204
+            sent_dashless = tc.post(
+                f"/conversations/{dashless}/prompts",
+                json={"prompt_id": "prm_dashless", "content": [{"type": "text", "text": "走"}]},
+            )
+            assert sent_dashless.status_code == 200, sent_dashless.text
+            assert until(ws, "transcript.ops")["session_id"] == first
+            settled(tc, first)
 
-        with (
-            tc.websocket_connect("/ws", headers=governor) as gov_ws,
-            tc.websocket_connect("/ws", headers=owner) as owner_ws,
-        ):
-            assert gov_ws.receive_json()["type"] == "server_hello"
-            assert owner_ws.receive_json()["type"] == "server_hello"
+            subscribe(ws, second, frame_id="s2", grade="turn")
+            assert until(ws, "transcript.reset")["session_id"] == second
+            assert _ack(ws, "s2")["payload"]["accepted"] == [second]
+            assert store.holds(first)
+            assert store.holds(second)
 
-            subscribe(gov_ws, conversation_id, grade="turn")
-            assert until(gov_ws, "transcript.reset")["session_id"] == conversation_id
+            _put(tc, second, "frames/grids/a.json", '{"v": 2}')
+            _put(tc, second, "storyboard.md", "二稿")
+            first_fs = until(ws, "event.fs.changed")
+            second_fs = until(ws, "event.fs.changed")
 
-            subscribe(owner_ws, conversation_id)
-            assert until(owner_ws, "ack")["payload"]["not_found"] == [conversation_id]
+        assert not store.holds(first)
+        assert not store.holds(second)
+
+    assert set(first_fs) == {"type", "session_id", "timestamp", "payload"}
+    assert first_fs["session_id"] == second
+    assert first_fs["payload"] == {
+        "changes": [{"path": "frames/grids/a.json", "change": "modified"}]
+    }
+    assert second_fs["payload"] == {"changes": [{"path": "storyboard.md", "change": "modified"}]}
 
 
-def test_governor_receives_other_peoples_frames_and_a_stranger_receives_none(
+def test_governor_and_stranger_visibility_for_live_and_deleted_conversations(
     ws_agent_app: FastAPI, pg_url: str
 ) -> None:
     with TestClient(ws_agent_app) as tc:
@@ -310,3 +240,15 @@ def test_governor_receives_other_peoples_frames_and_a_stranger_receives_none(
             while frame["type"] == "ping":
                 frame = other_ws.receive_json()
             assert (frame["type"], frame["id"]) == ("ack", "w-mine")
+
+        assert tc.delete(f"/conversations/{conversation_id}", headers=owner).status_code == 204
+        with (
+            tc.websocket_connect("/ws", headers=governor) as gov_ws,
+            tc.websocket_connect("/ws", headers=owner) as owner_ws,
+        ):
+            assert gov_ws.receive_json()["type"] == "server_hello"
+            assert owner_ws.receive_json()["type"] == "server_hello"
+            subscribe(gov_ws, conversation_id, grade="turn")
+            assert until(gov_ws, "transcript.reset")["session_id"] == conversation_id
+            subscribe(owner_ws, conversation_id)
+            assert until(owner_ws, "ack")["payload"]["not_found"] == [conversation_id]

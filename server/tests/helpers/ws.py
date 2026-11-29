@@ -52,9 +52,15 @@ def open_conversation(tc: TestClient, headers: Mapping[str, str] | None = None) 
     return str(created.json()["conversation"]["id"])
 
 
-def settled(tc: TestClient, conversation_id: str, *, tries: int = 200) -> None:
+def settled(
+    tc: TestClient,
+    conversation_id: str,
+    *,
+    headers: Mapping[str, str] | None = None,
+    tries: int = 200,
+) -> None:
     for _ in range(tries):
-        queue = tc.get(f"/conversations/{conversation_id}/prompts").json()
+        queue = tc.get(f"/conversations/{conversation_id}/prompts", headers=headers).json()
         if queue["active"] is None and not queue["queued"]:
             return
         time.sleep(0.02)

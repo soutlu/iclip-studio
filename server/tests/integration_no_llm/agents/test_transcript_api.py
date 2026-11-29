@@ -20,201 +20,7 @@ def agent_seeds() -> tuple[AgentSeed, ...]:
     return (AgentSeed(AGENT_ID),)
 
 
-async def test_anonymous_cannot_send(app: FastAPI) -> None:
-
-    async with make_client(app) as client:
-        sent = await client.post(
-            "/conversations/00000000-0000-0000-0000-000000000000/prompts",
-            json={"prompt_id": "prm_anon", "content": [{"type": "text", "text": "走"}]},
-        )
-    assert sent.status_code == 401
-
-
-async def test_sending_to_someone_elses_conversation_is_not_found(
-    app: FastAPI, pg_url: str
-) -> None:
-
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        sent = await client.post(
-            "/conversations/00000000-0000-0000-0000-000000000000/prompts",
-            json={"prompt_id": "prm_other", "content": [{"type": "text", "text": "走"}]},
-        )
-    assert sent.status_code == 404
-
-
-async def test_a_dashless_conversation_id_can_send_a_prompt(app: FastAPI, pg_url: str) -> None:
-    dashless = uuid.uuid4().hex
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        created = await client.post("/conversations", json={"id": dashless, "agentId": AGENT_ID})
-        assert created.status_code == 201, created.text
-        assert created.json()["conversation"]["id"] == str(uuid.UUID(dashless))
-        sent = await client.post(
-            f"/conversations/{dashless}/prompts",
-            json={"prompt_id": "prm_dashless", "content": [{"type": "text", "text": "走"}]},
-        )
-        assert sent.status_code == 200, sent.text
-
-        await settled(client, dashless)
-        page = (await client.get(f"/conversations/{dashless}/transcript")).json()
-
-    assert [turn["turnId"] for turn in page["items"]] == ["t1"]
-    assert page["items"][0]["content"] == [{"type": "text", "text": "走"}]
-
-
-async def test_a_conversation_id_that_is_not_a_uuid_is_rejected(app: FastAPI, pg_url: str) -> None:
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        status = await client.get("/conversations/not-a-uuid/status")
-
-    assert status.status_code == 422, status.text
-
-
-async def test_api_key_caller_must_say_who_the_message_is_for(app: FastAPI, pg_url: str) -> None:
-    async with make_client(app) as owner:
-        await register_and_login(owner)
-        await set_roles_in_db(pg_url, "logan@example.com", ["root"])
-        conversation_id = await new_conversation(owner, AGENT_ID)
-        issued = await owner.post(
-            "/api-keys", json={"name": "relay", "permissions": ["agent:run", "agent:read"]}
-        )
-        assert issued.status_code == 201, issued.text
-
-    async with make_client(app) as machine:
-        machine.headers["Authorization"] = f"Bearer {issued.json()['apiKey']['token']}"
-        nameless = await machine.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={"prompt_id": "prm_key_nameless", "content": [{"type": "text", "text": "走"}]},
-        )
-        named = await machine.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={
-                "prompt_id": "prm_key_named",
-                "content": [{"type": "text", "text": "走"}],
-                "user_name": "designer-zhang",
-            },
-        )
-        assert nameless.status_code == 422, nameless.text
-        assert "user_name" in nameless.json()["detail"]
-        assert named.status_code == 200, named.text
-        await settled(machine, conversation_id)
-
-
-async def test_regenerate_replays_and_blocks_other_users(app: FastAPI, pg_url: str) -> None:
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        sent = await client.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={"prompt_id": "prm_regen1", "content": [{"type": "text", "text": "第一问"}]},
-        )
-        assert sent.status_code == 200, sent.text
-        await settled(client, conversation_id)
-
-        edited = await client.post(
-            f"/conversations/{conversation_id}/turns/t1:regenerate",
-            json={"content": [{"type": "text", "text": "改口再问"}]},
-        )
-        assert edited.status_code == 200, edited.text
-        assert edited.json()["promptId"] != "prm_regen1"
-        assert edited.json()["content"] == [{"type": "text", "text": "改口再问"}]
-        await settled(client, conversation_id)
-        page = (await client.get(f"/conversations/{conversation_id}/transcript")).json()
-
-        async with make_client(app) as other:
-            await register_and_login(other, username="max", email="max@example.com")
-            await set_roles_in_db(pg_url, "max@example.com", ["editor"])
-            crossed = await other.post(f"/conversations/{conversation_id}/turns/t1:regenerate")
-
-    assert [turn["content"] for turn in page["items"]] == [[{"type": "text", "text": "改口再问"}]]
-    assert crossed.status_code == 404
-
-
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "https:///a.png"])
-async def test_an_attachment_that_is_not_http_is_refused(
-    app: FastAPI, pg_url: str, url: str
-) -> None:
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        sent = await client.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={
-                "prompt_id": "prm_bad",
-                "content": [{"type": "image", "source": {"kind": "url", "url": url}}],
-            },
-        )
-
-    assert sent.status_code == 422
-
-
-async def test_catchup_reports_whether_it_got_everything(app: FastAPI, pg_url: str) -> None:
-
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        await client.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={"prompt_id": "prm_catch", "content": [{"type": "text", "text": "走"}]},
-        )
-        await settled(client, conversation_id)
-
-        caught = (
-            await client.get(
-                f"/conversations/{conversation_id}/transcript/ops", params={"since_seq": 0}
-            )
-        ).json()
-        stale = (
-            await client.get(
-                f"/conversations/{conversation_id}/transcript/ops", params={"since_seq": 99999}
-            )
-        ).json()
-
-    assert caught["complete"] is True
-    assert [batch["seq"] for batch in caught["batches"]] == list(
-        range(1, len(caught["batches"]) + 1)
-    )
-    assert stale["complete"] is False
-
-
-async def test_status_answers_an_api_key_holder(app: FastAPI, pg_url: str) -> None:
-    async with make_client(app) as client:
-        await register_and_login(client)
-        await set_roles_in_db(pg_url, "logan@example.com", ["root"])
-        async with make_client(app) as owner:
-            await owner.post("/auth/login", data={"username": "logan", "password": "password-123"})
-            conversation_id = await new_conversation(owner, AGENT_ID)
-            await owner.post(
-                f"/conversations/{conversation_id}/prompts",
-                json={"prompt_id": "prm_status", "content": [{"type": "text", "text": "走"}]},
-            )
-            await settled(owner, conversation_id)
-            issued = await owner.post(
-                "/api-keys", json={"name": "ops", "permissions": ["agent:read"]}
-            )
-            blind = await owner.post(
-                "/api-keys", json={"name": "blind", "permissions": ["collections:read"]}
-            )
-
-        token = issued.json()["apiKey"]["token"]
-        async with make_client(app) as machine:
-            got = await machine.get(
-                f"/conversations/{conversation_id}/status",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            denied = await machine.get(
-                f"/conversations/{conversation_id}/status",
-                headers={"Authorization": f"Bearer {blind.json()['apiKey']['token']}"},
-            )
-
-    assert got.status_code == 200, got.text
-    assert got.json() == {"status": "completed"}
-    assert denied.status_code == 403
-
-
 async def _run_of(pg_url: str, prompt_id: str) -> str:
-
     async with connected(pg_url) as conn:
         return str(
             (
@@ -226,18 +32,142 @@ async def _run_of(pg_url: str, prompt_id: str) -> str:
         )
 
 
-async def test_a_run_is_recorded_on_the_conversation(app: FastAPI, pg_url: str) -> None:
+async def test_prompt_auth_id_validation_and_attachment_guards(app: FastAPI, pg_url: str) -> None:
+    async with make_client(app) as anon:
+        assert (
+            await anon.post(
+                "/conversations/00000000-0000-0000-0000-000000000000/prompts",
+                json={"prompt_id": "prm_anon", "content": [{"type": "text", "text": "走"}]},
+            )
+        ).status_code == 401
+
     async with make_client(app) as client:
         await login_as_editor(client, pg_url)
-        created = await client.post("/conversations", json={"agentId": AGENT_ID})
+        assert (
+            await client.post(
+                "/conversations/00000000-0000-0000-0000-000000000000/prompts",
+                json={"prompt_id": "prm_other", "content": [{"type": "text", "text": "走"}]},
+            )
+        ).status_code == 404
+        assert (await client.get("/conversations/not-a-uuid/status")).status_code == 422
+
+        conversation_id = await new_conversation(client, AGENT_ID)
+        for bad_url in ("file:///etc/passwd", "https:///a.png"):
+            sent = await client.post(
+                f"/conversations/{conversation_id}/prompts",
+                json={
+                    "prompt_id": "prm_bad",
+                    "content": [{"type": "image", "source": {"kind": "url", "url": bad_url}}],
+                },
+            )
+            assert sent.status_code == 422
+
+
+async def test_dashless_send_catchup_run_recording_and_regenerate(
+    app: FastAPI, pg_url: str
+) -> None:
+    dashless = uuid.uuid4().hex
+    async with make_client(app) as client:
+        await login_as_editor(client, pg_url)
+        created = await client.post("/conversations", json={"id": dashless, "agentId": AGENT_ID})
+        assert created.status_code == 201, created.text
         opened = created.json()["conversation"]
+        assert opened["id"] == str(uuid.UUID(dashless))
+
         sent = await client.post(
-            f"/conversations/{opened['id']}/prompts",
-            json={"prompt_id": "prm_mark", "content": [{"type": "text", "text": "走"}]},
+            f"/conversations/{dashless}/prompts",
+            json={"prompt_id": "prm_dashless", "content": [{"type": "text", "text": "第一问"}]},
         )
         assert sent.status_code == 200, sent.text
-        await settled(client, opened["id"])
-        (after,) = (await client.get("/conversations/search")).json()["items"]
+        await settled(client, dashless)
 
-    assert after["lastRunId"] == await _run_of(pg_url, "prm_mark")
-    assert datetime.fromisoformat(after["updatedAt"]) > datetime.fromisoformat(opened["updatedAt"])
+        page = (await client.get(f"/conversations/{dashless}/transcript")).json()
+        assert [turn["turnId"] for turn in page["items"]] == ["t1"]
+        assert page["items"][0]["content"] == [{"type": "text", "text": "第一问"}]
+
+        # Run recorded on conversation
+        (after,) = (await client.get("/conversations/search")).json()["items"]
+        assert after["lastRunId"] == await _run_of(pg_url, "prm_dashless")
+        assert datetime.fromisoformat(after["updatedAt"]) > datetime.fromisoformat(
+            opened["updatedAt"]
+        )
+
+        # Catchup complete vs stale
+        caught = (
+            await client.get(f"/conversations/{dashless}/transcript/ops", params={"since_seq": 0})
+        ).json()
+        stale = (
+            await client.get(
+                f"/conversations/{dashless}/transcript/ops", params={"since_seq": 99999}
+            )
+        ).json()
+        assert caught["complete"] is True and stale["complete"] is False
+        assert [b["seq"] for b in caught["batches"]] == list(range(1, len(caught["batches"]) + 1))
+
+        # Regenerate replays & blocks other users
+        edited = await client.post(
+            f"/conversations/{dashless}/turns/t1:regenerate",
+            json={"content": [{"type": "text", "text": "改口再问"}]},
+        )
+        assert edited.status_code == 200 and edited.json()["promptId"] != "prm_dashless"
+        assert edited.json()["content"] == [{"type": "text", "text": "改口再问"}]
+        await settled(client, dashless)
+        after_regen = (await client.get(f"/conversations/{dashless}/transcript")).json()
+        assert [t["content"] for t in after_regen["items"]] == [
+            [{"type": "text", "text": "改口再问"}]
+        ]
+
+        async with make_client(app) as other:
+            await register_and_login(other, username="max", email="max@example.com")
+            await set_roles_in_db(pg_url, "max@example.com", ["editor"])
+            assert (
+                await other.post(f"/conversations/{dashless}/turns/t1:regenerate")
+            ).status_code == 404
+
+
+async def test_api_key_prompt_requires_user_name_and_status_checks_permission(
+    app: FastAPI, pg_url: str
+) -> None:
+    async with make_client(app) as owner:
+        await register_and_login(owner)
+        await set_roles_in_db(pg_url, "logan@example.com", ["root"])
+        conversation_id = await new_conversation(owner, AGENT_ID)
+        relay = await owner.post(
+            "/api-keys", json={"name": "relay", "permissions": ["agent:run", "agent:read"]}
+        )
+        blind = await owner.post(
+            "/api-keys", json={"name": "blind", "permissions": ["collections:read"]}
+        )
+        assert relay.status_code == blind.status_code == 201
+
+    relay_token = relay.json()["apiKey"]["token"]
+    blind_token = blind.json()["apiKey"]["token"]
+    async with make_client(app) as machine:
+        machine.headers["Authorization"] = f"Bearer {relay_token}"
+        nameless = await machine.post(
+            f"/conversations/{conversation_id}/prompts",
+            json={"prompt_id": "prm_key_nameless", "content": [{"type": "text", "text": "走"}]},
+        )
+        assert nameless.status_code == 422 and "user_name" in nameless.json()["detail"]
+
+        named = await machine.post(
+            f"/conversations/{conversation_id}/prompts",
+            json={
+                "prompt_id": "prm_key_named",
+                "content": [{"type": "text", "text": "走"}],
+                "user_name": "designer-zhang",
+            },
+        )
+        assert named.status_code == 200, named.text
+        await settled(machine, conversation_id)
+
+        got = await machine.get(f"/conversations/{conversation_id}/status")
+        assert got.status_code == 200 and got.json() == {"status": "completed"}
+
+    async with make_client(app) as blind_machine:
+        assert (
+            await blind_machine.get(
+                f"/conversations/{conversation_id}/status",
+                headers={"Authorization": f"Bearer {blind_token}"},
+            )
+        ).status_code == 403

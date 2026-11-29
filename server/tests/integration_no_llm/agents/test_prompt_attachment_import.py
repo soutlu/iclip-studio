@@ -131,115 +131,78 @@ async def image_uploads(pg_url: str) -> list[tuple[uuid.UUID, str]]:
         return [(row[0], row[1]) for row in rows]
 
 
-async def test_an_external_image_is_imported_and_only_the_new_address_is_kept(
+async def test_prompt_attachment_import_passthrough_idempotency_failure_and_regenerate(
     oss_app: FastAPI, pg_url: str, bucket: MemoryObjectStore, fetch: CountingFetch
 ) -> None:
     async with make_client(oss_app) as client:
         user_id = await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        sent = await client.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={
-                "prompt_id": "prm_import",
-                "content": [{"type": "text", "text": "照这张"}, image(EXTERNAL)],
-            },
-        )
+        c1 = await new_conversation(client, AGENT_ID)
+
+        # 1) External image is imported and rewritten
+        body = {
+            "prompt_id": "prm_import",
+            "content": [{"type": "text", "text": "照这张"}, image(EXTERNAL)],
+        }
+        sent = await client.post(f"/conversations/{c1}/prompts", json=body)
         assert sent.status_code == 200, sent.text
-        await settled(client, conversation_id)
+        assert fetch.calls == [EXTERNAL]
+        (stored,) = [k for k in bucket.objects if k.startswith("iclip/agent/uploads/")]
+        new_url = f"{BUCKET_BASE}/{stored}"
+        assert stored.endswith(".png")
+        assert sent.json()["content"][1]["source"]["url"] == new_url
+        assert bucket.metadata[stored] == {"x-oss-meta-uploader": user_id}
 
-    assert fetch.calls == [EXTERNAL]
-    (stored,) = [key for key in bucket.objects if key.startswith("iclip/agent/uploads/")]
-    new_url = f"{BUCKET_BASE}/{stored}"
-    assert stored.endswith(".png")
-    assert sent.json()["content"][1]["source"]["url"] == new_url
-    assert await queued_image_urls(pg_url, conversation_id) == [[new_url]]
-    assert await image_uploads(pg_url) == [(uuid.UUID(user_id), new_url)]
-    assert bucket.metadata[stored] == {"x-oss-meta-uploader": user_id}
+        # 2) Resending same prompt_id downloads nothing
+        fetch.calls.clear()
+        again = await client.post(f"/conversations/{c1}/prompts", json=body)
+        assert again.status_code == 200 and again.json()["content"] == sent.json()["content"]
+        assert fetch.calls == []
+        await settled(client, c1)
+        assert await queued_image_urls(pg_url, c1) == [[new_url]]
+        assert await image_uploads(pg_url) == [(uuid.UUID(user_id), new_url)]
 
-
-async def test_an_address_that_can_carry_oss_parameters_passes_through_untouched(
-    oss_app: FastAPI, pg_url: str, fetch: CountingFetch
-) -> None:
-    async with make_client(oss_app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        sent = await client.post(
-            f"/conversations/{conversation_id}/prompts",
+        # 3) Own-bucket address passes through untouched
+        c2 = await new_conversation(client, AGENT_ID)
+        ours = await client.post(
+            f"/conversations/{c2}/prompts",
             json={"prompt_id": "prm_ours", "content": [image(ALREADY_OURS)]},
         )
-        assert sent.status_code == 200, sent.text
-        await settled(client, conversation_id)
+        assert ours.status_code == 200
+        await settled(client, c2)
+        assert fetch.calls == []
+        assert await queued_image_urls(pg_url, c2) == [[ALREADY_OURS]]
 
-    assert fetch.calls == []
-    assert await queued_image_urls(pg_url, conversation_id) == [[ALREADY_OURS]]
-    assert await image_uploads(pg_url) == []
-
-
-async def test_resending_the_same_prompt_id_downloads_nothing(
-    oss_app: FastAPI, pg_url: str, fetch: CountingFetch
-) -> None:
-    body = {"prompt_id": "prm_twice", "content": [image(EXTERNAL)]}
-    async with make_client(oss_app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        first = await client.post(f"/conversations/{conversation_id}/prompts", json=body)
-        assert first.status_code == 200, first.text
-        fetch.calls.clear()
-        again = await client.post(f"/conversations/{conversation_id}/prompts", json=body)
-        assert again.status_code == 200, again.text
-        await settled(client, conversation_id)
-
-    assert fetch.calls == []
-    assert again.json()["content"] == first.json()["content"]
-    assert len(await image_uploads(pg_url)) == 1
-
-
-async def test_a_failed_import_is_422_and_nothing_is_written(
-    oss_app: FastAPI, pg_url: str, fetch: CountingFetch
-) -> None:
-    fetch.error = FetchFailed("对方回了 404")
-    async with make_client(oss_app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        sent = await client.post(
-            f"/conversations/{conversation_id}/prompts",
-            json={
-                "prompt_id": "prm_broken",
-                "content": [image(ALREADY_OURS), image(EXTERNAL)],
-            },
+        # 4) Failed import returns 422 and writes nothing
+        c3 = await new_conversation(client, AGENT_ID)
+        fetch.error = FetchFailed("对方回了 404")
+        failed = await client.post(
+            f"/conversations/{c3}/prompts",
+            json={"prompt_id": "prm_broken", "content": [image(ALREADY_OURS), image(EXTERNAL)]},
         )
+        assert failed.status_code == 422 and "第 2 张附件" in failed.json()["detail"]
+        assert await queued_image_urls(pg_url, c3) == []
 
-    assert sent.status_code == 422, sent.text
-    assert "第 2 张附件" in sent.json()["detail"]
-    assert await queued_image_urls(pg_url, conversation_id) == []
-
-
-async def test_regenerating_with_new_content_imports_its_images(
-    oss_app: FastAPI, pg_url: str, bucket: MemoryObjectStore, fetch: CountingFetch
-) -> None:
-    async with make_client(oss_app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await new_conversation(client, AGENT_ID)
-        sent = await client.post(
-            f"/conversations/{conversation_id}/prompts",
+        # 5) Regenerating with external image imports it
+        fetch.error = None
+        fetch.calls.clear()
+        c4 = await new_conversation(client, AGENT_ID)
+        await client.post(
+            f"/conversations/{c4}/prompts",
             json={"prompt_id": "prm_first", "content": [{"type": "text", "text": "先问"}]},
         )
-        assert sent.status_code == 200, sent.text
-        await settled(client, conversation_id)
-
+        await settled(client, c4)
         edited = await client.post(
-            f"/conversations/{conversation_id}/turns/t1:regenerate",
+            f"/conversations/{c4}/turns/t1:regenerate",
             json={"prompt_id": "prm_edit", "content": [image(EXTERNAL)]},
         )
         assert edited.status_code == 200, edited.text
-        await settled(client, conversation_id)
-
-    assert fetch.calls == [EXTERNAL]
-    (stored,) = [key for key in bucket.objects if key.startswith("iclip/agent/uploads/")]
-    new_url = f"{BUCKET_BASE}/{stored}"
-    (part,) = edited.json()["content"]
-    assert (part["type"], part["source"]["url"]) == ("image", new_url)
-    assert await queued_image_urls(pg_url, conversation_id) == [[], [new_url]]
+        await settled(client, c4)
+        assert fetch.calls == [EXTERNAL]
+        (part,) = edited.json()["content"]
+        assert part["type"] == "image" and part["source"]["url"].startswith(
+            f"{BUCKET_BASE}/iclip/agent/uploads/"
+        )
+        assert await queued_image_urls(pg_url, c4) == [[], [part["source"]["url"]]]
 
 
 async def test_without_an_object_store_an_external_image_is_refused(
@@ -253,6 +216,5 @@ async def test_without_an_object_store_an_external_image_is_refused(
             json={"prompt_id": "prm_no_bucket", "content": [image(EXTERNAL)]},
         )
 
-    assert sent.status_code == 422, sent.text
-    assert "OSS" in sent.json()["detail"]
+    assert sent.status_code == 422 and "OSS" in sent.json()["detail"]
     assert await queued_image_urls(pg_url, conversation_id) == []

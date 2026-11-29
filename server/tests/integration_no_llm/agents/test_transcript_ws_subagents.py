@@ -88,9 +88,22 @@ def _run_a_delegation(tc: TestClient, conversation_id: str) -> str:
         return _child_of(drain_turn(ws))
 
 
-def test_a_child_stream_is_read_by_its_agent_id(
+def test_child_stream_http_usage_and_ws_subscription_table(
     ws_agent_app: FastAPI, pg_url: str, models: dict[str, Model]
 ) -> None:
+    async def read_usage(conversation_id: str) -> dict[str, tuple[int, int, int]]:
+        async with connected(pg_url) as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT model_name, requests, input_tokens, output_tokens "
+                    "FROM agent_runtime.conversation_usage WHERE conversation_id = :conversation_id"
+                ),
+                {"conversation_id": conversation_id},
+            )
+            return {
+                row.model_name: (row.requests, row.input_tokens, row.output_tokens) for row in rows
+            }
+
     with TestClient(ws_agent_app) as tc:
         sign_in(tc, pg_url)
         conversation_id = open_conversation(tc)
@@ -123,34 +136,15 @@ def test_a_child_stream_is_read_by_its_agent_id(
             == 422
         )
 
-    async def read_usage() -> dict[str, tuple[int, int, int]]:
-        async with connected(pg_url) as conn:
-            rows = await conn.execute(
-                text(
-                    "SELECT model_name, requests, input_tokens, output_tokens "
-                    "FROM agent_runtime.conversation_usage WHERE conversation_id = :conversation_id"
-                ),
-                {"conversation_id": conversation_id},
-            )
-            return {
-                row.model_name: (row.requests, row.input_tokens, row.output_tokens) for row in rows
-            }
-
-    usage = asyncio.run(read_usage())
-    assert {name: requests for name, (requests, _, _) in usage.items()} == {
-        models[TEST_MODEL_NAME].model_name: 2,
-        WRITER_MODEL: 1,
-    }
-    assert all(
-        input_tokens > 0 and output_tokens > 0 for _, input_tokens, output_tokens in usage.values()
-    )
-
-
-def test_ws_subscribes_each_agent_in_the_table(ws_agent_app: FastAPI, pg_url: str) -> None:
-    with TestClient(ws_agent_app) as tc:
-        sign_in(tc, pg_url)
-        conversation_id = open_conversation(tc)
-        child_id = _run_a_delegation(tc, conversation_id)
+        usage = asyncio.run(read_usage(conversation_id))
+        assert {name: requests for name, (requests, _, _) in usage.items()} == {
+            models[TEST_MODEL_NAME].model_name: 2,
+            WRITER_MODEL: 1,
+        }
+        assert all(
+            input_tokens > 0 and output_tokens > 0
+            for _, input_tokens, output_tokens in usage.values()
+        )
 
         with tc.websocket_connect("/ws") as ws:
             assert ws.receive_json()["type"] == "server_hello"

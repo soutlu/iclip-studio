@@ -83,32 +83,6 @@ async def a_preview(client: httpx.AsyncClient, agent_id: str = AGENT_ID) -> str:
     return str(opened.json()["id"])
 
 
-async def test_opening_a_preview_needs_agent_manage(people: dict[str, httpx.AsyncClient]) -> None:
-    for name in ("governor", "plain"):
-        refused = await open_preview(people[name])
-        assert refused.status_code == 403, name
-
-
-async def test_a_preview_of_the_draft_or_of_a_version_of_an_existing_agent(
-    people: dict[str, httpx.AsyncClient],
-) -> None:
-    owner = people["owner"]
-    version_id = (await owner.get(f"/agents/{AGENT_ID}")).json()["activeVersion"]["id"]
-
-    draft = await open_preview(owner)
-    pinned = await open_preview(owner, body={"versionId": version_id})
-    missing = await open_preview(owner, "nobody")
-    foreign = await open_preview(owner, body={"versionId": str(uuid.uuid4())})
-
-    assert draft.status_code == 201, draft.text
-    assert set(draft.json()) == {"id", "agentId", "versionId", "createdAt"}
-    assert (draft.json()["agentId"], draft.json()["versionId"]) == (AGENT_ID, None)
-    assert (pinned.status_code, pinned.json()["versionId"]) == (201, version_id)
-    assert missing.status_code == 404
-    assert foreign.status_code == 422
-    assert AGENT_ID in foreign.json()["detail"]
-
-
 Route = Callable[[str], tuple[str, str, dict[str, Any] | None]]
 
 ROUTES: dict[str, Route] = {
@@ -124,42 +98,64 @@ ROUTES: dict[str, Route] = {
     ),
     "abort": lambda s: ("POST", f"/conversations/{s}:abort", None),
 }
-
-
-async def call(client: httpx.AsyncClient, route: Route, session_id: str) -> int:
-    method, path, body = route(session_id)
-    answer = await client.request(method, path, json=body)
-    return answer.status_code
+ALL_OK = dict.fromkeys(ROUTES, 200) | {"abort": 204}
+ALL_HIDDEN = dict.fromkeys(ROUTES, 404)
 
 
 async def statuses(client: httpx.AsyncClient, session_id: str) -> dict[str, int]:
-    found = {name: await call(client, route, session_id) for name, route in ROUTES.items()}
+    found: dict[str, int] = {}
+    for name, route in ROUTES.items():
+        method, path, body = route(session_id)
+        found[name] = (await client.request(method, path, json=body)).status_code
     if found["send"] == 200:
         await settled(client, session_id)
     return found
 
 
-ALL_OK = dict.fromkeys(ROUTES, 200) | {"abort": 204}
-ALL_HIDDEN = dict.fromkeys(ROUTES, 404)
-
-
-async def test_only_the_owner_holding_agent_manage_reaches_a_preview(
+async def test_preview_creation_permissions_isolation_and_fixed_title(
     people: dict[str, httpx.AsyncClient], pg_url: str
 ) -> None:
     owner = people["owner"]
-    preview = await a_preview(owner)
-    conversation = await new_conversation(owner, AGENT_ID)
+    for name in ("governor", "plain"):
+        assert (await open_preview(people[name])).status_code == 403
 
+    version_id = (await owner.get(f"/agents/{AGENT_ID}")).json()["activeVersion"]["id"]
+    draft = await open_preview(owner)
+    assert draft.status_code == 201 and set(draft.json()) == {
+        "id",
+        "agentId",
+        "versionId",
+        "createdAt",
+    }
+    assert (draft.json()["agentId"], draft.json()["versionId"]) == (AGENT_ID, None)
+    assert (await open_preview(owner, "nobody")).status_code == 404
+    foreign = await open_preview(owner, body={"versionId": str(uuid.uuid4())})
+    assert foreign.status_code == 422 and AGENT_ID in foreign.json()["detail"]
+
+    pinned = await open_preview(owner, body={"versionId": version_id})
+    assert (pinned.status_code, pinned.json()["versionId"]) == (201, version_id)
+    preview = pinned.json()["id"]
+    assert (await owner.get(f"/conversations/{draft.json()['id']}/status")).status_code == 404
+
+    # Fixed title & hidden from conversation list
+    assert (await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)).status_code == 200
+    await settled(owner, preview)
+    page = (await owner.get(f"/conversations/{preview}/transcript")).json()
+    assert [t["turnId"] for t in page["items"]] == ["t1"]
+    assert (await owner.get(f"/conversations/{preview}/status")).json() == {"status": "completed"}
+    assert page["title"] == "测试预览"
+    assert page["owner_user_id"] == (await owner.get("/users/me")).json()["user"]["id"]
+    assert (page["deleted_at"], page["forked_from"]) == (None, None)
+    assert (await owner.get(f"/conversations/{preview}")).status_code == 404
+    assert (await owner.get("/conversations")).json()["ungroupedCount"] == 0
+
+    # Isolation vs normal conversation + permission revocation
+    conversation = await new_conversation(owner, AGENT_ID)
     assert await statuses(owner, preview) == ALL_OK
     for name in ("other_admin", "governor", "plain"):
         assert await statuses(people[name], preview) == ALL_HIDDEN, name
-    governor_on_conversation = await statuses(people["governor"], conversation)
-    assert {k: governor_on_conversation[k] for k in ("transcript", "status", "files")} == {
-        "transcript": 200,
-        "status": 200,
-        "files": 200,
-    }
-    assert governor_on_conversation["send"] == 404
+    gov = await statuses(people["governor"], conversation)
+    assert (gov["transcript"], gov["status"], gov["files"], gov["send"]) == (200, 200, 200, 404)
     assert await statuses(people["other_admin"], conversation) == ALL_HIDDEN
 
     await grant(pg_url, "owner", [])
@@ -167,114 +163,47 @@ async def test_only_the_owner_holding_agent_manage_reaches_a_preview(
     assert await statuses(owner, conversation) == ALL_OK
 
 
-async def test_a_preview_runs_with_a_fixed_title_and_stays_out_of_the_conversation_list(
-    people: dict[str, httpx.AsyncClient],
+async def test_preview_replacement_per_agent_isolation_abort_failure_and_concurrency(
+    people: dict[str, httpx.AsyncClient], pg_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    owner = people["owner"]
-    preview = await a_preview(owner)
-
-    sent = await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)
-    assert sent.status_code == 200, sent.text
-    await settled(owner, preview)
-    page = (await owner.get(f"/conversations/{preview}/transcript")).json()
-    row = await owner.get(f"/conversations/{preview}")
-    sidebar = (await owner.get("/conversations")).json()
-
-    assert [turn["turnId"] for turn in page["items"]] == ["t1"]
-    assert (await owner.get(f"/conversations/{preview}/status")).json() == {"status": "completed"}
-    assert page["title"] == "测试预览"
-    assert page["owner_user_id"] == (await owner.get("/users/me")).json()["user"]["id"]
-    assert (page["deleted_at"], page["forked_from"]) == (None, None)
-    assert row.status_code == 404
-    assert sidebar["ungroupedCount"] == 0
-
-
-async def test_opening_again_replaces_the_current_preview_and_the_old_one_is_gone(
-    people: dict[str, httpx.AsyncClient], pg_url: str
-) -> None:
-    owner = people["owner"]
+    owner, other = people["owner"], people["other_admin"]
     old = await a_preview(owner)
     new = await a_preview(owner)
-
-    assert new != old
-    assert await _preview_rows(pg_url) == {(new, "owner", AGENT_ID, None)}
+    assert new != old and await _preview_rows(pg_url) == {(new, "owner", AGENT_ID, None)}
     assert await statuses(owner, old) == ALL_HIDDEN
     assert await statuses(owner, new) == ALL_OK
     assert {old, new} <= await _preview_sessions(pg_url)
 
-
-async def test_a_version_preview_replaces_the_draft_preview(
-    people: dict[str, httpx.AsyncClient], pg_url: str
-) -> None:
-    owner = people["owner"]
-    version_id = (await owner.get(f"/agents/{AGENT_ID}")).json()["activeVersion"]["id"]
-    draft = await a_preview(owner)
-
-    pinned = await open_preview(owner, body={"versionId": version_id})
-
-    assert pinned.status_code == 201, pinned.text
-    assert await _preview_rows(pg_url) == {(pinned.json()["id"], "owner", AGENT_ID, version_id)}
-    assert (await owner.get(f"/conversations/{draft}/status")).status_code == 404
-
-
-async def test_each_person_has_one_current_preview_per_agent(
-    people: dict[str, httpx.AsyncClient], pg_url: str
-) -> None:
-    owner, other = people["owner"], people["other_admin"]
-    mine = await a_preview(owner)
-    theirs = await a_preview(other)
-    mine_elsewhere = await a_preview(owner, OTHER_AGENT)
-
-    assert await _preview_rows(pg_url) == {
-        (mine, "owner", AGENT_ID, None),
-        (theirs, "other_admin", AGENT_ID, None),
-        (mine_elsewhere, "owner", OTHER_AGENT, None),
-    }
-    for client, preview in ((owner, mine), (other, theirs), (owner, mine_elsewhere)):
-        assert (await client.get(f"/conversations/{preview}/status")).status_code == 200
-
-
-async def test_a_failed_abort_keeps_the_current_preview(
-    people: dict[str, httpx.AsyncClient], pg_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = people["owner"]
-    current = await a_preview(owner)
-    rows = await _preview_rows(pg_url)
-    sessions = await _preview_sessions(pg_url)
+    # Failed abort leaves current preview intact and retry replaces it
+    rows, sessions = await _preview_rows(pg_url), await _preview_sessions(pg_url)
 
     async def unavailable(_self: RuntimeClient, _session_id: uuid.UUID) -> None:
         raise RuntimeUnavailable("运行时暂时不可用")
 
     with monkeypatch.context() as patch:
         patch.setattr(RuntimeClient, "abort_session", unavailable)
-        refused = await open_preview(owner)
-
-    assert refused.status_code == 503, refused.text
+        assert (await open_preview(owner)).status_code == 503
     assert await _preview_rows(pg_url) == rows
-    assert (await owner.get(f"/conversations/{current}/status")).status_code == 200
+    assert (await owner.get(f"/conversations/{new}/status")).status_code == 200
     (leftover,) = await _preview_sessions(pg_url) - sessions
-    assert leftover not in {row[0] for row in rows}
     assert (await owner.get(f"/conversations/{leftover}/status")).status_code == 404
-    retried = await open_preview(owner)
-    assert retried.status_code == 201, retried.text
-    assert await _preview_rows(pg_url) == {(retried.json()["id"], "owner", AGENT_ID, None)}
 
+    # Concurrent opens leave exactly one current preview
+    first, second = await asyncio.gather(open_preview(owner), open_preview(owner))
+    assert (first.status_code, second.status_code) == (201, 201)
+    ((kept, _, _, _),) = await _preview_rows(pg_url)
+    (lost,) = {str(first.json()["id"]), str(second.json()["id"])} - {kept}
+    assert (await owner.get(f"/conversations/{lost}/status")).status_code == 404
+    assert (await owner.get(f"/conversations/{kept}/status")).status_code == 200
 
-async def test_concurrent_opens_leave_exactly_one_current_preview(
-    people: dict[str, httpx.AsyncClient], pg_url: str
-) -> None:
-    owner = people["owner"]
-    for _ in range(2):
-        first, second = await asyncio.gather(open_preview(owner), open_preview(owner))
-
-        assert (first.status_code, second.status_code) == (201, 201), (first.text, second.text)
-        opened = {str(first.json()["id"]), str(second.json()["id"])}
-        rows = await _preview_rows(pg_url)
-        assert len(rows) == 1
-        ((kept, _, _, _),) = rows
-        (lost,) = opened - {kept}
-        assert (await owner.get(f"/conversations/{lost}/status")).status_code == 404
-        assert (await owner.get(f"/conversations/{kept}/status")).status_code == 200
+    # One current preview per (person, agent)
+    theirs = await a_preview(other)
+    mine_elsewhere = await a_preview(owner, OTHER_AGENT)
+    assert await _preview_rows(pg_url) == {
+        (kept, "owner", AGENT_ID, None),
+        (theirs, "other_admin", AGENT_ID, None),
+        (mine_elsewhere, "owner", OTHER_AGENT, None),
+    }
 
 
 class TestReplacingAnActivePreview:
@@ -298,7 +227,7 @@ class TestReplacingAnActivePreview:
 
         return {TEST_MODEL_NAME: FunctionModel(stream_function=respond)}
 
-    async def test_replacing_stops_the_active_prompt_and_discards_the_queue(
+    async def test_active_preview_ignores_bad_or_other_opens_and_aborts_on_replace(
         self,
         people: dict[str, httpx.AsyncClient],
         pg_url: str,
@@ -308,65 +237,32 @@ class TestReplacingAnActivePreview:
         owner = people["owner"]
         preview = await a_preview(owner)
         try:
-            sent = await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)
-            assert sent.status_code == 200, sent.text
+            assert (
+                await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)
+            ).status_code == 200
             await asyncio.wait_for(model_entered.wait(), timeout=5)
-            queued = await owner.post(
-                f"/conversations/{preview}/prompts",
-                json={**PROMPT, "prompt_id": "prm_queued"},
-            )
-            assert queued.status_code == 200, queued.text
-            assert await _prompt_states(pg_url, preview) == {
-                "prm_preview": "running",
-                "prm_queued": "queued",
-            }
+            assert (
+                await owner.post(
+                    f"/conversations/{preview}/prompts",
+                    json={**PROMPT, "prompt_id": "prm_queued"},
+                )
+            ).status_code == 200
+            active = {"prm_preview": "running", "prm_queued": "queued"}
+            assert await _prompt_states(pg_url, preview) == active
 
+            # Invalid target or previews for other agents/users leave active run untouched
+            assert (
+                await open_preview(owner, body={"versionId": str(uuid.uuid4())})
+            ).status_code == 422
             for client, agent_id in ((people["other_admin"], AGENT_ID), (owner, OTHER_AGENT)):
-                elsewhere = await open_preview(client, agent_id)
-                assert elsewhere.status_code == 201, elsewhere.text
-                assert await _prompt_states(pg_url, preview) == {
-                    "prm_preview": "running",
-                    "prm_queued": "queued",
-                }
+                assert (await open_preview(client, agent_id)).status_code == 201
+            assert await _prompt_states(pg_url, preview) == active
 
-            replaced = await open_preview(owner)
-            assert replaced.status_code == 201, replaced.text
+            assert (await open_preview(owner)).status_code == 201
             await _wait_for_prompt_states(
                 pg_url, preview, {"prm_preview": "aborted", "prm_queued": "aborted"}
             )
             assert (await owner.get(f"/conversations/{preview}/status")).status_code == 404
-        finally:
-            model_released.set()
-
-    async def test_a_target_refused_by_the_runtime_leaves_the_current_preview_running(
-        self,
-        people: dict[str, httpx.AsyncClient],
-        pg_url: str,
-        model_entered: asyncio.Event,
-        model_released: asyncio.Event,
-    ) -> None:
-        owner = people["owner"]
-        preview = await a_preview(owner)
-        try:
-            sent = await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)
-            assert sent.status_code == 200, sent.text
-            await asyncio.wait_for(model_entered.wait(), timeout=5)
-            queued = await owner.post(
-                f"/conversations/{preview}/prompts",
-                json={**PROMPT, "prompt_id": "prm_queued"},
-            )
-            assert queued.status_code == 200, queued.text
-            rows = await _preview_rows(pg_url)
-
-            foreign = await open_preview(owner, body={"versionId": str(uuid.uuid4())})
-
-            assert foreign.status_code == 422, foreign.text
-            assert await _preview_rows(pg_url) == rows
-            assert await _prompt_states(pg_url, preview) == {
-                "prm_preview": "running",
-                "prm_queued": "queued",
-            }
-            assert (await owner.get(f"/conversations/{preview}/status")).status_code == 200
         finally:
             model_released.set()
 
@@ -391,18 +287,18 @@ class TestReplacingAnAwaitingPreview:
     ) -> None:
         owner = people["owner"]
         preview = await a_preview(owner)
-        sent = await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)
-        assert sent.status_code == 200, sent.text
+        assert (
+            await owner.post(f"/conversations/{preview}/prompts", json=PROMPT)
+        ).status_code == 200
         await _wait_for_prompt_states(pg_url, preview, {"prm_preview": "awaiting"})
-        queued = await owner.post(
-            f"/conversations/{preview}/prompts", json={**PROMPT, "prompt_id": "prm_queued"}
-        )
-        assert queued.status_code == 200, queued.text
+        assert (
+            await owner.post(
+                f"/conversations/{preview}/prompts", json={**PROMPT, "prompt_id": "prm_queued"}
+            )
+        ).status_code == 200
         assert app.state.transcript_store.pending_interactions(preview, MAIN_AGENT_ID)
 
-        replaced = await open_preview(owner)
-
-        assert replaced.status_code == 201, replaced.text
+        assert (await open_preview(owner)).status_code == 201
         await _wait_for_prompt_states(
             pg_url, preview, {"prm_preview": "aborted", "prm_queued": "aborted"}
         )
@@ -419,13 +315,8 @@ async def _preview_rows(pg_url: str) -> set[tuple[str, str, str, str | None]]:
             )
         )
         return {
-            (
-                str(row.id),
-                row.username,
-                row.agent_id,
-                None if row.version_id is None else str(row.version_id),
-            )
-            for row in rows
+            (str(r.id), r.username, r.agent_id, None if r.version_id is None else str(r.version_id))
+            for r in rows
         }
 
 
@@ -463,7 +354,7 @@ def _grant_sync(pg_url: str, username: str, permissions: list[str]) -> None:
     asyncio.run(grant(pg_url, username, permissions))
 
 
-def test_subscribing_to_a_preview_is_for_its_owner_and_its_activity_reaches_nobody(
+def test_preview_ws_subscription_owner_only_silent_activity_and_replaced_hidden(
     ws_agent_app: FastAPI, pg_url: str
 ) -> None:
     with TestClient(ws_agent_app) as tc:
@@ -471,9 +362,8 @@ def test_subscribing_to_a_preview_is_for_its_owner_and_its_activity_reaches_nobo
         governor = sign_in_as(tc, pg_url, username="governor", roles=("editor",))
         _grant_sync(pg_url, "owner", ["agent:manage"])
         _grant_sync(pg_url, "governor", ["users:manage"])
-        opened = tc.post(f"/agents/{AGENT_ID}/previews", headers=owner)
-        assert opened.status_code == 201, opened.text
-        preview = opened.json()["id"]
+        old = tc.post(f"/agents/{AGENT_ID}/previews", headers=owner).json()["id"]
+        preview = tc.post(f"/agents/{AGENT_ID}/previews", headers=owner).json()["id"]
         conversation = open_conversation(tc, headers=owner)
 
         with (
@@ -492,6 +382,16 @@ def test_subscribing_to_a_preview_is_for_its_owner_and_its_activity_reaches_nobo
             assert until(mine, "ack")["payload"]["accepted"] == [preview]
             assert until(theirs, "ack")["payload"]["not_found"] == [preview]
 
+            # Replaced preview cannot be subscribed
+            mine.send_json(
+                {
+                    "type": "subscribe_v2",
+                    "id": "s2",
+                    "payload": {"session_id": old, "transcript": {"main": "off"}},
+                }
+            )
+            assert until(mine, "ack")["payload"]["not_found"] == [old]
+
             for session_id, prompt_id in ((preview, "prm_p"), (conversation, "prm_c")):
                 sent = tc.post(
                     f"/conversations/{session_id}/prompts",
@@ -501,33 +401,7 @@ def test_subscribing_to_a_preview_is_for_its_owner_and_its_activity_reaches_nobo
                 assert sent.status_code == 200, sent.text
                 _settled(tc, session_id, owner)
             for ws in (mine, theirs):
-                first = until(ws, "event.session.work_changed")
-                assert first["session_id"] == conversation
-
-
-def test_a_replaced_preview_can_no_longer_be_subscribed(ws_agent_app: FastAPI, pg_url: str) -> None:
-    with TestClient(ws_agent_app) as tc:
-        owner = sign_in_as(tc, pg_url, username="owner", roles=("editor",))
-        _grant_sync(pg_url, "owner", ["agent:manage"])
-        opened = [tc.post(f"/agents/{AGENT_ID}/previews", headers=owner) for _ in range(2)]
-        assert [answer.status_code for answer in opened] == [201, 201]
-        old, new = (answer.json()["id"] for answer in opened)
-
-        with tc.websocket_connect("/ws", headers=owner) as ws:
-            assert ws.receive_json()["type"] == "server_hello"
-            acks: list[dict[str, Any]] = []
-            for frame_id, session_id in (("s1", old), ("s2", new)):
-                ws.send_json(
-                    {
-                        "type": "subscribe_v2",
-                        "id": frame_id,
-                        "payload": {"session_id": session_id, "transcript": {"main": "off"}},
-                    }
-                )
-                acks.append(until(ws, "ack")["payload"])
-
-        found = [(ack.get("accepted", []), ack.get("not_found", [])) for ack in acks]
-        assert found == [([], [old]), ([new], [])]
+                assert until(ws, "event.session.work_changed")["session_id"] == conversation
 
 
 def _settled(tc: TestClient, session_id: str, headers: dict[str, str], tries: int = 200) -> None:

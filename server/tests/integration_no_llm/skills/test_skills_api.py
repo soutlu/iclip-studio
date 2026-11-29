@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 
+from tests.helpers.app import make_client
 from tests.helpers.auth import (
     login_as_editor,
     register_and_login,
@@ -19,51 +20,45 @@ from tests.helpers.runtime_backed import runtime_admin
 SKILL_MD = "---\nname: pdf-tools\ndescription: 处理 PDF\n---\n\n# PDF 工具\n"
 
 
-async def login_as_root(client: httpx.AsyncClient, pg_url: str) -> str:
-    user_id = await register_and_login(client, username="root", email="root@example.com")
-    await set_roles_in_db(pg_url, "root@example.com", ["root"])
-    return user_id
-
-
 def zip_upload(data: bytes) -> dict[str, tuple[str, bytes, str]]:
     return {"file": ("pdf-tools.zip", data, "application/zip")}
 
 
-async def test_editor_is_forbidden_everywhere(client: httpx.AsyncClient, migrated_pg: str) -> None:
-    await login_as_editor(client, migrated_pg)
-    some = "00000000-0000-0000-0000-000000000001"
-
-    calls: tuple[tuple[str, str, dict[str, Any]], ...] = (
-        ("GET", "/skills", {}),
-        ("POST", "/skills", {"json": {"name": "a", "displayName": "A", "description": "d"}}),
-        ("GET", f"/skills/{some}", {}),
-        (
-            "PUT",
-            f"/skills/{some}/draft/files/references/a.md",
-            {"json": {"content": "x", "baseHash": None}},
-        ),
-        (
-            "POST",
-            f"/skills/{some}/draft/files/rename",
-            {"json": {"from": "references/a.md", "to": "references/b.md", "baseHash": "x"}},
-        ),
-        ("POST", f"/skills/{some}/versions", {"json": {}}),
-        ("GET", f"/skills/{some}/export", {}),
-        ("POST", "/skills/import", {"params": {"dryRun": "true"}, "files": zip_upload(b"x")}),
-    )
-    for method, url, kwargs in calls:
-        assert (await client.request(method, url, **kwargs)).status_code == 403, (method, url)
-
-
-async def test_root_imports_and_exports_a_skill_archive(
-    client: httpx.AsyncClient, migrated_pg: str
+async def test_skills_permissions_archive_round_trip_and_author_names(
+    app: FastAPI, client: httpx.AsyncClient, migrated_pg: str
 ) -> None:
-    await login_as_root(client, migrated_pg)
+    async with make_client(app) as editor:
+        await login_as_editor(editor, migrated_pg)
+        some = "00000000-0000-0000-0000-000000000001"
+        calls: tuple[tuple[str, str, dict[str, Any]], ...] = (
+            ("GET", "/skills", {}),
+            ("POST", "/skills", {"json": {"name": "a", "displayName": "A", "description": "d"}}),
+            ("GET", f"/skills/{some}", {}),
+            (
+                "PUT",
+                f"/skills/{some}/draft/files/references/a.md",
+                {"json": {"content": "x", "baseHash": None}},
+            ),
+            (
+                "POST",
+                f"/skills/{some}/draft/files/rename",
+                {"json": {"from": "references/a.md", "to": "references/b.md", "baseHash": "x"}},
+            ),
+            ("POST", f"/skills/{some}/versions", {"json": {}}),
+            ("GET", f"/skills/{some}/export", {}),
+            ("POST", "/skills/import", {"params": {"dryRun": "true"}, "files": zip_upload(b"x")}),
+        )
+        for method, url, kwargs in calls:
+            assert (await editor.request(method, url, **kwargs)).status_code == 403, (method, url)
+
+    author = await register_and_login(client, username="root", email="root@example.com")
+    await set_roles_in_db(migrated_pg, "root@example.com", ["root"])
+    await set_display_name_in_db(migrated_pg, "root@example.com", "管理员")
+
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("SKILL.md", SKILL_MD)
         archive.writestr("references/a.md", "a")
-
     imported = await client.post(
         "/skills/import", params={"dryRun": "false"}, files=zip_upload(buffer.getvalue())
     )
@@ -72,7 +67,6 @@ async def test_root_imports_and_exports_a_skill_archive(
     assert (
         await client.post(f"/skills/{skill_id}/versions", json={"note": "v1"})
     ).status_code == 201
-
     exported = await client.get(f"/skills/{skill_id}/export")
     assert exported.status_code == 200
     assert exported.headers["content-type"] == "application/zip"
@@ -80,14 +74,8 @@ async def test_root_imports_and_exports_a_skill_archive(
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
         assert sorted(archive.namelist()) == ["pdf-tools/SKILL.md", "pdf-tools/references/a.md"]
 
-
-async def test_skill_answers_name_the_people_behind_the_ids(
-    app: FastAPI, client: httpx.AsyncClient, migrated_pg: str
-) -> None:
-    author = await login_as_root(client, migrated_pg)
-    await set_display_name_in_db(migrated_pg, "root@example.com", "管理员")
     created = await client.post(
-        "/skills", json={"name": "pdf-tools", "displayName": "PDF 工具", "description": "处理 PDF"}
+        "/skills", json={"name": "doc-tools", "displayName": "文档工具", "description": "处理文档"}
     )
     base = f"/skills/{created.json()['id']}"
     published = await client.post(f"{base}/versions", json={})
@@ -102,7 +90,7 @@ async def test_skill_answers_name_the_people_behind_the_ids(
     assert (created.json()["createdBy"], created.json()["createdByName"]) == (author, "管理员")
     assert published.json()["createdByName"] == "管理员"
     listed = {one["name"]: one for one in (await client.get("/skills")).json()["items"]}
-    assert (listed["pdf-tools"]["createdByName"], listed["ghost-made"]["createdBy"]) == (
+    assert (listed["doc-tools"]["createdByName"], listed["ghost-made"]["createdBy"]) == (
         "管理员",
         stranger,
     )

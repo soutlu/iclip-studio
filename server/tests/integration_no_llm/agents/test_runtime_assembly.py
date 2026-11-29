@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
@@ -103,73 +102,7 @@ async def seed(
     return seeded
 
 
-async def title_of(client: httpx.AsyncClient, conversation_id: str, *, expect: str) -> str:
-    title = ""
-    for _ in range(100):
-        title = (await client.get(f"/conversations/{conversation_id}")).json()["conversation"][
-            "title"
-        ]
-        if title == expect:
-            return title
-        await asyncio.sleep(0.02)
-    return title
-
-
-async def republish(app: FastAPI, seeded: Seeded, seed_: AgentSeed) -> uuid.UUID:
-    services = services_of(app)
-    skill_ids = [seeded.skills[skill.name] for skill in seed_.skills]
-    version = await save_and_publish(
-        services, seeded, seed_.agent_id, agent_config(seed_), skill_ids
-    )
-    seeded.versions[seed_.agent_id] = version
-    return version
-
-
-async def test_a_fork_keeps_the_source_version_unless_it_switches_agent(
-    app: FastAPI, engine: AsyncEngine, pg_url: str
-) -> None:
-    seeded = await seed(app, engine, AgentSeed(AGENT_ID), AgentSeed("assistant"))
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        source = await open_conversation(client)
-        await run_once(client, source)
-        await republish(app, seeded, AgentSeed(AGENT_ID, instructions="新版"))
-
-        same = await client.post(f"/conversations/{source}:fork", json={"turn": 1})
-        switched = await client.post(
-            f"/conversations/{source}:fork", json={"turn": 1, "agentId": "assistant"}
-        )
-
-    assert same.status_code == switched.status_code == 201, (same.text, switched.text)
-    v1 = await session_version(pg_url, source)
-    assert await session_version(pg_url, same.json()["conversation"]["id"]) == v1
-    assert (
-        await session_version(pg_url, switched.json()["conversation"]["id"])
-        == seeded.versions["assistant"]
-    )
-
-
-async def test_a_conversation_without_a_session_is_unavailable(
-    app: FastAPI, engine: AsyncEngine, pg_url: str
-) -> None:
-    await seed(app, engine, AgentSeed(AGENT_ID))
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await open_conversation(client)
-        async with connected(pg_url) as conn:
-            await conn.execute(
-                text("UPDATE agent_runtime.sessions SET agent_version_id = NULL WHERE id = :id"),
-                {"id": conversation_id},
-            )
-        sent = await send(client, conversation_id)
-        page = await client.get(f"/conversations/{conversation_id}/transcript")
-
-    assert sent.status_code == 409
-    assert sent.json()["code"] == "agent_unavailable"
-    assert page.status_code == 200, "读历史照常"
-
-
-async def test_only_listed_published_active_agents_open_conversations_and_reach_the_home_list(
+async def test_fork_versions_session_availability_and_home_list_visibility(
     app: FastAPI, engine: AsyncEngine, pg_url: str
 ) -> None:
     seeded = await seed(
@@ -178,6 +111,7 @@ async def test_only_listed_published_active_agents_open_conversations_and_reach_
         AgentSeed("helper", listed=False),
         AgentSeed("director"),
         AgentSeed(AGENT_ID),
+        AgentSeed("assistant"),
         AgentSeed("retired"),
     )
     services = services_of(app)
@@ -190,16 +124,44 @@ async def test_only_listed_published_active_agents_open_conversations_and_reach_
     async with make_client(app) as client:
         await login_as_editor(client, pg_url)
         home = (await client.get("/conversations/agents")).json()
-        hidden = await client.post("/conversations", json={"agentId": "helper"})
-        missing = await client.post("/conversations", json={"agentId": "nobody"})
+        assert [item["id"] for item in home["items"]] == ["director", AGENT_ID, "assistant"]
+        assert home["default"] == "director"
+        assert (await client.post("/conversations", json={"agentId": "helper"})).status_code == 422
+        assert (await client.post("/conversations", json={"agentId": "nobody"})).status_code == 422
         archived = await client.post("/conversations", json={"agentId": "retired"})
-        unpublished = await client.post("/conversations", json={"agentId": "drafting"})
+        assert archived.status_code == 409 and "已归档" in archived.json()["detail"]
+        assert (
+            await client.post("/conversations", json={"agentId": "drafting"})
+        ).status_code == 409
 
-    assert [item["id"] for item in home["items"]] == ["director", AGENT_ID]
-    assert home["default"] == "director"
-    assert (hidden.status_code, missing.status_code) == (422, 422)
-    assert (archived.status_code, unpublished.status_code) == (409, 409)
-    assert "已归档" in archived.json()["detail"]
+        # Fork keeps source version unless switching agent
+        source = await open_conversation(client)
+        await run_once(client, source)
+        await save_and_publish(
+            services, seeded, AGENT_ID, agent_config(AgentSeed(AGENT_ID, instructions="新版")), []
+        )
+        same = await client.post(f"/conversations/{source}:fork", json={"turn": 1})
+        switched = await client.post(
+            f"/conversations/{source}:fork", json={"turn": 1, "agentId": "assistant"}
+        )
+        assert (same.status_code, switched.status_code) == (201, 201)
+        v1 = await session_version(pg_url, source)
+        assert await session_version(pg_url, same.json()["conversation"]["id"]) == v1
+        assert (
+            await session_version(pg_url, switched.json()["conversation"]["id"])
+            == seeded.versions["assistant"]
+        )
+
+        # Missing session version makes sending 409 while transcript stays readable
+        broken = await open_conversation(client)
+        async with connected(pg_url) as conn:
+            await conn.execute(
+                text("UPDATE agent_runtime.sessions SET agent_version_id = NULL WHERE id = :id"),
+                {"id": broken},
+            )
+        sent = await send(client, broken)
+        assert (sent.status_code, sent.json()["code"]) == (409, "agent_unavailable")
+        assert (await client.get(f"/conversations/{broken}/transcript")).status_code == 200
 
 
 async def test_a_plugin_removed_from_the_code_makes_its_versions_unavailable(
@@ -237,19 +199,27 @@ async def test_a_plugin_removed_from_the_code_makes_its_versions_unavailable(
     assert "notes" in refused.json()["detail"]
 
 
-@pytest.mark.parametrize("with_default", [True, False], ids=["设了默认模型", "没设"])
-async def test_titles_come_from_the_default_llm(
-    app: FastAPI, engine: AsyncEngine, pg_url: str, with_default: bool
+async def test_titles_come_from_the_default_llm_when_configured(
+    app: FastAPI, engine: AsyncEngine, pg_url: str
 ) -> None:
     seeded = await seed(app, engine, AgentSeed(AGENT_ID), models=(TITLE_MODEL,))
-    if with_default:
+    async with make_client(app) as client:
+        await login_as_editor(client, pg_url)
+        without_default = await open_conversation(client)
+        await run_once(client, without_default)
+        await app.state.turn_naming.wait()
+        title_unset = (await client.get(f"/conversations/{without_default}")).json()[
+            "conversation"
+        ]["title"]
+        assert title_unset == DEFAULT_TITLE
+
         await services_of(app).model_providers.set_default_model(
             "llm", DefaultModelIn(provider_id=seeded.provider_id, model_name=TITLE_MODEL)
         )
-    async with make_client(app) as client:
-        await login_as_editor(client, pg_url)
-        conversation_id = await open_conversation(client)
-        await run_once(client, conversation_id)
-        title = await title_of(client, conversation_id, expect="分镜脚本")
-
-    assert title == ("分镜脚本" if with_default else DEFAULT_TITLE)
+        with_default = await open_conversation(client)
+        await run_once(client, with_default)
+        await app.state.turn_naming.wait()
+        title_set = (await client.get(f"/conversations/{with_default}")).json()["conversation"][
+            "title"
+        ]
+        assert title_set == "分镜脚本"

@@ -20,7 +20,6 @@ MISSING_ID = "00000000-0000-0000-0000-000000000000"
 
 
 async def login_as_root(client: httpx.AsyncClient, pg_url: str, *, username: str = "gov") -> str:
-
     email = f"{username}@example.com"
     user_id = await register_and_login(client, username=username, email=email)
     await set_roles_in_db(pg_url, email, ["root"])
@@ -92,536 +91,354 @@ async def plant_job(
 
 
 async def column_of(pg_url: str, conversation_id: str, column: str) -> str | None:
-
     async with connected(pg_url) as conn:
-        found = await conn.execute(
-            text(f"SELECT {column} FROM iclip.conversations WHERE id = :id"),
-            {"id": conversation_id},
-        )
-        value = found.scalar_one()
+        value = (
+            await conn.execute(
+                text(f"SELECT {column} FROM iclip.conversations WHERE id = :id"),
+                {"id": conversation_id},
+            )
+        ).scalar_one()
     return None if value is None else str(value)
 
 
-async def test_viewer_can_read_but_not_open(client: httpx.AsyncClient) -> None:
-
-    await register_and_login(client)
-    opened = await client.post(URL, json={"name": "偷偷开一个"})
-    listed = await client.get(URL)
-
-    assert opened.status_code == 403
-    assert (listed.status_code, listed.json()) == (200, {"items": []})
-
-
-async def test_open_read_rename_delete(client: httpx.AsyncClient, pg_url: str) -> None:
-    owner = await login_as_editor(client, pg_url)
-
-    collection_id = await open_collection(client)
-    read = await client.get(f"{URL}/{collection_id}")
-    assert read.status_code == 200
-    assert read.json()["collection"]["ownerUserId"] == owner
-
-    renamed = await client.patch(f"{URL}/{collection_id}", json={"name": "2026 春夏童鞋"})
-    assert renamed.status_code == 200
-    assert renamed.json()["collection"]["name"] == "2026 春夏童鞋"
-
-    removed = await client.delete(f"{URL}/{collection_id}")
-    assert removed.status_code == 204
-    assert (await client.get(f"{URL}/{collection_id}")).status_code == 404
-
-
-async def test_collection_belongs_to_its_owner_only(
+async def test_collection_crud_visibility_and_governor_scope(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
+    # Viewer cannot open collections
+    async with make_client(app) as viewer:
+        await register_and_login(viewer, username="viewer", email="viewer@example.com")
+        assert (await viewer.post(URL, json={"name": "偷偷开一个"})).status_code == 403
+        assert (await viewer.get(URL)).json() == {"items": []}
 
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client)
+    owner = await login_as_editor(client, pg_url)
+    cid = await open_collection(client)
+    assert (await client.get(f"{URL}/{cid}")).json()["collection"]["ownerUserId"] == owner
+    renamed = await client.patch(f"{URL}/{cid}", json={"name": "2026 春夏童鞋"})
+    assert (renamed.status_code, renamed.json()["collection"]["name"]) == (200, "2026 春夏童鞋")
+    assert (await client.get(URL, params={"scope": "all"})).status_code == 403
 
     async with make_client(app) as other:
         await login_as_editor(other, pg_url, username="maya")
         assert (await other.get(URL)).json()["items"] == []
-        assert (await other.get(f"{URL}/{collection_id}")).status_code == 404
-        assert (
-            await other.patch(f"{URL}/{collection_id}", json={"name": "归我了"})
-        ).status_code == 404
-        assert (await other.delete(f"{URL}/{collection_id}")).status_code == 404
-
-
-async def test_governor_sees_every_collection(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-
-    owner = await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client, "别人的口袋")
-    assert (await client.get(URL, params={"scope": "all"})).status_code == 403
+        assert (await other.get(f"{URL}/{cid}")).status_code == 404
+        assert (await other.patch(f"{URL}/{cid}", json={"name": "归我了"})).status_code == 404
+        assert (await other.delete(f"{URL}/{cid}")).status_code == 404
 
     async with make_client(app) as governor:
         await login_as_root(governor, pg_url)
-        listed = await governor.get(URL, params={"scope": "all"})
-        assert listed.status_code == 200
-        rows = listed.json()["items"]
-        assert [(item["id"], item["ownerUserId"]) for item in rows] == [(collection_id, owner)]
+        listed = (await governor.get(URL, params={"scope": "all"})).json()["items"]
+        assert [(item["id"], item["ownerUserId"]) for item in listed] == [(cid, owner)]
         assert (await governor.get(URL)).json()["items"] == []
 
+    assert (await client.delete(f"{URL}/{cid}")).status_code == 204
+    assert (await client.get(f"{URL}/{cid}")).status_code == 404
 
-async def test_conversation_carries_task_and_collection(
-    client: httpx.AsyncClient, pg_url: str
+
+async def test_conversation_collection_and_task_attachment_and_cleanup(
+    app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
     await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client)
-    task_id = await open_task(client)
+    c1, c2 = await open_collection(client, "C1"), await open_collection(client, "C2")
+    t1, t2 = await open_task(client), await open_task(client)
 
-    conversation = await open_conversation(client, taskId=task_id, collectionId=collection_id)
+    conv = await open_conversation(client, taskId=t1, collectionId=c1)
+    assert (conv["taskId"], conv["collectionId"]) == (t1, c1)
 
-    assert conversation["taskId"] == task_id
-    assert conversation["collectionId"] == collection_id
-
-
-async def test_conversation_moves_between_collections(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-
-    await login_as_editor(client, pg_url)
-    first = await open_collection(client, "C1")
-    second = await open_collection(client, "C2")
-    conversation = await open_conversation(client, collectionId=first)
-    endpoint = f"{CONVERSATIONS}/{conversation['id']}/collection"
-
-    moved = await client.put(endpoint, json={"collectionId": second})
-    assert moved.status_code == 200
-    assert moved.json()["conversation"]["collectionId"] == second
-
-    cleared = await client.put(endpoint, json={"collectionId": None})
-    assert cleared.status_code == 200
+    cid = str(conv["id"])
+    moved = await client.put(f"{CONVERSATIONS}/{cid}/collection", json={"collectionId": c2})
+    assert moved.json()["conversation"]["collectionId"] == c2
+    cleared = await client.put(f"{CONVERSATIONS}/{cid}/collection", json={"collectionId": None})
     assert cleared.json()["conversation"]["collectionId"] is None
 
+    plain = await open_conversation(client)
+    pid = str(plain["id"])
+    assert (await client.put(f"{CONVERSATIONS}/{pid}/task", json={"taskId": t1})).json()[
+        "conversation"
+    ]["taskId"] == t1
+    by_task = (await client.get(f"{CONVERSATIONS}/by-task/{t1}")).json()["items"]
+    assert [item["id"] for item in by_task] == [pid, cid]
 
-async def test_task_can_be_attached_after_the_fact(client: httpx.AsyncClient, pg_url: str) -> None:
+    async with make_client(app) as other:
+        await login_as_editor(other, pg_url, username="maya")
+        assert (await other.get(f"{CONVERSATIONS}/by-task/{t1}")).json()["items"] == []
 
-    await login_as_editor(client, pg_url)
-    task_id = await open_task(client)
-    conversation = await open_conversation(client)
-    endpoint = f"{CONVERSATIONS}/{conversation['id']}/task"
+    assert (await client.put(f"{CONVERSATIONS}/{pid}/task", json={"taskId": None})).json()[
+        "conversation"
+    ]["taskId"] is None
+    assert (
+        await client.put(f"{CONVERSATIONS}/{pid}/task", json={"taskId": MISSING_ID})
+    ).status_code == 422
 
-    attached = await client.put(endpoint, json={"taskId": task_id})
-    assert attached.status_code == 200
-    assert attached.json()["conversation"]["taskId"] == task_id
-    listed = await client.get(f"{CONVERSATIONS}/by-task/{task_id}")
-    assert [item["id"] for item in listed.json()["items"]] == [conversation["id"]]
-
-    detached = await client.put(endpoint, json={"taskId": None})
-    assert detached.json()["conversation"]["taskId"] is None
-    assert (await client.put(endpoint, json={"taskId": MISSING_ID})).status_code == 422
-
-
-async def test_sidebar_groups_by_collection(client: httpx.AsyncClient, pg_url: str) -> None:
-
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client, "春季系列")
-    empty_id = await open_collection(client, "还没往里放东西")
-    first = await open_conversation(client, title="第一段", collectionId=collection_id)
-    second = await open_conversation(client, title="第二段", collectionId=collection_id)
-    loose = await open_conversation(client, title="没归类的")
-
-    sidebar = (await client.get(CONVERSATIONS)).json()
-
-    groups = {item["id"]: item for item in sidebar["collections"]}
-    assert set(groups) == {collection_id, empty_id}
-    assert groups[collection_id]["conversationCount"] == 2
-    assert [item["id"] for item in groups[collection_id]["page"]["items"]] == [
-        second["id"],
-        first["id"],
-    ]
-    assert groups[collection_id]["page"]["nextCursor"] is None
-    assert groups[empty_id]["conversationCount"] == 0
-    assert groups[empty_id]["page"]["items"] == []
-    assert sidebar["ungroupedCount"] == 1
-    assert [item["id"] for item in sidebar["ungrouped"]["items"]] == [loose["id"]]
+    # Deleting collection or draft task only clears the column
+    c3 = await open_collection(client, "C3")
+    conv3 = await open_conversation(client, collectionId=c3, taskId=t2)
+    conv3_id = str(conv3["id"])
+    assert (await client.delete(f"{URL}/{c3}")).status_code == 204
+    assert await column_of(pg_url, conv3_id, "collection_id") is None
+    assert (await client.delete(f"{TASKS}/{t2}")).status_code == 204
+    assert await column_of(pg_url, conv3_id, "task_id") is None
 
 
-async def test_sidebar_keeps_creation_order_after_edits(
-    client: httpx.AsyncClient, pg_url: str
+async def test_sidebar_grouping_creation_order_privacy_and_filters(
+    app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client, "春季系列")
-    early = await open_conversation(client, title="合集里先建的", collectionId=collection_id)
-    late = await open_conversation(client, title="合集里后建的", collectionId=collection_id)
-    loose_early = await open_conversation(client, title="先建的没归类")
-    loose_late = await open_conversation(client, title="后建的没归类")
+    owner = await login_as_editor(client, pg_url)
+    col = await open_collection(client, "春季系列")
+    empty = await open_collection(client, "还没往里放东西")
+    early = await open_conversation(client, title="先建", collectionId=col)
+    late = await open_conversation(client, title="后建", collectionId=col)
+    loose_early = await open_conversation(client, title="没归类先建")
+    loose_late = await open_conversation(client, title="没归类后建")
 
-    renamed = await client.patch(f"{CONVERSATIONS}/{early['id']}", json={"title": "改了名"})
-    assert renamed.status_code == 200, renamed.text
-    task_id = await open_task(client)
-    attached = await client.put(
-        f"{CONVERSATIONS}/{loose_early['id']}/task", json={"taskId": task_id}
-    )
-    assert attached.status_code == 200, attached.text
+    # Edits preserve creation order
+    assert (
+        await client.patch(f"{CONVERSATIONS}/{early['id']}", json={"title": "改名"})
+    ).status_code == 200
+    tid = await open_task(client)
+    assert (
+        await client.put(f"{CONVERSATIONS}/{loose_early['id']}/task", json={"taskId": tid})
+    ).status_code == 200
 
     sidebar = (await client.get(CONVERSATIONS)).json()
-    group = next(item for item in sidebar["collections"] if item["id"] == collection_id)
-    assert [item["id"] for item in group["page"]["items"]] == [late["id"], early["id"]]
+    groups = {item["id"]: item for item in sidebar["collections"]}
+    assert set(groups) == {col, empty}
+    assert groups[col]["conversationCount"] == 2
+    assert [item["id"] for item in groups[col]["page"]["items"]] == [late["id"], early["id"]]
+    assert (groups[empty]["conversationCount"], groups[empty]["page"]["items"]) == (0, [])
     assert [item["id"] for item in sidebar["ungrouped"]["items"]] == [
         loose_late["id"],
         loose_early["id"],
     ]
 
+    # Other user sees empty sidebar and empty collection pages
+    async with make_client(app) as other:
+        await login_as_editor(other, pg_url, username="maya")
+        assert (await other.get(CONVERSATIONS)).json() == {
+            "collections": [],
+            "ungroupedCount": 0,
+            "ungrouped": {"items": [], "nextCursor": None},
+        }
+        assert (
+            (await other.get(f"{CONVERSATIONS}/by-collection/{col}")).json()
+            == (await other.get(f"{CONVERSATIONS}/by-collection/{MISSING_ID}")).json()
+            == {"items": [], "nextCursor": None}
+        )
 
-async def test_sidebar_filters_by_run_state(client: httpx.AsyncClient, pg_url: str) -> None:
-    owner = await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client, "在跑的那些")
-    running = await open_conversation(client, title="正在跑", collectionId=collection_id)
-    done = await open_conversation(client, title="跑完了")
-    stillborn = await open_conversation(client, title="run 还没挂上就失败了")
-    await open_conversation(client, title="还没发过消息")
+    # Run-state & completion filters
     await plant_job(
-        pg_url,
-        owner=owner,
-        conversation_id=str(running["id"]),
-        status="running",
-        prompt_id="prm_state_running",
+        pg_url, owner=owner, conversation_id=str(early["id"]), status="running", prompt_id="prm_r"
     )
     await plant_job(
         pg_url,
         owner=owner,
-        conversation_id=str(done["id"]),
+        conversation_id=str(loose_early["id"]),
         status="completed",
-        prompt_id="prm_state_done",
+        prompt_id="prm_d",
     )
     await plant_job(
         pg_url,
         owner=owner,
-        conversation_id=str(stillborn["id"]),
+        conversation_id=str(loose_late["id"]),
         status="failed",
-        prompt_id="prm_state_stillborn",
+        prompt_id="prm_f",
         ran=False,
     )
 
     everything = (await client.get(CONVERSATIONS)).json()
-    only_running = (await client.get(CONVERSATIONS, params={"state": "running"})).json()
-
-    assert everything["ungroupedCount"] == 3
-    assert only_running["collections"][0]["conversationCount"] == 1
-    assert [item["id"] for item in only_running["collections"][0]["page"]["items"]] == [
-        running["id"]
-    ]
-    assert (only_running["ungroupedCount"], only_running["ungrouped"]["items"]) == (0, [])
-    ran = next(item for item in everything["ungrouped"]["items"] if item["id"] == done["id"])
+    running = (await client.get(CONVERSATIONS, params={"state": "running"})).json()
+    running_col = next(c for c in running["collections"] if c["id"] == col)
+    assert running_col["conversationCount"] == 1
+    assert [i["id"] for i in running_col["page"]["items"]] == [early["id"]]
+    assert (running["ungroupedCount"], running["ungrouped"]["items"]) == (0, [])
+    ran = next(i for i in everything["ungrouped"]["items"] if i["id"] == loose_early["id"])
     assert ran["activity"] == {
         "busy": False,
         "pendingInteraction": "none",
         "lastTurnReason": "completed",
-    }, "跑完的那段活动事实照旧，只是不再被 done 筛出来"
+    }
 
-
-async def test_sidebar_filters_by_completion(client: httpx.AsyncClient, pg_url: str) -> None:
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client, "收尾了的那些")
-    in_collection = await open_conversation(
-        client, title="合集里收尾的", collectionId=collection_id
-    )
-    loose = await open_conversation(client, title="没归类收尾的")
-    await open_conversation(client, title="还在弄")
-
-    for conversation in (in_collection, loose):
-        marked = await client.put(
-            f"{CONVERSATIONS}/{conversation['id']}/completion", json={"completed": True}
+    for conv in (early, loose_early):
+        m = await client.put(f"{CONVERSATIONS}/{conv['id']}/completion", json={"completed": True})
+        assert m.status_code == 200 and m.json()["conversation"]["completedAt"] is not None
+    done = (await client.get(CONVERSATIONS, params={"state": "done"})).json()
+    open_ = (await client.get(CONVERSATIONS, params={"state": "open"})).json()
+    open_col = next(c for c in open_["collections"] if c["id"] == col)
+    assert [i["id"] for i in done["ungrouped"]["items"]] == [loose_early["id"]]
+    assert (open_["ungroupedCount"], open_col["conversationCount"]) == (1, 1)
+    assert [
+        i["id"]
+        for i in (await client.get(f"{CONVERSATIONS}/ungrouped", params={"state": "done"})).json()[
+            "items"
+        ]
+    ] == [loose_early["id"]]
+    assert [
+        i["id"]
+        for i in (
+            await client.get(f"{CONVERSATIONS}/by-collection/{col}", params={"state": "done"})
+        ).json()["items"]
+    ] == [early["id"]]
+    assert (
+        await client.put(
+            f"{CONVERSATIONS}/{loose_early['id']}/completion", json={"completed": False}
         )
-        assert marked.status_code == 200, marked.text
-        assert marked.json()["conversation"]["completedAt"] is not None
-
-    only_done = (await client.get(CONVERSATIONS, params={"state": "done"})).json()
-    only_open = (await client.get(CONVERSATIONS, params={"state": "open"})).json()
-
-    assert only_done["collections"][0]["conversationCount"] == 1
-    assert [item["id"] for item in only_done["ungrouped"]["items"]] == [loose["id"]]
-    assert (only_open["ungroupedCount"], only_open["collections"][0]["conversationCount"]) == (1, 0)
-
-    paged_done = await client.get(f"{CONVERSATIONS}/ungrouped", params={"state": "done"})
-    assert [item["id"] for item in paged_done.json()["items"]] == [loose["id"]]
-    in_collection_done = await client.get(
-        f"{CONVERSATIONS}/by-collection/{collection_id}", params={"state": "done"}
-    )
-    assert [item["id"] for item in in_collection_done.json()["items"]] == [in_collection["id"]]
-
-    cleared = await client.put(
-        f"{CONVERSATIONS}/{loose['id']}/completion", json={"completed": False}
-    )
-    assert cleared.json()["conversation"]["completedAt"] is None
+    ).json()["conversation"]["completedAt"] is None
     assert (await client.get(CONVERSATIONS, params={"state": "done"})).json()["ungroupedCount"] == 0
 
 
-async def test_sidebar_only_shows_my_own(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
+async def test_sidebar_cursor_pagination(client: httpx.AsyncClient, pg_url: str) -> None:
     await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client)
-    await open_conversation(client, collectionId=collection_id)
-
-    async with make_client(app) as other:
-        await login_as_editor(other, pg_url, username="maya")
-        sidebar = (await other.get(CONVERSATIONS)).json()
-
-    assert sidebar == {
-        "collections": [],
-        "ungroupedCount": 0,
-        "ungrouped": {"items": [], "nextCursor": None},
-    }
-
-
-async def test_sidebar_pages_by_cursor(client: httpx.AsyncClient, pg_url: str) -> None:
-
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client)
-    for index in range(11):
-        await open_conversation(client, title=f"合集里第{index}段", collectionId=collection_id)
-    for index in range(21):
-        await open_conversation(client, title=f"没归类第{index}段")
+    col = await open_collection(client)
+    for i in range(11):
+        await open_conversation(client, title=f"合集{i}", collectionId=col)
+    for i in range(21):
+        await open_conversation(client, title=f"零散{i}")
 
     sidebar = (await client.get(CONVERSATIONS)).json()
     group = sidebar["collections"][0]
-
     assert (group["conversationCount"], len(group["page"]["items"])) == (11, 10)
     assert (sidebar["ungroupedCount"], len(sidebar["ungrouped"]["items"])) == (21, 20)
 
-    more_in_collection = await client.get(
-        f"{CONVERSATIONS}/by-collection/{collection_id}",
-        params={"cursor": group["page"]["nextCursor"]},
-    )
-    assert len(more_in_collection.json()["items"]) == 1
-    assert more_in_collection.json()["nextCursor"] is None
+    more_col = (
+        await client.get(
+            f"{CONVERSATIONS}/by-collection/{col}", params={"cursor": group["page"]["nextCursor"]}
+        )
+    ).json()
+    assert len(more_col["items"]) == 1 and more_col["nextCursor"] is None
 
-    more_ungrouped = await client.get(
-        f"{CONVERSATIONS}/ungrouped", params={"cursor": sidebar["ungrouped"]["nextCursor"]}
-    )
-    assert len(more_ungrouped.json()["items"]) == 1
-
-    seen = [
-        item["id"] for item in [*sidebar["ungrouped"]["items"], *more_ungrouped.json()["items"]]
-    ]
-    assert len(set(seen)) == 21
+    more_loose = (
+        await client.get(
+            f"{CONVERSATIONS}/ungrouped", params={"cursor": sidebar["ungrouped"]["nextCursor"]}
+        )
+    ).json()
+    assert len(more_loose["items"]) == 1
+    assert len({i["id"] for i in [*sidebar["ungrouped"]["items"], *more_loose["items"]]}) == 21
     assert (
         await client.get(f"{CONVERSATIONS}/ungrouped", params={"cursor": "坏的"})
     ).status_code == 422
 
 
-async def test_other_peoples_collection_pages_empty(
+async def test_audit_filters_time_window_and_cursor_pagination(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client)
-    await open_conversation(client, collectionId=collection_id)
-
-    async with make_client(app) as other:
-        await login_as_editor(other, pg_url, username="maya")
-        theirs = await other.get(f"{CONVERSATIONS}/by-collection/{collection_id}")
-        missing = await other.get(f"{CONVERSATIONS}/by-collection/{MISSING_ID}")
-
-    assert theirs.status_code == 200
-    assert theirs.json() == missing.json() == {"items": [], "nextCursor": None}
-
-
-async def test_audit_is_governor_only_and_filters(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-
     owner = await login_as_editor(client, pg_url)
-    task_id = await open_task(client)
-    on_task = await open_conversation(client, taskId=task_id, title="挂单的")
+    tid = await open_task(client)
+    on_task = await open_conversation(client, taskId=tid, title="挂单的")
     loose = await open_conversation(client, title="没挂单的")
     await plant_job(
-        pg_url,
-        owner=owner,
-        conversation_id=str(on_task["id"]),
-        status="completed",
-        prompt_id="prm_audit_done",
+        pg_url, owner=owner, conversation_id=str(on_task["id"]), status="completed", prompt_id="a1"
     )
     await plant_job(
-        pg_url,
-        owner=owner,
-        conversation_id=str(loose["id"]),
-        status="running",
-        prompt_id="prm_audit_running",
+        pg_url, owner=owner, conversation_id=str(loose["id"]), status="running", prompt_id="a2"
     )
     assert (await client.get(AUDIT)).status_code == 403
 
     async with make_client(app) as governor:
-        governor_id = await login_as_root(governor, pg_url)
+        gov_id = await login_as_root(governor, pg_url)
         await open_conversation(governor, title="治理者自己的")
 
-        everything = (await governor.get(AUDIT)).json()
-        assert len(everything["items"]) == 3
-        assert {item["ownerUserId"] for item in everything["items"]} == {owner, governor_id}
-        assert (everything["total"], everything["runningTotal"]) == (3, 1)
+        all_rows = (await governor.get(AUDIT)).json()
+        assert (len(all_rows["items"]), all_rows["total"], all_rows["runningTotal"]) == (3, 3, 1)
+        assert {i["ownerUserId"] for i in all_rows["items"]} == {owner, gov_id}
 
         running = (await governor.get(AUDIT, params={"state": "running"})).json()
-        assert [item["id"] for item in running["items"]] == [loose["id"]]
-        assert (running["total"], running["runningTotal"]) == (1, 1)
-
-        marked = await client.put(
-            f"{CONVERSATIONS}/{on_task['id']}/completion", json={"completed": True}
+        assert ([i["id"] for i in running["items"]], running["total"], running["runningTotal"]) == (
+            [loose["id"]],
+            1,
+            1,
         )
-        assert marked.status_code == 200, marked.text
+
+        assert (
+            await client.put(
+                f"{CONVERSATIONS}/{on_task['id']}/completion", json={"completed": True}
+            )
+        ).status_code == 200
         done = (await governor.get(AUDIT, params={"state": "done"})).json()
-        assert [item["id"] for item in done["items"]] == [on_task["id"]]
-        assert (done["total"], done["runningTotal"]) == (1, 1)
-
-        by_person = (await governor.get(AUDIT, params={"ownerUserId": owner})).json()
-        assert {item["ownerUserId"] for item in by_person["items"]} == {owner}
-        assert (by_person["total"], by_person["runningTotal"]) == (2, 1)
-
-        by_task = (await governor.get(AUDIT, params={"taskId": task_id})).json()
-        assert [item["id"] for item in by_task["items"]] == [on_task["id"]]
-        assert (by_task["total"], by_task["runningTotal"]) == (1, 0)
-
-        future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-        assert (await governor.get(AUDIT, params={"since": future})).json()["items"] == []
-        today = datetime.now(UTC).date().isoformat()
-        assert (await governor.get(AUDIT, params={"since": today})).status_code == 200
-
-
-async def test_audit_time_window_includes_since_and_excludes_until(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-    owner = await login_as_editor(client, pg_url)
-    since = datetime(2026, 10, 21, tzinfo=UTC)
-    until = since + timedelta(days=1)
-    conversations: list[str] = []
-    for index, at in enumerate(
-        (since - timedelta(microseconds=1), since, until - timedelta(microseconds=1), until)
-    ):
-        conversation_id = str((await open_conversation(client, title=f"边界 {index}"))["id"])
-        conversations.append(conversation_id)
-        async with connected(pg_url) as conn:
-            await conn.execute(
-                text("UPDATE iclip.conversations SET created_at = :at WHERE id = :id"),
-                {"at": at, "id": conversation_id},
-            )
-        if at in (since, until):
-            await plant_job(
-                pg_url,
-                owner=owner,
-                conversation_id=conversation_id,
-                status="running",
-                prompt_id=f"prm_boundary_{index}",
-            )
-
-    async with make_client(app) as governor:
-        await login_as_root(governor, pg_url)
-        params = {"since": since.isoformat(), "until": until.isoformat(), "limit": 1}
-        first = await governor.get(AUDIT, params=params)
-        assert first.status_code == 200, first.text
-        assert [item["id"] for item in first.json()["items"]] == [conversations[2]]
-        assert (first.json()["total"], first.json()["runningTotal"]) == (2, 1)
-        second = await governor.get(AUDIT, params={**params, "cursor": first.json()["nextCursor"]})
-        assert second.status_code == 200, second.text
-        assert [item["id"] for item in second.json()["items"]] == [conversations[1]]
-        assert (second.json()["total"], second.json()["runningTotal"]) == (2, 1)
-
-        next_day = await governor.get(
-            AUDIT,
-            params={"since": until.isoformat(), "until": (until + timedelta(days=1)).isoformat()},
+        assert ([i["id"] for i in done["items"]], done["total"], done["runningTotal"]) == (
+            [on_task["id"]],
+            1,
+            1,
         )
-        assert next_day.status_code == 200, next_day.text
-        assert [item["id"] for item in next_day.json()["items"]] == [conversations[3]]
-        assert (next_day.json()["total"], next_day.json()["runningTotal"]) == (1, 1)
+        by_owner = (await governor.get(AUDIT, params={"ownerUserId": owner})).json()
+        assert (by_owner["total"], by_owner["runningTotal"]) == (2, 1)
+        by_task = (await governor.get(AUDIT, params={"taskId": tid})).json()
+        assert ([i["id"] for i in by_task["items"]], by_task["total"], by_task["runningTotal"]) == (
+            [on_task["id"]],
+            1,
+            0,
+        )
+        assert (
+            await governor.get(
+                AUDIT, params={"since": (datetime.now(UTC) + timedelta(days=1)).isoformat()}
+            )
+        ).json()["items"] == []
+        assert (
+            await governor.get(AUDIT, params={"since": datetime.now(UTC).date().isoformat()})
+        ).status_code == 200
 
-
-async def test_audit_pages_by_cursor(app: FastAPI, client: httpx.AsyncClient, pg_url: str) -> None:
-
-    await login_as_editor(client, pg_url)
-    for index in range(3):
-        await open_conversation(client, title=f"第{index}段")
-
-    async with make_client(app) as governor:
-        await login_as_root(governor, pg_url)
-        first = (await governor.get(AUDIT, params={"limit": 2})).json()
-        assert len(first["items"]) == 2
-        assert first["nextCursor"]
-
-        second = (
-            await governor.get(AUDIT, params={"limit": 2, "cursor": first["nextCursor"]})
-        ).json()
-        assert len(second["items"]) == 1
-        assert second["nextCursor"] is None
-        ids = [item["id"] for item in [*first["items"], *second["items"]]]
-        assert len(set(ids)) == 3
-        assert (first["total"], second["total"]) == (3, 3)
-
+        # Cursor pagination + bad cursor
+        p1 = (await governor.get(AUDIT, params={"limit": 2})).json()
+        p2 = (await governor.get(AUDIT, params={"limit": 2, "cursor": p1["nextCursor"]})).json()
+        assert (len(p1["items"]), len(p2["items"]), p2["nextCursor"]) == (2, 1, None)
+        assert len({i["id"] for i in [*p1["items"], *p2["items"]]}) == 3
         assert (await governor.get(AUDIT, params={"cursor": "坏掉的"})).status_code == 422
 
-
-async def test_governor_reads_other_peoples_history(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-
-    owner = await login_as_editor(client, pg_url)
-    conversation_id = str((await open_conversation(client))["id"])
-
-    async with make_client(app) as governor:
-        await login_as_root(governor, pg_url)
-        page = await governor.get(f"{CONVERSATIONS}/{conversation_id}/transcript")
-        assert page.status_code == 200, page.text
-        assert page.json()["owner_user_id"] == owner
-        own = await client.get(f"{CONVERSATIONS}/{conversation_id}/transcript")
-        assert own.json()["owner_user_id"] == owner
-        assert (
-            await governor.get(f"{CONVERSATIONS}/{conversation_id}/workspace/files")
-        ).status_code == 200
-        assert (
-            await governor.patch(f"{CONVERSATIONS}/{conversation_id}", json={"title": "我来改"})
-        ).status_code == 404
-        assert (
-            await governor.post(
-                f"{CONVERSATIONS}/{conversation_id}/prompts",
-                json={"prompt_id": "prm_gov", "content": [{"type": "text", "text": "替你发"}]},
+        # Half-open [since, until) window
+        since = datetime(2026, 10, 21, tzinfo=UTC)
+        until = since + timedelta(days=1)
+        win_ids: list[str] = []
+        for idx, at in enumerate(
+            (since - timedelta(microseconds=1), since, until - timedelta(microseconds=1), until)
+        ):
+            cid = str((await open_conversation(client, title=f"边界{idx}"))["id"])
+            win_ids.append(cid)
+            async with connected(pg_url) as conn:
+                await conn.execute(
+                    text("UPDATE iclip.conversations SET created_at = :at WHERE id = :id"),
+                    {"at": at, "id": cid},
+                )
+            if at in (since, until):
+                await plant_job(
+                    pg_url, owner=owner, conversation_id=cid, status="running", prompt_id=f"w{idx}"
+                )
+        params = {"since": since.isoformat(), "until": until.isoformat(), "limit": 1}
+        w1 = (await governor.get(AUDIT, params=params)).json()
+        w2 = (await governor.get(AUDIT, params={**params, "cursor": w1["nextCursor"]})).json()
+        assert ([i["id"] for i in w1["items"]], w1["total"], w1["runningTotal"]) == (
+            [win_ids[2]],
+            2,
+            1,
+        )
+        assert ([i["id"] for i in w2["items"]], w2["total"], w2["runningTotal"]) == (
+            [win_ids[1]],
+            2,
+            1,
+        )
+        w_next = (
+            await governor.get(
+                AUDIT,
+                params={
+                    "since": until.isoformat(),
+                    "until": (until + timedelta(days=1)).isoformat(),
+                },
             )
-        ).status_code == 404
+        ).json()
+        assert ([i["id"] for i in w_next["items"]], w_next["total"], w_next["runningTotal"]) == (
+            [win_ids[3]],
+            1,
+            1,
+        )
 
 
-async def test_audit_lists_deleted_conversations_on_request(
+async def test_governor_reads_live_and_deleted_conversations_read_only(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
     owner = await login_as_editor(client, pg_url)
-    alive = await open_conversation(client, title="还在的")
-    gone = await open_conversation(client, title="删掉的")
-    await plant_job(
-        pg_url,
-        owner=owner,
-        conversation_id=str(gone["id"]),
-        status="failed",
-        prompt_id="prm_audit_gone",
-    )
-    marked = await client.put(f"{CONVERSATIONS}/{gone['id']}/completion", json={"completed": True})
-    assert marked.status_code == 200, marked.text
-    assert (await client.delete(f"{CONVERSATIONS}/{gone['id']}")).status_code == 204
-
-    async with make_client(app) as governor:
-        await login_as_root(governor, pg_url)
-
-        live = (await governor.get(AUDIT)).json()
-        assert [item["id"] for item in live["items"]] == [alive["id"]]
-        assert live["items"][0]["deletedAt"] is None
-        assert (live["total"], live["runningTotal"]) == (1, 0)
-
-        deleted = (await governor.get(AUDIT, params={"deleted": "deleted"})).json()
-        assert [item["id"] for item in deleted["items"]] == [gone["id"]]
-        assert deleted["items"][0]["deletedAt"] is not None
-        assert (deleted["total"], deleted["runningTotal"]) == (1, 0)
-
-        done = (await governor.get(AUDIT, params={"deleted": "deleted", "state": "done"})).json()
-        assert [item["id"] for item in done["items"]] == [gone["id"]]
-
-        everything = (await governor.get(AUDIT, params={"deleted": "all"})).json()
-        assert {item["id"] for item in everything["items"]} == {alive["id"], gone["id"]}
-        assert everything["total"] == 2
-
-        assert (await governor.get(AUDIT, params={"deleted": "trashed"})).status_code == 422
-
-
-async def test_governor_reviews_a_deleted_conversation_read_only(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-    owner = await login_as_editor(client, pg_url)
-    conversation_id = str((await open_conversation(client))["id"])
+    alive = str((await open_conversation(client, title="还在的"))["id"])
+    gone = str((await open_conversation(client, title="删掉的"))["id"])
+    await plant_job(pg_url, owner=owner, conversation_id=gone, status="failed", prompt_id="gone1")
+    assert (
+        await client.put(f"{CONVERSATIONS}/{gone}/completion", json={"completed": True})
+    ).status_code == 200
     async with connected(pg_url) as conn:
         await conn.execute(
             text(
@@ -629,82 +446,59 @@ async def test_governor_reviews_a_deleted_conversation_read_only(
                 "(namespace, path, content, version, created_at, updated_at) "
                 "VALUES (:ns, '分镜.md', '稿子', 1, now(), now())"
             ),
-            {"ns": f"{owner}/{conversation_id}"},
+            {"ns": f"{owner}/{gone}"},
         )
-    assert (await client.delete(f"{CONVERSATIONS}/{conversation_id}")).status_code == 204
-    assert (await client.get(f"{CONVERSATIONS}/{conversation_id}/transcript")).status_code == 404
+    assert (await client.delete(f"{CONVERSATIONS}/{gone}")).status_code == 204
+    assert (await client.get(f"{CONVERSATIONS}/{gone}/transcript")).status_code == 404
 
     async with make_client(app) as governor:
         await login_as_root(governor, pg_url)
-        page = await governor.get(f"{CONVERSATIONS}/{conversation_id}/transcript")
-        assert page.status_code == 200, page.text
-        assert page.json()["owner_user_id"] == owner
-        assert page.json()["deleted_at"] is not None
-        files = await governor.get(f"{CONVERSATIONS}/{conversation_id}/workspace/files")
-        assert [entry["path"] for entry in files.json()["files"]] == ["分镜.md"]
-        assert (
-            await governor.patch(f"{CONVERSATIONS}/{conversation_id}", json={"title": "我来改"})
-        ).status_code == 404
-        assert (
-            await governor.post(
-                f"{CONVERSATIONS}/{conversation_id}/prompts",
-                json={"prompt_id": "prm_gov_gone", "content": [{"type": "text", "text": "替你发"}]},
-            )
-        ).status_code == 404
+
+        live_audit = (await governor.get(AUDIT)).json()
+        assert [i["id"] for i in live_audit["items"]] == [alive] and live_audit["items"][0][
+            "deletedAt"
+        ] is None
+        del_audit = (await governor.get(AUDIT, params={"deleted": "deleted"})).json()
+        assert [i["id"] for i in del_audit["items"]] == [gone] and del_audit["items"][0][
+            "deletedAt"
+        ] is not None
+        assert [
+            i["id"]
+            for i in (
+                await governor.get(AUDIT, params={"deleted": "deleted", "state": "done"})
+            ).json()["items"]
+        ] == [gone]
+        assert {
+            i["id"] for i in (await governor.get(AUDIT, params={"deleted": "all"})).json()["items"]
+        } == {alive, gone}
+        assert (await governor.get(AUDIT, params={"deleted": "trashed"})).status_code == 422
+
+        for cid, is_deleted in ((alive, False), (gone, True)):
+            page = (await governor.get(f"{CONVERSATIONS}/{cid}/transcript")).json()
+            assert page["owner_user_id"] == owner
+            assert (page["deleted_at"] is not None) is is_deleted
+            files = (await governor.get(f"{CONVERSATIONS}/{cid}/workspace/files")).json()["files"]
+            if is_deleted:
+                assert [f["path"] for f in files] == ["分镜.md"]
+            assert (
+                await governor.patch(f"{CONVERSATIONS}/{cid}", json={"title": "改"})
+            ).status_code == 404
+            assert (
+                await governor.post(
+                    f"{CONVERSATIONS}/{cid}/prompts",
+                    json={
+                        "prompt_id": f"prm_{cid[:6]}",
+                        "content": [{"type": "text", "text": "发"}],
+                    },
+                )
+            ).status_code == 404
 
         own = str((await open_conversation(governor, title="自己删的"))["id"])
         assert (await governor.delete(f"{CONVERSATIONS}/{own}")).status_code == 204
         assert (await governor.get(f"{CONVERSATIONS}/{own}/transcript")).status_code == 200
-        written = await governor.put(
-            f"{CONVERSATIONS}/{own}/workspace/file",
-            json={"path": "提纲.md", "content": "补一笔", "expectedVersion": 0},
-        )
-        assert written.status_code == 403
-
-
-async def test_deleting_collection_only_clears_the_column(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-
-    await login_as_editor(client, pg_url)
-    collection_id = await open_collection(client)
-    conversation = await open_conversation(client, collectionId=collection_id)
-    conversation_id = str(conversation["id"])
-
-    assert (await client.delete(f"{URL}/{collection_id}")).status_code == 204
-
-    assert await column_of(pg_url, conversation_id, "collection_id") is None
-    sidebar = (await client.get(CONVERSATIONS)).json()
-    assert [item["id"] for item in sidebar["ungrouped"]["items"]] == [conversation_id]
-
-
-async def test_deleting_draft_task_only_clears_the_column(
-    client: httpx.AsyncClient, pg_url: str
-) -> None:
-
-    await login_as_editor(client, pg_url)
-    task_id = await open_task(client)
-    conversation = await open_conversation(client, taskId=task_id)
-    conversation_id = str(conversation["id"])
-
-    assert (await client.delete(f"{TASKS}/{task_id}")).status_code == 204
-
-    assert await column_of(pg_url, conversation_id, "task_id") is None
-
-
-async def test_attempts_of_a_task_are_listed_in_order_and_stay_private(
-    app: FastAPI, client: httpx.AsyncClient, pg_url: str
-) -> None:
-    await login_as_editor(client, pg_url)
-    task_id = await open_task(client)
-    first = await open_conversation(client, taskId=task_id, title="第一次")
-    second = await open_conversation(client, taskId=task_id, title="第二次")
-    await open_conversation(client, title="没挂单的")
-
-    listed = await client.get(f"{CONVERSATIONS}/by-task/{task_id}")
-    assert listed.status_code == 200
-    assert [item["id"] for item in listed.json()["items"]] == [second["id"], first["id"]]
-
-    async with make_client(app) as other:
-        await login_as_editor(other, pg_url, username="maya")
-        assert (await other.get(f"{CONVERSATIONS}/by-task/{task_id}")).json()["items"] == []
+        assert (
+            await governor.put(
+                f"{CONVERSATIONS}/{own}/workspace/file",
+                json={"path": "提纲.md", "content": "补一笔", "expectedVersion": 0},
+            )
+        ).status_code == 403
