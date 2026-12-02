@@ -1,1 +1,1 @@
-export { WorkspaceFilesPanel } from './components/workspace-files-panel'
+export { WorkspaceFilesPanel, WorkspaceFilesView } from './components/workspace-files-panel'

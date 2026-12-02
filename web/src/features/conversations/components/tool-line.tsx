@@ -1,4 +1,4 @@
-import { use, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ToolCallFrame, TranscriptInteraction } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
 import { baseName } from '@/shared/lib/file-kind'
@@ -9,7 +9,6 @@ import {
   frameArtifactId,
   useOpenArtifact,
   useWorkbenchOpenRequest,
-  useWorkspaceFileLink,
   workspacePathOf,
 } from '@/shared/workbench'
 import { CopyButton } from './copy-button'
@@ -26,7 +25,7 @@ import {
   type ToolOutcome,
   type ToolPanel,
 } from './tool-display'
-import { WorkbenchLinksContext } from './workbench-links'
+import { useFileLinks } from './workbench-links'
 
 type ToolLineProps = {
   frame: ToolCallFrame
@@ -43,17 +42,15 @@ export function ToolLine({ backgrounded, frame, interactions }: ToolLineProps) {
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [preview, setPreview] = useState<LightboxMedia | null>(null)
-  const link = useWorkspaceFileLink()
-  const linked = use(WorkbenchLinksContext)
+  const links = useFileLinks()
   const { detail: name, file } = card
-  const openFile =
-    file === undefined || outcome === 'denied' || !linked ? undefined : () => link.open(file)
+  const openFile = file === undefined || outcome === 'denied' ? undefined : () => links.open(file)
 
   const subject =
     name === undefined ? null : openFile === undefined ? (
       <span className="min-w-0 truncate">{name}</span>
     ) : (
-      <FileName name={name} onOpen={openFile} />
+      <FileName name={name} onOpen={openFile} workbench={links.workbench} />
     )
   const approved =
     frame.approvalId !== undefined && interactions.get(frame.approvalId)?.state === 'approved'
@@ -63,7 +60,7 @@ export function ToolLine({ backgrounded, frame, interactions }: ToolLineProps) {
 
   return (
     <div className="flex flex-col">
-      {delegated && linked ? (
+      {delegated && links.workbench ? (
         <DelegatedHead
           icon={card.icon}
           label={card.label}
@@ -112,7 +109,12 @@ export function ToolLine({ backgrounded, frame, interactions }: ToolLineProps) {
                 panel={panel}
                 title={
                   name === undefined || openFile === undefined ? undefined : (
-                    <FileName className="text-chat-message-text" name={name} onOpen={openFile} />
+                    <FileName
+                      className="text-chat-message-text"
+                      name={name}
+                      onOpen={openFile}
+                      workbench={links.workbench}
+                    />
                   )
                 }
               />
@@ -205,10 +207,12 @@ function FileName({
   className,
   name,
   onOpen,
+  workbench,
 }: {
   className?: string
   name: string
   onOpen: () => void
+  workbench: boolean
 }) {
   return (
     <button
@@ -217,7 +221,7 @@ function FileName({
         className,
       )}
       onClick={onOpen}
-      title="在工作台打开"
+      title={workbench ? '在工作台打开' : undefined}
       type="button"
     >
       {name}
@@ -303,8 +307,7 @@ function MatchesBody({
 }
 
 function MatchRow({ match }: { match: SearchMatch }) {
-  const link = useWorkspaceFileLink()
-  const linked = use(WorkbenchLinksContext)
+  const links = useFileLinks()
   const path = workspacePathOf(match.file)
   const content = (
     <>
@@ -316,12 +319,11 @@ function MatchRow({ match }: { match: SearchMatch }) {
       </span>
     </>
   )
-  if (path === undefined || !linked)
-    return <div className="flex items-baseline gap-2">{content}</div>
+  if (path === undefined) return <div className="flex items-baseline gap-2">{content}</div>
   return (
     <button
       className="group/match flex w-full cursor-pointer items-baseline gap-2 rounded-xs text-left ui-focus"
-      onClick={() => link.open(path)}
+      onClick={() => links.open(path)}
       type="button"
     >
       {content}

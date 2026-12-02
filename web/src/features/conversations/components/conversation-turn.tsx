@@ -1,4 +1,4 @@
-import { memo, use } from 'react'
+import { memo } from 'react'
 import type {
   TranscriptInteraction,
   TranscriptTask,
@@ -12,7 +12,6 @@ import { TurnActions } from './turn-actions'
 import { TurnResultList } from './turn-result-list'
 import { turnResults } from './turn-results'
 import { UserBubble } from './user-bubble'
-import { WorkbenchLinksContext } from './workbench-links'
 
 type ConversationTurnProps = {
   turn: TranscriptTurn
@@ -43,7 +42,6 @@ export const ConversationTurn = memo(function ConversationTurn({
   toolTasks,
   turn,
 }: ConversationTurnProps) {
-  const linked = use(WorkbenchLinksContext)
   const settled = isSettled(turn)
   const entries = turn.steps.flatMap((step) => step.frames.map((frame) => ({ frame, step })))
   const lastUserFrameIndex = entries.findLastIndex(
@@ -105,7 +103,7 @@ export const ConversationTurn = memo(function ConversationTurn({
           </ActivityCard>
         ),
       )}
-      {results.length === 0 || !linked ? null : <TurnResultList results={results} />}
+      {results.length === 0 ? null : <TurnResultList results={results} />}
       {settled && copyText !== '' ? (
         <TurnActions
           className={

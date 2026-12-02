@@ -1,7 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
 import { useConversationReadOnly } from '@/shared/transcript/use-conversation-read-only'
 import { useTranscript } from '@/shared/transcript/use-transcript'
 import type { TranscriptItem } from '@/shared/transcript/vendor'
@@ -22,7 +20,8 @@ import { CreateMenu } from './workbench-create'
 import { WorkbenchHeaderSlotContext } from './workbench-header-slot-context'
 import { WorkbenchLayoutContext } from './workbench-layout-context'
 import { WorkbenchRail } from './workbench-rail'
-import { useWorkspaceFiles, workspaceQueryKeys } from './workspace.api'
+import { useWorkspaceFileWatch } from './use-workspace-file-watch'
+import { useWorkspaceFiles } from './workspace.api'
 
 const toolFrames = (items: readonly TranscriptItem[]): WorkbenchFrame[] =>
   items.flatMap((item) =>
@@ -102,8 +101,6 @@ type WorkbenchHostProps = {
 export function WorkbenchHost({ conversationId }: WorkbenchHostProps) {
   const registry = useWorkbenchRegistry()
   const chrome = useShellChrome()
-  const queryClient = useQueryClient()
-  const connection = use(TranscriptConnectionContext)
   const artifactId = useArtifactSearch()
   const openArtifact = useOpenArtifact()
   const files = useWorkspaceFiles(conversationId)
@@ -124,30 +121,7 @@ export function WorkbenchHost({ conversationId }: WorkbenchHostProps) {
   // 标记通过键盘关闭页签，以便在切换后将焦点移至新选中的页签
   const refocusTabRef = useRef(false)
 
-  useEffect(() => {
-    if (connection === null) return undefined
-    return connection.watchSessions((update) => {
-      if (update.kind !== 'reconnected') return
-      void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.all(conversationId) })
-    })
-  }, [connection, conversationId, queryClient])
-
-  useEffect(() => {
-    if (connection === null) return undefined
-    return connection.watchFs(
-      conversationId,
-      [''],
-      (changes) => {
-        void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.files(conversationId) })
-        for (const change of changes) {
-          void queryClient.invalidateQueries({
-            queryKey: workspaceQueryKeys.file(conversationId, change.path),
-          })
-        }
-      },
-      { recursive: true },
-    )
-  }, [connection, conversationId, queryClient])
+  useWorkspaceFileWatch(conversationId)
 
   const artifacts = composeArtifacts(registry, files.data?.files ?? [], frames, readOnly)
   const creation = useArtifactCreation({
