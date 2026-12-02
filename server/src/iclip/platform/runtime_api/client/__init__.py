@@ -8,6 +8,7 @@ from iclip.platform.runtime_api.client.runtime_client import (
     DEFAULT_TIMEOUT,
     AdminFiles,
     AdminResponse,
+    MediaResponse,
     ModelCallResponse,
     RuntimeClient,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "AppEventFrame",
     "AppRejected",
     "EventStream",
+    "MediaResponse",
     "ModelCallResponse",
     "ModelCallTimedOut",
     "RawFrame",

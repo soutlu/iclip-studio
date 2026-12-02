@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from agent_runtime.harness.jobs import JobQueue
-from agent_runtime.harness.step_store_pg import PgStepStore
+from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
 from agent_runtime.harness.transcript.runner import ConversationRunner
 from agent_runtime.harness.transcript.store import TranscriptStore
 from pydantic_ai.messages import ModelMessage
@@ -61,6 +61,7 @@ def delegating_runner(engine: AsyncEngine) -> tuple[ConversationRunner, PgStepSt
         children={WRITER: says("写好了")},
         step_store=step_store,
         live=store,
+        media=PgMediaStore(engine),
     )
     return make_runner(
         engine, agents={AGENT_ID: agent}, step_store=step_store, store=store, context_limits={}

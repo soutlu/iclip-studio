@@ -95,6 +95,11 @@ Agent 聊天记录（Transcript）协议参考了 Kimi Code 的协议结构并�
 - **后台任务列表（`tasks`）**：收到回执时会在 `tasks` 中新增一条 `kind: "tool", detached: true, taskId: toolCallId` 的任务；等拆解结果送达后更新为 `completed` 或 `failed`；如果中途被用户手动停止则记为 `killed`。
 - **完成通知块**：当拆解结果送达时，会在当时的最后一个步骤里插入一条 `role: "user"`、带有相同 `taskId` 的通知块（文案为「已{工具标题}」或「{工具标题} 失败」）。
 
+### 工具返回的图片
+
+- **图片墙条目**：工具卡片 `view` 为 `media_grid` 时，`metadata.items` 的每个条目带 `url` 或 `media_id` 之一（可带 `caption`）。工具返回了图片字节（JPEG、PNG、WebP、GIF）却没给 `metadata` 时，卡片补成以这些图片为条目的图片墙，条目是 `media_id`（图片内容的 sha256 小写十六进制）；卡片的 `output` 里只留图片类型与大小，不带字节。前端把只有 `media_id` 的条目指向下面的取图接口。
+- **取图 `GET /media/{media_id}`**（需 `agent:read`，不按对话鉴权）：`media_id` 不是 64 位小写十六进制返回 `422`，不存在返回 `404`。成功时返回图片字节，`Content-Type` 及 `Cache-Control: private, max-age=31536000, immutable`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox` 原样转自运行时。
+
 ### 订阅
 
 前端通过一条 `WS /ws`（经代理为 `/api/ws`）连接同时订阅多段对话的实时消息（帧结构定义见 [connection.ts](../web/src/shared/transcript/connection.ts)）：

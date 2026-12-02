@@ -17,7 +17,7 @@ from agent_runtime.harness.agents import (
     subagent_profile,
 )
 from agent_runtime.harness.jobs import JobQueue, JobRow
-from agent_runtime.harness.step_store_pg import PgStepStore
+from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
 from agent_runtime.harness.transcript.history import TranscriptHistory
 from agent_runtime.harness.transcript.runner import (
     ConversationRunner,
@@ -176,6 +176,7 @@ def delegating_agent(
     children: Mapping[str, Model],
     step_store: PgStepStore,
     live: TranscriptStore,
+    media: PgMediaStore,
     display: ToolDisplayRegistry = ToolDisplayRegistry.EMPTY,
 ) -> Agent[Any, Any]:
     ledger = discarding_usage_ledger()
@@ -210,7 +211,8 @@ def delegating_agent(
         accepts_deferred=True,
         extra=[
             build_subagents(
-                slots, mirror=SubAgentMirror(live=live, display=display, profiles=profiles)
+                slots,
+                mirror=SubAgentMirror(live=live, media=media, display=display, profiles=profiles),
             )
         ],
     )
@@ -246,6 +248,7 @@ def make_runner(
             {AGENT_ID: MAX_CONTEXT_TOKENS} if context_limits is None else context_limits,
         ),
         store=store,
+        media=PgMediaStore(engine),
         queue=queue,
         snapshots=step_store,
         history=TranscriptHistory(step_store, queue, display, DELEGATE_TOOL),

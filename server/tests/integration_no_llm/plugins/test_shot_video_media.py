@@ -42,6 +42,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RunUsage
+from pydantic_ai_harness.media import FileMediaStore
 from structlog.testing import capture_logs
 
 from iclip.app.shot_media import FrameBoardsAdapter, GridCutsAdapter
@@ -280,7 +281,7 @@ async def test_extracting_frames_puts_the_decode_options_on_the_input(
 
 
 async def test_processing_failure_is_an_error_in_real_agent_live_and_history(
-    media: dict[str, bytes],
+    media: dict[str, bytes], tmp_path: Path
 ) -> None:
     secret_detail = "private-storage-response-with-signature"
     objects = FakeObjects(error=ObjectStoreUnavailable(secret_detail))
@@ -312,7 +313,9 @@ async def test_processing_failure_is_an_error_in_real_agent_live_and_history(
     run_id = "anchor-failed-run"
     prompt = "请生成设定图。"
     store = TranscriptStore()
-    projector = TranscriptEventStream(run_id=run_id, content=(TextContent(text=prompt),))
+    projector = TranscriptEventStream(
+        media=FileMediaStore(tmp_path), run_id=run_id, content=(TextContent(text=prompt),)
+    )
     async with make_client(media) as client:
         tools = make_tools(client, objects, files, generations=generations)
         agent = Agent(

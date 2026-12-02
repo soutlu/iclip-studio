@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 
-const API_BASE_PATH = '/api'
+export const API_BASE_PATH = '/api'
 
 export class UserFacingError extends Error {
   constructor(message: string, options?: ErrorOptions) {

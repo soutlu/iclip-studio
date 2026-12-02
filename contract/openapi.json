@@ -23723,6 +23723,61 @@
         ]
       }
     },
+    "/media/{media_id}": {
+      "get": {
+        "description": "工具卡片图片墙里 ``media_id`` 指向的那张图片。字节、``Content-Type`` 与缓存、安全响应头\n都原样转自运行时。",
+        "operationId": "media_media__media_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Media Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {}
+            },
+            "description": "图片字节"
+          },
+          "404": {
+            "description": "没有这张图片"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "agent:read"
+            ]
+          },
+          {
+            "BearerToken": [
+              "agent:read"
+            ]
+          }
+        ],
+        "summary": "Media",
+        "tags": [
+          "transcript"
+        ]
+      }
+    },
     "/model-providers": {
       "get": {
         "description": "列出已接入的全部模型供应商，包含脱敏密钥、默认密钥与模型列表。",

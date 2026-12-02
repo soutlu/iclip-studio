@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { API_BASE_PATH } from '@/shared/api/client'
 import type { ToolCallFrame, TranscriptInteraction } from '@/shared/transcript/vendor'
 import type { IconName } from '@/shared/icons'
 import { baseName, fileKindOf } from '@/shared/lib/file-kind'
@@ -140,9 +141,17 @@ const searchResultsMeta = z.object({
   truncated: z.boolean(),
 })
 
-const mediaGridMeta = z.object({
-  items: z.array(z.object({ caption: z.string().optional(), url: z.string() })),
-})
+const mediaGridItem = z.union([
+  z.object({ caption: z.string().optional(), url: z.string() }),
+  z
+    .object({ caption: z.string().optional(), media_id: z.string() })
+    .transform(({ caption, media_id }) => ({
+      caption,
+      url: `${API_BASE_PATH}/media/${encodeURIComponent(media_id)}`,
+    })),
+])
+
+const mediaGridMeta = z.object({ items: z.array(mediaGridItem) })
 
 const noteMeta = z.object({
   body: z.literal('none').nullish(),

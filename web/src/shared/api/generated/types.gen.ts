@@ -12296,6 +12296,38 @@ export type McpCallbackUrlMcpServersCallbackUrlGetResponses = {
 export type McpCallbackUrlMcpServersCallbackUrlGetResponse =
   McpCallbackUrlMcpServersCallbackUrlGetResponses[keyof McpCallbackUrlMcpServersCallbackUrlGetResponses]
 
+export type MediaMediaMediaIdGetData = {
+  body?: never
+  path: {
+    /**
+     * Media Id
+     */
+    media_id: string
+  }
+  query?: never
+  url: '/media/{media_id}'
+}
+
+export type MediaMediaMediaIdGetErrors = {
+  /**
+   * 没有这张图片
+   */
+  404: unknown
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type MediaMediaMediaIdGetError = MediaMediaMediaIdGetErrors[keyof MediaMediaMediaIdGetErrors]
+
+export type MediaMediaMediaIdGetResponses = {
+  /**
+   * 图片字节
+   */
+  200: unknown
+}
+
 export type ModelProvidersModelProvidersGetData = {
   body?: never
   path?: never

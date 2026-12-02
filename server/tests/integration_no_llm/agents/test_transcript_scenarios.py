@@ -17,7 +17,7 @@ from agent_runtime.harness.background import (
 )
 from agent_runtime.harness.jobs import JobQueue, JobRow
 from agent_runtime.harness.skills import skill_display_table
-from agent_runtime.harness.step_store_pg import PgStepStore
+from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
 from agent_runtime.harness.transcript.runner import ConversationRunner
 from agent_runtime.harness.transcript.store import TranscriptStore
 from agent_runtime.plugins.workspace.scope import workspace_namespace
@@ -452,6 +452,7 @@ async def test_a_delegation_becomes_its_own_stream(engine: AsyncEngine) -> None:
         children={WRITER: writer},
         step_store=step_store,
         live=store,
+        media=PgMediaStore(engine),
         display=DISPLAYS,
     )
     runner, step_store, queue = make_runner(
