@@ -17,11 +17,22 @@ INFO_BODY = {
 }
 
 
+def _serving(
+    monkeypatch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]
+) -> None:
+    def guarded(**_: object) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr("iclip_video.oss_media.public_client", guarded)
+
+
 def _oss(
+    monkeypatch: pytest.MonkeyPatch,
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     fetch_url: Callable[[str], str] = lambda u: u,
 ) -> OssMediaProbe:
+    _serving(monkeypatch, handler)
     return OssMediaProbe(
         httpx.AsyncClient(transport=httpx.MockTransport(handler)), fetch_url=fetch_url
     )
@@ -37,30 +48,59 @@ def _recording() -> tuple[list[str], Callable[[httpx.Request], httpx.Response]]:
     return asked, ok
 
 
-async def test_the_probe_reads_the_oss_image_info() -> None:
+async def test_the_probe_reads_the_oss_image_info(monkeypatch: pytest.MonkeyPatch) -> None:
     asked, ok = _recording()
 
-    assert await _oss(ok).image_info(IMAGE_URL) == ImageInfo(
+    assert await _oss(monkeypatch, ok).image_info(IMAGE_URL) == ImageInfo(
         media_type="image/jpeg", size_bytes=21839, width=400, height=267
     )
     assert asked == [f"{IMAGE_URL}?x-oss-process=image/info"]
 
 
-async def test_the_probe_asks_the_rewritten_address_for_image_info() -> None:
+async def test_the_probe_asks_the_rewritten_address_for_image_info(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     asked, ok = _recording()
     internal = "https://bucket.oss-ap-southeast-1-internal.aliyuncs.com"
 
     await _oss(
-        ok, fetch_url=rebased_fetch_url("https://bucket.oss-ap-southeast-1.aliyuncs.com", internal)
+        monkeypatch,
+        ok,
+        fetch_url=rebased_fetch_url("https://bucket.oss-ap-southeast-1.aliyuncs.com", internal),
     ).image_info(IMAGE_URL)
 
     assert asked[-1] == f"{internal}/style.jpg?x-oss-process=image/info"
 
 
-async def test_an_unknown_format_keeps_its_own_name() -> None:
+async def test_an_address_not_rewritten_to_the_own_bucket_goes_through_the_guarded_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guarded, ok = _recording()
+    _serving(monkeypatch, ok)
+    plain: list[str] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        plain.append(str(request.url))
+        return httpx.Response(500)
+
+    probe = OssMediaProbe(
+        httpx.AsyncClient(transport=httpx.MockTransport(refuse)),
+        fetch_url=rebased_fetch_url(
+            "https://own.oss-ap-southeast-1.aliyuncs.com",
+            "https://own.oss-ap-southeast-1-internal.aliyuncs.com",
+        ),
+    )
+
+    await probe.image_info(IMAGE_URL)
+
+    assert (guarded, plain) == ([f"{IMAGE_URL}?x-oss-process=image/info"], [])
+
+
+async def test_an_unknown_format_keeps_its_own_name(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (
         await _oss(
-            lambda _: httpx.Response(200, json={**INFO_BODY, "Format": {"value": "bmp"}})
+            monkeypatch,
+            lambda _: httpx.Response(200, json={**INFO_BODY, "Format": {"value": "bmp"}}),
         ).image_info(IMAGE_URL)
     ).media_type == "image/bmp"
 
@@ -92,12 +132,12 @@ def test_only_addresses_under_the_public_base_are_rebased(url: str, fetched: str
     ),
 )
 async def test_an_address_that_cannot_carry_the_info_parameter_is_refused_unasked(
-    bad_url: str,
+    monkeypatch: pytest.MonkeyPatch, bad_url: str
 ) -> None:
     asked, record = _recording()
 
     with pytest.raises(MediaProbeFailed, match="OSS 处理参数") as err:
-        await _oss(record).image_info(bad_url)
+        await _oss(monkeypatch, record).image_info(bad_url)
     assert bad_url not in str(err.value)
     assert asked == []
 
@@ -123,7 +163,7 @@ async def test_an_address_that_cannot_carry_the_info_parameter_is_refused_unaske
     ),
 )
 async def test_an_answer_that_is_not_image_info_is_a_probe_failure(
-    answer: httpx.Response | Exception, match: str
+    monkeypatch: pytest.MonkeyPatch, answer: httpx.Response | Exception, match: str
 ) -> None:
     def respond(_req: httpx.Request) -> httpx.Response:
         if isinstance(answer, Exception):
@@ -131,4 +171,4 @@ async def test_an_answer_that_is_not_image_info_is_a_probe_failure(
         return answer
 
     with pytest.raises(MediaProbeFailed, match=match):
-        await _oss(respond).image_info(IMAGE_URL)
+        await _oss(monkeypatch, respond).image_info(IMAGE_URL)

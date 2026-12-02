@@ -248,6 +248,23 @@ describe('ConversationTurn', () => {
     expect(qBtn('a.md')).toBeNull()
   })
 
+  it('图片墙条目只有 media_id 时从取图接口显示图片', async () => {
+    const mediaId = 'ab'.repeat(32)
+    await renderTurn(
+      turnOf([
+        tool('fx', 'extract_images', {
+          metadata: { items: [{ media_id: mediaId }] },
+          output: '抽出一张图',
+          view: 'media_grid',
+        }),
+      ]),
+    )
+    expect(screen.getByRole('img', { name: '图片' })).toHaveAttribute(
+      'src',
+      `/api/media/${mediaId}`,
+    )
+  })
+
   it('运行隐藏复制、审批态/隐藏待审/活动组自动收起与结果入口、失败轮复制与重试', async () => {
     const user = userEvent.setup()
     const writeText = stubClipboard()

@@ -5362,6 +5362,10 @@ export const zCheckMcpServerMcpServersServerIdCheckPostResponse = zMcpCheckOut
  */
 export const zMcpCallbackUrlMcpServersCallbackUrlGetResponse = zMcpCallbackUrlOut
 
+export const zMediaMediaMediaIdGetPath = z.object({
+  media_id: z.string().regex(/^[0-9a-f]{64}$/),
+})
+
 /**
  * Successful Response
  */

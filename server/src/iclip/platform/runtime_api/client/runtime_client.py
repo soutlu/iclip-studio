@@ -95,6 +95,20 @@ class ModelCallResponse:
     content_type: str | None
 
 
+_MEDIA_HEADERS: Final = (
+    "Content-Type",
+    "Cache-Control",
+    "X-Content-Type-Options",
+    "Content-Security-Policy",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class MediaResponse:
+    content: bytes
+    headers: Mapping[str, str]
+
+
 def _segment(value: str) -> str:
     return quote(value, safe="")
 
@@ -285,6 +299,13 @@ class RuntimeClient:
             "PUT", f"/v1/sessions/{session_id}/files/{_file_path(path)}", owner=owner, body=body
         )
         return _parse(response, _FILE_ENTRY.validate_json)
+
+    async def media(self, media_id: str) -> MediaResponse:
+        response = await self._call("GET", f"/v1/media/{_segment(media_id)}")
+        return MediaResponse(
+            content=response.content,
+            headers={name: response.headers[name] for name in _MEDIA_HEADERS},
+        )
 
     async def agents(self) -> AgentDirectoryOut:
         response = await self._call("GET", "/v1/agents")
@@ -502,4 +523,11 @@ class RuntimeClient:
         raise error_for(response)
 
 
-__all__ = ["DEFAULT_TIMEOUT", "AdminFiles", "AdminResponse", "ModelCallResponse", "RuntimeClient"]
+__all__ = [
+    "DEFAULT_TIMEOUT",
+    "AdminFiles",
+    "AdminResponse",
+    "MediaResponse",
+    "ModelCallResponse",
+    "RuntimeClient",
+]

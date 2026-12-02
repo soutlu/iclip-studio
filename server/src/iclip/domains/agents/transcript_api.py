@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, Protocol
 
 import structlog
-from fastapi import APIRouter, Depends, Path, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Path, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.websockets import WebSocketState
 from pydantic import TypeAdapter, ValidationError
 
@@ -159,6 +159,8 @@ class Conversations(Protocol):
 
 
 ProtocolId = Annotated[str, Path(pattern=r"^[A-Za-z0-9._-]{1,128}$")]
+
+MediaId = Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")]
 
 
 def _canonical_conversation_id(conversation_id: uuid.UUID) -> str:
@@ -497,6 +499,24 @@ def create_transcript_router(
             agent=agent_id,
             stream_epoch=stream_epoch,
         )
+
+    @outer.get(
+        "/media/{media_id}",
+        response_class=Response,
+        responses={
+            200: {"content": {"image/*": {}}, "description": "图片字节"},
+            404: {"description": "没有这张图片"},
+        },
+    )
+    async def media(
+        media_id: MediaId,
+        _principal: Annotated[Principal, require_permission("agent:read")],
+    ) -> Response:
+        """工具卡片图片墙里 ``media_id`` 指向的那张图片。字节、``Content-Type`` 与缓存、安全响应头
+        都原样转自运行时。"""
+
+        found = await runtime.media(media_id)
+        return Response(content=found.content, headers=dict(found.headers))
 
     @outer.websocket("/ws")
     async def subscribe(websocket: WebSocket) -> None:

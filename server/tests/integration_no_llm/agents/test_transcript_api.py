@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime
 
@@ -30,6 +31,56 @@ async def _run_of(pg_url: str, prompt_id: str) -> str:
                 )
             ).scalar_one()
         )
+
+
+PNG = b"\x89PNG\r\n\x1a\n tool picture"
+
+
+async def _stored_image(pg_url: str) -> str:
+    media_id = hashlib.sha256(PNG).hexdigest()
+    async with connected(pg_url) as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO agent_runtime.media (sha256, media_type, bytes, size_bytes)"
+                " VALUES (:sha256, 'image/png', :data, :size)"
+            ),
+            {"sha256": media_id, "data": PNG, "size": len(PNG)},
+        )
+    return media_id
+
+
+async def test_a_reader_gets_a_tool_image_with_its_headers_and_a_missing_one_is_404(
+    app: FastAPI, pg_url: str
+) -> None:
+    media_id = await _stored_image(pg_url)
+
+    async with make_client(app) as reader:
+        await register_and_login(reader)
+        await set_roles_in_db(pg_url, "logan@example.com", ["viewer"])
+        found = await reader.get(f"/media/{media_id}")
+        missing = await reader.get(f"/media/{hashlib.sha256(b'never stored').hexdigest()}")
+
+    assert found.status_code == 200
+    assert found.content == PNG
+    assert found.headers["content-type"] == "image/png"
+    assert found.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert found.headers["x-content-type-options"] == "nosniff"
+    assert found.headers["content-security-policy"] == "sandbox"
+    assert missing.status_code == 404
+
+
+async def test_a_tool_image_is_refused_without_agent_read(app: FastAPI, pg_url: str) -> None:
+    media_id = await _stored_image(pg_url)
+
+    async with make_client(app) as anonymous:
+        unsigned = await anonymous.get(f"/media/{media_id}")
+    async with make_client(app) as outsider:
+        await register_and_login(outsider)
+        await set_roles_in_db(pg_url, "logan@example.com", [])
+        refused = await outsider.get(f"/media/{media_id}")
+
+    assert unsigned.status_code == 401
+    assert refused.status_code == 403
 
 
 async def test_prompt_auth_id_validation_and_attachment_guards(app: FastAPI, pg_url: str) -> None:

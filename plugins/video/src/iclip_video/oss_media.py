@@ -4,7 +4,10 @@ from collections.abc import Callable, Mapping
 
 import httpx
 from agent_runtime.harness.media import image_info_url
+from agent_runtime.outbound.guard import FetchFailed, public_client
 from agent_runtime.plugins.workspace.ports import ImageInfo, MediaProbeFailed
+
+_PUBLIC_TIMEOUT_SECONDS = 10.0
 
 _IMAGE_MEDIA_TYPES: Mapping[str, str] = {
     "jpg": "image/jpeg",
@@ -21,13 +24,18 @@ class OssMediaProbe:
         self._fetch_url = fetch_url
 
     async def image_info(self, url: str) -> ImageInfo:
+        fetch_url = self._fetch_url(url)
         try:
-            info_url = image_info_url(self._fetch_url(url))
+            info_url = image_info_url(fetch_url)
         except ValueError as exc:
             raise MediaProbeFailed("不是能挂 OSS 处理参数的地址") from exc
         try:
-            response = await self._client.get(info_url)
-        except httpx.HTTPError as exc:
+            if fetch_url != url:
+                response = await self._client.get(info_url)
+            else:
+                async with public_client(timeout=_PUBLIC_TIMEOUT_SECONDS) as client:
+                    response = await client.get(info_url)
+        except (httpx.HTTPError, FetchFailed) as exc:
             raise MediaProbeFailed("地址访问不到") from exc
         if response.status_code >= 400:
             raise MediaProbeFailed(f"对方返回 {response.status_code}")
