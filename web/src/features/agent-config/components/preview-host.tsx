@@ -5,10 +5,12 @@ import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
 import { openPreview } from '../agent-previews.api'
 import { CardBadge } from './resource-card'
 
-export type PreviewView = 'chat' | 'trace'
+export type PreviewView = 'chat' | 'trace' | 'files'
 
 export type PreviewConversationProps = {
   agentId: string
+  /** 是否为当前显示的槽位；隐藏的槽位不读取、不订阅工作区文件。 */
+  shown: boolean
   /** 是否预览当前草稿（未选定特定历史版本）。 */
   draft: boolean
   previewId: string | null
@@ -17,6 +19,7 @@ export type PreviewConversationProps = {
   beforeSend: (() => Promise<void>) | undefined
   placeholder: string
   view: PreviewView
+  onViewChange: (view: PreviewView) => void
 }
 
 type Slot = {
@@ -105,12 +108,15 @@ export function PreviewHost({
       <header className="flex h-15 shrink-0 items-stretch gap-2 border-b border-hairline pr-4 pl-5">
         <TabsRoot
           className="flex min-w-0 flex-1"
-          onValueChange={(value) => setView(value === 'trace' ? 'trace' : 'chat')}
+          onValueChange={(value) =>
+            setView(value === 'trace' || value === 'files' ? value : 'chat')
+          }
           value={view}
         >
           <TabsList aria-label="预览内容">
             <TabsTrigger value="chat">测试预览</TabsTrigger>
             <TabsTrigger value="trace">运行过程</TabsTrigger>
+            <TabsTrigger value="files">文件</TabsTrigger>
           </TabsList>
         </TabsRoot>
         {target === null ? null : (
@@ -141,6 +147,7 @@ export function PreviewHost({
                 agentId={slot.agentId}
                 beforeSend={shown && slot.versionId === null ? saveUnsavedDraft : undefined}
                 draft={slot.versionId === null}
+                onViewChange={setView}
                 openPreview={async () => {
                   const id = await openPreview(slot.agentId, slot.versionId)
                   update(slot, { previewId: id })
@@ -148,6 +155,7 @@ export function PreviewHost({
                 }}
                 placeholder={placeholderOf(slot)}
                 previewId={slot.previewId}
+                shown={shown}
                 view={view}
               />
             </div>

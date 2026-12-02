@@ -9,6 +9,7 @@ import { pasteTextIntoComposer } from '@/testing/editor'
 import { loginAs, mockGovernor } from '@/testing/mocks/handlers'
 import { mockMcpConnectionQueries, setMockMcpConnections } from '@/testing/mocks/mcp-connections'
 import { server } from '@/testing/mocks/server'
+import { putMockWorkspaceFile } from '@/testing/mocks/workspace'
 import { renderWithProviders } from '@/testing/render'
 import { FakeTranscriptServer } from '@/testing/transcript-server'
 import { AgentPreviewConversation } from './-agent-preview-conversation'
@@ -25,7 +26,10 @@ const setup = () => {
   const opened: { agentId: string; body: unknown; id: string }[] = []
   const prompts: { conversationId: string; body: PromptBody }[] = []
   const aborts: string[] = []
-  const state: { reply: 'finish' | 'hold' | 'unavailable' } = { reply: 'finish' }
+  const state: {
+    reply: 'finish' | 'hold' | 'unavailable'
+    write?: { path: string; content: string }
+  } = { reply: 'finish' }
 
   const pushTurn = (id: string, body: PromptBody, finish: boolean) => {
     const turn = {
@@ -55,8 +59,21 @@ const setup = () => {
       { meta: { activity: 'turn' }, op: 'meta.merge' },
     ]
     if (finish) {
+      ops.push({ op: 'step.upsert', step, turnId: 't1' })
+      if (state.write !== undefined) {
+        const { content, path } = state.write
+        putMockWorkspaceFile(id, path, content)
+        const write = {
+          display: { content, kind: 'file_io', operation: 'write', path },
+          frameId: 't1.1.f0',
+          kind: 'tool',
+          name: 'write_file',
+          state: 'done',
+          toolCallId: 'call_write',
+        }
+        ops.push({ frame: write, op: 'frame.upsert', stepId: 't1.1', turnId: 't1' })
+      }
       ops.push(
-        { op: 'step.upsert', step, turnId: 't1' },
         { frame, op: 'frame.upsert', stepId: 't1.1', turnId: 't1' },
         { op: 'turn.upsert', turn: { ...turn, endedAt: T1, state: 'completed' } },
         { op: 'prompt.upsert', prompt: { ...prompt, finishedAt: T1, status: 'completed' } },
@@ -214,5 +231,67 @@ describe('Agent 配置页的测试预览', () => {
     const abortUrl = `/api/conversations/${b.opened[0]?.id}/prompts/${b.prompts[1]?.body.prompt_id}:abort`
     await waitFor(() => expect(b.aborts).toEqual([abortUrl]))
     expect(b.opened).toHaveLength(1)
+  })
+})
+
+describe('测试预览的「文件」页签', () => {
+  const DIR = '竞品调研'
+  const NAME = '猫咪印花网面一脚蹬_亚马逊竞品调研.md'
+  const report = { content: '## 竞品概览\n\n主打网面透气与猫咪印花', path: `${DIR}/${NAME}` }
+  const tab = (name: string) => within(pv()).getByRole('tab', { name })
+
+  it('还没有测试对话时是空态，有了对话后列出这段对话写的文件，点开能看到内容，文件变化时跟着刷新', async () => {
+    const b = setup()
+    b.state.write = report
+    const user = await renderPage(b.fake)
+
+    await user.click(tab('文件'))
+    expect(tab('文件')).toHaveAttribute('aria-selected', 'true')
+    expect(await within(pv()).findByText('暂无文件')).toBeVisible()
+
+    await user.click(tab('测试预览'))
+    await send(user, '整理竞品调研')
+    await waitFor(() => expect(shown(REPLY)).toHaveLength(1))
+    await user.click(tab('文件'))
+    await user.click(await within(pv()).findByRole('treeitem', { name: NAME }))
+    expect(await within(pv()).findByRole('heading', { name: report.path })).toBeVisible()
+    expect(await within(pv()).findByText('主打网面透气与猫咪印花')).toBeVisible()
+
+    const id = b.opened[0]?.id ?? ''
+    const added = `${DIR}/差评汇总.md`
+    putMockWorkspaceFile(id, report.path, '## 竞品概览\n\n补充了价格带')
+    putMockWorkspaceFile(id, added, '尺码偏小')
+    b.fake.broadcast({
+      payload: {
+        changes: [
+          { change: 'modified', path: report.path },
+          { change: 'created', path: added },
+        ],
+      },
+      session_id: id,
+      timestamp: T1,
+      type: 'event.fs.changed',
+    })
+    expect(await within(pv()).findByText('补充了价格带')).toBeVisible()
+    await user.click(btn(pv(), '返回文件列表'))
+    expect(await within(pv()).findByRole('treeitem', { name: '差评汇总.md' })).toBeVisible()
+  })
+
+  it('点对话里工具行的文件名，切到「文件」并打开那份文件', async () => {
+    const b = setup()
+    b.state.write = report
+    const user = await renderPage(b.fake)
+
+    await send(user, '整理竞品调研')
+    await waitFor(() => expect(shown(REPLY)).toHaveLength(1))
+    const results = within(pv()).getByRole('list', { name: '本轮结果' })
+    const toolName = within(pv())
+      .getAllByRole('button', { name: NAME })
+      .find((button) => !results.contains(button))
+    await user.click(toolName as HTMLElement)
+
+    expect(tab('文件')).toHaveAttribute('aria-selected', 'true')
+    expect(await within(pv()).findByRole('heading', { name: report.path })).toBeVisible()
+    expect(await within(pv()).findByText('主打网面透气与猫咪印花')).toBeVisible()
   })
 })

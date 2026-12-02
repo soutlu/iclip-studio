@@ -38,7 +38,7 @@ import { useKeepPlaceOnPrepend } from './use-keep-place-on-prepend'
 import { useToolTasks } from './use-tool-tasks'
 import { PromptQueue } from './prompt-queue'
 import { UserBubble } from './user-bubble'
-import { WorkbenchLinksContext } from './workbench-links'
+import { OpenFileContext } from './workbench-links'
 import { WorkingIndicator } from './working-indicator'
 
 const STICK_THRESHOLD_PX = 80
@@ -74,7 +74,8 @@ export type ConversationTimelineProps = {
   placeholder?: string | undefined
   overlay?: ReactNode
   inlineSendError?: boolean | undefined
-  workbench?: boolean | undefined
+  /** 对话旁没有工作台时用它打开工作区文件，同时不提供子代理面板入口；不传时文件链接进工作台。 */
+  openFile?: ((path: string) => void) | undefined
   connections?: McpConnectionsScope | undefined
 }
 
@@ -90,11 +91,11 @@ export function ConversationTimeline({
   inlineSendError = false,
   onForked,
   openConversation,
+  openFile,
   overlay,
   placeholder,
   readOnly,
   sourceLink,
-  workbench = true,
 }: ConversationTimelineProps) {
   const { loadOlder, refresh, view } = useTranscript(conversationId)
   const { state: local, store: localPrompts } = useLocalPrompts(conversationId)
@@ -261,7 +262,7 @@ export function ConversationTimeline({
     )
 
   return (
-    <WorkbenchLinksContext value={workbench}>
+    <OpenFileContext value={openFile ?? null}>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           aria-hidden={overlaid ? true : undefined}
@@ -443,6 +444,6 @@ export function ConversationTimeline({
           )}
         </div>
       </div>
-    </WorkbenchLinksContext>
+    </OpenFileContext>
   )
 }
