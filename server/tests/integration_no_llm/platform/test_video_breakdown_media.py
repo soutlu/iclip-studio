@@ -142,9 +142,13 @@ async def test_the_silent_video_is_a_single_video_stream_at_a_constant_ten_fps(
 async def test_a_variable_frame_rate_source_comes_out_at_one_frame_every_tenth_of_a_second(
     tmp_path: Path, sample_videos: dict[str, bytes]
 ) -> None:
-    assert len(intervals(await frame_times(sample_videos["vfr.mp4"], tmp_path, "src.mp4"))) > 1
+    source_times = await frame_times(sample_videos["vfr.mp4"], tmp_path, "src.mp4")
+    assert len(intervals(source_times)) > 1
     split = await split_sample(sample_videos, tmp_path, "vfr.mp4")
-    assert intervals(await frame_times(split.video, tmp_path, "out.mp4")) == {0.1}
+    times = await frame_times(split.video, tmp_path, "out.mp4")
+    assert intervals(times) == {0.1}
+    # 时间轴没被拉伸或压缩：首尾仍落在原片的首尾。
+    assert (times[0], times[-1]) == pytest.approx((source_times[0], source_times[-1]), abs=0.1)
 
 
 async def test_a_source_over_the_pixel_limit_is_scaled_down_keeping_its_aspect_ratio(
