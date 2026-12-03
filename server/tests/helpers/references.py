@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.app.final_cut_translation import ArkFinalCutTranslator, build_final_cut_translator
 from iclip.app.library_tagging import ArkTagger, build_library_tagger
-from iclip.app.reference_breakdown import ArkVideoBreakdowns
+from iclip.app.reference_breakdown import ReferenceVideoBreakdowns
 from iclip.app.reference_test_video import TEST_VIDEO_MODEL
 from iclip.config import RuntimeConfig
 from iclip.config.models import IclipStudioSection
@@ -20,8 +20,8 @@ from iclip.domains.references.models import MeasuredAudio, ReferenceKind, TestVi
 from iclip.domains.references.test_prompt import TestPrompt
 from iclip.platform.media.errors import MediaError
 from iclip.platform.runtime_api.client import RuntimeClient
-from iclip.platform.video_breakdown.model import BREAKDOWN_MODEL, ArkBreakdownModel
-from iclip.platform.video_breakdown.ports import SampledVideo
+from iclip.platform.video_breakdown.model import QwenBreakdownModel
+from iclip.platform.video_breakdown.ports import SplitVideo
 from iclip.platform.video_breakdown.service import BreakdownRunner
 from tests.helpers.app import TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.generation import MemoryObjectStore, config_with_media
@@ -152,8 +152,18 @@ def tag_answer(answer: Mapping[str, Sequence[TagSelection]] = DEFAULT_TAGS) -> h
     )
 
 
+def stream_answer(*events: Mapping[str, Any]) -> httpx.Response:
+    """把这些事件写成 Responses 接口的 SSE 响应，拆解的答复是这个形状。"""
+
+    body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+    return httpx.Response(200, text=body, headers={"Content-Type": "text/event-stream"})
+
+
 def breakdown_answer(document: str = DOCUMENT) -> httpx.Response:
-    return httpx.Response(200, json=responses_body(document))
+    return stream_answer(
+        {"type": "response.output_text.delta", "delta": document},
+        {"type": "response.completed", "response": {"status": "completed"}},
+    )
 
 
 def model_unavailable() -> httpx.Response:
@@ -166,7 +176,9 @@ def model_unavailable() -> httpx.Response:
     )
 
 
-class FakeArk:
+class FakeModelCalls:
+    """运行时模型调用接口的替身：百炼的请求是拆解，答 ``breakdown``；其余（方舟的打标与翻译）答 ``tag``。"""
+
     def __init__(self, *, breakdown: Answer | None = None, tag: Answer | None = None) -> None:
         self.breakdown: Answer = breakdown if breakdown is not None else breakdown_answer()
         self.tag: Answer = tag if tag is not None else tag_answer()
@@ -178,52 +190,57 @@ class FakeArk:
         call = json.loads(request.content)
         call["read_timeout"] = request.extensions["timeout"]["read"]
         self.calls.append(call)
-        payload = call["payload"]
-        self.requests.append(payload)
-        answer = self.tag if "text" in payload else self.breakdown
+        self.requests.append(call["payload"])
+        answer = self.breakdown if _is_breakdown(call) else self.tag
         if isinstance(answer, Exception):
             raise answer
         return answer
 
     @property
     def breakdown_calls(self) -> int:
-        return sum(1 for one in self.requests if "text" not in one)
+        return sum(1 for call in self.calls if _is_breakdown(call))
 
     @property
     def tag_requests(self) -> list[dict[str, Any]]:
-        return [one for one in self.requests if "text" in one]
+        return [call["payload"] for call in self.calls if not _is_breakdown(call)]
 
 
-class FakeSampler:
+def _is_breakdown(call: Mapping[str, Any]) -> bool:
+    return (call["declaration"], call["model"]) == ("bailian", "qwen3.8-omni-flash")
+
+
+class FakeSplitter:
     def __init__(self, *, broken: bool = False) -> None:
         self.broken = broken
 
-    async def sample_up_to(self, video_url: str, *, max_seconds: float) -> SampledVideo | None:
+    async def split(self, video_url: str) -> SplitVideo:
         if self.broken:
             raise MediaError("取不到这条视频")
-        return SampledVideo(frames=(b"jpeg",), audio=None)
+        return SplitVideo(video=b"silent-mp4", audio=None)
 
 
-def ark_runtime(ark: FakeArk) -> RuntimeClient:
-    """调运行时模型调用接口的客户端，答复由 ``ark`` 给出。"""
+def model_runtime(models: FakeModelCalls) -> RuntimeClient:
+    """调运行时模型调用接口的客户端，答复由 ``models`` 给出。"""
 
     return RuntimeClient(
-        "http://runtime.test", "app-key-test-0123456789", transport=httpx.MockTransport(ark)
+        "http://runtime.test", "app-key-test-0123456789", transport=httpx.MockTransport(models)
     )
 
 
-def ark_translator(ark: FakeArk) -> ArkFinalCutTranslator:
-    return build_final_cut_translator(ark_runtime(ark))
+def ark_translator(models: FakeModelCalls) -> ArkFinalCutTranslator:
+    return build_final_cut_translator(model_runtime(models))
 
 
-def ark_pipeline(
-    ark: FakeArk, *, sampler: FakeSampler | None = None
-) -> tuple[ArkVideoBreakdowns, ArkTagger]:
-    runtime = ark_runtime(ark)
+def model_pipeline(
+    models: FakeModelCalls, *, splitter: FakeSplitter | None = None
+) -> tuple[ReferenceVideoBreakdowns, ArkTagger]:
+    runtime = model_runtime(models)
     breakdown = BreakdownRunner(
-        model=ArkBreakdownModel(runtime, model=BREAKDOWN_MODEL), sampler=sampler or FakeSampler()
+        model=QwenBreakdownModel(runtime),
+        splitter=splitter or FakeSplitter(),
+        objects=MemoryObjectStore(),
     )
-    return ArkVideoBreakdowns(breakdown), build_library_tagger(runtime)
+    return ReferenceVideoBreakdowns(breakdown), build_library_tagger(runtime)
 
 
 async def plant_user(engine: AsyncEngine, name: str) -> uuid.UUID:
@@ -311,22 +328,23 @@ __all__ = [
     "DOCUMENT",
     "FIXED_PEAKS",
     "VIDEO",
-    "FakeArk",
-    "FakeSampler",
+    "FakeModelCalls",
+    "FakeSplitter",
     "FixedMeasurements",
     "NoMediaSources",
     "NoTestVideos",
-    "ark_pipeline",
-    "ark_runtime",
     "ark_translator",
     "breakdown_answer",
     "config_with_studio",
     "config_with_studio_and_media",
+    "model_pipeline",
+    "model_runtime",
     "model_unavailable",
     "plant_reference",
     "plant_user",
     "reference_row",
     "responses_body",
+    "stream_answer",
     "tag_answer",
     "upload_audio",
     "upload_video",

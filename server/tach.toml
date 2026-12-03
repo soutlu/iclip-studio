@@ -39,10 +39,15 @@ depends_on = ["iclip.platform.runtime_api"]
 path = "iclip.platform.shot_media"
 depends_on = ["iclip.platform.media"]
 
-# 视频拆解：抽帧取音轨与方舟模型适配器（经运行时服务的模型调用接口），供参考视频的拆解、资料库打标与 final-cut 翻译使用。
+# 视频拆解：剥出静音视频与音轨、暂存为临时公开对象，经运行时服务的模型调用接口调百炼模型拆解参考视频；另有方舟文本调用，供资料库打标与 final-cut 翻译使用。
 [[modules]]
 path = "iclip.platform.video_breakdown"
-depends_on = ["iclip.common", "iclip.platform.media", "iclip.platform.runtime_api"]
+depends_on = [
+    "iclip.common",
+    "iclip.platform.media",
+    "iclip.platform.object_store",
+    "iclip.platform.runtime_api",
+]
 
 [[modules]]
 path = "iclip.config"

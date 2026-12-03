@@ -14,17 +14,20 @@ from iclip.domains.references.models import (
     BreakdownFailed,
 )
 from iclip.domains.references.service import ReferenceService
-from iclip.platform.media.codec import MediaCodec
 from iclip.platform.media.errors import MediaError
 from iclip.platform.media.fetch import MediaDownloads
 from iclip.platform.runtime_api.client import RuntimeClient
-from iclip.platform.video_breakdown.media import FfmpegVideoSampler
-from iclip.platform.video_breakdown.model import BREAKDOWN_MODEL, ArkBreakdownModel
-from iclip.platform.video_breakdown.ports import BreakdownError, BreakdownModelUnavailable
+from iclip.platform.video_breakdown.media import FfmpegVideoSplitter
+from iclip.platform.video_breakdown.model import QwenBreakdownModel
+from iclip.platform.video_breakdown.ports import (
+    BreakdownError,
+    BreakdownModelUnavailable,
+    TemporaryObjects,
+)
 from iclip.platform.video_breakdown.service import BreakdownRunner
 
 
-class ArkVideoBreakdowns:
+class ReferenceVideoBreakdowns:
     def __init__(self, breakdown: BreakdownRunner) -> None:
         self._breakdown = breakdown
 
@@ -60,15 +63,18 @@ class ReferenceBreakdownsAdapter:
 
 
 def build_reference_breakdown(
-    runtime: RuntimeClient, downloads: MediaDownloads, codec: MediaCodec
-) -> ArkVideoBreakdowns:
-    model = ArkBreakdownModel(runtime, model=BREAKDOWN_MODEL)
-    breakdown = BreakdownRunner(model=model, sampler=FfmpegVideoSampler(downloads, codec))
-    return ArkVideoBreakdowns(breakdown)
+    runtime: RuntimeClient, downloads: MediaDownloads, objects: TemporaryObjects
+) -> ReferenceVideoBreakdowns:
+    breakdown = BreakdownRunner(
+        model=QwenBreakdownModel(runtime),
+        splitter=FfmpegVideoSplitter(downloads),
+        objects=objects,
+    )
+    return ReferenceVideoBreakdowns(breakdown)
 
 
 __all__ = [
-    "ArkVideoBreakdowns",
     "ReferenceBreakdownsAdapter",
+    "ReferenceVideoBreakdowns",
     "build_reference_breakdown",
 ]

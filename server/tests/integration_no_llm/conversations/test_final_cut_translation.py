@@ -21,7 +21,12 @@ from tests.helpers.app import make_client, make_runtime_config
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
 from tests.helpers.model_groups import MKT, set_model_group_in_db, with_model_groups
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
-from tests.helpers.references import FakeArk, ark_translator, model_unavailable, responses_body
+from tests.helpers.references import (
+    FakeModelCalls,
+    ark_translator,
+    model_unavailable,
+    responses_body,
+)
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
 
 URL = "/conversations"
@@ -29,13 +34,13 @@ ENTRIES = [{"id": "c2", "text": "第二句"}, {"id": "c1", "text": "第一句\n�
 
 
 @pytest.fixture
-def ark() -> FakeArk:
-    return FakeArk()
+def ark() -> FakeModelCalls:
+    return FakeModelCalls()
 
 
 @pytest.fixture
 async def translate_app(
-    base_env: None, engine: AsyncEngine, ark: FakeArk, tmp_path: Path
+    base_env: None, engine: AsyncEngine, ark: FakeModelCalls, tmp_path: Path
 ) -> FastAPI:
     built = build_backed_app(
         with_model_groups(make_runtime_config(), [MKT]),
@@ -68,7 +73,7 @@ async def translate(client: httpx.AsyncClient, conversation_id: str) -> httpx.Re
 
 
 async def test_translation_order_model_groups_validation_and_upstream_errors(
-    client: httpx.AsyncClient, ark: FakeArk, pg_url: str
+    client: httpx.AsyncClient, ark: FakeModelCalls, pg_url: str
 ) -> None:
     owner = await login_as_editor(client, pg_url)
     mine = await open_conversation(client)
@@ -141,7 +146,7 @@ async def test_translation_order_model_groups_validation_and_upstream_errors(
 
 
 async def test_only_the_owner_of_a_live_conversation_translates(
-    translate_app: FastAPI, client: httpx.AsyncClient, ark: FakeArk, pg_url: str
+    translate_app: FastAPI, client: httpx.AsyncClient, ark: FakeModelCalls, pg_url: str
 ) -> None:
     await login_as_editor(client, pg_url)
     mine = await open_conversation(client)

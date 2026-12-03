@@ -52,6 +52,16 @@ def test_takes_elements_and_each_shots_lens_picture_and_sound() -> None:
         assert all(d in shot.prompt for d in details)
 
 
+def test_a_breakdown_with_a_shooting_and_editing_section_still_builds() -> None:
+    shooting = "# 拍摄与剪辑\n\n- **摄影**：手持跟拍\n- **剪辑**：快切\n- **影调**：暖色\n"
+    prompt = build_test_prompt(f"{ELEMENTS}\n{TIMELINE}\n{shooting}\n{ANALYSIS}")
+
+    script = parse_shot_prompt(prompt.text)
+    assert script is not None
+    assert [s.timestamps for s in script.timeline] == [(0, 2.4), (2.4, 6.8), (6.8, 9.25)]
+    assert all(x not in prompt.text for x in ("手持跟拍", "快切", "暖色"))
+
+
 def test_leaves_out_bgm_packaging_and_analysis() -> None:
     prompt = build_test_prompt(DOCUMENT)
 

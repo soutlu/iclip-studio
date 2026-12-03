@@ -14,9 +14,9 @@ from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.pg import connected, reset_database, truncate_clean
 from tests.helpers.references import (
     DOCUMENT,
-    FakeArk,
-    ark_pipeline,
+    FakeModelCalls,
     config_with_studio,
+    model_pipeline,
     upload_video,
 )
 from tests.helpers.tagging import tag_id
@@ -38,8 +38,8 @@ async def test_breakdowns_and_tagging_run_in_the_app_lifespan_without_media_gene
         await reset_database(conn)
         await truncate_clean(conn, ("procrastinate_jobs", "procrastinate_workers"), cascade=True)
     bucket = MemoryObjectStore()
-    ark = FakeArk()
-    breakdowns, tagger = ark_pipeline(ark)
+    ark = FakeModelCalls()
+    breakdowns, tagger = model_pipeline(ark)
     engine = build_engine(migrated_pg)
     app = build_app(
         config_with_studio(),

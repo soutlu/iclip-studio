@@ -10,7 +10,6 @@ from fastapi import FastAPI
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.config.models import IclipStudioSection
 from iclip.domains.generation.infra_sql import SqlGenerationRepository
 from iclip.domains.generation.models import GenerationJob, GenerationOutput
 from iclip.platform.media.codec import SOFTWARE
@@ -18,9 +17,9 @@ from tests.helpers.app import OBJECT_STORE_KEYS, make_client, make_runtime_confi
 from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.generation import MemoryObjectStore, make_job, trial_request, video_request
 from tests.helpers.references import (
-    FakeArk,
-    ark_pipeline,
+    FakeModelCalls,
     config_with_studio,
+    model_pipeline,
     plant_reference,
     plant_user,
     reference_row,
@@ -46,7 +45,7 @@ def studio_app(
 ) -> FastAPI:
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
-    breakdowns, tagger = ark_pipeline(FakeArk())
+    breakdowns, tagger = model_pipeline(FakeModelCalls())
     return build_backed_app(
         config_with_studio(),
         engine=engine,
@@ -237,33 +236,6 @@ async def test_video_reference_permissions_tags_retagging_and_viewer(
     )
     assert (await http.post(f"{tpath}/tagging")).status_code == 409
     assert (await http.put(f"{tpath}/tags", json={"tagIds": []})).status_code == 409
-
-
-async def test_without_an_object_store_uploads_are_off_but_reruns_still_work(
-    base_env: None, engine: AsyncEngine, migrated_pg: str
-) -> None:
-    breakdowns, tagger = ark_pipeline(FakeArk())
-    app = build_backed_app(
-        make_runtime_config().model_copy(update={"iclip_studio": IclipStudioSection()}),
-        engine=engine,
-        queue_connector=InMemoryConnector(),
-        reference_breakdowns=breakdowns,
-        library_tagger=tagger,
-        media_codec=SOFTWARE,
-    )
-    async with make_client(app) as client:
-        await login_as(client, migrated_pg, "maya", "editor")
-        maya = uuid.UUID((await client.get("/users/me")).json()["user"]["id"])
-        reference_id = await plant_reference(
-            engine, owner=maya, status="failed", error_code="model_call_failed"
-        )
-        listed = await client.get("/references/videos")
-        created = await client.post("/references/videos", json={"uploadId": str(uuid.uuid4())})
-        rerun = await client.post(f"/references/videos/{reference_id}/breakdowns")
-
-    assert (listed.status_code, listed.json()["canUpload"]) == (200, False)
-    assert created.status_code == 405
-    assert rerun.status_code == 200 and rerun.json()["breakdownStatus"] == "pending"
 
 
 async def test_without_breakdown_configured_only_reads_are_mounted(

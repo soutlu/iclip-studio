@@ -16,19 +16,32 @@ class BreakdownModelUnavailable(BreakdownError):
 
 
 @dataclass(frozen=True, slots=True)
-class SampledVideo:
-    frames: tuple[bytes, ...]
+class SplitVideo:
+    video: bytes
+    """去掉音轨的视频，视频流与原片相同。"""
 
     audio: bytes | None
+    """单声道 mp3 音轨；原片没有音轨时为 ``None``。"""
 
 
-class VideoSampler(Protocol):
-    async def sample_up_to(self, video_url: str, *, max_seconds: float) -> SampledVideo | None: ...
+class VideoSplitter(Protocol):
+    async def split(self, video_url: str) -> SplitVideo: ...
+
+
+class TemporaryObjects(Protocol):
+    """拆解期间暂存静音视频与音轨的公开对象存储。"""
+
+    async def put_public_object(
+        self, *, object_key: str, content: bytes, content_type: str
+    ) -> str: ...
+
+    async def delete_object(self, object_key: str) -> None: ...
 
 
 __all__ = [
     "BreakdownError",
     "BreakdownModelUnavailable",
-    "SampledVideo",
-    "VideoSampler",
+    "SplitVideo",
+    "TemporaryObjects",
+    "VideoSplitter",
 ]
