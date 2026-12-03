@@ -18,7 +18,7 @@ services:
       - ./configs:/app/configs:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # 本地视频处理（合成、拆解剥离音轨、分镜取帧）在启动期自动探测编码器：可用则启用 NVIDIA 硬件加速，否则回退软件编码。
+    # 本地视频处理（合成、拆解转码、分镜取帧）在启动期自动探测编码器：可用则启用 NVIDIA 硬件加速，否则回退软件编码。
     # 宿主机须安装 NVIDIA 驱动与 NVIDIA Container Toolkit，无 GPU 宿主机请移除本段，否则容器无法启动；
     # capabilities 中的 video 用于挂载 libnvidia-encode / libnvcuvid，缺失时 NVENC 不可用。
     deploy:

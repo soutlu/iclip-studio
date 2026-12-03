@@ -45,7 +45,7 @@
 | 目录 | 职责说明 |
 |---|---|
 | `domains/` | 各业务模块（用户权限、对话、生成任务、参考资产、资料库、标签、需求单、上传、审计等）的业务逻辑、接口路由与数据库操作（`infra_sql.py`） |
-| `platform/` | 通用技术底座：数据库连接池、OSS 对象存储、ffmpeg 音视频处理与硬件加速探测（`platform/media/`）、视频抽帧拼板与九宫格切图（`platform/shot_media/`）、视频拆解的剥音轨、临时对象暂存与百炼调用适配及方舟文本调用适配（`platform/video_breakdown/`）、基于 `httpx-secure` 的公网出网客户端与下载器（[platform/outbound/](../server/src/iclip/platform/outbound/__init__.py)）、运行时客户端与接口形状（`platform/runtime_api/`）、统一错误映射与管理接口转发（`platform/runtime_admin.py`） |
+| `platform/` | 通用技术底座：数据库连接池、OSS 对象存储、ffmpeg 音视频处理与硬件加速探测（`platform/media/`）、视频抽帧拼板与九宫格切图（`platform/shot_media/`）、视频拆解的静音视频转码与音轨提取、临时对象暂存与百炼调用适配及方舟文本调用适配（`platform/video_breakdown/`）、基于 `httpx-secure` 的公网出网客户端与下载器（[platform/outbound/](../server/src/iclip/platform/outbound/__init__.py)）、运行时客户端与接口形状（`platform/runtime_api/`）、统一错误映射与管理接口转发（`platform/runtime_admin.py`） |
 | `common/` | 跨层共用的基础枚举与纯函数规则（如生成任务类型、状态枚举、领域错误类、地址判定） |
 | `config/` | 配置文件模型（[config/models.py](../server/src/iclip/config/models.py)）、环境变量解析与功能开启条件检查 |
 | `app/` | 组合根（[app/bootstrap.py](../server/src/iclip/app/bootstrap.py)）以及连接不同业务模块或跨服务调用的适配器 |
@@ -137,7 +137,7 @@
    - **配音（`dubbing`）与合成语音（`speech`）**：共用独立通道与 `SpeechSynthesizer` 协议（[generation/dubbing.py](../server/src/iclip/domains/generation/dubbing.py)、[generation/speech.py](../server/src/iclip/domains/generation/speech.py)）。参考音频截取、逐句变速/截尾与等长音轨拼接均在本地由 ffmpeg 完成；逐句语音合成调用千问 TTS `qwen-audio-3.1-tts-next`（参考音频以 data URI 传入并在提示词中以 `@voice1` 引用，音色台词仅落库不发上游；未配置 `media_generation.speech` 时提交接口返回 `422`）。
    - **成片导出（`whole_film`）**：独立通道，转发给[成片渲染服务](#成片渲染服务)处理。
 2. **参考视频拆解队列（`domains/references/`，队列名 `references`）**：
-   - 调用 `BreakdownRunner`：本地用 ffmpeg 把原片剥成静音视频（视频流不重编码）与单声道 mp3 音轨，暂存为 OSS 上的两个临时公开对象，经运行时 `/v1/model-calls/responses` 把两个地址交给阿里云百炼模型生成拆解报告，调用结束后不论成败都删除临时对象；成功后自动排入 AI 打标任务。
+   - 调用 `BreakdownRunner`：本地用 ffmpeg 把原片转成静音视频（按启动时选定的编码器重编码为 10fps 恒定帧率，单帧超过 655360 像素的等比缩小）与单声道 mp3 音轨，暂存为 OSS 上的两个临时公开对象，经运行时 `/v1/model-calls/responses` 把两个地址交给阿里云百炼模型生成拆解报告，调用结束后不论成败都删除临时对象；成功后自动排入 AI 打标任务。
    - **错误分类与超时**：后台未启用模型映射为 `model_unavailable`；429 / 5xx / 网络异常 / 流式响应中断或未正常完成 / 临时对象上传失败映射为可重试的 `model_call_failed`；其余 4xx / 超时 / 凭证被拒映射为 `model_failed`；定时任务每分钟扫描并将运行超 20 分钟的任务强制收尾为 `timeout`。
 3. **资料库 AI 打标队列（`domains/tagging/`，队列名 `tagging`）**：
    - 读取拆解报告或 `treatment.md`，将开启 `auto_fill=ai` 的维度动态拼装为 JSON Schema 经运行时调用火山方舟模型打标，在单事务内整组替换 AI 维度标签（人工维度不变）；定时任务每分钟将超 10 分钟未完的任务收尾为 `timeout`。

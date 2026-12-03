@@ -215,7 +215,7 @@ def _require_ffmpeg(required: bool) -> None:
     if required and not ffmpeg_available():
         raise RuntimeError(
             "PATH 中未找到 ffmpeg/ffprobe：取帧与出图需用于抽帧切格，视频裁剪拼接需用于分段合成，"
-            "视频拆解需用于剥离音轨"
+            "视频拆解需用于转码静音视频与提取音轨"
         )
 
 
@@ -570,7 +570,9 @@ def build_app(
             raise RuntimeError("视频拆解已启用但对象存储未配置；resolve_settings 应当已拒绝该配置")
         breakdown_setup = BreakdownSetup(
             breakdowns=reference_breakdowns
-            or build_reference_breakdown(runtime_client, model_url_downloads, public_objects),
+            or build_reference_breakdown(
+                runtime_client, model_url_downloads, public_objects, codec
+            ),
             model_group_of=model_group_of,
             connector=connector,
             concurrency=breakdown_concurrency,

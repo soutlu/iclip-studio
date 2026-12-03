@@ -3,32 +3,57 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Final
 
+from iclip.platform.media.codec import MediaCodec
 from iclip.platform.media.fetch import MAX_VIDEO_BYTES, MediaDownloads, fetched
 from iclip.platform.media.probe import has_audio_stream
 from iclip.platform.media.process import ENCODE_TIMEOUT_SECONDS, check_output, run
 from iclip.platform.video_breakdown.ports import SplitVideo
 
+VIDEO_FPS: Final = 10
+
+# 百炼服务端单帧封顶就是这个数：再大会被它缩回来，再小是白丢细节。它的 /responses 不认请求里的
+# max_pixels，所以缩放在本地做。
+VIDEO_MAX_PIXELS: Final = 655_360
+
+_OVER: Final = f"gt(iw*ih,{VIDEO_MAX_PIXELS})"
+_SHRINK: Final = f"sqrt({VIDEO_MAX_PIXELS}/(iw*ih))"
+# 宽高都向下取偶数：面积不会超上限，编码器也不会因奇数尺寸失败；不超上限的只取偶、不放大。
+_FILTER: Final = (
+    f"fps={VIDEO_FPS},"
+    f"scale=w='if({_OVER},trunc(iw*{_SHRINK}/2)*2,trunc(iw/2)*2)'"
+    f":h='if({_OVER},trunc(ih*{_SHRINK}/2)*2,trunc(ih/2)*2)'"
+)
+
 
 class FfmpegVideoSplitter:
-    def __init__(self, downloads: MediaDownloads) -> None:
+    def __init__(self, downloads: MediaDownloads, codec: MediaCodec) -> None:
         self._downloads = downloads
+        self._codec = codec
 
     async def split(self, video_url: str) -> SplitVideo:
         client, url = self._downloads.target(video_url)
         async with fetched(client, url, max_bytes=MAX_VIDEO_BYTES, suffix=".mp4") as source:
-            return await split_file(source)
+            return await split_file(source, codec=self._codec)
 
 
-async def split_file(source: Path) -> SplitVideo:
-    """把本地视频拆成静音视频（视频流不重编码）和单声道 mp3 音轨；读不了时抛 ``MediaError``。"""
+async def split_file(source: Path, *, codec: MediaCodec) -> SplitVideo:
+    """把本地视频拆成静音视频和单声道 mp3 音轨；读不了时抛 ``MediaError``。
+
+    静音视频用 ``codec`` 重编码为 ``VIDEO_FPS`` 恒定帧率（第 k 帧正好在 k/``VIDEO_FPS`` 秒），
+    单帧超过 ``VIDEO_MAX_PIXELS`` 像素的等比缩小。
+    """
 
     with TemporaryDirectory(prefix="iclip-breakdown-") as tmp:
         silent = Path(tmp) / "silent.mp4"
         await run(
             [
-                "ffmpeg", "-v", "error", "-y", "-i", str(source),
-                "-map", "0:v:0", "-an", "-c:v", "copy", "-movflags", "+faststart", str(silent),
+                "ffmpeg", "-v", "error", "-y", *codec.decode, "-i", str(source),
+                "-map", "0:v:0", "-an", "-vf", _FILTER,
+                # codec.encode 的 GOP 无限长，每秒强制一个关键帧。
+                *codec.encode, "-force_key_frames", "expr:gte(t,n_forced)",
+                "-movflags", "+faststart", str(silent),
             ],
             timeout=ENCODE_TIMEOUT_SECONDS,
         )  # fmt: skip
@@ -53,4 +78,4 @@ def _read(silent: Path, audio: Path | None) -> SplitVideo:
     )
 
 
-__all__ = ["FfmpegVideoSplitter", "split_file"]
+__all__ = ["VIDEO_FPS", "VIDEO_MAX_PIXELS", "FfmpegVideoSplitter", "split_file"]

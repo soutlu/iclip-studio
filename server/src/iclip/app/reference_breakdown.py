@@ -14,6 +14,7 @@ from iclip.domains.references.models import (
     BreakdownFailed,
 )
 from iclip.domains.references.service import ReferenceService
+from iclip.platform.media.codec import MediaCodec
 from iclip.platform.media.errors import MediaError
 from iclip.platform.media.fetch import MediaDownloads
 from iclip.platform.runtime_api.client import RuntimeClient
@@ -63,11 +64,14 @@ class ReferenceBreakdownsAdapter:
 
 
 def build_reference_breakdown(
-    runtime: RuntimeClient, downloads: MediaDownloads, objects: TemporaryObjects
+    runtime: RuntimeClient,
+    downloads: MediaDownloads,
+    objects: TemporaryObjects,
+    codec: MediaCodec,
 ) -> ReferenceVideoBreakdowns:
     breakdown = BreakdownRunner(
         model=QwenBreakdownModel(runtime),
-        splitter=FfmpegVideoSplitter(downloads),
+        splitter=FfmpegVideoSplitter(downloads, codec),
         objects=objects,
     )
     return ReferenceVideoBreakdowns(breakdown)
