@@ -19,11 +19,12 @@ VIDEO_MAX_PIXELS: Final = 655_360
 
 _OVER: Final = f"gt(iw*ih,{VIDEO_MAX_PIXELS})"
 _SHRINK: Final = f"sqrt({VIDEO_MAX_PIXELS}/(iw*ih))"
-# 宽高都向下取偶数：面积不会超上限，编码器也不会因奇数尺寸失败；不超上限的只取偶、不放大。
+# 超上限的缩小后宽高各自向下取 32 的倍数：百炼每 32×32 像素算一个 token，对上它的网格免得它再缩一次。
+# 不超上限的只取偶数（编码器不收奇数尺寸）、不放大。
 _FILTER: Final = (
     f"fps={VIDEO_FPS},"
-    f"scale=w='if({_OVER},trunc(iw*{_SHRINK}/2)*2,trunc(iw/2)*2)'"
-    f":h='if({_OVER},trunc(ih*{_SHRINK}/2)*2,trunc(ih/2)*2)'"
+    f"scale=w='if({_OVER},trunc(iw*{_SHRINK}/32)*32,trunc(iw/2)*2)'"
+    f":h='if({_OVER},trunc(ih*{_SHRINK}/32)*32,trunc(ih/2)*2)'"
 )
 
 
@@ -42,7 +43,7 @@ async def split_file(source: Path, *, codec: MediaCodec) -> SplitVideo:
     """把本地视频拆成静音视频和单声道 mp3 音轨；读不了时抛 ``MediaError``。
 
     静音视频用 ``codec`` 重编码为 ``VIDEO_FPS`` 恒定帧率（第 k 帧正好在 k/``VIDEO_FPS`` 秒），
-    单帧超过 ``VIDEO_MAX_PIXELS`` 像素的等比缩小。
+    单帧超过 ``VIDEO_MAX_PIXELS`` 像素的缩小到上限以内，宽高取 32 的倍数。
     """
 
     with TemporaryDirectory(prefix="iclip-breakdown-") as tmp:

@@ -151,15 +151,13 @@ async def test_a_variable_frame_rate_source_comes_out_at_one_frame_every_tenth_o
     assert (times[0], times[-1]) == pytest.approx((source_times[0], source_times[-1]), abs=0.1)
 
 
-async def test_a_source_over_the_pixel_limit_is_scaled_down_keeping_its_aspect_ratio(
+async def test_a_source_over_the_pixel_limit_is_scaled_down_onto_the_32_pixel_grid(
     tmp_path: Path, sample_videos: dict[str, bytes]
 ) -> None:
     split = await split_sample(sample_videos, tmp_path, "tall.mp4")
     (video,) = await streams_of(split.video, tmp_path, "out.mp4")
-    width, height = video["width"], video["height"]
-    assert width % 2 == 0 and height % 2 == 0
-    assert width * height <= 655_360
-    assert width / height == pytest.approx(720 / 1280, abs=0.005)
+    # 720×1280 按 655360 的面积上限缩到约 607×1079，各边再向下取 32 的倍数。
+    assert (video["width"], video["height"]) == (576, 1056)
 
 
 async def test_a_source_within_the_pixel_limit_keeps_its_size(
