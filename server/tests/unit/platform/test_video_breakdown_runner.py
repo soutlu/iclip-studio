@@ -163,7 +163,7 @@ def test_the_payload_is_the_fixed_omni_request(run: Run) -> None:
                         "type": "input_video",
                         "video_url": f"{CDN}/{silent}",
                         "fps": 10.0,
-                        "max_pixels": 262144,
+                        "max_pixels": 655360,
                     },
                     {"type": "input_audio", "audio_url": f"{CDN}/{audio}", "format": "mp3"},
                     {"type": "input_text", "text": USER_MESSAGE},

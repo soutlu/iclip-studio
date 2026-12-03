@@ -39,7 +39,7 @@ depends_on = ["iclip.platform.runtime_api"]
 path = "iclip.platform.shot_media"
 depends_on = ["iclip.platform.media"]
 
-# 视频拆解：剥出静音视频与音轨、暂存为临时公开对象，经运行时服务的模型调用接口调百炼模型拆解参考视频；另有方舟文本调用，供资料库打标与 final-cut 翻译使用。
+# 视频拆解：把原片转成 10fps 恒定帧率、单帧不超过 655360 像素的静音视频并提取音轨、暂存为临时公开对象，经运行时服务的模型调用接口调百炼模型拆解参考视频；另有方舟文本调用，供资料库打标与 final-cut 翻译使用。
 [[modules]]
 path = "iclip.platform.video_breakdown"
 depends_on = [

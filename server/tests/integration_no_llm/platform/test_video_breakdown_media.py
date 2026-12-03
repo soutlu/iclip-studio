@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -9,23 +10,33 @@ from typing import Any
 import httpx
 import pytest
 
+from iclip.platform.media.codec import SOFTWARE, MediaCodec
 from iclip.platform.media.errors import MediaError
 from iclip.platform.media.fetch import MediaDownloads
 from iclip.platform.media.process import ffmpeg_available, run
 from iclip.platform.video_breakdown.media import FfmpegVideoSplitter, split_file
+from iclip.platform.video_breakdown.ports import SplitVideo
 from tests.helpers.fetch_url import rewriting
-from tests.helpers.media import synthesize_video
+from tests.helpers.media import BROKEN_DECODE, CODECS, local_codec, synthesize_video
 from tests.helpers.media_server import serving
 
 pytestmark = pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
 OWN_BASE = "https://cdn.test"
+
+BROKEN_ENCODE = MediaCodec(
+    name="broken-encode",
+    hardware=False,
+    decode=SOFTWARE.decode,
+    encode=("-c:v", "no-such-encoder"),
+    concurrency=1,
+)
 
 
 @pytest.fixture(scope="module")
 def sample_videos() -> dict[str, bytes]:
     with TemporaryDirectory(prefix="breakdown-fixture-") as tmp:
         root = Path(tmp)
-        av = synthesize_video(root / "av.mp4", size="320x240", seconds=2, audio=True)
+        av = synthesize_video(root / "av.mp4", size="320x240", seconds=2, audio=True, rate=25)
         # 合成的音轨本来就是单声道，另做一份立体声的才看得出拆出来的音轨被混成了单声道。
         subprocess.run(
             [
@@ -35,11 +46,26 @@ def sample_videos() -> dict[str, bytes]:
             check=True,
             capture_output=True,
         )  # fmt: skip
+        # 帧间隔交替 0.06 / 0.14 秒的变帧率素材；毫秒时基才保得住这些时间戳。
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10",
+                "-t", "2", "-vf", "settb=1/1000,setpts='(N/10-mod(N,2)*0.04)/TB'",
+                "-fps_mode", "passthrough", "-enc_time_base:v", "1/1000",
+                "-video_track_timescale", "1000", "-pix_fmt", "yuv420p", str(root / "vfr.mp4"),
+            ],
+            check=True,
+            capture_output=True,
+        )  # fmt: skip
         return {
             "av.mp4": av,
             "stereo.mp4": (root / "stereo.mp4").read_bytes(),
+            "vfr.mp4": (root / "vfr.mp4").read_bytes(),
             "silent.mp4": synthesize_video(
                 root / "silent.mp4", size="320x240", seconds=1, audio=False
+            ),
+            "tall.mp4": synthesize_video(
+                root / "tall.mp4", size="720x1280", seconds=1, audio=False
             ),
         }
 
@@ -49,14 +75,38 @@ async def streams_of(content: bytes, tmp_path: Path, name: str) -> list[dict[str
     path.write_bytes(content)
     stdout = await run(
         [
-            "ffprobe", "-v", "error", "-count_frames",
-            "-show_entries",
-            "stream=codec_type,codec_name,nb_read_frames,channels,sample_rate",
+            "ffprobe", "-v", "error", "-show_entries",
+            "stream=codec_type,codec_name,channels,sample_rate,width,height",
             "-of", "json", str(path),
         ],
         timeout=30,
     )  # fmt: skip
     return json.loads(stdout)["streams"]
+
+
+async def frame_times(content: bytes, tmp_path: Path, name: str) -> list[float]:
+    path = tmp_path / name
+    path.write_bytes(content)
+    stdout = await run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "frame=pts_time", "-of", "json", str(path),
+        ],
+        timeout=30,
+    )  # fmt: skip
+    return [float(frame["pts_time"]) for frame in json.loads(stdout)["frames"]]
+
+
+def intervals(times: list[float]) -> set[float]:
+    return {round(later - earlier, 2) for earlier, later in pairwise(times)}
+
+
+async def split_sample(
+    sample_videos: dict[str, bytes], tmp_path: Path, name: str, codec: MediaCodec = SOFTWARE
+) -> SplitVideo:
+    source = tmp_path / name
+    source.write_bytes(sample_videos[name])
+    return await split_file(source, codec=codec)
 
 
 def unused_client() -> httpx.AsyncClient:
@@ -77,30 +127,69 @@ def own_bucket_downloads(
     )
 
 
-async def test_the_silent_video_keeps_the_video_stream_as_is_without_audio(
+@pytest.mark.parametrize("codec_name", list(CODECS))
+async def test_the_silent_video_is_a_single_video_stream_at_a_constant_ten_fps(
+    codec_name: str, tmp_path: Path, sample_videos: dict[str, bytes]
+) -> None:
+    split = await split_sample(sample_videos, tmp_path, "av.mp4", local_codec(codec_name))
+    streams = await streams_of(split.video, tmp_path, "out.mp4")
+    assert [stream["codec_type"] for stream in streams] == ["video"]
+    times = await frame_times(split.video, tmp_path, "out.mp4")
+    # 源片 25fps、2 秒，10fps 下应正好 20 帧，第 k 帧在 k/10 秒。
+    assert times == pytest.approx([k / 10 for k in range(20)], abs=0.002)
+
+
+async def test_a_variable_frame_rate_source_comes_out_at_one_frame_every_tenth_of_a_second(
     tmp_path: Path, sample_videos: dict[str, bytes]
 ) -> None:
-    source = sample_videos["av.mp4"]
-    av = tmp_path / "av.mp4"
-    av.write_bytes(source)
-    split = await split_file(av)
-    streams = await streams_of(source, tmp_path, "src.mp4")
-    original = [stream for stream in streams if stream["codec_type"] == "video"]
-    assert len(streams) == 2 and len(original) == 1
-    assert await streams_of(split.video, tmp_path, "out.mp4") == original
+    source_times = await frame_times(sample_videos["vfr.mp4"], tmp_path, "src.mp4")
+    assert len(intervals(source_times)) > 1
+    split = await split_sample(sample_videos, tmp_path, "vfr.mp4")
+    times = await frame_times(split.video, tmp_path, "out.mp4")
+    assert intervals(times) == {0.1}
+    # 时间轴没被拉伸或压缩：首尾仍落在原片的首尾。
+    assert (times[0], times[-1]) == pytest.approx((source_times[0], source_times[-1]), abs=0.1)
+
+
+async def test_a_source_over_the_pixel_limit_is_scaled_down_keeping_its_aspect_ratio(
+    tmp_path: Path, sample_videos: dict[str, bytes]
+) -> None:
+    split = await split_sample(sample_videos, tmp_path, "tall.mp4")
+    (video,) = await streams_of(split.video, tmp_path, "out.mp4")
+    width, height = video["width"], video["height"]
+    assert width % 2 == 0 and height % 2 == 0
+    assert width * height <= 655_360
+    assert width / height == pytest.approx(720 / 1280, abs=0.005)
+
+
+async def test_a_source_within_the_pixel_limit_keeps_its_size(
+    tmp_path: Path, sample_videos: dict[str, bytes]
+) -> None:
+    split = await split_sample(sample_videos, tmp_path, "av.mp4")
+    (video,) = await streams_of(split.video, tmp_path, "out.mp4")
+    assert (video["width"], video["height"]) == (320, 240)
+
+
+@pytest.mark.parametrize(
+    ("codec", "bad_value"),
+    [(BROKEN_DECODE, "no-such-accel"), (BROKEN_ENCODE, "no-such-encoder")],
+    ids=["decode", "encode"],
+)
+async def test_the_injected_codec_is_used(
+    codec: MediaCodec, bad_value: str, tmp_path: Path, sample_videos: dict[str, bytes]
+) -> None:
+    with pytest.raises(MediaError, match=bad_value):
+        await split_sample(sample_videos, tmp_path, "silent.mp4", codec)
 
 
 async def test_the_audio_track_is_mono_16k_mp3(
     tmp_path: Path, sample_videos: dict[str, bytes]
 ) -> None:
-    source = sample_videos["stereo.mp4"]
-    stereo = tmp_path / "stereo.mp4"
-    stereo.write_bytes(source)
-    streams = await streams_of(source, tmp_path, "src.mp4")
+    streams = await streams_of(sample_videos["stereo.mp4"], tmp_path, "src.mp4")
     assert [(s["channels"], s["sample_rate"]) for s in streams if s["codec_type"] == "audio"] == [
         (2, "48000")
     ]
-    split = await split_file(stereo)
+    split = await split_sample(sample_videos, tmp_path, "stereo.mp4")
     assert split.audio is not None
     (audio,) = await streams_of(split.audio, tmp_path, "out.mp3")
     assert (audio["codec_type"], audio["codec_name"], audio["channels"], audio["sample_rate"]) == (
@@ -114,9 +203,7 @@ async def test_the_audio_track_is_mono_16k_mp3(
 async def test_a_video_without_audio_has_no_audio_track(
     tmp_path: Path, sample_videos: dict[str, bytes]
 ) -> None:
-    silent = tmp_path / "silent.mp4"
-    silent.write_bytes(sample_videos["silent.mp4"])
-    split = await split_file(silent)
+    split = await split_sample(sample_videos, tmp_path, "silent.mp4")
     assert split.audio is None and split.video
 
 
@@ -124,7 +211,7 @@ async def test_a_file_that_is_not_a_video_cannot_be_split(tmp_path: Path) -> Non
     junk = tmp_path / "junk.mp4"
     junk.write_bytes(b"not a video at all")
     with pytest.raises(MediaError):
-        await split_file(junk)
+        await split_file(junk, codec=SOFTWARE)
 
 
 async def test_an_own_bucket_address_is_fetched_from_the_bucket(
@@ -135,7 +222,9 @@ async def test_an_own_bucket_address_is_fetched_from_the_bucket(
         httpx.AsyncClient() as internal,
         unused_client() as public,
     ):
-        splitter = FfmpegVideoSplitter(own_bucket_downloads(internal, public, server.base_url))
+        splitter = FfmpegVideoSplitter(
+            own_bucket_downloads(internal, public, server.base_url), SOFTWARE
+        )
         split = await splitter.split(f"{OWN_BASE}/iclip/agent/ref.mp4")
     assert split.video and split.audio is not None
     assert {delivery.target for delivery in server.deliveries} == {"iclip/agent/ref.mp4"}
@@ -155,6 +244,8 @@ async def test_an_outside_address_is_fetched_through_the_public_client(
         unused_client() as internal,
         httpx.AsyncClient(transport=httpx.MockTransport(outside)) as public,
     ):
-        splitter = FfmpegVideoSplitter(own_bucket_downloads(internal, public, "http://127.0.0.1:9"))
+        splitter = FfmpegVideoSplitter(
+            own_bucket_downloads(internal, public, "http://127.0.0.1:9"), SOFTWARE
+        )
         split = await splitter.split(url)
     assert asked == [url] and split.video and split.audio is not None
