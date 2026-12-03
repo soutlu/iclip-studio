@@ -38,6 +38,12 @@ class MediaPaths:
     def transition_clip(self, *, job_id: uuid.UUID) -> str:
         return f"{OSS_ROOT}/transition-inputs/{job_id}/clip.mp4"
 
+    def breakdown_silent_video(self, *, run_id: uuid.UUID) -> str:
+        return f"{OSS_ROOT}/breakdown-tmp/{run_id}/silent.mp4"
+
+    def breakdown_audio(self, *, run_id: uuid.UUID) -> str:
+        return f"{OSS_ROOT}/breakdown-tmp/{run_id}/audio.mp3"
+
     def whole_film(self, *, job_id: uuid.UUID) -> str:
         return f"{OSS_ROOT}/whole-films/{job_id}.mp4"
 

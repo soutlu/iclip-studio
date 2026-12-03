@@ -17,7 +17,7 @@ from iclip.app.library_tagging import (
     parse_tag_answer,
 )
 from iclip.domains.tagging.models import TaggingFailed, TagNode
-from tests.helpers.references import FakeArk, ark_pipeline, tag_answer
+from tests.helpers.references import FakeModelCalls, model_pipeline, tag_answer
 
 
 def node(name: str, *children: TagNode, guide: str | None = None, ai: bool = False) -> TagNode:
@@ -255,8 +255,8 @@ def test_anything_off_list_or_malformed_fails_as_model_failed(
 
 
 async def test_the_call_sends_the_text_with_the_request_built_for_these_dimensions() -> None:
-    ark = FakeArk(tag=tag_answer({"d1": ["拖鞋"]}))
-    _, tagger = ark_pipeline(ark)
+    ark = FakeModelCalls(tag=tag_answer({"d1": ["拖鞋"]}))
+    _, tagger = model_pipeline(ark)
     assert await tagger.tag("一段拆解", [CATEGORY], model_group="mkt") == (
         ids_of(CATEGORY)["拖鞋"],
     )
@@ -275,7 +275,7 @@ async def test_the_call_sends_the_text_with_the_request_built_for_these_dimensio
 
 
 async def test_an_unreachable_model_fails_as_a_call_failure() -> None:
-    _, failing = ark_pipeline(FakeArk(tag=httpx.ConnectError("refused")))
+    _, failing = model_pipeline(FakeModelCalls(tag=httpx.ConnectError("refused")))
     with pytest.raises(TaggingFailed) as err:
         await failing.tag("一段拆解", [CATEGORY], model_group=None)
     assert err.value.code == "model_call_failed"

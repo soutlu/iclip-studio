@@ -304,6 +304,9 @@ def test_the_object_store_section_turns_it_on_and_needs_both_keys(
     [
         pytest.param(VALID + MEDIA + DEFAULT, "object_store", id="media-without-object-store"),
         pytest.param(
+            VALID + "iclip_studio: {}\n", "object_store", id="studio-without-object-store"
+        ),
+        pytest.param(
             VALID + RENDER_YAML,
             r"object_store.*media_generation|media_generation.*object_store",
             id="render-without-either",
@@ -348,9 +351,11 @@ def test_preview_origin_is_read_as_a_bare_origin(
 def test_breakdown_concurrency_is_read_as_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    core_env(monkeypatch)
+    media_env(monkeypatch)
     settings = resolve_settings(
-        load_runtime_config(write(tmp_path, VALID + "iclip_studio:\n  breakdown_concurrency: 3\n"))
+        load_runtime_config(
+            write(tmp_path, VALID + OBJECT_STORE + "iclip_studio:\n  breakdown_concurrency: 3\n")
+        )
     )
     assert settings.iclip_studio is not None and settings.iclip_studio.breakdown_concurrency == 3
 

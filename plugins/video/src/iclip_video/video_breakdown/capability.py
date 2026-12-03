@@ -60,7 +60,7 @@ class VideoBreakdown(AbstractCapability[AgentDepsT]):
 class VideoBreakdownPlugin(CapPlugin[AgentDepsT], CombinedCapability[AgentDepsT]):
     label = "视频拆解"
     summary = (
-        "拆解视频的出场元素、逐镜时间线与整片分析；与资料库共用同一份拆解结果，"
+        "拆解视频的出场元素、逐镜时间线、拍摄与剪辑和整片分析；与资料库共用同一份拆解结果，"
         "已拆解视频直接复用，未拆解视频在后台执行拆解。"
     )
 
@@ -108,7 +108,7 @@ class VideoBreakdownToolset(FunctionToolset[AgentDepsT]):
         )
 
     async def breakdown_video(self, ctx: RunContext[AgentDepsT], video_url: str) -> str:
-        """拆解输入视频，返回结构化拆解文档路径，文档中详细列出输入视频的出场元素、逐镜时间线和整片分析。
+        """拆解输入视频，返回结构化拆解文档路径，文档中详细列出输入视频的出场元素、逐镜时间线、拍摄与剪辑和整片分析。
 
         Args:
             video_url: 参考视频地址。

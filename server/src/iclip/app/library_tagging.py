@@ -21,8 +21,8 @@ from iclip.domains.tagging.models import (
 )
 from iclip.platform.runtime_api.client import RuntimeClient
 from iclip.platform.runtime_api.file_store.namespace import namespace_for
-from iclip.platform.video_breakdown.model import ArkBreakdownModel
 from iclip.platform.video_breakdown.ports import BreakdownError, BreakdownModelUnavailable
+from iclip.platform.video_breakdown.text_model import ArkTextModel
 
 TAG_MODEL: Final = "doubao-seed-2-1-lite-260915"
 
@@ -180,7 +180,7 @@ def parse_tag_answer(raw: str, request: TagRequest) -> tuple[uuid.UUID, ...]:
 
 
 class ArkTagger:
-    def __init__(self, model: ArkBreakdownModel) -> None:
+    def __init__(self, model: ArkTextModel) -> None:
         self._model = model
 
     async def tag(
@@ -245,7 +245,7 @@ class LibrarySourceText:
 
 
 def build_library_tagger(runtime: RuntimeClient) -> ArkTagger:
-    return ArkTagger(ArkBreakdownModel(runtime, model=TAG_MODEL))
+    return ArkTagger(ArkTextModel(runtime, model=TAG_MODEL))
 
 
 __all__ = [

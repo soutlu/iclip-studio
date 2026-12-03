@@ -739,9 +739,16 @@ def _resolve_qwen_service(section: QwenServiceSection | None) -> ResolvedQwenSer
     )
 
 
-def _resolve_iclip_studio(section: IclipStudioSection | None) -> ResolvedIclipStudio | None:
+def _resolve_iclip_studio(
+    section: IclipStudioSection | None, *, object_store_on: bool
+) -> ResolvedIclipStudio | None:
     if section is None:
         return None
+    if not object_store_on:
+        raise RuntimeError(
+            "已配置 iclip_studio 段但缺失 object_store 段：视频拆解要把静音视频和音轨暂存为本系统"
+            "公开对象供模型读取。请补充 object_store 配置段"
+        )
     return ResolvedIclipStudio(breakdown_concurrency=section.breakdown_concurrency)
 
 
@@ -802,7 +809,9 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
         media_generation=media_generation,
         model_groups=tuple(name for name in model_groups if name != _DEFAULT_MODEL_GROUP),
         shot_video=config.shot_video is not None,
-        iclip_studio=_resolve_iclip_studio(config.iclip_studio),
+        iclip_studio=_resolve_iclip_studio(
+            config.iclip_studio, object_store_on=object_store is not None
+        ),
         product_catalog=_resolve_product_catalog(config.product_catalog),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,

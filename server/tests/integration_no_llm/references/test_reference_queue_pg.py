@@ -17,16 +17,16 @@ from iclip.domains.references.service import ReferenceService
 from tests.helpers.model_groups import MKT, GroupBook
 from tests.helpers.references import (
     DOCUMENT,
-    FakeArk,
-    FakeSampler,
+    FakeModelCalls,
+    FakeSplitter,
     NoMediaSources,
     NoTestVideos,
-    ark_pipeline,
+    model_pipeline,
     model_unavailable,
     plant_reference,
     plant_user,
     reference_row,
-    responses_body,
+    stream_answer,
 )
 from tests.helpers.tagging import (
     RecordingTaggingQueue,
@@ -56,8 +56,10 @@ def make_queue(
     )
 
 
-def ark_breakdowns(ark: FakeArk, *, sampler: FakeSampler | None = None) -> VideoBreakdowns:
-    return ark_pipeline(ark, sampler=sampler)[0]
+def fake_breakdowns(
+    models: FakeModelCalls, *, splitter: FakeSplitter | None = None
+) -> VideoBreakdowns:
+    return model_pipeline(models, splitter=splitter)[0]
 
 
 async def pending_row(
@@ -78,12 +80,12 @@ async def test_breakdown_success_requester_group_rerun_and_missing_entry(
     rex = await plant_user(engine, "rex")
 
     # Writes document, queues tagging without touching tags
-    ark = FakeArk()
+    models = FakeModelCalls()
     tagging = RecordingTaggingQueue()
     ref_id, entry_id, tags = await pending_row(
         engine, owner=owner, video_url="https://cdn.example.test/ok.mp4"
     )
-    await make_queue(engine, ark_breakdowns(ark), tagging).run_breakdown(str(ref_id))
+    await make_queue(engine, fake_breakdowns(models), tagging).run_breakdown(str(ref_id))
     row = await reference_row(engine, ref_id)
     assert (row["breakdown_status"], row["document"], row["error_code"], row["version"]) == (
         "completed",
@@ -91,14 +93,14 @@ async def test_breakdown_success_requester_group_rerun_and_missing_entry(
         None,
         2,
     )
-    assert ark.breakdown_calls == 1 and ark.tag_requests == []
+    assert models.breakdown_calls == 1 and models.tag_requests == []
     entry = await entry_of(engine, ref_id)
     assert (entry["tag_status"], entry["tags"], tagging.enqueued) == ("pending", tags, [entry_id])
 
     # Requester model_group routing (requester's group vs default when requester is None)
     groups = GroupBook({owner: "owners_group", rex: MKT})
     for idx, (requester, expected) in enumerate(((rex, MKT), (None, None))):
-        group_ark = FakeArk()
+        group_models = FakeModelCalls()
         rid = await plant_reference(
             engine,
             owner=owner,
@@ -108,9 +110,9 @@ async def test_breakdown_success_requester_group_rerun_and_missing_entry(
             document=None,
         )
         await make_queue(
-            engine, ark_breakdowns(group_ark), RecordingTaggingQueue(), groups=groups
+            engine, fake_breakdowns(group_models), RecordingTaggingQueue(), groups=groups
         ).run_breakdown(str(rid))
-        assert [call["model_group"] for call in group_ark.calls] == [expected]
+        assert [call["model_group"] for call in group_models.calls] == [expected]
 
     # Rerun doesn't queue tagging until breakdown finishes
     rerun_ref = await plant_reference(
@@ -118,7 +120,7 @@ async def test_breakdown_success_requester_group_rerun_and_missing_entry(
     )
     rerun_entry = await plant_entry(engine, rerun_ref, status="failed", error="model_failed")
     rerun_tagging = RecordingTaggingQueue()
-    queue = make_queue(engine, ark_breakdowns(FakeArk()), rerun_tagging)
+    queue = make_queue(engine, fake_breakdowns(FakeModelCalls()), rerun_tagging)
     references = ReferenceService(
         SqlReferenceStore(engine),
         sources=NoMediaSources(),
@@ -145,7 +147,7 @@ async def test_breakdown_success_requester_group_rerun_and_missing_entry(
         document=None,
     )
     no_entry_tagging = RecordingTaggingQueue()
-    await make_queue(engine, ark_breakdowns(FakeArk()), no_entry_tagging).run_breakdown(
+    await make_queue(engine, fake_breakdowns(FakeModelCalls()), no_entry_tagging).run_breakdown(
         str(no_entry_ref)
     )
     created_entry = await entry_of(engine, no_entry_ref)
@@ -157,34 +159,31 @@ async def test_failed_breakdowns_record_error_codes_and_preserve_old_document_an
     engine: AsyncEngine,
 ) -> None:
     owner = await plant_user(engine, "maya")
-    cases: tuple[tuple[FakeArk, FakeSampler | None, str], ...] = (
-        (FakeArk(), FakeSampler(broken=True), "video_unreadable"),
-        (FakeArk(breakdown=httpx.Response(503, text="busy")), None, "model_call_failed"),
-        (FakeArk(breakdown=httpx.Response(429, text="slow down")), None, "model_call_failed"),
-        (FakeArk(breakdown=httpx.ConnectError("refused")), None, "model_call_failed"),
-        (FakeArk(breakdown=httpx.Response(200, text="<html>")), None, "model_call_failed"),
-        (
-            FakeArk(
-                breakdown=httpx.Response(200, json=responses_body("半截", status="incomplete"))
-            ),
-            None,
-            "model_call_failed",
-        ),
-        (
-            FakeArk(breakdown=httpx.Response(200, json=responses_body("  "))),
-            None,
-            "model_call_failed",
-        ),
-        (FakeArk(breakdown=httpx.Response(400, text="bad video")), None, "model_failed"),
-        (FakeArk(breakdown=httpx.ReadTimeout("too slow")), None, "model_failed"),
-        (FakeArk(breakdown=model_unavailable()), None, "model_unavailable"),
+    half = {"type": "response.output_text.delta", "delta": "半截"}
+    blank = {"type": "response.output_text.delta", "delta": "  "}
+    done = {"type": "response.completed", "response": {"status": "completed"}}
+    cut = {"type": "response.incomplete", "response": {"incomplete_details": {"reason": "x"}}}
+    answers: tuple[tuple[httpx.Response | Exception, str], ...] = (
+        (httpx.Response(503, text="busy"), "model_call_failed"),
+        (httpx.Response(429, text="slow down"), "model_call_failed"),
+        (httpx.ConnectError("refused"), "model_call_failed"),
+        (httpx.Response(200, text="<html>"), "model_call_failed"),
+        (stream_answer(half, cut), "model_call_failed"),
+        (stream_answer(blank, done), "model_call_failed"),
+        (httpx.Response(400, text="bad video"), "model_failed"),
+        (httpx.ReadTimeout("too slow"), "model_failed"),
+        (model_unavailable(), "model_unavailable"),
     )
-    for idx, (ark, sampler, expected_code) in enumerate(cases):
+    cases: tuple[tuple[FakeModelCalls, FakeSplitter | None, str], ...] = (
+        (FakeModelCalls(), FakeSplitter(broken=True), "video_unreadable"),
+        *((FakeModelCalls(breakdown=answer), None, code) for answer, code in answers),
+    )
+    for idx, (models, splitter, expected_code) in enumerate(cases):
         ref_id, _, tags = await pending_row(
             engine, owner=owner, video_url=f"https://cdn.example.test/fail-{idx}.mp4"
         )
         tagging = RecordingTaggingQueue()
-        await make_queue(engine, ark_breakdowns(ark, sampler=sampler), tagging).run_breakdown(
+        await make_queue(engine, fake_breakdowns(models, splitter=splitter), tagging).run_breakdown(
             str(ref_id)
         )
         row = await reference_row(engine, ref_id)
@@ -204,11 +203,11 @@ async def test_non_pending_skip_stalled_timeout_and_late_result_guard(engine: As
     done_ref = await plant_reference(
         engine, owner=owner, video_url="https://cdn.example.test/done.mp4", status="completed"
     )
-    ark = FakeArk()
-    await make_queue(engine, ark_breakdowns(ark), RecordingTaggingQueue()).run_breakdown(
+    models = FakeModelCalls()
+    await make_queue(engine, fake_breakdowns(models), RecordingTaggingQueue()).run_breakdown(
         str(done_ref)
     )
-    assert ark.requests == [] and (await reference_row(engine, done_ref))["version"] == 1
+    assert models.requests == [] and (await reference_row(engine, done_ref))["version"] == 1
 
     limit_minutes = BREAKDOWN_TIMEOUT_SECONDS / 60
     stalled = await plant_reference(
@@ -226,7 +225,7 @@ async def test_non_pending_skip_stalled_timeout_and_late_result_guard(engine: As
         status="running",
         started_minutes_ago=limit_minutes - 1,
     )
-    queue = make_queue(engine, ark_breakdowns(FakeArk()), RecordingTaggingQueue())
+    queue = make_queue(engine, fake_breakdowns(FakeModelCalls()), RecordingTaggingQueue())
     assert await queue.time_out_stalled() == 1
     timed_out = await reference_row(engine, stalled)
     assert (timed_out["breakdown_status"], timed_out["error_code"], timed_out["document"]) == (

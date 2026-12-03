@@ -19,9 +19,9 @@ from tests.helpers.auth import set_roles_in_db
 from tests.helpers.generation import MEDIA_ENVS, MemoryObjectStore
 from tests.helpers.references import (
     DOCUMENT,
-    FakeArk,
-    ark_pipeline,
+    FakeModelCalls,
     config_with_studio_and_media,
+    model_pipeline,
     plant_reference,
 )
 from tests.helpers.runtime_backed import build_backed_app
@@ -70,7 +70,7 @@ FULL = """\
 def media_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     for name, value in MEDIA_ENVS.items():
         monkeypatch.setenv(name, value)
-    breakdowns, tagger = ark_pipeline(FakeArk())
+    breakdowns, tagger = model_pipeline(FakeModelCalls())
     return build_backed_app(
         config_with_studio_and_media(),
         engine=engine,

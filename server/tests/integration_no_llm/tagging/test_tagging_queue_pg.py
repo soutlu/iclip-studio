@@ -32,8 +32,8 @@ from tests.helpers.hit_cases import (
 from tests.helpers.model_groups import MKT, GroupBook
 from tests.helpers.references import (
     DOCUMENT,
-    FakeArk,
-    ark_pipeline,
+    FakeModelCalls,
+    model_pipeline,
     model_unavailable,
     plant_reference,
     plant_user,
@@ -58,8 +58,8 @@ def make_queue(
     )
 
 
-def ark_tagger(ark: FakeArk) -> Tagger:
-    return ark_pipeline(ark)[1]
+def ark_tagger(ark: FakeModelCalls) -> Tagger:
+    return model_pipeline(ark)[1]
 
 
 async def pending_entry(
@@ -88,7 +88,7 @@ async def test_ai_tagging_rewrites_ai_keeps_manual_schema_three_level_and_creato
     rex = await plant_user(engine, "rex")
 
     # Rewrites AI dimensions, keeps manual tags, and sends only AI dimensions in schema
-    ark = FakeArk(
+    ark = FakeModelCalls(
         tag=tag_answer(
             {
                 "d1": ["跑鞋"],
@@ -134,7 +134,7 @@ async def test_ai_tagging_rewrites_ai_keeps_manual_schema_three_level_and_creato
             engine, owner=owner, video_url=f"https://cdn.example.test/grp-{idx}.mp4"
         )
         eid = await plant_entry(engine, rid, status="pending", created_by=creator)
-        g_ark = FakeArk()
+        g_ark = FakeModelCalls()
         await make_queue(engine, ark_tagger(g_ark), groups=groups).run_tagging(str(eid))
         assert [call["model_group"] for call in g_ark.calls] == [expected]
 
@@ -147,7 +147,7 @@ async def test_ai_tagging_rewrites_ai_keeps_manual_schema_three_level_and_creato
     try:
         commute = await add_tag(engine, city, "通勤")
         walk = await add_tag(engine, commute, "步行")
-        deep_ark = FakeArk(
+        deep_ark = FakeModelCalls(
             tag=tag_answer(
                 {
                     "d1": [],
@@ -191,7 +191,7 @@ async def test_tagging_failures_missing_text_and_broken_queue_preserve_manual_ta
         ref_id, entry_id, tags = await pending_entry(
             engine, owner=owner, video_url=f"https://cdn.example.test/fail-{idx}.mp4"
         )
-        await make_queue(engine, ark_tagger(FakeArk(tag=answer))).run_tagging(str(entry_id))
+        await make_queue(engine, ark_tagger(FakeModelCalls(tag=answer))).run_tagging(str(entry_id))
         entry = await entry_of(engine, ref_id)
         assert (entry["tag_status"], entry["tag_error"], entry["tags"]) == (
             "failed",
@@ -200,7 +200,7 @@ async def test_tagging_failures_missing_text_and_broken_queue_preserve_manual_ta
         )
 
     # No source text fails without calling the model
-    no_text_ark = FakeArk()
+    no_text_ark = FakeModelCalls()
     r_none, e_none, t_none = await pending_entry(
         engine, owner=owner, video_url="https://cdn.example.test/none.mp4", document=None
     )
@@ -235,7 +235,7 @@ async def test_hit_case_tagging_uses_treatment_and_handles_missing_treatment(
     _, job_id = await plant_material(engine, owner)
     amz = await tag_id(engine, "平台&渠道", "AMZ")
     entry_id = await plant_hit_case(engine, job_id, tags=[amz], status="pending")
-    ark = FakeArk()
+    ark = FakeModelCalls()
     await make_queue(engine, ark_tagger(ark)).run_tagging(str(entry_id))
     (sent,) = ark.tag_requests
     assert sent["input"][1]["content"] == [{"type": "input_text", "text": TREATMENT}]
@@ -255,7 +255,7 @@ async def test_hit_case_tagging_uses_treatment_and_handles_missing_treatment(
     for jid in (blank, missing, detached, uuid.uuid4()):
         assert await source.text(EntryKey(kind="hit_case", subject_id=jid)) is None
 
-    no_call_ark = FakeArk()
+    no_call_ark = FakeModelCalls()
     missing_entry = await plant_hit_case(engine, missing, status="pending")
     await make_queue(engine, ark_tagger(no_call_ark)).run_tagging(str(missing_entry))
     async with engine.connect() as conn:
@@ -294,7 +294,7 @@ async def test_non_pending_skip_deleted_tag_timeout_and_late_result_guard(
         engine, owner=owner, video_url="https://cdn.example.test/done.mp4"
     )
     done_entry = await plant_entry(engine, done_ref, status="completed")
-    skip_ark = FakeArk()
+    skip_ark = FakeModelCalls()
     await make_queue(engine, ark_tagger(skip_ark)).run_tagging(str(done_entry))
     assert (
         skip_ark.requests == [] and (await entry_of(engine, done_ref))["tag_status"] == "completed"
@@ -327,7 +327,7 @@ async def test_non_pending_skip_deleted_tag_timeout_and_late_result_guard(
     await plant_entry(
         engine, fresh, status="running", tags=[slipper], started_minutes_ago=limit_minutes - 1
     )
-    assert await make_queue(engine, ark_tagger(FakeArk())).time_out_stalled() == 1
+    assert await make_queue(engine, ark_tagger(FakeModelCalls())).time_out_stalled() == 1
     timed_out = await entry_of(engine, stalled)
     assert (timed_out["tag_status"], timed_out["tag_error"], timed_out["tags"]) == (
         "failed",

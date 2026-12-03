@@ -21,7 +21,7 @@ from iclip.domains.conversations.final_cut_translation import (
     FinalCutText,
     FinalCutTranslationFailed,
 )
-from tests.helpers.references import FakeArk, ark_translator, responses_body
+from tests.helpers.references import FakeModelCalls, ark_translator, responses_body
 
 ENTRIES = (
     FinalCutText(id="t1", text="这双鞋只要 199 元"),
@@ -97,7 +97,7 @@ def test_unusable_answers_fail_without_falling_back_to_the_source(raw: str, reas
 
 
 async def test_the_call_goes_to_the_translation_model_with_the_built_request() -> None:
-    ark = FakeArk(tag=_ark_resp(_answer(("t2", "DOS"), ("t1", "UNO"), ("t3", "TRES"))))
+    ark = FakeModelCalls(tag=_ark_resp(_answer(("t2", "DOS"), ("t1", "UNO"), ("t3", "TRES"))))
     await ark_translator(ark).translate(ENTRIES, locale="es", model_group="mkt")
     (call,) = ark.calls
     assert (call["declaration"], call["model"], call["model_group"], call["read_timeout"]) == (
@@ -121,7 +121,9 @@ async def test_the_call_goes_to_the_translation_model_with_the_built_request() -
 )
 async def test_logs_carry_counts_but_never_the_texts(reply: httpx.Response) -> None:
     with capture_logs() as logs, contextlib.suppress(FinalCutTranslationFailed):
-        await ark_translator(FakeArk(tag=reply)).translate(ENTRIES, locale="es", model_group=None)
+        await ark_translator(FakeModelCalls(tag=reply)).translate(
+            ENTRIES, locale="es", model_group=None
+        )
     (ev,) = [one for one in logs if str(one["event"]).startswith("final-cut 翻译")]
     assert (ev["locale"], ev["count"]) == ("es", 3)
     assert all(t not in repr(logs) for t in (*(e.text for e in ENTRIES), "UNO", "DOS", "TRES"))
@@ -140,5 +142,7 @@ async def test_call_failures_split_by_whether_another_try_may_help(
     reply: httpx.Response | httpx.ConnectError, code: str
 ) -> None:
     with pytest.raises(FinalCutTranslationFailed) as err:
-        await ark_translator(FakeArk(tag=reply)).translate(ENTRIES, locale="en", model_group=None)
+        await ark_translator(FakeModelCalls(tag=reply)).translate(
+            ENTRIES, locale="en", model_group=None
+        )
     assert err.value.code == code

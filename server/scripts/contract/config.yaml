@@ -102,8 +102,8 @@ model_groups:
       wan3.0-video-prime: wan3.0-video-prime
       video-enhance: video-enhance
 
-# 配置此段即启用视频拆解（video_breakdown 与参考视频后台拆解）及资料库 AI 打标；须确保 PATH 中存在 ffmpeg，
-# 并在管理后台的火山方舟供应商中启用对应固定模型。
+# 配置此段即启用视频拆解（video_breakdown 与参考视频后台拆解）及资料库 AI 打标；须同时配置 object_store 段
+# 且 PATH 中存在 ffmpeg，并在管理后台启用对应固定模型（拆解用阿里云百炼的模型，打标用火山方舟的模型）。
 # breakdown_concurrency 为单进程参考视频拆解并发数（多进程按进程数倍增；省略时硬件 4、软件 2）。
 iclip_studio: {}
 

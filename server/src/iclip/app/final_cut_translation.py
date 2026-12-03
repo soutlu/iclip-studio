@@ -19,8 +19,8 @@ from iclip.domains.conversations.final_cut_translation import (
     FinalCutTranslationFailed,
 )
 from iclip.platform.runtime_api.client import RuntimeClient
-from iclip.platform.video_breakdown.model import ArkBreakdownModel
 from iclip.platform.video_breakdown.ports import BreakdownError, BreakdownModelUnavailable
+from iclip.platform.video_breakdown.text_model import ArkTextModel
 
 _logger = structlog.stdlib.get_logger(__name__)
 
@@ -136,7 +136,7 @@ def parse_translation_answer(raw: str, entries: Sequence[FinalCutText]) -> tuple
 
 
 class ArkFinalCutTranslator:
-    def __init__(self, model: ArkBreakdownModel) -> None:
+    def __init__(self, model: ArkTextModel) -> None:
         self._model = model
 
     async def translate(
@@ -187,7 +187,7 @@ class ArkFinalCutTranslator:
 
 
 def build_final_cut_translator(runtime: RuntimeClient) -> ArkFinalCutTranslator:
-    return ArkFinalCutTranslator(ArkBreakdownModel(runtime, model=TRANSLATE_MODEL))
+    return ArkFinalCutTranslator(ArkTextModel(runtime, model=TRANSLATE_MODEL))
 
 
 __all__ = [

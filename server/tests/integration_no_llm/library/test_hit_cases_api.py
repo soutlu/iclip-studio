@@ -23,7 +23,7 @@ from tests.helpers.hit_cases import (
     plant_job,
     plant_material,
 )
-from tests.helpers.references import FakeArk, ark_pipeline, config_with_studio
+from tests.helpers.references import FakeModelCalls, config_with_studio, model_pipeline
 from tests.helpers.references import plant_user as plant_named_user
 from tests.helpers.runtime_backed import build_backed_app
 from tests.helpers.tagging import tag_id
@@ -46,7 +46,7 @@ def studio_app(
 ) -> FastAPI:
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
-    breakdowns, tagger = ark_pipeline(FakeArk())
+    breakdowns, tagger = model_pipeline(FakeModelCalls())
     return build_backed_app(
         config_with_studio(),
         engine=engine,
