@@ -4,7 +4,7 @@ import json
 from typing import Any, Final
 
 from iclip.platform.runtime_api.client import RuntimeClient
-from iclip.platform.video_breakdown.media import VIDEO_FPS, VIDEO_MAX_PIXELS
+from iclip.platform.video_breakdown.media import VIDEO_FPS
 from iclip.platform.video_breakdown.model_call import TIMEOUT_SECONDS, call_model
 from iclip.platform.video_breakdown.ports import BreakdownError
 from iclip.platform.video_breakdown.prompt import SYSTEM_PROMPT, USER_MESSAGE
@@ -43,12 +43,7 @@ class QwenBreakdownModel:
 
 def _payload(video_url: str, audio_url: str | None) -> dict[str, Any]:
     content: list[dict[str, Any]] = [
-        {
-            "type": "input_video",
-            "video_url": video_url,
-            "fps": float(VIDEO_FPS),
-            "max_pixels": VIDEO_MAX_PIXELS,
-        }
+        {"type": "input_video", "video_url": video_url, "fps": float(VIDEO_FPS)}
     ]
     if audio_url is not None:
         content.append({"type": "input_audio", "audio_url": audio_url, "format": "mp3"})
@@ -58,7 +53,6 @@ def _payload(video_url: str, audio_url: str | None) -> dict[str, Any]:
         "stream": True,
         "temperature": 0.6,
         "top_p": 0.95,
-        "top_k": 20,
         "reasoning": {"effort": "xhigh"},
         "max_output_tokens": 32_768,
         "input": [

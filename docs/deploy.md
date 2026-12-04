@@ -115,7 +115,7 @@ curl http://localhost/api/healthz
 2. 在该供应商下添加并启用以下两个 `llm` 模型（接口协议均选择 `responses`）：
    - `doubao-seed-2-0-lite-260428`（供视频理解使用）
    - `doubao-seed-2-1-lite-260915`（供资料库打标与 `final-cut` 翻译使用）
-3. 新增一个「阿里云百炼」供应商并保持启用，添加一把默认密钥，在该供应商下添加并启用 `llm` 模型 `qwen3.8-omni-flash`（接口协议选择 `responses`，供参考视频拆解使用）。
+3. 新增一个「阿里云百炼」供应商并保持启用，添加一把默认密钥，在该供应商下添加并启用 `llm` 模型 `qwen3.8-omni-flash`（接口协议选择 `responses`，可选思考档位勾选 `none` 与 `xhigh`，供参考视频拆解与后台测试连接使用）。
 
 参考视频拆解与资料库打标随 `config.yaml` 的 `iclip_studio` 段启用，该段要求同时配置 `object_store`：拆解时静音视频与音轨暂存为 OSS 上的临时公开对象供模型读取，用完即删，因此桶须可公开读，OSS 账号须有删除对象的权限。
 
