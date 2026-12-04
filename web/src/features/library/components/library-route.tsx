@@ -92,7 +92,6 @@ export function LibraryRoute({
       }
       header={
         <LibraryPageHeader
-          description="收录团队生成的每一条视频及其生成脚本。选择任一视频，可直接基于它再创作。"
           search={{
             label: '搜索脚本',
             onSearch: (q) => onScopeChange({ ...scope, q }),

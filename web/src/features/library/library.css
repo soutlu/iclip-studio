@@ -34,7 +34,7 @@
 }
 
 .library-card-media {
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-card);
   transition:
     box-shadow var(--dur-m) var(--ease),
     translate var(--dur-m) var(--ease);

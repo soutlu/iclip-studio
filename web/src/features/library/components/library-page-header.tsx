@@ -21,26 +21,20 @@ export function LibraryTabsList() {
 }
 
 type LibraryPageHeaderProps = {
-  description?: string
   search?: { label: string; placeholder: string; value: string; onSearch: (q: string) => void }
   action?: ReactNode
   tabs: ReactNode
 }
 
-export function LibraryPageHeader({ description, search, action, tabs }: LibraryPageHeaderProps) {
+export function LibraryPageHeader({ search, action, tabs }: LibraryPageHeaderProps) {
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-4">
-        <div className="min-w-0">
-          <h1 className="text-headline font-semibold text-on-surface">资料库</h1>
-          {description === undefined ? null : (
-            <p className="mt-2 text-body text-on-surface-variant">{description}</p>
-          )}
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pb-4">
+        <h1 className="min-w-0 text-headline-lg font-semibold text-on-surface">资料库</h1>
         {search === undefined && action === undefined ? null : (
           <div className="flex w-full items-center gap-3 sm:w-auto">
             {search === undefined ? null : (
-              <div className={action === undefined ? 'w-full sm:w-100' : 'min-w-0 flex-1 sm:w-80'}>
+              <div className="min-w-0 flex-1 sm:w-80 sm:flex-none">
                 <SearchBox {...search} />
               </div>
             )}
@@ -85,7 +79,6 @@ function SearchBox({
       onChange={(event) => setDraft(event.target.value)}
       placeholder={placeholder}
       value={draft}
-      wrapperClassName="h-(--control-height-xl) rounded-full"
     />
   )
 }
