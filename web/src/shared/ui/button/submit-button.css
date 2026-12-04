@@ -4,10 +4,13 @@
   cursor: default;
   scale: 1;
 }
+/* 提交中、已提交时按钮不可点，但保持原来的底色与文字色，不走不可用态的灰底。 */
 .submit-button[data-variant='primary']:not([data-phase='idle']) {
+  background-color: var(--color-primary);
   color: var(--color-on-primary);
 }
 .submit-button[data-variant='tonal']:not([data-phase='idle']) {
+  background-color: var(--color-secondary-container);
   color: var(--color-on-secondary-container);
 }
 
