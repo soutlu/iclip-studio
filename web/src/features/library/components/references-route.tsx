@@ -8,7 +8,7 @@ import { Button } from '@/shared/ui/button'
 import { ListEmpty, ListError } from '@/shared/ui/list-state'
 import type { PickerSource } from '@/shared/ui/search-picker'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { placeholderCardHeightFor } from '../library-layout'
+import { referenceCardHeightFor } from '../library-layout'
 import { useLibraryTagScope } from '../library-tag-scope'
 import { useLibraryTags } from '../library-tags.api'
 import { useReferenceUpload, type PendingUpload } from '../reference-upload'
@@ -171,9 +171,6 @@ export function ReferencesRoute({
       header={
         <LibraryPageHeader
           action={canUpload ? <UploadButton onPick={pickFiles} /> : undefined}
-          {...(managingTags
-            ? {}
-            : { description: '收录可供参考的视频及其拆解。选择任一视频，可参照其拍摄。' })}
           search={{
             label: '搜索拆解',
             onSearch: (q) => onScopeChange({ ...scope, q }),
@@ -208,7 +205,7 @@ export function ReferencesRoute({
             )
           }
           errorMessage="读取参考视频失败"
-          estimateHeight={(_entry, width) => placeholderCardHeightFor(width)}
+          estimateHeight={(_entry, width) => referenceCardHeightFor(width)}
           getScrollElement={getScrollElement}
           items={entries}
           keyOf={(entry) => (entry.kind === 'upload' ? entry.upload.key : entry.item.id)}
@@ -240,12 +237,7 @@ function UploadButton({ onPick }: { onPick: () => void }) {
   return (
     <TooltipRoot>
       <TooltipTrigger asChild>
-        <Button
-          className="h-(--control-height-xl) shrink-0 rounded-full"
-          leadingIcon="upload"
-          onClick={onPick}
-          variant="inverted"
-        >
+        <Button className="shrink-0" leadingIcon="upload" onClick={onPick} variant="inverted">
           上传视频
         </Button>
       </TooltipTrigger>
@@ -264,12 +256,7 @@ function EmptyDropZone({ onPick }: { onPick: () => void }) {
       <p className="text-body-sm text-on-surface-faint">
         支持 MP4 或 MOV，单个不超过 512MB；上传后自动拆解并打标签
       </p>
-      <Button
-        className="mt-2 rounded-full"
-        leadingIcon="upload"
-        onClick={onPick}
-        variant="outlined"
-      >
+      <Button className="mt-2" leadingIcon="upload" onClick={onPick} variant="outlined">
         选择文件
       </Button>
     </div>

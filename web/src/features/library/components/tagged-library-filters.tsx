@@ -21,15 +21,13 @@ type TaggedLibraryFiltersProps<S extends LibraryTagScope> = {
 const TRIGGER_CLASS =
   'h-(--control-height-sm) rounded-full border border-chip-border bg-chip-bg px-3.5 text-body-sm'
 
-function Divider() {
-  return <span aria-hidden className="mx-1 h-4.5 w-px bg-border max-sm:hidden" />
-}
+const GROUP_CLASS = 'flex flex-wrap items-center gap-2'
 
 export function TaggedLibraryFilters<S extends LibraryTagScope>(
   props: TaggedLibraryFiltersProps<S>,
 ) {
   return (
-    <FilterBarRoot className="gap-2">
+    <FilterBarRoot className="gap-x-5 gap-y-2">
       <Filters {...props} />
     </FilterBarRoot>
   )
@@ -54,38 +52,45 @@ function Filters<S extends LibraryTagScope>({
 
   return (
     <>
-      <ChipGroup
-        aria-label="范围"
-        onValueChange={(value) => {
-          if (value === 'all')
-            apply({ range: 'all', since: null, tags: [], until: null, userName: null })
-          else if (value === 'mine') apply({ userName: myUserName })
-          else if (mine) apply({ userName: null })
-        }}
-        type="single"
-        value={isDefaultLibraryTagScope(scope) ? 'all' : mine ? 'mine' : ''}
-      >
-        <FilterChip value="all">全部</FilterChip>
-        {myUserName === null ? null : <FilterChip value="mine">我的</FilterChip>}
-      </ChipGroup>
+      <div className={GROUP_CLASS}>
+        <ChipGroup
+          aria-label="范围"
+          onValueChange={(value) => {
+            if (value === 'all')
+              apply({ range: 'all', since: null, tags: [], until: null, userName: null })
+            else if (value === 'mine') apply({ userName: myUserName })
+            else if (mine) apply({ userName: null })
+          }}
+          type="single"
+          value={isDefaultLibraryTagScope(scope) ? 'all' : mine ? 'mine' : ''}
+          variant="segmented"
+        >
+          <FilterChip value="all" variant="segmented">
+            全部
+          </FilterChip>
+          {myUserName === null ? null : (
+            <FilterChip value="mine" variant="segmented">
+              我的
+            </FilterChip>
+          )}
+        </ChipGroup>
 
-      <PickerFilter
-        className={TRIGGER_CLASS}
-        fallbackLabel={scope.userName ?? '人'}
-        icon="user"
-        id="user"
-        noun="人"
-        onChange={(userName) => apply({ userName })}
-        source={authors}
-        value={mine ? null : scope.userName}
-        width="w-60"
-        withAvatars
-      />
-
-      <Divider />
+        <PickerFilter
+          className={TRIGGER_CLASS}
+          fallbackLabel={scope.userName ?? '人'}
+          icon="user"
+          id="user"
+          noun="人"
+          onChange={(userName) => apply({ userName })}
+          source={authors}
+          value={mine ? null : scope.userName}
+          width="w-60"
+          withAvatars
+        />
+      </div>
 
       {tags?.dimensions.some((dimension) => dimension.children.length > 0) ? (
-        <>
+        <div className={GROUP_CLASS}>
           <LibraryTagFilters
             className={TRIGGER_CLASS}
             countKey={countKey}
@@ -93,8 +98,7 @@ function Filters<S extends LibraryTagScope>({
             onChange={(next) => onChange({ ...scope, tags: next })}
             value={scope.tags}
           />
-          <Divider />
-        </>
+        </div>
       ) : null}
 
       <DateRangeFilter

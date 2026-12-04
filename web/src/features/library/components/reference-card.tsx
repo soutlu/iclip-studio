@@ -2,9 +2,9 @@ import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
 import type { TagIndex } from '../library-tags'
-import { referenceTitleOf, UNTAGGED_YET } from '../reference-labels'
+import { referenceProgressOf, referenceTitleOf } from '../reference-labels'
 import type { PendingUpload } from '../reference-upload'
-import { isTaggingBusy, type ReferenceItem } from '../references.api'
+import type { ReferenceItem } from '../references.api'
 import { AuthorAvatar } from './author-avatar'
 import { CardByline } from './card-byline'
 import { PlaceholderRatioCard } from './placeholder-ratio-card'
@@ -29,14 +29,18 @@ export function ReferenceCard({ item, tags, width, onOpen, onAuthor }: Reference
       videoUrl={item.videoUrl}
       width={width}
     >
-      <h3
-        className={cn(
-          'line-clamp-2 text-body break-words',
-          title.placeholder ? 'text-on-surface-faint' : 'font-medium text-on-surface',
-        )}
-      >
-        {title.text}
-      </h3>
+      {title.kind === 'waiting' ? (
+        <TitleSkeleton />
+      ) : (
+        <h3
+          className={cn(
+            'truncate text-body',
+            title.kind === 'untagged' ? 'text-on-surface-faint' : 'font-medium text-on-surface',
+          )}
+        >
+          {title.text}
+        </h3>
+      )}
       <CardByline
         at={item.createdAt}
         author={item.userName}
@@ -48,28 +52,32 @@ export function ReferenceCard({ item, tags, width, onOpen, onAuthor }: Reference
 }
 
 function StatusBadge({ item }: { item: Pick<ReferenceItem, 'breakdownStatus' | 'tagStatus'> }) {
-  const { breakdownStatus: status, tagStatus } = item
-  if (status !== 'completed')
-    return (
-      <span className="library-card-badge pointer-events-none absolute top-2 left-2">
-        {status === 'running' ? (
-          <Icon className="animate-spin" decorative name="spinner" size="xs" />
-        ) : status === 'failed' ? (
-          <Icon decorative name="alert" size="xs" />
-        ) : null}
-        {status === 'pending' ? '排队中' : status === 'running' ? '拆解中' : '拆解失败'}
-      </span>
-    )
-  if (!isTaggingBusy(tagStatus) && tagStatus !== 'failed') return null
+  const progress = referenceProgressOf(item)
+  if (progress === null) return null
   return (
     <span className="library-card-badge pointer-events-none absolute top-2 left-2">
-      {tagStatus === 'failed' ? (
-        <Icon decorative name="alert" size="xs" />
-      ) : (
+      {progress.tone === 'busy' ? (
         <Icon className="animate-spin" decorative name="spinner" size="xs" />
-      )}
-      {tagStatus === 'failed' ? '打标失败' : '正在打标'}
+      ) : progress.tone === 'failed' ? (
+        // 角标玻璃明暗都是深色；深色主题的 error-container 是暗红，换成同为浅红的 on-error-container
+        <Icon
+          className="text-error-container dark:text-on-error-container"
+          decorative
+          name="alert"
+          size="xs"
+        />
+      ) : null}
+      {progress.label}
     </span>
+  )
+}
+
+/** 标题位的骨架条，占一行标题的高度，标签出来时卡片不跳。 */
+function TitleSkeleton() {
+  return (
+    <div aria-hidden className="flex h-5 items-center">
+      <span className="h-2 w-3/5 rounded-xs bg-surface-container motion-safe:animate-pulse" />
+    </div>
   )
 }
 
@@ -108,7 +116,7 @@ export function UploadingCard({
         </div>
       </div>
       <div className="px-0.5 pt-2.5">
-        <h3 className="line-clamp-2 text-body text-on-surface-faint">{UNTAGGED_YET}</h3>
+        <TitleSkeleton />
         <div className="mt-1 flex min-w-0 items-center gap-1.5 text-body-sm text-on-surface-variant">
           {myUserName === null ? null : (
             <span className="inline-flex min-w-0 items-center gap-1.5 py-0.5 pr-1.5">

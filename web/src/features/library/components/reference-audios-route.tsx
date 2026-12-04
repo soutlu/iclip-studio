@@ -116,7 +116,7 @@ export function ReferenceAudiosRoute({ tabs, scope, onScopeChange }: ReferenceAu
           action={
             canAdd ? (
               <Button
-                className="h-(--control-height-xl) shrink-0 rounded-full"
+                className="shrink-0"
                 leadingIcon="add"
                 onClick={() => setDialog({ kind: 'add' })}
                 variant="inverted"
@@ -125,7 +125,6 @@ export function ReferenceAudiosRoute({ tabs, scope, onScopeChange }: ReferenceAu
               </Button>
             ) : undefined
           }
-          description="收录音色、配乐与音效。音色用于 final-cut 的 AI 配音，配乐与音效可加入时间线。"
           search={{
             label: '搜索音频',
             onSearch: (q) => onScopeChange({ ...scope, q }),

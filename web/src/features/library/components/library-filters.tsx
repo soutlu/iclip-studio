@@ -18,13 +18,9 @@ const orientationOf = (value: string): Orientation | null =>
 const TRIGGER_CLASS =
   'h-(--control-height-sm) rounded-full border border-chip-border bg-chip-bg px-3.5 text-body-sm'
 
-function Divider() {
-  return <span aria-hidden className="mx-1 h-4.5 w-px bg-border max-sm:hidden" />
-}
-
 export function LibraryFilters<S extends FilterScope>(props: LibraryFiltersProps<S>) {
   return (
-    <FilterBarRoot className="gap-2">
+    <FilterBarRoot className="gap-x-5 gap-y-2">
       <Filters {...props} />
     </FilterBarRoot>
   )
@@ -47,41 +43,48 @@ function Filters<S extends FilterScope>({
 
   return (
     <>
-      <ChipGroup
-        aria-label="范围"
-        onValueChange={(value) => {
-          if (value === 'all')
-            apply({
-              range: 'all',
-              since: null,
-              until: null,
-              userName: null,
-              ...(hasOrientation ? { orientation: null } : {}),
-            })
-          else if (value === 'mine') apply({ userName: myUserName })
-          else if (mine) apply({ userName: null })
-        }}
-        type="single"
-        value={isDefaultScope({ ...scope, q: '' }) ? 'all' : mine ? 'mine' : ''}
-      >
-        <FilterChip value="all">全部</FilterChip>
-        {myUserName === null ? null : <FilterChip value="mine">我生成的</FilterChip>}
-      </ChipGroup>
+      <div className="flex flex-wrap items-center gap-2">
+        <ChipGroup
+          aria-label="范围"
+          onValueChange={(value) => {
+            if (value === 'all')
+              apply({
+                range: 'all',
+                since: null,
+                until: null,
+                userName: null,
+                ...(hasOrientation ? { orientation: null } : {}),
+              })
+            else if (value === 'mine') apply({ userName: myUserName })
+            else if (mine) apply({ userName: null })
+          }}
+          type="single"
+          value={isDefaultScope({ ...scope, q: '' }) ? 'all' : mine ? 'mine' : ''}
+          variant="segmented"
+        >
+          <FilterChip value="all" variant="segmented">
+            全部
+          </FilterChip>
+          {myUserName === null ? null : (
+            <FilterChip value="mine" variant="segmented">
+              我生成的
+            </FilterChip>
+          )}
+        </ChipGroup>
 
-      <PickerFilter
-        className={TRIGGER_CLASS}
-        fallbackLabel={scope.userName ?? '人'}
-        icon="user"
-        id="user"
-        noun="人"
-        onChange={(userName) => apply({ userName })}
-        source={authors}
-        value={mine ? null : scope.userName}
-        width="w-60"
-        withAvatars
-      />
-
-      <Divider />
+        <PickerFilter
+          className={TRIGGER_CLASS}
+          fallbackLabel={scope.userName ?? '人'}
+          icon="user"
+          id="user"
+          noun="人"
+          onChange={(userName) => apply({ userName })}
+          source={authors}
+          value={mine ? null : scope.userName}
+          width="w-60"
+          withAvatars
+        />
+      </div>
 
       <DateRangeFilter
         className={TRIGGER_CLASS}
@@ -93,18 +96,15 @@ function Filters<S extends FilterScope>({
       />
 
       {hasOrientation ? (
-        <>
-          <Divider />
-          <ChipGroup
-            aria-label="画幅"
-            onValueChange={(value) => apply({ orientation: orientationOf(value) })}
-            type="single"
-            value={scope.orientation ?? ''}
-          >
-            <FilterChip value="portrait">竖版</FilterChip>
-            <FilterChip value="landscape">横版</FilterChip>
-          </ChipGroup>
-        </>
+        <ChipGroup
+          aria-label="画幅"
+          onValueChange={(value) => apply({ orientation: orientationOf(value) })}
+          type="single"
+          value={scope.orientation ?? ''}
+        >
+          <FilterChip value="portrait">竖版</FilterChip>
+          <FilterChip value="landscape">横版</FilterChip>
+        </ChipGroup>
       ) : null}
 
       {trailing === undefined ? null : (

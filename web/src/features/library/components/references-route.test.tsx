@@ -84,11 +84,24 @@ describe('ReferencesRoute', () => {
         tagIds: tags('INS'),
         tagStatus: 'failed',
       },
+      { createdAt: at('06:00'), tagIds: [], tagStatus: 'pending' },
     ])
     const { unmount } = await renderWithProviders(<Harness />)
     expect(await screen.findByRole('article', { name: 'AMZ · 短靴 · 动态上身展示' })).toBeVisible()
-    for (const l of ['排队中', '拆解中', '拆解失败', '正在打标', '打标失败', '共 6 条'])
+    for (const l of ['排队中', '拆解中', '拆解失败', '打标失败', '共 7 条'])
       expect(screen.getByText(l)).toBeVisible()
+    expect(screen.getAllByText('打标中')).toHaveLength(2)
+    // 没标签时：进行中的卡片以进度词命名，其余是「未标注」
+    expect(cardNames()).toEqual([
+      '排队中',
+      '拆解中',
+      'AMZ · 短靴 · 动态上身展示',
+      '未标注',
+      'DTC',
+      'INS',
+      '打标中',
+    ])
+    expect(screen.getByRole('button', { name: '查看详情：排队中' })).toBeVisible()
     expect(screen.queryByRole('button', { name: /^品牌：/ })).toBeNull()
     unmount()
 

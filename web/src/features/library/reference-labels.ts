@@ -1,6 +1,5 @@
 import { tagNamesOf, type TagIndex } from './library-tags'
 import {
-  isBreakdownBusy,
   isTaggingBusy,
   type BreakdownError,
   type ReferenceItem,
@@ -9,17 +8,40 @@ import {
 
 export const UNTAGGED_YET = '拆解完成后自动打标签'
 
-const TAGGING_YET = '打标完成后自动显示标签'
+/** 列表卡片左上角的进度：`queued` 排队、`busy` 进行中、`failed` 失败；拆解没完成时只报拆解。 */
+export type ReferenceProgress = { label: string; tone: 'queued' | 'busy' | 'failed' }
 
+export const referenceProgressOf = (
+  item: Pick<ReferenceItem, 'breakdownStatus' | 'tagStatus'>,
+): ReferenceProgress | null => {
+  switch (item.breakdownStatus) {
+    case 'pending':
+      return { label: '排队中', tone: 'queued' }
+    case 'running':
+      return { label: '拆解中', tone: 'busy' }
+    case 'failed':
+      return { label: '拆解失败', tone: 'failed' }
+    case 'completed':
+      if (isTaggingBusy(item.tagStatus)) return { label: '打标中', tone: 'busy' }
+      if (item.tagStatus === 'failed') return { label: '打标失败', tone: 'failed' }
+      return null
+  }
+}
+
+/**
+ * 卡片标题：有标签时是标签名；没标签且拆解或打标还在进行时是 `waiting`，`text` 是进度词，
+ * 供无障碍名称用，画面上是骨架条；其余是「未标注」。
+ */
 export const referenceTitleOf = (
   item: Pick<ReferenceItem, 'breakdownStatus' | 'tagIds' | 'tagStatus'>,
   index: TagIndex,
-): { text: string; placeholder: boolean } => {
+): { text: string; kind: 'tags' | 'waiting' | 'untagged' } => {
   const names = tagNamesOf(index, item.tagIds)
-  if (names.length > 0) return { placeholder: false, text: names.join(' · ') }
-  if (isBreakdownBusy(item.breakdownStatus)) return { placeholder: true, text: UNTAGGED_YET }
-  if (isTaggingBusy(item.tagStatus)) return { placeholder: true, text: TAGGING_YET }
-  return { placeholder: true, text: '未标注' }
+  if (names.length > 0) return { kind: 'tags', text: names.join(' · ') }
+  const progress = referenceProgressOf(item)
+  if (progress !== null && progress.tone !== 'failed')
+    return { kind: 'waiting', text: progress.label }
+  return { kind: 'untagged', text: '未标注' }
 }
 
 const FAILURE_HINTS: Record<BreakdownError, string> = {

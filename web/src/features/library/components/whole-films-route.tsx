@@ -65,7 +65,6 @@ export function WholeFilmsRoute({
       mainRef={mainRef}
       header={
         <LibraryPageHeader
-          description="收录团队导出的成片，每段任务保留每一次导出。"
           search={{
             label: '搜索成片标题',
             placeholder: '搜索任务标题…',
