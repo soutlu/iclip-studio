@@ -10,7 +10,7 @@ const buttonVariants = cva(
       variant: {
         primary: 'bg-primary text-on-primary shadow-[var(--shadow-1)]',
         tonal: 'bg-secondary-container text-on-secondary-container',
-        outlined: 'border border-outline bg-transparent text-on-surface',
+        outlined: 'border border-hairline bg-transparent text-on-surface',
         inverted:
           'bg-action-neutral text-on-action-neutral disabled:bg-disabled-container aria-disabled:bg-disabled-container',
         danger: 'bg-error text-on-error',
