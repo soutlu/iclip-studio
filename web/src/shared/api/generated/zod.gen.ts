@@ -989,7 +989,6 @@ export const zErrorModel = z.object({
  */
 export const zExecutionShotOut = z.object({
   attempts: z.int(),
-  effective: z.boolean(),
   oneTake: z.boolean(),
   shot: z.int(),
 })
@@ -3335,8 +3334,8 @@ export const zMetricsOut = z.object({
   deliveredTasks: z.int(),
   deliveries: z.int().readonly(),
   discardedLengthSeconds: z.number(),
+  downloadedVideos: z.int(),
   effectiveRate: z.number().nullable(),
-  effectiveShots: z.int(),
   lengthSeconds: z.number(),
   lengthVideos: z.int(),
   oneTakeRate: z.number().nullable(),

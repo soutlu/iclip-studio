@@ -60,13 +60,13 @@ class MetricsOut(CamelModel):
     """一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同；见合同 §12。"""
 
     completed_videos: int
+    downloaded_videos: int
     delivered_tasks: int
     delivered_orphan_conversations: int
     producers: int
     shots: int
     attempts: int
     one_take_shots: int
-    effective_shots: int
     runs: int
     active_users: int
     delivered_conversations: int
@@ -101,9 +101,9 @@ class MetricsOut(CamelModel):
     @computed_field
     @property
     def effective_rate(self) -> float | None:
-        """有效率：有效镜占镜数的比例。"""
+        """视频有效率：完成的视频里有人下载过的条数占完成视频条数的比例。"""
 
-        return self.effective_shots / self.shots if self.shots else None
+        return self.downloaded_videos / self.completed_videos if self.completed_videos else None
 
     @computed_field
     @property
@@ -113,13 +113,13 @@ class MetricsOut(CamelModel):
 
 EMPTY_METRICS: Final = MetricsOut(
     completed_videos=0,
+    downloaded_videos=0,
     delivered_tasks=0,
     delivered_orphan_conversations=0,
     producers=0,
     shots=0,
     attempts=0,
     one_take_shots=0,
-    effective_shots=0,
     runs=0,
     active_users=0,
     delivered_conversations=0,
@@ -254,7 +254,6 @@ class ExecutionShotOut(CamelModel):
     shot: int
     attempts: int
     one_take: bool
-    effective: bool
 
 
 class ExecutionThresholdsOut(CamelModel):

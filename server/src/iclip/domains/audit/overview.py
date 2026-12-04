@@ -25,6 +25,7 @@ DAILY_SPAN_DAYS: Final = 120
 LOOKBACK_DAYS: Final = 60
 MIN_ACTIVE_DAYS: Final = 3
 SHOT_SAMPLES: Final = 30
+VIDEO_SAMPLES: Final = 30
 CYCLE_SAMPLES: Final = 10
 UPSTREAM_SAMPLES: Final = 30
 DELIVERY_SAMPLES: Final = 10
@@ -209,6 +210,10 @@ def _moving_averages(
     shots = [cell.metrics for cell in cells[shots_lo : index + 1]]
     shot_count = sum(m.shots for m in shots)
 
+    videos_lo = _widen_to_samples(cells, base, index, VIDEO_SAMPLES, lambda m: m.completed_videos)
+    videos = [cell.metrics for cell in cells[videos_lo : index + 1]]
+    video_count = sum(m.completed_videos for m in videos)
+
     cycle_lo = _widen_to_samples(
         cells, base, index, CYCLE_SAMPLES, lambda m: _count(m.active_cycle_seconds)
     )
@@ -234,7 +239,8 @@ def _moving_averages(
             shots_lo, sum(m.one_take_shots for m in shots) / shot_count if shot_count else None
         ),
         effective_rate=average(
-            shots_lo, sum(m.effective_shots for m in shots) / shot_count if shot_count else None
+            videos_lo,
+            sum(m.downloaded_videos for m in videos) / video_count if video_count else None,
         ),
         active_cycle_seconds=average(
             cycle_lo,
@@ -310,6 +316,7 @@ __all__ = [
     "MIN_ACTIVE_DAYS",
     "SHOT_SAMPLES",
     "UPSTREAM_SAMPLES",
+    "VIDEO_SAMPLES",
     "Cell",
     "OverviewWindow",
     "build_cells",

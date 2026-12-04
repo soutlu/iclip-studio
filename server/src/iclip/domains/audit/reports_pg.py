@@ -84,7 +84,6 @@ _SHOTS: Final = """
            min(v.finished_at) AS first_at,
            max(v.finished_at) AS last_at,
            count(*) FILTER (WHERE NOT v.from_draft) = 1 AS one_take,
-           bool_or(v.downloaded) AS effective,
            (array_agg(v.user_name ORDER BY v.finished_at, v.id))[1] AS user_name
     FROM videos v
     WHERE v.delivered
@@ -221,6 +220,7 @@ WITH takes AS ({_TAKES}),
 completed AS (
     SELECT {{k_video}} AS k,
            count(*) AS completed_videos,
+           count(*) FILTER (WHERE v.downloaded) AS downloaded_videos,
            count(DISTINCT v.task_id) AS delivered_tasks,
            count(DISTINCT v.conversation_id) FILTER (WHERE v.task_id IS NULL)
                AS delivered_orphan_conversations,
@@ -240,8 +240,7 @@ shot_metrics AS (
     SELECT {{k_shot}} AS k,
            count(*) AS shots,
            sum(s.attempts) AS attempts,
-           count(*) FILTER (WHERE s.one_take) AS one_take_shots,
-           count(*) FILTER (WHERE s.effective) AS effective_shots
+           count(*) FILTER (WHERE s.one_take) AS one_take_shots
     FROM shots s
     WHERE TRUE
     {_WINDOW.format(anchor="s.first_at")}
@@ -297,10 +296,11 @@ keys AS (
     UNION SELECT k FROM usage_metrics{{axis}}
 )
 SELECT keys.k,
-       c.completed_videos, c.delivered_tasks, c.delivered_orphan_conversations, c.producers,
+       c.completed_videos, c.downloaded_videos, c.delivered_tasks,
+       c.delivered_orphan_conversations, c.producers,
        c.length_videos, c.length_seconds, c.discarded_length_seconds,
        {_spread_columns("c", "upstream")},
-       s.shots, s.attempts, s.one_take_shots, s.effective_shots,
+       s.shots, s.attempts, s.one_take_shots,
        r.runs, r.active_users,
        {_spread_columns("a", "agent_run")},
        y.delivered_conversations,
@@ -540,7 +540,7 @@ _EXECUTIONS_SQL: Final[Mapping[tuple[ExecutionSort, SortOrder], TextClause]] = {
 }
 
 _SHOTS_OF: Final = text("""
-SELECT s.conversation_id, s.shot, s.attempts, s.one_take, s.effective
+SELECT s.conversation_id, s.shot, s.attempts, s.one_take
 FROM shots s
 WHERE s.conversation_id = ANY(CAST(:ids AS uuid[]))
 ORDER BY s.conversation_id, s.shot
@@ -596,13 +596,13 @@ def _usage_of(row: RowMapping) -> UsageOut:
 def _metrics_of(row: RowMapping) -> MetricsOut:
     return MetricsOut(
         completed_videos=_int(row["completed_videos"]),
+        downloaded_videos=_int(row["downloaded_videos"]),
         delivered_tasks=_int(row["delivered_tasks"]),
         delivered_orphan_conversations=_int(row["delivered_orphan_conversations"]),
         producers=_int(row["producers"]),
         shots=_int(row["shots"]),
         attempts=_int(row["attempts"]),
         one_take_shots=_int(row["one_take_shots"]),
-        effective_shots=_int(row["effective_shots"]),
         runs=_int(row["runs"]),
         active_users=_int(row["active_users"]),
         delivered_conversations=_int(row["delivered_conversations"]),
@@ -803,7 +803,6 @@ class PgAuditSnapshot:
                     shot=int(row["shot"]),
                     attempts=int(row["attempts"]),
                     one_take=bool(row["one_take"]),
-                    effective=bool(row["effective"]),
                 )
             )
         usage: dict[uuid.UUID, list[ModelUsageOut]] = {}

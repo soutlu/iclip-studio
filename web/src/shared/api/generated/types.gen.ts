@@ -2223,10 +2223,6 @@ export type ExecutionShotOut = {
    */
   attempts: number
   /**
-   * Effective
-   */
-  effective: boolean
-  /**
    * Onetake
    */
   oneTake: boolean
@@ -4194,15 +4190,15 @@ export type MetricsOut = {
    */
   discardedLengthSeconds: number
   /**
+   * Downloadedvideos
+   */
+  downloadedVideos: number
+  /**
    * Effectiverate
    *
-   * 有效率：有效镜占镜数的比例。
+   * 视频有效率：完成的视频里有人下载过的条数占完成视频条数的比例。
    */
   readonly effectiveRate: number | null
-  /**
-   * Effectiveshots
-   */
-  effectiveShots: number
   /**
    * Lengthseconds
    */

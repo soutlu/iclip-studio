@@ -125,6 +125,7 @@ class ThreeShots:
     downloader: uuid.UUID
     first: uuid.UUID
     second: uuid.UUID
+    third: uuid.UUID
     at: datetime
 
     async def derive(
@@ -185,11 +186,13 @@ async def plant_shots_for(
     conn: AsyncConnection, plant: Plant, *, owner: uuid.UUID, downloader: uuid.UUID
 ) -> ThreeShots:
     conversation = await plant.conversation(owner, at=ago(hours=1))
-    first, second, _ = [
+    first, second, third = [
         await plant_take(conn, conversation, owner=owner, shot=shot, at=ago(minutes=50))
         for shot in (1, 2, 3)
     ]
-    return ThreeShots(conn, plant, conversation, owner, downloader, first, second, ago(minutes=30))
+    return ThreeShots(
+        conn, plant, conversation, owner, downloader, first, second, third, ago(minutes=30)
+    )
 
 
 async def edit_of_a_take(shots: ThreeShots, *, status: str = STATUS_COMPLETED) -> uuid.UUID:
@@ -212,7 +215,7 @@ async def report_of(engine: AsyncEngine) -> dict[uuid.UUID, bool]:
         return {row.job_id: row.downloaded for row in rows}
 
 
-async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_shots(
+async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_videos(
     reports: FreshReports, service: AuditService, engine: AsyncEngine
 ) -> None:
     async def film_of_two(s: ThreeShots) -> uuid.UUID:
@@ -237,6 +240,7 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_shot
         (film_of_composite, [True, False, False]),
     )
     expected_by_conv: dict[uuid.UUID, list[bool]] = {}
+    takes_by_conv: dict[uuid.UUID, list[uuid.UUID]] = {}
     async with engine.begin() as conn:
         plant = Plant(conn)
         sara = await plant.user("Sara.Hong")
@@ -254,22 +258,33 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_shot
         await plant.download(comp, user_id=derek)
         await plant.download(own, user_id=derek)
         expected_by_conv[fork_ancestor.conversation] = [True, False, False]
+        takes_by_conv[fork_ancestor.conversation] = [
+            fork_ancestor.first,
+            fork_ancestor.second,
+            fork_ancestor.third,
+        ]
 
-        for builder, effective in cases:
+        for builder, downloaded in cases:
             shots = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
             artifact = await builder(shots)
             await plant.download(artifact, user_id=derek)
-            expected_by_conv[shots.conversation] = effective
+            expected_by_conv[shots.conversation] = downloaded
+            takes_by_conv[shots.conversation] = [shots.first, shots.second, shots.third]
 
     overall = await reports.overall(Scope(since=EVER))
-    assert (overall.shots, overall.effective_shots) == (
+    assert (overall.completed_videos, overall.downloaded_videos) == (
         3 * len(expected_by_conv),
         sum(sum(flags) for flags in expected_by_conv.values()),
     )
+    report = await report_of(engine)
     executions = await executions_by_id(service)
     assert fork not in executions
-    for conv_id, effective in expected_by_conv.items():
-        assert [shot.effective for shot in executions[conv_id].shots] == effective
+    for conv_id, downloaded in expected_by_conv.items():
+        assert [report[take] for take in takes_by_conv[conv_id]] == downloaded
+        assert (
+            executions[conv_id].metrics.completed_videos,
+            executions[conv_id].metrics.downloaded_videos,
+        ) == (3, sum(downloaded))
 
 
 async def test_video_generation_report_excludes_edits_credits_downloads_and_appends_columns(

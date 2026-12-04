@@ -84,20 +84,23 @@ describe('OverviewPanel', () => {
     const prev = {
       activeCycleSeconds: cyc(7200, 10),
       attemptsPerShot: 3,
+      completedVideos: 40,
       deliveries: 10,
+      downloadedVideos: 22,
       effectiveRate: 0.55,
-      shots: 30,
+      // 镜数不到 30：有效率的环比只看完成视频条数够不够。
+      shots: 20,
       tokensPerDelivery: 1_800_000,
     }
     const cur = {
       ...prev,
       activeCycleSeconds: cyc(3600, 10),
       attemptsPerShot: 1.5,
-      completedVideos: 12,
+      completedVideos: 50,
       deliveries: 12,
       discardedLengthSeconds: 30,
+      downloadedVideos: 31,
       effectiveRate: 0.62,
-      effectiveShots: 18,
       lengthSeconds: 120,
       lengthVideos: 12,
       tokensPerDelivery: 900_000,
@@ -112,6 +115,9 @@ describe('OverviewPanel', () => {
     )
     expect(deltaOf('出片件数')).toHaveTextContent('升50%')
     expect(deltaOf('素材有效率')).toHaveTextContent('升7 个百分点')
+    expect(
+      within(screen.getByRole('article', { name: '素材有效率' })).getByTitle(/31 \/ 50/),
+    ).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '总视频生成秒数趋势' })).toBeInTheDocument()
     expect(screen.getByText('1.5 分钟')).toBeVisible()
     full.unmount()
@@ -169,8 +175,8 @@ describe('DetailsPanel', () => {
     const exec = executionFixture({
       anomalies: ['retry', 'stuck', 'spend', 'task_stuck'],
       shots: [
-        { attempts: 1, effective: true, oneTake: true, shot: 1 },
-        { attempts: 8, effective: false, oneTake: false, shot: 4 },
+        { attempts: 1, oneTake: true, shot: 1 },
+        { attempts: 8, oneTake: false, shot: 4 },
       ],
       taskTitle: '儿童雨靴',
       title: '秋季新品短片',

@@ -256,25 +256,35 @@ async def test_a_1080p_made_from_a_draft_is_a_take_but_not_another_attempt(
             draft_of=draft,
         )
         await plant.download(full, user_id=sara)
-        for minute in (10, 20):
-            take = at + timedelta(minutes=minute)
-            await plant.video(
-                conversation_id, owner=sara, shot=2, created_at=take, finished_at=take
-            )
+        retried = await plant.conversation(sara, at=ago(hours=5))
+        retakes = [
+            await plant.video(retried, owner=sara, shot=2, created_at=take_at, finished_at=take_at)
+            for take_at in (at + timedelta(minutes=10), at + timedelta(minutes=20))
+        ]
+        await plant.download(retakes[-1], user_id=sara)
 
-    [row] = (await service.executions(since=SINCE)).items
+    rows = by_id(await service.executions(since=SINCE))
     overall = await reports.overall(Scope(since=SINCE))
-    assert [(s.shot, s.attempts, s.one_take, s.effective) for s in row.shots] == [
-        (1, 1, True, True),
-        (2, 2, False, False),
-    ]
-    assert (overall.shots, overall.attempts, overall.one_take_shots, overall.effective_shots) == (
-        2,
-        3,
+    # 样片与它转出的 1080p 各算一条，只下载 1080p 不连带样片。
+    drafted = rows[conversation_id]
+    assert [(s.shot, s.attempts, s.one_take) for s in drafted.shots] == [(1, 1, True)]
+    assert (
+        drafted.metrics.completed_videos,
+        drafted.metrics.downloaded_videos,
+        drafted.metrics.effective_rate,
+    ) == (2, 1, 0.5)
+    # 同一镜成功两条、只下载其中一条，按条算是 1 / 2。
+    assert [(s.shot, s.attempts, s.one_take) for s in rows[retried].shots] == [(2, 2, False)]
+    assert (rows[retried].metrics.downloaded_videos, rows[retried].metrics.effective_rate) == (
         1,
-        1,
+        0.5,
     )
-    assert (overall.completed_videos, overall.length_seconds) == (4, 10.0)
+    assert (overall.shots, overall.attempts, overall.one_take_shots) == (2, 3, 1)
+    assert (overall.completed_videos, overall.downloaded_videos, overall.length_seconds) == (
+        4,
+        2,
+        10.0,
+    )
 
 
 async def test_spend_baseline_is_off_without_delivery_and_window_wide_with_delivery(

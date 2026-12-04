@@ -42,7 +42,7 @@ const CARDS: readonly {
   },
   {
     key: 'effective',
-    info: '有人下载过的镜头数 ÷ 镜头总数。下载的是合成视频时，按原作计入原作所在的镜头。',
+    info: '有人下载过的视频条数 ÷ 完成的视频条数，按视频完成时间计入时段。下载的是编辑段、合成视频、成片或高清版时，计入它用到的原视频；样片和由它转出的 1080p 各算一条。',
     section: 'quality',
     wide: true,
   },
@@ -65,7 +65,7 @@ const CARD_LABEL: Record<CardKey, string> = {
 const BUCKET_UNIT = { hour: '小时', day: '天', week: '周' } as const
 
 const AVERAGE_INFO =
-  '当天往前 7 天 / 30 天（含当天）的平均值。件数仅按活跃日平均；比率与中位数在该时间段内重新计算。该时间段内不足 3 个活跃日、或不足 30 镜 / 10 件时，继续向前补足。'
+  '当天往前 7 天 / 30 天（含当天）的平均值。件数仅按活跃日平均；比率与中位数在该时间段内重新计算。该时间段内不足 3 个活跃日、或不足 30 镜 / 30 条视频 / 10 件时，继续向前补足。'
 
 export function OverviewPanel({ range, onRangeChange, nameOf }: OverviewPanelProps) {
   const overview = useAuditOverview(range)
