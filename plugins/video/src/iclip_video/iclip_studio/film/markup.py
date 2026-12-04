@@ -52,6 +52,10 @@ class Node:
 
     inner: tuple[int, int] | None = None
 
+    outer: tuple[int, int] | None = None
+
+    self_closing: bool = False
+
     @property
     def children(self) -> list[Node]:
         return [part for part in self.parts if isinstance(part, Node)]
@@ -97,14 +101,18 @@ def parse(source: str, *, using: str) -> tuple[str, Node]:
         piece = piece_at(parser.CurrentByteIndex)
         if piece is not None:
             node.opening = (piece[1], piece[2])
+            node.self_closing = source.endswith("/>", piece[1], piece[2])
+            if node.self_closing:
+                node.outer = node.opening
         cursor[0].parts.append(node)
         cursor[0] = node
 
     def end(_tag: str) -> None:
         node = cursor[0]
-        closing = piece_at(parser.CurrentByteIndex)
+        closing = None if node.self_closing else piece_at(parser.CurrentByteIndex)
         if node.opening is not None and closing is not None and source.startswith("</", closing[1]):
             node.inner = (node.opening[1], closing[1])
+            node.outer = (node.opening[0], closing[2])
         parent = node.parent
         assert parent is not None
         cursor[0] = parent

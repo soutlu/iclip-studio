@@ -4,6 +4,7 @@ import pytest
 
 from iclip_video.film_view import FilmGroup, FilmPromptImage, FilmPromptText
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH
+from iclip_video.iclip_studio.film.packages import VIDEO_MAX_REFERENCES
 from iclip_video.iclip_studio.film.prompts import render_video
 from iclip_video.iclip_studio.film.studio import (
     FilmEditRejected,
@@ -13,6 +14,7 @@ from iclip_video.iclip_studio.film.studio import (
     set_aspect_ratio,
 )
 from iclip_video.shot_prompt import OUTPUT_CONSTRAINT, PROMPT_OPENING, SHOTS_HEADING, format_seconds
+from iclip_video.shot_rules import MAX_PROMPT_CHARS
 from tests.helpers.film import (
     EXPECTED,
     FILM,
@@ -23,6 +25,7 @@ from tests.helpers.film import (
     RUN_NO_VIEW04,
     SHOE_FRONT,
     VIEW04,
+    changed,
     changed_lines,
     checked,
     project_of,
@@ -31,6 +34,17 @@ from tests.helpers.film import (
 
 USE_VIEW01 = '  <use output="view01.image" image={view01-v1}/>\n'
 VIEWS = ("view01", "view02", "view03", "view04", "view05", "view06")
+VIEW04_V2 = "https://cdn.test/view04-v2.png"
+PAIRED_USE = changed(
+    RUN,
+    '<use output="view04.image" image={view04-v1}/>',
+    '<use output="view04.image" image={view04-v1}></use>',
+)
+PAIRED_REFERENCE = changed(
+    FILM,
+    "<seedance:Reference image={view03.image}/>",
+    "<seedance:Reference image={view03.image}></seedance:Reference>",
+)
 
 
 def groups(project: str = FILM, run: str | None = RUN) -> tuple[FilmGroup, ...]:
@@ -304,6 +318,89 @@ def test_a_half_written_choice_still_passes_and_blocks_its_group_until_it_is_rep
     assert missing_references(half, "video02") == ("镜头 1",)
     assert choose_image(half, FILM, RUN_NO_VIEW04, "view04", VIEW04)[0][0] == RUN_PATH
     assert choose_image(half, FILM, RUN_NO_VIEW04, "view04", None) == [(FILM_PATH, FILM_NO_VIEW04)]
+
+
+@pytest.mark.parametrize(
+    ("node", "url", "project", "run"),
+    (
+        pytest.param("view04", VIEW04_V2, FILM, PAIRED_USE, id="switch-a-paired-use"),
+        pytest.param("view04", None, FILM, PAIRED_USE, id="clear-a-paired-use"),
+        pytest.param("view03", None, PAIRED_REFERENCE, RUN, id="clear-a-paired-reference"),
+    ),
+)
+def test_a_choice_written_as_a_tag_pair_is_rewritten_like_a_self_closing_one(
+    node: str, url: str | None, project: str, run: str
+) -> None:
+    assert _choose(node, url, project, run) == _choose(node, url)
+
+
+def test_a_view_chosen_between_two_references_on_one_line_goes_between_them() -> None:
+    one_line = changed(
+        FILM_NO_VIEW04,
+        "<seedance:Reference image={scene.image}/>\n    <seedance:Reference image={view05.image}/>",
+        "<seedance:Reference image={scene.image}/><seedance:Reference image={view05.image}/>",
+    )
+
+    chosen = dict(_choose("view04", VIEW04, one_line, RUN_NO_VIEW04))
+
+    assert [
+        (f.node, f.number) for f in groups(chosen[FILM_PATH], chosen[RUN_PATH])[1].frames[5:]
+    ] == [("scene", 6), ("view04", 7), ("view05", 8), ("view06", 9)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    (
+        pytest.param(GENERATED["view06"], id="registered-image"),
+        pytest.param("https://cdn.test/view06-v2.png", id="new-image"),
+    ),
+)
+def test_a_choice_in_a_run_file_closed_on_its_last_line_is_added_after_everything(
+    url: str,
+) -> None:
+    images_only = "".join(line for line in RUN.splitlines(keepends=True) if "<use " not in line)
+    closed_on_last_line = changed(images_only, "/>\n\n</icrun>", "/></icrun>")
+
+    ((path, run),) = _choose("view06", url, FILM, closed_on_last_line)
+
+    film = checked(FILM, run)
+    assert path == RUN_PATH and film.image_url("view06.image") == url
+    assert film.run is not None and film.run.root.children[-1].tag == "use"
+
+
+def test_choosing_a_view_past_the_prompt_limit_is_refused() -> None:
+    length = len(groups(FILM_NO_VIEW04, RUN_NO_VIEW04)[1].prompt)
+    model = '<text:Value id="video02ModelA">'
+    long = changed(FILM_NO_VIEW04, model, model + "补" * (MAX_PROMPT_CHARS - 2 - length))
+
+    with pytest.raises(FilmEditRejected, match=str(MAX_PROMPT_CHARS)):
+        _choose("view04", VIEW04, long, RUN_NO_VIEW04)
+
+
+def test_choosing_a_view_past_the_reference_limit_is_refused() -> None:
+    extras = range(9, VIDEO_MAX_REFERENCES + 1)
+    last = "    <seedance:Reference image={view06.image}/>\n"
+    full = changed(
+        changed(
+            changed(
+                FILM_NO_VIEW04,
+                '  <media:Image id="shoeSolePhoto"',
+                "".join(
+                    f'  <media:Image id="extra{n}" src="https://cdn.test/uploads/extra{n}.jpg"/>\n'
+                    for n in extras
+                )
+                + '  <media:Image id="shoeSolePhoto"',
+            ),
+            last,
+            last + "".join(f"    <seedance:Reference image={{extra{n}}}/>\n" for n in extras),
+        ),
+        '<text:Value id="video02Setting">纽约红砖街区参考 @Image6。',
+        f'<text:Value id="video02Setting">纽约红砖街区参考 @Image6，'
+        f"另见 {'、'.join(f'@Image{n}' for n in extras)}。",
+    )
+
+    with pytest.raises(FilmEditRejected, match=str(VIDEO_MAX_REFERENCES)):
+        _choose("view04", VIEW04, full, RUN_NO_VIEW04)
 
 
 @pytest.mark.parametrize(

@@ -211,13 +211,12 @@ def edit_text(
     rewritten = check(updated, run_source)
     problems = rewritten if isinstance(rewritten, list) else rewritten.errors
     if problems:
-        if any(f"超过 {MAX_PROMPT_CHARS} 字" in problem for problem in problems):
-            raise FilmEditRejected(f"修改后的描述超过 {MAX_PROMPT_CHARS} 字上限，请精简后再保存")
-        if any(f"超过 {VIDEO_MAX_REFERENCES} 张" in problem for problem in problems):
-            raise FilmEditRejected(
-                f"插入后该组参考图超过 {VIDEO_MAX_REFERENCES} 张上限，请移除部分图片后再保存"
-            )
-        raise FilmEditRejected("修改后的分镜存在格式问题，未保存；请告知 AI 导演进行调整")
+        over = _over_limit(
+            problems,
+            prompt=f"修改后的描述超过 {MAX_PROMPT_CHARS} 字上限，请精简后再保存",
+            references=f"插入后该组参考图超过 {VIDEO_MAX_REFERENCES} 张上限，请移除部分图片后再保存",
+        )
+        raise FilmEditRejected(over or "修改后的分镜存在格式问题，未保存；请告知 AI 导演进行调整")
     assert not isinstance(rewritten, list)
     for target, text in expected:
         node = _resolve(rewritten.project, target)
@@ -246,7 +245,15 @@ def choose_image(
         new_project = project_updated or project_source
         new_run = run_source if run_updated is None else run_updated
         written = check(new_project, new_run)
-        if isinstance(written, list) or written.errors:
+        problems = written if isinstance(written, list) else written.errors
+        if problems:
+            over = _over_limit(
+                problems,
+                prompt=f"选用后该组描述超过 {MAX_PROMPT_CHARS} 字上限，请精简后再选用",
+                references=f"选用后该组参考图超过 {VIDEO_MAX_REFERENCES} 张上限，请移除部分图片后再选用",
+            )
+            if over is not None:
+                raise FilmEditRejected(over)
             raise RuntimeError(f"给 {image} 换图后两个文件没有通过检查")
         changes = [(FILM_PATH, project_updated), (RUN_PATH, run_updated)]
         if url is None:
@@ -264,6 +271,14 @@ def choose_image(
     if check_project_content(updated):
         raise RuntimeError(f"给 {image} 换图后工程文件没有通过检查")
     return [(FILM_PATH, updated)]
+
+
+def _over_limit(problems: Sequence[str], *, prompt: str, references: str) -> str | None:
+    if any(f"超过 {MAX_PROMPT_CHARS} 字" in problem for problem in problems):
+        return prompt
+    if any(f"超过 {VIDEO_MAX_REFERENCES} 张" in problem for problem in problems):
+        return references
+    return None
 
 
 def _repeats_a_reference(film: Film, image: str, url: str) -> bool:
@@ -431,16 +446,15 @@ def _place_view(film: Film, source: str, image: str, *, listed: bool) -> str | N
         prefix = view.video.tag.rpartition(":")[0]
         line = f"<{prefix + ':' if prefix else ''}Reference image={{{target}}}/>"
         if later is not None:
-            start = _span(later)[0]
-            splice.insert(source.rfind("\n", 0, start) + 1, f"{_indent(source, later)}{line}\n")
+            _insert_before(splice, source, later, [line])
         elif listing:
-            splice.insert(*_after(source, listing[-1], line))
+            _insert_after(splice, source, listing[-1], [line])
         else:
-            splice.insert(*_before_end(source, view.video, line))
+            _append(splice, source, view.video, [line])
         shift, cite = 1, _VIEW_CITE.format(number)
     else:
         number = listing.index(present) + 1
-        splice.replace(_tag_lines(source, present), "")
+        _remove(splice, source, present)
         shift, cite = -1, ""
     for text in written_texts(project, view.video):
         raw = source[slice(*text.inner)] if text.inner is not None else ""
@@ -577,22 +591,17 @@ def _renumber_group(
 
     for index in range(count):
         if index not in final:
-            splice.replace(_tag_lines(source, listing[index]), "")
+            _remove(splice, source, listing[index])
     if added:
         prefix = video.tag.rpartition(":")[0]
         tag = f"{prefix}:Reference" if prefix else "Reference"
         lines = [f"<{tag} image={{{photos.reference_for(url)}}}/>" for url in added]
         if first_view < count:
-            anchor = listing[first_view]
-            indent = _indent(source, anchor)
-            position = source.rfind("\n", 0, _span(anchor)[0]) + 1
-            splice.insert(position, "".join(f"{indent}{line}\n" for line in lines))
+            _insert_before(splice, source, listing[first_view], lines)
         elif listing:
-            indent = _indent(source, listing[-1])
-            splice.insert(*_after(source, listing[-1], f"\n{indent}".join(lines)))
+            _insert_after(splice, source, listing[-1], lines)
         else:
-            indent = _indent(source, video) + "  "
-            splice.insert(*_before_end(source, video, f"\n{indent}".join(lines)))
+            _append(splice, source, video, lines)
 
     def numbered(key: int | str) -> str:
         return f"@Image{final[key]}"
@@ -691,9 +700,7 @@ class _InsertedImages:
         lines = [f'<{prefix}:Image id="{name}" src={_quoted(url)}/>' for name, url in self._new]
         if media is None:
             lines.insert(0, f'<import as="media" from="{MEDIA_PACKAGE.ref}"/>')
-        anchor = photos[-1] if photos else imports[-1]
-        indent = _indent(source, anchor)
-        splice.insert(*_after(source, anchor, f"\n{indent}".join(lines)))
+        _insert_after(splice, source, photos[-1] if photos else imports[-1], lines)
 
 
 def _resolve(project: Document, target: str) -> Node | None:
@@ -829,7 +836,7 @@ def _select_in_run(film: Film, source: str | None, image: str, url: str | None) 
     if url is None:
         if current is None:
             return None
-        splice.replace(_tag_lines(source, current), "")
+        _remove(splice, source, current)
         return splice.apply(source)
     registered = [node for node in run.root.children if run.is_a(node, "Image")]
     same = next((node for node in registered if node.attrs["src"] == url), None)
@@ -843,24 +850,23 @@ def _select_in_run(film: Film, source: str | None, image: str, url: str | None) 
         if imports:
             prefix = f"{imports[0].attrs['as']}:" if "as" in imports[0].attrs else ""
             anchor = registered[-1] if registered else imports[0]
-            line = f'<{prefix}Image id="{name}" src={_quoted(url)}/>'
+            lines = [f'<{prefix}Image id="{name}" src={_quoted(url)}/>']
         else:
-            film_tag = run.root.children[0]
-            anchor = film_tag
-            line = (
-                f'<import as="media" from="{MEDIA_PACKAGE.ref}"/>\n'
-                f'{_indent(source, film_tag)}<media:Image id="{name}" src={_quoted(url)}/>'
-            )
-        splice.insert(*_after(source, anchor, line))
+            anchor = run.root.children[0]
+            lines = [
+                f'<import as="media" from="{MEDIA_PACKAGE.ref}"/>',
+                f'<media:Image id="{name}" src={_quoted(url)}/>',
+            ]
+        _insert_after(splice, source, anchor, lines)
     else:
         name = same.attrs["id"]
     use = f'<use output="{output}" image={{{name}}}/>'
     if current is not None:
         if current.reference("image") == name:
             return None
-        splice.replace(_span(current), use)
+        splice.replace(_outer(current), use)
     else:
-        splice.insert(*_before_close(source, run.root, use))
+        _append(splice, source, run.root, [use])
     return splice.apply(source)
 
 
@@ -875,51 +881,85 @@ def _quoted(value: str) -> str:
     return f'"{_attribute(value, chr(34))}"'
 
 
-def _span(node: Node) -> tuple[int, int]:
-    if node.opening is None:
+def _outer(node: Node) -> tuple[int, int]:
+    if node.outer is None:
         raise FilmEditRejected("此处内容无法在页面直接修改，请告知 AI 导演进行修改")
-    return node.opening
+    return node.outer
 
 
-def _tag_lines(source: str, node: Node) -> tuple[int, int]:
-    start, stop = _span(node)
-    line_start = source.rfind("\n", 0, start) + 1
+def _line_of(source: str, start: int, stop: int) -> tuple[int, int]:
     line_end = source.find("\n", stop)
-    line_end = len(source) if line_end < 0 else line_end
-    if not source[line_start:start].strip() and not source[stop:line_end].strip():
-        return line_start, min(line_end + 1, len(source))
-    return start, stop
+    return source.rfind("\n", 0, start) + 1, len(source) if line_end < 0 else line_end
+
+
+def _alone(source: str, node: Node) -> bool:
+    start, stop = _outer(node)
+    line_start, line_end = _line_of(source, start, stop)
+    return not source[line_start:start].strip() and not source[stop:line_end].strip()
 
 
 def _indent(source: str, node: Node) -> str:
-    opening = _span(node)[0]
+    opening = _outer(node)[0]
     start = source.rfind("\n", 0, opening) + 1
     head = source[start:opening]
     return head if not head.strip() else ""
 
 
-def _after(source: str, node: Node, text: str) -> tuple[int, str]:
-    newline = source.find("\n", _span(node)[1])
-    position = len(source) if newline < 0 else newline + 1
-    return position, f"{_indent(source, node)}{text}\n"
+def _remove(splice: _Splice, source: str, node: Node) -> None:
+    start, stop = _outer(node)
+    if _alone(source, node):
+        line_start, line_end = _line_of(source, start, stop)
+        splice.replace((line_start, min(line_end + 1, len(source))), "")
+    else:
+        splice.replace((start, stop), "")
 
 
-def _before_close(source: str, root: Node, text: str) -> tuple[int, str]:
-    assert root.inner is not None
-    position = source.rfind("\n", 0, root.inner[1]) + 1
-    indent = "  "
-    for child in root.children:
-        indent = _indent(source, child) or indent
-    return position, f"{indent}{text}\n"
+def _insert_before(splice: _Splice, source: str, node: Node, lines: Sequence[str]) -> None:
+    start, stop = _outer(node)
+    if _alone(source, node):
+        indent = _indent(source, node)
+        splice.insert(
+            _line_of(source, start, stop)[0], "".join(f"{indent}{line}\n" for line in lines)
+        )
+    else:
+        splice.insert(start, "".join(lines))
 
 
-def _before_end(source: str, node: Node, text: str) -> tuple[int, str]:
-    if node.inner is None:
-        raise FilmEditRejected("该组参考图列表无法在页面直接修改，请告知 AI 导演进行修改")
-    position = source.rfind("\n", 0, node.inner[1]) + 1
-    if source[position : node.inner[1]].strip() or position <= node.inner[0]:
-        raise FilmEditRejected("该组参考图列表无法在页面直接修改，请告知 AI 导演进行修改")
-    return position, f"{_indent(source, node)}  {text}\n"
+def _insert_after(splice: _Splice, source: str, node: Node, lines: Sequence[str]) -> None:
+    start, stop = _outer(node)
+    if _alone(source, node):
+        indent = _indent(source, node)
+        splice.insert(
+            min(_line_of(source, start, stop)[1] + 1, len(source)),
+            "".join(f"{indent}{line}\n" for line in lines),
+        )
+    else:
+        splice.insert(stop, "".join(lines))
+
+
+def _append(splice: _Splice, source: str, node: Node, lines: Sequence[str]) -> None:
+    indent = _indent(source, node)
+    nested = next(
+        (found for child in reversed(node.children) if (found := _indent(source, child))),
+        indent + "  ",
+    )
+    body = (
+        "".join(f"\n{nested}{line}" for line in lines) + f"\n{indent}"
+        if _alone(source, node)
+        else "".join(lines)
+    )
+    if node.self_closing:
+        start, stop = _outer(node)
+        head = source[start : stop - 2].rstrip()
+        splice.replace((start + len(head), stop), f">{body}</{node.tag}>")
+        return
+    assert node.inner is not None, "成对标签有整体范围时一定有内容范围"
+    close = node.inner[1]
+    line_start = source.rfind("\n", 0, close) + 1
+    if line_start > node.inner[0] and not source[line_start:close].strip():
+        splice.insert(line_start, "".join(f"{nested}{line}\n" for line in lines))
+    else:
+        splice.insert(close, body)
 
 
 def _required(node: Node, name: str) -> str:

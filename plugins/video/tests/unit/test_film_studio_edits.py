@@ -9,7 +9,7 @@ from iclip_video.iclip_studio.film.studio import (
     edit_text,
     film_groups,
 )
-from tests.helpers.film import FILM, GENERATED, RUN, SHOE_FRONT, changed_lines, checked
+from tests.helpers.film import FILM, GENERATED, RUN, SHOE_FRONT, changed, changed_lines, checked
 
 HOOK = FilmLineEdit("line:hook", "这一双，走起来很轻。")
 REPLY = FilmLineEdit("line:reply", "鞋底是软的吗？")
@@ -60,10 +60,16 @@ def _corner_photo_added() -> TextEdited:
     )
 
 
-def _photo_into_bare() -> str:
+def _photo_into(project: str = BARE) -> str:
     return written(
-        [FilmTextEdit("value:场景", text="红砖街区参考 @Image1。", images=(NEW_PHOTO,))], BARE, None
+        [FilmTextEdit("value:场景", text="红砖街区参考 @Image1。", images=(NEW_PHOTO,))],
+        project,
+        None,
     )
+
+
+def _empty_video(tail: str) -> str:
+    return changed(BARE, '16:9">\n  </seedance:ReferenceVideo>\n</icml>', tail)
 
 
 def test_a_value_with_image_numbers_is_rewritten_in_place_and_nothing_else_moves() -> None:
@@ -359,15 +365,70 @@ def test_inserting_a_generated_image_references_its_node() -> None:
 
 
 def test_a_photo_inserted_without_media_imported_brings_the_import() -> None:
-    assert changed_lines(BARE, _photo_into_bare())[:2] == [
+    assert changed_lines(BARE, _photo_into())[:2] == [
         '+  <import as="media" from="@iclip/media@1"/>',
         f'+  <media:Image id="素材照片1" src="{NEW_PHOTO}"/>',
     ]
 
 
-def test_a_photo_inserted_into_an_empty_list_goes_inside_the_video() -> None:
-    assert [(f.node, f.number, f.url) for f in groups(_photo_into_bare(), None)[0].frames] == [
+@pytest.mark.parametrize(
+    "project",
+    (
+        pytest.param(BARE, id="open-and-close-on-two-lines"),
+        pytest.param(_empty_video('16:9"/>\n</icml>'), id="self-closing"),
+        pytest.param(_empty_video('16:9"/></icml>'), id="self-closing-before-root-close"),
+        pytest.param(
+            _empty_video('16:9"></seedance:ReferenceVideo>\n</icml>'),
+            id="open-and-close-on-one-line",
+        ),
+    ),
+)
+def test_a_photo_inserted_into_an_empty_list_goes_inside_the_video(project: str) -> None:
+    assert [(f.node, f.number, f.url) for f in groups(_photo_into(project), None)[0].frames] == [
         ("素材照片1", 1, NEW_PHOTO)
+    ]
+
+
+@pytest.mark.parametrize(
+    "tail",
+    (
+        pytest.param('16:9"/>\n</icml>', id="self-closing"),
+        pytest.param('16:9"></seedance:ReferenceVideo>\n</icml>', id="open-and-close-on-one-line"),
+    ),
+)
+def test_an_empty_video_on_its_own_line_opens_up_like_the_two_line_form(tail: str) -> None:
+    assert _photo_into(_empty_video(tail)) == _photo_into()
+
+
+def test_a_photo_inserted_after_a_reference_on_the_video_line_stays_inside_the_video() -> None:
+    street = "https://cdn.test/uploads/street.jpg"
+    one_line = changed(
+        changed(
+            _empty_video(
+                '16:9"><seedance:Reference image={街景}/></seedance:ReferenceVideo>\n</icml>'
+            ),
+            '  <import as="kit" source="@iclip/film-kits"/>\n',
+            '  <import as="kit" source="@iclip/film-kits"/>\n'
+            '  <import as="media" from="@iclip/media@1"/>\n'
+            f'  <media:Image id="街景" src="{street}"/>\n',
+        ),
+        "红砖街区。</text:Value>",
+        "红砖街区参考 @Image1。</text:Value>",
+    )
+
+    added = written(
+        [
+            FilmTextEdit(
+                "value:场景", text="红砖街区参考 @Image1，街角参考 @Image2。", images=(NEW_PHOTO,)
+            )
+        ],
+        one_line,
+        None,
+    )
+
+    assert [(f.node, f.number, f.url) for f in groups(added, None)[0].frames] == [
+        ("街景", 1, street),
+        ("素材照片1", 2, NEW_PHOTO),
     ]
 
 
