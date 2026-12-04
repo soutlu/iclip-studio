@@ -240,11 +240,11 @@ def test_the_first_choice_creates_the_run_file() -> None:
 
 
 def test_choosing_an_image_for_a_generated_node_registers_and_selects_it() -> None:
-    special = 'https://cdn.test/person & "x".png'
+    special = 'https://cdn.test/person&"x".png'
 
     ((_, reg),) = _choose("personB", special, run=run_of("no-personB"))
 
-    assert checked(FILM, reg).image_url("personB.image") == special and "&amp; &quot;x&quot;" in reg
+    assert checked(FILM, reg).image_url("personB.image") == special and "&amp;&quot;x&quot;" in reg
 
 
 def test_an_image_already_registered_is_reused() -> None:

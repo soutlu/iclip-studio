@@ -14,6 +14,7 @@ from tests.helpers.film import (
     STATES,
     changed,
     checked,
+    line_of,
     problems,
     project_of,
     run_of,
@@ -81,6 +82,52 @@ def test_saving_the_run_file_checks_that_file_alone() -> None:
     assert check_run_content(RUN.replace("image={personB-v1}", "image={没登记}")) == [
         "film.icrun 第 15 行：没有叫 没登记 的节点"
     ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "anchor", "fragment"),
+    (
+        pytest.param(
+            'output="personB.image"',
+            'output="personB.video"',
+            'output="personB.video"',
+            "personB.image",
+            id="选用到视频输出上",
+        ),
+        pytest.param(
+            'output="personB.image"',
+            'output="personB"',
+            'output="personB"',
+            "personB.image",
+            id="选用没写 .image",
+        ),
+        pytest.param(
+            'output="personB.image"',
+            'output=".image"',
+            'output=".image"',
+            "节点名.image",
+            id="没写节点名",
+        ),
+        pytest.param(
+            USE_P,
+            USE_P + "\n  " + USE_P.replace("personB-v1", "scene-v1"),
+            'output="personB.image" image={scene-v1}',
+            "personB 选用了两次",
+            id="同一个节点选用两次",
+        ),
+    ),
+)
+def test_saving_the_run_file_alone_checks_each_use(
+    old: str, new: str, anchor: str, fragment: str
+) -> None:
+    broken = changed(RUN, old, new)
+    found = check_run_content(broken)
+
+    assert (
+        len(found) == 1
+        and found[0].startswith(f"film.icrun 第 {line_of(broken, anchor)} 行：")
+        and fragment in found[0]
+    ), found
 
 
 @pytest.mark.parametrize(
