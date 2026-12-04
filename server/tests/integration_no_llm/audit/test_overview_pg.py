@@ -124,7 +124,7 @@ async def test_run_seconds_count_top_level_runs_that_reached_an_end(
     assert overall.agent_run_seconds.count == 2
 
 
-async def test_active_cycle_merges_gaps_up_to_thirty_minutes(
+async def test_active_cycle_counts_only_run_and_generation_time(
     engine: AsyncEngine, reports: FreshReports, service: AuditService
 ) -> None:
     async with engine.begin() as conn:
@@ -138,16 +138,20 @@ async def test_active_cycle_merges_gaps_up_to_thirty_minutes(
                 started_at=T0,
                 ended_at=minutes(60 if conversation_id == z else 10),
             )
+        # x: two runs 20 minutes apart; the video is generated inside the second run.
+        await plant.turn(x, user_name=SARA, started_at=minutes(30), ended_at=minutes(40))
         await plant.video(
             x,
             owner=sara,
             shot=1,
-            created_at=minutes(39),
-            submitted_at=minutes(40),
-            finished_at=minutes(49),
+            created_at=minutes(30.5),
+            submitted_at=minutes(31),
+            finished_at=minutes(40),
         )
-        await plant.video(y, owner=sara, shot=1, created_at=minutes(41), finished_at=minutes(51))
+        # y: the video overlaps the run and finishes after it; the later run is past delivery.
+        await plant.video(y, owner=sara, shot=1, created_at=minutes(5), finished_at=minutes(25))
         await plant.turn(y, user_name=SARA, started_at=minutes(120), ended_at=minutes(130))
+        # z: a failed take inside the run, then a video 20 minutes after the run ends.
         await plant.video(
             z,
             owner=sara,
@@ -164,25 +168,25 @@ async def test_active_cycle_merges_gaps_up_to_thirty_minutes(
     rows = {row.conversation_id: row.metrics for row in page.items}
     assert {
         k: v.active_cycle_seconds.avg if v.active_cycle_seconds else None for k, v in rows.items()
-    } == {x: 2940, y: 1200, z: 5400}
+    } == {x: 1200, y: 1500, z: 4200}
     assert {k: v.cycle_seconds.avg if v.cycle_seconds else None for k, v in rows.items()} == {
-        x: 2940,
-        y: 3060,
+        x: 2400,
+        y: 1500,
         z: 5400,
     }
 
     overall = await reports.overall(Scope(since=EVER))
     assert overall.active_cycle_seconds is not None and overall.cycle_seconds is not None
-    assert (overall.active_cycle_seconds.count, overall.active_cycle_seconds.median) == (3, 2940)
+    assert (overall.active_cycle_seconds.count, overall.active_cycle_seconds.median) == (3, 1500)
     assert overall.cycle_seconds.count == 3
     assert overall.agent_run_seconds is not None
     assert (overall.agent_run_seconds.count, overall.agent_run_seconds.avg) == (
-        4,
-        (600 + 600 + 600 + 3600) / 4,
+        5,
+        (600 + 600 + 600 + 600 + 3600) / 5,
     )
     assert overall.upstream_seconds is not None
     assert (overall.upstream_seconds.count, overall.upstream_seconds.avg) == (1, 540)
-    assert (overall.runs, overall.active_users) == (5, 1)
+    assert (overall.runs, overall.active_users) == (6, 1)
 
 
 async def test_length_counts_only_known_durations_and_discards_all_but_the_last_take(

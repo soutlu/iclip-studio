@@ -208,7 +208,7 @@ export function SpeedSection({ id, overview }: SectionProps) {
   return (
     <Section
       id={id}
-      info="中位：一半样本在此时长以内；最慢一成：最慢 10% 样本的分界线。单任务平均时长仅计运行中的时间，中途间隔超过 30 分钟的部分不计入。"
+      info="中位：一半样本在此时长以内；最慢一成：最慢 10% 样本的分界线。单任务平均时长只计 agent 运行和视频生成的时间，空档不计入。"
       title="耗时"
     >
       <div className="grid gap-3 md:grid-cols-2">

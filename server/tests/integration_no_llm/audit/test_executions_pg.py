@@ -102,7 +102,7 @@ async def plant_sortable(
     return {
         "start": dict(zip((e1, e2, e3, e4, e5, e6), created, strict=True)),
         "retries": {e1: 1.0, e2: 2.0, e3: None, e4: 1.0, e5: None, e6: None},
-        "cycle": {e1: 600.0, e2: 1320.0, e3: None, e4: 300.0, e5: None, e6: None},
+        "cycle": {e1: 600.0, e2: 1260.0, e3: None, e4: 300.0, e5: None, e6: None},
         "tokens": {e1: 500, e2: 100, e3: 300, e4: 0, e5: 0, e6: 200},
     }
 
