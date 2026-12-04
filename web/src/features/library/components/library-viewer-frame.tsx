@@ -1,10 +1,12 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { DialogRoot, DialogSurface } from '@/shared/ui/dialog'
+import { ConfirmScopeProvider, useConfirmScope } from './inline-confirm-scope'
 
 type LibraryViewerFrameProps = {
   onClose: () => void
   onRestoreFocus: () => boolean
   onKeyDown?: ((event: KeyboardEvent<HTMLDivElement>) => void) | undefined
+  /** 没有展开中的就地确认时，Esc 先交给它；它 `preventDefault` 就不关详情。 */
   onEscapeKeyDown?: ((event: globalThis.KeyboardEvent) => void) | undefined
   children: ReactNode
   outside?: ReactNode
@@ -18,6 +20,7 @@ export function LibraryViewerFrame({
   children,
   outside,
 }: LibraryViewerFrameProps) {
+  const confirms = useConfirmScope()
   return (
     <DialogRoot
       onOpenChange={(open) => {
@@ -32,7 +35,14 @@ export function LibraryViewerFrame({
         onCloseAutoFocus={(event) => {
           if (onRestoreFocus()) event.preventDefault()
         }}
-        {...(onEscapeKeyDown === undefined ? {} : { onEscapeKeyDown })}
+        onEscapeKeyDown={(event) => {
+          if (confirms.open !== null) {
+            event.preventDefault()
+            confirms.cancel()
+            return
+          }
+          onEscapeKeyDown?.(event)
+        }}
         onKeyDown={onKeyDown}
         onPointerDown={(event) => {
           if (event.target === event.currentTarget) onClose()
@@ -40,7 +50,7 @@ export function LibraryViewerFrame({
         overlayClassName="bg-scrim/60 backdrop-blur-sm"
       >
         <div className="relative flex size-full max-h-215 min-h-0 max-w-310 overflow-hidden bg-surface-container-lowest text-on-surface shadow-[var(--shadow-3)] max-md:flex-col max-md:overflow-y-auto md:rounded-2xl">
-          {children}
+          <ConfirmScopeProvider value={confirms}>{children}</ConfirmScopeProvider>
         </div>
         {outside}
       </DialogSurface>

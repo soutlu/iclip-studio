@@ -182,8 +182,34 @@
   font-weight: 400;
 }
 
-/* 参考视频拆解里的表：表头与第一列（类型）是两三个字，不逐字折行；第二列（名字）留够宽度。
-   放不下时在表自己的横向滚动里看，不撑开右栏。 */
+/* 参考视频拆解里的表：只留行线，不要外框和竖线，表头用弱化色。表头与第一列（类型）是两三个字，
+   不逐字折行；第二列（名字）留够宽度。放不下时在表自己的横向滚动里看，不撑开右栏。 */
+/* 一级标题（渲染为 h3）在这里不画下划线，和卡片里其它分区一致。 */
+.reference-breakdown h3 {
+  border-bottom-width: 0;
+}
+
+.reference-breakdown th,
+.reference-breakdown td {
+  border-width: 0 0 1px;
+  border-color: var(--color-hairline);
+  background-color: transparent;
+}
+
+.reference-breakdown th:first-child,
+.reference-breakdown td:first-child {
+  padding-left: 0;
+}
+
+.reference-breakdown th {
+  color: var(--color-on-surface-faint);
+  font-weight: 500;
+}
+
+.reference-breakdown tr:last-child td {
+  border-bottom-width: 0;
+}
+
 .reference-breakdown th,
 .reference-breakdown td:first-child {
   white-space: nowrap;
@@ -191,6 +217,29 @@
 
 .reference-breakdown td:nth-child(2) {
   min-width: 6em;
+}
+
+/* 详情标签上的移除键：悬停标签或键盘聚焦时才露出；收起时宽度为 0 但仍可聚焦，触屏常驻。
+   收起时用负外边距抵掉标签内的间距。 */
+.library-tag-remove {
+  width: 0;
+  margin-left: -6px;
+  opacity: 0;
+}
+
+.library-tag:hover .library-tag-remove,
+.library-tag-remove:focus-visible {
+  width: 16px;
+  margin-left: 0;
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .library-tag-remove {
+    width: 16px;
+    margin-left: 0;
+    opacity: 1;
+  }
 }
 
 /* 参考视频详情的「原片｜试生成」对照：两格都按原片的宽高比（--reference-ratio，挂在对照容器上），

@@ -73,6 +73,9 @@ export const replaceDimensionTags = (
     ...next.filter((id) => index.byId.get(id)?.dimensionId === dimensionId),
   ])
 
+/** 标签选项达到这个数时，选择弹层带搜索框。 */
+export const TAG_SEARCHABLE_FROM = 12
+
 export type TagOption = {
   id: string
   label: string
@@ -102,3 +105,16 @@ export const tagOptionsOf = (dimension: LibraryTag): TagOption[] => {
 }
 
 export const isAiDimension = (dimension: LibraryTag): boolean => dimension.autoFill === 'ai'
+
+/** AI 维度的名字，用「、」连起来；「重新打标」「重新拆解」确认句的读屏文字用它代替 ✦。 */
+export const aiDimensionNamesOf = (index: TagIndex): string =>
+  index.dimensions
+    .filter(isAiDimension)
+    .map((dimension) => dimension.name)
+    .join('、')
+
+/** 这些标签里有没有 AI 维度的。 */
+export const hasAiTags = (index: TagIndex, ids: readonly string[]): boolean => {
+  const ai = new Set(index.dimensions.filter(isAiDimension).map((dimension) => dimension.id))
+  return ids.some((id) => ai.has(index.byId.get(id)?.dimensionId ?? ''))
+}

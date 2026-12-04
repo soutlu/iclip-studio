@@ -25,7 +25,7 @@ import { LibraryPageHeader } from './library-page-header'
 import { useLibraryPageScroll } from './library-page-scroll'
 import { LibraryPageShell } from './library-page-shell'
 import { LibraryViewerFrame } from './library-viewer-frame'
-import { ViewerStage, ViewerVideo } from './library-viewer-stage'
+import { ViewerCloseButton, ViewerStage, ViewerVideo } from './library-viewer-stage'
 import { PlaceholderRatioCard } from './placeholder-ratio-card'
 
 type Props = {
@@ -249,7 +249,10 @@ function FilmViewer({
         aria-label="成片信息"
         className="flex w-full flex-col gap-4 p-6 md:w-80 md:shrink-0 md:border-l md:border-hairline"
       >
-        <DialogTitle className="text-title-lg font-semibold">{title}</DialogTitle>
+        <div className="flex items-start gap-2">
+          <DialogTitle className="min-w-0 text-title-lg font-semibold">{title}</DialogTitle>
+          <ViewerCloseButton onClose={onClose} />
+        </div>
         <p className="text-body-sm text-on-surface-variant">
           {version.userName ?? '未知作者'} · {formatRelativeTime(version.finishedAt)}
         </p>

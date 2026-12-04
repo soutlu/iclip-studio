@@ -6,8 +6,6 @@ import {
   type TagError,
 } from './references.api'
 
-export const UNTAGGED_YET = '拆解完成后自动打标签'
-
 /** 列表卡片左上角的进度：`queued` 排队、`busy` 进行中、`failed` 失败；拆解没完成时只报拆解。 */
 export type ReferenceProgress = { label: string; tone: 'queued' | 'busy' | 'failed' }
 
@@ -44,50 +42,35 @@ export const referenceTitleOf = (
   return { kind: 'untagged', text: '未标注' }
 }
 
-const FAILURE_HINTS: Record<BreakdownError, string> = {
-  model_call_failed: '拆解服务连接失败，请稍后点击「重新拆解」重试。',
-  model_failed: '模型未能拆解该视频，请稍后点击「重新拆解」重试。',
-  model_unavailable: '没启用拆解模型，请联系管理员启用后点击「重新拆解」重试。',
-  timeout: '拆解超时，请稍后点击「重新拆解」重试。',
-  video_unreadable: '视频读取失败，请上传其他视频。',
+const BREAKDOWN_FAILURE_REASONS: Record<BreakdownError, string> = {
+  model_call_failed: '服务连接失败',
+  model_failed: '模型未能拆解',
+  model_unavailable: '没启用拆解模型',
+  timeout: '超时',
+  video_unreadable: '视频读取失败',
 }
 
-export const failureMessageOf = (
-  errorCode: BreakdownError | null,
-  hasDocument: boolean,
-): string => {
-  const hint = errorCode === null ? '请稍后点击「重新拆解」重试。' : FAILURE_HINTS[errorCode]
-  return hasDocument ? `重新拆解失败，下方仍是上一次的拆解。${hint}` : `拆解失败。${hint}`
+/** 拆解失败的短原因，跟在卡片头「拆解失败」后面；没有错误码时不给原因。 */
+export const breakdownFailureReasonOf = (errorCode: BreakdownError | null): string | null =>
+  errorCode === null ? null : BREAKDOWN_FAILURE_REASONS[errorCode]
+
+const TAG_FAILURE_REASONS: Record<TagError, string> = {
+  model_call_failed: '服务连接失败',
+  model_failed: '模型未能完成',
+  model_unavailable: '没启用打标模型',
+  no_source_text: '暂无可读的拆解',
+  timeout: '超时',
 }
 
-const TAG_FAILURES: Record<TagError, { reason: string; retry: string }> = {
-  model_call_failed: { reason: '打标服务连接失败', retry: '请稍后点击「重新打标」重试' },
-  model_failed: { reason: '模型未能完成打标', retry: '请稍后点击「重新打标」重试' },
-  model_unavailable: {
-    reason: '没启用打标模型',
-    retry: '请联系管理员启用后点击「重新打标」重试',
-  },
-  no_source_text: { reason: '暂无可读的拆解，无法打标', retry: '请点击「重新打标」重试' },
-  timeout: { reason: '打标超时', retry: '请稍后点击「重新打标」重试' },
-}
+export type TagLibrary = 'references' | 'hit-cases'
 
-const HIT_CASE_NO_SOURCE_TEXT = {
-  reason: '所在对话暂无可读的新片执行方案，无法打标',
-  retry: '请在补充新片执行方案后点击「重新打标」重试',
-}
-
-export const taggingFailureOf = (
+/** 打标失败的短原因；爆款素材按所在对话的新片执行方案打标，没有原文时说法不同。 */
+export const tagFailureReasonOf = (
   tagError: TagError | null,
-  canRetag: boolean,
-  library: 'references' | 'hit-cases' = 'references',
-): string => {
-  const failure =
-    tagError === null
-      ? { reason: '打标失败', retry: '请稍后点击「重新打标」重试' }
-      : tagError === 'no_source_text' && library === 'hit-cases'
-        ? HIT_CASE_NO_SOURCE_TEXT
-        : TAG_FAILURES[tagError]
-  return canRetag
-    ? `${failure.reason}，AI 打的标签已清空；${failure.retry}。`
-    : `${failure.reason}，AI 打的标签已清空。`
-}
+  library: TagLibrary,
+): string | null =>
+  tagError === null
+    ? null
+    : tagError === 'no_source_text' && library === 'hit-cases'
+      ? '对话里没有新片执行方案'
+      : TAG_FAILURE_REASONS[tagError]

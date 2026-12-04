@@ -58,7 +58,7 @@ const TEST_VIDEO = {
 } as const
 const btn = (name: string | RegExp, s: HTMLElement) => within(s).getByRole('button', { name })
 const qBtn = (name: string | RegExp, s: HTMLElement) => within(s).queryByRole('button', { name })
-const menu = (name: string) => screen.findByRole('menuitem', { name })
+const confirmGroup = (s: HTMLElement) => within(s).queryByRole('group', { name: /含手动修改/ })
 const openDetail = async (
   overrides: Parameters<typeof addMockReference>[0] = {},
   onReference?: (id: string | null) => void,
@@ -78,6 +78,27 @@ const loadOriginal = (dialog: HTMLElement) => {
   fireEvent.loadedMetadata(within(dialog).getByLabelText('原片', { selector: 'video' }))
 }
 
+type Write = { method: string; path: string; body: unknown }
+const recordWrites = () => {
+  const writes: Write[] = []
+  server.events.on('request:start', ({ request: req }) => {
+    const p = new URL(req.url).pathname
+    if (req.method !== 'GET' && p.includes('/api/references')) {
+      void req
+        .clone()
+        .text()
+        .then((t) => {
+          writes.push({
+            body: t ? (JSON.parse(t) as unknown) : undefined,
+            method: req.method,
+            path: p.replace('/api', ''),
+          })
+        })
+    }
+  })
+  return writes
+}
+
 beforeEach(() => {
   stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 })
   resetMockReferences([])
@@ -89,23 +110,8 @@ afterEach(() => {
 })
 
 describe('参考视频详情', () => {
-  it('AI 维度提示、整份 PUT 改标签、409 冲突与失败重打标后锁定操作', async () => {
-    let lastWrite: { method: string; path: string; body: unknown } | undefined
-    server.events.on('request:start', ({ request: req }) => {
-      const p = new URL(req.url).pathname
-      if (req.method !== 'GET' && p.includes('/api/references')) {
-        void req
-          .clone()
-          .text()
-          .then((t) => {
-            lastWrite = {
-              body: t ? (JSON.parse(t) as unknown) : undefined,
-              method: req.method,
-              path: p.replace('/api', ''),
-            }
-          })
-      }
-    })
+  it('AI 维度提示、多选弹层连续勾选不关、整份 PUT 以最后一次为准、409 回滚', async () => {
+    const writes = recordWrites()
     const user = userEvent.setup()
     const v1 = await openDetail()
     const d1 = within(v1.dialog)
@@ -114,22 +120,50 @@ describe('参考视频详情', () => {
       within(d1.getByRole('group', { name: '品类' })).getByRole('img', { name: /重写/ }),
     ).toBeInTheDocument()
     expect(within(d1.getByRole('group', { name: '品牌' })).queryByRole('img')).toBeNull()
+    expect(qBtn('添加品牌', v1.dialog)).toBeNull()
 
     await user.click(btn('移除卫衣', v1.dialog))
-    await waitFor(() => expect(d1.queryByText('卫衣')).toBeNull())
+    expect(d1.queryByText('卫衣')).toBeNull()
+
+    await user.click(btn('添加平台&渠道', v1.dialog))
+    const platforms = within(await screen.findByRole('dialog', { name: '添加平台&渠道' }))
+    await user.click(platforms.getByRole('checkbox', { name: 'TikTok' }))
+    await user.click(platforms.getByRole('checkbox', { name: 'DTC' }))
+    await user.click(platforms.getByRole('checkbox', { name: 'AMZ' }))
+    expect(platforms.getByRole('checkbox', { name: 'TikTok' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(platforms.getByRole('checkbox', { name: 'AMZ' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    expect(btn('移除DTC', v1.dialog)).toBeInTheDocument()
+    expect(qBtn('移除AMZ', v1.dialog)).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '添加平台&渠道' })).toBeNull()
+    expect(v1.dialog).toBeInTheDocument()
+
     await user.click(btn('添加内容结构', v1.dialog))
     const picker = within(await screen.findByRole('dialog', { name: '添加内容结构' }))
     fireEvent.change(picker.getByRole('combobox', { name: '搜索内容结构' }), {
       target: { value: '开箱' },
     })
     await user.click(picker.getByRole('option', { name: '标准开箱流程' }))
+    expect(picker.getByRole('option', { name: '标准开箱流程' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const final = tags('DTC', 'TikTok', '短靴', '动态上身展示', '标准开箱流程')
     await waitFor(() =>
-      expect(lastWrite).toEqual({
-        body: { tagIds: tags('AMZ', '短靴', '动态上身展示', '标准开箱流程') },
+      expect(writes.at(-1)).toEqual({
+        body: { tagIds: final },
         method: 'PUT',
         path: `/references/videos/${v1.row.id}/tags`,
       }),
     )
+    await user.keyboard('{Escape}')
+
     server.use(
       http.put('*/api/references/videos/:id/tags', () =>
         HttpResponse.json({ detail: '正在打标' }, { status: 409 }),
@@ -137,28 +171,89 @@ describe('参考视频详情', () => {
     )
     await user.click(btn('移除短靴', v1.dialog))
     expect(await screen.findByText('正在打标，标签无法保存；请在打标完成后重试')).toBeVisible()
+    expect(await d1.findByText('短靴')).toBeVisible()
+  })
+
+  it('重新打标、重新拆解就地确认，Esc 先取消确认并还焦点；失败重试有可覆盖时确认、没有时直接执行', async () => {
+    const writes = recordWrites()
+    const user = userEvent.setup()
+    const v1 = await openDetail()
+    const d1 = within(v1.dialog)
+    await d1.findByText('第一版拆解')
+
+    await user.click(btn('重新打标', v1.dialog))
+    const retagAsk = confirmGroup(v1.dialog)
+    expect(retagAsk).toHaveAccessibleName('重写品类、场景、内容结构的标签，含手动修改')
+    expect(btn('重新打标', v1.dialog)).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(confirmGroup(v1.dialog)).toBeNull()
+    expect(screen.getByRole('dialog')).toBe(v1.dialog)
+    await waitFor(() => expect(btn('重新打标', v1.dialog)).toHaveFocus())
+
+    await user.click(btn('重新拆解', v1.dialog))
+    expect(confirmGroup(v1.dialog)).toHaveAccessibleName(
+      '重写拆解和品类、场景、内容结构的标签，含手动修改',
+    )
+    expect(qBtn('重新打标', v1.dialog)).toBeInTheDocument()
+    await user.click(btn('重新拆解', v1.dialog))
+    expect(await d1.findByText('重新拆解中')).toBeVisible()
+    expect(writes.at(-1)).toMatchObject({
+      method: 'POST',
+      path: `/references/videos/${v1.row.id}/breakdowns`,
+    })
+    expect(qBtn('编辑', v1.dialog)).toBeNull()
+    expect(qBtn('添加品类', v1.dialog)).toBeNull()
+    expect(btn('添加平台&渠道', v1.dialog)).toBeVisible()
     v1.unmount()
 
-    const fail = await openDetail({
+    const withAi = await openDetail({
       tagError: 'model_call_failed',
+      tagIds: tags('AMZ', '短靴'),
+      tagStatus: 'failed',
+    })
+    const failure = await within(withAi.dialog).findByRole('alert')
+    expect(failure).toHaveTextContent(/打标失败.*服务连接失败/)
+    expect(failure).not.toHaveTextContent('model_call_failed')
+    const before = writes.length
+    await user.click(btn('重试', withAi.dialog))
+    expect(confirmGroup(withAi.dialog)).toBeInTheDocument()
+    expect(writes).toHaveLength(before)
+    await user.click(btn('重新打标', withAi.dialog))
+    expect(await within(withAi.dialog).findByText('打标中')).toBeVisible()
+    expect(writes.at(-1)).toMatchObject({
+      method: 'POST',
+      path: `/references/videos/${withAi.row.id}/tagging`,
+    })
+    expect(qBtn('移除AMZ', withAi.dialog)).toBeNull()
+    withAi.unmount()
+
+    const noAi = await openDetail({
+      tagError: 'timeout',
       tagIds: tags('AMZ'),
       tagStatus: 'failed',
     })
-    const alert = await within(fail.dialog).findByRole('alert')
-    expect(alert).not.toHaveTextContent('model_call_failed')
-    await user.click(btn('重新打标', alert))
-    await user.click(btn('重新打标', fail.dialog))
-    expect(await within(fail.dialog).findByText(/正在打标/)).toBeVisible()
-    expect(lastWrite).toMatchObject({
-      method: 'POST',
-      path: `/references/videos/${fail.row.id}/tagging`,
+    await user.click(await within(noAi.dialog).findByRole('button', { name: '重试' }))
+    expect(confirmGroup(noAi.dialog)).toBeNull()
+    expect(await within(noAi.dialog).findByText('打标中')).toBeVisible()
+    noAi.unmount()
+
+    const noDocument = await openDetail({
+      breakdownStatus: 'failed',
+      document: null,
+      errorCode: 'model_failed',
+      tagIds: tags('AMZ'),
+      tagStatus: null,
     })
-    expect(btn('移除AMZ', fail.dialog)).toBeDisabled()
-    await user.click(btn('更多操作', fail.dialog))
-    expect(await menu('重新打标')).toHaveAttribute('aria-disabled', 'true')
+    await user.click(await within(noDocument.dialog).findByRole('button', { name: '重试' }))
+    expect(confirmGroup(noDocument.dialog)).toBeNull()
+    expect(await within(noDocument.dialog).findByText('排队中')).toBeVisible()
+    expect(writes.at(-1)).toMatchObject({
+      method: 'POST',
+      path: `/references/videos/${noDocument.row.id}/breakdowns`,
+    })
   })
 
-  it('拆解编辑 409 冲突取消/刷新、重拆与移除；拆解中禁用试生成与失败脱敏', async () => {
+  it('拆解编辑 409 冲突取消/刷新、底栏就地确认移除；读不出的视频没有重试并禁用试生成', async () => {
     const onRef = vi.fn()
     const user = userEvent.setup()
     let deleted = false
@@ -175,8 +270,10 @@ describe('参考视频详情', () => {
     const d = within(dialog)
     await d.findByText('第一版拆解')
 
-    await user.click(btn('编辑拆解', dialog))
+    await user.click(btn('编辑', dialog))
     const ed = d.getByRole('textbox', { name: '拆解' })
+    expect(ed).toHaveFocus()
+    expect(qBtn('移除AMZ', dialog)).toBeNull()
     fireEvent.change(ed, { target: { value: '改写草稿' } })
     await user.click(btn('保存', dialog))
     const alert = await d.findByRole('alert')
@@ -184,14 +281,14 @@ describe('参考视频详情', () => {
     expect(alert).not.toHaveTextContent('version mismatch')
     await user.click(btn('刷新', dialog))
     expect(d.getByText('第一版拆解')).toBeVisible()
+    expect(btn('编辑', dialog)).toHaveFocus()
 
-    await user.click(btn('更多操作', dialog))
-    await user.click(await menu('重新拆解'))
-    await user.click(btn('重新拆解', dialog))
-    expect(await d.findByText(/排队中/)).toBeVisible()
-    expect(btn('编辑拆解', dialog)).toBeDisabled()
-    await user.click(btn('更多操作', dialog))
-    await user.click(await menu('从资料库移除'))
+    await user.click(btn('从资料库移除', dialog))
+    expect(btn('移除', dialog)).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await waitFor(() => expect(btn('从资料库移除', dialog)).toHaveFocus())
+    await user.click(btn('从资料库移除', dialog))
     await user.click(btn('移除', dialog))
     await waitFor(() => expect(onRef).toHaveBeenLastCalledWith(null))
     expect(deleted).toBe(true)
@@ -203,8 +300,10 @@ describe('参考视频详情', () => {
       errorCode: 'video_unreadable',
     })
     const a = await within(failed.dialog).findByRole('alert')
-    expect(a).toHaveTextContent(/请上传其他视频/)
+    expect(a).toHaveTextContent(/拆解失败.*视频读取失败/)
     expect(a).not.toHaveTextContent('video_unreadable')
+    expect(within(failed.dialog).getByText('这条视频读不出来')).toBeVisible()
+    expect(qBtn('重试', failed.dialog)).toBeNull()
     loadOriginal(failed.dialog)
     expect(btn('试生成', failed.dialog)).toHaveAttribute('aria-disabled', 'true')
   })
@@ -243,8 +342,16 @@ describe('参考视频详情', () => {
     expect(
       await within(other.dialog).findByText('拆解已更新，该结果按更新前的拆解生成'),
     ).toBeVisible()
-    expect(btn('复制拆解', other.dialog)).toBeEnabled()
-    for (const label of ['编辑拆解', '重新打标', '重新试生成'])
+    expect(btn('复制', other.dialog)).toBeEnabled()
+    for (const label of [
+      '编辑',
+      '重新打标',
+      '重新拆解',
+      '重试',
+      '从资料库移除',
+      '添加平台&渠道',
+      '重新试生成',
+    ])
       expect(qBtn(label, other.dialog)).toBeNull()
     other.unmount()
 

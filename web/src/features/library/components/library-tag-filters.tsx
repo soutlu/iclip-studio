@@ -3,12 +3,11 @@ import { MultiPickerFilter } from '@/shared/ui/filter-bar'
 import {
   dimensionEntriesOf,
   replaceDimensionTags,
+  TAG_SEARCHABLE_FROM,
   tagOptionsOf,
   type TagCountKey,
   type TagIndex,
 } from '../library-tags'
-
-const SEARCHABLE_FROM = 12
 
 type LibraryTagFiltersProps = {
   index: TagIndex
@@ -45,7 +44,7 @@ export function LibraryTagFilters({
         noun={dimension.name}
         onChange={(ids) => onChange(replaceDimensionTags(index, value, dimension.id, ids))}
         options={options}
-        searchable={options.length >= SEARCHABLE_FROM}
+        searchable={options.length >= TAG_SEARCHABLE_FROM}
         value={dimensionEntriesOf(index, dimension.id, value).map((entry) => entry.id)}
         width={cn(nested ? 'w-80' : 'w-65', 'max-w-[calc(100vw-24px)]')}
       />
