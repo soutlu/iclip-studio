@@ -158,7 +158,7 @@ async def test_video_breakdown_runs_in_the_background_and_requires_workspace() -
         pytest.param(
             {"internal_api": INTERNAL_API, "video_breakdown": {}},
             lambda: Server(video_breakdown=False),
-            r"后端 config\.yaml 要写 iclip_studio 段",
+            r"后端 config\.yaml 要写 iclip_studio 段，并开对象存储",
             id="video-breakdown-service-off",
         ),
         pytest.param(

@@ -159,7 +159,7 @@ async def test_a_document_already_in_the_workspace_is_left_alone() -> None:
             "拆解失败，拆解模型没有启用，不要重试，告诉用户需要管理员在配置页启用这个模型。",
             id="model-unavailable",
         ),
-        pytest.param("timeout", ToolFailed, TRY_LATER, id="timeout"),
+        pytest.param("timeout", ToolFailed, "拆解超时，不要重试，告诉用户稍后再试。", id="timeout"),
     ),
 )
 async def test_each_failure_reason_gets_its_own_reply(

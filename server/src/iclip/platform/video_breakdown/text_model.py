@@ -52,17 +52,17 @@ class ArkTextModel:
         try:
             body = json.loads(content)
         except ValueError as exc:
-            raise BreakdownError("视频拆解接口返回的不是 JSON", retryable=True) from exc
+            raise BreakdownError("模型调用接口返回的不是 JSON", retryable=True) from exc
         return _document(body)
 
 
 def _document(body: object) -> str:
     if not isinstance(body, dict):
-        raise BreakdownError("视频拆解接口返回的顶层数据不是 JSON 对象", retryable=True)
+        raise BreakdownError("模型调用接口返回的顶层数据不是 JSON 对象", retryable=True)
     status = body.get("status")
     if status != "completed":
         detail = body.get("incomplete_details") or body.get("error") or ""
-        raise BreakdownError(f"视频拆解未正常完成（status={status!r}）：{detail}", retryable=True)
+        raise BreakdownError(f"模型调用未正常完成（status={status!r}）：{detail}", retryable=True)
     chunks: list[str] = []
     output = body.get("output")
     for item in output if isinstance(output, list) else []:
@@ -76,7 +76,7 @@ def _document(body: object) -> str:
                     chunks.append(text)
     document = "".join(chunks).strip()
     if not document:
-        raise BreakdownError("视频拆解接口未返回正文内容", retryable=True)
+        raise BreakdownError("模型调用接口未返回正文内容", retryable=True)
     return document
 
 
