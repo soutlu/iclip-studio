@@ -49,7 +49,8 @@ export function LibraryViewerFrame({
         }}
         overlayClassName="bg-scrim/60 backdrop-blur-sm"
       >
-        <div className="relative flex size-full max-h-215 min-h-0 max-w-310 overflow-hidden bg-surface-container-lowest text-on-surface shadow-[var(--shadow-3)] max-md:flex-col max-md:overflow-y-auto md:rounded-2xl">
+        {/* 手机宽整页一起滚、底栏吸底：scroll-padding 留出底栏的高度，聚焦或滚到的控件不会落在底栏后面。 */}
+        <div className="relative flex size-full max-h-215 min-h-0 max-w-310 overflow-hidden bg-surface-container-lowest text-on-surface shadow-[var(--shadow-3)] max-md:scroll-pb-[calc(var(--control-height-lg)+var(--spacing)*8+env(safe-area-inset-bottom))] max-md:flex-col max-md:overflow-y-auto md:rounded-2xl">
           <ConfirmScopeProvider value={confirms}>{children}</ConfirmScopeProvider>
         </div>
         {outside}

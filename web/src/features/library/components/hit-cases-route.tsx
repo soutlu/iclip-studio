@@ -182,14 +182,20 @@ function TaggingBadge({ status }: { status: HitCase['tagStatus'] }) {
   if (status === 'failed')
     return (
       <span className="library-card-badge">
-        <Icon decorative name="alert" size="xs" />
+        {/* 角标玻璃明暗都是深色；深色主题的 error-container 是暗红，换成同为浅红的 on-error-container */}
+        <Icon
+          className="text-error-container dark:text-on-error-container"
+          decorative
+          name="alert"
+          size="xs"
+        />
         打标失败
       </span>
     )
   return (
     <span className="library-card-badge">
       <Icon className="animate-spin" decorative name="spinner" size="xs" />
-      正在打标
+      打标中
     </span>
   )
 }

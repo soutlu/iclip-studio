@@ -16,8 +16,10 @@ import {
   type WholeFilmCard,
   type WholeFilmScope,
 } from '../whole-films.api'
+import { AuthorLine } from './author-avatar'
 import { CardByline } from './card-byline'
 import { focusCardOpener } from './card-focus'
+import { OUTLINED_ICON_CLASS } from './library-card-head'
 import { LibraryFilters } from './library-filters'
 import { LibraryList } from './library-list'
 import { useLoadNextPageWhen } from './library-next-page'
@@ -247,40 +249,24 @@ function FilmViewer({
       </ViewerStage>
       <section
         aria-label="成片信息"
-        className="flex w-full flex-col gap-4 p-6 md:w-80 md:shrink-0 md:border-l md:border-hairline"
+        className="flex min-h-0 w-full flex-col bg-surface max-md:flex-auto max-md:shrink-0 md:w-80 md:shrink-0 md:border-l md:border-hairline"
       >
-        <div className="flex items-start gap-2">
-          <DialogTitle className="min-w-0 text-title-lg font-semibold">{title}</DialogTitle>
-          <ViewerCloseButton onClose={onClose} />
-        </div>
-        <p className="text-body-sm text-on-surface-variant">
-          {version.userName ?? '未知作者'} · {formatRelativeTime(version.finishedAt)}
-        </p>
-        <div className="mt-auto flex flex-wrap items-center gap-2">
-          <VideoDownload
-            enhanceSourceId={version.jobId}
-            jobId={version.jobId}
-            originalLabel="下载成片"
-            url={version.outputUrl}
-            watermarkUrl={null}
-          />
-          {film.canOpenConversation ? (
-            <Button
-              size="md"
-              variant="ghost"
-              leadingIcon="external"
-              onClick={() =>
-                void navigate({
-                  to: '/c/$conversationId',
-                  params: { conversationId: film.conversationId },
-                })
-              }
-            >
-              打开来源任务
-            </Button>
-          ) : null}
-        </div>
-        <div className="flex justify-between gap-2">
+        <header className="px-4 pt-4">
+          <div className="flex min-w-0 items-center gap-2">
+            {version.userName === null ? (
+              <p className="py-1 text-body-sm text-on-surface-variant">
+                未知作者 · {formatRelativeTime(version.finishedAt)}
+              </p>
+            ) : (
+              <div className="-ml-1 inline-flex max-w-full items-center gap-2.5 py-1 pr-3 pl-1">
+                <AuthorLine at={version.finishedAt} author={version.userName} />
+              </div>
+            )}
+            <ViewerCloseButton onClose={onClose} />
+          </div>
+          <DialogTitle className="mt-3 text-title-lg font-semibold">{title}</DialogTitle>
+        </header>
+        <div className="mt-auto flex justify-between gap-2 px-4 pt-6 pb-3">
           <Button
             size="md"
             variant="ghost"
@@ -302,6 +288,32 @@ function FilmViewer({
             下一条
           </Button>
         </div>
+        <footer className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface px-4 py-3 max-md:sticky max-md:bottom-0 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]">
+          {film.canOpenConversation ? (
+            <Button
+              className="min-w-0 flex-1"
+              variant="outlined"
+              leadingIcon="external"
+              onClick={() =>
+                void navigate({
+                  to: '/c/$conversationId',
+                  params: { conversationId: film.conversationId },
+                })
+              }
+            >
+              打开来源任务
+            </Button>
+          ) : null}
+          <VideoDownload
+            // `VideoDownload` 的图标键写死 sm 档，这里拉到与另两个详情底栏的图标键同高。
+            className={`${OUTLINED_ICON_CLASS} ml-auto size-(--control-height-lg)`}
+            enhanceSourceId={version.jobId}
+            jobId={version.jobId}
+            originalLabel="下载成片"
+            url={version.outputUrl}
+            watermarkUrl={null}
+          />
+        </footer>
       </section>
       <MediaLightbox
         media={preview}

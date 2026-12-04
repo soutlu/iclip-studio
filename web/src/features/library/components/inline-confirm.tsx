@@ -51,7 +51,8 @@ export function InlineConfirm({
         </span>
         <span className="sr-only">{label}</span>
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      {/* 说明放不下折行时，按钮仍靠右。 */}
+      <span className="ml-auto flex shrink-0 items-center gap-2">
         <Button
           className={compact ? COMPACT_ACTION_CLASS : undefined}
           onClick={onCancel}
