@@ -50,6 +50,7 @@ from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import (
     FakeReferenceAssets,
     FixedLineage,
+    IgnoredTakeaways,
     MemoryObjectStore,
     make_job,
     stored_request,
@@ -91,6 +92,7 @@ def _module(
         SqlGenerationRepository(engine),
         act_as=ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))),
         clear_completion=_keep_completion,
+        takeaways=IgnoredTakeaways(),
         lineage=FixedLineage(),
         references=FakeReferenceAssets(),
         video=VideoProviderSettings(

@@ -62,6 +62,7 @@ from tests.helpers.generation import (
     MUSIC_PROMPT,
     FakeReferenceAssets,
     FixedLineage,
+    IgnoredTakeaways,
     MemoryObjectStore,
     config_with_media,
     make_dubbing,
@@ -196,6 +197,7 @@ def _module(
         SqlGenerationRepository(engine),
         act_as=ActAs(users),
         clear_completion=_keep_completion,
+        takeaways=IgnoredTakeaways(),
         lineage=FixedLineage(),
         references=FakeReferenceAssets(),
         video=VideoProviderSettings(

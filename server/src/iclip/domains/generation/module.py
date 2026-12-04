@@ -21,7 +21,11 @@ from iclip.domains.generation.model_groups import ModelGroups
 from iclip.domains.generation.models import STATUS_SUBMITTING
 from iclip.domains.generation.music import MUSIC_MODEL, QwenMusicProvider
 from iclip.domains.generation.nano_banana import NANO_BANANA_PRO
-from iclip.domains.generation.ports import ConversationLineage, ReferenceAssets
+from iclip.domains.generation.ports import (
+    ConversationLineage,
+    ProgramTakeaways,
+    ReferenceAssets,
+)
 from iclip.domains.generation.processing import (
     EditReferenceCutter,
     FfmpegComposeProvider,
@@ -95,6 +99,7 @@ def build_generation_module(
     *,
     act_as: ActAs,
     clear_completion: ClearCompletion,
+    takeaways: ProgramTakeaways,
     lineage: ConversationLineage,
     references: ReferenceAssets,
     video: VideoProviderSettings,
@@ -256,7 +261,7 @@ def build_generation_module(
         model_groups=model_groups,
     )
     return GenerationModule(
-        routers=(create_generations_router(service, act_as=act_as),),
+        routers=(create_generations_router(service, act_as=act_as, takeaways=takeaways),),
         service=service,
         queue=queue,
         image_models=frozenset(declared),
