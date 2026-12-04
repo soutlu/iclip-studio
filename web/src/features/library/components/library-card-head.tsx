@@ -3,14 +3,8 @@ import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 
-/** 卡片头里的按钮：`Button` 没有 28px 一档，这里统一压到紧凑控件高度。 */
-export const COMPACT_ACTION_CLASS = 'h-(--control-height-compact) gap-1 px-2.5 text-label'
-
 /** 详情右栏的浮起卡片外壳。 */
 export const DETAIL_CARD_CLASS = 'rounded-md border border-card-edge bg-card shadow-card'
-
-/** 详情底栏的图标键：`IconButton` 没有描边款，照 `Button` 的 outlined 补上描边与文字色。 */
-export const OUTLINED_ICON_CLASS = 'border border-hairline text-on-surface'
 
 type CardHeadProps = {
   title: string
@@ -52,12 +46,12 @@ type CardActionProps = Omit<ComponentProps<typeof Button>, 'size' | 'variant' | 
 export function CardAction({ icon, className, children, ...props }: CardActionProps) {
   return (
     <Button
-      className={cn(COMPACT_ACTION_CLASS, 'text-on-surface-variant', className)}
-      size="md"
+      className={cn('text-on-surface-variant', className)}
+      leadingIcon={icon}
+      size="compact"
       variant="ghost"
       {...props}
     >
-      <Icon decorative name={icon} size="xs" />
       {children}
     </Button>
   )

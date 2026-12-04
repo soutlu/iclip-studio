@@ -27,7 +27,7 @@ import {
 import { AuthorLine } from './author-avatar'
 import { InlineConfirm } from './inline-confirm'
 import { useCloseConfirms, useInlineConfirm } from './inline-confirm-scope'
-import { DETAIL_CARD_CLASS, OUTLINED_ICON_CLASS } from './library-card-head'
+import { DETAIL_CARD_CLASS } from './library-card-head'
 import { TagSection } from './library-tag-section'
 import { LibraryViewerFrame } from './library-viewer-frame'
 import { ViewerCloseButton, ViewerPending, ViewerStage } from './library-viewer-stage'
@@ -419,19 +419,19 @@ function ViewerBody({
                 做同款
               </Button>
               <IconButton
-                className={OUTLINED_ICON_CLASS}
                 disabled={downloading}
                 label={downloading ? '正在准备下载…' : '下载视频'}
                 name={downloading ? 'loading' : 'download'}
                 onClick={downloadVideo}
+                variant="outlined"
               />
               {reference.canEdit ? (
                 <IconButton
-                  className={OUTLINED_ICON_CLASS}
                   label="从资料库移除"
                   name="delete"
                   onClick={removeConfirm.ask}
                   ref={removeTriggerRef}
+                  variant="outlined"
                 />
               ) : null}
             </>

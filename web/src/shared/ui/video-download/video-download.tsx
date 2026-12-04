@@ -32,6 +32,10 @@ type VideoDownloadProps = {
   originalLabel?: string
   durationMs?: number | null | undefined
   variant?: ComponentProps<typeof Button>['variant']
+  /** 不传 `children` 时图标键的尺寸，缺省 `sm`。 */
+  iconSize?: ComponentProps<typeof IconButton>['size']
+  /** 不传 `children` 时图标键的款式；缺省是细描边的 standard。 */
+  iconVariant?: ComponentProps<typeof IconButton>['variant']
 }
 
 const ENHANCE_SLOWDOWN = 20
@@ -70,6 +74,8 @@ export function VideoDownload({
   className,
   durationMs,
   enhanceSourceId,
+  iconSize = 'sm',
+  iconVariant,
   jobId,
   originalLabel = '下载原片',
   url,
@@ -120,7 +126,10 @@ export function VideoDownload({
         aria-describedby={badge === null ? undefined : descriptionId}
         badge={badge === null ? undefined : <EnhanceBadgeMark badge={badge} />}
         className={cn(
-          'shrink-0 border-[0.5px] border-hairline text-on-surface aria-disabled:cursor-wait aria-disabled:opacity-60',
+          'shrink-0',
+          // 默认外观经 className 传入会盖过款式自带的描边，所以指定了款式就不再加。
+          iconVariant === undefined && 'border-[0.5px] border-hairline text-on-surface',
+          'aria-disabled:cursor-wait aria-disabled:opacity-60',
           downloading && '[&>svg]:animate-spin',
           className,
         )}
@@ -128,7 +137,8 @@ export function VideoDownload({
         label={downloading ? '正在准备下载…' : '下载视频'}
         name={downloading ? 'loading' : 'download'}
         onClick={onClick}
-        size="sm"
+        size={iconSize}
+        variant={iconVariant}
       />
     ) : (
       <Button

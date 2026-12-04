@@ -21,7 +21,7 @@ import { isAiDimension, type TagIndex } from '../library-tags'
 import { useLibraryTags } from '../library-tags.api'
 import { InlineConfirm } from './inline-confirm'
 import { useInlineConfirm } from './inline-confirm-scope'
-import { COMPACT_ACTION_CLASS, DETAIL_CARD_CLASS } from './library-card-head'
+import { DETAIL_CARD_CLASS } from './library-card-head'
 import { TagRows } from './library-tag-editor'
 import { TagSection } from './library-tag-section'
 
@@ -223,10 +223,10 @@ function AddedPanel({
               {entry.addedBy === null ? `${added}加入` : `${added}由 ${entry.addedBy} 加入`}
             </p>
             <Button
-              className={`${COMPACT_ACTION_CLASS} text-on-surface-variant`}
+              className="text-on-surface-variant"
               onClick={removeConfirm.ask}
               ref={removeTriggerRef}
-              size="md"
+              size="compact"
               variant="ghost"
             >
               移出

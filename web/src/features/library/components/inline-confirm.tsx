@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
-import { COMPACT_ACTION_CLASS } from './library-card-head'
 
 type InlineConfirmProps = {
   /** 看得见的说明，可以带图标。 */
@@ -31,7 +30,7 @@ export function InlineConfirm({
   const primaryRef = useRef<HTMLButtonElement>(null)
   useEffect(() => primaryRef.current?.focus(), [])
   const compact = size === 'compact'
-  const buttonSize = compact ? 'md' : 'lg'
+  const buttonSize = compact ? 'compact' : 'lg'
 
   return (
     <div
@@ -53,17 +52,11 @@ export function InlineConfirm({
       </span>
       {/* 说明放不下折行时，按钮仍靠右。 */}
       <span className="ml-auto flex shrink-0 items-center gap-2">
-        <Button
-          className={compact ? COMPACT_ACTION_CLASS : undefined}
-          onClick={onCancel}
-          size={buttonSize}
-          variant={compact ? 'ghost' : 'outlined'}
-        >
+        <Button onClick={onCancel} size={buttonSize} variant={compact ? 'ghost' : 'outlined'}>
           取消
         </Button>
         <Button
           aria-describedby={messageId}
-          className={compact ? COMPACT_ACTION_CLASS : undefined}
           loading={pending}
           onClick={onConfirm}
           ref={primaryRef}

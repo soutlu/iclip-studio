@@ -19,7 +19,6 @@ import { useLibraryVideo, type LibraryVideo, type LibraryVideoDetail } from '../
 import { cardTitleOf, durationSecondsOf, formatSecond, versionsOf } from '../library-media'
 import { AuthorLine } from './author-avatar'
 import { HitCasePanel, HitCasePanelSkeleton } from './hit-case-panel'
-import { OUTLINED_ICON_CLASS } from './library-card-head'
 import { LibraryParamsPanel, LibraryScriptPanel } from './library-script'
 import { LibraryVersionBar, LibraryVersionBarSkeleton } from './library-version-bar'
 import { LibraryViewerFrame } from './library-viewer-frame'
@@ -349,10 +348,10 @@ function ViewerBody({
             <span className="max-sm:hidden">{copied ? '已复制' : '复制提示词'}</span>
           </Button>
           <VideoDownload
-            // `VideoDownload` 的图标键写死 sm 档，这里拉到与旁边图标键同高。
-            className={`${OUTLINED_ICON_CLASS} size-(--control-height-lg)`}
             durationMs={seconds === null ? null : seconds * 1000}
             enhanceSourceId={version.jobId}
+            iconSize="lg"
+            iconVariant="outlined"
             jobId={version.jobId}
             url={version.outputUrl}
             watermarkUrl={version.watermarkOutputUrl}
@@ -375,7 +374,7 @@ function ViewerBody({
   )
 }
 
-const MAKE_SAME_CLASS = 'flex-1 aria-disabled:active:scale-100'
+const MAKE_SAME_CLASS = 'flex-1'
 
 function MakeSameButton({ cardId, canMakeSame }: { cardId: string; canMakeSame: boolean | null }) {
   const navigate = useNavigate()
@@ -438,7 +437,7 @@ function MoreMenu({
   return (
     <MenuRoot>
       <MenuTrigger asChild>
-        <IconButton className={OUTLINED_ICON_CLASS} label="更多操作" name="more" />
+        <IconButton label="更多操作" name="more" variant="outlined" />
       </MenuTrigger>
       <MenuSurface align="end" side="top">
         <MenuItem icon="copy" onSelect={() => void copyLink()}>

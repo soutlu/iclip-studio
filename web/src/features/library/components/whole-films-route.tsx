@@ -19,7 +19,6 @@ import {
 import { AuthorLine } from './author-avatar'
 import { CardByline } from './card-byline'
 import { focusCardOpener } from './card-focus'
-import { OUTLINED_ICON_CLASS } from './library-card-head'
 import { LibraryFilters } from './library-filters'
 import { LibraryList } from './library-list'
 import { useLoadNextPageWhen } from './library-next-page'
@@ -305,9 +304,10 @@ function FilmViewer({
             </Button>
           ) : null}
           <VideoDownload
-            // `VideoDownload` 的图标键写死 sm 档，这里拉到与另两个详情底栏的图标键同高。
-            className={`${OUTLINED_ICON_CLASS} ml-auto size-(--control-height-lg)`}
+            className="ml-auto"
             enhanceSourceId={version.jobId}
+            iconSize="lg"
+            iconVariant="outlined"
             jobId={version.jobId}
             originalLabel="下载成片"
             url={version.outputUrl}

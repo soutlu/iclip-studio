@@ -8,7 +8,7 @@ import { tagFailureReasonOf, type TagLibrary } from '../reference-labels'
 import { isTaggingBusy, type TagError, type TagStatus } from '../references.api'
 import { InlineConfirm } from './inline-confirm'
 import { useInlineConfirm } from './inline-confirm-scope'
-import { CardAction, CardHead, CardStatus, COMPACT_ACTION_CLASS } from './library-card-head'
+import { CardAction, CardHead, CardStatus } from './library-card-head'
 import { TagRows } from './library-tag-editor'
 
 /** 确认句里的「✦」。 */
@@ -94,11 +94,10 @@ export function TagSection({
         </CardStatus>
         {canRetag ? (
           <Button
-            className={COMPACT_ACTION_CLASS}
             loading={retagPending}
             onClick={hasAiTags(index, shown) ? ask : () => void onRetag()}
             ref={retagTriggerRef}
-            size="md"
+            size="compact"
             variant="inverted"
           >
             重试
