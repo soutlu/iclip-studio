@@ -65,7 +65,7 @@ const CARD_LABEL: Record<CardKey, string> = {
 const BUCKET_UNIT = { hour: '小时', day: '天', week: '周' } as const
 
 const AVERAGE_INFO =
-  '当天往前 7 天 / 30 天（含当天）的平均值。件数仅按活跃日平均；比率与中位数在该时间段内重新计算。该时间段内不足 3 个活跃日、或不足 30 镜 / 10 件时，继续向前补足。'
+  '当天往前 7 天 / 30 天（含当天）的平均值。件数仅按活跃日平均；比率与中位数在该时间段内重新计算。该时间段内不足 3 个活跃日、或不足 30 镜 / 30 条视频 / 10 件时，继续向前补足。'
 
 export function OverviewPanel({ range, onRangeChange, nameOf }: OverviewPanelProps) {
   const overview = useAuditOverview(range)
