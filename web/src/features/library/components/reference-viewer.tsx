@@ -301,7 +301,7 @@ function ViewerBody({
           <DialogTitle className="sr-only">{title}</DialogTitle>
           {author === null ? null : (
             <button
-              className="inline-flex min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
+              className="-ml-1 inline-flex min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
               onClick={() => onAuthor(author)}
               title={`仅显示 ${author} 的参考视频`}
               type="button"

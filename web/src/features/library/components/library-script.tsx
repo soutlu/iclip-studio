@@ -33,7 +33,7 @@ function ScriptCard({
   )
 }
 
-const SCRIPT_TEXT_CLASS = 'text-body-sm whitespace-pre-wrap text-on-surface-variant'
+const SCRIPT_TEXT_CLASS = 'text-ui whitespace-pre-wrap text-on-surface-variant'
 
 function PromptText({ text, take }: { text: string; take: LibraryTake }) {
   return promptSegmentsOf(text, take.referenceImageUrls).map((segment) =>
@@ -131,7 +131,7 @@ export function LibraryScriptPanel({
                       <span className="block font-mono text-caption text-on-surface-faint">
                         {formatSecond(cut.start)}–{formatSecond(cut.end)}s
                       </span>
-                      <span className="mt-0.5 block text-body-sm text-on-surface">
+                      <span className="mt-0.5 block text-ui text-on-surface">
                         <PromptText take={take} text={cut.prompt} />
                       </span>
                     </span>

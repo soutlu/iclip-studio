@@ -95,9 +95,7 @@ function AddPanel({
 
   return (
     <div className={PANEL_CARD_CLASS}>
-      <p className="text-body-sm text-on-surface-variant">
-        加入后，AI 按所在对话的新片执行方案自动打标
-      </p>
+      <p className="text-ui text-on-surface-variant">加入后，AI 按所在对话的新片执行方案自动打标</p>
       {ineligible === null ? (
         <>
           <TagRows
