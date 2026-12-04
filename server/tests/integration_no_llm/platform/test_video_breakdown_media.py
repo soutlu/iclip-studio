@@ -13,6 +13,7 @@ import pytest
 from iclip.platform.media.codec import SOFTWARE, MediaCodec
 from iclip.platform.media.errors import MediaError
 from iclip.platform.media.fetch import MediaDownloads
+from iclip.platform.media.probe import probe_duration_ms
 from iclip.platform.media.process import ffmpeg_available, run
 from iclip.platform.video_breakdown.media import FfmpegVideoSplitter, split_file
 from iclip.platform.video_breakdown.ports import SplitVideo
@@ -57,10 +58,35 @@ def sample_videos() -> dict[str, bytes]:
             check=True,
             capture_output=True,
         )  # fmt: skip
+        # 音轨和视频轨各自晚 1 秒入场的素材：拆成两个独立文件后仍要对齐容器 0 秒原点。
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=black:s=320x240:r=25:d=2",
+                "-itsoffset", "1.0", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                str(root / "late-audio.mp4"),
+            ],
+            check=True,
+            capture_output=True,
+        )  # fmt: skip
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y",
+                "-itsoffset", "1.0", "-f", "lavfi", "-i", "color=c=red:s=320x240:r=25:d=1",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                str(root / "late-video.mp4"),
+            ],
+            check=True,
+            capture_output=True,
+        )  # fmt: skip
         return {
             "av.mp4": av,
             "stereo.mp4": (root / "stereo.mp4").read_bytes(),
             "vfr.mp4": (root / "vfr.mp4").read_bytes(),
+            "late-audio.mp4": (root / "late-audio.mp4").read_bytes(),
+            "late-video.mp4": (root / "late-video.mp4").read_bytes(),
             "silent.mp4": synthesize_video(
                 root / "silent.mp4", size="320x240", seconds=1, audio=False
             ),
@@ -196,6 +222,19 @@ async def test_the_audio_track_is_mono_16k_mp3(
         1,
         "16000",
     )
+
+
+async def test_late_starting_video_or_audio_streams_stay_aligned_to_time_zero(
+    tmp_path: Path, sample_videos: dict[str, bytes]
+) -> None:
+    for index, name in enumerate(("late-audio.mp4", "late-video.mp4")):
+        split = await split_sample(sample_videos, tmp_path, name)
+        assert split.audio is not None
+        times = await frame_times(split.video, tmp_path, f"v-{index}.mp4")
+        assert times == pytest.approx([k / 10 for k in range(20)], abs=0.002)
+        audio_path = tmp_path / f"a-{index}.mp3"
+        audio_path.write_bytes(split.audio)
+        assert await probe_duration_ms(audio_path) == pytest.approx(2000, abs=80)
 
 
 async def test_a_video_without_audio_has_no_audio_track(

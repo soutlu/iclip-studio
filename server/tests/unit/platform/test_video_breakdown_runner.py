@@ -151,7 +151,6 @@ def test_the_payload_is_the_fixed_omni_request(run: Run) -> None:
         "stream": True,
         "temperature": 0.6,
         "top_p": 0.95,
-        "top_k": 20,
         "reasoning": {"effort": "xhigh"},
         "max_output_tokens": 32768,
         "input": [
@@ -159,12 +158,7 @@ def test_the_payload_is_the_fixed_omni_request(run: Run) -> None:
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "input_video",
-                        "video_url": f"{CDN}/{silent}",
-                        "fps": 10.0,
-                        "max_pixels": 655360,
-                    },
+                    {"type": "input_video", "video_url": f"{CDN}/{silent}", "fps": 10.0},
                     {"type": "input_audio", "audio_url": f"{CDN}/{audio}", "format": "mp3"},
                     {"type": "input_text", "text": USER_MESSAGE},
                 ],
