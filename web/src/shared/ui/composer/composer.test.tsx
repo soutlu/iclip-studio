@@ -249,11 +249,23 @@ describe('Composer', () => {
     expect(sendBtn()).toBeEnabled()
   })
 
-  it('退格删附件释放 blob、撤销/重做与清空/append 历史边界', async () => {
+  it('上传中退格删附件：附件不再出现、上传完成后释放本地预览，撤销/重做与清空/append 历史边界', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const user = userEvent.setup()
     const ref = createRef<ComposerHandle>()
     const revoke = vi.fn()
+    let release = () => {}
+    const held = new Promise<void>((r) => void (release = r))
+    server.use(
+      http.post(
+        '*/api/uploads/sign',
+        async () => {
+          await held
+          return undefined
+        },
+        { once: true },
+      ),
+    )
     vi.stubGlobal(
       'URL',
       class extends URL {
@@ -266,10 +278,13 @@ describe('Composer', () => {
     )
 
     pasteFilesIntoComposer(ed(), [img()])
-    await user.click(ed())
+    // 用方向键选中附件：点击在 jsdom 里要等 selectionchange 读回选区，会和粘贴聚焦后的选区回写抢先后
+    fireEvent.keyDown(ed(), { key: 'ArrowLeft', keyCode: 37 })
     await user.keyboard('{Backspace}')
     await waitFor(() => expect(within(ed()).queryByText('截图.png')).not.toBeInTheDocument())
-    expect(revoke).toHaveBeenCalledWith('blob:m1')
+    release()
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:m1'))
+    expect(within(ed()).queryByText('截图.png')).not.toBeInTheDocument()
 
     pasteTextIntoComposer(ed(), '参考')
     pasteFilesIntoComposer(ed(), [img('二.png')])
