@@ -11,6 +11,7 @@ export const iconButtonVariants = cva(
       variant: {
         standard: 'bg-transparent text-on-surface-variant',
         tonal: 'bg-secondary-container text-on-secondary-container',
+        outlined: 'border border-hairline bg-transparent text-on-surface',
         selected: 'bg-inverse-surface text-inverse-on-surface',
       },
       size: {

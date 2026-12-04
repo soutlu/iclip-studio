@@ -4,7 +4,7 @@ import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 
 const buttonVariants = cva(
-  'hit-48 relative inline-flex ui-state cursor-pointer items-center justify-center gap-2 rounded-sm font-medium whitespace-nowrap ui-focus active:scale-[0.98]',
+  'relative inline-flex ui-state cursor-pointer items-center justify-center gap-2 rounded-sm font-medium whitespace-nowrap ui-focus active:scale-[0.98] aria-disabled:active:scale-100',
   {
     variants: {
       variant: {
@@ -17,13 +17,16 @@ const buttonVariants = cva(
         ghost: 'bg-transparent text-on-surface',
       },
       size: {
-        lg: 'h-(--control-height-lg) px-5 text-body',
-        md: 'h-(--control-height-md) px-4 text-body-sm',
+        lg: 'hit-48 h-(--control-height-lg) px-5 text-body',
+        md: 'hit-48 h-(--control-height-md) px-4 text-body-sm',
+        compact: 'h-(--control-height-compact) gap-1 px-2.5 text-label',
       },
     },
     defaultVariants: { variant: 'primary', size: 'lg' },
   },
 )
+
+const ICON_SIZE = { lg: 'md', md: 'md', compact: 'xs' } as const
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
   VariantProps<typeof buttonVariants> & {
@@ -46,6 +49,7 @@ export function Button({
   variant,
   ...props
 }: ButtonProps) {
+  const iconSize = ICON_SIZE[size ?? 'lg']
   return (
     <button
       className={cn(buttonVariants({ variant, size }), className)}
@@ -54,12 +58,12 @@ export function Button({
       {...props}
     >
       {loading ? (
-        <Icon className="animate-spin" decorative name="loading" size="md" />
+        <Icon className="animate-spin" decorative name="loading" size={iconSize} />
       ) : leadingIcon ? (
-        <Icon decorative name={leadingIcon} size="md" />
+        <Icon decorative name={leadingIcon} size={iconSize} />
       ) : null}
       {children}
-      {trailingIcon ? <Icon decorative name={trailingIcon} size="md" /> : null}
+      {trailingIcon ? <Icon decorative name={trailingIcon} size={iconSize} /> : null}
     </button>
   )
 }

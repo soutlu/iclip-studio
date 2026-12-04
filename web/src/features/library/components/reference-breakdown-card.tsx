@@ -10,13 +10,7 @@ import { breakdownFailureReasonOf } from '../reference-labels'
 import { isBreakdownBusy, type ReferenceDetail, type ReferenceItem } from '../references.api'
 import { InlineConfirm } from './inline-confirm'
 import type { InlineConfirmControl } from './inline-confirm-scope'
-import {
-  CardAction,
-  CardHead,
-  CardStatus,
-  COMPACT_ACTION_CLASS,
-  DETAIL_CARD_CLASS,
-} from './library-card-head'
+import { CardAction, CardHead, CardStatus, DETAIL_CARD_CLASS } from './library-card-head'
 import { AiMark } from './library-tag-section'
 
 type BreakdownCardProps = {
@@ -137,11 +131,10 @@ export function BreakdownCard({
         {editAction}
         {canChange && errorCode !== 'video_unreadable' ? (
           <Button
-            className={COMPACT_ACTION_CLASS}
             loading={rerunPending}
             onClick={retryOverwrites ? ask : () => void onRerun()}
             ref={rerunTriggerRef}
-            size="md"
+            size="compact"
             variant="inverted"
           >
             重试
