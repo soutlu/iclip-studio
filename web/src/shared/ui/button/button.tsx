@@ -3,17 +3,19 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 
+/** 实心款不可用时换成统一的灰底；文字色由 `ui-state` 统一给。 */
+const FILLED_DISABLED = 'disabled:bg-disabled-container aria-disabled:bg-disabled-container'
+
 const buttonVariants = cva(
   'relative inline-flex ui-state cursor-pointer items-center justify-center gap-2 rounded-sm font-medium whitespace-nowrap ui-focus active:scale-[0.98] aria-disabled:active:scale-100',
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-on-primary shadow-[var(--shadow-1)]',
-        tonal: 'bg-secondary-container text-on-secondary-container',
+        primary: `bg-primary text-on-primary shadow-[var(--shadow-1)] disabled:shadow-none aria-disabled:shadow-none ${FILLED_DISABLED}`,
+        tonal: `bg-secondary-container text-on-secondary-container ${FILLED_DISABLED}`,
         outlined: 'border border-hairline bg-transparent text-on-surface',
-        inverted:
-          'bg-action-neutral text-on-action-neutral disabled:bg-disabled-container aria-disabled:bg-disabled-container',
-        danger: 'bg-error text-on-error',
+        inverted: `bg-action-neutral text-on-action-neutral ${FILLED_DISABLED}`,
+        danger: `bg-error text-on-error ${FILLED_DISABLED}`,
         ghost: 'bg-transparent text-on-surface',
       },
       size: {
