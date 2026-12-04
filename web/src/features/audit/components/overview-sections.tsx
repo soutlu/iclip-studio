@@ -11,14 +11,8 @@ import {
   fmtTokens,
   lengthParts,
 } from '../overview-format'
-import {
-  attemptSummary,
-  ATTEMPT_BINS,
-  chartModel,
-  RETRY_AT_LEAST,
-  relativeDelta,
-  TOKEN_PARTS,
-} from '../overview-model'
+import { attemptSummary, ATTEMPT_BINS, RETRY_AT_LEAST } from '../attempt-model'
+import { chartModel, relativeDelta, TOKEN_PARTS } from '../overview-model'
 import { AttemptBars } from './attempt-bars'
 import { Card, DeltaText, InfoTip, LegendItem, Mark, Section } from './overview-bits'
 import { OverviewChart } from './overview-chart'

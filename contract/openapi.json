@@ -3907,10 +3907,6 @@
             "title": "Attempts",
             "type": "integer"
           },
-          "effective": {
-            "title": "Effective",
-            "type": "boolean"
-          },
           "oneTake": {
             "title": "Onetake",
             "type": "boolean"
@@ -3923,8 +3919,7 @@
         "required": [
           "shot",
           "attempts",
-          "oneTake",
-          "effective"
+          "oneTake"
         ],
         "title": "ExecutionShotOut",
         "type": "object"
@@ -7621,6 +7616,10 @@
             "title": "Discardedlengthseconds",
             "type": "number"
           },
+          "downloadedVideos": {
+            "title": "Downloadedvideos",
+            "type": "integer"
+          },
           "effectiveRate": {
             "anyOf": [
               {
@@ -7630,13 +7629,9 @@
                 "type": "null"
               }
             ],
-            "description": "有效率：有效镜占镜数的比例。",
+            "description": "视频有效率：完成的视频里有人下载过的条数占完成视频条数的比例。",
             "readOnly": true,
             "title": "Effectiverate"
-          },
-          "effectiveShots": {
-            "title": "Effectiveshots",
-            "type": "integer"
           },
           "lengthSeconds": {
             "title": "Lengthseconds",
@@ -7703,13 +7698,13 @@
         },
         "required": [
           "completedVideos",
+          "downloadedVideos",
           "deliveredTasks",
           "deliveredOrphanConversations",
           "producers",
           "shots",
           "attempts",
           "oneTakeShots",
-          "effectiveShots",
           "runs",
           "activeUsers",
           "deliveredConversations",

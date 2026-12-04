@@ -452,7 +452,7 @@ class TestReadOnlyReports:
         ) == (7, 1400, 600, 100, 310)
         assert overall.usage.cache_hit_rate == pytest.approx(600 / 2100)
         assert overall.tokens_per_delivery == 2410 / 2
-        assert (overall.effective_shots, overall.effective_rate) == (2, 0.5)
+        assert (overall.downloaded_videos, overall.effective_rate) == (2, 2 / 6)
 
         recent = await ro_reports.overall(Scope(since=ago(hours=2)))
         assert (
@@ -465,7 +465,7 @@ class TestReadOnlyReports:
             0,
         )
         assert (recent.shots, recent.attempts, recent.one_take_shots) == (2, 4, 0)
-        assert (recent.effective_shots, recent.effective_rate) == (2, 1)
+        assert (recent.downloaded_videos, recent.effective_rate) == (2, 0.5)
         assert (recent.runs, recent.delivered_conversations, recent.usage.requests) == (2, 1, 5)
         assert recent.cycle_seconds is not None and recent.cycle_seconds.avg == 4800
 
@@ -498,7 +498,7 @@ class TestReadOnlyReports:
         ] == [(1, 1)]
         assert await ro_reports.attempt_distribution(Scope(since=EVER, user_name="Nobody")) == []
 
-    async def test_by_user_by_period_and_executions_with_effective_shots(
+    async def test_by_user_by_period_and_executions_with_downloaded_videos(
         self, ro_reports: FreshReports, ro_service: AuditService, shared_seed: Seed
     ) -> None:
         by_user = await ro_reports.by_user(Scope(since=EVER))
@@ -521,12 +521,14 @@ class TestReadOnlyReports:
             sara.runs,
             sara.delivered_conversations,
             sara.usage.requests,
-            sara.effective_shots,
+            sara.downloaded_videos,
+            sara.effective_rate,
         ) == (
             2,
             2,
             7,
             2,
+            2 / 5,
         )
         assert (
             derek.completed_videos,
@@ -542,7 +544,7 @@ class TestReadOnlyReports:
             1,
         )
         assert (derek.runs, derek.delivered_conversations, derek.usage.requests) == (1, 1, 0)
-        assert (derek.effective_shots, derek.effective_rate) == (0, 0)
+        assert (derek.downloaded_videos, derek.effective_rate) == (0, 0)
         assert derek.cycle_seconds is not None and derek.cycle_seconds.avg == 7200
         assert (
             eva.runs,
@@ -572,7 +574,7 @@ class TestReadOnlyReports:
         assert (
             sum(r.metrics.completed_videos for r in period_rows),
             sum(r.metrics.shots for r in period_rows),
-            sum(r.metrics.effective_shots for r in period_rows),
+            sum(r.metrics.downloaded_videos for r in period_rows),
             sum(r.metrics.runs for r in period_rows),
             sum(r.metrics.delivered_conversations for r in period_rows),
             sum(r.metrics.usage.requests for r in period_rows),
@@ -581,7 +583,7 @@ class TestReadOnlyReports:
         assert quiet and all(
             m.cycle_seconds is None
             and m.upstream_seconds is None
-            and m.effective_shots == 0
+            and m.downloaded_videos == 0
             and m.effective_rate is None
             for m in quiet
         )
@@ -608,15 +610,17 @@ class TestReadOnlyReports:
             ago(minutes=40),
             None,
         )
-        assert (c1.metrics.completed_videos, c1.metrics.runs, c1.metrics.effective_rate) == (
-            4,
-            1,
-            1,
-        )
+        # 两个镜各成功两条、各只有一条被下载（镜 2 经合成计入原作），按条算是 2 / 4。
+        assert (
+            c1.metrics.completed_videos,
+            c1.metrics.downloaded_videos,
+            c1.metrics.runs,
+            c1.metrics.effective_rate,
+        ) == (4, 2, 1, 0.5)
         assert c1.metrics.cycle_seconds is not None and c1.metrics.cycle_seconds.avg == 4800
-        assert [(s.shot, s.attempts, s.one_take, s.effective) for s in c1.shots] == [
-            (1, 2, False, True),
-            (2, 2, False, True),
+        assert [(s.shot, s.attempts, s.one_take) for s in c1.shots] == [
+            (1, 2, False),
+            (2, 2, False),
         ]
         assert [(u.model_name, u.usage.requests) for u in c1.usage] == [("m-a", 4), ("m-b", 1)]
         assert (
@@ -632,9 +636,7 @@ class TestReadOnlyReports:
             [],
             0,
         )
-        assert [(s.shot, s.attempts, s.one_take, s.effective) for s in c2.shots] == [
-            (1, 1, True, False)
-        ]
+        assert [(s.shot, s.attempts, s.one_take) for s in c2.shots] == [(1, 1, True)]
         assert (c3.task_id, c3.task_title, c3.metrics.delivered_orphan_conversations) == (
             None,
             None,

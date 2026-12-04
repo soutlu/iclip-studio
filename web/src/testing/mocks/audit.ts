@@ -121,10 +121,12 @@ const addUsage = (a: Usage, b: Usage): Usage => {
   }
 }
 
-const shotsOf = (index: number, random: () => number, idle: boolean): Shot[] => {
-  if (idle) return []
-  if (STUCK_TASK_INDEXES.has(index)) return []
+type ShotsDraft = { shots: Shot[]; downloadedVideos: number }
+
+const shotsOf = (index: number, random: () => number, idle: boolean): ShotsDraft => {
+  if (idle || STUCK_TASK_INDEXES.has(index)) return { downloadedVideos: 0, shots: [] }
   const count = pickWeighted(random, [0, 1, 2, 3, 4], [0.06, 0.3, 0.32, 0.2, 0.12])
+  let downloadedVideos = 0
   const shots = Array.from({ length: count }, (_, position): Shot => {
     const tries = pickWeighted(
       random,
@@ -132,14 +134,11 @@ const shotsOf = (index: number, random: () => number, idle: boolean): Shot[] => 
       [0.5, 0.27, 0.11, 0.05, 0.03, 0.02, 0.02],
     )
     const attempts = Array.from({ length: tries }).filter(() => random() >= 0.1).length
-    return {
-      attempts,
-      effective: attempts > 0 && random() < 0.6,
-      oneTake: attempts === 1,
-      shot: position + 1,
-    }
+    // 有成功的镜按六成概率有一条视频被下载过。
+    if (attempts > 0 && random() < 0.6) downloadedVideos += 1
+    return { attempts, oneTake: attempts === 1, shot: position + 1 }
   })
-  return shots.filter((shot) => shot.attempts > 0)
+  return { downloadedVideos, shots: shots.filter((shot) => shot.attempts > 0) }
 }
 
 type Identity = {
@@ -167,7 +166,7 @@ const draftOf = (index: number, now: number, identity?: Identity): Omit<Executio
         : random() < 0.3
           ? (TASKS[index % TASKS.length] ?? null)
           : null
-  const shots = shotsOf(index, random, idle)
+  const { downloadedVideos, shots } = shotsOf(index, random, idle)
   const completed = shots.reduce((sum, shot) => sum + shot.attempts, 0)
   const delivered = completed > 0
   const active = 1500 + random() * 3900
@@ -194,7 +193,6 @@ const draftOf = (index: number, now: number, identity?: Identity): Omit<Executio
   const totalUsage = usage.map((item) => item.usage).reduce(addUsage)
   const shotCount = shots.length
   const oneTakeShots = shots.filter((shot) => shot.oneTake).length
-  const effectiveShots = shots.filter((shot) => shot.effective).length
   const runs = 1 + (index % 4)
   const metrics: Metrics = {
     ...emptyAuditMetrics(),
@@ -210,8 +208,8 @@ const draftOf = (index: number, now: number, identity?: Identity): Omit<Executio
     deliveredOrphanConversations: delivered && task === null ? 1 : 0,
     deliveredTasks: delivered && task !== null ? 1 : 0,
     deliveries: delivered ? 1 : 0,
-    effectiveRate: ratio(effectiveShots, shotCount),
-    effectiveShots,
+    downloadedVideos,
+    effectiveRate: ratio(downloadedVideos, completed),
     oneTakeRate: ratio(oneTakeShots, shotCount),
     oneTakeShots,
     producers: delivered ? 1 : 0,
@@ -309,11 +307,11 @@ const metricsOf = (drafts: readonly Omit<Execution, 'anomalies'>[]): Metrics => 
     deliveredOrphanConversations: orphans,
     deliveredTasks,
     deliveries,
+    downloadedVideos: sum((m) => m.downloadedVideos),
     effectiveRate: ratio(
-      sum((m) => m.effectiveShots),
-      shots,
+      sum((m) => m.downloadedVideos),
+      sum((m) => m.completedVideos),
     ),
-    effectiveShots: sum((m) => m.effectiveShots),
     oneTakeRate: ratio(
       sum((m) => m.oneTakeShots),
       shots,
@@ -496,7 +494,7 @@ export const executionFixture = ({ metrics, ...patch }: ExecutionPatch = {}): Ex
     shots: 1,
     ...metrics,
   },
-  shots: [{ attempts: 1, effective: false, oneTake: true, shot: 1 }],
+  shots: [{ attempts: 1, oneTake: true, shot: 1 }],
   startedAt: '2026-09-01T02:00:00.000Z',
   taskId: null,
   taskTitle: null,

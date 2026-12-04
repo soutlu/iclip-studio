@@ -11,7 +11,7 @@ import {
   type TooltipContentProps,
 } from 'recharts'
 import { fmtRate } from '../overview-format'
-import { ATTEMPT_BINS, type AttemptSummary } from '../overview-model'
+import { ATTEMPT_BINS, type AttemptSummary } from '../attempt-model'
 import { ChartTooltipCard } from './chart-tooltip'
 import { useElementSize } from '@/shared/lib/use-element-size'
 

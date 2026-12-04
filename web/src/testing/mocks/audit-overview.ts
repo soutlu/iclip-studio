@@ -106,10 +106,10 @@ type Cell = {
   deliveredTasks: number
   orphans: number
   completedVideos: number
+  downloadedVideos: number
   shots: number
   attempts: number
   oneTakeShots: number
-  effectiveShots: number
   input: number
   cacheRead: number
   cacheWrite: number
@@ -141,10 +141,10 @@ const emptyCell = (): Cell => ({
   deliveredTasks: 0,
   orphans: 0,
   completedVideos: 0,
+  downloadedVideos: 0,
   shots: 0,
   attempts: 0,
   oneTakeShots: 0,
-  effectiveShots: 0,
   input: 0,
   cacheRead: 0,
   cacheWrite: 0,
@@ -172,10 +172,10 @@ const addCell = (into: Cell, from: Cell) => {
   into.deliveredTasks += from.deliveredTasks
   into.orphans += from.orphans
   into.completedVideos += from.completedVideos
+  into.downloadedVideos += from.downloadedVideos
   into.shots += from.shots
   into.attempts += from.attempts
   into.oneTakeShots += from.oneTakeShots
-  into.effectiveShots += from.effectiveShots
   into.input += from.input
   into.cacheRead += from.cacheRead
   into.cacheWrite += from.cacheWrite
@@ -258,7 +258,8 @@ const simulateConversation = (
     cell.attempts += succeeded
     cell.histogram[succeeded] = (cell.histogram[succeeded] ?? 0) + 1
     if (succeeded === 1) cell.oneTakeShots += 1
-    if (random() < 0.62) cell.effectiveShots += 1
+    // 有成功的镜按六成概率有一条视频被下载过。
+    if (random() < 0.62) cell.downloadedVideos += 1
     if (succeeded >= 3) {
       heavy.push({
         at: hourStart,
@@ -368,8 +369,8 @@ const metricsOf = (cell: Cell): Metrics => {
     deliveredTasks: cell.deliveredTasks,
     deliveries,
     discardedLengthSeconds: cell.discarded,
-    effectiveRate: ratio(cell.effectiveShots, cell.shots),
-    effectiveShots: cell.effectiveShots,
+    downloadedVideos: cell.downloadedVideos,
+    effectiveRate: ratio(cell.downloadedVideos, cell.completedVideos),
     lengthSeconds: cell.lengthSeconds,
     lengthVideos: cell.lengthVideos,
     oneTakeRate: ratio(cell.oneTakeShots, cell.shots),
@@ -447,6 +448,7 @@ const movingAveragesOf = (
   const shots = sampledWindow((cell) => cell.shots, 30, days, end, context)
   const deliveries = sampledWindow(deliveriesOf, 10, days, end, context)
   const cycles = sampledWindow((cell) => cell.activeCycle.count, 10, days, end, context)
+  const completed = sampledWindow((cell) => cell.completedVideos, 30, days, end, context)
   const videos = sampledWindow((cell) => cell.upstream.count, 30, days, end, context)
   const perDelivery = (pick: (cell: Cell) => number) =>
     averageOf(ratio(pick(deliveries.cell), deliveriesOf(deliveries.cell)), deliveries.from, end)
@@ -462,7 +464,11 @@ const movingAveragesOf = (
     cacheReadTokensPerDelivery: perDelivery((cell) => cell.cacheRead),
     cacheWriteTokensPerDelivery: perDelivery((cell) => cell.cacheWrite),
     deliveries: count(deliveriesOf),
-    effectiveRate: averageOf(ratio(shots.cell.effectiveShots, shots.cell.shots), shots.from, end),
+    effectiveRate: averageOf(
+      ratio(completed.cell.downloadedVideos, completed.cell.completedVideos),
+      completed.from,
+      end,
+    ),
     inputTokensPerDelivery: perDelivery((cell) => cell.input),
     lengthSeconds: count((cell) => cell.lengthSeconds),
     oneTakeRate: averageOf(ratio(shots.cell.oneTakeShots, shots.cell.shots), shots.from, end),
@@ -591,8 +597,8 @@ export const emptyAuditMetrics = (): Metrics => ({
   deliveredTasks: 0,
   deliveries: 0,
   discardedLengthSeconds: 0,
+  downloadedVideos: 0,
   effectiveRate: null,
-  effectiveShots: 0,
   lengthSeconds: 0,
   lengthVideos: 0,
   oneTakeRate: null,
