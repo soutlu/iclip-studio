@@ -4,7 +4,7 @@ import math
 import re
 from typing import Final
 
-from iclip_video.iclip_studio.film.document import Document, load
+from iclip_video.iclip_studio.film.document import ID, Document, load
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
 from iclip_video.iclip_studio.film.kits import (
     KITS,
@@ -110,9 +110,14 @@ def check_project_content(source: str) -> list[str]:
 
 def check_run_content(source: str) -> list[str]:
     try:
-        return load_run(source).errors
+        run = load_run(source)
     except MarkupError as exc:
         return [f"{RUN_PATH} 第 {exc.line} 行：{exc.message}"]
+    chosen: set[str] = set()
+    for node in run.root.children:
+        if node.tag == "use":
+            _checked_use(run, node, chosen)
+    return run.errors
 
 
 def _check_content(film: Film, source: str) -> None:
@@ -391,7 +396,8 @@ def _check_listed_views(project: Document, texts: dict[Node, list[Node]]) -> Non
                 )
                 continue
             cite = f"参考@Image{position}，"
-            if not shot.text.startswith(cite):
+            cited = shot.text.startswith(cite)
+            if not cited:
                 project.error(
                     shot,
                     f"{{{image}}} 在视频 {name} 的参考图里排第 {position}，"
@@ -402,7 +408,7 @@ def _check_listed_views(project: Document, texts: dict[Node, list[Node]]) -> Non
                 for text in texts[video]
                 for found in IMAGE_NUMBER.findall(text.text)
             )
-            if written != 1:
+            if written != 1 and (cited or written != 0):
                 project.error(
                     video,
                     f"@Image{position} 是第 {number} 镜的机位图，只在那一镜开头写一次，"
@@ -419,22 +425,37 @@ def _check_run(film: Film, source: str) -> None:
     if not run.errors:
         film.run = run
         image_nodes = {node.attrs["id"] for node in film.image_nodes()}
+        chosen: set[str] = set()
         for node in run.root.children:
             if run.is_a(node, "Image"):
                 film.registered[node.attrs["id"]] = node.attrs["src"]
             elif node.tag == "use":
-                name, _, path = node.attrs["output"].partition(".")
+                name = node.attrs["output"].partition(".")[0]
                 if name not in image_nodes:
                     run.error(node, f"{FILM_PATH} 里没有叫 {name} 的生图节点")
-                elif path != "image":
-                    run.error(node, f"output 要写 {name}.image")
-                elif name in film.selected:
-                    run.error(node, f"{name} 选用了两次")
-                else:
-                    chosen = node.reference("image")
-                    assert chosen is not None
-                    film.selected[name] = chosen
+                elif _checked_use(run, node, chosen) is not None:
+                    image = node.reference("image")
+                    assert image is not None
+                    film.selected[name] = image
     film.errors += run.errors
+
+
+def _checked_use(run: Document, use: Node, chosen: set[str]) -> str | None:
+    output = use.attrs.get("output")
+    if output is None or use.reference("output") is not None:
+        return None
+    name, sep, path = output.partition(".")
+    if not ID.fullmatch(name):
+        run.error(use, "output 要写「节点名.image」")
+        return None
+    if sep != "." or path != "image":
+        run.error(use, f"output 要写 {name}.image")
+        return None
+    if name in chosen:
+        run.error(use, f"{name} 选用了两次")
+        return None
+    chosen.add(name)
+    return name
 
 
 def _check_limits(film: Film) -> None:
@@ -445,9 +466,14 @@ def _check_limits(film: Film) -> None:
         if _is_picture(project, node):
             text = render_picture(film, node).text
             trim = "描述"
+            blank = not text.strip()
         else:
-            text = format_shot_prompt(render_video(film, node))
+            group = render_video(film, node)
+            text = format_shot_prompt(group)
             trim = "设定"
+            blank = not group.global_settings.strip()
+        if blank:
+            project.error(node, f"{node.attrs['id']} 的{trim}是空的，请补上")
         count = len(references(project, node))
         limits = tag.generation
         if len(text) > limits.max_prompt_chars:

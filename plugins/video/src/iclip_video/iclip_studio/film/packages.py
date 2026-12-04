@@ -13,7 +13,7 @@ IMAGE: Final[ValueType] = "图"
 VIDEO: Final[ValueType] = "视频"
 TEMPLATE: Final[ValueType] = "模板"
 
-AttrKind = Literal["id", "literal", "enum", "int", "seconds", "ref"]
+AttrKind = Literal["id", "literal", "enum", "int", "seconds", "url", "ref"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +106,7 @@ TEXT_PACKAGE: Final = Package(
 MEDIA_PACKAGE: Final = Package(
     "@iclip/media",
     1,
-    (Tag("Image", (Attr("id", "id"), Attr("src", "literal")), output=("", IMAGE)),),
+    (Tag("Image", (Attr("id", "id"), Attr("src", "url")), output=("", IMAGE)),),
 )
 
 SCRIPT_PACKAGE: Final = Package(

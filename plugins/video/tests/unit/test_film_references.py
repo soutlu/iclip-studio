@@ -13,6 +13,23 @@ _VIEW01 = FILM[
     + len("  </gpt:Image>\n")
 ]
 _S6 = "纽约红砖街区参考 @Image6。</text:Value>"
+_BLANK_VIDEO = (
+    '  <text:Value id="blankCapture"></text:Value>\n'
+    '  <film:Shots id="blankShots"><film:Shot start="0.0" end="4.0">街景。</film:Shot></film:Shots>\n'
+    '  <text:Render id="blankPrompt" template={kit.multi-shot-video-v1}>'
+    '<text:Set name="capture" text={blankCapture}/>'
+    '<text:Set name="shots" text={blankShots}/></text:Render>\n'
+    '  <seedance:ReferenceVideo id="blankVideo" model="sd2.5" prompt={blankPrompt}'
+    ' duration="4" aspect-ratio="16:9"/>\n'
+)
+
+
+def _emptied(source: str, *names: str) -> str:
+    for name in names:
+        opening = f'<text:Value id="{name}">'
+        start = source.index(opening) + len(opening)
+        source = source[:start] + source[source.index("</text:Value>", start) :]
+    return source
 
 
 def _more_photos(source: str, count: int, tag: str) -> tuple[str, str]:
@@ -211,6 +228,23 @@ def test_one_reference_or_shot_fault_is_reported_on_its_line(
     assert any(p.startswith(prefix) and frag in p for p in found), (frag, found)
 
 
+def test_a_mistyped_view_number_is_not_also_counted_as_unwritten() -> None:
+    typo = changed(FILM, "参考@Image8，", "参考@Image88，")
+    found = problems(typo, None)
+
+    assert len(found) == 2, found
+    assert any(
+        p.startswith(f"film.icml 第 {line_of(typo, '<seedance:ReferenceVideo id="video01"')} 行：")
+        and "@Image88" in p
+        for p in found
+    )
+    assert any(
+        p.startswith(f"film.icml 第 {line_of(typo, '参考@Image88，')} 行：")
+        and "参考@Image8，" in p
+        for p in found
+    )
+
+
 def test_a_listed_view_must_belong_to_a_shot_of_that_video() -> None:
     moved = changed(
         FILM,
@@ -319,6 +353,42 @@ def test_a_picture_prompt_longer_than_the_model_takes_is_reported() -> None:
         len(problems(long_img, None)) == 1
         and f"超过 {MAX_PROMPT_CHARS} 字" in problems(long_img, None)[0]
     )
+
+
+def test_a_picture_whose_whole_description_is_blank_is_reported() -> None:
+    blank = _emptied(FILM, "capture", "sceneFraming", "sceneSetting")
+    found = problems(blank, None)
+
+    assert problems(_emptied(FILM, "sceneFraming", "sceneSetting"), None) == []
+    assert (
+        len(found) == 1
+        and found[0].startswith(f"film.icml 第 {line_of(blank, '<gpt:Image id="scene"')} 行：")
+        and "是空的" in found[0]
+    ), found
+
+
+def test_a_video_whose_whole_setting_is_blank_is_reported() -> None:
+    blank = changed(FILM, "</icml>", _BLANK_VIDEO + "</icml>")
+    found = problems(blank, None)
+
+    assert (
+        problems(
+            changed(
+                blank,
+                '<text:Set name="shots" text={blankShots}/>',
+                '<text:Set name="audio" text={配乐}/><text:Set name="shots" text={blankShots}/>',
+            ),
+            None,
+        )
+        == []
+    )
+    assert (
+        len(found) == 1
+        and found[0].startswith(
+            f"film.icml 第 {line_of(blank, '<seedance:ReferenceVideo id="blankVideo"')} 行："
+        )
+        and "是空的" in found[0]
+    ), found
 
 
 def test_a_video_prompt_is_counted_with_its_shots_and_reported_per_request() -> None:

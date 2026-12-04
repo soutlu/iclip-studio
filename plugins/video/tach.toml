@@ -6,6 +6,12 @@ path = "iclip_video.shot_rules"
 depends_on = []
 utility = true
 
+# 判断是不是 http(s) 完整地址，后端与工程文件的检查共用这一份。
+[[modules]]
+path = "iclip_video.urls"
+depends_on = []
+utility = true
+
 # 工具参数里整段 JSON 以字符串传来时先解析，从运行时同名模块复制而来，后端用到的模块不必装运行时。
 [[modules]]
 path = "iclip_video.tool_args"

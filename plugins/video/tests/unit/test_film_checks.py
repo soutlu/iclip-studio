@@ -5,6 +5,8 @@ import pytest
 from iclip_video.iclip_studio.film.checks import check_project_content, check_run_content
 from tests.helpers.film import (
     FILM,
+    GENERATED,
+    PHOTOS,
     RUN,
     STATES,
     at,
@@ -20,6 +22,8 @@ _VIEW03_LINE = line_of(FILM, '<gpt:Image id="view03"')
 _HOOK = "这一双，走起来很轻。</hook>"
 _MREF = "<gpt:Reference image={modelAPortraitPhoto}/>"
 _V1REF = "<gpt:Reference image={view01.image}/>"
+_SOLE_SRC = f'src="{PHOTOS["shoeSolePhoto"]}"'
+_PERSON_B_SRC = f'src="{GENERATED["personB"]}"'
 
 
 @pytest.mark.parametrize("state", STATES)
@@ -491,6 +495,30 @@ def test_an_unknown_tag_of_an_imported_prefix_lists_every_line() -> None:
         and "、" in problems(two_notes)[0]
         and "text:Note" in problems(two_notes)[0]
     )
+
+
+@pytest.mark.parametrize("address", ("not a url", "ftp://x.invalid/a.png", "https://:443/a.png"))
+def test_an_image_address_must_be_a_full_http_address(address: str) -> None:
+    film = changed(FILM, _SOLE_SRC, f'src="{address}"')
+    run = changed(RUN, _PERSON_B_SRC, f'src="{address}"')
+    film_at = f"film.icml 第 {line_of(film, address)} 行："
+    run_at = f"film.icrun 第 {line_of(run, address)} 行："
+
+    for found, prefix in (
+        (check_project_content(film), film_at),
+        (check_run_content(run), run_at),
+        (problems(film, RUN), film_at),
+        (problems(FILM, run), run_at),
+    ):
+        assert len(found) == 1 and found[0].startswith(prefix) and "src" in found[0], found
+
+
+def test_a_long_http_image_address_is_accepted() -> None:
+    film = changed(FILM, _SOLE_SRC, f'src="https://cdn.test/{"a" * 2000}.jpg"')
+    run = changed(RUN, _PERSON_B_SRC, f'src="https://cdn.test/{"b" * 2000}.png"')
+
+    assert check_project_content(film) == [] and check_run_content(run) == []
+    assert problems(film, run) == []
 
 
 def test_saving_the_project_file_checks_that_file_alone() -> None:

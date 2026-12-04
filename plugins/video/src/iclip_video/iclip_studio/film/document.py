@@ -8,8 +8,9 @@ from typing import Final
 from iclip_video.iclip_studio.film.kits import Kit
 from iclip_video.iclip_studio.film.markup import MarkupError, Node, is_reference, parse
 from iclip_video.iclip_studio.film.packages import TEMPLATE, Attr, Package, Tag, ValueType
+from iclip_video.urls import is_http_url
 
-_ID: Final = re.compile(r"[\w一-鿿][\w一-鿿-]*")
+ID: Final = re.compile(r"[\w一-鿿][\w一-鿿-]*")
 _SECONDS: Final = re.compile(r"\d+\.\d")
 _INTEGER: Final = re.compile(r"\d+")
 
@@ -151,7 +152,7 @@ def _import(
         document.error(node, "import 里 from 和 source 只写一个")
         return
     prefix = attrs.get("as")
-    if prefix is not None and not _ID.fullmatch(prefix):
+    if prefix is not None and not ID.fullmatch(prefix):
         document.error(node, f"前缀 {prefix} 里有不能用的字符")
         return
     if "source" in attrs:
@@ -240,8 +241,10 @@ def _check_value(document: Document, node: Node, attr: Attr, value: str) -> None
         document.error(node, f"{name} 要写整数，写的是 {value}")
     elif attr.kind == "seconds" and not _SECONDS.fullmatch(value):
         document.error(node, f"{name} 要写秒数，带一位小数，写的是 {value}")
-    elif attr.kind == "id" and not _ID.fullmatch(value):
+    elif attr.kind == "id" and not ID.fullmatch(value):
         document.error(node, f"名字 {value} 里有不能用的字符")
+    elif attr.kind == "url" and not is_http_url(value):
+        document.error(node, f"{name} 要写 http:// 或 https:// 开头的完整地址")
 
 
-__all__ = ["Document", "load"]
+__all__ = ["ID", "Document", "load"]
