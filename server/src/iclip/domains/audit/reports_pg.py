@@ -137,8 +137,7 @@ _ACTIVE_CYCLES: Final = f"""
     ),
     cycle_islands AS (
         SELECT m.conversation_id, m.s, m.e,
-               sum(CASE WHEN m.reach IS NULL OR m.s > m.reach + interval '30 minutes'
-                        THEN 1 ELSE 0 END)
+               sum(CASE WHEN m.reach IS NULL OR m.s > m.reach THEN 1 ELSE 0 END)
                    OVER (PARTITION BY m.conversation_id ORDER BY m.s, m.e
                          ROWS UNBOUNDED PRECEDING) AS island
         FROM cycle_reach m
