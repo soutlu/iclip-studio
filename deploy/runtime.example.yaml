@@ -30,7 +30,7 @@ plugins:
     #   public_url_base: https://<桶名>.oss-cn-shenzhen.aliyuncs.com
     #   internal_url_base: https://<桶名>.oss-cn-shenzhen-internal.aliyuncs.com
     # 配置此段即启用 video_breakdown 插件（委托后端参考视频拆解队列）。
-    # 启动期会向后端核对服务状态，须确保后端已就绪且后端 config.yaml 已配置 iclip_studio 段，否则启动失败。
+    # 启动期会向后端核对服务状态，须确保后端已就绪且后端 config.yaml 已配置 iclip_studio 与 object_store，否则启动失败。
     # video_breakdown: {}
     # 配置此段即启用 shot_video 插件（抽帧拼板、宫格切图与分镜生图）。
     # 启动期会向后端核对服务状态，须确保后端已就绪且后端 config.yaml 已配置 shot_video: {}、media_generation 与 object_store，否则启动失败。

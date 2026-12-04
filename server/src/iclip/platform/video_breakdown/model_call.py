@@ -46,15 +46,15 @@ async def call_model(
     except ModelUnavailable as exc:
         raise BreakdownModelUnavailable(str(exc)) from exc
     except ModelCallTimedOut as exc:
-        raise BreakdownError(f"视频拆解接口超时（{exc}）", retryable=False) from exc
+        raise BreakdownError(f"模型调用接口超时（{exc}）", retryable=False) from exc
     except AppRejected as exc:
-        raise BreakdownError(f"视频拆解接口被拒（{exc}）", retryable=False) from exc
+        raise BreakdownError(f"模型调用接口被拒（{exc}）", retryable=False) from exc
     except RuntimeUnavailable as exc:
-        raise BreakdownError(f"无法连接到视频拆解接口（{exc}）", retryable=True) from exc
+        raise BreakdownError(f"无法连接到模型调用接口（{exc}）", retryable=True) from exc
     status = response.status_code
     if not 200 <= status < 300:
         raise BreakdownError(
-            f"视频拆解接口返回 {status}: {_excerpt(response.content)}",
+            f"模型调用接口返回 {status}: {_excerpt(response.content)}",
             retryable=status == 429 or status >= 500,
         )
     return response.content

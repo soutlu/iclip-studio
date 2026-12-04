@@ -139,6 +139,8 @@ def _breakdown_failure(reason: BreakdownFailureReason, *, last_attempt: bool) ->
         )
     if reason == "model_call_failed" and not last_attempt:
         return ModelRetry("拆解失败，再调用一次。")
+    if reason == "timeout":
+        return ToolFailed("拆解超时，不要重试，告诉用户稍后再试。")
     return ToolFailed("拆解失败，不要重试，告诉用户稍后再试。")
 
 

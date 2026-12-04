@@ -208,7 +208,8 @@ async def _check_backend(api: InternalApi | None, settings: VideoPluginsConfig) 
         )
     if settings.video_breakdown is not None and not services.video_breakdown:
         missing.append(
-            "配了 video_breakdown，后端没开参考视频拆解：后端 config.yaml 要写 iclip_studio 段"
+            "配了 video_breakdown，后端没开参考视频拆解：后端 config.yaml 要写 iclip_studio 段，"
+            "并开对象存储"
         )
     if missing:
         raise RuntimeError("；".join(missing))

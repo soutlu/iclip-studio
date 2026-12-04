@@ -13,8 +13,8 @@ from iclip.platform.video_breakdown.ports import SplitVideo
 
 VIDEO_FPS: Final = 10
 
-# 百炼服务端单帧封顶就是这个数：再大会被它缩回来，再小是白丢细节。它的 /responses 不认请求里的
-# max_pixels，所以缩放在本地做。
+# 百炼服务端单帧封顶就是这个数：再大会被它缩回来，再小是白丢细节。它的 /responses 不认 max_pixels，
+# 所以缩放在本地做。
 VIDEO_MAX_PIXELS: Final = 655_360
 
 _OVER: Final = f"gt(iw*ih,{VIDEO_MAX_PIXELS})"
