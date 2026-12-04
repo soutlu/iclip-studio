@@ -37,6 +37,18 @@ type ServeOptions = {
 export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
   const pages: ServedPreviewPage[] = []
   const running: { page: PreviewPage; mount: HTMLElement }[] = []
+  // 模拟异步收发的定时器都记在这里，`stop` 时清掉：留到用例结束后才触发的话，jsdom 已经拆了。
+  // `stop` 先于编辑器卸载执行，之后编辑器还可能发命令；替身已拆，这些命令和 iframe 没了一样不再回应。
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  let stopped = false
+  const later = (task: () => void) => {
+    if (stopped) return
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      task()
+    })
+    timers.add(timer)
+  }
 
   // 一次插进来的子树会出现在几条记录里，同一个 iframe 只接一次
   const attached = new WeakSet<HTMLIFrameElement>()
@@ -47,7 +59,7 @@ export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
     attached.add(frame)
     const post: ServedPreviewPage['post'] = (data, from = {}) => {
       const source = from.source === undefined ? target : from.source
-      setTimeout(() =>
+      later(() =>
         window.dispatchEvent(
           new MessageEvent('message', { data, origin: from.origin ?? url.origin, source }),
         ),
@@ -74,7 +86,7 @@ export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
       // 来源对不上时浏览器直接丢掉
       if (targetOrigin !== url.origin) return
       const command = zPreviewCommand.parse(structuredClone(data))
-      setTimeout(() => {
+      later(() => {
         served.commands.push(command)
         if (page !== null) {
           page.handle(command)
@@ -82,7 +94,7 @@ export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
         }
         if (command.type === 'load') {
           const { seq } = command
-          setTimeout(() => {
+          later(() => {
             window.dispatchEvent(
               new MessageEvent('message', {
                 data: { type: 'loaded', duration: 0, seq },
@@ -124,6 +136,9 @@ export const servePreviewPages = ({ run, ready = true }: ServeOptions) => {
         page.dispose()
         mount.remove()
       }
+      stopped = true
+      for (const timer of timers) clearTimeout(timer)
+      timers.clear()
     },
   }
 }
