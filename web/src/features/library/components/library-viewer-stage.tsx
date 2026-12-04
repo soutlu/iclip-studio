@@ -51,14 +51,27 @@ export function ViewerStage({
 }) {
   return (
     <section aria-label={label} className="relative flex min-w-0 flex-1 flex-col max-md:flex-none">
+      {/* 手机宽右栏排在画面下面，关闭键留在画面右上角；md 及以上由右栏头部的 ViewerCloseButton 负责。 */}
       <IconButton
-        className="layer-local-1 absolute top-4 right-4 size-10 rounded-full bg-surface-container-low text-on-surface"
+        className="layer-local-1 absolute top-4 right-4 size-10 rounded-full bg-surface-container-low text-on-surface md:hidden"
         label="关闭"
         name="close"
         onClick={onClose}
       />
       {children}
     </section>
+  )
+}
+
+/** 详情右栏头部第一行右端的关闭键（md 及以上）。 */
+export function ViewerCloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <IconButton
+      className="ml-auto shrink-0 max-md:hidden"
+      label="关闭"
+      name="close"
+      onClick={onClose}
+    />
   )
 }
 

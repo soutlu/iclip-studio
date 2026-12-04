@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ApiError, errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
@@ -19,11 +19,13 @@ import {
 } from '../hit-cases.api'
 import { isAiDimension, type TagIndex } from '../library-tags'
 import { useLibraryTags } from '../library-tags.api'
-import { taggingFailureOf } from '../reference-labels'
-import { isTaggingBusy } from '../references.api'
-import { LibraryTagEditor } from './library-tag-editor'
+import { InlineConfirm } from './inline-confirm'
+import { useInlineConfirm } from './inline-confirm-scope'
+import { COMPACT_ACTION_CLASS } from './library-card-head'
+import { TagRows } from './library-tag-editor'
+import { TagSection } from './library-tag-section'
 
-const INTRO = '爆款素材库收录可供复用的素材片；加入后，AI 将按所在对话的新片执行方案自动打标签。'
+const REMOVE_MESSAGE = '移出后标签一并删除，之后仍可重新加入'
 
 const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
@@ -32,7 +34,7 @@ export function HitCasePanelSkeleton() {
     <div aria-label="正在读取爆款素材状态" className="grid gap-3" role="status">
       <span className="h-4 w-4/5 animate-pulse rounded-xs bg-surface-container" />
       <span className="h-4 w-3/5 animate-pulse rounded-xs bg-surface-container" />
-      <span className="mt-2 h-(--control-height-lg) animate-pulse rounded-full bg-surface-container" />
+      <span className="mt-2 h-(--control-height-lg) animate-pulse rounded-sm bg-surface-container" />
     </div>
   )
 }
@@ -85,20 +87,24 @@ function AddPanel({
     })
 
   return (
-    <div className="grid gap-4">
-      <p className="text-body-sm text-on-surface-variant">{INTRO}</p>
+    <div className="grid gap-3">
+      <p className="text-body-sm text-on-surface-variant">
+        加入后，AI 按所在对话的新片执行方案自动打标
+      </p>
       {ineligible === null ? (
         <>
-          <LibraryTagEditor
+          <TagRows
             aiHint={HIT_CASE_AI_HINT}
-            busy={add.isPending}
-            editable
+            aiPending={false}
+            editable={!add.isPending}
+            highlightAi={false}
             index={manual}
             onChange={setDraft}
+            tagging={false}
             value={draft}
           />
           <Button
-            className="w-full rounded-full"
+            className="w-full"
             leadingIcon="add"
             loading={add.isPending}
             onClick={submit}
@@ -127,7 +133,7 @@ function IneligibleButton({ reason }: { reason: HitCaseIneligible }) {
       >
         <Button
           aria-disabled="true"
-          className="w-full rounded-full aria-disabled:cursor-default aria-disabled:border-outline-variant aria-disabled:text-on-surface-faint"
+          className="w-full aria-disabled:cursor-default aria-disabled:text-on-surface-faint"
           leadingIcon="add"
           variant="outlined"
         >
@@ -139,8 +145,6 @@ function IneligibleButton({ reason }: { reason: HitCaseIneligible }) {
   )
 }
 
-type Mode = 'view' | 'confirm-retag' | 'confirm-remove'
-
 function AddedPanel({
   jobId,
   entry,
@@ -151,163 +155,80 @@ function AddedPanel({
   index: TagIndex
 }) {
   const { data: user } = useUser()
-  const [mode, setMode] = useState<Mode>('view')
   const state = useHitCaseState(jobId)
   const replace = useReplaceHitCaseTags(jobId)
   const retag = useRetagHitCase(jobId)
   const remove = useRemoveHitCase(jobId)
-  const tagging = isTaggingBusy(entry.tagStatus)
+  const removeTriggerRef = useRef<HTMLButtonElement>(null)
+  const removeConfirm = useInlineConfirm('hit-case-remove', removeTriggerRef)
   const canRetag =
     hasPermission(user, PERMISSION.generationSubmit) &&
     (entry.tagStatus === 'completed' || entry.tagStatus === 'failed')
-  const aiDimensions = index.dimensions
-    .filter(isAiDimension)
-    .map((dimension) => dimension.name)
-    .join('、')
 
-  const saveTags = (tagIds: string[]) =>
-    replace.mutate(tagIds, {
-      onError: (error) => {
-        if (isConflict(error)) {
-          toast.error('正在打标，标签无法保存；请在打标完成后重试')
-          void state.refetch()
-        } else toast.error(errorMessageOf(error, '标签保存失败'))
-      },
+  const submitRetag = () =>
+    retag.mutateAsync().catch((error: unknown) => {
+      if (isConflict(error)) {
+        toast.error('该视频正在打标，无法重新打标；请在打标完成后重试')
+        void state.refetch()
+      } else toast.error(errorMessageOf(error, '重新打标提交失败'))
     })
 
-  const confirmRetag = () =>
-    retag.mutate(undefined, {
-      onError: (error) => {
-        if (isConflict(error)) {
-          toast.error('该视频正在打标，无法重新打标；请在打标完成后重试')
-          void state.refetch()
-        } else toast.error(errorMessageOf(error, '重新打标提交失败'))
-        setMode('view')
-      },
-      onSuccess: () => setMode('view'),
-    })
-
-  const confirmRemove = () =>
-    remove.mutate(undefined, {
-      onError: (error) => {
-        toast.error(errorMessageOf(error, '移出失败'))
-        setMode('view')
-      },
-      onSuccess: () => toast.success('已移出爆款素材库'),
-    })
+  const submitRemove = () =>
+    remove.mutateAsync().then(
+      () => toast.success('已移出爆款素材库'),
+      (error: unknown) => toast.error(errorMessageOf(error, '移出失败')),
+    )
 
   const added = formatRelativeTime(entry.addedAt)
 
   return (
-    <div className="grid gap-4">
-      <p className="flex items-center gap-1.5 text-body-sm text-on-surface-variant">
-        <Icon className="shrink-0" decorative name="check" size="xs" />
-        {entry.addedBy === null
-          ? `${added}加入爆款素材库`
-          : `${added}由 ${entry.addedBy} 加入爆款素材库`}
-      </p>
-      <div>
-        <LibraryTagEditor
-          aiHint={HIT_CASE_AI_HINT}
-          busy={replace.isPending || tagging}
-          editable={mode === 'view'}
-          index={index}
-          onChange={saveTags}
-          value={entry.tagIds}
-        />
-        <TagStatusLine
-          canRetag={canRetag && mode === 'view'}
-          entry={entry}
-          onRetag={() => setMode('confirm-retag')}
-        />
-      </div>
-
-      {mode === 'view' ? (
-        <div className="flex flex-wrap gap-2">
-          {canRetag && entry.tagStatus === 'completed' ? (
+    <div className="grid gap-3">
+      <TagSection
+        aiHint={HIT_CASE_AI_HINT}
+        breakdownPending={false}
+        canRetag={canRetag}
+        editable
+        highlightAi={false}
+        index={index}
+        library="hit-cases"
+        onRetag={submitRetag}
+        onSaveConflict={() => void state.refetch()}
+        retagPending={retag.isPending}
+        save={(tagIds) => replace.mutateAsync(tagIds)}
+        tagError={entry.tagError}
+        tagStatus={entry.tagStatus}
+        value={entry.tagIds}
+      />
+      <div className="flex min-h-(--control-height-compact) items-center gap-2 border-t border-hairline pt-3">
+        {removeConfirm.open ? (
+          <InlineConfirm
+            action="移出"
+            className="flex-1 justify-between"
+            label={REMOVE_MESSAGE}
+            message={REMOVE_MESSAGE}
+            onCancel={removeConfirm.cancel}
+            onConfirm={() => removeConfirm.settle(submitRemove)}
+            pending={remove.isPending}
+            size="compact"
+          />
+        ) : (
+          <>
+            <p className="flex min-w-0 flex-1 items-center gap-1.5 text-body-sm text-on-surface-variant">
+              <Icon className="shrink-0 text-primary" decorative name="check" size="xs" />
+              {entry.addedBy === null ? `${added}加入` : `${added}由 ${entry.addedBy} 加入`}
+            </p>
             <Button
-              className="flex-1 rounded-full"
-              leadingIcon="tag"
-              onClick={() => setMode('confirm-retag')}
+              className={`${COMPACT_ACTION_CLASS} text-on-surface-variant`}
+              onClick={removeConfirm.ask}
+              ref={removeTriggerRef}
               size="md"
-              variant="outlined"
+              variant="ghost"
             >
-              重新打标
+              移出
             </Button>
-          ) : null}
-          <Button
-            className="flex-1 rounded-full"
-            leadingIcon="delete"
-            onClick={() => setMode('confirm-remove')}
-            size="md"
-            variant="outlined"
-          >
-            移出爆款素材库
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1 text-body-sm text-balance text-on-surface" role="status">
-            {mode === 'confirm-remove'
-              ? '移出后该视频的标签将一并删除，之后仍可重新加入'
-              : aiDimensions === ''
-                ? '重新打标会按所在对话当前的新片执行方案重新打标签'
-                : `重新打标会按所在对话当前的新片执行方案重写${aiDimensions}的标签，包括手动修改过的内容`}
-          </span>
-          <Button
-            className="shrink-0 rounded-full"
-            onClick={() => setMode('view')}
-            size="md"
-            variant="outlined"
-          >
-            取消
-          </Button>
-          <Button
-            className="shrink-0 rounded-full disabled:bg-disabled-container"
-            loading={mode === 'confirm-remove' ? remove.isPending : retag.isPending}
-            onClick={mode === 'confirm-remove' ? confirmRemove : confirmRetag}
-            size="md"
-            variant="inverted"
-          >
-            {mode === 'confirm-remove' ? '移出' : '重新打标'}
-          </Button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function TagStatusLine({
-  entry,
-  canRetag,
-  onRetag,
-}: {
-  entry: HitCaseEntry
-  canRetag: boolean
-  onRetag: () => void
-}) {
-  if (isTaggingBusy(entry.tagStatus))
-    return (
-      <p
-        className="mt-3 flex items-center gap-2 text-body-sm text-on-surface-variant"
-        role="status"
-      >
-        <Icon className="shrink-0 animate-spin" decorative name="spinner" size="xs" />
-        正在打标，完成后自动更新标签
-      </p>
-    )
-  if (entry.tagStatus !== 'failed') return null
-  return (
-    <div className="mt-3 flex items-center gap-3" role="alert">
-      <p className="flex min-w-0 flex-1 items-start gap-2 text-body-sm text-on-surface">
-        <Icon className="mt-1 shrink-0 text-error" decorative name="alert" size="xs" />
-        <span className="min-w-0">{taggingFailureOf(entry.tagError, canRetag, 'hit-cases')}</span>
-      </p>
-      {canRetag ? (
-        <Button className="shrink-0 rounded-full" onClick={onRetag} size="md" variant="outlined">
-          重新打标
-        </Button>
-      ) : null}
+          </>
+        )}
+      </div>
     </div>
   )
 }

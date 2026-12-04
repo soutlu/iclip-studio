@@ -2,22 +2,15 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ApiError, errorMessageOf } from '@/shared/api/client'
 import { useMediaDownload } from '@/shared/api/media-download'
-import { Icon } from '@/shared/icons'
-import { copyText } from '@/shared/lib/clipboard'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
-import { cn } from '@/shared/lib/utils'
 import { Button, IconButton } from '@/shared/ui/button'
 import { DialogTitle } from '@/shared/ui/dialog'
-import { Textarea } from '@/shared/ui/field'
-import { Markdown } from '@/shared/ui/markdown'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
-import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 import { VideoPlayer } from '@/shared/ui/video-player'
 import { PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
-import { isAiDimension, tagNamesOf, type TagIndex } from '../library-tags'
-import { failureMessageOf, taggingFailureOf, UNTAGGED_YET } from '../reference-labels'
+import { aiDimensionNamesOf, hasAiTags, tagNamesOf, type TagIndex } from '../library-tags'
 import {
   isBreakdownBusy,
   isTaggingBusy,
@@ -33,44 +26,27 @@ import {
   type ReferenceItem,
 } from '../references.api'
 import { AuthorAvatar } from './author-avatar'
-import { LibraryTagEditor } from './library-tag-editor'
+import { InlineConfirm } from './inline-confirm'
+import { useCloseConfirms, useInlineConfirm } from './inline-confirm-scope'
+import { DETAIL_CARD_CLASS } from './library-card-head'
+import { TagSection } from './library-tag-section'
 import { LibraryViewerFrame } from './library-viewer-frame'
-import { ViewerPending, ViewerStage } from './library-viewer-stage'
+import { ViewerCloseButton, ViewerPending, ViewerStage } from './library-viewer-stage'
+import { BreakdownCard } from './reference-breakdown-card'
 import { CompareOverlay, TestVideoCell } from './test-video-slot'
-
-const INVERTED_CLASS = 'rounded-full disabled:bg-disabled-container'
 
 const CONFLICT_MESSAGE = '该拆解已被修改，刷新将丢弃本次修改'
 
+const REMOVE_MESSAGE = '移除后该视频不再出现在资料库中，AI 导演仍可使用它的拆解'
+
 const REFERENCE_AI_HINT = '由 AI 自动打标，重新拆解或重新打标时会重写该项标签'
+
+/** `IconButton` 没有描边款，照 `Button` 的 outlined 补上描边与文字色。 */
+const OUTLINED_ICON_CLASS = 'border border-hairline text-on-surface'
 
 const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
-type Mode = 'view' | 'edit' | 'confirm-rerun' | 'confirm-retag' | 'confirm-remove'
-
-const CONFIRMS: Record<
-  'confirm-rerun' | 'confirm-retag' | 'confirm-remove',
-  { message: (aiDimensions: string) => string; action: string }
-> = {
-  'confirm-remove': {
-    action: '移除',
-    message: () => '移除后该视频不再出现在资料库中，AI 导演仍可使用它的拆解',
-  },
-  'confirm-rerun': {
-    action: '重新拆解',
-    message: (ai) =>
-      ai === ''
-        ? '重新拆解会覆盖当前的拆解，包括手动修改过的内容'
-        : `重新拆解会覆盖当前的拆解，并重写${ai}的标签，包括手动修改过的内容`,
-  },
-  'confirm-retag': {
-    action: '重新打标',
-    message: (ai) =>
-      ai === ''
-        ? '重新打标会按当前的拆解重新打标签'
-        : `重新打标会按当前的拆解重写${ai}的标签，包括手动修改过的内容`,
-  },
-}
+type Mode = 'view' | 'edit'
 
 type ReferenceViewerProps = {
   referenceId: string
@@ -157,23 +133,27 @@ function ViewerBody({
   const [preview, setPreview] = useState<Preview | null>(null)
   const [draft, setDraft] = useState('')
   const [conflict, setConflict] = useState(false)
+  const [rerunHover, setRerunHover] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement>(null)
+  const editTriggerRef = useRef<HTMLButtonElement>(null)
   const footerRef = useRef<HTMLElement>(null)
   const previousModeRef = useRef(mode)
   useEffect(() => {
     if (previousModeRef.current === mode) return
     previousModeRef.current = mode
     if (mode === 'edit') editorRef.current?.focus()
-    else
-      footerRef.current
-        ?.querySelector<HTMLButtonElement>(mode === 'view' ? 'button' : 'button:last-of-type')
-        ?.focus()
+    else editTriggerRef.current?.focus()
   }, [mode])
   useEffect(() => {
     if (conflict)
       footerRef.current?.querySelector<HTMLButtonElement>('button:last-of-type')?.focus()
     else if (previousModeRef.current === 'edit') editorRef.current?.focus()
   }, [conflict])
+  const closeConfirms = useCloseConfirms()
+  const rerunTriggerRef = useRef<HTMLButtonElement>(null)
+  const rerunConfirm = useInlineConfirm('rerun', rerunTriggerRef)
+  const removeTriggerRef = useRef<HTMLButtonElement>(null)
+  const removeConfirm = useInlineConfirm('remove', removeTriggerRef)
   const update = useUpdateReference(reference.id)
   const replaceTags = useReplaceReferenceTags(reference.id)
   const rerun = useRerunReference(reference.id)
@@ -182,32 +162,19 @@ function ViewerBody({
   const startTest = useStartTestVideo(reference.id)
   const { downloading, download } = useMediaDownload()
 
+  const editing = mode === 'edit'
   const busy = isBreakdownBusy(reference.breakdownStatus)
   const tagging = isTaggingBusy(reference.tagStatus)
   const document = detail?.document ?? null
   const tagNames = tagNamesOf(tags, reference.tagIds)
   const title = tagNames.length === 0 ? '参考视频' : tagNames.join(' · ')
   const author = reference.userName
-  const saving = update.isPending
   const canRetag =
-    reference.canEdit && detail !== undefined && document !== null && !busy && !tagging
-  const aiDimensions = tags.dimensions
-    .filter(isAiDimension)
-    .map((dimension) => dimension.name)
-    .join('、')
-
-  const saveTags = (tagIds: string[]) =>
-    replaceTags.mutate(tagIds, {
-      onError: (error) => {
-        if (isConflict(error)) {
-          toast.error('正在打标，标签无法保存；请在打标完成后重试')
-          onRefresh()
-        } else toast.error(errorMessageOf(error, '标签保存失败'))
-      },
-    })
+    reference.canEdit && detail !== undefined && document !== null && !busy && !tagging && !editing
 
   const startEdit = () => {
     if (document === null) return
+    closeConfirms()
     setDraft(document)
     setConflict(false)
     onModeChange('edit')
@@ -230,48 +197,30 @@ function ViewerBody({
     )
   }
 
-  const confirmRerun = () =>
-    rerun.mutate(undefined, {
-      onError: (error) => {
-        if (isConflict(error)) {
-          toast.error('该视频正在拆解，无法重新拆解；请在拆解完成后重试')
-          onRefresh()
-        } else toast.error(errorMessageOf(error, '重新拆解提交失败'))
-        onModeChange('view')
-      },
-      onSuccess: () => onModeChange('view'),
+  const submitRerun = () =>
+    rerun.mutateAsync().catch((error: unknown) => {
+      if (isConflict(error)) {
+        toast.error('该视频正在拆解，无法重新拆解；请在拆解完成后重试')
+        onRefresh()
+      } else toast.error(errorMessageOf(error, '重新拆解提交失败'))
     })
 
-  const confirmRetag = () =>
-    retag.mutate(undefined, {
-      onError: (error) => {
-        if (isConflict(error)) {
-          toast.error('该视频正在拆解或打标，无法重新打标；请在完成后重试')
-          onRefresh()
-        } else toast.error(errorMessageOf(error, '重新打标提交失败'))
-        onModeChange('view')
-      },
-      onSuccess: () => onModeChange('view'),
+  const submitRetag = () =>
+    retag.mutateAsync().catch((error: unknown) => {
+      if (isConflict(error)) {
+        toast.error('该视频正在拆解或打标，无法重新打标；请在完成后重试')
+        onRefresh()
+      } else toast.error(errorMessageOf(error, '重新打标提交失败'))
     })
 
-  const confirmRemove = () =>
-    remove.mutate(undefined, {
-      onError: (error) => toast.error(errorMessageOf(error, '移除失败')),
-      onSuccess: () => {
+  const submitRemove = () =>
+    remove.mutateAsync().then(
+      () => {
         toast.success('已从资料库移除')
         onClose()
       },
-    })
-
-  const copyDocument = async () => {
-    if (document === null) return
-    try {
-      await copyText(document)
-      toast.success('已复制拆解')
-    } catch {
-      toast.error('复制失败，请重试')
-    }
-  }
+      (error: unknown) => toast.error(errorMessageOf(error, '移除失败')),
+    )
 
   const testReady = detail !== undefined && document !== null && !busy
   const submitTest = () => {
@@ -286,6 +235,7 @@ function ViewerBody({
 
   const poster = videoSnapshotUrl(reference.videoUrl, 720)
   const downloadVideo = () => void download(reference.videoUrl, '参考视频')
+  const highlightRerun = rerunConfirm.open || rerunHover
 
   return (
     <>
@@ -348,14 +298,14 @@ function ViewerBody({
       </ViewerStage>
 
       <section
-        aria-label="拆解"
-        className="flex min-h-0 w-full flex-col max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-130"
+        aria-label="参考视频信息"
+        className="flex min-h-0 w-full flex-col bg-surface max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-130"
       >
-        <header className="border-b border-hairline px-6 pt-4 pb-4 max-md:px-4">
+        <header className="flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
           <DialogTitle className="sr-only">{title}</DialogTitle>
           {author === null ? null : (
             <button
-              className="-ml-1 inline-flex max-w-full ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
+              className="inline-flex min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
               onClick={() => onAuthor(author)}
               title={`仅显示 ${author} 的参考视频`}
               type="button"
@@ -369,64 +319,54 @@ function ViewerBody({
               </span>
             </button>
           )}
-          <div className="mt-4">
-            <LibraryTagEditor
-              aiHint={REFERENCE_AI_HINT}
-              busy={replaceTags.isPending || tagging}
-              editable={reference.canEdit && mode === 'view'}
-              index={tags}
-              onChange={saveTags}
-              value={reference.tagIds}
-            />
-            <TagStatusLine
-              canRetag={canRetag && mode === 'view'}
-              onRetag={() => onModeChange('confirm-retag')}
-              reference={reference}
-            />
-          </div>
+          <ViewerCloseButton onClose={onClose} />
         </header>
 
-        {mode === 'edit' ? (
-          <div className="flex min-h-0 flex-1 flex-col px-6 pt-4 pb-4 max-md:min-h-[60vh] max-md:px-4">
-            <div className="mb-2.5 flex items-baseline justify-between gap-3">
-              <label
-                className="text-body-sm font-semibold text-on-surface"
-                htmlFor="reference-document"
-              >
-                拆解
-              </label>
-              <span className="text-caption text-on-surface-faint">修改完成后点击「保存」</span>
-            </div>
-            <Textarea
-              className="min-h-0 flex-1 resize-none font-mono text-body-sm leading-relaxed whitespace-pre-wrap"
-              disabled={saving}
-              id="reference-document"
-              onChange={(event) => setDraft(event.target.value)}
-              ref={editorRef}
-              value={draft}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 md:overflow-y-auto">
+          <section aria-label="标签" className={`${DETAIL_CARD_CLASS} shrink-0 p-4`}>
+            <TagSection
+              aiHint={REFERENCE_AI_HINT}
+              breakdownPending={busy}
+              canRetag={canRetag}
+              editable={reference.canEdit && !editing}
+              highlightAi={highlightRerun}
+              index={tags}
+              library="references"
+              onRetag={submitRetag}
+              onSaveConflict={onRefresh}
+              retagPending={retag.isPending}
+              save={(tagIds) => replaceTags.mutateAsync(tagIds)}
+              tagError={reference.tagError}
+              tagStatus={reference.tagStatus}
+              value={reference.tagIds}
             />
-          </div>
-        ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-6 max-md:overflow-visible max-md:px-4">
-            <BreakdownBody detail={detail} document={document} reference={reference} />
-          </div>
-        )}
+          </section>
+          <BreakdownCard
+            aiNames={aiDimensionNamesOf(tags)}
+            confirm={rerunConfirm}
+            detail={detail}
+            draft={draft}
+            editTriggerRef={editTriggerRef}
+            editing={editing}
+            editorRef={editorRef}
+            highlighted={highlightRerun}
+            onDraftChange={setDraft}
+            onEdit={startEdit}
+            onRerun={submitRerun}
+            onRerunHover={setRerunHover}
+            reference={reference}
+            rerunTriggerRef={rerunTriggerRef}
+            rerunPending={rerun.isPending}
+            retryOverwrites={document !== null || hasAiTags(tags, reference.tagIds)}
+            saving={update.isPending}
+          />
+        </div>
 
         <footer
-          className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface-container-lowest px-6 pt-3.5 pb-4 max-md:sticky max-md:bottom-0 max-md:px-4 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]"
+          className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface px-4 py-3 max-md:sticky max-md:bottom-0 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]"
           ref={footerRef}
         >
-          {mode === 'view' ? (
-            <Button
-              className={cn('flex-1', INVERTED_CLASS)}
-              leadingIcon="edit-image"
-              onClick={() => void navigate({ search: { reference: reference.id }, to: '/' })}
-              variant="inverted"
-            >
-              做同款
-            </Button>
-          ) : null}
-          {mode === 'edit' && conflict ? (
+          {editing && conflict ? (
             <>
               <span
                 className="min-w-0 flex-1 text-body-sm text-balance text-on-surface"
@@ -434,15 +374,11 @@ function ViewerBody({
               >
                 {CONFLICT_MESSAGE}
               </span>
-              <Button
-                className="shrink-0 rounded-full"
-                onClick={() => setConflict(false)}
-                variant="outlined"
-              >
+              <Button className="shrink-0" onClick={() => setConflict(false)} variant="outlined">
                 取消
               </Button>
               <Button
-                className={cn('shrink-0', INVERTED_CLASS)}
+                className="shrink-0"
                 onClick={() => {
                   setConflict(false)
                   onRefresh()
@@ -453,127 +389,61 @@ function ViewerBody({
                 刷新
               </Button>
             </>
-          ) : mode === 'edit' ? (
+          ) : editing ? (
             <>
               <span className="min-w-0 flex-1 text-body-sm text-balance text-on-surface-faint">
-                仅修改文字，不会重新拆解
+                只改文字，不会重新拆解
               </span>
-              <Button
-                className="shrink-0 rounded-full"
-                onClick={() => onModeChange('view')}
-                variant="outlined"
-              >
+              <Button className="shrink-0" onClick={() => onModeChange('view')} variant="outlined">
                 取消
               </Button>
               <Button
-                className={cn('shrink-0', INVERTED_CLASS)}
+                className="shrink-0"
                 disabled={draft.trim() === '' || draft === document}
-                loading={saving}
+                loading={update.isPending}
                 onClick={saveDocument}
                 variant="inverted"
               >
                 保存
               </Button>
             </>
-          ) : mode === 'confirm-rerun' || mode === 'confirm-retag' || mode === 'confirm-remove' ? (
-            <>
-              <span
-                className="min-w-0 flex-1 text-body-sm text-balance text-on-surface"
-                role="status"
-              >
-                {CONFIRMS[mode].message(aiDimensions)}
-              </span>
-              <Button
-                className="shrink-0 rounded-full"
-                onClick={() => onModeChange('view')}
-                variant="outlined"
-              >
-                取消
-              </Button>
-              <Button
-                className={cn('shrink-0', INVERTED_CLASS)}
-                loading={
-                  { 'confirm-remove': remove, 'confirm-rerun': rerun, 'confirm-retag': retag }[mode]
-                    .isPending
-                }
-                onClick={
-                  {
-                    'confirm-remove': confirmRemove,
-                    'confirm-rerun': confirmRerun,
-                    'confirm-retag': confirmRetag,
-                  }[mode]
-                }
-                variant="inverted"
-              >
-                {CONFIRMS[mode].action}
-              </Button>
-            </>
-          ) : reference.canEdit ? (
-            <>
-              <Button
-                className="flex-1 rounded-full"
-                disabled={busy || document === null}
-                leadingIcon="edit"
-                onClick={startEdit}
-                variant="outlined"
-              >
-                编辑拆解
-              </Button>
-              <MenuRoot>
-                <MenuTrigger asChild>
-                  <IconButton
-                    className="size-(--control-height-lg) shrink-0 rounded-full border border-outline-variant text-on-surface"
-                    label="更多操作"
-                    name="more"
-                  />
-                </MenuTrigger>
-                <MenuSurface align="end" side="top">
-                  <MenuItem
-                    disabled={busy || detail === undefined}
-                    icon="refresh"
-                    onSelect={() => onModeChange('confirm-rerun')}
-                  >
-                    重新拆解
-                  </MenuItem>
-                  <MenuItem
-                    disabled={!canRetag}
-                    icon="tag"
-                    onSelect={() => onModeChange('confirm-retag')}
-                  >
-                    重新打标
-                  </MenuItem>
-                  {document === null ? null : (
-                    <MenuItem icon="copy" onSelect={() => void copyDocument()}>
-                      复制拆解
-                    </MenuItem>
-                  )}
-                  <MenuItem disabled={downloading} icon="download" onSelect={downloadVideo}>
-                    下载视频
-                  </MenuItem>
-                  <MenuItem icon="delete" onSelect={() => onModeChange('confirm-remove')}>
-                    从资料库移除
-                  </MenuItem>
-                </MenuSurface>
-              </MenuRoot>
-            </>
+          ) : removeConfirm.open ? (
+            <InlineConfirm
+              action="移除"
+              className="flex-1"
+              label={REMOVE_MESSAGE}
+              message={REMOVE_MESSAGE}
+              onCancel={removeConfirm.cancel}
+              onConfirm={() => removeConfirm.settle(submitRemove)}
+              pending={remove.isPending}
+              size="regular"
+            />
           ) : (
             <>
               <Button
-                className="flex-1 rounded-full"
-                disabled={document === null}
-                leadingIcon="copy"
-                onClick={() => void copyDocument()}
-                variant="outlined"
+                className="min-w-0 flex-1"
+                leadingIcon="edit-image"
+                onClick={() => void navigate({ search: { reference: reference.id }, to: '/' })}
+                variant="inverted"
               >
-                复制拆解
+                做同款
               </Button>
               <IconButton
-                className="size-(--control-height-lg) shrink-0 rounded-full border border-outline-variant text-on-surface"
+                className={OUTLINED_ICON_CLASS}
                 disabled={downloading}
                 label={downloading ? '正在准备下载…' : '下载视频'}
                 name={downloading ? 'loading' : 'download'}
                 onClick={downloadVideo}
               />
+              {reference.canEdit ? (
+                <IconButton
+                  className={OUTLINED_ICON_CLASS}
+                  label="从资料库移除"
+                  name="delete"
+                  onClick={removeConfirm.ask}
+                  ref={removeTriggerRef}
+                />
+              ) : null}
             </>
           )}
         </footer>
@@ -588,132 +458,5 @@ function ViewerBody({
         }}
       />
     </>
-  )
-}
-
-function TagStatusLine({
-  reference,
-  canRetag,
-  onRetag,
-}: {
-  reference: ReferenceItem
-  canRetag: boolean
-  onRetag: () => void
-}) {
-  const { breakdownStatus, tagStatus, tagError } = reference
-  if (isTaggingBusy(tagStatus))
-    return (
-      <p
-        className="mt-3 flex items-center gap-2 text-body-sm text-on-surface-variant"
-        role="status"
-      >
-        <Icon className="shrink-0 animate-spin" decorative name="spinner" size="xs" />
-        正在打标，完成后自动更新标签
-      </p>
-    )
-  if (tagStatus === 'failed')
-    return (
-      <div className="mt-3 flex items-center gap-3" role="alert">
-        <p className="flex min-w-0 flex-1 items-start gap-2 text-body-sm text-on-surface">
-          <Icon className="mt-1 shrink-0 text-error" decorative name="alert" size="xs" />
-          <span className="min-w-0">{taggingFailureOf(tagError, canRetag)}</span>
-        </p>
-        {canRetag ? (
-          <Button className="shrink-0 rounded-full" onClick={onRetag} size="md" variant="outlined">
-            重新打标
-          </Button>
-        ) : null}
-      </div>
-    )
-  if (tagStatus === null && isBreakdownBusy(breakdownStatus))
-    return <p className="mt-3 text-body-sm text-on-surface-faint">{UNTAGGED_YET}</p>
-  return null
-}
-
-function BreakdownBody({
-  reference,
-  detail,
-  document,
-}: {
-  reference: ReferenceItem
-  detail: ReferenceDetail | undefined
-  document: string | null
-}) {
-  const busy = isBreakdownBusy(reference.breakdownStatus)
-  const notice = busy ? (
-    <p
-      className="mb-4 flex items-start gap-3 rounded-md bg-surface-container-low px-3.5 py-3 text-body-sm text-on-surface-variant"
-      role="status"
-    >
-      <Icon
-        className="mt-0.5 shrink-0 animate-spin text-on-surface"
-        decorative
-        name="spinner"
-        size="sm"
-      />
-      <span>
-        {reference.breakdownStatus === 'pending'
-          ? '排队中，即将开始拆解。'
-          : '正在拆解，通常需要几分钟。'}
-        {document === null
-          ? '关闭详情不影响拆解，完成后会自动显示在此处。'
-          : '完成后将替换下方的拆解和标签。'}
-      </span>
-    </p>
-  ) : reference.breakdownStatus === 'failed' ? (
-    <p
-      className="mb-4 flex items-start gap-3 rounded-md bg-surface-container-low px-3.5 py-3 text-body-sm text-on-surface"
-      role="alert"
-    >
-      <Icon className="mt-0.5 shrink-0 text-error" decorative name="alert" size="sm" />
-      <span>{failureMessageOf(reference.errorCode, document !== null)}</span>
-    </p>
-  ) : null
-
-  return (
-    <>
-      {notice}
-      <h3 className="mb-2.5 flex items-baseline justify-between gap-3 text-body-sm font-semibold text-on-surface">
-        拆解
-        {document === null || detail === undefined ? null : (
-          <span className="text-caption font-normal text-on-surface-faint">
-            {formatRelativeTime(detail.updatedAt)}更新
-          </span>
-        )}
-      </h3>
-      {document !== null ? (
-        <Markdown className="reference-breakdown text-body-sm break-words" text={document} />
-      ) : detail === undefined || busy ? (
-        <DocumentSkeleton />
-      ) : (
-        <p className="text-body-sm text-on-surface-faint">暂无拆解</p>
-      )}
-    </>
-  )
-}
-
-const SKELETON_LINES = [
-  { id: 'h1', width: '40%' },
-  { id: 'p1', width: '92%' },
-  { id: 'p2', width: '86%' },
-  { id: 'p3', width: '70%' },
-  { id: 'gap', width: null },
-  { id: 'h2', width: '35%' },
-  { id: 'p4', width: '95%' },
-  { id: 'p5', width: '88%' },
-  { id: 'p6', width: '60%' },
-] as const
-
-function DocumentSkeleton() {
-  return (
-    <div aria-hidden className="grid gap-3 pt-1 motion-safe:animate-pulse">
-      {SKELETON_LINES.map(({ id, width }) => (
-        <span
-          className={width === null ? 'h-1.5' : 'h-2.5 rounded-full bg-surface-container'}
-          key={id}
-          style={width === null ? undefined : { width }}
-        />
-      ))}
-    </div>
   )
 }

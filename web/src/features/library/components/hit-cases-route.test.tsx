@@ -148,8 +148,14 @@ describe('HitCasesRoute', () => {
     await waitFor(() =>
       expect(within(versions).getByRole('button', { pressed: true })).toHaveAccessibleName('2'),
     )
+    await user.click(within(viewer).getByRole('tab', { name: '爆款素材' }))
+    await user.click(await within(viewer).findByRole('button', { name: '移出' }))
+    expect(within(viewer).getByRole('group', { name: /移出后标签一并删除/ })).toBeVisible()
     await user.click(btn('下一条', viewer))
     expect(onTarget).toHaveBeenLastCalledWith({ cardId: skateCard, jobId: third })
+    const nextViewer = screen.getByRole('dialog')
+    expect(await within(nextViewer).findByRole('button', { name: '移出' })).toBeVisible()
+    expect(within(nextViewer).queryByRole('group', { name: /移出后标签一并删除/ })).toBeNull()
     await user.click(btn('下一条', screen.getByRole('dialog')))
     expect(await screen.findByRole('dialog', { name: SANDALS })).toBeVisible()
     v1.unmount()

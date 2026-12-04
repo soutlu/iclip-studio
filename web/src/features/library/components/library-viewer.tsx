@@ -23,7 +23,7 @@ import { HitCasePanel, HitCasePanelSkeleton } from './hit-case-panel'
 import { LibraryParamsPanel, LibraryScriptPanel } from './library-script'
 import { LibraryVersionBar, LibraryVersionBarSkeleton } from './library-version-bar'
 import { LibraryViewerFrame } from './library-viewer-frame'
-import { ViewerPending, ViewerStage, ViewerVideo } from './library-viewer-stage'
+import { ViewerCloseButton, ViewerPending, ViewerStage, ViewerVideo } from './library-viewer-stage'
 
 const SEEK_NUDGE_S = 0.05
 
@@ -251,20 +251,23 @@ function ViewerBody({
         className="flex min-h-0 w-full flex-col max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-105"
       >
         <header className="px-6 pt-4 max-md:px-4">
-          {author === null ? null : onAuthor === undefined ? (
-            <div className="-ml-1 inline-flex max-w-full items-center gap-2.5 py-1 pr-3 pl-1">
-              <AuthorLine at={version.finishedAt} author={author} />
-            </div>
-          ) : (
-            <button
-              className="-ml-1 inline-flex max-w-full ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
-              onClick={() => onAuthor(author)}
-              title={`仅显示 ${author} 的视频`}
-              type="button"
-            >
-              <AuthorLine at={version.finishedAt} author={author} />
-            </button>
-          )}
+          <div className="flex min-w-0 items-center gap-2">
+            {author === null ? null : onAuthor === undefined ? (
+              <div className="-ml-1 inline-flex max-w-full items-center gap-2.5 py-1 pr-3 pl-1">
+                <AuthorLine at={version.finishedAt} author={author} />
+              </div>
+            ) : (
+              <button
+                className="-ml-1 inline-flex max-w-full ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
+                onClick={() => onAuthor(author)}
+                title={`仅显示 ${author} 的视频`}
+                type="button"
+              >
+                <AuthorLine at={version.finishedAt} author={author} />
+              </button>
+            )}
+            <ViewerCloseButton onClose={onClose} />
+          </div>
           <DialogTitle className="mt-3 text-title-lg font-semibold">{title}</DialogTitle>
           {tags.length === 0 ? null : (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
