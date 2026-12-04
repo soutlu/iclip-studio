@@ -27,6 +27,7 @@ from pydantic_ai.tools import AgentDepsT, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
+from iclip_video.iclip_studio.film.handoff import handoff_problems, placed_views
 from iclip_video.iclip_studio.film.load import image_problems, load_film
 from iclip_video.iclip_studio.film.markup import Node
 from iclip_video.iclip_studio.film.packages import IMAGE
@@ -114,7 +115,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
                 参考图。
         """
 
-        film = await self._load(ctx)
+        source, film = await self._load(ctx)
         if isinstance(film, list):
             return _problems(film)
         project = film.project
@@ -127,7 +128,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
                 names = "、".join(n.attrs["id"] for n in [*film.image_nodes(), *videos])
                 raise ModelRetry(f"show 要填某张图或某段视频的 id，可以填：{names}。")
             shown.append(node)
-        problems = await self._image_problems(film)
+        problems = handoff_problems(film, source) or await self._image_problems(film)
         if problems:
             return _problems(problems)
         lines = [
@@ -144,7 +145,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
 
         - 只在用户明确要求生成哪些图时调用；每次调用都会对列出的节点重新生成，已生成过且用户未要求重做的节点不要再列。
         - 一次最多传入 10 个节点，超过 10 个时分多次调用。
-        - 生成前先做与 `check_film` 相同的规范检查，并检查目标节点用到的参考图能否打开，有问题则不生成。
+        - 生成前先检查工程文件的写法，并检查目标节点用到的参考图能否打开，有问题则不生成。
         - 运行文件里已选用登记图的节点不生成；所挂参考图中有尚未选用的节点也不生成，结果里会列出缺哪几张，等用户在制作页选用后再生成。
         - 单张失败不影响其它张，失败原因在结果里说明，禁止自动重试。
         - 生成出来的图不会自动用上，需用户在制作页选用后才生效。
@@ -155,7 +156,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
 
         images = self._cap.images
         assert images is not None, "没有生图端口时不登记这件工具"
-        film = await self._load(ctx)
+        _, film = await self._load(ctx)
         if isinstance(film, list):
             listed = "\n".join(film[:MAX_LISTED_PROBLEMS])
             raise ModelRetry(f"检查没通过，没有生成。先改掉这 {len(film)} 处问题：\n{listed}")
@@ -168,15 +169,19 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         if unknown:
             raise ModelRetry(f"{'、'.join(unknown)} 不是生图节点；可以写：{'、'.join(known)}。")
         targets = [name for name in known if name in nodes]
+        listed_views = {view.image for view in placed_views(film) if view.reference is not None}
         outcome: dict[str, str] = {}
         made: list[tuple[str, str]] = []
         pending: list[str] = []
         for name in targets:
             missing = render_picture(film, known[name]).missing
             if name in film.selected:
-                outcome[name] = (
-                    f"没有生成，运行文件里选用了「{film.selected[name]}」；要重新生成先删掉它的 use"
+                how = (
+                    "要重新生成先按「取消机位图选用」处理"
+                    if name in listed_views
+                    else "要重新生成先删掉它的 use"
                 )
+                outcome[name] = f"没有生成，运行文件里选用了「{film.selected[name]}」；{how}"
             elif missing:
                 outcome[name] = f"没有生成，参考图 {'、'.join(missing)} 还没有选用图"
             else:
@@ -245,13 +250,13 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
             job = await images.get(deps.user_id, job.job_id)
         return job
 
-    async def _load(self, ctx: RunContext[AgentDepsT]) -> Film | list[str]:
+    async def _load(self, ctx: RunContext[AgentDepsT]) -> tuple[str, Film | list[str]]:
         files, namespace = self._cap.space.store, self._cap.space.resolve(ctx)
         project = await files.read(namespace, FILM_PATH)
         if project is None:
             raise ModelRetry(f"工作区里没有 {FILM_PATH}；先按规范把它写出来。")
         run = await files.read(namespace, RUN_PATH)
-        return load_film(project.content, None if run is None else run.content)
+        return project.content, load_film(project.content, None if run is None else run.content)
 
     async def _image_problems(self, film: Film) -> list[str]:
         bad = await bad_urls([node.attrs["src"] for _, node in film.given_images()], kind="image")

@@ -53,7 +53,9 @@ from iclip_video.shot_rules import MAX_PROMPT_CHARS
 _LINE_SPLIT: Final = re.compile(r"\{[^{}]*\}")
 _SRC: Final = re.compile(r"""(\ssrc\s*=\s*)(["'])(.*?)\2""", re.S)
 _ASPECT: Final = re.compile(r"""(\saspect-ratio\s*=\s*)(["'])(.*?)\2""", re.S)
-_UNWRITABLE: Final = ("<!--", "<![CDATA[")
+COMMENT_MARK: Final = "<!--"
+CDATA_MARK: Final = "<![CDATA["
+_UNWRITABLE: Final = (COMMENT_MARK, CDATA_MARK)
 
 _VIEW_CITE: Final = "参考@Image{}，"
 
@@ -969,6 +971,8 @@ def _required(node: Node, name: str) -> str:
 
 
 __all__ = [
+    "CDATA_MARK",
+    "COMMENT_MARK",
     "FilmEditRejected",
     "TextEdited",
     "choose_image",

@@ -22,11 +22,41 @@ from iclip_video.iclip_studio.film.prompts import render_picture, render_video
 from iclip_video.iclip_studio.ports import InvalidNodeImageRequest, NodeImageJob, NodeImageRequest
 from iclip_video.shot_prompt import OUTPUT_CONSTRAINT, format_shot_prompt
 from tests.helpers.file_store import FakeFileStore
-from tests.helpers.film import EXPECTED, FILM, GENERATED, RUN, SHOE_FRONT, checked, run_of
+from tests.helpers.film import (
+    EXPECTED,
+    FILM,
+    FILM_NO_VIEW04,
+    GENERATED,
+    RUN,
+    RUN_NO_VIEW04,
+    SHOE_FRONT,
+    changed,
+    checked,
+    line_of,
+    run_of,
+)
 from tests.helpers.media_probe import ScriptedMedia
 
 USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
 NS = f"{USER}/thread-1"
+
+NO_VIDEO = """<?icml using="@iclip/markup@1"?>
+<icml>
+  <import as="text" from="@iclip/text@1"/>
+  <import as="gpt" from="@iclip/gpt-image@1"/>
+  <import as="kit" source="@iclip/film-kits"/>
+  <text:Value id="capture">手机实拍，自然光。</text:Value>
+  <text:Value id="sceneFraming">平视，画面里没有人。</text:Value>
+  <text:Render id="scenePrompt" template={kit.picture-v1}>
+    <text:Set name="capture" text={capture}/>
+    <text:Set name="framing" text={sceneFraming}/>
+  </text:Render>
+  <gpt:Image id="scene" prompt={scenePrompt} aspect-ratio="16:9" resolution="2k"/>
+</icml>
+"""
+
+LISTED_VIEW04 = "<seedance:Reference image={view04.image}/>"
+VIEW04_USE = '<use output="view04.image" image={view04-v1}/>'
 
 
 class FakeNodeImages:
@@ -243,6 +273,130 @@ def test_loading_checks_only_the_structure() -> None:
     assert isinstance(load_film(FILM.replace(SHOE_FRONT, "https://gone.invalid/x.jpg"), RUN), Film)
 
 
+@pytest.mark.parametrize(
+    ("project", "run"),
+    (
+        pytest.param(NO_VIDEO, None, id="no-video"),
+        pytest.param(FILM, RUN_NO_VIEW04, id="view-listed-not-chosen"),
+        pytest.param(FILM_NO_VIEW04, RUN, id="view-chosen-not-listed"),
+        pytest.param(
+            changed(FILM, "摄影：手机拍摄", "<!-- 备注 -->摄影：手机拍摄"), RUN, id="comment"
+        ),
+    ),
+)
+def test_the_page_opens_states_that_only_the_handoff_check_rejects(
+    project: str, run: str | None
+) -> None:
+    assert isinstance(load_film(project, run), Film)
+
+
+async def test_a_project_without_a_video_is_reported_at_its_root_tag(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    res = await (await _ws(files, project=NO_VIDEO, run=None)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert res.metadata == {"chip": "1 处问题"}
+    assert listed[0].startswith(f"film.icml 第 {line_of(NO_VIDEO, '<icml>')} 行：")
+
+
+async def test_a_view_listed_before_it_has_an_image_is_reported_at_its_reference(
+    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
+) -> None:
+    res = await (await _ws(files, run=RUN_NO_VIEW04)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert res.metadata == {"chip": "1 处问题"} and media.asked == []
+    assert listed[0].startswith(f"film.icml 第 {line_of(FILM, LISTED_VIEW04)} 行：")
+    assert "view04" in listed[0] and "@Image7" in listed[0]
+
+
+async def test_a_chosen_view_left_out_of_its_video_is_reported_at_its_use(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    res = await (await _ws(files, project=FILM_NO_VIEW04, run=RUN)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert res.metadata == {"chip": "1 处问题"}
+    assert listed[0].startswith(f"film.icrun 第 {line_of(RUN, VIEW04_USE)} 行：")
+    assert "view04" in listed[0] and "video02" in listed[0]
+
+
+async def test_a_listed_photo_used_as_a_view_needs_no_chosen_image(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    project = changed(FILM, LISTED_VIEW04, "<seedance:Reference image={userView}/>")
+    project = changed(project, "view={view04.image}", "view={userView}")
+    project = changed(
+        project,
+        '  <media:Image id="shoeSolePhoto"',
+        '  <media:Image id="userView" src="https://preview.invalid/uploads/userView.jpg"/>\n'
+        '  <media:Image id="shoeSolePhoto"',
+    )
+
+    res = await (await _ws(files, project=project, run=RUN_NO_VIEW04)).check_film(ctx)
+
+    assert _text(res).startswith("工程规范检查通过")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "anchor", "what"),
+    (
+        pytest.param(
+            "剪辑：全片硬切",
+            "<!-- 备注 -->剪辑：全片硬切",
+            '<text:Value id="videoCapture">',
+            "注释",
+            id="comment-in-a-shared-video-setting",
+        ),
+        pytest.param(
+            "参考@Image10，硬切",
+            "参考@Image10，<![CDATA[硬切]]>",
+            "参考@Image10，",
+            "CDATA",
+            id="cdata-in-a-shot",
+        ),
+        pytest.param(
+            "看着也挺百搭。</match>",
+            "看着也挺百搭。<!-- 语气 --></match>",
+            "<match>",
+            "match",
+            id="comment-in-a-quoted-line",
+        ),
+    ),
+)
+async def test_markup_the_page_cannot_edit_is_reported_once_at_its_node(
+    files: FakeFileStore, ctx: RunContext[object], old: str, new: str, anchor: str, what: str
+) -> None:
+    project = changed(FILM, old, new)
+
+    res = await (await _ws(files, project=project)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert res.metadata == {"chip": "1 处问题"}
+    assert listed[0].startswith(f"film.icml 第 {line_of(project, anchor)} 行：")
+    assert what in listed[0]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    (
+        pytest.param(
+            "侧面脚部特写，镜头与脚踝齐平",
+            "<!-- 备注 -->侧面脚部特写，镜头与脚踝齐平",
+            id="picture-only-text",
+        ),
+        pytest.param("纯音乐，三十三秒", "<!-- 备注 -->纯音乐，三十三秒", id="music"),
+    ),
+)
+async def test_markup_outside_the_video_texts_is_not_reported(
+    files: FakeFileStore, ctx: RunContext[object], old: str, new: str
+) -> None:
+    res = await (await _ws(files, project=changed(FILM, old, new))).check_film(ctx)
+
+    assert _text(res).startswith("工程规范检查通过")
+
+
 def test_the_generate_tool_is_offered_only_when_its_model_is_connected(
     files: FakeFileStore, images: FakeNodeImages
 ) -> None:
@@ -306,6 +460,42 @@ async def test_a_node_with_a_selection_in_the_run_file_is_not_generated(
     assert [r.node for r in images.requests] == [
         "personB"
     ] and "scene：没有生成，运行文件里选用了「scene-v1」" in _text(skip)
+
+
+async def test_regenerating_a_listed_view_asks_to_unselect_it_on_the_page(
+    files: FakeFileStore, images: FakeNodeImages, ctx: RunContext[object]
+) -> None:
+    res = await (await _ws(files, gen=images)).generate_images(ctx, ["view01", "scene"])
+
+    outcome = dict(line.split("：", 1) for line in _text(res).splitlines()[1:])
+    assert images.requests == []
+    assert "取消机位图选用" in outcome["view01"] and "删掉它的 use" not in outcome["view01"]
+    assert "删掉它的 use" in outcome["scene"] and "取消机位图选用" not in outcome["scene"]
+
+
+@pytest.mark.parametrize(
+    ("project", "run", "node"),
+    (
+        pytest.param(NO_VIDEO, None, "scene", id="no-video"),
+        pytest.param(
+            FILM,
+            RUN_NO_VIEW04.replace('  <use output="personB.image" image={personB-v1}/>\n', ""),
+            "personB",
+            id="view-listed-not-chosen",
+        ),
+    ),
+)
+async def test_states_only_the_handoff_check_rejects_do_not_block_generation(
+    files: FakeFileStore,
+    images: FakeNodeImages,
+    ctx: RunContext[object],
+    project: str,
+    run: str | None,
+    node: str,
+) -> None:
+    await (await _ws(files, project=project, run=run, gen=images)).generate_images(ctx, [node])
+
+    assert [r.node for r in images.requests] == [node]
 
 
 async def test_one_failure_does_not_stop_the_others(
