@@ -840,6 +840,7 @@ def _select_in_run(film: Film, source: str | None, image: str, url: str | None) 
             return None
         _remove(splice, source, current)
         return splice.apply(source)
+    order = run.root.children.index
     registered = [node for node in run.root.children if run.is_a(node, "Image")]
     same = next((node for node in registered if node.attrs["src"] == url), None)
     if same is None:
@@ -851,7 +852,10 @@ def _select_in_run(film: Film, source: str | None, image: str, url: str | None) 
         ]
         if imports:
             prefix = f"{imports[0].attrs['as']}:" if "as" in imports[0].attrs else ""
-            anchor = registered[-1] if registered else imports[0]
+            earlier = [
+                node for node in registered if current is None or order(node) < order(current)
+            ]
+            anchor = earlier[-1] if earlier else imports[0]
             lines = [f'<{prefix}Image id="{name}" src={_quoted(url)}/>']
         else:
             anchor = run.root.children[0]
@@ -866,7 +870,11 @@ def _select_in_run(film: Film, source: str | None, image: str, url: str | None) 
     if current is not None:
         if current.reference("image") == name:
             return None
-        splice.replace(_outer(current), use)
+        if same is not None and order(same) > order(current):
+            _remove(splice, source, current)
+            _append(splice, source, run.root, [use])
+        else:
+            splice.replace(_outer(current), use)
     else:
         _append(splice, source, run.root, [use])
     return splice.apply(source)

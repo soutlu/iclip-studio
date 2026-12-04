@@ -45,6 +45,18 @@ PAIRED_REFERENCE = changed(
     "<seedance:Reference image={view03.image}/>",
     "<seedance:Reference image={view03.image}></seedance:Reference>",
 )
+_RUN_LINES = RUN.splitlines(keepends=True)
+_RUN_IMAGES = [line for line in _RUN_LINES if "<media:Image " in line]
+_RUN_USES = [line for line in _RUN_LINES if "<use " in line]
+INTERLEAVED_RUN = "".join(
+    [
+        *_RUN_LINES[: _RUN_LINES.index(_RUN_IMAGES[0])],
+        *(image + use for image, use in zip(_RUN_IMAGES, _RUN_USES, strict=True)),
+        "</icrun>\n",
+    ]
+)
+SPARE = "https://cdn.test/spare.png"
+SPARE_LAST = f'  <media:Image id="spare" src="{SPARE}"/>\n</icrun>'
 
 
 def groups(project: str = FILM, run: str | None = RUN) -> tuple[FilmGroup, ...]:
@@ -304,6 +316,24 @@ def test_clearing_a_view_takes_it_out_of_its_group() -> None:
 
 def test_switching_a_view_to_another_version_only_writes_the_run_file() -> None:
     assert _choose("view04", "https://cdn.test/view04-v2.png")[0][0] == RUN_PATH
+
+
+@pytest.mark.parametrize(
+    ("url", "run"),
+    (
+        pytest.param(
+            "https://cdn.test/personB-v2.png", INTERLEAVED_RUN, id="new-image-interleaved"
+        ),
+        pytest.param(
+            SPARE, changed(INTERLEAVED_RUN, "</icrun>", SPARE_LAST), id="later-image-interleaved"
+        ),
+        pytest.param(SPARE, changed(RUN, "</icrun>", SPARE_LAST), id="image-after-every-use"),
+    ),
+)
+def test_switching_a_choice_keeps_it_after_the_image_it_uses(url: str, run: str) -> None:
+    ((path, written),) = _choose("personB", url, FILM, run)
+
+    assert path == RUN_PATH and checked(FILM, written).image_url("personB.image") == url
 
 
 def test_choosing_a_cleared_view_in_the_middle_again_restores_the_project_file() -> None:
