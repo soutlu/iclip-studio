@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from typing import Final
 
 from sqlalchemy import (
@@ -18,7 +19,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.domains.tracking.models import TrackingEvent
+from iclip.domains.tracking.models import VIDEO_DOWNLOADED, TrackingEvent
 
 DB_SCHEMA: Final = "iclip"
 
@@ -52,12 +53,32 @@ tracking_events_table = Table(
     Index("ix_tracking_events_name", "name", "occurred_at"),
 )
 
-_DOWNLOADABLE: Final = text("""
+# 记录 g 能算一次下载：成功、有地址的视频或成片。按钮上报与程序取走共用这一条。
+_DOWNLOADABLE_JOB: Final = (
+    "g.status = 'completed' AND (g.output ->> 'url') IS NOT NULL"
+    " AND g.kind IN ('video', 'whole_film')"
+)
+
+_DOWNLOADABLE: Final = text(f"""
 SELECT EXISTS (
     SELECT 1 FROM iclip.generation_jobs g
-    WHERE g.id = :job_id AND g.status = 'completed' AND (g.output ->> 'url') IS NOT NULL
-      AND g.kind IN ('video', 'whole_film')
+    WHERE g.id = :job_id AND {_DOWNLOADABLE_JOB}
 )
+""")
+
+# 没有唯一约束，真正并发的两次读可能各记一条；报表按条视频去重，不影响统计。
+_RECORD_TAKEN: Final = text(f"""
+INSERT INTO iclip.tracking_events (id, name, job_id, conversation_id, user_id, api_key_id,
+                                   occurred_at)
+SELECT t.id, CAST(:name AS text), g.id, NULL, CAST(:user_id AS uuid),
+       CAST(:api_key_id AS uuid), now()
+FROM unnest(CAST(:job_ids AS uuid[]), CAST(:ids AS uuid[])) AS t(job_id, id)
+JOIN iclip.generation_jobs g ON g.id = t.job_id
+WHERE g.owner_user_id = :user_id AND {_DOWNLOADABLE_JOB}
+  AND NOT EXISTS (
+      SELECT 1 FROM iclip.tracking_events e
+      WHERE e.name = :name AND e.job_id = g.id AND e.user_id = :user_id
+  )
 """)
 
 
@@ -81,6 +102,23 @@ class SqlTrackingRepository:
                     api_key_id=event.api_key_id,
                     occurred_at=func.now(),
                 )
+            )
+
+    async def record_taken(
+        self, user_id: uuid.UUID, api_key_id: uuid.UUID | None, job_ids: Sequence[uuid.UUID]
+    ) -> None:
+        # 同一次读里重复的记录只留一条，免得一条语句里自己跟自己重复插入。
+        unique = list(dict.fromkeys(job_ids))
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                _RECORD_TAKEN,
+                {
+                    "name": VIDEO_DOWNLOADED,
+                    "user_id": user_id,
+                    "api_key_id": api_key_id,
+                    "job_ids": unique,
+                    "ids": [uuid.uuid4() for _ in unique],
+                },
             )
 
 

@@ -101,7 +101,11 @@ from iclip.domains.generation.module import (
     QwenServiceConfig,
     build_generation_module,
 )
-from iclip.domains.generation.ports import ConversationLineage, ReferenceAssets
+from iclip.domains.generation.ports import (
+    ConversationLineage,
+    ProgramTakeaways,
+    ReferenceAssets,
+)
 from iclip.domains.generation.queue import GenerationQueueSettings, queue_dsn
 from iclip.domains.generation.qwen import QwenEndpoint
 from iclip.domains.generation.render import RenderClient, RenderSetup
@@ -281,6 +285,7 @@ def _generation_module(
     *,
     act_as: ActAs,
     clear_completion: ClearCompletion,
+    takeaways: ProgramTakeaways,
     lineage: ConversationLineage,
     references: ReferenceAssets,
     object_store: PublicObjectStore,
@@ -297,6 +302,7 @@ def _generation_module(
         repo,
         act_as=act_as,
         clear_completion=clear_completion,
+        takeaways=takeaways,
         lineage=lineage,
         references=references,
         video=VideoProviderSettings(
@@ -520,6 +526,7 @@ def build_app(
     if render_client is not None and settings.media_generation is None:
         raise RuntimeError("成片导出已启用但媒体生成未启用；resolve_settings 应当已拒绝该配置")
     model_group_of = identity.model_groups.group_of
+    tracking = build_tracking_module(SqlTrackingRepository(active_engine))
     generation: GenerationModule | None = None
     if settings.media_generation is not None:
         if public_objects is None:
@@ -547,6 +554,7 @@ def build_app(
             generation_repo,
             act_as=identity.act_as,
             clear_completion=clear_conversation_completion,
+            takeaways=tracking.service,
             lineage=fork_lineage,
             references=GenerationReferenceAssets(uploads.service, reference_lookup),
             object_store=public_objects,
@@ -662,7 +670,6 @@ def build_app(
             return False
         return True
 
-    tracking = build_tracking_module(SqlTrackingRepository(active_engine))
     skills = build_skills_module(runtime_client, identity.users.display_names)
     model_providers = build_model_providers_module(
         runtime_client, model_groups=settings.model_groups

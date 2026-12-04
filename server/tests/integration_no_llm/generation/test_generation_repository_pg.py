@@ -35,6 +35,7 @@ from iclip.domains.identity.public import Principal
 from tests.helpers.app import app_with_principal, make_client
 from tests.helpers.fork_lineage import complete, finished, make_user
 from tests.helpers.generation import (
+    IgnoredTakeaways,
     edit_range,
     film_image_service,
     image_request,
@@ -58,7 +59,11 @@ def query_client(engine: AsyncEngine, owner: uuid.UUID) -> httpx.AsyncClient:
     )
     app = app_with_principal(principal)
     act_as = ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False)))
-    app.include_router(create_generations_router(film_image_service(engine), act_as=act_as))
+    app.include_router(
+        create_generations_router(
+            film_image_service(engine), act_as=act_as, takeaways=IgnoredTakeaways()
+        )
+    )
     return make_client(app)
 
 

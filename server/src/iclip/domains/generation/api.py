@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Sequence
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import TypeAdapter, ValidationError
 
 from iclip.common.errors import ValidationFailed, validation_error_detail
 from iclip.domains.generation.models import GenerationJob
+from iclip.domains.generation.ports import ProgramTakeaways
 from iclip.domains.generation.schemas import (
     DubbingIn,
     GenerationEnvelope,
@@ -46,8 +48,16 @@ from iclip.domains.identity.public import (
 from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 
 
-def create_generations_router(service: GenerationService, *, act_as: ActAs) -> APIRouter:
+def create_generations_router(
+    service: GenerationService, *, act_as: ActAs, takeaways: ProgramTakeaways
+) -> APIRouter:
     router = APIRouter(prefix="/generations")
+
+    async def note_taken(
+        request: Request, principal: Principal, jobs: Sequence[GenerationJob]
+    ) -> None:
+        if jobs and _sent_by_program(request):
+            await takeaways.program_took(principal, [job.id for job in jobs])
 
     async def envelope(job: GenerationJob) -> GenerationEnvelope:
         addresses = await service.source_addresses([job])
@@ -303,6 +313,7 @@ def create_generations_router(service: GenerationService, *, act_as: ActAs) -> A
 
     @router.get("", response_model=GenerationsPageOut)
     async def list_generations(
+        request: Request,
         principal: Annotated[Principal, require_permission("generation:read")],
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         conversation_id: Annotated[uuid.UUID | None, Query(alias="conversationId")] = None,
@@ -354,6 +365,7 @@ def create_generations_router(service: GenerationService, *, act_as: ActAs) -> A
             source_job_id=source_job_id,
             before=before,
         )
+        await note_taken(request, principal, jobs)
         addresses = await service.source_addresses(jobs)
         return GenerationsPageOut(
             items=[generation_out(job, source_address=addresses.get(job.id)) for job in jobs]
@@ -392,16 +404,20 @@ def create_generations_router(service: GenerationService, *, act_as: ActAs) -> A
     @router.get("/video/{task_id}", response_model=VideoTaskOut)
     async def get_video_task(
         task_id: uuid.UUID,
+        request: Request,
         principal: Annotated[Principal, require_permission("generation:read")],
     ) -> VideoTaskOut:
         """视频任务快照，照上游任务查询的形状。只认调上游的视频记录（出片与编辑段），可见性与
         ``GET /generations/{id}`` 相同。"""
 
-        return video_task_out(await service.get_video(principal, task_id))
+        job = await service.get_video(principal, task_id)
+        await note_taken(request, principal, [job])
+        return video_task_out(job)
 
     @router.get("/{job_id}/enhancements", response_model=VideoEnhancementsOut)
     async def list_video_enhancements(
         job_id: uuid.UUID,
+        request: Request,
         principal: Annotated[Principal, require_permission("generation:read")],
     ) -> VideoEnhancementsOut:
         """一条视频能做的高清版各档（比它清晰的，按运行配置的先后）与各档最近的一条超分记录（谁提的
@@ -412,6 +428,7 @@ def create_generations_router(service: GenerationService, *, act_as: ActAs) -> A
 
         found = await service.enhancements(job_id)
         jobs = [tier.job for tier in found.tiers if tier.job is not None]
+        await note_taken(request, principal, jobs)
         addresses = await service.source_addresses(jobs)
         return VideoEnhancementsOut(
             tiers=[
@@ -429,13 +446,22 @@ def create_generations_router(service: GenerationService, *, act_as: ActAs) -> A
     @router.get("/{job_id}", response_model=GenerationEnvelope)
     async def get_generation(
         job_id: uuid.UUID,
+        request: Request,
         principal: Annotated[Principal, require_permission("generation:read")],
     ) -> GenerationEnvelope:
         """一条可见的生成记录。"""
 
-        return await envelope(await service.get(principal, job_id))
+        job = await service.get(principal, job_id)
+        await note_taken(request, principal, [job])
+        return await envelope(job)
 
     return router
+
+
+def _sent_by_program(request: Request) -> bool:
+    # 浏览器给每个请求都带 Sec-Fetch-*（Chrome 76+、Firefox 90+、Safari 16.4+），网页读地址不算；
+    # 脚本与 HTTP 库不带这个头，没带就当程序在取视频。
+    return "sec-fetch-site" not in request.headers
 
 
 _METADATA_FILTER = TypeAdapter(Metadata)

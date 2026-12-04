@@ -500,6 +500,13 @@ async def _keep_completion(_conversation_id: uuid.UUID, _owner: uuid.UUID) -> No
     return None
 
 
+class IgnoredTakeaways:
+    """不看下载记录的装配用：程序读了视频也什么都不记。"""
+
+    async def program_took(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
+        return None
+
+
 def film_image_service(
     engine: AsyncEngine,
     lineage: FixedLineage | None = None,
@@ -514,6 +521,7 @@ def film_image_service(
         SqlGenerationRepository(engine),
         act_as=ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))),
         clear_completion=_keep_completion,
+        takeaways=IgnoredTakeaways(),
         lineage=lineage or FixedLineage(),
         references=FakeReferenceAssets(),
         video=VideoProviderSettings(
@@ -652,6 +660,7 @@ __all__ = [
     "FakeMediaProbe",
     "FakeReferenceAssets",
     "FixedLineage",
+    "IgnoredTakeaways",
     "MemoryObjectStore",
     "ScriptedProvider",
     "build_queue",

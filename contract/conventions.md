@@ -295,6 +295,7 @@ Agent 聊天记录（Transcript）协议参考了 Kimi Code 的协议结构并�
   - **参考音频截取（`reference`）**：`dubbings` 支持三选一——`original`（在素材片原声中截取被说话时段 `spans`——缺省取 `lines`——覆盖最长的不超过 10 秒区间，有效说话不足 3 秒则任务失败）、`reference_audio`（在库未移除音色，取前 10 秒）、`upload`（本人音频上传，取前 10 秒）；`speeches` 仅接收 `reference_audio`（不合规均返回 `422`）。任务记录保存实际使用的参考地址与音色台词快照（台词不发给上游合成服务）。
   - **槽位对齐与超长处理**：`dubbings` 中有序不重叠的 `lines` 从各自 `startMs` 起放置，可用槽位至下一句起点或视频结尾（传入 `slotEndMs` 时以之为上限），空余区间补静音；单句合成音频超出槽位（或超出 `speeches` 的 `maxDurationMs`）时，先按不超过 `1.25x` 加速，仍放不下则截尾并做淡出（`trimmed: true`）。
 - **通用列表查询 `GET /generations`**：支持按 `kind`、`operation`、`conversationId`（查询分叉副本时自动包含继承记录）、`taskId`、`shotIndex`、`rootJobId`、`sourceJobId` 及 `metadata`（JSONB 包含匹配，如 `{"shot":1,"frame":2}` 或 `{"film_node":"hero"}`）筛选，以末条 `id` 作 `before` 游标翻页。
+- **程序读地址记下载**：请求不带 `Sec-Fetch-Site` 头（浏览器每个请求都带，脚本与 HTTP 库不带）即视为程序。程序经 `GET /generations`、`GET /generations/{id}`、`GET /generations/video/{task_id}` 或 `GET /generations/{id}/enhancements`（其中各档的记录）读到的记录里，属于读的人自己的、成功且有地址的视频与成片，服务端各记一次 `video.downloaded`（形状同下载按钮上报），每人每条视频只记一次。读别人的记录（含治理者与代人操作的 API Key）不记；资料库接口不在此列。
 
 ---
 

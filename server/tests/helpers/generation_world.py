@@ -40,6 +40,8 @@ from iclip.domains.generation.service import (
 from iclip.domains.identity.acting import ActAs
 from iclip.domains.identity.infra_sql import SqlUserRepository
 from iclip.domains.identity.models import Principal
+from iclip.domains.tracking.infra_sql import SqlTrackingRepository
+from iclip.domains.tracking.service import TrackingService
 from tests.helpers.app import app_with_principal
 from tests.helpers.generation import (
     FAKE_DUBBING_PROVIDER,
@@ -285,7 +287,13 @@ class GenerationWorld:
 
     def app(self, granted: Principal | None) -> FastAPI:
         app = app_with_principal(granted)
-        app.include_router(create_generations_router(self.service, act_as=ActAs(self.users)))
+        app.include_router(
+            create_generations_router(
+                self.service,
+                act_as=ActAs(self.users),
+                takeaways=TrackingService(SqlTrackingRepository(self.engine)),
+            )
+        )
         return app
 
     def client(
