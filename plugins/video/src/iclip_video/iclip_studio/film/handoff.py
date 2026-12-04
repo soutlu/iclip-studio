@@ -78,9 +78,9 @@ def _view_problems(film: Film) -> list[str]:
                 _at(
                     FILM_PATH,
                     view.reference.line,
-                    f"机位图 {view.image} 还没有选用图片，不能列进视频 {video} 的参考图；"
-                    f"去掉这一条和第 {view.number} 镜开头的「参考@Image{view.position}，」，"
-                    "并修正其它受影响的图片编号",
+                    f"机位图 {view.image} 列进了视频 {video} 的参考图，但还没有选用图片；"
+                    f"在 {RUN_PATH} 补上它的 use，或去掉这一条和第 {view.number} 镜开头的"
+                    f"「参考@Image{view.position}，」并修正其它受影响的图片编号",
                 )
             )
         elif view.reference is None and chosen is not None:
@@ -88,8 +88,9 @@ def _view_problems(film: Film) -> list[str]:
                 _at(
                     RUN_PATH,
                     chosen.line,
-                    f"机位图 {view.image} 已选用图片，还要列进视频 {video} 的参考图，"
-                    f"并在第 {view.number} 镜开头写「参考@ImageN，」",
+                    f"机位图 {view.image} 已选用图片，但没有列进视频 {video} 的参考图；"
+                    f"列进去并在第 {view.number} 镜开头写「参考@ImageN，」、修正其它受影响的图片编号，"
+                    "或删掉这条 use",
                 )
             )
     return problems
@@ -113,7 +114,11 @@ def _markup_problems(film: Film, source: str, videos: list[Node]) -> list[str]:
             problems.append(_at(FILM_PATH, text.line, f"{text.tag} 里面不能写注释，挪到标签外面"))
         if CDATA_MARK in raw:
             problems.append(
-                _at(FILM_PATH, text.line, f"{text.tag} 里面不能写 <![CDATA[…]]>，直接写文字")
+                _at(
+                    FILM_PATH,
+                    text.line,
+                    f"{text.tag} 里面不能写 <![CDATA[…]]>，去掉外壳，把 & 写成 &amp;、< 写成 &lt;",
+                )
             )
     for name in said:
         line = film.lines[name]

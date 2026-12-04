@@ -153,7 +153,9 @@ def _import(
         return
     prefix = attrs.get("as")
     if prefix is not None and not ID.fullmatch(prefix):
-        document.error(node, f"前缀 {prefix} 里有不能用的字符")
+        document.error(
+            node, f"前缀 {prefix} 里有不能用的字符；只用中文、英文字母、数字、_ 和 -，开头不用 -"
+        )
         return
     if "source" in attrs:
         templates = kits.get(attrs["source"])
@@ -242,9 +244,11 @@ def _check_value(document: Document, node: Node, attr: Attr, value: str) -> None
     elif attr.kind == "seconds" and not _SECONDS.fullmatch(value):
         document.error(node, f"{name} 要写秒数，带一位小数，写的是 {value}")
     elif attr.kind == "id" and not ID.fullmatch(value):
-        document.error(node, f"名字 {value} 里有不能用的字符")
+        document.error(
+            node, f"名字 {value} 里有不能用的字符；只用中文、英文字母、数字、_ 和 -，开头不用 -"
+        )
     elif attr.kind == "url" and not is_http_url(value):
-        document.error(node, f"{name} 要写 http:// 或 https:// 开头的完整地址")
+        document.error(node, f"{name} 要写 http:// 或 https:// 开头、带主机名且不含空格的完整地址")
 
 
 __all__ = ["ID", "Document", "load"]

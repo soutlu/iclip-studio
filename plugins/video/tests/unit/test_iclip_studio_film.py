@@ -265,6 +265,7 @@ async def test_addresses_that_do_not_open_are_reported_at_their_nodes_without_ec
     assert (
         out.startswith("工程规范检查未通过，本次发现 4 处问题：")
         and "src 不是图片，换成能打开的图片地址" in out
+        and "src 无法访问，核对地址是否正确，或稍后重试" in out
         and "preview.invalid" not in out
     )
 
@@ -308,7 +309,7 @@ async def test_a_view_listed_before_it_has_an_image_is_reported_at_its_reference
     _, *listed = _text(res).splitlines()
     assert res.metadata == {"chip": "1 处问题"} and media.asked == []
     assert listed[0].startswith(f"film.icml 第 {line_of(FILM, LISTED_VIEW04)} 行：")
-    assert "view04" in listed[0] and "@Image7" in listed[0]
+    assert "view04" in listed[0] and "use" in listed[0] and "@Image7" in listed[0]
 
 
 async def test_a_chosen_view_left_out_of_its_video_is_reported_at_its_use(
@@ -319,7 +320,7 @@ async def test_a_chosen_view_left_out_of_its_video_is_reported_at_its_use(
     _, *listed = _text(res).splitlines()
     assert res.metadata == {"chip": "1 处问题"}
     assert listed[0].startswith(f"film.icrun 第 {line_of(RUN, VIEW04_USE)} 行：")
-    assert "view04" in listed[0] and "video02" in listed[0]
+    assert "view04" in listed[0] and "video02" in listed[0] and "use" in listed[0]
 
 
 async def test_a_listed_photo_used_as_a_view_needs_no_chosen_image(

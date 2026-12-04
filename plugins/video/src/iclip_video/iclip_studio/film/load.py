@@ -20,7 +20,8 @@ def image_problems(film: Film, reasons: Mapping[str, str]) -> list[str]:
         reason = reasons.get(node.attrs["src"])
         if reason is None:
             continue
-        document.error(node, f"src {reason}，换成能打开的图片地址")
+        action = "核对地址是否正确，或稍后重试" if reason == "无法访问" else "换成能打开的图片地址"
+        document.error(node, f"src {reason}，{action}")
         if document is not film.project:
             film.errors.append(document.errors[-1])
     return film.errors

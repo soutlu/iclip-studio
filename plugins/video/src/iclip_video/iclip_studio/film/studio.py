@@ -59,7 +59,7 @@ _UNWRITABLE: Final = (COMMENT_MARK, CDATA_MARK)
 
 _VIEW_CITE: Final = "参考@Image{}，"
 
-_VIEW_LOCKED: Final = "机位图的引用随选用增删；请在镜头上取消选用"
+_VIEW_LOCKED: Final = "机位图只在对应镜头开头引用一次，随选用增删；如需取消请在镜头上取消选用"
 
 _PHOTO_NAME: Final = "素材照片{}"
 
