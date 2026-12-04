@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { formatDateTime } from '@/shared/lib/date-time'
 import { imageThumbnailUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
@@ -12,17 +12,28 @@ import {
   promptSegmentsOf,
   type LibraryVersion,
 } from '../library-media'
+import { CardHead, DETAIL_CARD_CLASS } from './library-card-head'
 
-function SectionHeading({ title, note }: { title: string; note?: string }) {
+/** 脚本页签的一个小节：一张浮起卡片，卡片头写小节名与说明。 */
+function ScriptCard({
+  title,
+  meta,
+  children,
+}: {
+  title: string
+  meta?: string
+  children: ReactNode
+}) {
+  const titleId = useId()
   return (
-    <h3 className="mt-6 mb-2.5 flex items-baseline justify-between gap-3 text-body-sm font-semibold text-on-surface first:mt-0">
-      {title}
-      {note === undefined ? null : (
-        <span className="text-caption font-normal text-on-surface-faint">{note}</span>
-      )}
-    </h3>
+    <section aria-labelledby={titleId} className={cn(DETAIL_CARD_CLASS, 'grid gap-2 p-4')}>
+      <CardHead meta={meta} title={title} titleId={titleId} />
+      {children}
+    </section>
   )
 }
+
+const SCRIPT_TEXT_CLASS = 'text-ui whitespace-pre-wrap text-on-surface-variant'
 
 function PromptText({ text, take }: { text: string; take: LibraryTake }) {
   return promptSegmentsOf(text, take.referenceImageUrls).map((segment) =>
@@ -63,79 +74,80 @@ export function LibraryScriptPanel({
   return (
     <>
       {script === null ? (
-        <>
-          <SectionHeading note="纯文本，没有分镜结构" title="提示词" />
-          <p className="rounded-md bg-surface-container-low px-3.5 py-3 text-body-sm whitespace-pre-wrap text-on-surface-variant">
+        <ScriptCard meta="纯文本，没有分镜结构" title="提示词">
+          <p className={SCRIPT_TEXT_CLASS}>
             <PromptText take={take} text={take.prompt} />
           </p>
-        </>
+        </ScriptCard>
       ) : (
         <>
-          <SectionHeading title="全局设定" />
-          <p className="rounded-md bg-surface-container-low px-3.5 py-3 text-body-sm whitespace-pre-wrap text-on-surface-variant">
-            <PromptText take={take} text={script.globalSettings} />
-          </p>
+          <ScriptCard title="全局设定">
+            <p className={SCRIPT_TEXT_CLASS}>
+              <PromptText take={take} text={script.globalSettings} />
+            </p>
+          </ScriptCard>
 
-          <SectionHeading
-            note={`${script.timeline.length} 个镜头 · ${formatSecond(script.timeline.at(-1)?.end ?? 0)} 秒 · 点击镜头可跳转到对应画面`}
+          <ScriptCard
+            meta={`${script.timeline.length} 个镜头 · ${formatSecond(script.timeline.at(-1)?.end ?? 0)} 秒 · 点击镜头可跳转到对应画面`}
             title="分镜"
-          />
-          <div aria-hidden className="mb-3.5 flex h-1.5 gap-0.5">
-            {script.timeline.map((cut, order) => (
-              <span
-                className={cn(
-                  'rounded-full ui-motion-s',
-                  order === active ? 'bg-on-surface' : 'bg-surface-container-highest',
-                )}
-                key={cut.start}
-                style={{ flex: `${cut.end - cut.start} 1 0` }}
-              />
-            ))}
-          </div>
-          <ol className="grid gap-0.5">
-            {script.timeline.map((cut, order) => (
-              <li key={cut.start}>
-                <button
-                  aria-current={order === active ? 'step' : undefined}
-                  aria-label={`镜头 ${order + 1}，${formatSecond(cut.start)} 秒起`}
+          >
+            <div aria-hidden className="flex h-1.5 gap-0.5">
+              {script.timeline.map((cut, order) => (
+                <span
                   className={cn(
-                    'grid w-full ui-state cursor-pointer grid-cols-[22px_1fr] gap-2.5 rounded-sm py-2.5 pr-2.5 pl-1.5 text-left ui-focus',
-                    order === active && 'bg-state-active',
+                    'rounded-full ui-motion-s',
+                    order === active ? 'bg-on-surface' : 'bg-surface-container-highest',
                   )}
-                  onClick={() => onSeek(cut.start)}
-                  type="button"
-                >
-                  <span
+                  key={cut.start}
+                  style={{ flex: `${cut.end - cut.start} 1 0` }}
+                />
+              ))}
+            </div>
+            {/* 当前镜头的高亮底比卡片内容略宽，序号仍与卡片内容左缘对齐。 */}
+            <ol className="-mx-2 grid gap-0.5">
+              {script.timeline.map((cut, order) => (
+                <li key={cut.start}>
+                  <button
+                    aria-current={order === active ? 'step' : undefined}
+                    aria-label={`镜头 ${order + 1}，${formatSecond(cut.start)} 秒起`}
                     className={cn(
-                      'grid size-5.5 place-items-center rounded-full text-caption tabular-nums',
-                      order === active
-                        ? 'bg-on-surface text-surface'
-                        : 'border border-hairline text-on-surface-variant',
+                      'grid w-full ui-state cursor-pointer grid-cols-[22px_1fr] gap-2.5 rounded-sm px-2 py-2.5 text-left ui-focus',
+                      order === active && 'bg-state-active',
                     )}
+                    onClick={() => onSeek(cut.start)}
+                    type="button"
                   >
-                    {order + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block font-mono text-caption text-on-surface-faint">
-                      {formatSecond(cut.start)}–{formatSecond(cut.end)}s
+                    <span
+                      className={cn(
+                        'grid size-5.5 place-items-center rounded-full text-caption tabular-nums',
+                        order === active
+                          ? 'bg-on-surface text-surface'
+                          : 'border border-hairline text-on-surface-variant',
+                      )}
+                    >
+                      {order + 1}
                     </span>
-                    <span className="mt-0.5 block text-body-sm text-on-surface">
-                      <PromptText take={take} text={cut.prompt} />
+                    <span className="min-w-0">
+                      <span className="block font-mono text-caption text-on-surface-faint">
+                        {formatSecond(cut.start)}–{formatSecond(cut.end)}s
+                      </span>
+                      <span className="mt-0.5 block text-ui text-on-surface">
+                        <PromptText take={take} text={cut.prompt} />
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </ScriptCard>
         </>
       )}
 
       {take.referenceImageUrls.length === 0 ? null : (
-        <>
-          <SectionHeading
-            note={`${take.referenceImageUrls.length} 张 · 对应正文中的「图N」`}
-            title="参考图"
-          />
+        <ScriptCard
+          meta={`${take.referenceImageUrls.length} 张 · 对应正文中的「图N」`}
+          title="参考图"
+        >
           <div className="flex flex-wrap gap-2">
             {take.referenceImageUrls.map((url, order) => (
               <button
@@ -155,7 +167,7 @@ export function LibraryScriptPanel({
               </button>
             ))}
           </div>
-        </>
+        </ScriptCard>
       )}
     </>
   )
@@ -198,13 +210,15 @@ export function LibraryParamsPanel({ video, version, showVersion }: LibraryParam
   }
 
   return (
-    <dl className="grid grid-cols-[88px_1fr] gap-3 text-body-sm">
-      {rows.map(([term, value]) => (
-        <div className="contents" key={term}>
-          <dt className="text-on-surface-variant">{term}</dt>
-          <dd className="min-w-0 break-words text-on-surface">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className={`${DETAIL_CARD_CLASS} p-4`}>
+      <dl className="grid grid-cols-[88px_1fr] gap-3 text-body-sm">
+        {rows.map(([term, value]) => (
+          <div className="contents" key={term}>
+            <dt className="text-on-surface-variant">{term}</dt>
+            <dd className="min-w-0 break-words text-on-surface">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   )
 }

@@ -21,7 +21,7 @@ import { isAiDimension, type TagIndex } from '../library-tags'
 import { useLibraryTags } from '../library-tags.api'
 import { InlineConfirm } from './inline-confirm'
 import { useInlineConfirm } from './inline-confirm-scope'
-import { COMPACT_ACTION_CLASS } from './library-card-head'
+import { COMPACT_ACTION_CLASS, DETAIL_CARD_CLASS } from './library-card-head'
 import { TagRows } from './library-tag-editor'
 import { TagSection } from './library-tag-section'
 
@@ -29,9 +29,12 @@ const REMOVE_MESSAGE = '移出后标签一并删除，之后仍可重新加入'
 
 const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
+/** 爆款素材页签每种状态都摆在这样一张浮起卡片里。 */
+const PANEL_CARD_CLASS = `${DETAIL_CARD_CLASS} grid gap-3 p-4`
+
 export function HitCasePanelSkeleton() {
   return (
-    <div aria-label="正在读取爆款素材状态" className="grid gap-3" role="status">
+    <div aria-label="正在读取爆款素材状态" className={PANEL_CARD_CLASS} role="status">
       <span className="h-4 w-4/5 animate-pulse rounded-xs bg-surface-container" />
       <span className="h-4 w-3/5 animate-pulse rounded-xs bg-surface-container" />
       <span className="mt-2 h-(--control-height-lg) animate-pulse rounded-sm bg-surface-container" />
@@ -44,17 +47,21 @@ export function HitCasePanel({ jobId }: { jobId: string }) {
   const tags = useLibraryTags()
   if (state.isError)
     return (
-      <ListError
-        message={errorMessageOf(state.error, '读取爆款素材状态失败')}
-        onRetry={() => void state.refetch()}
-      />
+      <div className={PANEL_CARD_CLASS}>
+        <ListError
+          message={errorMessageOf(state.error, '读取爆款素材状态失败')}
+          onRetry={() => void state.refetch()}
+        />
+      </div>
     )
   if (tags.isError)
     return (
-      <ListError
-        message={errorMessageOf(tags.error, '读取标签失败')}
-        onRetry={() => void tags.refetch()}
-      />
+      <div className={PANEL_CARD_CLASS}>
+        <ListError
+          message={errorMessageOf(tags.error, '读取标签失败')}
+          onRetry={() => void tags.refetch()}
+        />
+      </div>
     )
   if (state.data === undefined || tags.data === undefined) return <HitCasePanelSkeleton />
   const { entry, ineligibleReason } = state.data
@@ -87,10 +94,8 @@ function AddPanel({
     })
 
   return (
-    <div className="grid gap-3">
-      <p className="text-body-sm text-on-surface-variant">
-        加入后，AI 按所在对话的新片执行方案自动打标
-      </p>
+    <div className={PANEL_CARD_CLASS}>
+      <p className="text-ui text-on-surface-variant">加入后，AI 按所在对话的新片执行方案自动打标</p>
       {ineligible === null ? (
         <>
           <TagRows
@@ -182,7 +187,7 @@ function AddedPanel({
   const added = formatRelativeTime(entry.addedAt)
 
   return (
-    <div className="grid gap-3">
+    <div className={PANEL_CARD_CLASS}>
       <TagSection
         aiHint={HIT_CASE_AI_HINT}
         breakdownPending={false}

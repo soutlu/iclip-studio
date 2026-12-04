@@ -4,7 +4,6 @@ import { errorMessageOf } from '@/shared/api/client'
 import { aspectOf } from '@/shared/lib/aspect-ratio'
 import { copyText } from '@/shared/lib/clipboard'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
-import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { Button, IconButton } from '@/shared/ui/button'
 import { useCopyFeedback } from '@/shared/ui/copy-feedback'
 import { DialogTitle } from '@/shared/ui/dialog'
@@ -18,14 +17,19 @@ import { VideoDownload } from '@/shared/ui/video-download'
 import { VIDEO_PLAYER_SELECTOR } from '@/shared/ui/video-player'
 import { useLibraryVideo, type LibraryVideo, type LibraryVideoDetail } from '../library.api'
 import { cardTitleOf, durationSecondsOf, formatSecond, versionsOf } from '../library-media'
-import { AuthorAvatar } from './author-avatar'
+import { AuthorLine } from './author-avatar'
 import { HitCasePanel, HitCasePanelSkeleton } from './hit-case-panel'
+import { OUTLINED_ICON_CLASS } from './library-card-head'
 import { LibraryParamsPanel, LibraryScriptPanel } from './library-script'
 import { LibraryVersionBar, LibraryVersionBarSkeleton } from './library-version-bar'
 import { LibraryViewerFrame } from './library-viewer-frame'
 import { ViewerCloseButton, ViewerPending, ViewerStage, ViewerVideo } from './library-viewer-stage'
 
 const SEEK_NUDGE_S = 0.05
+
+/** 页签内容区：浮起卡片竖排，md 及以上在右栏里自己滚动。 */
+const PANEL_CLASS =
+  'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-4 max-md:overflow-visible'
 
 type DetailPanel = 'script' | 'params' | 'hit-case'
 
@@ -248,9 +252,9 @@ function ViewerBody({
 
       <section
         aria-label="脚本与参数"
-        className="flex min-h-0 w-full flex-col max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-105"
+        className="flex min-h-0 w-full flex-col bg-surface max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-105"
       >
-        <header className="px-6 pt-4 max-md:px-4">
+        <header className="px-4 pt-4">
           <div className="flex min-w-0 items-center gap-2">
             {author === null ? null : onAuthor === undefined ? (
               <div className="-ml-1 inline-flex max-w-full items-center gap-2.5 py-1 pr-3 pl-1">
@@ -272,7 +276,9 @@ function ViewerBody({
           {tags.length === 0 ? null : (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {tags.map((tag) => (
-                <Tag key={tag}>{tag}</Tag>
+                <Tag key={tag} variant="solid">
+                  {tag}
+                </Tag>
               ))}
             </div>
           )}
@@ -295,7 +301,7 @@ function ViewerBody({
         >
           <TabsList
             aria-label="详情内容"
-            className="mx-6 mt-3 h-10 shrink-0 gap-4 border-b border-hairline max-md:mx-4"
+            className="mx-4 mt-3 h-10 shrink-0 gap-4 border-b border-hairline"
           >
             <TabsTrigger className="px-0 after:inset-x-0" value="script">
               脚本
@@ -307,10 +313,7 @@ function ViewerBody({
               爆款素材
             </TabsTrigger>
           </TabsList>
-          <TabsContent
-            className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-6 max-md:overflow-visible max-md:px-4"
-            value="script"
-          >
+          <TabsContent className={PANEL_CLASS} value="script">
             <LibraryScriptPanel
               currentTime={currentTime}
               onPreviewImage={setPreview}
@@ -318,20 +321,14 @@ function ViewerBody({
               take={version.take}
             />
           </TabsContent>
-          <TabsContent
-            className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-6 max-md:overflow-visible max-md:px-4"
-            value="params"
-          >
+          <TabsContent className={PANEL_CLASS} value="params">
             <LibraryParamsPanel
               showVersion={detail !== undefined}
               version={version}
               video={video}
             />
           </TabsContent>
-          <TabsContent
-            className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-6 max-md:overflow-visible max-md:px-4"
-            value="hit-case"
-          >
+          <TabsContent className={PANEL_CLASS} value="hit-case">
             {detail === undefined && detailError === null ? (
               <HitCasePanelSkeleton />
             ) : (
@@ -340,19 +337,20 @@ function ViewerBody({
           </TabsContent>
         </TabsRoot>
 
-        <footer className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface-container-lowest px-6 pt-3.5 pb-4 max-md:sticky max-md:bottom-0 max-md:px-4 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]">
+        <footer className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface px-4 py-3 max-md:sticky max-md:bottom-0 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]">
           <MakeSameButton canMakeSame={detail?.canMakeSame ?? null} cardId={video.id} />
           <Button
             aria-label={copied ? '已复制' : '复制提示词'}
-            className="shrink-0 rounded-full border-[0.5px] border-hairline px-3.5 text-body-sm max-sm:w-(--control-height-lg) max-sm:px-0"
+            className="shrink-0 max-sm:w-(--control-height-lg) max-sm:px-0"
             leadingIcon={copied ? 'check' : 'copy'}
             onClick={() => void copy(version.take.prompt)}
-            variant="ghost"
+            variant="outlined"
           >
             <span className="max-sm:hidden">{copied ? '已复制' : '复制提示词'}</span>
           </Button>
           <VideoDownload
-            className="size-(--control-height-lg) rounded-full"
+            // `VideoDownload` 的图标键写死 sm 档，这里拉到与旁边图标键同高。
+            className={`${OUTLINED_ICON_CLASS} size-(--control-height-lg)`}
             durationMs={seconds === null ? null : seconds * 1000}
             enhanceSourceId={version.jobId}
             jobId={version.jobId}
@@ -377,20 +375,7 @@ function ViewerBody({
   )
 }
 
-function AuthorLine({ author, at }: { author: string; at: string }) {
-  return (
-    <>
-      <AuthorAvatar className="size-8 text-label" name={author} />
-      <span className="min-w-0">
-        <span className="block truncate text-body font-semibold">{author}</span>
-        <span className="block text-caption text-on-surface-faint">{formatRelativeTime(at)}</span>
-      </span>
-    </>
-  )
-}
-
-const MAKE_SAME_CLASS =
-  'flex-1 rounded-full aria-disabled:bg-disabled-container aria-disabled:active:scale-100'
+const MAKE_SAME_CLASS = 'flex-1 aria-disabled:active:scale-100'
 
 function MakeSameButton({ cardId, canMakeSame }: { cardId: string; canMakeSame: boolean | null }) {
   const navigate = useNavigate()
@@ -453,11 +438,7 @@ function MoreMenu({
   return (
     <MenuRoot>
       <MenuTrigger asChild>
-        <IconButton
-          className="size-(--control-height-lg) rounded-full border-[0.5px] border-hairline text-on-surface"
-          label="更多操作"
-          name="more"
-        />
+        <IconButton className={OUTLINED_ICON_CLASS} label="更多操作" name="more" />
       </MenuTrigger>
       <MenuSurface align="end" side="top">
         <MenuItem icon="copy" onSelect={() => void copyLink()}>

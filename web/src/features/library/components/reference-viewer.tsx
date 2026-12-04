@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ApiError, errorMessageOf } from '@/shared/api/client'
 import { useMediaDownload } from '@/shared/api/media-download'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
-import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { Button, IconButton } from '@/shared/ui/button'
 import { DialogTitle } from '@/shared/ui/dialog'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
@@ -25,10 +24,10 @@ import {
   type ReferenceDetail,
   type ReferenceItem,
 } from '../references.api'
-import { AuthorAvatar } from './author-avatar'
+import { AuthorLine } from './author-avatar'
 import { InlineConfirm } from './inline-confirm'
 import { useCloseConfirms, useInlineConfirm } from './inline-confirm-scope'
-import { DETAIL_CARD_CLASS } from './library-card-head'
+import { DETAIL_CARD_CLASS, OUTLINED_ICON_CLASS } from './library-card-head'
 import { TagSection } from './library-tag-section'
 import { LibraryViewerFrame } from './library-viewer-frame'
 import { ViewerCloseButton, ViewerPending, ViewerStage } from './library-viewer-stage'
@@ -40,9 +39,6 @@ const CONFLICT_MESSAGE = '该拆解已被修改，刷新将丢弃本次修改'
 const REMOVE_MESSAGE = '移除后该视频不再出现在资料库中，AI 导演仍可使用它的拆解'
 
 const REFERENCE_AI_HINT = '由 AI 自动打标，重新拆解或重新打标时会重写该项标签'
-
-/** `IconButton` 没有描边款，照 `Button` 的 outlined 补上描边与文字色。 */
-const OUTLINED_ICON_CLASS = 'border border-hairline text-on-surface'
 
 const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
@@ -305,18 +301,12 @@ function ViewerBody({
           <DialogTitle className="sr-only">{title}</DialogTitle>
           {author === null ? null : (
             <button
-              className="inline-flex min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
+              className="-ml-1 inline-flex min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
               onClick={() => onAuthor(author)}
               title={`仅显示 ${author} 的参考视频`}
               type="button"
             >
-              <AuthorAvatar className="size-8 text-label" name={author} />
-              <span className="min-w-0">
-                <span className="block truncate text-body font-semibold">{author}</span>
-                <span className="block text-caption text-on-surface-faint">
-                  {formatRelativeTime(reference.createdAt)}
-                </span>
-              </span>
+              <AuthorLine at={reference.createdAt} author={author} />
             </button>
           )}
           <ViewerCloseButton onClose={onClose} />

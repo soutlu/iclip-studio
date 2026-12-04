@@ -9,6 +9,9 @@ export const COMPACT_ACTION_CLASS = 'h-(--control-height-compact) gap-1 px-2.5 t
 /** 详情右栏的浮起卡片外壳。 */
 export const DETAIL_CARD_CLASS = 'rounded-md border border-card-edge bg-card shadow-card'
 
+/** 详情底栏的图标键：`IconButton` 没有描边款，照 `Button` 的 outlined 补上描边与文字色。 */
+export const OUTLINED_ICON_CLASS = 'border border-hairline text-on-surface'
+
 type CardHeadProps = {
   title: string
   titleId?: string | undefined

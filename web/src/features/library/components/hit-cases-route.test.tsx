@@ -105,7 +105,7 @@ describe('HitCasesRoute', () => {
       SANDALS,
       SKATE,
     ])
-    expect(within(screen.getByRole('article', { name: BEACH })).getByText('正在打标')).toBeVisible()
+    expect(within(screen.getByRole('article', { name: BEACH })).getByText('打标中')).toBeVisible()
     expect(
       within(screen.getByRole('article', { name: SANDALS })).getByText('打标失败'),
     ).toBeVisible()
