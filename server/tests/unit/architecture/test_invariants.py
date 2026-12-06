@@ -4,6 +4,11 @@ import ast
 import json
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
+from iclip.domains.collections.schemas import MAX_NAME_CHARS, CollectionIn
+
 ROOT = Path(__file__).resolve().parents[4]
 SERVER = Path(__file__).resolve().parents[3]
 SRC = SERVER / "src" / "iclip"
@@ -133,6 +138,27 @@ def test_routers_never_trust_client_identity_params() -> None:
     )
 
 
+def _has_attr_call(node: ast.AST, attr_name: str) -> bool:
+    return any(
+        isinstance(sub, ast.Call)
+        and isinstance(sub.func, ast.Attribute)
+        and sub.func.attr == attr_name
+        for sub in ast.walk(node)
+    )
+
+
+def _returns_strip_call(node: ast.AST) -> bool:
+    for sub in ast.walk(node):
+        if (
+            isinstance(sub, ast.Return)
+            and isinstance(sub.value, ast.Call)
+            and isinstance(sub.value.func, ast.Attribute)
+            and sub.value.func.attr == "strip"
+        ):
+            return True
+    return False
+
+
 def test_queues_never_auto_retry_unconditional_submissions() -> None:
     for domain in ("references", "tagging"):
         queue_path = SRC / "domains" / domain / "queue.py"
@@ -146,9 +172,128 @@ def test_queues_never_auto_retry_unconditional_submissions() -> None:
                 retry_kw = [kw for kw in node.keywords if kw.arg == "retry"]
                 assert not retry_kw, f"{domain}/queue.py:{node.lineno} 队列任务禁止开启自动重试"
 
-    gen_source = (SRC / "domains" / "generation" / "queue.py").read_text(encoding="utf-8")
-    assert "STATUS_SUBMITTING" in gen_source and "_fail_stranded" in gen_source, (
-        "generation/queue.py 必须在 STATUS_SUBMITTING 恢复时直接标失败，不得自动重投付费生成"
+    gen_tree = ast.parse((SRC / "domains" / "generation" / "queue.py").read_text(encoding="utf-8"))
+    queue_cls = next(
+        (
+            node
+            for node in gen_tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "GenerationQueue"
+        ),
+        None,
+    )
+    assert queue_cls is not None, "generation/queue.py 缺少 GenerationQueue 类"
+    methods = {
+        node.name: node
+        for node in queue_cls.body
+        if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef)
+    }
+    run_submit = methods["run_submit"]
+    fail_stranded = methods["_fail_stranded"]
+
+    submit_lines = [
+        sub.lineno
+        for sub in ast.walk(run_submit)
+        if isinstance(sub, ast.Call)
+        and isinstance(sub.func, ast.Attribute)
+        and sub.func.attr == "submit"
+    ]
+    assert submit_lines, "GenerationQueue.run_submit 缺少 provider.submit 调用"
+    first_submit_line = min(submit_lines)
+
+    submitting_guards = [
+        stmt
+        for stmt in run_submit.body
+        if isinstance(stmt, ast.If)
+        and stmt.lineno < first_submit_line
+        and any(
+            isinstance(n, ast.Name) and n.id == "STATUS_SUBMITTING" for n in ast.walk(stmt.test)
+        )
+        and _has_attr_call(stmt, "_fail_stranded")
+        and any(isinstance(s, ast.Return) for s in stmt.body)
+    ]
+    assert submitting_guards, (
+        "GenerationQueue.run_submit 须在调用 provider.submit 前检查 STATUS_SUBMITTING 并早退标失败"
+    )
+
+    provider_handlers = [
+        handler
+        for sub in ast.walk(run_submit)
+        if isinstance(sub, ast.Try)
+        for handler in sub.handlers
+        if isinstance(handler.type, ast.Name) and handler.type.id == "ProviderError"
+    ]
+    assert provider_handlers, "GenerationQueue.run_submit 须捕获 ProviderError 并直接落失败态"
+    for handler in provider_handlers:
+        assert _has_attr_call(handler, "mark_failed"), "ProviderError 分支必须调用 mark_failed"
+        assert any(isinstance(s, ast.Return) for s in handler.body), (
+            "ProviderError 分支必须直接 return，避免触发队列重试"
+        )
+        assert not any(isinstance(n, ast.Raise) for n in ast.walk(handler)), (
+            "run_submit 捕获 ProviderError 后禁止 raise，以免自动重投付费生成"
+        )
+
+    assert _has_attr_call(fail_stranded, "mark_failed"), "_fail_stranded 必须调用 mark_failed"
+    assert not _has_attr_call(fail_stranded, "submit") and not _has_attr_call(
+        fail_stranded, "defer_async"
+    ), "_fail_stranded 禁止重投或重新入队"
+
+
+def test_string_fields_strip_before_length_validation() -> None:
+    padded = f"  {'甲' * MAX_NAME_CHARS}  "
+    assert CollectionIn(name=padded).name == "甲" * MAX_NAME_CHARS
+    with pytest.raises(ValidationError):
+        CollectionIn(name="   ")
+
+    violations: list[str] = []
+    roots = (SRC, ROOT / "plugins" / "video" / "src" / "iclip_video")
+    for base in roots:
+        for path in sorted(base.rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            funcs = {
+                node.name: node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            }
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    for dec in node.decorator_list:
+                        if not (
+                            isinstance(dec, ast.Call)
+                            and isinstance(dec.func, ast.Name)
+                            and dec.func.id == "field_validator"
+                        ):
+                            continue
+                        mode_kw = next((kw for kw in dec.keywords if kw.arg == "mode"), None)
+                        is_before = (
+                            mode_kw is not None
+                            and isinstance(mode_kw.value, ast.Constant)
+                            and mode_kw.value.value == "before"
+                        )
+                        if not is_before and _returns_strip_call(node):
+                            rel = path.relative_to(ROOT).as_posix()
+                            violations.append(f"{rel}:{node.lineno} {node.name}")
+                elif (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "AfterValidator"
+                    and node.args
+                ):
+                    target = node.args[0]
+                    strips = False
+                    if isinstance(target, ast.Lambda):
+                        strips = (
+                            isinstance(target.body, ast.Call)
+                            and isinstance(target.body.func, ast.Attribute)
+                            and target.body.func.attr == "strip"
+                        )
+                    elif isinstance(target, ast.Name) and target.id in funcs:
+                        strips = _returns_strip_call(funcs[target.id])
+                    if strips:
+                        rel = path.relative_to(ROOT).as_posix()
+                        violations.append(f"{rel}:{node.lineno} AfterValidator")
+    assert not violations, (
+        "禁止在默认 after 校验器中做 .strip()；请改用 StringConstraints(strip_whitespace=True, ...) "
+        '或 mode="before"，确保先去空白再校验长度:\n' + "\n".join(violations)
     )
 
 

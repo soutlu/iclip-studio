@@ -22,11 +22,6 @@
   "userApprovedVisualArtifactsUnchanged": false,
   "files": [
     {
-      "path": "README.md",
-      "bytes": 7386,
-      "sha256": "3d06f7521dd36c06ca6df992d383c15d3cf587567ba8bfbab1221f5e4500c4fd"
-    },
-    {
       "path": "animation/animation-interface.json",
       "bytes": 4781,
       "sha256": "501812f0419ad845778d37f7f24ac61f89766aa2dd9790ba0a9bdc7ca1e421d0"
