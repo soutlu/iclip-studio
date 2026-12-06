@@ -79,7 +79,7 @@ jobs:
                   render/*.md) scope=docs ;;
                   render/*) scope=render ;;
                   web/*.md) scope=format ;;
-                  web/*|design-system.html) scope=web ;;
+                  web/*) scope=web ;;
                   docs/*|*.md|.claude/*|.gitignore|.pre-commit-config.yaml|scripts/check-docs.py) scope=docs ;;
                   *) scope=all ;;
                 esac

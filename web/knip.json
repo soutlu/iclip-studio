@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/testing/main.development.ts",
+    "src/testing/design-gallery/entry.tsx",
     "src/features/storyboard/final-cut/preview-page-entry.ts",
     "scripts/*.mjs"
   ],

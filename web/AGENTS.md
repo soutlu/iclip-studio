@@ -26,7 +26,7 @@
 
 | 目录 / 路径                           | 核心职责                                                                                                                                 |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/`                            | 全局 Provider、全局样式与 Token 镜像、路由实例与工作台面板注册                                                                           |
+| `src/app/`                            | 全局 Provider、全局样式与设计 Token 事实源、路由实例与工作台面板注册                                                                     |
 | `src/routes/`                         | TanStack Router 文件路由与应用外框（`_shell.tsx`）：只负责路由装配、权限守卫、URL 参数解析与跨模块组合，具体业务逻辑放在 `features/` 中  |
 | `src/features/`                       | 各业务功能模块（登录、首页、合集、对话、需求单、资料库、审计报表、成员设置、工作区文件、分镜与制作页、final-cut 编辑器、管理后台配置等） |
 | `src/features/storyboard/final-cut/`  | final-cut 编辑器；其中 `composition/` 目录下是 final-cut 主文件的写法，渲染服务 `../render/` 导出和测试也用它                            |
@@ -46,7 +46,7 @@
 - **直接消费生成的合同 Schema**：接口请求与响应直接使用 `src/shared/api/generated/` 下的生成物（严禁手改生成文件）；如果后端某个字段返回 `null` 或缺省，保留其空值语义，不要在前端擅自编造业务默认值。
 - **权限控制只看 `user.permissions`**：页面守卫（见[前端实现规范](docs/frontend-implementation.md#登录与守卫)）与按钮显隐统一根据后端返回的 `user.permissions` 权限数组判断，严禁在代码里写死用户名白名单。
 - **final-cut 主文件写法（`composition/`）跨环境约束**：由于 `src/features/storyboard/final-cut/composition/` 会同时在浏览器和 Node.js（渲染服务 `../render/` 的导出和测试）中运行，该目录下严禁直接操作浏览器 DOM 或 `window` API，也不导入仓内其他模块。修改该目录后，需同时按[根开发约定](../AGENTS.md#1-命令与验证)跑一遍 `render/` 目录下的检查。
-- **静态门禁工具**：模块导入边界与语法规范由 [ESLint](eslint.config.js) 自动检查，未使用的死代码由 [knip](knip.json) 检查，基础视觉 Token 定义在根目录 [design-system.html](../design-system.html) 中。ESLint 的存量违规记在 [eslint-suppressions.json](eslint-suppressions.json)，只减不增，修掉后跑 `pnpm lint:prune`。
+- **静态门禁工具**：模块导入边界与语法规范由 [ESLint](eslint.config.js) 自动检查，未使用的死代码由 [knip](knip.json) 检查，基础视觉 Token 定义在 [base.css](src/app/base.css) 与 [globals.css](src/app/globals.css) 中（由 `pnpm lint:design` 校验不变量；启动开发服后访问 `/design-system.html` 可预览活体组件画廊）。ESLint 的存量违规记在 [eslint-suppressions.json](eslint-suppressions.json)，只减不增，修掉后跑 `pnpm lint:prune`。
 
 ---
 
