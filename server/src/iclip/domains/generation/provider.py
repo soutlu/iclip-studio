@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Final, Literal, Protocol
 
 from iclip.domains.generation.models import GenerationJob
 from iclip.domains.generation.schemas import (
@@ -11,6 +11,9 @@ from iclip.domains.generation.schemas import (
     VideoEnhanceRequest,
     VideoGenerationIn,
 )
+
+# 图片与视频网关提交时上报的调用来源。
+TASK_SOURCE: Final = "iclip_agent"
 
 ProviderOutcome = Literal["running", "succeeded", "failed"]
 
@@ -86,6 +89,7 @@ class GenerationProvider(Protocol):
 
 
 __all__ = [
+    "TASK_SOURCE",
     "GenerationProvider",
     "ImageModelSpec",
     "ProviderError",

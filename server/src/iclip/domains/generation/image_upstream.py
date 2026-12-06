@@ -11,6 +11,7 @@ import httpx
 from iclip.common.urls import is_http_url
 from iclip.domains.generation.models import GenerationJob
 from iclip.domains.generation.provider import (
+    TASK_SOURCE,
     ImageModelSpec,
     ProviderError,
     ProviderProgress,
@@ -25,8 +26,6 @@ from iclip.platform.object_store.layout import MEDIA_PATHS
 from iclip.platform.object_store.store import ObjectStoreUnavailable, PublicObjectStore
 
 _DOWNLOAD_TIMEOUT_SECONDS: Final = 60.0
-
-TASK_SOURCE: Final = "iclip_agent"
 
 _MIME_BY_SUFFIX: Final = {
     "png": "image/png",
@@ -220,7 +219,6 @@ def _normalize_mime(content_type: str, url: str) -> str:
 
 
 __all__ = [
-    "TASK_SOURCE",
     "GatewayImageModel",
     "GatewayImageProvider",
     "GatewayImageSettings",
