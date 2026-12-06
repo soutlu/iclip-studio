@@ -122,7 +122,8 @@ summary() {
   echo "### 建议升级命令"
   echo
   if [ "$runtime_changed" = true ]; then
-    echo "\`./upgrade.sh all $version --app-first\` 或 \`./upgrade.sh all $version --runtime-first\`（按 PR 说明中的升级顺序选择）"
+    echo "\`./upgrade.sh all $version --app-first\` 或 \`./upgrade.sh all $version --runtime-first\`"
+    echo "（运行时新增接口选 \`--runtime-first\`；新增枚举/消息块/工具卡，或视频插件调用后端新增内部接口选 \`--app-first\`）"
   else
     echo "\`./upgrade.sh app $version\`"
   fi

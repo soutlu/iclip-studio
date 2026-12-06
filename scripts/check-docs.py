@@ -8,6 +8,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
+ALLOWED_DOCS = frozenset({"AGENTS.md", "design/cue-mascot/licenses/Source-Serif-OFL.md"})
+MAX_AGENTS_MD_BYTES = 2600
 FENCED_BLOCK = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", re.M | re.S)
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.M)
 INLINE_CODE = re.compile(r"`([^`]*)`")
@@ -74,6 +76,8 @@ def main() -> int:
         raw_text = md.read_text(encoding="utf-8")
         text = strip_fenced_code(raw_text)
         rel = md.relative_to(ROOT)
+        if rel.parts[0] != "server" and rel.as_posix() not in ALLOWED_DOCS:
+            problems.append(f"{rel}: 禁止新增说明文档，请将规则转化为 lint 或测试")
         for raw in LINK.findall(text):
             if raw.startswith(("http://", "https://", "mailto:")):
                 continue
@@ -89,15 +93,13 @@ def main() -> int:
         for target in MAKE_MENTION.findall(raw_text):
             if target not in targets:
                 problems.append(f"{rel}: Makefile 没有 `make {target}`")
-    design_html = ROOT / "design-system.html"
-    if design_html.exists():
-        html_text = design_html.read_text(encoding="utf-8")
-        for raw in re.findall(r'href="([^"]+)"', html_text):
-            if raw.startswith(("http://", "https://", "mailto:", "#")):
-                continue
-            path_part = raw.partition("#")[0]
-            if path_part and not (design_html.parent / path_part).exists():
-                problems.append(f"design-system.html: 链接不存在 {raw}")
+    agents_md = ROOT / "AGENTS.md"
+    if agents_md.exists():
+        size = agents_md.stat().st_size
+        if size > MAX_AGENTS_MD_BYTES:
+            problems.append(
+                f"AGENTS.md: 当前 {size} 字节，超过上限 {MAX_AGENTS_MD_BYTES} 字节，请精简并将规则下沉为自动检查"
+            )
     for line in problems:
         print(line)
     if problems:

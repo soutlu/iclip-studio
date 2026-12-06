@@ -191,7 +191,7 @@ export default tseslint.config(
       'node_modules',
       // 文档示例不属于项目 tsconfig，排除类型感知检查。
       'docs',
-      // vendor 按上游风格维护、不套本仓 lint，维护约定见各目录 README。
+      // vendor 按上游风格维护、不套本仓 lint，维护约定见目录内文件头说明。
       'src/shared/transcript/vendor/**',
       'src/features/storyboard/final-cut/vendor/hyperframes-studio/**',
     ],
