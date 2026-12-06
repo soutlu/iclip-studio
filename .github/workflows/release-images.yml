@@ -165,6 +165,15 @@ jobs:
           # 运行时镜像只读依赖阶段的缓存，沿用其中的依赖层；完整构建不写缓存。
           cache-from: ${{ matrix.service == 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-runtime-deps-buildcache:latest', needs.prepare.outputs.repository) || format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest', needs.prepare.outputs.repository, matrix.service) }}
           cache-to: ${{ matrix.service != 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest,mode=max', needs.prepare.outputs.repository, matrix.service) || '' }}
+      # 上传走跨境链路，发送端就是这台 runner：换成 BBR，丢包时不像默认算法那样把发送窗口压到很小。
+      # 切换不了只告警、照常上传；实际生效的算法写进日志。
+      - name: Use BBR for the upload
+        run: |
+          if sudo modprobe tcp_bbr && sudo sysctl -q -w net.ipv4.tcp_congestion_control=bbr; then
+            echo "拥塞控制算法：$(sysctl -n net.ipv4.tcp_congestion_control)"
+          else
+            echo "::warning::无法切换到 BBR，上传沿用 $(sysctl -n net.ipv4.tcp_congestion_control)"
+          fi
       - name: Push missing image layers to ACR
         id: push
         timeout-minutes: 45
