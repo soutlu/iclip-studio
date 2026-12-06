@@ -190,15 +190,27 @@ const RULES = [
   },
   {
     id: 'ui-copy-informal-pronoun',
-    desc: '界面文案禁用第二人称「你」「您」（书面语规范）',
+    desc: '界面文案禁用第二人称「你」「您」',
     ext: ['.ts', '.tsx'],
-    re: /['"`][^'"`\n]*[你您][^'"`\n]*['"`]/g,
+    re: /(?:['"`][^'"`\n]*[你您][^'"`\n]*['"`]|>[^<{/\n]*[你您][^<{/\n]*<)/g,
+  },
+  {
+    id: 'ui-copy-exclamation',
+    desc: '界面文案禁用感叹号「！」',
+    ext: ['.ts', '.tsx'],
+    re: /(?:['"`][^'"`\n]*！[^'"`\n]*['"`]|>[^<{/\n]*！[^<{/\n]*<)/g,
   },
   {
     id: 'ui-copy-final-cut-casing',
-    desc: '界面固定功能名写作小写带连字符 final-cut，禁止 Final-Cut / FinalCut / final_cut',
+    desc: '固定功能名须写作小写带连字符 final-cut，禁止 Final-Cut / FinalCut / final_cut',
     ext: ['.ts', '.tsx'],
-    re: /['"`][^'"`\n]*\b(?:Final-Cut|Final-cut|final_cut|FinalCut)\b[^'"`\n]*['"`]/g,
+    re: /(?:['"`][^'"`\n]*\b(?:Final-Cut|Final-cut|final_cut|FinalCut)\b[^'"`\n]*['"`]|>[^<{/\n]*\b(?:Final-Cut|Final-cut|final_cut|FinalCut)\b[^<{/\n]*<)/g,
+  },
+  {
+    id: 'ui-copy-final-cut-spacing',
+    desc: 'final-cut 与相邻中文之间须留一个空格',
+    ext: ['.ts', '.tsx'],
+    re: /(?:['"`][^'"`\n]*(?:[\u4e00-\u9fff]final-cut|final-cut[\u4e00-\u9fff])[^'"`\n]*['"`]|>[^<{/\n]*(?:[\u4e00-\u9fff]final-cut|final-cut[\u4e00-\u9fff])[^<{/\n]*<)/g,
   },
 ]
 

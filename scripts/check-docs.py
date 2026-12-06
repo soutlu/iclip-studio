@@ -76,7 +76,7 @@ def main() -> int:
         raw_text = md.read_text(encoding="utf-8")
         text = strip_fenced_code(raw_text)
         rel = md.relative_to(ROOT)
-        if rel.parts[0] != "server" and rel.as_posix() not in ALLOWED_DOCS:
+        if rel.as_posix() not in ALLOWED_DOCS:
             problems.append(f"{rel}: 禁止新增说明文档，请将规则转化为 lint 或测试")
         for raw in LINK.findall(text):
             if raw.startswith(("http://", "https://", "mailto:")):
