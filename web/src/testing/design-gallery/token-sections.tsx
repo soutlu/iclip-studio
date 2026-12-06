@@ -1,93 +1,112 @@
 import { useEffect, useState } from 'react'
 import { Tag } from '@/shared/ui/tag'
+import { toast } from '@/shared/ui/toast'
+import { formatColorHex, measureContrast, sampleTokens, type Rgb } from './color-math'
+import { SectionHeader, SpecimenCard } from './specimen-chrome'
 
-type TokenSwatch = {
-  token: string
-  label: string
+type RoleBand = {
+  family: string
+  solidBg: string
+  solidFg: string
+  containerBg?: string
+  containerFg?: string
 }
 
-type TokenGroup = {
-  title: string
-  items: TokenSwatch[]
-}
-
-const COLOR_GROUPS: TokenGroup[] = [
+const ROLE_BANDS: RoleBand[] = [
   {
-    title: '品牌与语义主色',
-    items: [
-      { token: '--color-primary', label: 'Primary' },
-      { token: '--color-primary-container', label: 'Primary Container' },
-      { token: '--color-secondary', label: 'Secondary' },
-      { token: '--color-secondary-container', label: 'Secondary Container' },
-      { token: '--color-tertiary', label: 'Tertiary' },
-      { token: '--color-tertiary-container', label: 'Tertiary Container' },
-      { token: '--color-error', label: 'Error' },
-      { token: '--color-error-container', label: 'Error Container' },
-      { token: '--color-action-neutral', label: 'Action Neutral' },
-    ],
+    family: 'Primary · 品牌主色',
+    solidBg: '--color-primary',
+    solidFg: '--color-on-primary',
+    containerBg: '--color-primary-container',
+    containerFg: '--color-on-primary-container',
   },
   {
-    title: '表面梯度与材质',
-    items: [
-      { token: '--color-background', label: 'Background' },
-      { token: '--color-surface', label: 'Surface' },
-      { token: '--color-surface-container-lowest', label: 'Container Lowest' },
-      { token: '--color-surface-container-low', label: 'Container Low' },
-      { token: '--color-surface-container', label: 'Container' },
-      { token: '--color-surface-container-high', label: 'Container High' },
-      { token: '--color-surface-container-highest', label: 'Container Highest' },
-      { token: '--color-card', label: 'Card' },
-      { token: '--color-control-well', label: 'Control Well' },
-    ],
+    family: 'Action Neutral · 中性主动作',
+    solidBg: '--color-action-neutral',
+    solidFg: '--color-on-action-neutral',
+    containerBg: '--color-secondary-container',
+    containerFg: '--color-on-secondary-container',
   },
   {
-    title: '文字与边界层级',
-    items: [
-      { token: '--color-on-surface', label: 'On Surface' },
-      { token: '--color-on-surface-variant', label: 'On Surface Variant' },
-      { token: '--color-on-surface-muted', label: 'On Surface Muted' },
-      { token: '--color-on-surface-faint', label: 'On Surface Faint' },
-      { token: '--color-focus-ring', label: 'Focus Ring' },
-      { token: '--color-outline', label: 'Outline' },
-      { token: '--color-outline-variant', label: 'Outline Variant' },
-      { token: '--color-hairline', label: 'Hairline' },
-      { token: '--color-border-hover', label: 'Border Hover' },
-    ],
+    family: 'Secondary · 中性强调',
+    solidBg: '--color-secondary',
+    solidFg: '--color-on-secondary',
   },
   {
-    title: '分类色与有序图表色阶',
-    items: [
-      { token: '--color-tone-slate', label: 'Tone Slate' },
-      { token: '--color-tone-teal', label: 'Tone Teal' },
-      { token: '--color-tone-umber', label: 'Tone Umber' },
-      { token: '--color-tone-copper', label: 'Tone Copper' },
-      { token: '--color-tone-ochre', label: 'Tone Ochre' },
-      { token: '--color-chart-ord-1', label: 'Chart Ord 1' },
-      { token: '--color-chart-ord-2', label: 'Chart Ord 2' },
-      { token: '--color-chart-ord-3', label: 'Chart Ord 3' },
-      { token: '--color-chart-ord-4', label: 'Chart Ord 4' },
-      { token: '--color-chart-ord-5', label: 'Chart Ord 5' },
-    ],
+    family: 'Tertiary / Warning · 运行与警告',
+    solidBg: '--color-tertiary',
+    solidFg: '--color-on-tertiary',
+    containerBg: '--color-tertiary-container',
+    containerFg: '--color-on-tertiary-container',
   },
   {
-    title: '镜头点缀色与代码着色',
-    items: [
-      { token: '--color-accent-1', label: 'Accent 1' },
-      { token: '--color-accent-2', label: 'Accent 2' },
-      { token: '--color-accent-3', label: 'Accent 3' },
-      { token: '--color-accent-4', label: 'Accent 4' },
-      { token: '--color-accent-5', label: 'Accent 5' },
-      { token: '--color-accent-6', label: 'Accent 6' },
-      { token: '--color-accent-7', label: 'Accent 7' },
-      { token: '--color-accent-8', label: 'Accent 8' },
-      { token: '--color-code-key', label: 'Code Key' },
-      { token: '--color-code-string', label: 'Code String' },
-      { token: '--color-code-literal', label: 'Code Literal' },
-    ],
+    family: 'Error · 错误与危险',
+    solidBg: '--color-error',
+    solidFg: '--color-on-error',
+    containerBg: '--color-error-container',
+    containerFg: '--color-on-error-container',
+  },
+  {
+    family: 'Inverse · 反色提示层',
+    solidBg: '--color-inverse-surface',
+    solidFg: '--color-inverse-on-surface',
   },
 ]
 
-const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; min: number }> = [
+const SURFACE_LADDER: Array<{ token: string; label: string }> = [
+  { token: '--color-background', label: 'Background' },
+  { token: '--color-surface', label: 'Surface' },
+  { token: '--color-surface-container-lowest', label: 'Lowest' },
+  { token: '--color-surface-container-low', label: 'Low' },
+  { token: '--color-surface-container', label: 'Container' },
+  { token: '--color-surface-container-high', label: 'High' },
+  { token: '--color-surface-container-highest', label: 'Highest' },
+  { token: '--color-card', label: 'Card' },
+  { token: '--color-control-well', label: 'Well' },
+]
+
+const CHART_ORD: Array<{ bg: string; fg: string; step: string }> = [
+  { bg: '--color-chart-ord-1', fg: '--color-on-chart-ord-1', step: 'Ord 1' },
+  { bg: '--color-chart-ord-2', fg: '--color-on-chart-ord-2', step: 'Ord 2' },
+  { bg: '--color-chart-ord-3', fg: '--color-on-chart-ord-3', step: 'Ord 3' },
+  { bg: '--color-chart-ord-4', fg: '--color-on-chart-ord-4', step: 'Ord 4' },
+  { bg: '--color-chart-ord-5', fg: '--color-on-chart-ord-5', step: 'Ord 5' },
+]
+
+const TONE_SLOTS: Array<{ token: string; label: string }> = [
+  { token: '--color-tone-slate', label: 'Slate' },
+  { token: '--color-tone-teal', label: 'Teal' },
+  { token: '--color-tone-umber', label: 'Umber' },
+  { token: '--color-tone-copper', label: 'Copper' },
+  { token: '--color-tone-ochre', label: 'Ochre' },
+]
+
+const ACCENT_SLOTS: Array<{ token: string; label: string }> = [
+  { token: '--color-accent-1', label: '珊瑚' },
+  { token: '--color-accent-2', label: '橙' },
+  { token: '--color-accent-3', label: '芥末' },
+  { token: '--color-accent-4', label: '天蓝' },
+  { token: '--color-accent-5', label: '紫' },
+  { token: '--color-accent-6', label: '粉' },
+  { token: '--color-accent-7', label: '青' },
+  { token: '--color-accent-8', label: '靛蓝' },
+]
+
+const TEXT_BORDER_TOKENS: Array<{ token: string; label: string }> = [
+  { token: '--color-on-surface', label: '主文字' },
+  { token: '--color-on-surface-variant', label: '次级文字' },
+  { token: '--color-on-surface-muted', label: '第三档文字' },
+  { token: '--color-on-surface-faint', label: '弱文字' },
+  { token: '--color-focus-ring', label: '焦点环' },
+  { token: '--color-outline', label: '强边框' },
+  { token: '--color-outline-variant', label: '默认边框' },
+  { token: '--color-hairline', label: '发丝线' },
+  { token: '--color-code-key', label: 'Code Key' },
+  { token: '--color-code-string', label: 'Code String' },
+  { token: '--color-code-literal', label: 'Code Literal' },
+]
+
+const CONTRAST_AUDIT: Array<{ label: string; fg: string; bg: string; min: number }> = [
   { label: '主操作按钮', fg: '--color-on-primary', bg: '--color-primary', min: 4.5 },
   { label: '中性主动作', fg: '--color-on-action-neutral', bg: '--color-action-neutral', min: 4.5 },
   { label: '主文字 / 卡片', fg: '--color-on-surface', bg: '--color-card', min: 4.5 },
@@ -103,77 +122,23 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; min: number
   { label: '焦点环 / 卡片', fg: '--color-focus-ring', bg: '--color-card', min: 3.0 },
 ]
 
-const TYPE_SCALE: Array<{ name: string; className: string; sample: string }> = [
-  { name: 'caption', className: 'text-caption', sample: '刻度与分区角标 11px / 16px' },
-  { name: 'label', className: 'text-label', sample: '标签与日期 12px / 16px' },
-  { name: 'body-sm', className: 'text-body-sm', sample: '紧凑正文与辅助说明 12px / 16px' },
-  { name: 'ui', className: 'text-ui', sample: '高密度工作台与属性面板 13px / 18px' },
-  { name: 'body', className: 'text-body', sample: '常规正文与标准控件 14px / 20px' },
-  { name: 'title', className: 'text-title font-medium', sample: '卡片标题与区块小标 16px / 24px' },
-  {
-    name: 'title-lg',
-    className: 'text-title-lg font-medium',
-    sample: '弹窗标题与分区主标 22px / 28px',
-  },
-  { name: 'headline', className: 'text-headline font-semibold', sample: '页面主标题 28px / 36px' },
-  {
-    name: 'headline-lg',
-    className: 'text-headline-lg font-semibold',
-    sample: '品牌大标题 32px / 40px',
-  },
-]
+const ALL_SAMPLED_TOKENS = new Set<string>([
+  '--color-background',
+  '--color-on-tone',
+  ...ROLE_BANDS.flatMap((b) =>
+    [b.solidBg, b.solidFg, b.containerBg, b.containerFg].filter((v): v is string => Boolean(v)),
+  ),
+  ...SURFACE_LADDER.map((s) => s.token),
+  ...CHART_ORD.flatMap((c) => [c.bg, c.fg]),
+  ...TONE_SLOTS.map((t) => t.token),
+  ...ACCENT_SLOTS.map((a) => a.token),
+  ...TEXT_BORDER_TOKENS.map((t) => t.token),
+  ...CONTRAST_AUDIT.flatMap((p) => [p.fg, p.bg]),
+])
 
-const ELEVATIONS: Array<{ name: string; className: string }> = [
-  { name: 'shadow-control-well', className: 'shadow-control-well bg-control-well' },
-  { name: 'shadow-card', className: 'shadow-card bg-card' },
-  { name: 'shadow-1', className: 'shadow-1 bg-card' },
-  { name: 'shadow-2', className: 'shadow-2 bg-card' },
-  { name: 'shadow-3', className: 'shadow-3 bg-card' },
-  { name: 'shadow-panel', className: 'shadow-panel bg-card' },
-  { name: 'shadow-float', className: 'shadow-float bg-card' },
-]
-
-type Rgb = { r: number; g: number; b: number; a: number }
-
-function parseComputedRgb(raw: string): Rgb | null {
-  const nums = raw.match(/\d+(?:\.\d+)?/g)
-  if (!nums || nums.length < 3) return null
-  return {
-    r: Number(nums[0]),
-    g: Number(nums[1]),
-    b: Number(nums[2]),
-    a: nums.length >= 4 ? Number(nums[3]) : 1,
-  }
-}
-
-function compositeOver(fg: Rgb, bg: Rgb): Rgb {
-  const a = fg.a
-  return {
-    r: fg.r * a + bg.r * (1 - a),
-    g: fg.g * a + bg.g * (1 - a),
-    b: fg.b * a + bg.b * (1 - a),
-    a: 1,
-  }
-}
-
-function luminance(c: Rgb): number {
-  const toLin = (ch: number) => {
-    const s = ch / 255
-    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * toLin(c.r) + 0.7152 * toLin(c.g) + 0.0722 * toLin(c.b)
-}
-
-function calcContrast(fg: Rgb, bg: Rgb): number {
-  const l1 = luminance(fg)
-  const l2 = luminance(bg)
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
-}
-
-function sampleColor(token: string, probe: HTMLSpanElement): { raw: string; rgb: Rgb | null } {
-  probe.style.color = `var(${token})`
-  const computed = getComputedStyle(probe).color
-  return { raw: computed, rgb: parseComputedRgb(computed) }
+function copyToken(token: string) {
+  void navigator.clipboard?.writeText(`var(${token})`)
+  toast.success(`已复制 ${token}`)
 }
 
 type TokenSectionsProps = {
@@ -181,140 +146,273 @@ type TokenSectionsProps = {
 }
 
 export function TokenSections({ themeVersion }: TokenSectionsProps) {
-  const [resolvedColors, setResolvedColors] = useState<Record<string, string>>({})
-  const [pairRatios, setPairRatios] = useState<Record<string, number>>({})
+  const [colors, setColors] = useState<Record<string, Rgb>>({})
 
   useEffect(() => {
     const frameId = requestAnimationFrame(() => {
-      const probe = document.createElement('span')
-      probe.className = 'sr-only'
-      document.body.appendChild(probe)
-
-      const nextColors: Record<string, string> = {}
-      const rgbCache: Record<string, Rgb> = {}
-      const allTokens = new Set<string>(['--color-background'])
-      for (const group of COLOR_GROUPS) {
-        for (const item of group.items) allTokens.add(item.token)
-      }
-      for (const pair of CONTRAST_PAIRS) {
-        allTokens.add(pair.fg)
-        allTokens.add(pair.bg)
-      }
-
-      for (const token of allTokens) {
-        const { raw, rgb } = sampleColor(token, probe)
-        nextColors[token] = raw
-        if (rgb) rgbCache[token] = rgb
-      }
-
-      const baseBg = rgbCache['--color-background'] ?? { r: 255, g: 255, b: 255, a: 1 }
-      const nextRatios: Record<string, number> = {}
-      for (const pair of CONTRAST_PAIRS) {
-        const fg = rgbCache[pair.fg]
-        const bg = rgbCache[pair.bg]
-        if (fg && bg) {
-          const opaqueBg = bg.a < 1 ? compositeOver(bg, baseBg) : bg
-          const opaqueFg = fg.a < 1 ? compositeOver(fg, opaqueBg) : fg
-          nextRatios[pair.label] = calcContrast(opaqueFg, opaqueBg)
-        }
-      }
-
-      probe.remove()
-      setResolvedColors(nextColors)
-      setPairRatios(nextRatios)
+      setColors(sampleTokens(ALL_SAMPLED_TOKENS))
     })
-
     return () => cancelAnimationFrame(frameId)
   }, [themeVersion])
 
+  const baseBg: Rgb = colors['--color-background'] ?? { r: 255, g: 255, b: 255, a: 1 }
+
+  const ratioOf = (fgToken: string, bgToken: string): number | null => {
+    const fg = colors[fgToken]
+    const bg = colors[bgToken]
+    return fg && bg ? measureContrast(fg, bg, baseBg) : null
+  }
+
+  const hexOf = (token: string): string => {
+    const rgb = colors[token]
+    return rgb ? formatColorHex(rgb) : '...'
+  }
+
   return (
-    <div className="flex flex-col gap-10">
-      <section className="flex flex-col gap-6" id="tokens">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-title-lg font-medium text-on-surface">颜色 Token（实时计算值）</h2>
-          <p className="text-body-sm text-on-surface-muted">
-            直接读取当前页面 DOM 计算样式，随浅色与深色主题实时更新。
-          </p>
-        </div>
-        {COLOR_GROUPS.map((group) => (
-          <div className="flex flex-col gap-3" key={group.title}>
-            <h3 className="text-title font-medium text-on-surface">{group.title}</h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {group.items.map((item) => (
+    <>
+      <section className="flex scroll-mt-20 flex-col gap-6" id="tokens">
+        <SectionHeader
+          description="点击任一色块复制 var(--token)；色值与对比度均由浏览器实时采样。"
+          eyebrow="Color & Surface"
+          index="01"
+          title="语义色板与表面阶梯"
+        />
+
+        <SpecimenCard importPath="base.css :root / .dark" title="语义角色配对（前景 / 背景联动）">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {ROLE_BANDS.map((band) => {
+              const solidRatio = ratioOf(band.solidFg, band.solidBg)
+              const containerRatio =
+                band.containerBg && band.containerFg
+                  ? ratioOf(band.containerFg, band.containerBg)
+                  : null
+              return (
                 <div
-                  className="flex flex-col overflow-hidden rounded-md border border-hairline bg-card shadow-card"
-                  key={item.token}
+                  className="overflow-hidden rounded-md border border-hairline"
+                  key={band.family}
                 >
-                  <div
-                    className="h-14 w-full border-b border-hairline"
-                    style={{ backgroundColor: `var(${item.token})` }}
-                  />
-                  <div className="flex flex-col gap-0.5 p-2.5">
-                    <span className="text-ui font-medium text-on-surface">{item.label}</span>
-                    <code className="truncate font-mono text-caption text-on-surface-muted">
-                      {item.token}
-                    </code>
-                    <span className="truncate font-mono text-caption text-on-surface-faint">
-                      {resolvedColors[item.token] ?? '读取中'}
-                    </span>
-                  </div>
+                  <button
+                    className="flex w-full cursor-pointer flex-col gap-3 p-3.5 text-left ui-focus"
+                    onClick={() => copyToken(band.solidBg)}
+                    style={{
+                      backgroundColor: `var(${band.solidBg})`,
+                      color: `var(${band.solidFg})`,
+                    }}
+                    type="button"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ui font-medium">{band.family}</span>
+                      <span className="font-mono text-caption tabular-nums opacity-90">
+                        {solidRatio !== null ? `${solidRatio.toFixed(2)}:1` : '...'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 font-mono text-caption opacity-85">
+                      <span className="truncate">{band.solidBg}</span>
+                      <span className="shrink-0 tabular-nums">{hexOf(band.solidBg)}</span>
+                    </div>
+                  </button>
+                  {band.containerBg && band.containerFg ? (
+                    <button
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 border-t border-hairline px-3.5 py-2.5 text-left ui-focus"
+                      onClick={() => copyToken(band.containerBg as string)}
+                      style={{
+                        backgroundColor: `var(${band.containerBg})`,
+                        color: `var(${band.containerFg})`,
+                      }}
+                      type="button"
+                    >
+                      <span className="truncate font-mono text-caption">{band.containerBg}</span>
+                      <span className="shrink-0 font-mono text-caption tabular-nums opacity-90">
+                        {hexOf(band.containerBg)} ·{' '}
+                        {containerRatio !== null ? `${containerRatio.toFixed(2)}:1` : '...'}
+                      </span>
+                    </button>
+                  ) : null}
                 </div>
+              )
+            })}
+          </div>
+        </SpecimenCard>
+
+        <SpecimenCard
+          bodyClassName="p-0"
+          importPath="base.css --color-surface-*"
+          title="表面梯度阶梯条"
+        >
+          <div className="grid grid-cols-3 divide-x divide-y divide-hairline sm:grid-cols-9 sm:divide-y-0">
+            {SURFACE_LADDER.map((item) => (
+              <button
+                className="flex cursor-pointer flex-col justify-between gap-6 p-3 text-left ui-focus"
+                key={item.token}
+                onClick={() => copyToken(item.token)}
+                style={{ backgroundColor: `var(${item.token})` }}
+                type="button"
+              >
+                <span className="text-label font-medium text-on-surface">{item.label}</span>
+                <span className="font-mono text-caption text-on-surface-muted tabular-nums">
+                  {hexOf(item.token)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </SpecimenCard>
+
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <SpecimenCard
+            importPath="base.css --color-chart-ord-*"
+            title="有序图表色阶与低饱和分类色"
+          >
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-5 overflow-hidden rounded-md border border-hairline">
+                {CHART_ORD.map((item) => {
+                  const ratio = ratioOf(item.fg, item.bg)
+                  return (
+                    <button
+                      className="flex cursor-pointer flex-col gap-1 px-2.5 py-3 text-left ui-focus"
+                      key={item.bg}
+                      onClick={() => copyToken(item.bg)}
+                      style={{ backgroundColor: `var(${item.bg})`, color: `var(${item.fg})` }}
+                      type="button"
+                    >
+                      <span className="text-caption font-medium">{item.step}</span>
+                      <span className="font-mono text-caption tabular-nums opacity-90">
+                        {hexOf(item.bg)}
+                      </span>
+                      <span className="font-mono text-caption tabular-nums opacity-80">
+                        {ratio !== null ? `${ratio.toFixed(2)}:1` : '...'}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="grid grid-cols-5 overflow-hidden rounded-md border border-hairline">
+                {TONE_SLOTS.map((item) => (
+                  <button
+                    className="flex cursor-pointer flex-col gap-1 px-2.5 py-2.5 text-left ui-focus"
+                    key={item.token}
+                    onClick={() => copyToken(item.token)}
+                    style={{
+                      backgroundColor: `var(${item.token})`,
+                      color: 'var(--color-on-tone)',
+                    }}
+                    type="button"
+                  >
+                    <span className="text-caption font-medium">{item.label}</span>
+                    <span className="font-mono text-caption tabular-nums opacity-90">
+                      {hexOf(item.token)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                {ACCENT_SLOTS.map((item) => (
+                  <button
+                    className="flex ui-state cursor-pointer flex-col items-center gap-1 rounded-sm border border-hairline bg-surface p-1.5 ui-focus"
+                    key={item.token}
+                    onClick={() => copyToken(item.token)}
+                    type="button"
+                  >
+                    <span
+                      className="h-4 w-full rounded-xs"
+                      style={{ backgroundColor: `var(${item.token})` }}
+                    />
+                    <span className="text-caption text-on-surface-muted">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </SpecimenCard>
+
+          <SpecimenCard
+            bodyClassName="p-0"
+            importPath="base.css --color-on-surface / --color-code-*"
+            title="文字、边界与代码着色"
+          >
+            <div className="grid grid-cols-1 divide-y divide-hairline sm:grid-cols-2 sm:divide-x">
+              {TEXT_BORDER_TOKENS.map((item) => (
+                <button
+                  className="flex ui-state cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left ui-focus"
+                  key={item.token}
+                  onClick={() => copyToken(item.token)}
+                  type="button"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="size-4 shrink-0 rounded-full border border-hairline"
+                      style={{ backgroundColor: `var(${item.token})` }}
+                    />
+                    <div className="flex min-w-0 flex-col">
+                      <span className="text-ui text-on-surface">{item.label}</span>
+                      <code className="truncate font-mono text-caption text-on-surface-muted">
+                        {item.token}
+                      </code>
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-mono text-caption text-on-surface-faint tabular-nums">
+                    {hexOf(item.token)}
+                  </span>
+                </button>
               ))}
             </div>
-          </div>
-        ))}
+          </SpecimenCard>
+        </div>
       </section>
 
-      <section className="flex flex-col gap-4" id="contrast">
-        <h2 className="text-title-lg font-medium text-on-surface">实时 WCAG 对比度核验</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {CONTRAST_PAIRS.map((pair) => {
-            const ratio = pairRatios[pair.label]
-            const passed = ratio !== undefined && ratio >= pair.min
-            return (
-              <div
-                className="flex flex-col gap-2 rounded-md border border-hairline p-3.5"
-                key={pair.label}
-                style={{ backgroundColor: `var(${pair.bg})`, color: `var(${pair.fg})` }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-ui font-medium">{pair.label}</span>
-                  <Tag variant={passed ? 'success' : 'error'}>
-                    {ratio !== undefined ? `${ratio.toFixed(2)}:1` : '计算中'}
-                  </Tag>
+      <section className="flex scroll-mt-20 flex-col gap-6" id="contrast">
+        <SectionHeader
+          description="实时计算当前主题下 8 组关键前景与背景配对（含 color-mix 透明合成），与 pnpm lint:design 保持同一口径。"
+          eyebrow="Accessibility Audit"
+          index="02"
+          title="实时 WCAG 对比度对账表"
+        />
+
+        <SpecimenCard
+          bodyClassName="p-0"
+          importPath="scripts/check-design-system.mjs"
+          title="双主题核心对比度探针"
+        >
+          <div className="divide-y divide-hairline">
+            {CONTRAST_AUDIT.map((pair) => {
+              const ratio = ratioOf(pair.fg, pair.bg)
+              const passed = ratio !== null && ratio >= pair.min
+              return (
+                <div
+                  className="grid grid-cols-1 items-center gap-3 px-4 py-3 sm:grid-cols-[180px_1fr_110px]"
+                  key={pair.label}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-7 w-11 shrink-0 items-center justify-center rounded-xs border border-hairline font-mono text-caption font-medium"
+                      style={{
+                        backgroundColor: `var(${pair.bg})`,
+                        color: `var(${pair.fg})`,
+                      }}
+                    >
+                      Aa
+                    </span>
+                    <span className="text-ui font-medium text-on-surface">{pair.label}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-caption text-on-surface-muted">
+                    <span>{pair.fg}</span>
+                    <span className="text-on-surface-faint">on</span>
+                    <span>{pair.bg}</span>
+                  </div>
+                  <div className="flex items-center justify-start gap-2 sm:justify-end">
+                    <span className="font-mono text-caption text-on-surface-faint tabular-nums">
+                      ≥{pair.min.toFixed(1)}
+                    </span>
+                    <Tag variant={passed ? 'success' : 'error'}>
+                      <span className="font-mono tabular-nums">
+                        {ratio !== null ? `${ratio.toFixed(2)}:1` : '...'}
+                      </span>
+                    </Tag>
+                  </div>
                 </div>
-                <span className="font-mono text-caption opacity-85">{pair.fg}</span>
-                <span className="font-mono text-caption opacity-85">{pair.bg}</span>
-              </div>
-            )
-          })}
-        </div>
+              )
+            })}
+          </div>
+        </SpecimenCard>
       </section>
-
-      <section className="flex flex-col gap-4" id="typography">
-        <h2 className="text-title-lg font-medium text-on-surface">字阶与海拔材质</h2>
-        <div className="flex flex-col divide-y divide-hairline rounded-md border border-hairline bg-card px-4">
-          {TYPE_SCALE.map((item) => (
-            <div
-              className="flex flex-wrap items-baseline justify-between gap-4 py-3"
-              key={item.name}
-            >
-              <code className="font-mono text-label text-on-surface-muted">text-{item.name}</code>
-              <span className={`${item.className} text-on-surface`}>{item.sample}</span>
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
-          {ELEVATIONS.map((item) => (
-            <div
-              className={`flex h-20 items-center justify-center rounded-md border border-hairline p-3 text-center ${item.className}`}
-              key={item.name}
-            >
-              <code className="font-mono text-caption text-on-surface-variant">{item.name}</code>
-            </div>
-          ))}
-        </div>
-      </section>
-    </div>
+    </>
   )
 }
