@@ -218,14 +218,14 @@ class Seed:
                 cache_read: int,
                 cache_write: int,
                 output: int,
-                last_at: datetime,
+                at: datetime,
             ) -> None:
                 await conn.execute(
                     text(
                         "INSERT INTO agent_runtime.conversation_usage (conversation_id, model_name,"
                         " requests, input_tokens, cache_read_tokens, cache_write_tokens,"
-                        " output_tokens, first_at, last_at)"
-                        " VALUES (:cid, :model, :requests, :inp, :cr, :cw, :out, :at, :at)"
+                        " output_tokens, recorded_at)"
+                        " VALUES (:cid, :model, :requests, :inp, :cr, :cw, :out, :at)"
                     ),
                     dict(
                         cid=str(conversation_id),
@@ -235,7 +235,7 @@ class Seed:
                         cr=cache_read,
                         cw=cache_write,
                         out=output,
-                        at=last_at,
+                        at=at,
                     ),
                 )
 
@@ -286,7 +286,7 @@ class Seed:
                 cache_read=500,
                 cache_write=100,
                 output=200,
-                last_at=ago(minutes=45),
+                at=ago(minutes=45),
             )
             await usage(
                 self.c1,
@@ -296,7 +296,7 @@ class Seed:
                 cache_read=0,
                 cache_write=0,
                 output=50,
-                last_at=ago(minutes=44),
+                at=ago(minutes=44),
             )
 
             await conversation(
@@ -352,7 +352,7 @@ class Seed:
                 cache_read=100,
                 cache_write=0,
                 output=60,
-                last_at=ago(hours=28),
+                at=ago(hours=28),
             )
 
             await conversation(
@@ -689,7 +689,7 @@ async def test_forks_count_like_any_conversation_but_non_video_or_cut_records_do
             },
         )
         await plant.prompt(fork_id, user_name=SARA, at=at)
-        await plant.usage(fork_id, tokens=900, last_at=at, model="test-model", requests=9)
+        await plant.usage(fork_id, tokens=900, at=at, model="test-model", requests=9)
         await plant.download(fork_video, user_id=seed.sara)
 
     with_fork = await reports.overall(Scope(since=EVER))

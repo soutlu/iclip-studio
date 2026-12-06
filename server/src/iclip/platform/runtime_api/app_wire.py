@@ -254,16 +254,17 @@ class RunStatOut(Envelope):
 
 
 class UsageStatOut(Envelope):
-    """一段会话在一个模型上的累计用量；时间窗看 ``last_at``。"""
+    """一段会话在一个模型上、一个整点小时里的用量合计：``hour`` 是这一小时的起点（UTC 整点），
+    ``requests`` 与各项 token 是这一小时里各次模型调用之和。时间窗看 ``hour``。"""
 
     session_id: uuid.UUID
     model_name: str
+    hour: datetime
     requests: int
     input_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
     output_tokens: int
-    last_at: datetime
 
 
 class SessionStatOut(Envelope):

@@ -476,7 +476,7 @@ export function CostSection({ id, overview }: SectionProps) {
           )}
         </Panel>
         <Panel>
-          <MiniHead info="一段对话的用量按其最后一次记账的时刻归入对应日期" title="token 消耗" />
+          <MiniHead info="用量按每次模型调用发生的时刻归入对应日期" title="token 消耗" />
           <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-label text-on-surface-muted">
             {TOKEN_PARTS.map((part) => (
               <LegendItem key={part.name} marks={<Mark color={part.color} kind="swatch" />}>

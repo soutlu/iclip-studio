@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.domains.audit.executions import SortValue
+from iclip.domains.audit.executions import SortValue, decode_execution_cursor
 from iclip.domains.audit.models import ExecutionSort, Scope, SortOrder
 from iclip.domains.audit.schemas import AuditExecutionsOut, ExecutionOut
 from iclip.domains.audit.service import AuditService
@@ -51,7 +51,7 @@ async def delivered(
         created_at=at,
         finished_at=at + timedelta(minutes=5),
     )
-    await plant.usage(conversation_id, tokens=tokens, last_at=at + timedelta(minutes=6))
+    await plant.usage(conversation_id, tokens=tokens, at=at + timedelta(minutes=6))
     return conversation_id
 
 
@@ -97,7 +97,7 @@ async def plant_sortable(
                 ended_at=start + timedelta(minutes=1),
             )
         for conversation_id, tokens in ((e1, 500), (e2, 100), (e3, 300), (e6, 200)):
-            await plant.usage(conversation_id, tokens=tokens, last_at=BASE - timedelta(hours=1))
+            await plant.usage(conversation_id, tokens=tokens, at=BASE - timedelta(hours=1))
 
     return {
         "start": dict(zip((e1, e2, e3, e4, e5, e6), created, strict=True)),
@@ -191,7 +191,7 @@ async def test_attribution_successful_takes_only_and_draft_to_1080p_rules(
             created_at=ago(hours=1),
             finished_at=ago(hours=1) + timedelta(minutes=5),
         )
-        await plant.usage(b, tokens=700, last_at=ago(minutes=30))
+        await plant.usage(b, tokens=700, at=ago(minutes=30))
 
         # Only completed takes count as shots/attempts
         mixed = await plant.conversation(sara, at=ago(hours=5))
@@ -315,7 +315,7 @@ async def test_spend_baseline_is_off_without_delivery_and_window_wide_with_deliv
         sara, derek = await plant.user(SARA), await plant.user(DEREK)
         chat = await plant.conversation(sara, at=ago(hours=3))
         await plant.turn(chat, user_name=SARA, started_at=ago(hours=3), ended_at=ago(hours=2))
-        await plant.usage(chat, tokens=10_000_000, last_at=ago(hours=2))
+        await plant.usage(chat, tokens=10_000_000, at=ago(hours=2))
 
     no_delivery = await service.executions(since=SINCE)
     assert no_delivery.thresholds.spend_tokens is None
@@ -459,7 +459,7 @@ async def test_retry_stuck_task_stuck_and_anomaly_order(
                 created_at=ago(hours=18),
                 submitted_at=ago(hours=18),
             )
-            await plant.usage(cid, tokens=tokens, last_at=ago(hours=18))
+            await plant.usage(cid, tokens=tokens, at=ago(hours=18))
         for hours in (17, 16):
             sibling = await plant.conversation(sara, at=ago(hours=hours), task_id=task_id)
             await plant.turn(sibling, user_name=SARA, started_at=ago(hours=hours), ended_at=None)
@@ -473,3 +473,53 @@ async def test_retry_stuck_task_stuck_and_anomaly_order(
     ]
     assert (first.total, first.flagged) == (10, 4)
     assert first.thresholds.spend_tokens == pytest.approx((6000 + 5000 + 60) / 7 * 3)
+
+
+async def test_execution_usage_sums_each_model_across_hours(
+    engine: AsyncEngine, service: AuditService
+) -> None:
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        chat = await plant.conversation(sara, at=ago(hours=5))
+        await plant.turn(chat, user_name=SARA, started_at=ago(hours=5), ended_at=ago(hours=4))
+        for model, tokens, requests, hours in (
+            ("m-a", 100, 1, 4),
+            ("m-a", 30, 2, 2),
+            ("m-b", 7, 4, 4),
+        ):
+            await plant.usage(
+                chat, tokens=tokens, at=ago(hours=hours), model=model, requests=requests
+            )
+
+    page = await service.executions(since=SINCE, sort="tokens", limit=1)
+    [row] = page.items
+    assert [(u.model_name, u.usage.requests, u.usage.total_tokens) for u in row.usage] == [
+        ("m-a", 3, 130),
+        ("m-b", 4, 7),
+    ]
+    assert page.next_cursor is not None
+    assert decode_execution_cursor(page.next_cursor, sort="tokens", order="desc").value == 137
+
+
+async def test_usage_fetched_by_window_and_by_conversation_counts_each_hour_once(
+    engine: AsyncEngine, service: AuditService
+) -> None:
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        chat = await plant.conversation(sara, at=ago(hours=10))
+        await plant.video(
+            chat, owner=sara, shot=1, created_at=ago(hours=10), finished_at=ago(hours=9)
+        )
+        for tokens, hours in ((100, 8), (30, 6), (7, 1)):
+            await plant.usage(chat, tokens=tokens, at=ago(hours=hours))
+
+    page = await service.executions(since=SINCE, until=ago(hours=4))
+    [row] = page.items
+    # 明细是这段对话的全量（含窗口之后的那一小时）；阈值只算窗口内的两小时。
+    assert [(u.model_name, u.usage.requests, u.usage.total_tokens) for u in row.usage] == [
+        ("m-a", 3, 137)
+    ]
+    assert row.metrics.usage.total_tokens == 137
+    assert page.thresholds.spend_tokens == 130 * 3

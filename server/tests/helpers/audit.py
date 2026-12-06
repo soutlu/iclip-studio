@@ -300,7 +300,7 @@ class Plant:
         conversation_id: uuid.UUID,
         *,
         tokens: int,
-        last_at: datetime,
+        at: datetime,
         model: str = "m-a",
         requests: int = 1,
     ) -> None:
@@ -308,15 +308,15 @@ class Plant:
             text(
                 "INSERT INTO agent_runtime.conversation_usage (conversation_id, model_name,"
                 " requests, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens,"
-                " first_at, last_at)"
-                " VALUES (:conversation_id, :model, :requests, :tokens, 0, 0, 0, :at, :at)"
+                " recorded_at)"
+                " VALUES (:conversation_id, :model, :requests, :tokens, 0, 0, 0, :at)"
             ),
             {
                 "conversation_id": str(conversation_id),
                 "model": model,
                 "requests": requests,
                 "tokens": tokens,
-                "at": last_at,
+                "at": at,
             },
         )
 

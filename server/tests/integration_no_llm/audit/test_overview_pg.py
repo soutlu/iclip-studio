@@ -327,7 +327,7 @@ async def test_daily_overview_dedupes_deliveries_and_fetches_each_runtime_fact_o
             await plant.video(
                 cid, owner=sara, shot=1, created_at=at, finished_at=at + timedelta(minutes=5)
             )
-            await plant.usage(cid, tokens=100, last_at=at + timedelta(minutes=6))
+            await plant.usage(cid, tokens=100, at=at + timedelta(minutes=6))
         chat = await plant.conversation(sara, at=local(DAY0 - timedelta(days=7)))
         for day, name in [
             (0, SARA),
@@ -620,3 +620,31 @@ async def test_daily_and_hourly_people_rank_dedupe_and_window_filter(
     )
     assert [pt.period_start for pt in only_sara.trend] == [p_local(0, h) for h in range(10, 14)]
     assert [pt.deliveries for pt in only_sara.trend] == [0, 0, 1, 0]
+
+
+async def test_usage_lands_on_the_day_of_each_call(
+    engine: AsyncEngine, reports: FreshReports
+) -> None:
+    day1, day2, day3 = (DAY0 + timedelta(days=offset) for offset in range(3))
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        chat = await plant.conversation(sara, at=local(day1, 8))
+        for tokens, requests, at in (
+            (100, 1, local(day1, 10)),
+            (7, 1, local(day1, 23, 50)),
+            (30, 3, local(day2, 0, 10)),
+        ):
+            await plant.usage(chat, tokens=tokens, at=at, requests=requests)
+
+    days = await reports.by_period(
+        Scope(since=local(day1), until=local(day3)), bucket="day", timezone="Asia/Singapore"
+    )
+    assert [
+        (d.period_start, d.metrics.usage.total_tokens, d.metrics.usage.requests) for d in days
+    ] == [
+        (local(day1), 107, 2),
+        (local(day2), 30, 3),
+    ]
+    first_day = await reports.overall(Scope(since=local(day1), until=local(day2)))
+    assert (first_day.usage.total_tokens, first_day.usage.requests) == (107, 2)

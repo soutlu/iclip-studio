@@ -170,9 +170,9 @@ _TAKES: Final = """
                           ORDER BY v.finished_at DESC, v.id DESC)"""
 
 _USAGE: Final = f"""
-    SELECT p.conversation_id, p.user_name, p.task_id, f.model_name,
+    SELECT p.conversation_id, p.user_name, p.task_id, f.model_name, f.hour,
            f.requests, f.input_tokens, f.cache_read_tokens, f.cache_write_tokens,
-           f.output_tokens, f.last_at
+           f.output_tokens
     FROM {USAGE_FACTS}
     JOIN person p ON p.conversation_id = f.conversation_id"""
 
@@ -299,7 +299,7 @@ usage_metrics AS (
            sum(u.output_tokens) AS output_tokens
     FROM usage_rows u
     WHERE TRUE
-    {_WINDOW.format(anchor="u.last_at")}
+    {_WINDOW.format(anchor="u.hour")}
     {_FILTERS.format(t="u")}
     GROUP BY 1
 ),
@@ -372,7 +372,7 @@ _DIMENSIONS: Final[Mapping[str, _Dimension]] = {
         _BUCKET.format(anchor="r.created_at"),
         _BUCKET.format(anchor="a.started_at"),
         _BUCKET.format(anchor="y.delivered_at"),
-        _BUCKET.format(anchor="u.last_at"),
+        _BUCKET.format(anchor="u.hour"),
         axis=_PERIOD_AXIS,
     ),
 }
@@ -561,10 +561,15 @@ ORDER BY s.conversation_id, s.shot
 """)
 
 _USAGE_OF: Final = text("""
-SELECT u.conversation_id, u.model_name, u.requests, u.input_tokens,
-       u.cache_read_tokens, u.cache_write_tokens, u.output_tokens
+SELECT u.conversation_id, u.model_name,
+       sum(u.requests) AS requests,
+       sum(u.input_tokens) AS input_tokens,
+       sum(u.cache_read_tokens) AS cache_read_tokens,
+       sum(u.cache_write_tokens) AS cache_write_tokens,
+       sum(u.output_tokens) AS output_tokens
 FROM usage_rows u
 WHERE u.conversation_id = ANY(CAST(:ids AS uuid[]))
+GROUP BY u.conversation_id, u.model_name
 ORDER BY u.conversation_id, u.model_name
 """)
 

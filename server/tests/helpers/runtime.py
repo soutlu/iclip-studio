@@ -67,7 +67,9 @@ DEAD = "w-dead"
 
 
 class _DiscardingUsageStore:
-    async def add(self, *, conversation_id: str, model_name: str, usage: StepUsage) -> None:
+    async def add(
+        self, *, conversation_id: str, model_name: str, usage: StepUsage, run_id: str | None
+    ) -> None:
         return None
 
 
