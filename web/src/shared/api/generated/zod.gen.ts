@@ -3341,6 +3341,7 @@ export const zMetricsOut = z.object({
   oneTakeRate: z.number().nullable(),
   oneTakeShots: z.int(),
   producers: z.int(),
+  ratedVideos: z.int(),
   runs: z.int(),
   shots: z.int(),
   tokensPerDelivery: z.number().nullable(),

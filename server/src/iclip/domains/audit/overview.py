@@ -210,9 +210,9 @@ def _moving_averages(
     shots = [cell.metrics for cell in cells[shots_lo : index + 1]]
     shot_count = sum(m.shots for m in shots)
 
-    videos_lo = _widen_to_samples(cells, base, index, VIDEO_SAMPLES, lambda m: m.completed_videos)
-    videos = [cell.metrics for cell in cells[videos_lo : index + 1]]
-    video_count = sum(m.completed_videos for m in videos)
+    rated_lo = _widen_to_samples(cells, base, index, VIDEO_SAMPLES, lambda m: m.rated_videos)
+    rated = [cell.metrics for cell in cells[rated_lo : index + 1]]
+    rated_count = sum(m.rated_videos for m in rated)
 
     cycle_lo = _widen_to_samples(
         cells, base, index, CYCLE_SAMPLES, lambda m: _count(m.active_cycle_seconds)
@@ -239,8 +239,8 @@ def _moving_averages(
             shots_lo, sum(m.one_take_shots for m in shots) / shot_count if shot_count else None
         ),
         effective_rate=average(
-            videos_lo,
-            sum(m.downloaded_videos for m in videos) / video_count if video_count else None,
+            rated_lo,
+            sum(m.downloaded_videos for m in rated) / rated_count if rated_count else None,
         ),
         active_cycle_seconds=average(
             cycle_lo,

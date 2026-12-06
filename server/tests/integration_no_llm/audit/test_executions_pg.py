@@ -265,14 +265,14 @@ async def test_a_1080p_made_from_a_draft_is_a_take_but_not_another_attempt(
 
     rows = by_id(await service.executions(since=SINCE))
     overall = await reports.overall(Scope(since=SINCE))
-    # 样片与它转出的 1080p 各算一条，只下载 1080p 不连带样片。
+    # 样片与它转出的 1080p 各算一条，只下载 1080p 时样片也算下载过。
     drafted = rows[conversation_id]
     assert [(s.shot, s.attempts, s.one_take) for s in drafted.shots] == [(1, 1, True)]
     assert (
         drafted.metrics.completed_videos,
         drafted.metrics.downloaded_videos,
         drafted.metrics.effective_rate,
-    ) == (2, 1, 0.5)
+    ) == (2, 2, 1.0)
     # 同一镜成功两条、只下载其中一条，按条算是 1 / 2。
     assert [(s.shot, s.attempts, s.one_take) for s in rows[retried].shots] == [(2, 2, False)]
     assert (rows[retried].metrics.downloaded_videos, rows[retried].metrics.effective_rate) == (
@@ -282,7 +282,7 @@ async def test_a_1080p_made_from_a_draft_is_a_take_but_not_another_attempt(
     assert (overall.shots, overall.attempts, overall.one_take_shots) == (2, 3, 1)
     assert (overall.completed_videos, overall.downloaded_videos, overall.length_seconds) == (
         4,
-        2,
+        3,
         10.0,
     )
 

@@ -154,16 +154,18 @@ class Plant:
         title: str | None = None,
         deleted_at: datetime | None = None,
         forked_from: uuid.UUID | None = None,
+        api_key_id: uuid.UUID | None = None,
     ) -> uuid.UUID:
         conversation_id = uuid.uuid4()
         await self._conn.execute(
             text(
                 "INSERT INTO iclip.conversations (id, owner_user_id, agent_id, title, task_id,"
-                " created_at, updated_at, deleted_at, forked_from, fork_turn)"
+                " created_at, updated_at, deleted_at, forked_from, fork_turn, api_key_id)"
                 " VALUES (:id, :owner, 'agent', :title, :task_id, :at, :at, :deleted_at,"
-                " :forked_from, :fork_turn)"
+                " :forked_from, :fork_turn, :api_key_id)"
             ),
             {
+                "api_key_id": api_key_id,
                 "id": conversation_id,
                 "owner": owner,
                 "title": title or f"对话 {conversation_id}",
@@ -246,6 +248,7 @@ class Plant:
         status: str = STATUS_COMPLETED,
         duration_ms: int | None = None,
         draft_of: uuid.UUID | None = None,
+        api_key_id: uuid.UUID | None = None,
     ) -> uuid.UUID:
         video_id = uuid.uuid4()
         request: dict[str, Any] = {"model": "m", "prompt": "p", "user_name": self._names[owner]}
@@ -255,13 +258,14 @@ class Plant:
             text(
                 "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id, kind,"
                 " operation, provider, request, status, shot_index, output, created_at,"
-                " submitted_at, finished_at)"
+                " submitted_at, finished_at, api_key_id)"
                 " VALUES (:id, :owner, :conversation_id, :kind, :operation, 'test',"
                 " CAST(:request AS jsonb), :status, :shot, CAST(:output AS jsonb), :created_at,"
-                " :submitted_at, :finished_at)"
+                " :submitted_at, :finished_at, :api_key_id)"
             ),
             {
                 "id": video_id,
+                "api_key_id": api_key_id,
                 "owner": owner,
                 "conversation_id": conversation_id,
                 "kind": KIND_VIDEO,

@@ -107,6 +107,7 @@ type Cell = {
   orphans: number
   completedVideos: number
   downloadedVideos: number
+  ratedVideos: number
   shots: number
   attempts: number
   oneTakeShots: number
@@ -142,6 +143,7 @@ const emptyCell = (): Cell => ({
   orphans: 0,
   completedVideos: 0,
   downloadedVideos: 0,
+  ratedVideos: 0,
   shots: 0,
   attempts: 0,
   oneTakeShots: 0,
@@ -173,6 +175,7 @@ const addCell = (into: Cell, from: Cell) => {
   into.orphans += from.orphans
   into.completedVideos += from.completedVideos
   into.downloadedVideos += from.downloadedVideos
+  into.ratedVideos += from.ratedVideos
   into.shots += from.shots
   into.attempts += from.attempts
   into.oneTakeShots += from.oneTakeShots
@@ -244,6 +247,7 @@ const simulateConversation = (
       succeeded += 1
       const upstream = 190 * Math.exp(0.45 * (random() - 0.5) * 2)
       cell.completedVideos += 1
+      cell.ratedVideos += 1
       cell.upstream.total += upstream
       cell.upstream.count += 1
       if (withLength) {
@@ -370,12 +374,13 @@ const metricsOf = (cell: Cell): Metrics => {
     deliveries,
     discardedLengthSeconds: cell.discarded,
     downloadedVideos: cell.downloadedVideos,
-    effectiveRate: ratio(cell.downloadedVideos, cell.completedVideos),
+    effectiveRate: ratio(cell.downloadedVideos, cell.ratedVideos),
     lengthSeconds: cell.lengthSeconds,
     lengthVideos: cell.lengthVideos,
     oneTakeRate: ratio(cell.oneTakeShots, cell.shots),
     oneTakeShots: cell.oneTakeShots,
     producers: bitCount(cell.producers),
+    ratedVideos: cell.ratedVideos,
     runs: cell.runs,
     shots: cell.shots,
     tokensPerDelivery: ratio(totalTokensOf(cell), deliveries),
@@ -448,7 +453,7 @@ const movingAveragesOf = (
   const shots = sampledWindow((cell) => cell.shots, 30, days, end, context)
   const deliveries = sampledWindow(deliveriesOf, 10, days, end, context)
   const cycles = sampledWindow((cell) => cell.activeCycle.count, 10, days, end, context)
-  const completed = sampledWindow((cell) => cell.completedVideos, 30, days, end, context)
+  const rated = sampledWindow((cell) => cell.ratedVideos, 30, days, end, context)
   const videos = sampledWindow((cell) => cell.upstream.count, 30, days, end, context)
   const perDelivery = (pick: (cell: Cell) => number) =>
     averageOf(ratio(pick(deliveries.cell), deliveriesOf(deliveries.cell)), deliveries.from, end)
@@ -465,8 +470,8 @@ const movingAveragesOf = (
     cacheWriteTokensPerDelivery: perDelivery((cell) => cell.cacheWrite),
     deliveries: count(deliveriesOf),
     effectiveRate: averageOf(
-      ratio(completed.cell.downloadedVideos, completed.cell.completedVideos),
-      completed.from,
+      ratio(rated.cell.downloadedVideos, rated.cell.ratedVideos),
+      rated.from,
       end,
     ),
     inputTokensPerDelivery: perDelivery((cell) => cell.input),
@@ -604,6 +609,7 @@ export const emptyAuditMetrics = (): Metrics => ({
   oneTakeRate: null,
   oneTakeShots: 0,
   producers: 0,
+  ratedVideos: 0,
   runs: 0,
   shots: 0,
   tokensPerDelivery: null,

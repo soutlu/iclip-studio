@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 from pydantic.alias_generators import to_camel
 
 from iclip.domains.audit.models import ExecutionAnomalyKind, OverviewBucket
@@ -61,6 +61,7 @@ class MetricsOut(CamelModel):
 
     completed_videos: int
     downloaded_videos: int
+    rated_videos: int = Field(description="参与有效率的完成视频条数；API Key 提交的视频不参与。")
     delivered_tasks: int
     delivered_orphan_conversations: int
     producers: int
@@ -101,9 +102,12 @@ class MetricsOut(CamelModel):
     @computed_field
     @property
     def effective_rate(self) -> float | None:
-        """视频有效率：完成的视频里有人下载过的条数占完成视频条数的比例。"""
+        """视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。
 
-        return self.downloaded_videos / self.completed_videos if self.completed_videos else None
+        API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
+        """
+
+        return self.downloaded_videos / self.rated_videos if self.rated_videos else None
 
     @computed_field
     @property
@@ -114,6 +118,7 @@ class MetricsOut(CamelModel):
 EMPTY_METRICS: Final = MetricsOut(
     completed_videos=0,
     downloaded_videos=0,
+    rated_videos=0,
     delivered_tasks=0,
     delivered_orphan_conversations=0,
     producers=0,

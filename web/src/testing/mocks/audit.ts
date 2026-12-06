@@ -213,6 +213,7 @@ const draftOf = (index: number, now: number, identity?: Identity): Omit<Executio
     oneTakeRate: ratio(oneTakeShots, shotCount),
     oneTakeShots,
     producers: delivered ? 1 : 0,
+    ratedVideos: completed,
     runs,
     shots: shotCount,
     tokensPerDelivery: delivered ? totalUsage.totalTokens : null,
@@ -310,7 +311,7 @@ const metricsOf = (drafts: readonly Omit<Execution, 'anomalies'>[]): Metrics => 
     downloadedVideos: sum((m) => m.downloadedVideos),
     effectiveRate: ratio(
       sum((m) => m.downloadedVideos),
-      sum((m) => m.completedVideos),
+      sum((m) => m.ratedVideos),
     ),
     oneTakeRate: ratio(
       sum((m) => m.oneTakeShots),
@@ -318,6 +319,7 @@ const metricsOf = (drafts: readonly Omit<Execution, 'anomalies'>[]): Metrics => 
     ),
     oneTakeShots: sum((m) => m.oneTakeShots),
     producers: deliveries === 0 ? 0 : 1,
+    ratedVideos: sum((m) => m.ratedVideos),
     runs: sum((m) => m.runs),
     shots,
     tokensPerDelivery: ratio(usage.totalTokens, deliveries),

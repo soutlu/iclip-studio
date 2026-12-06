@@ -4196,7 +4196,9 @@ export type MetricsOut = {
   /**
    * Effectiverate
    *
-   * 视频有效率：完成的视频里有人下载过的条数占完成视频条数的比例。
+   * 视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。
+   *
+   * API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
    */
   readonly effectiveRate: number | null
   /**
@@ -4221,6 +4223,12 @@ export type MetricsOut = {
    * Producers
    */
   producers: number
+  /**
+   * Ratedvideos
+   *
+   * 参与有效率的完成视频条数；API Key 提交的视频不参与。
+   */
+  ratedVideos: number
   /**
    * Runs
    */

@@ -52,16 +52,18 @@ _VIDEO_JOBS: Final = """
 _DELIVERED: Final = "(g.status = 'completed' AND g.finished_at IS NOT NULL)"
 
 _VIDEOS: Final = f"""
-    SELECT g.id, g.conversation_id, g.status, g.created_at, g.submitted_at, g.finished_at,
-           (g.output ->> 'duration_ms')::int AS duration_ms,
-           {_DELIVERED} AS delivered,
-           g.id IN (SELECT r.job_id FROM iclip.video_generation_report r WHERE r.downloaded)
-               AS downloaded,
-           g.shot_index AS shot,
-           u.username AS user_name,
-           c.task_id,
-           g.request ->> 'draft_job_id' IS NOT NULL AS from_draft
-    {_VIDEO_JOBS}"""
+    SELECT j.*, r.downloaded
+    FROM (
+        SELECT g.id, g.conversation_id, g.status, g.created_at, g.submitted_at, g.finished_at,
+               (g.output ->> 'duration_ms')::int AS duration_ms,
+               {_DELIVERED} AS delivered,
+               g.shot_index AS shot,
+               u.username AS user_name,
+               c.task_id,
+               g.request ->> 'draft_job_id' IS NOT NULL AS from_draft
+        {_VIDEO_JOBS}
+    ) j
+    LEFT JOIN iclip.video_generation_report r ON r.job_id = j.id"""
 
 _PERSON: Final = f"""
     WITH latest_video_owner AS (
@@ -221,6 +223,7 @@ completed AS (
     SELECT {{k_video}} AS k,
            count(*) AS completed_videos,
            count(*) FILTER (WHERE v.downloaded) AS downloaded_videos,
+           count(*) FILTER (WHERE v.downloaded IS NOT NULL) AS rated_videos,
            count(DISTINCT v.task_id) AS delivered_tasks,
            count(DISTINCT v.conversation_id) FILTER (WHERE v.task_id IS NULL)
                AS delivered_orphan_conversations,
@@ -296,7 +299,7 @@ keys AS (
     UNION SELECT k FROM usage_metrics{{axis}}
 )
 SELECT keys.k,
-       c.completed_videos, c.downloaded_videos, c.delivered_tasks,
+       c.completed_videos, c.downloaded_videos, c.rated_videos, c.delivered_tasks,
        c.delivered_orphan_conversations, c.producers,
        c.length_videos, c.length_seconds, c.discarded_length_seconds,
        {_spread_columns("c", "upstream")},
@@ -597,6 +600,7 @@ def _metrics_of(row: RowMapping) -> MetricsOut:
     return MetricsOut(
         completed_videos=_int(row["completed_videos"]),
         downloaded_videos=_int(row["downloaded_videos"]),
+        rated_videos=_int(row["rated_videos"]),
         delivered_tasks=_int(row["delivered_tasks"]),
         delivered_orphan_conversations=_int(row["delivered_orphan_conversations"]),
         producers=_int(row["producers"]),

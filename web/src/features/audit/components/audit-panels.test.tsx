@@ -84,11 +84,12 @@ describe('OverviewPanel', () => {
     const prev = {
       activeCycleSeconds: cyc(7200, 10),
       attemptsPerShot: 3,
-      completedVideos: 40,
+      completedVideos: 44,
       deliveries: 10,
       downloadedVideos: 22,
       effectiveRate: 0.55,
-      // 镜数不到 30：有效率的环比只看完成视频条数够不够。
+      ratedVideos: 40,
+      // 镜数不到 30：有效率的环比只看参与有效率的条数够不够。
       shots: 20,
       tokensPerDelivery: 1_800_000,
     }
@@ -96,13 +97,14 @@ describe('OverviewPanel', () => {
       ...prev,
       activeCycleSeconds: cyc(3600, 10),
       attemptsPerShot: 1.5,
-      completedVideos: 50,
+      completedVideos: 55,
       deliveries: 12,
       discardedLengthSeconds: 30,
       downloadedVideos: 31,
       effectiveRate: 0.62,
       lengthSeconds: 120,
       lengthVideos: 12,
+      ratedVideos: 50,
       tokensPerDelivery: 900_000,
     }
     const full = await renderOverview(
