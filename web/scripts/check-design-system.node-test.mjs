@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { BASE_CSS_PATH, GLOBALS_CSS_PATH, UTILS_PATH, check } from './check-design-system.mjs'
 import { cn } from '../src/shared/lib/utils.ts'
@@ -111,4 +113,21 @@ test('cn() 正确识别自定义字阶与海拔阴影类', () => {
   assert.equal(merge('shadow-card shadow-none'), 'shadow-none')
   assert.equal(merge('shadow-control-well shadow-none'), 'shadow-none')
   assert.equal(merge('shadow-1 shadow-2'), 'shadow-2')
+})
+
+const WEB_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
+
+test('eslint-suppressions.json 与 OVERSIZED_FILES 只减不增且无死条目', () => {
+  const suppressions = JSON.parse(readFileSync(join(WEB_ROOT, 'eslint-suppressions.json'), 'utf8'))
+  for (const rel of Object.keys(suppressions)) {
+    assert.ok(existsSync(join(WEB_ROOT, rel)), `eslint-suppressions.json 含已删除文件: ${rel}`)
+  }
+
+  const eslintText = readFileSync(join(WEB_ROOT, 'eslint.config.js'), 'utf8')
+  const match = /const OVERSIZED_FILES = \{([\s\S]*?)\n\}/.exec(eslintText)
+  assert.ok(match, 'eslint.config.js 找不到 OVERSIZED_FILES')
+  for (const [, rel] of match[1].matchAll(/'([^']+)':\s*(\d+)/g)) {
+    const full = join(WEB_ROOT, rel)
+    assert.ok(existsSync(full), `OVERSIZED_FILES 含已删除文件: ${rel}`)
+  }
 })

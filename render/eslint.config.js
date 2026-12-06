@@ -6,9 +6,16 @@ export default tseslint.config(
   { ignores: ['dist', '.cache', 'node_modules'] },
   {
     files: ['**/*.{ts,mjs,js}'],
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
+    },
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: { globals: globals.node },
     rules: {
+      '@typescript-eslint/ban-ts-comment': [
+        'error',
+        { 'ts-ignore': true, 'ts-nocheck': true, 'ts-expect-error': 'allow-with-description' },
+      ],
       'no-restricted-syntax': [
         'error',
         {

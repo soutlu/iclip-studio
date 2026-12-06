@@ -68,6 +68,29 @@ def test_no_private_imports_from_src() -> None:
     assert not violations, f"测试不导入 _ 开头的私有符号，改从公开入口测: {sorted(violations)}"
 
 
+_SINGLE_UNDERSCORE = re.compile(r"^_(?!_)")
+
+
+def test_no_private_monkeypatch() -> None:
+    violations: list[str] = []
+    for path in _python_files():
+        if path.name == "conftest.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            if node.func.attr != "setattr":
+                continue
+            if not (isinstance(node.func.value, ast.Name) and node.func.value.id == "monkeypatch"):
+                continue
+            if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant):
+                attr = node.args[1].value
+                if isinstance(attr, str) and _SINGLE_UNDERSCORE.match(attr):
+                    violations.append(f"{_rel(path)}:{node.lineno} {attr}")
+    assert not violations, "测试禁止 monkeypatch 以 _ 开头的私有属性:\n" + "\n".join(violations)
+
+
 def test_no_in_memory_or_fake_repositories() -> None:
     in_memory_classes = sorted(
         f"{_rel(path)}:{node.name}"

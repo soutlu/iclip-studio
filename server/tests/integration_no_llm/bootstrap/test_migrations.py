@@ -31,11 +31,17 @@ _MODULE_METADATA: tuple[MetaData, ...] = (
 )
 
 
-def _columns_in_db(sync_conn: Any) -> dict[str, set[str]]:
+def _columns_in_db(sync_conn: Any) -> dict[str, dict[str, Any]]:
     inspector = inspect(sync_conn)
     return {
         f"{DB_SCHEMA}.{table}": {
-            column["name"] for column in inspector.get_columns(table, schema=DB_SCHEMA)
+            "columns": {
+                column["name"]: column["nullable"]
+                for column in inspector.get_columns(table, schema=DB_SCHEMA)
+            },
+            "primary_key": tuple(
+                inspector.get_pk_constraint(table, schema=DB_SCHEMA)["constrained_columns"]
+            ),
         }
         for table in inspector.get_table_names(schema=DB_SCHEMA)
         if table != "alembic_version"
@@ -51,7 +57,10 @@ async def test_alembic_head_matches_orm_metadata(migrated_pg: str) -> None:
         await engine.dispose()
 
     expected = {
-        table.fullname: {column.name for column in table.columns}
+        table.fullname: {
+            "columns": {column.name: column.nullable for column in table.columns},
+            "primary_key": tuple(column.name for column in table.primary_key.columns),
+        }
         for metadata in _MODULE_METADATA
         for table in metadata.tables.values()
     }

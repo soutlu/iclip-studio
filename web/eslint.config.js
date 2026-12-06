@@ -131,6 +131,15 @@ const NO_RENDER_HOOK = {
   selector: 'CallExpression[callee.name="renderHook"]',
   message: '业务模块的 Hook 经界面测：挂出用它的组件、模拟用户操作；复杂计算抽成纯函数直接测',
 }
+const NO_HARDCODED_USERNAME_AUTH = {
+  selector:
+    'BinaryExpression[operator=/^[!=]==?$/]:has(MemberExpression[property.name="username"]):has(Literal[value=/^.+$/])',
+  message: '权限控制只看 user.permissions，严禁在代码里写死用户名白名单',
+}
+const NO_E2E_SCREENSHOT = {
+  selector: 'CallExpression[callee.property.name=/^(screenshot|toHaveScreenshot)$/]',
+  message: '正式 E2E 测试只写断言，不留截图调用；验收截图放 .artifacts/design-qa/',
+}
 
 // 单个源码文件的有效行上限：空行和只有注释的行不计，测试和 Mock 数据另算。超了就按职责拆成几个模块
 const MAX_LINES = 500
@@ -192,6 +201,9 @@ export default tseslint.config(
   // ── TypeScript / React 基础规则（类型感知） ──────────────────────────────
   {
     files: ['**/*.{ts,tsx}'],
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
+    },
     extends: [
       js.configs.recommended,
       ...tseslint.configs.recommendedTypeChecked,
@@ -231,6 +243,11 @@ export default tseslint.config(
       ],
       // zod schema、React.lazy 等场景的误报较多，关闭；其余类型安全规则保持
       '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/ban-ts-comment': [
+        'error',
+        { 'ts-ignore': true, 'ts-nocheck': true, 'ts-expect-error': 'allow-with-description' },
+      ],
+      '@eslint-react/no-array-index-key': 'error',
     },
   },
 
@@ -259,7 +276,13 @@ export default tseslint.config(
     files: ['src/{features,routes}/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/features/storyboard/final-cut/canvas-text.tsx'],
     rules: {
-      'no-restricted-syntax': ['error', NO_DEFAULT_EXPORT, NO_RAW_IMPORT_META_ENV, NO_RAW_FIELD],
+      'no-restricted-syntax': [
+        'error',
+        NO_DEFAULT_EXPORT,
+        NO_RAW_IMPORT_META_ENV,
+        NO_RAW_FIELD,
+        NO_HARDCODED_USERNAME_AUTH,
+      ],
     },
   },
   // final-cut 主文件写法：浏览器和 Node 两边都跑
@@ -412,7 +435,7 @@ export default tseslint.config(
   {
     files: ['e2e/**/*.ts'],
     rules: {
-      'no-restricted-syntax': ['error', ...NO_CLASS_LOCATOR, NO_CLASS_ASSERTION],
+      'no-restricted-syntax': ['error', ...NO_CLASS_LOCATOR, NO_CLASS_ASSERTION, NO_E2E_SCREENSHOT],
     },
   },
 

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import ast
+import importlib
+import re
 from pathlib import Path
+
+from sqlalchemy import MetaData
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "iclip"
 
@@ -218,4 +222,98 @@ def test_config_only_consumed_by_app() -> None:
                 violations.append(_rel(path))
     assert not violations, (
         "业务域不直接导入 iclip.config，所需配置由 app/ 组合根解析后注入:\n" + "\n".join(violations)
+    )
+
+
+_LOG_METHODS = frozenset({"debug", "info", "warning", "error", "exception", "critical"})
+_HAS_CJK = re.compile(r"[\u4e00-\u9fff]")
+_ENV_ALLOWED_PREFIXES = ("main.py", "asgi.py", "config/")
+
+
+def test_structlog_events_are_static_chinese_strings() -> None:
+    violations: list[str] = []
+    for path in _python_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            if node.func.attr not in _LOG_METHODS:
+                continue
+            target = node.func.value
+            if not (isinstance(target, ast.Name) and "log" in target.id.lower()):
+                continue
+            if len(node.args) != 1:
+                violations.append(
+                    f"{_rel(path)}:{node.lineno} 日志事件只传一个静态中文短句，动态变量用关键字参数"
+                )
+                continue
+            first = node.args[0]
+            if not (
+                isinstance(first, ast.Constant)
+                and isinstance(first.value, str)
+                and _HAS_CJK.search(first.value)
+            ):
+                violations.append(
+                    f"{_rel(path)}:{node.lineno} 日志事件必须为固定中文字符串字面量，禁止 f-string 或拼接"
+                )
+    assert not violations, "结构化日志规范违规:\n" + "\n".join(violations)
+
+
+def test_env_only_read_in_config_and_entrypoints() -> None:
+    violations: list[str] = []
+    for path in _python_files():
+        rel = _rel(path)
+        if any(rel == prefix or rel.startswith(prefix) for prefix in _ENV_ALLOWED_PREFIXES):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "os"
+                and node.attr in {"environ", "getenv"}
+            ):
+                violations.append(f"{rel}:{node.lineno} os.{node.attr}")
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "os"
+                and any(alias.name in {"environ", "getenv"} for alias in node.names)
+            ):
+                violations.append(f"{rel}:{node.lineno} from os import environ/getenv")
+    assert not violations, (
+        "业务与平台代码不得直接读取环境变量，由 config/ 统一解析注入:\n" + "\n".join(violations)
+    )
+
+
+def test_all_domain_sql_metadata_registered_in_migration_check() -> None:
+    migration_test_path = (
+        SERVER / "tests" / "integration_no_llm" / "bootstrap" / "test_migrations.py"
+    )
+    migration_source = migration_test_path.read_text(encoding="utf-8")
+    tree = ast.parse(migration_source)
+    imported_infra: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and node.module.startswith("iclip.domains.")
+            and node.module.endswith(".infra_sql")
+        ):
+            imported_infra.add(node.module)
+
+    missing: list[str] = []
+    for infra_path in sorted((SRC / "domains").glob("*/infra_sql.py")):
+        module_name = f"iclip.domains.{infra_path.parent.name}.infra_sql"
+        module = importlib.import_module(module_name)
+        has_tables = any(
+            isinstance(value, MetaData) and bool(value.tables) for value in vars(module).values()
+        )
+        if not has_tables:
+            base = getattr(module, "Base", None)
+            has_tables = base is not None and bool(getattr(base, "metadata", MetaData()).tables)
+        if has_tables and module_name not in imported_infra:
+            missing.append(module_name)
+    assert not missing, (
+        "以下数据模块的 SQLAlchemy 元数据未登记到 test_migrations.py 的 _MODULE_METADATA:\n"
+        + "\n".join(missing)
     )
