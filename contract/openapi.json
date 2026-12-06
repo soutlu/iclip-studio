@@ -7629,7 +7629,7 @@
                 "type": "null"
               }
             ],
-            "description": "视频有效率：完成的视频里有人下载过的条数占完成视频条数的比例。",
+            "description": "视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。\n\nAPI Key 提交的视频不参与；参与有效率的条数为 0 时为空。",
             "readOnly": true,
             "title": "Effectiverate"
           },
@@ -7660,6 +7660,11 @@
           },
           "producers": {
             "title": "Producers",
+            "type": "integer"
+          },
+          "ratedVideos": {
+            "description": "参与有效率的完成视频条数；API Key 提交的视频不参与。",
+            "title": "Ratedvideos",
             "type": "integer"
           },
           "runs": {
@@ -7699,6 +7704,7 @@
         "required": [
           "completedVideos",
           "downloadedVideos",
+          "ratedVideos",
           "deliveredTasks",
           "deliveredOrphanConversations",
           "producers",

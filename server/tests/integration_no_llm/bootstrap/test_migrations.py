@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import uuid
+from pathlib import Path
 from typing import Any
 
+from alembic import command
+from alembic.config import Config as AlembicConfig
 from sqlalchemy import Column, MetaData, inspect, text
 
 from iclip.domains.collections.infra_sql import metadata_obj as collections_metadata
@@ -16,6 +20,9 @@ from iclip.domains.tasks.infra_sql import metadata_obj as tasks_metadata
 from iclip.domains.tracking.infra_sql import metadata_obj as tracking_metadata
 from iclip.domains.uploads.infra_sql import metadata_obj as uploads_metadata
 from iclip.platform.db.engine import build_engine
+from tests.helpers.pg import connected
+
+SERVER_DIR = Path(__file__).resolve().parents[3]
 
 _MODULE_METADATA: tuple[MetaData, ...] = (
     Base.metadata,
@@ -142,3 +149,55 @@ async def test_generation_jobs_matches_its_table_definition(migrated_pg: str) ->
         await engine.dispose()
 
     assert actual == _generation_jobs_declared()
+
+
+_BEFORE_REPORT_REBUILD = "3f6b9d2a8c41"
+
+_REPORT_GRANTS = text(
+    "SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, a.privilege_type,"
+    " a.is_grantable"
+    " FROM pg_class c"
+    " CROSS JOIN LATERAL aclexplode(c.relacl) a"
+    " LEFT JOIN pg_roles r ON r.oid = a.grantee"
+    " WHERE c.oid = 'iclip.video_generation_report'::regclass"
+    " AND (a.grantee = 0 OR r.rolname = :role)"
+)
+
+_REPORT_COLUMNS = text(
+    "SELECT column_name FROM information_schema.columns"
+    " WHERE table_schema = 'iclip' AND table_name = 'video_generation_report'"
+    " ORDER BY ordinal_position"
+)
+
+
+async def _report_state(url: str, role: str) -> tuple[set[tuple[str, str, bool]], str]:
+    async with connected(url) as conn:
+        grants = {(g, p, bool(o)) for g, p, o in await conn.execute(_REPORT_GRANTS, {"role": role})}
+        last_column = list((await conn.execute(_REPORT_COLUMNS)).scalars())[-1]
+    return grants, last_column
+
+
+async def test_rebuilding_the_report_view_keeps_its_grants(migrated_pg: str) -> None:
+    role = f"Report Reader {uuid.uuid4().hex[:8]}"
+    quoted = '"' + role + '"'
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    async with connected(migrated_pg) as conn:
+        await conn.execute(text(f"CREATE ROLE {quoted}"))
+        await conn.execute(
+            text(f"GRANT SELECT ON iclip.video_generation_report TO {quoted} WITH GRANT OPTION")
+        )
+        await conn.execute(text("GRANT SELECT ON iclip.video_generation_report TO PUBLIC"))
+    granted = {(role, "SELECT", True), ("PUBLIC", "SELECT", False)}
+    try:
+        command.downgrade(cfg, _BEFORE_REPORT_REBUILD)
+        assert await _report_state(migrated_pg, role) == (granted, "trial")
+        command.upgrade(cfg, "head")
+        assert await _report_state(migrated_pg, role) == (granted, "upstream_model")
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(text("REVOKE ALL ON iclip.video_generation_report FROM PUBLIC"))
+            await conn.execute(text(f"DROP OWNED BY {quoted}"))
+            await conn.execute(text(f"DROP ROLE {quoted}"))

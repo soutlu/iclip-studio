@@ -705,6 +705,7 @@ class ConversationService:
                     created_at=now,
                     updated_at=now,
                     same_as=same_as,
+                    api_key_id=principal.api_key_id,
                 )
             )
             if created:
@@ -791,6 +792,7 @@ class ConversationService:
                 updated_at=now,
                 forked_from=source_id,
                 fork_turn=turn,
+                api_key_id=principal.api_key_id,
             )
         )
         await self._broadcast_row("created", conversation)

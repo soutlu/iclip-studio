@@ -205,7 +205,8 @@ def test_sample_groups_widen_on_their_own_until_they_have_enough() -> None:
                     shots=2,
                     attempts=4,
                     one_take_shots=1,
-                    completed_videos=3,
+                    completed_videos=5,
+                    rated_videos=3,
                     downloaded_videos=1,
                 )
                 for b in range(7)
@@ -216,9 +217,10 @@ def test_sample_groups_widen_on_their_own_until_they_have_enough() -> None:
                     attempts=20,
                     one_take_shots=20,
                     completed_videos=5,
+                    rated_videos=5,
                     downloaded_videos=5,
                 ),
-                12: _m(completed_videos=10),
+                12: _m(completed_videos=10, rated_videos=10),
                 5: _m(
                     users=1, active_cycle_seconds=_spread(100, 6), upstream_seconds=_spread(50, 30)
                 ),
@@ -230,7 +232,7 @@ def test_sample_groups_widen_on_their_own_until_they_have_enough() -> None:
     assert mixed is not None and mixed.attempts_per_shot.since == w.since - timedelta(days=4)
     assert mixed.attempts_per_shot.value == pytest.approx((5 * 4 + 20) / 30)
     assert mixed.one_take_rate.value == pytest.approx((5 + 20) / 30)
-    # 有效率按完成视频条数补窗：7 天 21 条、往前补到 10 天前 26 条仍不足 30，再补到 12 天前。
+    # 有效率按参与有效率的条数补窗：7 天 21 条、往前补到 10 天前 26 条仍不足 30，再补到 12 天前。
     assert mixed.effective_rate.since == w.since - timedelta(days=6)
     assert mixed.effective_rate.value == pytest.approx((7 + 5 + 0) / (21 + 5 + 10))
     assert (

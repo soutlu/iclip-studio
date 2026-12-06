@@ -270,6 +270,50 @@ async def test_fork_history_workspace_agent_swap_chaining_and_permissions(
         assert await side_data(engine, f"{boss}/{gov_copy['id']}") == ["video_shot.json"]
 
 
+async def created_with_key(engine: AsyncEngine, conversation_id: str) -> uuid.UUID | None:
+    async with engine.connect() as conn:
+        found: uuid.UUID | None = (
+            await conn.execute(
+                text("SELECT api_key_id FROM iclip.conversations WHERE id = :id"),
+                {"id": conversation_id},
+            )
+        ).scalar_one()
+    return found
+
+
+async def test_conversations_and_forks_record_the_api_key_that_created_them(
+    app: FastAPI, client: httpx.AsyncClient, engine: AsyncEngine, pg_url: str
+) -> None:
+    await login_as(client, pg_url, username="logan", role="root")
+    issued = await client.post(
+        "/api-keys", json={"name": "relay", "permissions": ["agent:run", "agent:read"]}
+    )
+    assert issued.status_code == 201, issued.text
+    key_id = uuid.UUID(issued.json()["apiKey"]["id"])
+
+    by_web = await open_conversation(client)
+    await seed_turns(engine, by_web, ["第一句"])
+    async with make_client(app) as machine:
+        machine.headers["Authorization"] = f"Bearer {issued.json()['apiKey']['token']}"
+        by_key = await open_conversation(machine)
+        await seed_turns(engine, by_key, ["第一句"])
+        key_fork = await fork(machine, by_web)
+        assert key_fork.status_code == 201, key_fork.text
+    web_fork = await fork(client, by_key)
+    assert web_fork.status_code == 201, web_fork.text
+
+    assert [
+        await created_with_key(engine, conversation_id)
+        for conversation_id in (
+            by_web,
+            by_key,
+            key_fork.json()["conversation"]["id"],
+            web_fork.json()["conversation"]["id"],
+        )
+    ] == [None, key_id, key_id, None]
+    assert "apiKeyId" not in key_fork.json()["conversation"]
+
+
 async def test_fork_validation_busy_conflict_and_rollback_on_race(
     client: httpx.AsyncClient, engine: AsyncEngine, pg_url: str
 ) -> None:

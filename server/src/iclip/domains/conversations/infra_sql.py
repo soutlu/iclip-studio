@@ -91,6 +91,7 @@ conversations_table = Table(
         ),
         nullable=True,
     ),
+    Column("api_key_id", Uuid, nullable=True),
 )
 
 _ROWS = conversations_table.c
@@ -160,6 +161,7 @@ def _row(mapping: RowMapping) -> Conversation:
         forked_from=mapping["forked_from"],
         fork_turn=mapping["fork_turn"],
         same_as=mapping["same_as"],
+        api_key_id=mapping["api_key_id"],
     )
 
 
@@ -239,6 +241,7 @@ class SqlConversationRepository:
                 forked_from=conversation.forked_from,
                 fork_turn=conversation.fork_turn,
                 same_as=conversation.same_as,
+                api_key_id=conversation.api_key_id,
             )
             .on_conflict_do_nothing(index_elements=[_ROWS.id])
             .returning(*conversations_table.c)

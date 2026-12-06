@@ -173,6 +173,26 @@ class ThreeShots:
             conversation=self.conversation,
         )
 
+    async def composite(self, base: uuid.UUID, *segments: uuid.UUID) -> uuid.UUID:
+        return await self.derive(
+            kind=KIND_VIDEO,
+            operation=OPERATION_COMPOSE,
+            request={
+                "segments": [
+                    {
+                        "sourceJobId": str(segment),
+                        "url": f"https://example.test/{segment}.mp4",
+                        "start": 0,
+                        "end": 3,
+                    }
+                    for segment in segments
+                ]
+            },
+            source=base,
+            root=base,
+            conversation=self.conversation,
+        )
+
     async def high_definition(self, source: uuid.UUID) -> uuid.UUID:
         return await self.derive(
             kind=KIND_VIDEO,
@@ -207,7 +227,7 @@ async def edit_of_a_take(shots: ThreeShots, *, status: str = STATUS_COMPLETED) -
     )
 
 
-async def report_of(engine: AsyncEngine) -> dict[uuid.UUID, bool]:
+async def report_of(engine: AsyncEngine) -> dict[uuid.UUID, bool | None]:
     async with engine.connect() as conn:
         rows = await conn.execute(
             text("SELECT job_id, downloaded FROM iclip.video_generation_report")
@@ -232,12 +252,21 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_vide
             await plant_composite(s.conn, s.conversation, owner=s.owner, base=s.first, at=s.at)
         )
 
+    async def composite_of_two(s: ThreeShots) -> uuid.UUID:
+        return await s.composite(s.first, s.first, s.second)
+
+    async def composite_of_composite(s: ThreeShots) -> uuid.UUID:
+        inner = await s.composite(s.first, s.third)
+        return await s.composite(s.second, inner)
+
     cases: tuple[tuple[Callable[[ThreeShots], Awaitable[uuid.UUID]], list[bool]], ...] = (
         (film_of_two, [True, True, False]),
         (hd_of_film, [True, True, False]),
         (hd_of_take, [True, False, False]),
         (edit_of_a_take, [True, False, False]),
         (film_of_composite, [True, False, False]),
+        (composite_of_two, [True, True, False]),
+        (composite_of_composite, [True, True, True]),
     )
     expected_by_conv: dict[uuid.UUID, list[bool]] = {}
     takes_by_conv: dict[uuid.UUID, list[uuid.UUID]] = {}
@@ -287,7 +316,45 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_vide
         ) == (3, sum(downloaded))
 
 
-async def test_video_generation_report_excludes_edits_credits_downloads_and_appends_columns(
+async def test_takes_submitted_with_an_api_key_stay_out_of_the_effective_rate(
+    reports: FreshReports, engine: AsyncEngine
+) -> None:
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user("Sara.Hong")
+        web = await plant.conversation(sara, at=ago(hours=1))
+        by_key = await plant.conversation(sara, at=ago(hours=1), api_key_id=uuid.uuid4())
+        at = ago(minutes=30)
+        keyed = await plant.video(
+            web, owner=sara, shot=1, created_at=at, finished_at=at, api_key_id=uuid.uuid4()
+        )
+        in_key_conversation = await plant.video(
+            by_key, owner=sara, shot=1, created_at=at, finished_at=at
+        )
+        fetched, ignored = [
+            await plant.video(web, owner=sara, shot=shot, created_at=at, finished_at=at)
+            for shot in (2, 3)
+        ]
+        for job in (keyed, in_key_conversation, fetched):
+            await plant.download(job, user_id=sara)
+
+    report = await report_of(engine)
+    assert [report[job] for job in (keyed, in_key_conversation, fetched, ignored)] == [
+        None,
+        None,
+        True,
+        False,
+    ]
+    overall = await reports.overall(Scope(since=EVER))
+    assert (
+        overall.completed_videos,
+        overall.rated_videos,
+        overall.downloaded_videos,
+        overall.effective_rate,
+    ) == (4, 2, 1, 0.5)
+
+
+async def test_video_generation_report_lists_only_completed_takes_with_fixed_columns(
     engine: AsyncEngine,
 ) -> None:
     async with engine.begin() as conn:
@@ -295,10 +362,13 @@ async def test_video_generation_report_excludes_edits_credits_downloads_and_appe
         sara = await plant.user("Sara.Hong")
         derek = await plant.user("Derek.Lam")
 
-        # Completed & failed edit segments never appear in report
+        # Edit segments and failed takes never appear in report
         s_plain = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
         edit_done = await edit_of_a_take(s_plain, status=STATUS_COMPLETED)
         edit_fail = await edit_of_a_take(s_plain, status=STATUS_FAILED)
+        failed_take = await plant.video(
+            s_plain.conversation, owner=sara, shot=4, created_at=s_plain.at, status=STATUS_FAILED
+        )
 
         # Downloading edit segment directly credits take
         s_edit = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
@@ -330,10 +400,11 @@ async def test_video_generation_report_excludes_edits_credits_downloads_and_appe
     report = await report_of(engine)
     assert s_plain.first in report and report[s_plain.first] is False
     assert edit_done not in report and edit_fail not in report and dl_edit not in report
+    assert failed_take not in report
     assert report[s_edit.first] is True
     assert report[s_comp.first] is True
 
-    # Columns & model_group / upstream_model / trial values
+    # Columns & model_group / upstream_model values; trials are not takes
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     grouped = await repo.create(
@@ -376,13 +447,9 @@ async def test_video_generation_report_excludes_edits_credits_downloads_and_appe
         "downloaded",
         "model_group",
         "upstream_model",
-        "trial",
     ]
-    assert {job_id: row.trial for job_id, row in rows.items()} == {
-        grouped.id: False,
-        default.id: False,
-        trial.id: True,
-    }
+    assert set(rows) == {grouped.id, default.id}
+    assert {row.status for row in rows.values()} == {"成功"}
     assert (
         rows[grouped.id].model,
         rows[grouped.id].model_group,

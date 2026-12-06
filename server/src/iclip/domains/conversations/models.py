@@ -27,6 +27,7 @@ class Conversation:
     forked_from: uuid.UUID | None = None
     fork_turn: int | None = None
     same_as: uuid.UUID | None = None
+    api_key_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

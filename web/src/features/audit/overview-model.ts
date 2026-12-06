@@ -31,11 +31,11 @@ export const SAMPLES = {
     count: (m: Metrics) => m.activeCycleSeconds?.count ?? 0,
   },
   deliveries: { cellMin: 2, periodMin: 10, unit: '件', count: (m: Metrics) => m.deliveries },
-  completedVideos: {
+  ratedVideos: {
     cellMin: 3,
     periodMin: 30,
     unit: '条',
-    count: (m: Metrics) => m.completedVideos,
+    count: (m: Metrics) => m.ratedVideos,
   },
   videos: {
     cellMin: 3,
@@ -142,7 +142,7 @@ export const METRICS = {
     label: '素材有效率',
     unit: '',
     kind: 'line',
-    sample: 'completedVideos',
+    sample: 'ratedVideos',
     raw: (m) => m.effectiveRate,
     line: (ma) => ma.effectiveRate,
     format: fmtRate,
@@ -338,7 +338,7 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
       const points =
         rate === null || previousRate === null ? null : Math.round((rate - previousRate) * 100)
       const delta =
-        points === null || !sampled('completedVideos', current, previous)
+        points === null || !sampled('ratedVideos', current, previous)
           ? null
           : points === 0
             ? FLAT
@@ -346,7 +346,7 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
       return {
         aside: null,
         delta,
-        detail: `${fmtCount(current.downloadedVideos)} / ${fmtCount(current.completedVideos)} 条视频有人下载过`,
+        detail: `${fmtCount(current.downloadedVideos)} / ${fmtCount(current.ratedVideos)} 条视频有人下载过`,
         unit: '%',
         value: rate === null ? EMPTY : String(Math.round(rate * 100)),
       }
