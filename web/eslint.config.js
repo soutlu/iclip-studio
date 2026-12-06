@@ -82,8 +82,7 @@ const NO_DEFAULT_EXPORT = {
 }
 const NO_RAW_IMPORT_META_ENV = {
   selector: 'MemberExpression[object.type="MetaProperty"][property.name="env"]',
-  message:
-    '前端不读取 import.meta.env：后端走同源代理，启动参数只在 vite 配置中读取（见 README「启动参数」）',
+  message: '前端不读取 import.meta.env：后端走同源代理，启动参数只在 vite.config.ts 中读取',
 }
 const NO_MOCK_LOCAL_MODULE = {
   selector:

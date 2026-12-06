@@ -1,6 +1,6 @@
 // Copied from HyperFrames Studio v0.8.168 (commit 6e1f9ee1): packages/studio/src/player/components/timelineLayout.ts
 // Copyright 2026 HeyGen, Inc. Licensed under the Apache License, Version 2.0 (LICENSE in the vendor root).
-// Modifications: none; this header was added. `../store/playerStore` and `../lib/timelineClipIndex` are the local type stand-ins (see README).
+// Modifications: none; this header was added. `../store/playerStore` and `../lib/timelineClipIndex` are the local type stand-ins.
 import { AUTOMATION_LANE_H } from "./automationLaneHeight";
 import type { ZoomMode } from "../store/playerStore";
 import type { TimelineTimeRange } from "../lib/timelineClipIndex";
