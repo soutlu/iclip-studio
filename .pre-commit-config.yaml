@@ -47,6 +47,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^web/src/.*\.(css|ts|tsx)$
+      - id: web-design-system
+        name: web check-design-system
+        entry: bash -c 'cd web && node --test scripts/check-design-system.node-test.mjs && node scripts/check-design-system.mjs'
+        language: system
+        pass_filenames: false
+        files: ^web/(src/app/(base|globals)\.css|src/shared/lib/utils\.ts|scripts/check-design-system(\.node-test)?\.mjs)$
   # pre-push：仅在推送改动涉及 Python 代码或 runtime.ref 时运行对应项目的 pyright
   # （server 依赖 plugins/video，两边改动均触发 server 检查）；其余检查由 CI 执行。
   - repo: local

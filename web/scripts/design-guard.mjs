@@ -206,7 +206,12 @@ const walk = (dir, acc = []) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
     if (statSync(p).isDirectory()) {
-      if (name !== 'testing') walk(p, acc)
+      if (p === join(SRC, 'testing')) {
+        const gallery = join(p, 'design-gallery')
+        if (statSync(gallery, { throwIfNoEntry: false })?.isDirectory()) walk(gallery, acc)
+      } else {
+        walk(p, acc)
+      }
     } else acc.push(p)
   }
   return acc
@@ -316,7 +321,7 @@ if (tightenable && !failed)
   console.log('存量减少：运行 node scripts/design-guard.mjs --update 收紧基线')
 if (failed) {
   console.error(
-    '\ndesign-guard 失败：按上面各条的说明处理（Token 规范见仓库根目录 design-system.html），勿新增硬编码。',
+    '\ndesign-guard 失败：按上面各条的说明处理（Token 事实源见 src/app/base.css 与 src/app/globals.css），勿新增硬编码。',
   )
   process.exit(1)
 }

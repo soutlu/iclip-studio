@@ -291,7 +291,7 @@ export default tseslint.config(
   },
   // 图标注册表本体：可以直连 lucide
   {
-    files: ['src/shared/icons/icon.tsx'],
+    files: ['src/shared/icons/{registry.ts,custom-glyphs.tsx}'],
     rules: {
       'no-restricted-imports': ['error', { paths: [RADIX_LOCK, SONNER_LOCK] }],
     },
@@ -448,6 +448,14 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/testing/**'],
     rules: { 'max-lines': maxLines(MAX_LINES) },
+  },
+  // 活体设计画廊：同样受原生表单控件与单文件行数门禁约束
+  {
+    files: ['src/testing/design-gallery/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', NO_DEFAULT_EXPORT, NO_RAW_IMPORT_META_ENV, NO_RAW_FIELD],
+      'max-lines': maxLines(MAX_LINES),
+    },
   },
   ...Object.entries(OVERSIZED_FILES).map(([file, max]) => ({
     files: [file],

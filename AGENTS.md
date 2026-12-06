@@ -74,7 +74,7 @@
 - **领域概念统一**：前后端共用同一套领域术语与系统不变量，以 [docs/CONTEXT.md](docs/CONTEXT.md) 为准。
 - **接口合同先行**：对外 HTTP 接口路径、字段、状态码与权限由后端路由定义，导出至 [contract/openapi.json](contract/openapi.json)；OpenAPI 无法表达的跨端约定记录在 [contract/conventions.md](contract/conventions.md)。
 - **修改接口的标准顺序**：先改后端实现 → 根目录运行 `make contract-sync` 导出合同并生成前端类型与 Zod Schema（前端直接消费生成物，禁止手写接口 Schema）。
-- **设计系统 Token**：基础视觉 Token 以 [design-system.html](design-system.html) 为准。修改 Token 时先改规范文件，再同步 CSS，并通过 `pnpm lint:design` 检查；UI 验收截图统一放在 `.artifacts/design-qa/`。
+- **设计系统 Token**：基础视觉 Token 以 [base.css](web/src/app/base.css) 与 [globals.css](web/src/app/globals.css) 为唯一事实源（开发期活体画廊见 `web/design-system.html`），修改后通过 `pnpm lint:design` 检查；UI 验收截图统一放在 `.artifacts/design-qa/`。
 - **不掩盖错误**：严禁通过 `@ts-ignore`、`# type: ignore`、关闭 lint 规则或放宽检查配置来让报错消失；必须直接修复代码实现。
 - **结构化日志规范**：Python 统一使用 `structlog.stdlib.get_logger(__name__)`。日志事件写简短固定的中文短句，动态变量通过关键字参数传入（禁止使用 f-string 或 `%s` 拼接日志正文）。第三方库的日志噪音统一在 [app/logging.py](server/src/iclip/app/logging.py) 的 `QUIET_LOGGERS` 中压低。
 
@@ -155,7 +155,7 @@ _logger.warning("生成任务提交失败", job_id=job.id, code=exc.code)
 | [docs/release.md](docs/release.md) | 发版、热修或修改镜像打包流水线时 | 发版/热修操作流程、版本号规范与 Docker 镜像构建流水线变化时更新 |
 | [contract/openapi.json](contract/openapi.json) | 调用或修改后端接口前 | 后端路由变更后由 `make contract-sync`（或 `make contract`）导出 |
 | [contract/conventions.md](contract/conventions.md) | 修改接口或跨端实时协议前 | OpenAPI 无法表达的认证、状态机、错误码与 WebSocket 协议变化时更新 |
-| [design-system.html](design-system.html) | 修改视觉 Token 或组件样式前 | 基础设计 Token 变化时更新 |
+| [web/src/app/base.css](web/src/app/base.css) | 修改视觉 Token 或组件样式前 | 基础与语义设计 Token 唯一事实源，工具类登记见 [web/src/app/globals.css](web/src/app/globals.css) |
 | [web/README.md](web/README.md) | 启动前端开发服务器前 | 前端开发服务器端口与代理环境变量变化时更新 |
 | [web/docs/frontend-implementation.md](web/docs/frontend-implementation.md) | 编写前端组件、文案或测试前 | 前端组件实现规范、界面文案规范与测试分层变化时更新 |
 | [docs/test-design.md](docs/test-design.md) | 编写或调整 Python 测试时 | 各模块测试职责、分层原则、数据库夹具与验证边界变化时更新 |
