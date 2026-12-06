@@ -14,6 +14,7 @@ from iclip.domains.generation.model_groups import ModelGroups
 from iclip.domains.generation.models import GenerationJob
 from iclip.domains.generation.processing import EditReferenceCutter, TransitionInputs
 from iclip.domains.generation.provider import (
+    TASK_SOURCE,
     ProviderError,
     ProviderProgress,
     ProviderSubmission,
@@ -34,7 +35,11 @@ PROVIDER_NAME: Final = "video_api"
 
 _REQUESTS: Final = (VideoGenerationIn, VideoEnhanceRequest)
 
-# 样片转 1080p 上游接口仅接受以下三个字段，传入多余字段（含 model）将返回 400，模型由上游自动沿用样片配置。
+# 提交时上报的请求环境；上游按 env 对应的名单校验 task_source。
+_REQUEST_ENV: Final = "prod"
+
+# 样片转 1080p 只从请求中取以下三个字段。上游接受这三个字段外加来源两项（task_source、env），
+# 传入其他字段（含 model）将返回 400，模型由上游自动沿用样片配置。
 _DRAFT_COMPLETE_FIELDS: Final = frozenset({DRAFT_TASK_FIELD, "resolution", "user_name"})
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -115,6 +120,8 @@ class HttpVideoProvider:
                 request.model_dump(exclude_none=True, exclude=set(NOT_FORWARDED_FIELDS)),
                 upstream_model,
             )
+        # 三个提交入口缺来源两项都会返回 400；任务查询不需要。
+        payload = {**payload, "task_source": TASK_SOURCE, "env": _REQUEST_ENV}
         body = await self._request(
             "POST",
             url,

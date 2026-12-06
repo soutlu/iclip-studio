@@ -195,7 +195,10 @@ async def test_video_submit_sends_protocol_payload_and_key(
         "reference_audio_urls",
         "aspect_ratio",
         "seconds",
+        "task_source",
+        "env",
     }
+    assert (body["task_source"], body["env"]) == ("iclip_agent", "prod")
 
 
 async def test_video_submit_forwards_the_assembled_prompt_and_options_but_not_the_shot(
@@ -435,10 +438,12 @@ async def test_image_edit_sends_the_channel_and_the_urls_in_the_order_the_caller
         gateway.seen[-1][0],
         gateway.seen[-1][1]["channel"],
         gateway.seen[-1][1]["input_str_list"],
+        gateway.seen[-1][1]["task_source"],
     ) == (
         "https://image.test/nano-banana-pro/image-edit",
         "dev",
         REFS,
+        "iclip_agent",
     )
 
 
@@ -625,6 +630,8 @@ async def test_an_enhancement_goes_to_its_own_address_with_the_upstream_body(
             "fps": 30,
             "video_url": origin.output.url,
             "user_name": "logan",
+            "task_source": "iclip_agent",
+            "env": "prod",
         },
     )
 
@@ -647,14 +654,20 @@ async def test_an_enhancement_is_polled_like_a_take(
     assert upstream.sent[-1][0] == "https://video.test/tasks/e%2F1?user_name=logan"
 
 
-async def test_a_draft_completion_sends_exactly_the_three_keys_upstream_accepts(
+async def test_a_draft_completion_sends_exactly_the_five_keys_upstream_accepts(
     full: HttpVideoProvider, upstream: VideoUpstream
 ) -> None:
     await full.submit(draft_completion())
     assert upstream.sent[-1] == (
         DRAFT_URL,
         "mkt-key",
-        {"draft_task_id": "up-draft-1", "resolution": "1080p", "user_name": "logan"},
+        {
+            "draft_task_id": "up-draft-1",
+            "resolution": "1080p",
+            "user_name": "logan",
+            "task_source": "iclip_agent",
+            "env": "prod",
+        },
     )
 
 
