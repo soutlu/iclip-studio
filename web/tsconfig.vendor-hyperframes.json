@@ -1,6 +1,6 @@
 {
   // 照抄来的 HyperFrames Studio 纯逻辑（src/features/storyboard/final-cut/vendor/hyperframes-studio，
-  // 见该目录的 README）。做法同 tsconfig.vendor.json：单独的 composite 项目，只出类型声明，
+  // 见各文件头说明）。做法同 tsconfig.vendor.json：单独的 composite 项目，只出类型声明，
   // 引用方看到的是 .d.ts，下面放宽的几项不会漏进本仓自己的代码。
   //
   // 上游只开 `strict`，这里只放宽上游源码实际触发的两项：`exactOptionalPropertyTypes`（修剪函数

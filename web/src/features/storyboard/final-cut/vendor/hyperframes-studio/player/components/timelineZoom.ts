@@ -2,7 +2,7 @@
 // Copyright 2026 HeyGen, Inc. Licensed under the Apache License, Version 2.0 (LICENSE in the vendor root).
 // Modifications: this header was added; TIMELINE_RANGE_MARGIN_PX, ClipTimeSpan, SelectedClipsZoom,
 // positiveClipSpan and zoomToSelectedClips were added verbatim from v0.9.31 (commit cf900546).
-// `../store/playerStore` is the local type stand-in (see README).
+// `../store/playerStore` is the local type stand-in.
 import type { ZoomMode } from "../store/playerStore";
 import { STUDIO_PREVIEW_FPS } from "../lib/time";
 

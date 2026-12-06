@@ -64,7 +64,7 @@ export interface ToolCallFrame {
   readonly input?: unknown;
   readonly output?: unknown;
   readonly display?: unknown;
-  /** 本仓扩展：给人看的那份结果（见 README「做过的改写」）。 */
+  /** 本仓扩展：给人看的那份结果（见 ../index.ts 文件头说明）。 */
   readonly metadata?: unknown;
   readonly error?: string;
   readonly inputText?: string;

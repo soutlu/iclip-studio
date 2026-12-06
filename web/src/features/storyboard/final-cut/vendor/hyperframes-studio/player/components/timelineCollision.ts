@@ -2,7 +2,7 @@
 // Copyright 2026 HeyGen, Inc. Licensed under the Apache License, Version 2.0 (LICENSE in the vendor root).
 // Modifications: this header was added; one design-guard allow line was added inside the comment above
 //   outOfRangeZoneInsertRow, so the guard does not read the issue number there as a colour.
-//   `../store/playerStore` is the local type stand-in (see README).
+//   `../store/playerStore` is the local type stand-in.
 import type { TimelineElement } from "../store/playerStore";
 
 /** Audio member tracks mark the audio zone, including members hidden by a group header. */

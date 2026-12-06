@@ -1,6 +1,6 @@
 // Copied from HyperFrames Studio v0.8.168 (commit 6e1f9ee1): packages/studio/src/player/components/timelineGaps.ts
 // Copyright 2026 HeyGen, Inc. Licensed under the Apache License, Version 2.0 (LICENSE in the vendor root).
-// Modifications: none; this header was added. `../store/playerStore` is the local type stand-in (see README).
+// Modifications: none; this header was added. `../store/playerStore` is the local type stand-in.
 import type { TimelineElement } from "../store/playerStore";
 
 /**

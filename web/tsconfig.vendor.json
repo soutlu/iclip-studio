@@ -1,5 +1,5 @@
 {
-  // 照抄来的外部合同（src/shared/transcript/vendor，见该目录的 README）。
+  // 照抄来的外部合同（src/shared/transcript/vendor，见目录内 index.ts 文件头说明）。
   //
   // 它按上游自己的 tsconfig 写成，比本仓宽两格：`exactOptionalPropertyTypes` 与
   // `erasableSyntaxOnly`。放宽的只有这两项、只作用于这一个目录——本仓自己的代码仍走
