@@ -95,8 +95,10 @@ def test_child_stream_http_usage_and_ws_subscription_table(
         async with connected(pg_url) as conn:
             rows = await conn.execute(
                 text(
-                    "SELECT model_name, requests, input_tokens, output_tokens "
-                    "FROM agent_runtime.conversation_usage WHERE conversation_id = :conversation_id"
+                    "SELECT model_name, sum(requests) AS requests,"
+                    " sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens"
+                    " FROM agent_runtime.conversation_usage WHERE conversation_id = :conversation_id"
+                    " GROUP BY model_name"
                 ),
                 {"conversation_id": conversation_id},
             )

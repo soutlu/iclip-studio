@@ -30,11 +30,12 @@ RUN_FACTS: Final = """unnest(
 
 USAGE_FACTS: Final = """unnest(
         CAST(:f_usage_sessions AS uuid[]), CAST(:f_usage_models AS text[]),
+        CAST(:f_usage_hour AS timestamptz[]),
         CAST(:f_usage_requests AS bigint[]), CAST(:f_usage_input AS bigint[]),
         CAST(:f_usage_cache_read AS bigint[]), CAST(:f_usage_cache_write AS bigint[]),
-        CAST(:f_usage_output AS bigint[]), CAST(:f_usage_last AS timestamptz[]))
-    AS f(conversation_id, model_name, requests, input_tokens, cache_read_tokens,
-         cache_write_tokens, output_tokens, last_at)"""
+        CAST(:f_usage_output AS bigint[]))
+    AS f(conversation_id, model_name, hour, requests, input_tokens, cache_read_tokens,
+         cache_write_tokens, output_tokens)"""
 
 SESSION_FACTS: Final = """unnest(
         CAST(:f_session_ids AS uuid[]), CAST(:f_session_first AS timestamptz[]),
@@ -60,12 +61,12 @@ class RuntimeFacts:
             "f_run_ended": [row.ended_at for row in self.runs],
             "f_usage_sessions": [row.session_id for row in self.usage],
             "f_usage_models": [row.model_name for row in self.usage],
+            "f_usage_hour": [row.hour for row in self.usage],
             "f_usage_requests": [row.requests for row in self.usage],
             "f_usage_input": [row.input_tokens for row in self.usage],
             "f_usage_cache_read": [row.cache_read_tokens for row in self.usage],
             "f_usage_cache_write": [row.cache_write_tokens for row in self.usage],
             "f_usage_output": [row.output_tokens for row in self.usage],
-            "f_usage_last": [row.last_at for row in self.usage],
             "f_session_ids": [row.session_id for row in self.sessions],
             "f_session_first": [row.first_prompt_at for row in self.sessions],
             "f_session_users": [row.latest_user_name for row in self.sessions],
@@ -131,7 +132,10 @@ class RuntimeStats:
         return RuntimeFacts(
             prompts=_merged(lambda row: row.prompt_id, prompts, created_prompts),
             runs=_merged(lambda row: row.run_id, runs, session_runs),
-            usage=_merged(lambda row: (row.session_id, row.model_name), usage, created_usage),
+            # 时间窗与按会话两路会取到同一批整小时桶；键里少了 hour 会丢掉同模型的其余小时。
+            usage=_merged(
+                lambda row: (row.session_id, row.model_name, row.hour), usage, created_usage
+            ),
             sessions=await self.sessions_of(
                 {*delivered, *created, *(row.session_id for row in usage)}
             ),
