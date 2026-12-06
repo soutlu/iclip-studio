@@ -152,6 +152,25 @@ async def test_generation_jobs_matches_its_table_definition(migrated_pg: str) ->
 
 
 _BEFORE_REPORT_REBUILD = "3f6b9d2a8c41"
+_BEFORE_TOKEN_COLUMNS = "16f5b71907de"
+
+_REPORT_TEN_COLUMNS = (
+    ("user_email", "character varying"),
+    ("user_name", "character varying"),
+    ("job_id", "uuid"),
+    ("started_at", "timestamp without time zone"),
+    ("finished_at", "timestamp without time zone"),
+    ("model", "text"),
+    ("status", "text"),
+    ("downloaded", "boolean"),
+    ("model_group", "text"),
+    ("upstream_model", "text"),
+)
+_REPORT_HEAD_COLUMNS = (
+    *_REPORT_TEN_COLUMNS,
+    ("input_tokens", "bigint"),
+    ("output_tokens", "bigint"),
+)
 
 _REPORT_GRANTS = text(
     "SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, a.privilege_type,"
@@ -164,17 +183,19 @@ _REPORT_GRANTS = text(
 )
 
 _REPORT_COLUMNS = text(
-    "SELECT column_name FROM information_schema.columns"
+    "SELECT column_name, data_type FROM information_schema.columns"
     " WHERE table_schema = 'iclip' AND table_name = 'video_generation_report'"
     " ORDER BY ordinal_position"
 )
 
 
-async def _report_state(url: str, role: str) -> tuple[set[tuple[str, str, bool]], str]:
+async def _report_state(
+    url: str, role: str
+) -> tuple[set[tuple[str, str, bool]], tuple[tuple[str, str], ...]]:
     async with connected(url) as conn:
         grants = {(g, p, bool(o)) for g, p, o in await conn.execute(_REPORT_GRANTS, {"role": role})}
-        last_column = list((await conn.execute(_REPORT_COLUMNS)).scalars())[-1]
-    return grants, last_column
+        columns = tuple((name, kind) for name, kind in await conn.execute(_REPORT_COLUMNS))
+    return grants, columns
 
 
 async def test_rebuilding_the_report_view_keeps_its_grants(migrated_pg: str) -> None:
@@ -191,10 +212,15 @@ async def test_rebuilding_the_report_view_keeps_its_grants(migrated_pg: str) -> 
         await conn.execute(text("GRANT SELECT ON iclip.video_generation_report TO PUBLIC"))
     granted = {(role, "SELECT", True), ("PUBLIC", "SELECT", False)}
     try:
-        command.downgrade(cfg, _BEFORE_REPORT_REBUILD)
-        assert await _report_state(migrated_pg, role) == (granted, "trial")
+        command.downgrade(cfg, _BEFORE_TOKEN_COLUMNS)
+        assert await _report_state(migrated_pg, role) == (granted, _REPORT_TEN_COLUMNS)
         command.upgrade(cfg, "head")
-        assert await _report_state(migrated_pg, role) == (granted, "upstream_model")
+        assert await _report_state(migrated_pg, role) == (granted, _REPORT_HEAD_COLUMNS)
+        command.downgrade(cfg, _BEFORE_REPORT_REBUILD)
+        grants, columns = await _report_state(migrated_pg, role)
+        assert (grants, columns[-1][0]) == (granted, "trial")
+        command.upgrade(cfg, "head")
+        assert await _report_state(migrated_pg, role) == (granted, _REPORT_HEAD_COLUMNS)
     finally:
         command.upgrade(cfg, "head")
         async with connected(migrated_pg) as conn:

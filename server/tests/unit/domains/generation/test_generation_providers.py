@@ -8,6 +8,7 @@ from typing import Any, get_args
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from iclip.common.errors import NotFound
 from iclip.domains.generation.gpt_image import GPT_IMAGE_2_5
@@ -332,6 +333,60 @@ async def test_video_poll_with_missing_or_unusable_output_duration_still_succeed
         res["output_duration_seconds"] = bad_dur
     p = await _vid(_js({"status": "succeeded", "result": res})).poll(polled_job())
     assert (p.outcome, p.duration_ms) == ("succeeded", None)
+
+
+@pytest.mark.parametrize(
+    ("input_tokens", "output_tokens"),
+    [
+        pytest.param(1200, 85000, id="both"),
+        pytest.param(0, 85000, id="zero-input"),
+    ],
+)
+async def test_video_poll_takes_the_token_counts(input_tokens: int, output_tokens: int) -> None:
+    res = OK_RES | {"input_tokens": input_tokens, "output_tokens": output_tokens}
+    with capture_logs() as logs:
+        p = await _vid(_js({"status": "succeeded", "result": res})).poll(polled_job())
+    assert (p.outcome, p.input_tokens, p.output_tokens) == (
+        "succeeded",
+        input_tokens,
+        output_tokens,
+    )
+    assert logs == []
+
+
+async def test_video_poll_without_token_counts_succeeds_quietly() -> None:
+    with capture_logs() as logs:
+        p = await _vid(_js({"status": "succeeded", "result": OK_RES})).poll(polled_job())
+    assert (p.outcome, p.input_tokens, p.output_tokens) == ("succeeded", None, None)
+    assert logs == []
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        pytest.param({"input_tokens": 1200}, id="only-input"),
+        pytest.param({"output_tokens": 85000}, id="only-output"),
+        pytest.param({"input_tokens": True, "output_tokens": 85000}, id="bool"),
+        pytest.param({"input_tokens": 1200, "output_tokens": -1}, id="negative"),
+        pytest.param({"input_tokens": 1200.0, "output_tokens": 85000}, id="float"),
+        pytest.param({"input_tokens": 1200, "output_tokens": "85000"}, id="string"),
+        pytest.param({"input_tokens": None, "output_tokens": 85000}, id="null"),
+        pytest.param({"input_tokens": 1200, "output_tokens": 2**63}, id="beyond-bigint"),
+    ],
+)
+async def test_video_poll_with_partial_or_unusable_token_counts_still_succeeds(
+    tokens: dict[str, object],
+) -> None:
+    res = OK_RES | tokens
+    with capture_logs() as logs:
+        p = await _vid(_js({"status": "succeeded", "result": res})).poll(polled_job())
+    assert (p.outcome, p.output_url, p.input_tokens, p.output_tokens) == (
+        "succeeded",
+        OK_RES["output_url"],
+        None,
+        None,
+    )
+    assert [log["log_level"] for log in logs] == ["warning"]
 
 
 @pytest.mark.parametrize(

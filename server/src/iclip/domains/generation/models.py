@@ -37,6 +37,8 @@ class GenerationOutput(SnakeModel):
     url: str | None = None
     watermark_url: str | None = None
     duration_ms: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     sentences: tuple[SubtitleSentence, ...] | None = None
     dubbed_lines: tuple[DubbedLine, ...] | None = None
 

@@ -480,7 +480,7 @@ async def test_video_generation_report_lists_only_completed_takes_with_fixed_col
     assert report[s_edit.first] is True
     assert report[s_comp.first] is True
 
-    # Columns & model_group / upstream_model values; trials are not takes
+    # Columns & model_group / upstream_model / token values; trials are not takes
     repo = SqlGenerationRepository(engine)
     owner = await make_user(engine)
     grouped = await repo.create(
@@ -494,12 +494,19 @@ async def test_video_generation_report_lists_only_completed_takes_with_fixed_col
         make_job(video_request(model="vendor-a-seedance-2-5-flash"), owner_user_id=owner)
     )
     trial = await repo.create(make_job(trial_request(), owner_user_id=owner))
-    for job in (grouped, default, trial):
+    for job in (default, trial):
         await repo.mark_completed(
             job.id,
             output=GenerationOutput(url=f"https://cdn.test/{job.id}.mp4"),
             provider_status="ok",
         )
+    await repo.mark_completed(
+        grouped.id,
+        output=GenerationOutput(
+            url=f"https://cdn.test/{grouped.id}.mp4", input_tokens=0, output_tokens=85000
+        ),
+        provider_status="ok",
+    )
 
     async with engine.connect() as conn:
         result = await conn.execute(
@@ -523,6 +530,8 @@ async def test_video_generation_report_lists_only_completed_takes_with_fixed_col
         "downloaded",
         "model_group",
         "upstream_model",
+        "input_tokens",
+        "output_tokens",
     ]
     assert set(rows) == {grouped.id, default.id}
     assert {row.status for row in rows.values()} == {"成功"}
@@ -530,12 +539,16 @@ async def test_video_generation_report_lists_only_completed_takes_with_fixed_col
         rows[grouped.id].model,
         rows[grouped.id].model_group,
         rows[grouped.id].upstream_model,
-    ) == ("vendor-a-seedance-2-5", "mkt", "mkt-seedance")
+        rows[grouped.id].input_tokens,
+        rows[grouped.id].output_tokens,
+    ) == ("vendor-a-seedance-2-5", "mkt", "mkt-seedance", 0, 85000)
     assert (
         rows[default.id].model,
         rows[default.id].model_group,
         rows[default.id].upstream_model,
-    ) == ("vendor-a-seedance-2-5-flash", None, "vendor-a-seedance-2-5-flash")
+        rows[default.id].input_tokens,
+        rows[default.id].output_tokens,
+    ) == ("vendor-a-seedance-2-5-flash", None, "vendor-a-seedance-2-5-flash", None, None)
 
 
 async def test_audit_connections_turn_off_jit_only_for_their_own_transaction(
