@@ -1,4 +1,15 @@
 # 后端镜像：Python 3.13 + uv 按 uv.lock 精确安装，带 ffmpeg/ffprobe（镜头素材能力启动时检查它们在 PATH 上）。
+
+# 从锁文件导出第三方依赖清单（不含本项目与视频插件）。安装层只以这份清单为输入，pyproject.toml 里改了检查规则等
+# 与依赖无关的配置时清单不变，安装层沿用缓存、层摘要不变，发版时不必重新上传。
+FROM python:3.13-slim AS requirements
+COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /bin/uv
+ENV UV_PYTHON_DOWNLOADS=never
+WORKDIR /src/server
+COPY server/pyproject.toml server/uv.lock ./
+RUN uv export --frozen --no-dev --no-emit-local --no-header --no-annotate \
+    --format requirements.txt --output-file /requirements.txt --quiet
+
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /bin/uv
@@ -27,14 +38,16 @@ RUN useradd --system --uid 1000 --home /app iclip \
     && mkdir -p /plugins/video && chown -R iclip:iclip /plugins
 USER iclip
 
-# 先装第三方依赖再拷源码，改代码不重装依赖：server 与视频插件这时只有项目文件，装的时候跳过它们。
-# 用 --frozen 照锁文件装、不重新解析：--locked 要读 dev 组路径依赖 ../runtime 的项目文件，镜像里没有它；
-# 锁文件是否最新由 make lock-check 与 CI 检查。
-COPY --chown=iclip:iclip plugins/video/pyproject.toml /plugins/video/
-COPY --chown=iclip:iclip server/pyproject.toml server/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project --no-install-package iclip-video-plugins
+# 先装第三方依赖再拷源码，改代码不重装依赖。
+COPY --from=requirements /requirements.txt /tmp/requirements.txt
+RUN uv venv /app/.venv --quiet \
+    && uv pip sync --python /app/.venv/bin/python --require-hashes /tmp/requirements.txt
 
+# 最后只装 server 与视频插件两个本地项目。用 --frozen 照锁文件装、不重新解析：--locked 要读 dev 组路径依赖
+# ../runtime 的项目文件，镜像里没有它；锁文件是否最新由 make lock-check 与 CI 检查。
+COPY --chown=iclip:iclip plugins/video/pyproject.toml /plugins/video/
 COPY --chown=iclip:iclip plugins/video/src /plugins/video/src
+COPY --chown=iclip:iclip server/pyproject.toml server/uv.lock ./
 COPY --chown=iclip:iclip server/alembic.ini ./
 COPY --chown=iclip:iclip server/src ./src
 COPY --chown=iclip:iclip server/migrations ./migrations

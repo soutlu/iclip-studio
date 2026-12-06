@@ -10,20 +10,29 @@
 
 ARG NODE_IMAGE=node:22.23.3-bookworm-slim
 
-# ---------------------------------------------------------------- 打包
-FROM ${NODE_IMAGE} AS bundle
+# ---------------------------------------------------------------- 依赖清单与 pnpm
+FROM ${NODE_IMAGE} AS pnpm
 # 本机网络到 npm 官方源慢时可换镜像源：--build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
 ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
 ENV NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY \
     PNPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY
 WORKDIR /app/render
 COPY render/package.json render/pnpm-lock.yaml render/pnpm-workspace.yaml render/.npmrc ./
-RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")" \
-    && pnpm install --frozen-lockfile
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+
+# ---------------------------------------------------------------- 生产依赖
+# 运行镜像的 node_modules 单独从依赖清单装出，只随锁文件变化。若在打包后 prune，源码一改它就跟着重做，
+# 层摘要变了，发版时要重新上传整个 node_modules。
+FROM pnpm AS prod-deps
+RUN pnpm install --frozen-lockfile --prod
+
+# ---------------------------------------------------------------- 打包
+FROM pnpm AS bundle
+RUN pnpm install --frozen-lockfile
 COPY render/ ./
 # 渲染服务按语言导出时和编辑器预览共用 composition/ 里的写法，放在和仓库里一样的相对位置
 COPY web/src/features/storyboard/final-cut/composition/ /app/web/src/features/storyboard/final-cut/composition/
-RUN pnpm build && pnpm prune --prod
+RUN pnpm build
 
 # ---------------------------------------------------------------- 运行
 FROM ${NODE_IMAGE} AS runtime
@@ -83,7 +92,7 @@ ENV PRODUCER_HEADLESS_SHELL_PATH=/opt/chrome/chrome-headless-shell \
 
 WORKDIR /app
 COPY --from=bundle /app/render/package.json ./
-COPY --from=bundle /app/render/node_modules ./node_modules
+COPY --from=prod-deps /app/render/node_modules ./node_modules
 COPY --from=bundle /app/render/dist ./dist
 
 # 卷挂载在父目录，启动与退出时清理 work 子目录，不删除挂载点。
