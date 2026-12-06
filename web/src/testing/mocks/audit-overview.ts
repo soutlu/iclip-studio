@@ -122,6 +122,7 @@ type Cell = {
   upstream: Sum
   lengthVideos: number
   lengthSeconds: number
+  final: number
   discarded: number
   histogram: number[]
 }
@@ -158,6 +159,7 @@ const emptyCell = (): Cell => ({
   upstream: { total: 0, count: 0 },
   lengthVideos: 0,
   lengthSeconds: 0,
+  final: 0,
   discarded: 0,
   histogram: [],
 })
@@ -190,6 +192,7 @@ const addCell = (into: Cell, from: Cell) => {
   addSum(into.upstream, from.upstream)
   into.lengthVideos += from.lengthVideos
   into.lengthSeconds += from.lengthSeconds
+  into.final += from.final
   into.discarded += from.discarded
   from.histogram.forEach((shots, attempts) => {
     into.histogram[attempts] = (into.histogram[attempts] ?? 0) + (shots ?? 0)
@@ -255,8 +258,11 @@ const simulateConversation = (
         cell.lengthSeconds += seconds
       }
     }
-    if (withLength && succeeded > 1) cell.discarded += (succeeded - 1) * seconds
     if (succeeded === 0) continue
+    if (withLength) {
+      cell.final += seconds
+      cell.discarded += (succeeded - 1) * seconds
+    }
     delivered = true
     cell.shots += 1
     cell.attempts += succeeded
@@ -375,6 +381,7 @@ const metricsOf = (cell: Cell): Metrics => {
     discardedLengthSeconds: cell.discarded,
     downloadedVideos: cell.downloadedVideos,
     effectiveRate: ratio(cell.downloadedVideos, cell.ratedVideos),
+    finalLengthSeconds: cell.final,
     lengthSeconds: cell.lengthSeconds,
     lengthVideos: cell.lengthVideos,
     oneTakeRate: ratio(cell.oneTakeShots, cell.shots),
@@ -604,6 +611,7 @@ export const emptyAuditMetrics = (): Metrics => ({
   discardedLengthSeconds: 0,
   downloadedVideos: 0,
   effectiveRate: null,
+  finalLengthSeconds: 0,
   lengthSeconds: 0,
   lengthVideos: 0,
   oneTakeRate: null,

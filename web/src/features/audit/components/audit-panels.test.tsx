@@ -102,6 +102,8 @@ describe('OverviewPanel', () => {
       discardedLengthSeconds: 30,
       downloadedVideos: 31,
       effectiveRate: 0.62,
+      // 最终出片与废片之和小于总时长：没有对话或镜号的出片只进总时长。
+      finalLengthSeconds: 60,
       lengthSeconds: 120,
       lengthVideos: 12,
       ratedVideos: 50,
@@ -121,7 +123,16 @@ describe('OverviewPanel', () => {
       within(screen.getByRole('article', { name: '素材有效率' })).getByTitle(/31 \/ 50/),
     ).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '总视频生成秒数趋势' })).toBeInTheDocument()
-    expect(screen.getByText('1.5 分钟')).toBeVisible()
+    const finalKey = screen.getByText('最终出片长度')
+    expect(finalKey).toHaveTextContent('1 分钟')
+    expect(screen.getByText('废片长度')).toHaveTextContent('30 秒')
+    const lengthBar = finalKey.parentElement?.previousElementSibling
+    const widths = Array.from(lengthBar?.children ?? [], (part) =>
+      Number.parseFloat((part as HTMLElement).style.width),
+    )
+    expect(widths).toHaveLength(2)
+    expect(widths[0]).toBeCloseTo((60 / 90) * 100)
+    expect(widths[1]).toBeCloseTo((30 / 90) * 100)
     full.unmount()
 
     vi.useFakeTimers({ toFake: ['Date'] })

@@ -287,6 +287,26 @@ async def test_a_1080p_made_from_a_draft_is_a_take_but_not_another_attempt(
     )
 
 
+async def test_a_1080p_made_in_a_fork_from_an_inherited_draft_is_one_attempt_of_the_fork(
+    engine: AsyncEngine, service: AuditService
+) -> None:
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        original = await plant.conversation(sara, at=ago(hours=5))
+        at = ago(hours=4)
+        draft = await plant.video(original, owner=sara, shot=1, created_at=at, finished_at=at)
+        fork = await plant.conversation(sara, at=ago(hours=3), forked_from=original)
+        later = ago(hours=2)
+        await plant.video(
+            fork, owner=sara, shot=1, created_at=later, finished_at=later, draft_of=draft
+        )
+
+    rows = by_id(await service.executions(since=SINCE))
+    assert [(s.shot, s.attempts, s.one_take) for s in rows[fork].shots] == [(1, 1, True)]
+    assert [(s.shot, s.attempts, s.one_take) for s in rows[original].shots] == [(1, 1, True)]
+
+
 async def test_spend_baseline_is_off_without_delivery_and_window_wide_with_delivery(
     engine: AsyncEngine, service: AuditService
 ) -> None:

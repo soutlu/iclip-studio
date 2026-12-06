@@ -57,7 +57,7 @@ NO_USAGE: Final = UsageOut(
 
 
 class MetricsOut(CamelModel):
-    """一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同；见合同 §12。"""
+    """一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同。"""
 
     completed_videos: int
     downloaded_videos: int
@@ -77,6 +77,10 @@ class MetricsOut(CamelModel):
     upstream_seconds: SpreadOut | None
     length_videos: int
     length_seconds: float
+    final_length_seconds: float = Field(
+        description="最终出片长度，单位秒：每段对话每个镜号里最后完成的那条的片长之和；"
+        "没有对话或镜号的出片不计入。"
+    )
     discarded_length_seconds: float
     usage: UsageOut
 
@@ -134,6 +138,7 @@ EMPTY_METRICS: Final = MetricsOut(
     upstream_seconds=None,
     length_videos=0,
     length_seconds=0.0,
+    final_length_seconds=0.0,
     discarded_length_seconds=0.0,
     usage=NO_USAGE,
 )
@@ -152,7 +157,7 @@ class PeriodMetricsOut(CamelModel):
 
 
 class OverviewWindowOut(CamelModel):
-    """本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定；见合同 §12。"""
+    """本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定。"""
 
     since: datetime
     until: datetime
@@ -182,7 +187,7 @@ class MovingAveragesOut(CamelModel):
     """一期末尾往前推 7 或 30 天的均线，每个画图的指标一条。
 
     件数类（出片数、使用人次、token 合计、片长）平均的是窗里各活跃日的日值，只在按天时有；
-    其余在整个窗里重算比率或平均。补窗规则见合同 §12。
+    其余在整个窗里重算比率或平均。
     """
 
     deliveries: MovingAverageOut | None

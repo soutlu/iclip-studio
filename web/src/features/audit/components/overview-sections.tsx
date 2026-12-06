@@ -351,7 +351,6 @@ export function CostSection({ id, overview }: SectionProps) {
   const deltaTitle = deltaTitleOf(overview)
   const hasLength = current.lengthVideos > 0
   const [lengthValue, lengthUnit] = lengthParts(current.lengthSeconds)
-  const finalLength = current.lengthSeconds - current.discardedLengthSeconds
   const total = current.usage.totalTokens
   const tokenModel = chartModel(overview, 'tokens')
   return (
@@ -371,7 +370,7 @@ export function CostSection({ id, overview }: SectionProps) {
                 />
               ) : null
             }
-            info="仅统计成功出片的秒数，失败的不计入。一个镜头成功生成多条时，最后一条计入最终出片长度，其余计入废片长度。"
+            info="仅统计成功出片的秒数，失败的不计入。一个镜头成功生成多条时，最后一条计入最终出片长度，其余计入废片长度；最后一条由样片转出时，该样片不计入废片长度。"
             title="视频生成总时长"
           />
           {hasLength ? (
@@ -383,7 +382,7 @@ export function CostSection({ id, overview }: SectionProps) {
               />
               <StackBar
                 parts={[
-                  { color: 'var(--color-chart-1)', value: finalLength },
+                  { color: 'var(--color-chart-1)', value: current.finalLengthSeconds },
                   { color: 'var(--color-chart-3)', value: current.discardedLengthSeconds },
                 ]}
               />
@@ -392,7 +391,7 @@ export function CostSection({ id, overview }: SectionProps) {
                   {
                     color: 'var(--color-chart-1)',
                     name: '最终出片长度',
-                    value: fmtLength(finalLength),
+                    value: fmtLength(current.finalLengthSeconds),
                   },
                   {
                     color: 'var(--color-chart-3)',

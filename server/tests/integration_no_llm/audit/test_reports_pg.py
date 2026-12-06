@@ -433,15 +433,15 @@ class TestReadOnlyReports:
         self, ro_reports: FreshReports, shared_seed: Seed
     ) -> None:
         overall = await ro_reports.overall(Scope(since=EVER))
-        assert overall.completed_videos == 6
+        assert overall.completed_videos == 7
         assert (overall.delivered_tasks, overall.delivered_orphan_conversations) == (1, 1)
         assert (overall.deliveries, overall.producers) == (2, 2)
         assert (overall.shots, overall.attempts, overall.one_take_shots) == (4, 6, 2)
         assert (overall.attempts_per_shot, overall.one_take_rate) == (1.5, 0.5)
         assert (overall.runs, overall.delivered_conversations) == (4, 3)
         assert overall.cycle_seconds is not None
-        assert (overall.cycle_seconds.avg, overall.cycle_seconds.median) == (5200, 4800)
-        assert overall.cycle_seconds.p90 == pytest.approx(6720)
+        assert (overall.cycle_seconds.avg, overall.cycle_seconds.median) == (5900, 6900)
+        assert overall.cycle_seconds.p90 == pytest.approx(7140)
         assert overall.upstream_seconds is not None and overall.upstream_seconds.avg == 1540
         assert (
             overall.usage.requests,
@@ -452,7 +452,7 @@ class TestReadOnlyReports:
         ) == (7, 1400, 600, 100, 310)
         assert overall.usage.cache_hit_rate == pytest.approx(600 / 2100)
         assert overall.tokens_per_delivery == 2410 / 2
-        assert (overall.downloaded_videos, overall.effective_rate) == (2, 2 / 6)
+        assert (overall.downloaded_videos, overall.effective_rate) == (2, 2 / 7)
 
         recent = await ro_reports.overall(Scope(since=ago(hours=2)))
         assert (
@@ -460,14 +460,14 @@ class TestReadOnlyReports:
             recent.delivered_tasks,
             recent.delivered_orphan_conversations,
         ) == (
-            4,
+            5,
             1,
             0,
         )
         assert (recent.shots, recent.attempts, recent.one_take_shots) == (2, 4, 0)
-        assert (recent.downloaded_videos, recent.effective_rate) == (2, 0.5)
+        assert (recent.downloaded_videos, recent.effective_rate) == (2, 2 / 5)
         assert (recent.runs, recent.delivered_conversations, recent.usage.requests) == (2, 1, 5)
-        assert recent.cycle_seconds is not None and recent.cycle_seconds.avg == 4800
+        assert recent.cycle_seconds is not None and recent.cycle_seconds.avg == 6900
 
         nothing = await ro_reports.overall(Scope(since=EVER, user_name="Nobody"))
         assert (
@@ -511,7 +511,7 @@ class TestReadOnlyReports:
             sara.attempts,
             sara.one_take_shots,
         ) == (
-            5,
+            6,
             2,
             3,
             5,
@@ -528,7 +528,7 @@ class TestReadOnlyReports:
             2,
             7,
             2,
-            2 / 5,
+            2 / 6,
         )
         assert (
             derek.completed_videos,
@@ -578,7 +578,7 @@ class TestReadOnlyReports:
             sum(r.metrics.runs for r in period_rows),
             sum(r.metrics.delivered_conversations for r in period_rows),
             sum(r.metrics.usage.requests for r in period_rows),
-        ) == (6, 4, 2, 4, 3, 7)
+        ) == (7, 4, 2, 4, 3, 7)
         quiet = [r.metrics for r in period_rows if r.metrics.completed_videos == 0]
         assert quiet and all(
             m.cycle_seconds is None
@@ -607,17 +607,18 @@ class TestReadOnlyReports:
         assert (c1.created_at, c1.started_at, c1.delivered_at, c1.deleted_at) == (
             ago(hours=3),
             shared_seed.c1_agent_job_at,
-            ago(minutes=40),
+            ago(minutes=5),
             None,
         )
-        # 两个镜各成功两条、各只有一条被下载（镜 2 经合成计入原作），按条算是 2 / 4。
+        # 两个镜各成功两条、各只有一条被下载（镜 2 经合成计入原作），另有一条没镜号的出片，
+        # 按条算是 2 / 5。
         assert (
             c1.metrics.completed_videos,
             c1.metrics.downloaded_videos,
             c1.metrics.runs,
             c1.metrics.effective_rate,
-        ) == (4, 2, 1, 0.5)
-        assert c1.metrics.cycle_seconds is not None and c1.metrics.cycle_seconds.avg == 4800
+        ) == (5, 2, 1, 0.4)
+        assert c1.metrics.cycle_seconds is not None and c1.metrics.cycle_seconds.avg == 6900
         assert [(s.shot, s.attempts, s.one_take) for s in c1.shots] == [
             (1, 2, False),
             (2, 2, False),
@@ -654,18 +655,15 @@ class TestReadOnlyReports:
         assert {r.conversation_id for r in by_derek.items} == {shared_seed.c2, shared_seed.c4}
 
 
-async def test_forks_and_non_video_or_cut_records_do_not_count_toward_any_metric(
+async def test_forks_count_like_any_conversation_but_non_video_or_cut_records_do_not(
     reports: FreshReports, service: AuditService, seed: Seed, engine: AsyncEngine
 ) -> None:
     before = await reports.overall(Scope(since=EVER))
-    before_users = await reports.by_user(Scope(since=EVER))
-    before_executions = await executions_by_id(service)
     at = ago(hours=1)
     grid, cell = uuid.uuid4(), uuid.uuid4()
 
     async with engine.begin() as conn:
         plant = Plant(conn)
-        # Fork with video, prompt, usage, download
         fork_id = await plant.conversation(
             seed.sara, at=at, task_id=seed.task, title="副本", forked_from=seed.c1
         )
@@ -694,7 +692,27 @@ async def test_forks_and_non_video_or_cut_records_do_not_count_toward_any_metric
         await plant.usage(fork_id, tokens=900, last_at=at, model="test-model", requests=9)
         await plant.download(fork_video, user_id=seed.sara)
 
-        # Images, cuts, subtitles, and audio records
+    with_fork = await reports.overall(Scope(since=EVER))
+    with_fork_users = await reports.by_user(Scope(since=EVER))
+    with_fork_executions = await executions_by_id(service)
+    assert (
+        with_fork.completed_videos - before.completed_videos,
+        with_fork.downloaded_videos - before.downloaded_videos,
+        with_fork.shots - before.shots,
+        with_fork.attempts - before.attempts,
+        with_fork.runs - before.runs,
+        with_fork.delivered_conversations - before.delivered_conversations,
+        with_fork.usage.requests - before.usage.requests,
+        with_fork.usage.input_tokens - before.usage.input_tokens,
+    ) == (1, 1, 1, 1, 1, 1, 9, 900)
+    # 分叉对话挂在原对话的需求单上，件数不变。
+    assert with_fork.deliveries == before.deliveries
+    fork_row = with_fork_executions[fork_id]
+    assert [(s.shot, s.attempts, s.one_take) for s in fork_row.shots] == [(1, 1, True)]
+    assert [(u.model_name, u.usage.requests) for u in fork_row.usage] == [("test-model", 9)]
+    assert (fork_row.metrics.completed_videos, fork_row.metrics.runs) == (1, 1)
+
+    async with engine.begin() as conn:
         insert = text(
             "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id,"
             " kind, operation, provider, request, status, source_job_id, output,"
@@ -768,9 +786,9 @@ async def test_forks_and_non_video_or_cut_records_do_not_count_toward_any_metric
                 insert, {"owner": seed.sara, "conversation_id": seed.c1, "at": at, **row}
             )
 
-    assert await reports.overall(Scope(since=EVER)) == before
-    assert await reports.by_user(Scope(since=EVER)) == before_users
-    assert await executions_by_id(service) == before_executions
+    assert await reports.overall(Scope(since=EVER)) == with_fork
+    assert await reports.by_user(Scope(since=EVER)) == with_fork_users
+    assert await executions_by_id(service) == with_fork_executions
 
 
 async def test_videos_of_an_owner_without_username_count_overall_only(
@@ -825,7 +843,7 @@ async def test_videos_of_an_owner_without_username_count_overall_only(
     after = await reports.overall(Scope(since=EVER))
     rows = await reports.by_user(Scope(since=EVER))
     executions = await executions_by_id(service)
-    assert after.completed_videos == before.completed_videos + 1
+    assert after.completed_videos == before.completed_videos + 2
     assert after.producers == before.producers and set(rows) == before_users
     assert executions[conversation_id].user_name is None
     assert [(shot.shot, shot.attempts) for shot in executions[conversation_id].shots] == [(1, 1)]

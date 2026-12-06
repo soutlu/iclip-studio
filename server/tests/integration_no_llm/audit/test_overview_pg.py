@@ -222,22 +222,83 @@ async def test_length_counts_only_known_durations_and_discards_all_but_the_last_
         )
         await plant.video(unknown, owner=derek, shot=1, created_at=T0, finished_at=minutes(15))
 
-    def triple(found: MetricsOut) -> tuple[int, float, float]:
-        return (found.length_videos, found.length_seconds, found.discarded_length_seconds)
-
     by_user = await reports.by_user(Scope(since=EVER))
     by_conv = {
         row.conversation_id: row.metrics
         for row in (await service.executions(since=minutes(-1), limit=10)).items
     }
-    assert triple(await reports.overall(Scope(since=EVER))) == (2, 11.0, 5.0)
-    assert triple(await reports.overall(Scope(since=minutes(25)))) == (1, 6.0, 0.0)
-    assert triple(await reports.overall(Scope(since=EVER, until=minutes(25)))) == (1, 5.0, 5.0)
-    assert (triple(by_user[SARA]), triple(by_user[DEREK]), triple(by_conv[unknown])) == (
-        (1, 5.0, 5.0),
-        (1, 6.0, 0.0),
-        (0, 0.0, 0.0),
+    assert lengths(await reports.overall(Scope(since=EVER))) == (2, 11.0, 6.0, 5.0)
+    assert lengths(await reports.overall(Scope(since=minutes(25)))) == (1, 6.0, 6.0, 0.0)
+    assert lengths(await reports.overall(Scope(since=EVER, until=minutes(25)))) == (
+        1,
+        5.0,
+        0.0,
+        5.0,
     )
+    assert (lengths(by_user[SARA]), lengths(by_user[DEREK]), lengths(by_conv[unknown])) == (
+        (1, 5.0, 0.0, 5.0),
+        (1, 6.0, 6.0, 0.0),
+        (0, 0.0, 0.0, 0.0),
+    )
+
+
+def lengths(found: MetricsOut) -> tuple[int, float, float, float]:
+    return (
+        found.length_videos,
+        found.length_seconds,
+        found.final_length_seconds,
+        found.discarded_length_seconds,
+    )
+
+
+async def test_final_and_discarded_length_split_each_shot_of_a_conversation(
+    engine: AsyncEngine, reports: FreshReports, service: AuditService
+) -> None:
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        retaken, drafted, replaced, loose = [
+            await plant.conversation(sara, at=T0) for _ in range(4)
+        ]
+
+        async def take(
+            conversation_id: uuid.UUID | None,
+            shot: int | None,
+            seconds: int,
+            at: float,
+            draft_of: uuid.UUID | None = None,
+        ) -> uuid.UUID:
+            return await plant.video(
+                conversation_id,
+                owner=sara,
+                shot=shot,
+                created_at=minutes(at),
+                finished_at=minutes(at),
+                duration_ms=seconds * 1000,
+                draft_of=draft_of,
+            )
+
+        for at, seconds in ((1, 4), (2, 5), (3, 6)):
+            await take(retaken, 1, seconds, at)
+        draft = await take(drafted, 1, 5, 1)
+        await take(drafted, 1, 5, 2, draft_of=draft)
+        draft = await take(replaced, 1, 5, 1)
+        await take(replaced, 1, 5, 2, draft_of=draft)
+        await take(replaced, 1, 7, 3)
+        await take(loose, None, 8, 1)
+        await take(None, 1, 8, 1)
+
+    by_conv = {
+        row.conversation_id: row.metrics
+        for row in (await service.executions(since=minutes(-1), limit=10)).items
+    }
+    assert [lengths(by_conv[c]) for c in (retaken, drafted, replaced, loose)] == [
+        (3, 15.0, 6.0, 9.0),
+        (2, 10.0, 5.0, 0.0),
+        (3, 17.0, 7.0, 10.0),
+        (1, 8.0, 0.0, 0.0),
+    ]
+    assert lengths(await reports.overall(Scope(since=EVER))) == (10, 58.0, 18.0, 19.0)
 
 
 async def test_daily_overview_dedupes_deliveries_and_fetches_each_runtime_fact_once(

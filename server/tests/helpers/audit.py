@@ -238,10 +238,10 @@ class Plant:
 
     async def video(
         self,
-        conversation_id: uuid.UUID,
+        conversation_id: uuid.UUID | None,
         *,
         owner: uuid.UUID,
-        shot: int,
+        shot: int | None,
         created_at: datetime,
         finished_at: datetime | None = None,
         submitted_at: datetime | None = None,
@@ -249,6 +249,9 @@ class Plant:
         duration_ms: int | None = None,
         draft_of: uuid.UUID | None = None,
         api_key_id: uuid.UUID | None = None,
+        task_id: uuid.UUID | None = None,
+        operation: str = OPERATION_GENERATE,
+        source: uuid.UUID | None = None,
     ) -> uuid.UUID:
         video_id = uuid.uuid4()
         request: dict[str, Any] = {"model": "m", "prompt": "p", "user_name": self._names[owner]}
@@ -256,20 +259,22 @@ class Plant:
             request |= {"draft_job_id": str(draft_of), "draft_task_id": f"up-{draft_of}"}
         await self._conn.execute(
             text(
-                "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id, kind,"
-                " operation, provider, request, status, shot_index, output, created_at,"
-                " submitted_at, finished_at, api_key_id)"
-                " VALUES (:id, :owner, :conversation_id, :kind, :operation, 'test',"
-                " CAST(:request AS jsonb), :status, :shot, CAST(:output AS jsonb), :created_at,"
-                " :submitted_at, :finished_at, :api_key_id)"
+                "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id, task_id,"
+                " kind, operation, provider, request, status, shot_index, source_job_id,"
+                " root_job_id, output, created_at, submitted_at, finished_at, api_key_id)"
+                " VALUES (:id, :owner, :conversation_id, :task_id, :kind, :operation, 'test',"
+                " CAST(:request AS jsonb), :status, :shot, :source, :source,"
+                " CAST(:output AS jsonb), :created_at, :submitted_at, :finished_at, :api_key_id)"
             ),
             {
                 "id": video_id,
                 "api_key_id": api_key_id,
                 "owner": owner,
                 "conversation_id": conversation_id,
+                "task_id": task_id,
+                "source": source,
                 "kind": KIND_VIDEO,
-                "operation": OPERATION_GENERATE,
+                "operation": operation,
                 "request": json.dumps(request),
                 "status": status,
                 "shot": shot,

@@ -7538,7 +7538,7 @@
       },
       "MetricsOut": {
         "additionalProperties": false,
-        "description": "一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同；见合同 §12。",
+        "description": "一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同。",
         "properties": {
           "activeCycleSeconds": {
             "anyOf": [
@@ -7633,6 +7633,11 @@
             "readOnly": true,
             "title": "Effectiverate"
           },
+          "finalLengthSeconds": {
+            "description": "最终出片长度，单位秒：每段对话每个镜号里最后完成的那条的片长之和；没有对话或镜号的出片不计入。",
+            "title": "Finallengthseconds",
+            "type": "number"
+          },
           "lengthSeconds": {
             "title": "Lengthseconds",
             "type": "number"
@@ -7720,6 +7725,7 @@
           "upstreamSeconds",
           "lengthVideos",
           "lengthSeconds",
+          "finalLengthSeconds",
           "discardedLengthSeconds",
           "usage",
           "deliveries",
@@ -8159,7 +8165,7 @@
       },
       "MovingAveragesOut": {
         "additionalProperties": false,
-        "description": "一期末尾往前推 7 或 30 天的均线，每个画图的指标一条。\n\n件数类（出片数、使用人次、token 合计、片长）平均的是窗里各活跃日的日值，只在按天时有；\n其余在整个窗里重算比率或平均。补窗规则见合同 §12。",
+        "description": "一期末尾往前推 7 或 30 天的均线，每个画图的指标一条。\n\n件数类（出片数、使用人次、token 合计、片长）平均的是窗里各活跃日的日值，只在按天时有；\n其余在整个窗里重算比率或平均。",
         "properties": {
           "activeCycleSeconds": {
             "$ref": "#/components/schemas/MovingAverageOut"
@@ -8562,7 +8568,7 @@
       },
       "OverviewWindowOut": {
         "additionalProperties": false,
-        "description": "本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定；见合同 §12。",
+        "description": "本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定。",
         "properties": {
           "bucket": {
             "enum": [
@@ -16992,7 +16998,7 @@
     },
     "/audit/executions": {
       "get": {
-        "description": "按任务执行：对话建立时刻落在时间窗里、有运行或出片的对话，一段一行，带四种异常。\n\n排序键取值为空的恒排最后；游标只对发它的那种排序有效。异常判定与门槛见合同 §12。",
+        "description": "按任务执行：对话建立时刻落在时间窗里、有运行或出片的对话，一段一行，带四种异常。\n\n排序键取值为空的恒排最后；游标只对发它的那种排序有效。",
         "operationId": "executions_audit_executions_get",
         "parameters": [
           {
@@ -17140,7 +17146,7 @@
     },
     "/audit/overview": {
       "get": {
-        "description": "审计总览：本期与上一期的整段指标、按粒度分期的趋势与 7 / 30 日均线、出片次数分布。\n\n``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。粒度、上一期、非活跃日与均线的\n补窗规则见合同 §12。",
+        "description": "审计总览：本期与上一期的整段指标、按粒度分期的趋势与 7 / 30 日均线、出片次数分布。\n\n``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。",
         "operationId": "overview_audit_overview_get",
         "parameters": [
           {
@@ -17224,7 +17230,7 @@
     },
     "/audit/people": {
       "get": {
-        "description": "按人：时间窗里出过片或跑过的每个人一行指标，外加每期出片数；一次全给。\n\n时间窗与粒度规则同总览，见合同 §12。",
+        "description": "按人：时间窗里出过片或跑过的每个人一行指标，外加每期出片数；一次全给。\n\n时间窗与粒度规则同总览。",
         "operationId": "people_audit_people_get",
         "parameters": [
           {
