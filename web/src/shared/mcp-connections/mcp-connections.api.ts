@@ -72,7 +72,7 @@ export const completeMcp = (body: z.input<typeof zMcpCompleteIn>) =>
     method: 'POST',
   })
 
-/** 409 答复里的 `code`（见 contract/conventions.md §22「用户的连接」）。 */
+/** 409 答复里的 `code`。 */
 export const connectionErrorCode = (error: unknown): string | undefined => {
   if (!(error instanceof ApiError) || error.status !== 409) return undefined
   const body = error.body

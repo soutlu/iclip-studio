@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 发版的两步与上线前摘要（流程见 docs/release.md「发版步骤」）：
+# 发版的两步与上线前摘要：
 #   release.sh summary <提交> [vX.Y.Z]  打印上一个版本标签到该提交的上线前摘要；只读本地 Git，不联网
 #   release.sh check [分支]             拉取远端，取分支（缺省 main）最新提交打印摘要，确认它有一次成功的
 #                                       手动触发的全量 ci（没有就触发并等它结束），最后打印打标签的命令
@@ -99,7 +99,7 @@ summary() {
   fi
   if [ -n "$risky" ]; then
     echo
-    echo "**以下迁移包含疑似删改已有结构的关键字**（自动扫描提示，请以迁移源码为准；若确属非兼容迁移，回滚镜像前须先处理数据库，见 \`docs/architecture.md\`「后端的持久化与迁移」）："
+    echo "**以下迁移包含疑似删改已有结构的关键字**（自动扫描提示，请以迁移源码为准；若确属非兼容迁移，回滚镜像前须先处理数据库）："
     echo
     printf '%s' "$risky"
   fi
@@ -122,7 +122,7 @@ summary() {
   echo "### 建议升级命令"
   echo
   if [ "$runtime_changed" = true ]; then
-    echo "\`./upgrade.sh all $version --app-first\` 或 \`./upgrade.sh all $version --runtime-first\`（按 PR 说明与 \`contract/conventions.md\`「跨版本兼容」选择顺序）"
+    echo "\`./upgrade.sh all $version --app-first\` 或 \`./upgrade.sh all $version --runtime-first\`（按 PR 说明中的升级顺序选择）"
   else
     echo "\`./upgrade.sh app $version\`"
   fi

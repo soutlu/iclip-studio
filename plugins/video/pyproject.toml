@@ -42,7 +42,7 @@ target-version = "py313"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID251", "SLF001"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID251", "SLF001", "PGH003", "PGH004"]
 # RUF001/002/003：中文全角标点是本仓文案约定，不是笔误。
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 

@@ -10,7 +10,7 @@ import { resolveDevServerProfile } from './vite/dev-server-profile.ts'
 import { mockPreviewHostPlugin } from './vite/mock-preview-host.ts'
 
 // dev/preview 同源代理：去掉 /api 前缀后转发到后端（后端路由挂根路径）。
-// 生产环境反代（nginx）必须保持同一 rewrite 语义，见 ../contract/conventions.md。
+// 生产环境反代（nginx）必须保持同一 rewrite 语义。
 const backendProxyTarget = process.env.VITE_BACKEND_PROXY_TARGET ?? 'http://127.0.0.1:7788'
 const apiProxy = createSameOriginApiProxy(backendProxyTarget)
 
@@ -64,7 +64,7 @@ export default defineConfig(({ mode }) => {
     build: {
       // mock 构建只供 e2e 的 preview 使用，与生产产物分目录，互不覆盖。
       ...(useBrowserMocks ? { outDir: 'dist-mock' } : {}),
-      // 第二个页面是 final-cut 的预览页，在预览域名下打开（见 ../contract/conventions.md「final-cut 工程与预览域名」）
+      // 第二个页面是 final-cut 的预览页，在独立预览域名下打开。
       rolldownOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),

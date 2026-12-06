@@ -188,6 +188,18 @@ const RULES = [
     ext: ['.css'],
     re: /^@import\s+['"]\.\.\/features\//g,
   },
+  {
+    id: 'ui-copy-informal-pronoun',
+    desc: '界面文案禁用第二人称「你」「您」（书面语规范）',
+    ext: ['.ts', '.tsx'],
+    re: /['"`][^'"`\n]*[你您][^'"`\n]*['"`]/g,
+  },
+  {
+    id: 'ui-copy-final-cut-casing',
+    desc: '界面固定功能名写作小写带连字符 final-cut，禁止 Final-Cut / FinalCut / final_cut',
+    ext: ['.ts', '.tsx'],
+    re: /['"`][^'"`\n]*\b(?:Final-Cut|Final-cut|final_cut|FinalCut)\b[^'"`\n]*['"`]/g,
+  },
 ]
 
 const ALLOW_RE = /(?:\/\/|\/\*)\s*design-allow\s*--\s*\S/

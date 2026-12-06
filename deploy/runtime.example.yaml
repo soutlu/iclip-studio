@@ -1,6 +1,6 @@
 # 运行时服务（agent_runtime）配置样例：复制为部署目录的 configs/runtime.yaml（本地开发为 server/configs/runtime.yaml），
 # 按环境调整服务地址与启用的插件段。字段定义以 runtime/src/agent_runtime/settings.py 与视频插件包
-# plugins/video/src/iclip_video/registry.py（VideoPluginsConfig）为准，部署说明见 docs/deploy.md。
+# plugins/video/src/iclip_video/registry.py（VideoPluginsConfig）为准。
 # 敏感凭证仅填写环境变量名；DATABASE_URL 与 CREDENTIAL_ENCRYPTION_KEYS 同样由环境变量读取。
 
 apps:

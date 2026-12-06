@@ -1,5 +1,5 @@
 // 本地限流锁的共用判断与文案：端到端（playwright.config.ts）和单测（vitest.config.ts）的锁都从这里取。
-// 上限与规则见根 AGENTS.md「本地按需验证原则」。
+// 上限与规则见根 AGENTS.md。
 
 /** 这次运行是否受本地限流锁约束：CI 上（`CI` 有值）和开发者本人解锁时不受约束。 */
 export const isTestRunLimited = (): boolean =>
