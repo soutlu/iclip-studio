@@ -27,8 +27,7 @@ def create_audit_router(service: AuditService) -> APIRouter:
     ) -> OverviewOut:
         """审计总览：本期与上一期的整段指标、按粒度分期的趋势与 7 / 30 日均线、出片次数分布。
 
-        ``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。粒度、上一期、非活跃日与均线的
-        补窗规则见合同 §12。
+        ``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。
         """
 
         return await service.overview(since=since, until=until, timezone=timezone)
@@ -42,7 +41,7 @@ def create_audit_router(service: AuditService) -> APIRouter:
     ) -> AuditPeopleOut:
         """按人：时间窗里出过片或跑过的每个人一行指标，外加每期出片数；一次全给。
 
-        时间窗与粒度规则同总览，见合同 §12。
+        时间窗与粒度规则同总览。
         """
 
         return await service.people(since=since, until=until, timezone=timezone)
@@ -60,7 +59,7 @@ def create_audit_router(service: AuditService) -> APIRouter:
     ) -> AuditExecutionsOut:
         """按任务执行：对话建立时刻落在时间窗里、有运行或出片的对话，一段一行，带四种异常。
 
-        排序键取值为空的恒排最后；游标只对发它的那种排序有效。异常判定与门槛见合同 §12。
+        排序键取值为空的恒排最后；游标只对发它的那种排序有效。
         """
 
         return await service.executions(

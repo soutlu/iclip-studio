@@ -4145,7 +4145,7 @@ export type MetricFiltersIn = {
 /**
  * MetricsOut
  *
- * 一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同；见合同 §12。
+ * 一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同。
  */
 export type MetricsOut = {
   activeCycleSeconds: SpreadOut | null
@@ -4201,6 +4201,12 @@ export type MetricsOut = {
    * API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
    */
   readonly effectiveRate: number | null
+  /**
+   * Finallengthseconds
+   *
+   * 最终出片长度，单位秒：每段对话每个镜号里最后完成的那条的片长之和；没有对话或镜号的出片不计入。
+   */
+  finalLengthSeconds: number
   /**
    * Lengthseconds
    */
@@ -4476,7 +4482,7 @@ export type MovingAverageOut = {
  * 一期末尾往前推 7 或 30 天的均线，每个画图的指标一条。
  *
  * 件数类（出片数、使用人次、token 合计、片长）平均的是窗里各活跃日的日值，只在按天时有；
- * 其余在整个窗里重算比率或平均。补窗规则见合同 §12。
+ * 其余在整个窗里重算比率或平均。
  */
 export type MovingAveragesOut = {
   activeCycleSeconds: MovingAverageOut
@@ -4671,7 +4677,7 @@ export type OverviewPeriodOut = {
 /**
  * OverviewWindowOut
  *
- * 本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定；见合同 §12。
+ * 本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定。
  */
 export type OverviewWindowOut = {
   /**

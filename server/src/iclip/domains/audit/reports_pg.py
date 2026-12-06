@@ -41,28 +41,34 @@ from iclip.domains.audit.schemas import (
 
 _VIDEO_JOBS: Final = """
     FROM iclip.generation_jobs g
-    JOIN iclip.conversations c ON c.id = g.conversation_id
     JOIN iclip.users u ON u.id = g.owner_user_id
-    -- 出片 = 没有来源的视频 generate，且有镜号；编辑段与合成抄了原作的镜号，也一律不算。
-    WHERE g.kind = 'video' AND g.operation = 'generate' AND g.source_job_id IS NULL
-      AND g.shot_index IS NOT NULL
-      AND c.forked_from IS NULL"""
+    LEFT JOIN iclip.conversations c ON c.id = g.conversation_id
+    -- 出片 = 没有来源的视频 generate，与视频生成报表同一批；编辑段与合成带来源，不算。
+    WHERE g.kind = 'video' AND g.operation = 'generate' AND g.source_job_id IS NULL"""
 
 # 完成的出片：出成了且有完成时刻；各口径只引用这一列。
 _DELIVERED: Final = "(g.status = 'completed' AND g.finished_at IS NOT NULL)"
 
+# conversation_id 取真实存在的对话行（generation_jobs 上没有外键）；没对话时镜号无从归组，记为空。
+# same_shot_draft：由样片转出的 1080p，且样片在同一段对话、同一个镜号里时，是那条样片的 id。
 _VIDEOS: Final = f"""
-    SELECT j.*, r.downloaded
+    SELECT j.id, j.conversation_id, j.status, j.created_at, j.submitted_at, j.finished_at,
+           j.duration_ms, j.delivered, j.shot, j.user_name, j.task_id,
+           d.id AS same_shot_draft, r.downloaded
     FROM (
-        SELECT g.id, g.conversation_id, g.status, g.created_at, g.submitted_at, g.finished_at,
+        SELECT g.id, c.id AS conversation_id, g.status, g.created_at, g.submitted_at,
+               g.finished_at,
                (g.output ->> 'duration_ms')::int AS duration_ms,
                {_DELIVERED} AS delivered,
-               g.shot_index AS shot,
+               CASE WHEN c.id IS NOT NULL THEN g.shot_index END AS shot,
                u.username AS user_name,
-               c.task_id,
-               g.request ->> 'draft_job_id' IS NOT NULL AS from_draft
+               CASE WHEN c.id IS NOT NULL THEN c.task_id ELSE g.task_id END AS task_id,
+               CAST(g.request ->> 'draft_job_id' AS uuid) AS draft_job_id
         {_VIDEO_JOBS}
     ) j
+    LEFT JOIN iclip.generation_jobs d
+        ON d.id = j.draft_job_id AND d.conversation_id = j.conversation_id
+       AND d.shot_index = j.shot
     LEFT JOIN iclip.video_generation_report r ON r.job_id = j.id"""
 
 _PERSON: Final = f"""
@@ -77,31 +83,28 @@ _PERSON: Final = f"""
            f.first_prompt_at
     FROM iclip.conversations c
     LEFT JOIN {SESSION_FACTS} ON f.conversation_id = c.id
-    LEFT JOIN latest_video_owner o ON o.conversation_id = c.id
-    WHERE c.forked_from IS NULL"""
+    LEFT JOIN latest_video_owner o ON o.conversation_id = c.id"""
 
 _SHOTS: Final = """
     SELECT v.conversation_id, v.shot, v.task_id,
-           count(*) FILTER (WHERE NOT v.from_draft) AS attempts,
+           count(*) FILTER (WHERE v.same_shot_draft IS NULL) AS attempts,
            min(v.finished_at) AS first_at,
            max(v.finished_at) AS last_at,
-           count(*) FILTER (WHERE NOT v.from_draft) = 1 AS one_take,
+           count(*) FILTER (WHERE v.same_shot_draft IS NULL) = 1 AS one_take,
            (array_agg(v.user_name ORDER BY v.finished_at, v.id))[1] AS user_name
     FROM videos v
-    WHERE v.delivered
+    WHERE v.delivered AND v.shot IS NOT NULL
     GROUP BY v.conversation_id, v.shot, v.task_id"""
 
 _RUNS: Final = f"""
     SELECT f.created_at, f.user_name, c.id AS conversation_id, c.task_id
     FROM {PROMPT_FACTS}
-    JOIN iclip.conversations c ON c.id = f.conversation_id
-    WHERE c.forked_from IS NULL"""
+    JOIN iclip.conversations c ON c.id = f.conversation_id"""
 
 _AGENT_RUNS: Final = f"""
     SELECT f.user_name, c.id AS conversation_id, c.task_id, f.started_at, f.ended_at
     FROM {RUN_FACTS}
-    JOIN iclip.conversations c ON c.id = f.conversation_id
-    WHERE c.forked_from IS NULL"""
+    JOIN iclip.conversations c ON c.id = f.conversation_id"""
 
 _STARTED_AT: Final = "COALESCE(p.first_prompt_at, p.created_at)"
 
@@ -154,12 +157,17 @@ _ACTIVE_CYCLES: Final = f"""
     LEFT JOIN island_spans w ON w.conversation_id = y.conversation_id
     GROUP BY y.conversation_id, y.user_name, y.task_id, y.started_at, y.delivered_at"""
 
+# 镜号为空的行在窗口里会并成一组，两个标记都先要求有镜号；最终出片的同组样片不算废片。
 _TAKES: Final = """
     SELECT v.*,
-           row_number() OVER (PARTITION BY v.conversation_id, v.shot
-                              ORDER BY v.finished_at DESC, v.id DESC) > 1 AS discarded
+           v.shot IS NOT NULL AND row_number() OVER shot_takes = 1 AS final,
+           v.shot IS NOT NULL AND row_number() OVER shot_takes > 1
+               AND v.id IS DISTINCT FROM first_value(v.same_shot_draft) OVER shot_takes
+               AS discarded
     FROM videos v
-    WHERE v.delivered"""
+    WHERE v.delivered
+    WINDOW shot_takes AS (PARTITION BY v.conversation_id, v.shot
+                          ORDER BY v.finished_at DESC, v.id DESC)"""
 
 _USAGE: Final = f"""
     SELECT p.conversation_id, p.user_name, p.task_id, f.model_name,
@@ -230,6 +238,8 @@ completed AS (
            count(DISTINCT v.user_name) AS producers,
            count(v.duration_ms) AS length_videos,
            COALESCE(sum(v.duration_ms), 0) / 1000.0 AS length_seconds,
+           COALESCE(sum(v.duration_ms) FILTER (WHERE v.final), 0) / 1000.0
+               AS final_length_seconds,
            COALESCE(sum(v.duration_ms) FILTER (WHERE v.discarded), 0) / 1000.0
                AS discarded_length_seconds,
            {_spread("extract(epoch FROM v.finished_at - v.submitted_at)", "upstream")}
@@ -301,7 +311,7 @@ keys AS (
 SELECT keys.k,
        c.completed_videos, c.downloaded_videos, c.rated_videos, c.delivered_tasks,
        c.delivered_orphan_conversations, c.producers,
-       c.length_videos, c.length_seconds, c.discarded_length_seconds,
+       c.length_videos, c.length_seconds, c.final_length_seconds, c.discarded_length_seconds,
        {_spread_columns("c", "upstream")},
        s.shots, s.attempts, s.one_take_shots,
        r.runs, r.active_users,
@@ -391,7 +401,8 @@ SELECT {_BUCKET.format(anchor="v.finished_at")} AS k,
        array_agg(DISTINCT COALESCE(CAST(v.task_id AS text), 'c:' || CAST(v.conversation_id AS text)))
            AS units
 FROM videos v
-WHERE v.delivered
+-- 既没有需求单也没有对话的出片不成件。
+WHERE v.delivered AND (v.task_id IS NOT NULL OR v.conversation_id IS NOT NULL)
 {_WINDOW.format(anchor="v.finished_at")}
 {_FILTERS.format(t="v")}
 GROUP BY 1
@@ -426,15 +437,15 @@ ORDER BY {_TOP_ORDER.format(t="t")}
 """)
 
 _DELIVERED_CONVERSATIONS: Final = text(f"""
-SELECT DISTINCT g.conversation_id
+SELECT DISTINCT c.id
 {_VIDEO_JOBS}
-  AND {_DELIVERED}
+  AND {_DELIVERED} AND c.id IS NOT NULL
   {_WINDOW.format(anchor="g.finished_at")}
 """)
 
 _CREATED_CONVERSATIONS: Final = text(f"""
 SELECT c.id FROM iclip.conversations c
-WHERE c.forked_from IS NULL
+WHERE TRUE
 {_WINDOW.format(anchor="c.created_at")}
 """)
 
@@ -616,6 +627,7 @@ def _metrics_of(row: RowMapping) -> MetricsOut:
         upstream_seconds=_spread_of(row, "upstream"),
         length_videos=_int(row["length_videos"]),
         length_seconds=_total(row["length_seconds"]),
+        final_length_seconds=_total(row["final_length_seconds"]),
         discarded_length_seconds=_total(row["discarded_length_seconds"]),
         usage=_usage_of(row),
     )

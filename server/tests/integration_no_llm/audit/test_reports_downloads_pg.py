@@ -23,6 +23,7 @@ from iclip.domains.generation.schemas import (
     OPERATION_ENHANCE,
     OPERATION_GENERATE,
     OPERATION_RENDER,
+    OPERATION_TRIAL,
 )
 from iclip.platform.db.engine import build_engine
 from tests.helpers.audit import EVER, FreshReports, Plant
@@ -275,7 +276,7 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_vide
         sara = await plant.user("Sara.Hong")
         derek = await plant.user("Derek.Lam")
 
-        # Fork composite download credits ancestor shot without adding fork to executions
+        # Fork composite download credits the ancestor's take; the fork's own take counts too
         fork_ancestor = await plant_shots_for(conn, plant, owner=sara, downloader=derek)
         fork = await plant.conversation(
             derek, at=ago(minutes=40), forked_from=fork_ancestor.conversation
@@ -302,12 +303,16 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_vide
 
     overall = await reports.overall(Scope(since=EVER))
     assert (overall.completed_videos, overall.downloaded_videos) == (
-        3 * len(expected_by_conv),
-        sum(sum(flags) for flags in expected_by_conv.values()),
+        3 * len(expected_by_conv) + 1,
+        sum(sum(flags) for flags in expected_by_conv.values()) + 1,
     )
     report = await report_of(engine)
     executions = await executions_by_id(service)
-    assert fork not in executions
+    assert report[own] is True
+    assert (
+        executions[fork].metrics.completed_videos,
+        executions[fork].metrics.downloaded_videos,
+    ) == (1, 1)
     for conv_id, downloaded in expected_by_conv.items():
         assert [report[take] for take in takes_by_conv[conv_id]] == downloaded
         assert (
@@ -352,6 +357,77 @@ async def test_takes_submitted_with_an_api_key_stay_out_of_the_effective_rate(
         overall.downloaded_videos,
         overall.effective_rate,
     ) == (4, 2, 1, 0.5)
+
+
+async def test_audit_counts_the_report_takes_and_scopes_each_metric_to_what_it_can_measure(
+    reports: FreshReports, service: AuditService, engine: AsyncEngine
+) -> None:
+    at = ago(hours=1)
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user("Sara.Hong")
+        old_task, new_task, key_task = [await plant.task(sara, at=at) for _ in range(3)]
+        moved = await plant.conversation(sara, at=at, task_id=new_task)
+        fork = await plant.conversation(sara, at=at, forked_from=moved)
+        no_shot = await plant.conversation(sara, at=at)
+
+        async def take(
+            conversation_id: uuid.UUID | None, shot: int | None, **extra: Any
+        ) -> uuid.UUID:
+            return await plant.video(
+                conversation_id,
+                owner=sara,
+                shot=shot,
+                created_at=at,
+                finished_at=at,
+                duration_ms=4000,
+                **extra,
+            )
+
+        # 对话在出片后挪到了新单：记录上还是旧单。
+        moved_take = await take(moved, 1, task_id=old_task)
+        takes = [
+            moved_take,
+            await take(fork, 1),
+            await take(None, 1, task_id=key_task, api_key_id=uuid.uuid4()),
+            await take(None, 1),
+            await take(no_shot, None),
+            # 对话行不存在：按没对话算。
+            await take(uuid.uuid4(), 1),
+        ]
+        excluded = [
+            await take(moved, 2, status=STATUS_FAILED),
+            await take(moved, 3, operation=OPERATION_TRIAL),
+            await take(moved, 1, source=moved_take),
+        ]
+
+    listed = set(await report_of(engine))
+    overall = await reports.overall(Scope(since=EVER))
+    assert listed == set(takes) and not listed & set(excluded)
+    assert (overall.completed_videos, overall.length_videos, overall.length_seconds) == (
+        len(listed),
+        6,
+        24.0,
+    )
+    assert (overall.shots, overall.attempts, overall.one_take_shots) == (2, 2, 2)
+    assert (overall.final_length_seconds, overall.discarded_length_seconds) == (8.0, 0.0)
+    assert (overall.delivered_tasks, overall.delivered_orphan_conversations) == (2, 2)
+
+    async with reports.snapshot(Scope(since=EVER)) as snapshot:
+        units = await snapshot.delivery_units(Scope(since=EVER), bucket="day", timezone="UTC")
+        per_user = await snapshot.user_deliveries(Scope(since=EVER), bucket="day", timezone="UTC")
+    assert set().union(*units.values()) == {
+        str(new_task),
+        str(key_task),
+        f"c:{fork}",
+        f"c:{no_shot}",
+    }
+    assert sum(per_user["Sara.Hong"].values()) == 4
+
+    executions = await executions_by_id(service)
+    assert set(executions) == {moved, fork, no_shot}
+    assert executions[moved].task_id == new_task
+    assert executions[no_shot].shots == []
 
 
 async def test_video_generation_report_lists_only_completed_takes_with_fixed_columns(

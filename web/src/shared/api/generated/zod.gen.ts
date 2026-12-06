@@ -1898,7 +1898,7 @@ export const zMovingAverageOut = z.object({
  * 一期末尾往前推 7 或 30 天的均线，每个画图的指标一条。
  *
  * 件数类（出片数、使用人次、token 合计、片长）平均的是窗里各活跃日的日值，只在按天时有；
- * 其余在整个窗里重算比率或平均。补窗规则见合同 §12。
+ * 其余在整个窗里重算比率或平均。
  */
 export const zMovingAveragesOut = z.object({
   activeCycleSeconds: zMovingAverageOut,
@@ -1970,7 +1970,7 @@ export const zNoticeFrame = z.object({
 /**
  * OverviewWindowOut
  *
- * 本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定；见合同 §12。
+ * 本期与上一期的起止。上一期是两端各往前挪本期跨的日历日数，粒度由跨度定。
  */
 export const zOverviewWindowOut = z.object({
   bucket: z.enum(['hour', 'day', 'week']),
@@ -3319,7 +3319,7 @@ export const zUsageOut = z.object({
 /**
  * MetricsOut
  *
- * 一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同；见合同 §12。
+ * 一格指标。全体、人、时段、对话各层都是这个形状，只是维度键不同。
  */
 export const zMetricsOut = z.object({
   activeCycleSeconds: zSpreadOut.nullable(),
@@ -3336,6 +3336,7 @@ export const zMetricsOut = z.object({
   discardedLengthSeconds: z.number(),
   downloadedVideos: z.int(),
   effectiveRate: z.number().nullable(),
+  finalLengthSeconds: z.number(),
   lengthSeconds: z.number(),
   lengthVideos: z.int(),
   oneTakeRate: z.number().nullable(),
