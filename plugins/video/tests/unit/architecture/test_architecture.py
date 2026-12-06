@@ -33,6 +33,9 @@ MAX_EFFECTIVE_TEST_LINES = 800
 # 超线存量按登记时的有效行数封顶，只减不增。
 OVERSIZED_TEST_FILES: dict[str, int] = {}
 
+_INFORMAL_OR_BANG = re.compile(r"[你您！]")
+_FINAL_CUT_NO_SPACE = re.compile(r"[\u4e00-\u9fff]final-cut|final-cut[\u4e00-\u9fff]")
+
 
 def _python_files(root: Path) -> list[Path]:
     return sorted(root.rglob("*.py"))
@@ -209,6 +212,10 @@ def test_tool_docstrings_and_display_cards() -> None:
             for word in _HEDGING_WORDS:
                 if word in doc:
                     violations.append(f"{cls.__name__}.{name}: docstring 禁用含糊词「{word}」")
+            if _INFORMAL_OR_BANG.search(doc):
+                violations.append(f"{cls.__name__}.{name}: docstring 禁用「你/您/！」")
+            if _FINAL_CUT_NO_SPACE.search(doc):
+                violations.append(f"{cls.__name__}.{name}: docstring 中 final-cut 与中文须留空格")
             params = set(inspect.signature(member).parameters) - {"self", "ctx"}
             in_args = False
             for line in doc.splitlines():
@@ -232,6 +239,18 @@ def test_tool_docstrings_and_display_cards() -> None:
         rel = path.relative_to(SRC).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+                for sub in ast.walk(node.exc):
+                    if not (isinstance(sub, ast.Constant) and isinstance(sub.value, str)):
+                        continue
+                    if _INFORMAL_OR_BANG.search(sub.value):
+                        violations.append(
+                            f"{rel}:{node.lineno} 异常文案禁用「你/您/！」: {sub.value!r}"
+                        )
+                    if _FINAL_CUT_NO_SPACE.search(sub.value):
+                        violations.append(
+                            f"{rel}:{node.lineno} 异常文案中 final-cut 与中文须留空格: {sub.value!r}"
+                        )
             if not isinstance(node, ast.Call):
                 continue
             func_name = (
