@@ -255,3 +255,31 @@ def test_tool_docstrings_and_display_cards() -> None:
                     )
 
     assert not violations, "Agent 工具 docstring / 卡片规范违规:\n" + "\n".join(violations)
+
+
+# Existing capture_logs() call counts in plugin tests — ratchet only, do not add new log-wording assertions.
+_LEGACY_CAPTURE_LOGS_LIMITS: dict[str, int] = {
+    "unit/test_video_shots.py": 2,
+    "unit/test_shot_video.py": 4,
+}
+
+
+def test_no_new_capture_logs_in_plugin_tests() -> None:
+    violations: list[str] = []
+    for path in _python_files(TESTS):
+        rel = path.relative_to(TESTS).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        count = sum(
+            1
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "capture_logs"
+        )
+        limit = _LEGACY_CAPTURE_LOGS_LIMITS.get(rel, 0)
+        if count > limit:
+            violations.append(f"{rel}: capture_logs() 调用 {count} 处（上限 {limit}）")
+    assert not violations, (
+        "工具测试只验外部返回值与工作区落盘，禁止新增 capture_logs() 绑定内部日志文案:\n"
+        + "\n".join(violations)
+    )

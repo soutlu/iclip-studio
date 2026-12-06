@@ -88,8 +88,7 @@ const NO_RAW_IMPORT_META_ENV = {
 const NO_MOCK_LOCAL_MODULE = {
   selector:
     'CallExpression[callee.object.name="vi"][callee.property.name="mock"] > Literal[value=/^(@\\/|\\.)/]',
-  message:
-    '不 vi.mock 同仓模块：渲染真实子树，网络走 MSW（docs/frontend-implementation.md 测试要求）',
+  message: '不 vi.mock 同仓模块：渲染真实子树，网络走 MSW',
 }
 const NO_STUB_FETCH = [
   'CallExpression[callee.object.name="vi"][callee.property.name="spyOn"][arguments.1.value="fetch"]',

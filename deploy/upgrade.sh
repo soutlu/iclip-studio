@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # 服务器上升级应用、运行时或两边：拉镜像、核对并按需迁移、更新版本号、重启、等健康。
-# 与 compose.yaml 放在同一部署目录，在该目录执行。步骤说明见仓库 docs/deploy.md「升级」。
+# 与 compose.yaml 放在同一部署目录，在该目录执行。
 
 set -euo pipefail
 # 被中断（Ctrl-C）或 kill 时按退出处理：后面登记的退出处理（重启原版运行时、打印回滚步骤）才会执行。

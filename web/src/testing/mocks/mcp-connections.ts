@@ -4,7 +4,7 @@ import { mockAuthUser } from './auth-user'
 import type { MockMcpUserServer } from './mcp-servers'
 import type { MockShowcase } from './transcript'
 
-// 「用户的连接」的 Mock（contract/conventions.md §22）。有哪些服务出自 mcp-servers.ts，这里只管各人的连接。
+// 「用户的连接」的 Mock。有哪些服务出自 mcp-servers.ts，这里只管各人的连接。
 //
 // dev:mock 下连接状态存在 localStorage 的 `cue.mock.mcp-connections`，登录弹窗与发起页共用同一份；
 // 想看某个状态时直接改这项，例如 {"tester":{"pickfu":{"state":"invalid","account":null}}} 后刷新。

@@ -52,7 +52,7 @@ depends_on = ["iclip_video.shot_document"]
 path = "iclip_video.video_breakdown"
 depends_on = []
 
-# 引用 video 只为在 get_ordering().requires 里写依赖（docs/architecture.md 的唯一例外）。
+# 引用 video 只为在 get_ordering().requires 里声明插件依赖顺序。
 [[modules]]
 path = "iclip_video.shot_video"
 depends_on = [

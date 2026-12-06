@@ -3,11 +3,11 @@
 # 变量与凭证取自同目录 .env（不入库）：server 全量加载，runtime 仅透传下方 environment 所列变量。
 # 本文件涉及变量：ACR_REGISTRY（镜像仓库地址，如 registry.<region>.aliyuncs.com）、ACR_NAMESPACE（命名空间）、
 # IMAGE_TAG（后端/前端/渲染镜像版本，缺省 latest）、RUNTIME_IMAGE_TAG（运行时镜像版本，缺省 latest；两边分开记录与升级，
-# 见 docs/deploy.md「升级」）、WEB_PORT（对外端口，缺省 80；修改时须同步更新 config.yaml 的 sso.redirect_url 端口）、
+# 独立升级，WEB_PORT（对外端口，缺省 80；修改时须同步更新 config.yaml 的 sso.redirect_url 端口）、
 # RENDER_ALLOWED_MEDIA_HOSTS（渲染服务素材域名白名单）及运行时鉴权变量；后端密钥清单见 server/src/iclip/config/models.py。
 # 运行配置与组件库均不入镜像：同目录 configs/ 只读挂载至后端（config.yaml）与运行时（runtime.yaml，样例见
 # deploy/runtime.example.yaml），修改后须 restart 对应服务；模型、Agent 与技能存库并在后台管理页维护。
-# 同目录 components/（catalog.json、<版本号>/ 与共享 vendor/）只读挂载至 web 与 render，更新组件库无需重启（见 docs/deploy.md「发布组件库」）。
+# 同目录 components/（catalog.json、<版本号>/ 与共享 vendor/）只读挂载至 web 与 render，更新组件库无需重启。
 
 services:
   server:
@@ -62,7 +62,7 @@ services:
       start_period: 20s
 
   # 成片导出渲染服务：仅在 Compose 内网可达（对应后端 config.yaml 的 final_cut.render_url: http://render:8080），
-  # 不对外暴露端口。RENDER_ALLOWED_MEDIA_HOSTS 指定允许下载的素材主机白名单，见 docs/deploy.md「成片渲染服务」。
+  # 不对外暴露端口。RENDER_ALLOWED_MEDIA_HOSTS 指定允许下载的素材主机白名单。
   render:
     image: ${ACR_REGISTRY}/${ACR_NAMESPACE}/iclip-render:${IMAGE_TAG:-latest}
     restart: unless-stopped

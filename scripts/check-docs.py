@@ -89,6 +89,15 @@ def main() -> int:
         for target in MAKE_MENTION.findall(raw_text):
             if target not in targets:
                 problems.append(f"{rel}: Makefile 没有 `make {target}`")
+    design_html = ROOT / "design-system.html"
+    if design_html.exists():
+        html_text = design_html.read_text(encoding="utf-8")
+        for raw in re.findall(r'href="([^"]+)"', html_text):
+            if raw.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            path_part = raw.partition("#")[0]
+            if path_part and not (design_html.parent / path_part).exists():
+                problems.append(f"design-system.html: 链接不存在 {raw}")
     for line in problems:
         print(line)
     if problems:

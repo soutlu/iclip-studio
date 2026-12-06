@@ -13,7 +13,7 @@ _ACT_AS_ALLOWED_DOMAINS = frozenset(
 )
 _FORBIDDEN_IDENTITY_PARAMS = frozenset({"user_id", "userId", "tenant_id", "tenantId", "role"})
 
-# Frozen legacy snake_case OpenAPI schemas & query params (conventions.md §3).
+# Frozen legacy snake_case OpenAPI schemas & query params.
 # New business endpoints must use camelCase; do not add new entries here.
 _LEGACY_SNAKE_SCHEMAS = frozenset(
     {
@@ -181,3 +181,52 @@ def test_openapi_camelcase_except_frozen_legacy() -> None:
         "新增业务接口查询参数统一使用 camelCase，不得新增 snake_case 参数:\n"
         + "\n".join(sorted(set(new_snake_queries)))
     )
+
+
+_LEGACY_UNDECLARED_DYNAMIC_STATUS_ROUTES = frozenset(
+    {
+        "conversations/api.py:create_conversation",
+        "references/api.py:create_reference_video",
+        "tasks/api.py:create_task",
+    }
+)
+
+
+def test_dynamic_status_codes_declared_in_router_responses() -> None:
+    violations: list[str] = []
+    for path in sorted((SRC / "domains").glob("*/api.py")):
+        rel = f"{path.parent.name}/api.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
+                continue
+            route_dec = next(
+                (
+                    dec
+                    for dec in node.decorator_list
+                    if isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Attribute)
+                    and dec.func.attr in {"post", "put", "patch"}
+                ),
+                None,
+            )
+            if route_dec is None:
+                continue
+            mutates_status = any(
+                isinstance(sub, ast.Assign)
+                and any(
+                    isinstance(t, ast.Attribute) and t.attr == "status_code" for t in sub.targets
+                )
+                for sub in ast.walk(node)
+            )
+            if not mutates_status:
+                continue
+            key = f"{rel}:{node.name}"
+            if key in _LEGACY_UNDECLARED_DYNAMIC_STATUS_ROUTES:
+                continue
+            has_responses = any(kw.arg == "responses" for kw in route_dec.keywords)
+            if not has_responses:
+                violations.append(
+                    f"{key}:{node.lineno} 运行时改写了 response.status_code，须在路由装饰器声明 responses={{...}} 同步 OpenAPI"
+                )
+    assert not violations, "动态状态码未声明到 OpenAPI responses:\n" + "\n".join(violations)

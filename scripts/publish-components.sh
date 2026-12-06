@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 打包并发布外置组件库（产物结构见 docs/deploy.md「发布组件库」）：
+# 打包并发布外置组件库（vendor/ 跨版本只增不改，<版本号>/ 与 catalog.json 原子切换）：
 #   scripts/publish-components.sh <私有组件库路径> <本机输出目录> <目标位置>
 # - <目标位置> 为部署目录下的 components/（支持本机路径或 主机:路径）。
 # - <本机输出目录> 须长期保留复用，供打包比对已有 vendor/、拦截同名文件内容变更。

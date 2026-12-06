@@ -317,3 +317,21 @@ def test_all_domain_sql_metadata_registered_in_migration_check() -> None:
         "以下数据模块的 SQLAlchemy 元数据未登记到 test_migrations.py 的 _MODULE_METADATA:\n"
         + "\n".join(missing)
     )
+
+
+def test_sql_ilike_uses_explicit_escape() -> None:
+    violations: list[str] = []
+    for path in (SRC / "domains").rglob("infra_sql.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "ilike"
+            ):
+                has_escape = any(kw.arg == "escape" for kw in node.keywords)
+                if not has_escape:
+                    violations.append(
+                        f"{_rel(path)}:{node.lineno} .ilike() 必须显式传 escape= 或改用 contains(..., autoescape=True)"
+                    )
+    assert not violations, "SQL ILIKE 必须转义通配符:\n" + "\n".join(violations)
