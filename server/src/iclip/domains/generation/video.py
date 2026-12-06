@@ -51,6 +51,9 @@ _FAILED_STATUSES: Final = frozenset({"failed", "cancelled", "canceled", "error",
 _SUBMIT_TIMEOUT_SECONDS: Final = 30.0
 _POLL_TIMEOUT_SECONDS: Final = 20.0
 _MAX_DURATION_MS: Final = 2**31 - 1
+# 报表视图按 bigint 读取 token 数，超出范围的值会让整个视图查询报错。
+_MAX_TOKENS: Final = 2**63 - 1
+_TOKEN_KEYS: Final = ("input_tokens", "output_tokens")
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,12 +259,15 @@ def _progress_from_body(
                 code="PROVIDER_OUTPUT_MISSING",
                 retryable=False,
             )
+        input_tokens, output_tokens = _token_counts(result, job_id=job_id, task_id=task_id)
         return ProviderProgress(
             outcome="succeeded",
             provider_status=status,
             output_url=str(urls["output_url"]),
             watermark_output_url=str(urls["watermark_output_url"]),
             duration_ms=_output_duration_ms(result, job_id=job_id, task_id=task_id),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
         )
 
     if status in _FAILED_STATUSES:
@@ -300,6 +306,28 @@ def _output_duration_ms(result: dict[str, Any], *, job_id: uuid.UUID, task_id: s
         output_duration_seconds=seconds,
     )
     return None
+
+
+def _token_counts(
+    result: dict[str, Any], *, job_id: uuid.UUID, task_id: str
+) -> tuple[int | None, int | None]:
+    # 上游算不出用量时两个键都省略，属正常情况；只出现一个或取值不合法时两个都不采用。
+    if not any(key in result for key in _TOKEN_KEYS):
+        return None, None
+    counts = [result.get(key) for key in _TOKEN_KEYS]
+    if all(
+        isinstance(count, int) and not isinstance(count, bool) and 0 <= count <= _MAX_TOKENS
+        for count in counts
+    ):
+        return counts[0], counts[1]
+    _logger.warning(
+        "视频上游给的 token 用量不可用",
+        job_id=job_id,
+        task_id=task_id,
+        input_tokens=counts[0],
+        output_tokens=counts[1],
+    )
+    return None, None
 
 
 def _error_fields(error: Any) -> tuple[str | None, str | None]:

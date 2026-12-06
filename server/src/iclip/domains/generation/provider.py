@@ -75,6 +75,8 @@ class ProviderProgress:
     output_url: str | None = None
     watermark_output_url: str | None = None
     duration_ms: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     error_code: str | None = None
     error_message: str | None = None
 

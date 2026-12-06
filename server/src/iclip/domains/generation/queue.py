@@ -275,6 +275,8 @@ class GenerationQueue:
                         url=progress.output_url,
                         watermark_url=progress.watermark_output_url,
                         duration_ms=progress.duration_ms,
+                        input_tokens=progress.input_tokens,
+                        output_tokens=progress.output_tokens,
                     ),
                     provider_status=progress.provider_status,
                     only_if_status=STATUS_SUBMITTED,

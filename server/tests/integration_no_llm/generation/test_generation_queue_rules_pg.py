@@ -178,6 +178,31 @@ async def test_poll_outcomes_duration_running_and_error_retries(engine: AsyncEng
     done = await repo.get(succeeded.id, owner=None)
     assert (done.status, done.output.duration_ms) == (STATUS_COMPLETED, 10042)
 
+    counted = await seed_job(
+        engine, make_job(video_request(), status=STATUS_SUBMITTED, provider_task_id="t-6")
+    )
+    q_counted, _ = build_queue(
+        repo,
+        video=ScriptedProvider(
+            progress=ProviderProgress(
+                outcome="succeeded",
+                provider_status="succeeded",
+                output_url="https://cdn.test/v.mp4",
+                input_tokens=0,
+                output_tokens=85000,
+            )
+        ),
+    )
+    await q_counted.run_poll(str(counted.id))
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT id, output FROM iclip.generation_jobs WHERE id IN (:done, :counted)"),
+            {"done": succeeded.id, "counted": counted.id},
+        )
+        stored: dict[uuid.UUID, dict[str, Any]] = {row.id: row.output for row in rows}
+    assert (stored[counted.id]["input_tokens"], stored[counted.id]["output_tokens"]) == (0, 85000)
+    assert {"input_tokens", "output_tokens"}.isdisjoint(stored[succeeded.id])
+
     failed = await seed_job(
         engine, make_job(video_request(), status=STATUS_SUBMITTED, provider_task_id="t-2")
     )
