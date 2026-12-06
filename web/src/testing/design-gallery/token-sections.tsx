@@ -1,139 +1,94 @@
 import { useEffect, useState } from 'react'
-import { Tag } from '@/shared/ui/tag'
 import { toast } from '@/shared/ui/toast'
 import { formatColorHex, measureContrast, sampleTokens, type Rgb } from './color-math'
-import { SectionHeader, SpecimenCard } from './specimen-chrome'
+import { GalleryCard, SectionBlock } from './layout-primitives'
 
-type RoleBand = {
-  family: string
-  solidBg: string
-  solidFg: string
-  containerBg?: string
-  containerFg?: string
+type RoleChip = {
+  name: string
+  bg: string
+  fg: string
 }
 
-const ROLE_BANDS: RoleBand[] = [
-  {
-    family: 'Primary · 品牌主色',
-    solidBg: '--color-primary',
-    solidFg: '--color-on-primary',
-    containerBg: '--color-primary-container',
-    containerFg: '--color-on-primary-container',
-  },
-  {
-    family: 'Action Neutral · 中性主动作',
-    solidBg: '--color-action-neutral',
-    solidFg: '--color-on-action-neutral',
-    containerBg: '--color-secondary-container',
-    containerFg: '--color-on-secondary-container',
-  },
-  {
-    family: 'Secondary · 中性强调',
-    solidBg: '--color-secondary',
-    solidFg: '--color-on-secondary',
-  },
-  {
-    family: 'Tertiary / Warning · 运行与警告',
-    solidBg: '--color-tertiary',
-    solidFg: '--color-on-tertiary',
-    containerBg: '--color-tertiary-container',
-    containerFg: '--color-on-tertiary-container',
-  },
-  {
-    family: 'Error · 错误与危险',
-    solidBg: '--color-error',
-    solidFg: '--color-on-error',
-    containerBg: '--color-error-container',
-    containerFg: '--color-on-error-container',
-  },
-  {
-    family: 'Inverse · 反色提示层',
-    solidBg: '--color-inverse-surface',
-    solidFg: '--color-inverse-on-surface',
-  },
+const CORE_ROLES: RoleChip[] = [
+  { name: 'primary', bg: '--color-primary', fg: '--color-on-primary' },
+  { name: 'action', bg: '--color-action-neutral', fg: '--color-on-action-neutral' },
+  { name: 'secondary', bg: '--color-secondary', fg: '--color-on-secondary' },
+  { name: 'tertiary', bg: '--color-tertiary', fg: '--color-on-tertiary' },
+  { name: 'error', bg: '--color-error', fg: '--color-on-error' },
+  { name: 'inverse', bg: '--color-inverse-surface', fg: '--color-inverse-on-surface' },
+]
+
+const CONTAINER_ROLES: RoleChip[] = [
+  { name: 'primary', bg: '--color-primary-container', fg: '--color-on-primary-container' },
+  { name: 'secondary', bg: '--color-secondary-container', fg: '--color-on-secondary-container' },
+  { name: 'tertiary', bg: '--color-tertiary-container', fg: '--color-on-tertiary-container' },
+  { name: 'error', bg: '--color-error-container', fg: '--color-on-error-container' },
 ]
 
 const SURFACE_LADDER: Array<{ token: string; label: string }> = [
-  { token: '--color-background', label: 'Background' },
-  { token: '--color-surface', label: 'Surface' },
-  { token: '--color-surface-container-lowest', label: 'Lowest' },
-  { token: '--color-surface-container-low', label: 'Low' },
-  { token: '--color-surface-container', label: 'Container' },
-  { token: '--color-surface-container-high', label: 'High' },
-  { token: '--color-surface-container-highest', label: 'Highest' },
-  { token: '--color-card', label: 'Card' },
-  { token: '--color-control-well', label: 'Well' },
+  { token: '--color-background', label: 'bg' },
+  { token: '--color-surface', label: 'surface' },
+  { token: '--color-surface-container-lowest', label: 'lowest' },
+  { token: '--color-surface-container-low', label: 'low' },
+  { token: '--color-surface-container', label: 'container' },
+  { token: '--color-surface-container-high', label: 'high' },
+  { token: '--color-surface-container-highest', label: 'highest' },
+  { token: '--color-card', label: 'card' },
+  { token: '--color-control-well', label: 'well' },
 ]
 
-const CHART_ORD: Array<{ bg: string; fg: string; step: string }> = [
-  { bg: '--color-chart-ord-1', fg: '--color-on-chart-ord-1', step: 'Ord 1' },
-  { bg: '--color-chart-ord-2', fg: '--color-on-chart-ord-2', step: 'Ord 2' },
-  { bg: '--color-chart-ord-3', fg: '--color-on-chart-ord-3', step: 'Ord 3' },
-  { bg: '--color-chart-ord-4', fg: '--color-on-chart-ord-4', step: 'Ord 4' },
-  { bg: '--color-chart-ord-5', fg: '--color-on-chart-ord-5', step: 'Ord 5' },
+const INK_LEVELS: Array<{ token: string; label: string }> = [
+  { token: '--color-on-surface', label: '100' },
+  { token: '--color-on-surface-variant', label: 'variant' },
+  { token: '--color-on-surface-muted', label: 'muted' },
+  { token: '--color-on-surface-faint', label: 'faint' },
 ]
 
-const TONE_SLOTS: Array<{ token: string; label: string }> = [
-  { token: '--color-tone-slate', label: 'Slate' },
-  { token: '--color-tone-teal', label: 'Teal' },
-  { token: '--color-tone-umber', label: 'Umber' },
-  { token: '--color-tone-copper', label: 'Copper' },
-  { token: '--color-tone-ochre', label: 'Ochre' },
+const LINE_LEVELS: Array<{ token: string; label: string }> = [
+  { token: '--color-focus-ring', label: 'focus' },
+  { token: '--color-outline', label: 'outline' },
+  { token: '--color-outline-variant', label: 'variant' },
+  { token: '--color-hairline', label: 'hairline' },
 ]
 
-const ACCENT_SLOTS: Array<{ token: string; label: string }> = [
-  { token: '--color-accent-1', label: '珊瑚' },
-  { token: '--color-accent-2', label: '橙' },
-  { token: '--color-accent-3', label: '芥末' },
-  { token: '--color-accent-4', label: '天蓝' },
-  { token: '--color-accent-5', label: '紫' },
-  { token: '--color-accent-6', label: '粉' },
-  { token: '--color-accent-7', label: '青' },
-  { token: '--color-accent-8', label: '靛蓝' },
+const CHART_ORD: Array<{ bg: string; fg: string }> = [
+  { bg: '--color-chart-ord-1', fg: '--color-on-chart-ord-1' },
+  { bg: '--color-chart-ord-2', fg: '--color-on-chart-ord-2' },
+  { bg: '--color-chart-ord-3', fg: '--color-on-chart-ord-3' },
+  { bg: '--color-chart-ord-4', fg: '--color-on-chart-ord-4' },
+  { bg: '--color-chart-ord-5', fg: '--color-on-chart-ord-5' },
 ]
 
-const TEXT_BORDER_TOKENS: Array<{ token: string; label: string }> = [
-  { token: '--color-on-surface', label: '主文字' },
-  { token: '--color-on-surface-variant', label: '次级文字' },
-  { token: '--color-on-surface-muted', label: '第三档文字' },
-  { token: '--color-on-surface-faint', label: '弱文字' },
-  { token: '--color-focus-ring', label: '焦点环' },
-  { token: '--color-outline', label: '强边框' },
-  { token: '--color-outline-variant', label: '默认边框' },
-  { token: '--color-hairline', label: '发丝线' },
-  { token: '--color-code-key', label: 'Code Key' },
-  { token: '--color-code-string', label: 'Code String' },
-  { token: '--color-code-literal', label: 'Code Literal' },
-]
+const TONE_SLOTS = [
+  '--color-tone-slate',
+  '--color-tone-teal',
+  '--color-tone-umber',
+  '--color-tone-copper',
+  '--color-tone-ochre',
+] as const
 
-const CONTRAST_AUDIT: Array<{ label: string; fg: string; bg: string; min: number }> = [
-  { label: '主操作按钮', fg: '--color-on-primary', bg: '--color-primary', min: 4.5 },
-  { label: '中性主动作', fg: '--color-on-action-neutral', bg: '--color-action-neutral', min: 4.5 },
-  { label: '主文字 / 卡片', fg: '--color-on-surface', bg: '--color-card', min: 4.5 },
-  {
-    label: '弱文字 / 表面容器',
-    fg: '--color-on-surface-faint',
-    bg: '--color-surface-container',
-    min: 4.5,
-  },
-  { label: '危险提示 / 危险底', fg: '--color-danger-text', bg: '--color-danger-bg', min: 4.5 },
-  { label: '图表色阶 3', fg: '--color-on-chart-ord-3', bg: '--color-chart-ord-3', min: 4.5 },
-  { label: '分类色板 / 白字', fg: '--color-on-tone', bg: '--color-tone-slate', min: 4.5 },
-  { label: '焦点环 / 卡片', fg: '--color-focus-ring', bg: '--color-card', min: 3.0 },
-]
+const ACCENT_SLOTS = [
+  '--color-accent-1',
+  '--color-accent-2',
+  '--color-accent-3',
+  '--color-accent-4',
+  '--color-accent-5',
+  '--color-accent-6',
+  '--color-accent-7',
+  '--color-accent-8',
+] as const
 
-const ALL_SAMPLED_TOKENS = new Set<string>([
+const ALL_TOKENS = new Set<string>([
   '--color-background',
   '--color-on-tone',
-  ...ROLE_BANDS.flatMap((b) =>
-    [b.solidBg, b.solidFg, b.containerBg, b.containerFg].filter((v): v is string => Boolean(v)),
-  ),
+  ...CORE_ROLES.flatMap((r) => [r.bg, r.fg]),
+  ...CONTAINER_ROLES.flatMap((r) => [r.bg, r.fg]),
   ...SURFACE_LADDER.map((s) => s.token),
+  ...INK_LEVELS.map((i) => i.token),
+  ...LINE_LEVELS.map((l) => l.token),
   ...CHART_ORD.flatMap((c) => [c.bg, c.fg]),
-  ...TONE_SLOTS.map((t) => t.token),
-  ...ACCENT_SLOTS.map((a) => a.token),
-  ...TEXT_BORDER_TOKENS.map((t) => t.token),
-  ...CONTRAST_AUDIT.flatMap((p) => [p.fg, p.bg]),
+  ...TONE_SLOTS,
+  ...ACCENT_SLOTS,
 ])
 
 function copyToken(token: string) {
@@ -150,269 +105,193 @@ export function TokenSections({ themeVersion }: TokenSectionsProps) {
 
   useEffect(() => {
     const frameId = requestAnimationFrame(() => {
-      setColors(sampleTokens(ALL_SAMPLED_TOKENS))
+      setColors(sampleTokens(ALL_TOKENS))
     })
     return () => cancelAnimationFrame(frameId)
   }, [themeVersion])
 
   const baseBg: Rgb = colors['--color-background'] ?? { r: 255, g: 255, b: 255, a: 1 }
 
-  const ratioOf = (fgToken: string, bgToken: string): number | null => {
+  const ratioOf = (fgToken: string, bgToken: string): string => {
     const fg = colors[fgToken]
     const bg = colors[bgToken]
-    return fg && bg ? measureContrast(fg, bg, baseBg) : null
+    if (!fg || !bg) return ''
+    return measureContrast(fg, bg, baseBg).toFixed(1)
   }
 
   const hexOf = (token: string): string => {
     const rgb = colors[token]
-    return rgb ? formatColorHex(rgb) : '...'
+    return rgb ? formatColorHex(rgb) : ''
   }
 
   return (
-    <>
-      <section className="flex scroll-mt-20 flex-col gap-6" id="tokens">
-        <SectionHeader
-          description="点击任一色块复制 var(--token)；色值与对比度均由浏览器实时采样。"
-          eyebrow="Color & Surface"
-          index="01"
-          title="语义色板与表面阶梯"
-        />
+    <SectionBlock title="色彩">
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+        {CORE_ROLES.map((item) => (
+          <GalleryCard className="overflow-hidden" key={item.bg}>
+            <button
+              aria-label={`复制 ${item.bg}`}
+              className="flex w-full cursor-pointer flex-col text-left ui-focus"
+              onClick={() => copyToken(item.bg)}
+              title={`${item.bg} · ${hexOf(item.bg)}`}
+              type="button"
+            >
+              <div
+                className="flex h-14 w-full items-end justify-between px-3 py-2"
+                style={{ backgroundColor: `var(${item.bg})`, color: `var(${item.fg})` }}
+              >
+                <span className="text-title font-semibold">Aa</span>
+                <span className="font-mono text-caption tabular-nums opacity-85">
+                  {ratioOf(item.fg, item.bg)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 px-3 py-2">
+                <span className="truncate font-mono text-caption text-on-surface">{item.name}</span>
+                <span className="font-mono text-caption text-on-surface-faint tabular-nums">
+                  {hexOf(item.bg)}
+                </span>
+              </div>
+            </button>
+          </GalleryCard>
+        ))}
+      </div>
 
-        <SpecimenCard importPath="base.css :root / .dark" title="语义角色配对（前景 / 背景联动）">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {ROLE_BANDS.map((band) => {
-              const solidRatio = ratioOf(band.solidFg, band.solidBg)
-              const containerRatio =
-                band.containerBg && band.containerFg
-                  ? ratioOf(band.containerFg, band.containerBg)
-                  : null
-              return (
-                <div
-                  className="overflow-hidden rounded-md border border-hairline"
-                  key={band.family}
-                >
-                  <button
-                    className="flex w-full cursor-pointer flex-col gap-3 p-3.5 text-left ui-focus"
-                    onClick={() => copyToken(band.solidBg)}
-                    style={{
-                      backgroundColor: `var(${band.solidBg})`,
-                      color: `var(${band.solidFg})`,
-                    }}
-                    type="button"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-ui font-medium">{band.family}</span>
-                      <span className="font-mono text-caption tabular-nums opacity-90">
-                        {solidRatio !== null ? `${solidRatio.toFixed(2)}:1` : '...'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 font-mono text-caption opacity-85">
-                      <span className="truncate">{band.solidBg}</span>
-                      <span className="shrink-0 tabular-nums">{hexOf(band.solidBg)}</span>
-                    </div>
-                  </button>
-                  {band.containerBg && band.containerFg ? (
-                    <button
-                      className="flex w-full cursor-pointer items-center justify-between gap-2 border-t border-hairline px-3.5 py-2.5 text-left ui-focus"
-                      onClick={() => copyToken(band.containerBg as string)}
-                      style={{
-                        backgroundColor: `var(${band.containerBg})`,
-                        color: `var(${band.containerFg})`,
-                      }}
-                      type="button"
-                    >
-                      <span className="truncate font-mono text-caption">{band.containerBg}</span>
-                      <span className="shrink-0 font-mono text-caption tabular-nums opacity-90">
-                        {hexOf(band.containerBg)} ·{' '}
-                        {containerRatio !== null ? `${containerRatio.toFixed(2)}:1` : '...'}
-                      </span>
-                    </button>
-                  ) : null}
-                </div>
-              )
-            })}
-          </div>
-        </SpecimenCard>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {CONTAINER_ROLES.map((item) => (
+          <GalleryCard className="overflow-hidden" key={item.bg}>
+            <button
+              aria-label={`复制 ${item.bg}`}
+              className="flex h-11 w-full cursor-pointer items-center justify-between px-3.5 text-left ui-focus"
+              onClick={() => copyToken(item.bg)}
+              style={{ backgroundColor: `var(${item.bg})`, color: `var(${item.fg})` }}
+              title={item.bg}
+              type="button"
+            >
+              <span className="font-mono text-caption font-medium whitespace-nowrap">
+                {item.name}
+              </span>
+              <span className="font-mono text-caption whitespace-nowrap tabular-nums opacity-85">
+                {hexOf(item.bg)} · {ratioOf(item.fg, item.bg)}
+              </span>
+            </button>
+          </GalleryCard>
+        ))}
+      </div>
 
-        <SpecimenCard
-          bodyClassName="p-0"
-          importPath="base.css --color-surface-*"
-          title="表面梯度阶梯条"
-        >
-          <div className="grid grid-cols-3 divide-x divide-y divide-hairline sm:grid-cols-9 sm:divide-y-0">
-            {SURFACE_LADDER.map((item) => (
+      <GalleryCard className="overflow-hidden">
+        <div className="grid grid-cols-3 divide-x divide-y divide-hairline sm:grid-cols-9 sm:divide-y-0">
+          {SURFACE_LADDER.map((item) => (
+            <button
+              aria-label={`复制 ${item.token}`}
+              className="flex h-16 cursor-pointer flex-col justify-between p-2.5 text-left ui-focus"
+              key={item.token}
+              onClick={() => copyToken(item.token)}
+              style={{ backgroundColor: `var(${item.token})` }}
+              title={item.token}
+              type="button"
+            >
+              <span className="font-mono text-caption text-on-surface-muted">{item.label}</span>
+              <span className="font-mono text-caption text-on-surface-faint tabular-nums">
+                {hexOf(item.token)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </GalleryCard>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <GalleryCard className="flex flex-col justify-between gap-4 p-4">
+          <div className="grid grid-cols-4 gap-2">
+            {INK_LEVELS.map((item) => (
               <button
-                className="flex cursor-pointer flex-col justify-between gap-6 p-3 text-left ui-focus"
+                aria-label={`复制 ${item.token}`}
+                className="flex ui-state cursor-pointer flex-col items-center gap-1 rounded-sm py-2 ui-focus"
                 key={item.token}
                 onClick={() => copyToken(item.token)}
-                style={{ backgroundColor: `var(${item.token})` }}
+                title={`${item.token} · ${hexOf(item.token)}`}
                 type="button"
               >
-                <span className="text-label font-medium text-on-surface">{item.label}</span>
-                <span className="font-mono text-caption text-on-surface-muted tabular-nums">
-                  {hexOf(item.token)}
+                <span
+                  className="text-title-lg font-semibold"
+                  style={{ color: `var(${item.token})` }}
+                >
+                  Aa
+                </span>
+                <span className="font-mono text-caption text-on-surface-faint tabular-nums">
+                  {ratioOf(item.token, '--color-surface-container')}
                 </span>
               </button>
             ))}
           </div>
-        </SpecimenCard>
 
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <SpecimenCard
-            importPath="base.css --color-chart-ord-*"
-            title="有序图表色阶与低饱和分类色"
-          >
-            <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-5 overflow-hidden rounded-md border border-hairline">
-                {CHART_ORD.map((item) => {
-                  const ratio = ratioOf(item.fg, item.bg)
-                  return (
-                    <button
-                      className="flex cursor-pointer flex-col gap-1 px-2.5 py-3 text-left ui-focus"
-                      key={item.bg}
-                      onClick={() => copyToken(item.bg)}
-                      style={{ backgroundColor: `var(${item.bg})`, color: `var(${item.fg})` }}
-                      type="button"
-                    >
-                      <span className="text-caption font-medium">{item.step}</span>
-                      <span className="font-mono text-caption tabular-nums opacity-90">
-                        {hexOf(item.bg)}
-                      </span>
-                      <span className="font-mono text-caption tabular-nums opacity-80">
-                        {ratio !== null ? `${ratio.toFixed(2)}:1` : '...'}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="grid grid-cols-5 overflow-hidden rounded-md border border-hairline">
-                {TONE_SLOTS.map((item) => (
-                  <button
-                    className="flex cursor-pointer flex-col gap-1 px-2.5 py-2.5 text-left ui-focus"
-                    key={item.token}
-                    onClick={() => copyToken(item.token)}
-                    style={{
-                      backgroundColor: `var(${item.token})`,
-                      color: 'var(--color-on-tone)',
-                    }}
-                    type="button"
-                  >
-                    <span className="text-caption font-medium">{item.label}</span>
-                    <span className="font-mono text-caption tabular-nums opacity-90">
-                      {hexOf(item.token)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-                {ACCENT_SLOTS.map((item) => (
-                  <button
-                    className="flex ui-state cursor-pointer flex-col items-center gap-1 rounded-sm border border-hairline bg-surface p-1.5 ui-focus"
-                    key={item.token}
-                    onClick={() => copyToken(item.token)}
-                    type="button"
-                  >
-                    <span
-                      className="h-4 w-full rounded-xs"
-                      style={{ backgroundColor: `var(${item.token})` }}
-                    />
-                    <span className="text-caption text-on-surface-muted">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </SpecimenCard>
-
-          <SpecimenCard
-            bodyClassName="p-0"
-            importPath="base.css --color-on-surface / --color-code-*"
-            title="文字、边界与代码着色"
-          >
-            <div className="grid grid-cols-1 divide-y divide-hairline sm:grid-cols-2 sm:divide-x">
-              {TEXT_BORDER_TOKENS.map((item) => (
-                <button
-                  className="flex ui-state cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left ui-focus"
-                  key={item.token}
-                  onClick={() => copyToken(item.token)}
-                  type="button"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className="size-4 shrink-0 rounded-full border border-hairline"
-                      style={{ backgroundColor: `var(${item.token})` }}
-                    />
-                    <div className="flex min-w-0 flex-col">
-                      <span className="text-ui text-on-surface">{item.label}</span>
-                      <code className="truncate font-mono text-caption text-on-surface-muted">
-                        {item.token}
-                      </code>
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-caption text-on-surface-faint tabular-nums">
-                    {hexOf(item.token)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </SpecimenCard>
-        </div>
-      </section>
-
-      <section className="flex scroll-mt-20 flex-col gap-6" id="contrast">
-        <SectionHeader
-          description="实时计算当前主题下 8 组关键前景与背景配对（含 color-mix 透明合成），与 pnpm lint:design 保持同一口径。"
-          eyebrow="Accessibility Audit"
-          index="02"
-          title="实时 WCAG 对比度对账表"
-        />
-
-        <SpecimenCard
-          bodyClassName="p-0"
-          importPath="scripts/check-design-system.mjs"
-          title="双主题核心对比度探针"
-        >
-          <div className="divide-y divide-hairline">
-            {CONTRAST_AUDIT.map((pair) => {
-              const ratio = ratioOf(pair.fg, pair.bg)
-              const passed = ratio !== null && ratio >= pair.min
-              return (
-                <div
-                  className="grid grid-cols-1 items-center gap-3 px-4 py-3 sm:grid-cols-[180px_1fr_110px]"
-                  key={pair.label}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="flex h-7 w-11 shrink-0 items-center justify-center rounded-xs border border-hairline font-mono text-caption font-medium"
-                      style={{
-                        backgroundColor: `var(${pair.bg})`,
-                        color: `var(${pair.fg})`,
-                      }}
-                    >
-                      Aa
-                    </span>
-                    <span className="text-ui font-medium text-on-surface">{pair.label}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-caption text-on-surface-muted">
-                    <span>{pair.fg}</span>
-                    <span className="text-on-surface-faint">on</span>
-                    <span>{pair.bg}</span>
-                  </div>
-                  <div className="flex items-center justify-start gap-2 sm:justify-end">
-                    <span className="font-mono text-caption text-on-surface-faint tabular-nums">
-                      ≥{pair.min.toFixed(1)}
-                    </span>
-                    <Tag variant={passed ? 'success' : 'error'}>
-                      <span className="font-mono tabular-nums">
-                        {ratio !== null ? `${ratio.toFixed(2)}:1` : '...'}
-                      </span>
-                    </Tag>
-                  </div>
-                </div>
-              )
-            })}
+          <div className="grid grid-cols-4 gap-3 border-t border-hairline pt-3">
+            {LINE_LEVELS.map((item) => (
+              <button
+                aria-label={`复制 ${item.token}`}
+                className="flex cursor-pointer flex-col items-center gap-2 py-1 ui-focus"
+                key={item.token}
+                onClick={() => copyToken(item.token)}
+                title={`${item.token} · ${hexOf(item.token)}`}
+                type="button"
+              >
+                <span
+                  className="h-0.5 w-full rounded-full"
+                  style={{ backgroundColor: `var(${item.token})` }}
+                />
+                <span className="font-mono text-caption text-on-surface-faint">{item.label}</span>
+              </button>
+            ))}
           </div>
-        </SpecimenCard>
-      </section>
-    </>
+        </GalleryCard>
+
+        <GalleryCard className="flex flex-col justify-between gap-3 p-4">
+          <div className="grid grid-cols-5 overflow-hidden rounded-sm">
+            {CHART_ORD.map((item) => (
+              <button
+                aria-label={`复制 ${item.bg}`}
+                className="flex h-9 cursor-pointer items-center justify-center font-mono text-caption tabular-nums ui-focus"
+                key={item.bg}
+                onClick={() => copyToken(item.bg)}
+                style={{ backgroundColor: `var(${item.bg})`, color: `var(${item.fg})` }}
+                title={`${item.bg} · ${hexOf(item.bg)}`}
+                type="button"
+              >
+                {ratioOf(item.fg, item.bg)}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-5 overflow-hidden rounded-sm">
+            {TONE_SLOTS.map((token) => (
+              <button
+                aria-label={`复制 ${token}`}
+                className="flex h-8 cursor-pointer items-center justify-center font-mono text-caption tabular-nums ui-focus"
+                key={token}
+                onClick={() => copyToken(token)}
+                style={{ backgroundColor: `var(${token})`, color: 'var(--color-on-tone)' }}
+                title={`${token} · ${hexOf(token)}`}
+                type="button"
+              >
+                {ratioOf('--color-on-tone', token)}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {ACCENT_SLOTS.map((token) => (
+              <button
+                aria-label={`复制 ${token}`}
+                className="size-6 cursor-pointer rounded-full border border-hairline ui-focus"
+                key={token}
+                onClick={() => copyToken(token)}
+                style={{ backgroundColor: `var(${token})` }}
+                title={`${token} · ${hexOf(token)}`}
+                type="button"
+              />
+            ))}
+          </div>
+        </GalleryCard>
+      </div>
+    </SectionBlock>
   )
 }

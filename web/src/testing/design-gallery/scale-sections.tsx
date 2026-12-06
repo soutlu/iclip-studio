@@ -1,155 +1,113 @@
-import { useState } from 'react'
-import { Input } from '@/shared/ui/field'
-import { SectionHeader, SpecimenCard } from './specimen-chrome'
+import { toast } from '@/shared/ui/toast'
+import { GalleryCard, SectionBlock } from './layout-primitives'
 
-const TYPE_SCALE: Array<{
-  name: string
-  spec: string
-  role: string
-  className: string
-}> = [
-  {
-    name: 'display',
-    spec: '57 / 64',
-    role: '大屏展示标题',
-    className: 'text-display font-semibold',
-  },
-  {
-    name: 'display-sm',
-    spec: '45 / 52',
-    role: '紧凑 Hero 标题',
-    className: 'text-display-sm font-semibold',
-  },
-  {
-    name: 'headline-lg',
-    spec: '32 / 40',
-    role: '品牌字标与画布大字',
-    className: 'text-headline-lg font-semibold',
-  },
-  {
-    name: 'headline',
-    spec: '28 / 36',
-    role: '页面主标题',
-    className: 'text-headline font-semibold',
-  },
-  {
-    name: 'title-lg',
-    spec: '22 / 28',
-    role: '弹窗头与分区主标',
-    className: 'text-title-lg font-medium',
-  },
-  { name: 'title', spec: '16 / 24', role: '卡片标题与小节标', className: 'text-title font-medium' },
-  { name: 'body', spec: '14 / 20', role: '正文与常规控件', className: 'text-body' },
-  { name: 'ui', spec: '13 / 18', role: '工作台与属性面板', className: 'text-ui' },
-  { name: 'body-sm', spec: '12 / 16', role: '辅助说明与时间戳', className: 'text-body-sm' },
-  { name: 'label', spec: '12 / 16', role: '标签与元数据', className: 'text-label font-medium' },
-  { name: 'caption', spec: '11 / 16', role: '全站最小刻度与角标', className: 'text-caption' },
+const TYPE_STEPS: Array<{ token: string; spec: string; className: string }> = [
+  { token: 'text-display', spec: '57 / 64', className: 'text-display font-semibold' },
+  { token: 'text-headline-lg', spec: '32 / 40', className: 'text-headline-lg font-semibold' },
+  { token: 'text-headline', spec: '28 / 36', className: 'text-headline font-semibold' },
+  { token: 'text-title-lg', spec: '22 / 28', className: 'text-title-lg font-medium' },
+  { token: 'text-title', spec: '16 / 24', className: 'text-title font-medium' },
+  { token: 'text-body', spec: '14 / 20', className: 'text-body' },
+  { token: 'text-ui', spec: '13 / 18', className: 'text-ui' },
+  { token: 'text-label', spec: '12 / 16', className: 'text-label font-medium' },
+  { token: 'text-caption', spec: '11 / 16', className: 'text-caption' },
 ]
 
-const ELEVATIONS: Array<{ name: string; usage: string; className: string }> = [
-  {
-    name: 'shadow-control-well',
-    usage: '凹陷控件槽',
-    className: 'bg-control-well shadow-control-well',
-  },
-  { name: 'shadow-card', usage: '常规浮起卡片', className: 'bg-card shadow-card' },
-  { name: 'shadow-1', usage: '轻度海拔层', className: 'bg-card shadow-1' },
-  { name: 'shadow-2', usage: '提示与菜单浮层', className: 'bg-card shadow-2' },
-  { name: 'shadow-3', usage: '模态弹窗层', className: 'bg-card shadow-3' },
-  { name: 'shadow-panel', usage: '工作台侧栏', className: 'bg-card shadow-panel' },
-  { name: 'shadow-float', usage: '悬浮工具条', className: 'bg-card shadow-float' },
+const RADII: Array<{ label: string; token: string; className: string }> = [
+  { label: '4', token: 'rounded-xs', className: 'rounded-xs' },
+  { label: '8', token: 'rounded-sm', className: 'rounded-sm' },
+  { label: '12', token: 'rounded-control', className: 'rounded-control' },
+  { label: '16', token: 'rounded-lg', className: 'rounded-lg' },
+  { label: '28', token: 'rounded-2xl', className: 'rounded-2xl' },
+  { label: '∞', token: 'rounded-full', className: 'rounded-full' },
 ]
 
-const RADII: Array<{ name: string; spec: string; className: string }> = [
-  { name: 'rounded-xs', spec: '4px', className: 'rounded-xs' },
-  { name: 'rounded-sm', spec: '8px', className: 'rounded-sm' },
-  { name: 'rounded-control', spec: '12px', className: 'rounded-control' },
-  { name: 'rounded-lg', spec: '16px', className: 'rounded-lg' },
-  { name: 'rounded-panel', spec: '20px', className: 'rounded-panel' },
-  { name: 'rounded-2xl', spec: '28px', className: 'rounded-2xl' },
-  { name: 'rounded-full', spec: '9999px', className: 'rounded-full' },
+const ELEVATIONS: Array<{ label: string; token: string; className: string }> = [
+  { label: 'well', token: 'shadow-control-well', className: 'bg-control-well shadow-control-well' },
+  { label: 'card', token: 'shadow-card', className: 'bg-card shadow-card' },
+  { label: '1', token: 'shadow-1', className: 'bg-card shadow-1' },
+  { label: '2', token: 'shadow-2', className: 'bg-card shadow-2' },
+  { label: '3', token: 'shadow-3', className: 'bg-card shadow-3' },
+  { label: 'float', token: 'shadow-float', className: 'bg-card shadow-float' },
 ]
+
+const SPACING_BARS: Array<{ label: string; widthClass: string }> = [
+  { label: '4', widthClass: 'w-1' },
+  { label: '8', widthClass: 'w-2' },
+  { label: '12', widthClass: 'w-3' },
+  { label: '16', widthClass: 'w-4' },
+  { label: '24', widthClass: 'w-6' },
+  { label: '32', widthClass: 'w-8' },
+  { label: '48', widthClass: 'w-12' },
+]
+
+function copyClass(name: string) {
+  void navigator.clipboard?.writeText(name)
+  toast.success(`已复制 ${name}`)
+}
 
 export function ScaleSections() {
-  const [sampleText, setSampleText] = useState('影像创作工作台 · 01:24:08 · MiSans 400 / 500 / 600')
-
   return (
-    <section className="flex scroll-mt-20 flex-col gap-6" id="typography">
-      <SectionHeader
-        description="字阶清空了 Tailwind 默认档，仅保留受控的 11 级排版标尺与海拔圆角。"
-        eyebrow="Typography & Spatial Scale"
-        index="03"
-        title="排版字阶、海拔与圆角"
-      />
+    <SectionBlock title="字阶与尺度">
+      <GalleryCard className="divide-y divide-hairline overflow-hidden">
+        {TYPE_STEPS.map((item) => (
+          <button
+            className="grid w-full ui-state cursor-pointer grid-cols-[64px_124px_1fr] items-baseline gap-3 px-5 py-2.5 text-left ui-focus"
+            key={item.token}
+            onClick={() => copyClass(item.token)}
+            type="button"
+          >
+            <span className="font-mono text-caption text-on-surface-faint tabular-nums">
+              {item.spec}
+            </span>
+            <code className="font-mono text-caption text-on-surface-muted">{item.token}</code>
+            <span className={`truncate text-on-surface ${item.className}`}>影像创作 Ag 01</span>
+          </button>
+        ))}
+      </GalleryCard>
 
-      <SpecimenCard
-        bodyClassName="p-0"
-        importPath="globals.css @theme"
-        title="实时字阶标本（可编辑预览文案）"
-        toolbar={
-          <Input
-            aria-label="自定义字阶预览文案"
-            onChange={(event) => setSampleText(event.target.value)}
-            placeholder="输入自定义预览文字"
-            value={sampleText}
-            wrapperClassName="w-64 sm:w-80"
-          />
-        }
-      >
-        <div className="divide-y divide-hairline">
-          {TYPE_SCALE.map((item) => (
-            <div
-              className="grid grid-cols-1 items-baseline gap-2 px-5 py-3.5 md:grid-cols-[176px_1fr]"
-              key={item.name}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <GalleryCard className="grid grid-cols-3 gap-2.5 p-3">
+          {RADII.map((item) => (
+            <button
+              aria-label={`复制 ${item.token}`}
+              className={`flex h-12 ui-state cursor-pointer items-center justify-center border border-outline-variant bg-surface font-mono text-caption text-on-surface-muted tabular-nums ui-focus ${item.className}`}
+              key={item.token}
+              onClick={() => copyClass(item.token)}
+              title={item.token}
+              type="button"
             >
-              <div className="flex flex-col gap-0.5">
-                <code className="font-mono text-label font-medium text-on-surface">
-                  text-{item.name}
-                </code>
-                <span className="font-mono text-caption text-on-surface-muted tabular-nums">
-                  {item.spec} · {item.role}
-                </span>
-              </div>
-              <p className={`truncate text-on-surface ${item.className}`}>
-                {sampleText || '影像创作工作台'}
-              </p>
-            </div>
+              {item.label}
+            </button>
+          ))}
+        </GalleryCard>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          {ELEVATIONS.map((item) => (
+            <button
+              aria-label={`复制 ${item.token}`}
+              className={`flex h-14 cursor-pointer items-center justify-center rounded-md border border-hairline font-mono text-caption text-on-surface-muted ui-focus ${item.className}`}
+              key={item.token}
+              onClick={() => copyClass(item.token)}
+              title={item.token}
+              type="button"
+            >
+              {item.label}
+            </button>
           ))}
         </div>
-      </SpecimenCard>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <SpecimenCard dotGrid importPath="base.css --shadow-*" title="海拔材质与投影层级">
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            {ELEVATIONS.map((item) => (
-              <div
-                className={`flex h-24 flex-col items-start justify-between rounded-md border border-hairline p-3 ${item.className}`}
-                key={item.name}
-              >
-                <span className="text-caption text-on-surface-muted">{item.usage}</span>
-                <code className="font-mono text-caption font-medium text-on-surface">
-                  {item.name}
-                </code>
-              </div>
-            ))}
-          </div>
-        </SpecimenCard>
-
-        <SpecimenCard dotGrid importPath="globals.css --radius-*" title="圆角标尺">
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            {RADII.map((item) => (
-              <div className="flex flex-col items-start gap-2" key={item.name}>
-                <div
-                  className={`flex h-16 w-full items-center justify-center border border-outline-variant bg-card font-mono text-caption text-on-surface-muted tabular-nums ${item.className}`}
-                >
-                  {item.spec}
-                </div>
-                <code className="font-mono text-caption text-on-surface">{item.name}</code>
-              </div>
-            ))}
-          </div>
-        </SpecimenCard>
+        <GalleryCard className="flex flex-col justify-between gap-1.5 p-4">
+          {SPACING_BARS.map((item) => (
+            <div className="flex items-center gap-3" key={item.label}>
+              <span className="w-5 text-right font-mono text-caption text-on-surface-faint tabular-nums">
+                {item.label}
+              </span>
+              <span className={`h-2 rounded-full bg-on-surface/20 ${item.widthClass}`} />
+            </div>
+          ))}
+        </GalleryCard>
       </div>
-    </section>
+    </SectionBlock>
   )
 }
