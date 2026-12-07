@@ -20,6 +20,8 @@ type ConversationTurnProps = {
   latest?: boolean | undefined
   onRegenerate?: ((turn: TranscriptTurn) => void) | undefined
   regenerateDisabled?: boolean | undefined
+  onContinue?: ((turn: TranscriptTurn) => void) | undefined
+  continueDisabled?: boolean | undefined
   onFork?: ((turn: TranscriptTurn) => void) | undefined
   forkDisabled?: boolean | undefined
   onEdit?: ((turn: TranscriptTurn) => void) | undefined
@@ -30,11 +32,13 @@ type ConversationTurnProps = {
 const isSettled = (turn: TranscriptTurn) => turn.state !== 'running' && turn.state !== 'queued'
 
 export const ConversationTurn = memo(function ConversationTurn({
+  continueDisabled,
   editDisabled,
   forkDisabled,
   hiddenFrameIds,
   interactions,
   latest = false,
+  onContinue,
   onEdit,
   onFork,
   onRegenerate,
@@ -65,6 +69,7 @@ export const ConversationTurn = memo(function ConversationTurn({
   const edit = onEdit === undefined ? undefined : () => onEdit(turn)
   const fork = onFork === undefined ? undefined : () => onFork(turn)
   const regenerate = onRegenerate === undefined ? undefined : () => onRegenerate(turn)
+  const continueRun = onContinue === undefined ? undefined : () => onContinue(turn)
 
   const frameOf = ({ frame }: TurnEntry) => (
     <TurnFrame
@@ -119,11 +124,11 @@ export const ConversationTurn = memo(function ConversationTurn({
           usage={turn.usage}
         />
       ) : null}
-      {turn.error === undefined ? null : (
+      {turn.error === undefined || !latest ? null : (
         <RunFailedNotice
+          continueDisabled={continueDisabled}
           error={turn.error}
-          onRetry={regenerate}
-          retryDisabled={regenerateDisabled}
+          onContinue={continueRun}
         />
       )}
       {turn.state === 'queued' ? (

@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import type { PromptContentPart } from '@/shared/transcript/vendor'
 import type { ComposerHandle, ComposerPart, ComposerSubmission } from '@/shared/ui/composer'
 import { ComposerConnectorsButton, type McpConnectionsScope } from '@/shared/mcp-connections'
 import { Composer, composerParts } from '@/shared/ui/composer'
-import { toast } from '@/shared/ui/toast'
 import { ContextUsageIndicator } from './context-usage-indicator'
 
 type ComposerEditing = {
@@ -22,7 +20,7 @@ type ConversationComposerProps = {
   editing?: ComposerEditing | undefined
   onCancelEdit?: (() => void) | undefined
   placeholder?: string | undefined
-  onSendError?: ((error: unknown) => void) | undefined
+  onSendError: (error: unknown) => void
   /** 给了就在「+」旁放连接器按钮，列这段对话运行会连的、使用自有账户的服务。 */
   connections?: McpConnectionsScope | undefined
 }
@@ -68,8 +66,7 @@ export function ConversationComposer({
       await onSend(submission.parts)
     } catch (error) {
       composerRef.current?.restore(submission)
-      if (onSendError === undefined) toast.error(errorMessageOf(error, '发送失败'))
-      else onSendError(error)
+      onSendError(error)
     } finally {
       setSending(false)
     }

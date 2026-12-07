@@ -75,6 +75,8 @@ const registry = () => {
 type TurnOpts = {
   hiddenFrameIds?: ReadonlySet<string>
   interactions?: ReadonlyMap<string, TranscriptInteraction>
+  latest?: boolean
+  onContinue?: () => void
   onRegenerate?: () => void
   toolTasks?: ReadonlyMap<string, TranscriptTask>
 }
@@ -82,6 +84,8 @@ const turnEl = (turn: TranscriptTurn, opts: TurnOpts = {}) => (
   <ConversationTurn
     hiddenFrameIds={opts.hiddenFrameIds}
     interactions={opts.interactions ?? new Map()}
+    latest={opts.latest}
+    onContinue={opts.onContinue}
     onRegenerate={opts.onRegenerate}
     toolTasks={opts.toolTasks ?? new Map()}
     turn={turn}
@@ -321,20 +325,31 @@ describe('ConversationTurn', () => {
     await user.click(results[1] as HTMLElement)
     expect(router.state.location.search).toMatchObject({ artifact: 'file:video_shot.json' })
 
+    const onContinue = vi.fn()
     const onRegen = vi.fn()
     const err = 'UnexpectedModelBehavior("max retries")'
     const failedTurn = turnOf([{ frameId: 'f1', kind: 'text', role: 'assistant', text: '一半' }], {
       error: err,
       state: 'failed',
     })
-    rerender(turnEl(failedTurn, { onRegenerate: onRegen }))
+    rerender(turnEl(failedTurn, { latest: true }))
+    expect(screen.getByText('该轮未完成')).toBeInTheDocument()
+    expect(btn('复制错误信息')).toBeInTheDocument()
+    expect(qBtn('继续')).toBeNull()
+
+    rerender(turnEl(failedTurn, { latest: true, onContinue, onRegenerate: onRegen }))
     expect(screen.getByText('该轮未完成')).toBeInTheDocument()
     expect(screen.queryByText(/UnexpectedModelBehavior/)).toBeNull()
     await user.click(btn('复制错误信息'))
     expect(writeText).toHaveBeenCalledWith(err)
-    await user.click(btn('重试'))
-    expect(onRegen).toHaveBeenCalledTimes(1)
-    rerender(turnEl(failedTurn))
-    expect(qBtn('重试')).toBeNull()
+    await user.click(btn('继续'))
+    expect(onContinue).toHaveBeenCalledTimes(1)
+    expect(onRegen).not.toHaveBeenCalled()
+
+    rerender(turnEl(failedTurn, { onContinue, onRegenerate: onRegen }))
+    expect(screen.getByText('一半')).toBeInTheDocument()
+    expect(screen.queryByText('该轮未完成')).toBeNull()
+    expect(qBtn('继续')).toBeNull()
+    expect(qBtn('复制错误信息')).toBeNull()
   })
 })
