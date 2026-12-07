@@ -12,7 +12,7 @@ import type { PromptContentPart, TranscriptTurn } from '@/shared/transcript/vend
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
-import { type ComposerPart, composerParts } from '@/shared/ui/composer'
+import type { ComposerPart } from '@/shared/ui/composer'
 import type { McpConnectionsScope } from '@/shared/mcp-connections'
 import { conversationStatusLabel } from '@/shared/ui/status-badge'
 import { toast } from '@/shared/ui/toast'
@@ -410,7 +410,7 @@ export function ConversationTimeline({
                 busy={running !== undefined}
                 connections={connections}
                 contextTokens={view.contextTokens}
-                editing={editing === null ? undefined : { parts: composerParts(editing.content) }}
+                editing={editing ?? undefined}
                 maxContextTokens={view.maxContextTokens}
                 onCancelEdit={() => setEditingTurn(null)}
                 onSend={send}

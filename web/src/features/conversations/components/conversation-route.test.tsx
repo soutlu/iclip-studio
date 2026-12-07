@@ -179,6 +179,31 @@ describe('ConversationRoute', () => {
     await waitFor(() => expect(screen.getByLabelText('输入消息')).toHaveTextContent('失败还回'))
   })
 
+  it('修改上一条消息：取消清空、再点填回，转写更新时保留已输入内容', async () => {
+    const user = userEvent.setup()
+    const { socket } = await renderWithProviders(<ConversationRoute conversationId="c1" />)
+    await screen.findByText(TAIL)
+    const input = () => screen.getByLabelText('输入消息')
+    await user.click(btn('修改', screen.getByLabelText('第 2 轮')))
+    expect(screen.getByText('正在修改上一条消息')).toBeInTheDocument()
+    await waitFor(() => expect(input()).toHaveTextContent('第 2 个问题'))
+    pasteTextIntoComposer(input(), '先不发')
+    await user.click(btn('取消'))
+    expect(screen.queryByText('正在修改上一条消息')).toBeNull()
+    expect(input()).not.toHaveTextContent('第 2 个问题')
+    expect(input()).not.toHaveTextContent('先不发')
+
+    await user.click(btn('修改', screen.getByLabelText('第 2 轮')))
+    await waitFor(() => expect(input()).toHaveTextContent('第 2 个问题'))
+    pasteTextIntoComposer(input(), '改成竖版')
+    await waitFor(() => expect(input()).toHaveTextContent('改成竖版'))
+    const target = { frameId: 't2.1.f3', stepId: 't2.1', turnId: 't2', type: 'frame' }
+    socket.deliver(ops([{ offset: TAIL.length, op: 'append', target, text: '再补一句。' }], 11))
+    await screen.findByText(`${TAIL}再补一句。`)
+    expect(input()).toHaveTextContent('改成竖版')
+    expect(screen.getByText('正在修改上一条消息')).toBeInTheDocument()
+  })
+
   it('重新生成（409、运行禁用与 beforeSend 拦截）及审批浮层 409 与内嵌全周期', async () => {
     const user = userEvent.setup()
     let regenerated = ''
