@@ -1,6 +1,6 @@
 name: release-images
 
-# GitHub 构建镜像，直接上传到 ACR；GHCR 只保存跨版本共享的 BuildKit 构建缓存，运行时镜像不用。
+# GitHub 构建镜像，直接上传到 ACR；GHCR 只保存跨版本共享的 BuildKit 构建缓存，运行时镜像只缓存第三方依赖阶段。
 # 正式发布只由 vX.Y.Z 标签触发，每次构建全部四个镜像；手动运行只验证分支，不更新 latest。
 permissions:
   contents: read
@@ -87,7 +87,8 @@ jobs:
     name: images (${{ matrix.service }})
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 容纳依赖阶段构建、完整构建、上传与核验各自的上限。
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -97,6 +98,37 @@ jobs:
         service: ${{ fromJSON(needs.prepare.outputs.services) }}
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3.12.0
+      # 运行时镜像只把第三方依赖阶段写进 GHCR 构建缓存，完整构建的缓存层里有运行时的私有代码，不写缓存。
+      - name: Log in to GHCR build cache
+        uses: docker/login-action@v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to ACR
+        uses: docker/login-action@v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - name: Install Skopeo
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends skopeo
+      # 必须排在检出运行时之前：写缓存时磁盘上还没有任何私有文件。
+      - name: Build runtime dependency layers
+        if: matrix.service == 'runtime'
+        timeout-minutes: 10
+        uses: docker/build-push-action@v6.18.0
+        with:
+          context: .
+          file: deploy/runtime-video/Dockerfile
+          target: deps
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          provenance: false
+          sbom: false
+          cache-from: type=registry,ref=ghcr.io/${{ needs.prepare.outputs.repository }}/iclip-runtime-deps-buildcache:latest
+          cache-to: type=registry,ref=ghcr.io/${{ needs.prepare.outputs.repository }}/iclip-runtime-deps-buildcache:latest,mode=max
       # 运行时镜像的构建上下文要有 runtime/：按 runtime.ref 检出运行时项目 Cue，检出方式与 setup-server 相同。
       - name: Read runtime version
         if: matrix.service == 'runtime'
@@ -111,23 +143,6 @@ jobs:
           ssh-key: ${{ secrets.CUE_DEPLOY_KEY }}
           path: runtime
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3.12.0
-      # 运行时镜像不用 GHCR 构建缓存：缓存层里有运行时的私有代码。
-      - name: Log in to GHCR build cache
-        if: matrix.service != 'runtime'
-        uses: docker/login-action@v3.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Log in to ACR
-        uses: docker/login-action@v3.7.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
-      - name: Install Skopeo
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends skopeo
       - name: Build image with cached layers
         id: image
         # 渲染镜像冷构建要下载组件库、Chrome 与 ffmpeg，比其余几个慢。
@@ -147,11 +162,21 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.commit }}
-          cache-from: ${{ matrix.service != 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest', needs.prepare.outputs.repository, matrix.service) || '' }}
+          # 运行时镜像只读依赖阶段的缓存，沿用其中的依赖层；完整构建不写缓存。
+          cache-from: ${{ matrix.service == 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-runtime-deps-buildcache:latest', needs.prepare.outputs.repository) || format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest', needs.prepare.outputs.repository, matrix.service) }}
           cache-to: ${{ matrix.service != 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest,mode=max', needs.prepare.outputs.repository, matrix.service) || '' }}
+      # 上传走跨境链路，发送端就是这台 runner：换成 BBR，丢包时不像默认算法那样把发送窗口压到很小。
+      # 切换不了只告警、照常上传；实际生效的算法写进日志。
+      - name: Use BBR for the upload
+        run: |
+          if sudo modprobe tcp_bbr && sudo sysctl -q -w net.ipv4.tcp_congestion_control=bbr; then
+            echo "拥塞控制算法：$(sysctl -n net.ipv4.tcp_congestion_control)"
+          else
+            echo "::warning::无法切换到 BBR，上传沿用 $(sysctl -n net.ipv4.tcp_congestion_control)"
+          fi
       - name: Push missing image layers to ACR
         id: push
-        timeout-minutes: 25
+        timeout-minutes: 45
         env:
           IMAGE_REF: ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/iclip-${{ matrix.service }}:${{ needs.prepare.outputs.tag }}
         run: |
