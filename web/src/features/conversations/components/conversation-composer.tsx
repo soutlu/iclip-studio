@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
+import type { PromptContentPart } from '@/shared/transcript/vendor'
 import type { ComposerHandle, ComposerPart, ComposerSubmission } from '@/shared/ui/composer'
 import { ComposerConnectorsButton, type McpConnectionsScope } from '@/shared/mcp-connections'
-import { Composer } from '@/shared/ui/composer'
+import { Composer, composerParts } from '@/shared/ui/composer'
 import { toast } from '@/shared/ui/toast'
 import { ContextUsageIndicator } from './context-usage-indicator'
 
 type ComposerEditing = {
-  parts: readonly ComposerPart[]
+  content: readonly PromptContentPart[]
 }
 
 type ConversationComposerProps = {
@@ -56,7 +57,7 @@ export function ConversationComposer({
       handle.clear()
       return
     }
-    handle.restore(submissionOf(editing.parts))
+    handle.restore(submissionOf(composerParts(editing.content)))
     handle.focus()
   }, [editing])
 
