@@ -204,6 +204,37 @@ describe('ConversationRoute', () => {
     expect(screen.getByText('正在修改上一条消息')).toBeInTheDocument()
   })
 
+  it('最后一轮未完成时点「继续」发一条普通消息，不重新生成', async () => {
+    const user = userEvent.setup()
+    const p = mockTranscriptPage()
+    let sent: unknown = null
+    let regenerated = false
+    server.use(
+      http.get('*/api/conversations/c1/transcript', () =>
+        HttpResponse.json({
+          ...p,
+          items: p.items.map((item) =>
+            item.turnId === 't2' ? { ...item, error: '模型调用超时', state: 'failed' } : item,
+          ),
+        }),
+      ),
+      http.post('*/api/conversations/c1/prompts', async ({ request }) => {
+        const body = (await request.json()) as { content: unknown; prompt_id: string }
+        sent = body.content
+        return HttpResponse.json({ createdAt: TS, promptId: body.prompt_id, status: 'running' })
+      }),
+      http.post('*/api/conversations/c1/turns/*', () => {
+        regenerated = true
+        return HttpResponse.json({ createdAt: TS, promptId: 'p1', status: 'running' })
+      }),
+    )
+    await renderWithProviders(<ConversationRoute conversationId="c1" />)
+    await screen.findByText(TAIL)
+    await user.click(btn('继续', screen.getByLabelText('第 2 轮')))
+    await waitFor(() => expect(sent).toEqual([{ text: '继续', type: 'text' }]))
+    expect(regenerated).toBe(false)
+  })
+
   it('重新生成（409、运行禁用与 beforeSend 拦截）及审批浮层 409 与内嵌全周期', async () => {
     const user = userEvent.setup()
     let regenerated = ''

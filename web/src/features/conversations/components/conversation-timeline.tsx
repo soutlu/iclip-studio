@@ -200,13 +200,26 @@ export function ConversationTimeline({
     localPrompts.accepted(target, promptId)
   }
 
+  const submit = (parts: readonly ComposerPart[]) =>
+    dispatch(parts, (target, promptId, content) => submitPrompt(target, { content, promptId }))
+
   const send = (parts: readonly ComposerPart[]) =>
     editing === null
-      ? dispatch(parts, (target, promptId, content) => submitPrompt(target, { content, promptId }))
+      ? submit(parts)
       : dispatch(parts, async (target, promptId, content) => {
           await regeneratePrompt(target, editing.turnId, { content, promptId })
           setEditingTurn(null)
         })
+
+  const showSendError = (error: unknown) => {
+    if (inlineSendError) setSendError(errorMessageOf(error, '发送失败，请重试发送'))
+    else toast.error(errorMessageOf(error, '发送失败'))
+  }
+
+  // 「继续」是替用户发一条普通消息，与是否正在修改上一条消息无关，所以不走 send。
+  const continueTurn = () => {
+    void submit([{ kind: 'text', text: '继续' }]).catch(showSendError)
+  }
 
   const fork = useForkConversation((forked) => {
     toast.success('已另开一个任务')
@@ -301,24 +314,30 @@ export function ConversationTimeline({
                 onLoad={loadEarlier}
               />
             ) : null}
-            {turns.map((turn) => (
-              <ConversationTurn
-                editDisabled={conversationBusy}
-                interactions={view.interactions}
-                key={turn.turnId}
-                latest={turn.turnId === latestTurn?.turnId}
-                onEdit={canWrite && turn.turnId === latestTurn?.turnId ? editTurn : undefined}
-                forkDisabled={conversationBusy || fork.isPending}
-                hiddenFrameIds={ownsAny(turn, hiddenFrameIds) ? hiddenFrameIds : undefined}
-                onFork={onForked === undefined ? undefined : forkTurn}
-                onRegenerate={
-                  canWrite && turn.turnId === latestTurn?.turnId ? regenerateTurn : undefined
-                }
-                regenerateDisabled={conversationBusy}
-                toolTasks={toolTasks}
-                turn={turn}
-              />
-            ))}
+            {turns.map((turn) => {
+              const latest = turn.turnId === latestTurn?.turnId
+              return (
+                <ConversationTurn
+                  continueDisabled={conversationBusy}
+                  editDisabled={conversationBusy}
+                  interactions={view.interactions}
+                  key={turn.turnId}
+                  latest={latest}
+                  onEdit={canWrite && latest ? editTurn : undefined}
+                  forkDisabled={conversationBusy || fork.isPending}
+                  hiddenFrameIds={ownsAny(turn, hiddenFrameIds) ? hiddenFrameIds : undefined}
+                  // continueTurn 每次渲染都会新建，只交给失败的最后一轮，其余轮次的 memo 不受影响。
+                  onContinue={
+                    canWrite && latest && turn.error !== undefined ? continueTurn : undefined
+                  }
+                  onFork={onForked === undefined ? undefined : forkTurn}
+                  onRegenerate={canWrite && latest ? regenerateTurn : undefined}
+                  regenerateDisabled={conversationBusy}
+                  toolTasks={toolTasks}
+                  turn={turn}
+                />
+              )
+            })}
             {overlaid ? null : approvalCard}
             {bubbles.map((item) => (
               <UserBubble content={item.content} key={item.promptId} />
@@ -414,11 +433,7 @@ export function ConversationTimeline({
                 maxContextTokens={view.maxContextTokens}
                 onCancelEdit={() => setEditingTurn(null)}
                 onSend={send}
-                onSendError={
-                  inlineSendError
-                    ? (error) => setSendError(errorMessageOf(error, '发送失败，请重试发送'))
-                    : undefined
-                }
+                onSendError={showSendError}
                 onStop={
                   running === undefined
                     ? undefined
