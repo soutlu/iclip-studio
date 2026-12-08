@@ -119,13 +119,15 @@ async def test_preview_host_isolation_tokens_mime_paths_and_vendor_redirects(
 
     before = datetime.now(UTC)
     opened = await open_preview(client, mine)
+    after = datetime.now(UTC)
     assert opened.status_code == 200, opened.text
     ticket = opened.json()
     token = str(ticket["token"])
     other_token = await token_for(client, other)
     assert ticket["origin"] == PREVIEW_ORIGIN
     expires_at = datetime.fromisoformat(ticket["expiresAt"])
-    assert timedelta(minutes=59) < expires_at - before <= timedelta(hours=1)
+    # 过期时间从签发时刻的整秒起算，before 可能落在上一秒，上界只能用响应后的 after
+    assert before + timedelta(minutes=59) < expires_at <= after + timedelta(hours=1)
     host = await preview.get(f"/final-cut/preview/{token}/host")
     assert (host.status_code, host.json()) == (200, {"appOrigin": APP_ORIGIN})
 
