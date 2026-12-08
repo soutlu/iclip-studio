@@ -6,8 +6,8 @@ from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
 from iclip_video.iclip_studio.film.markup import Node
 from iclip_video.iclip_studio.film.prompts import (
     LINE_REFERENCE,
-    references,
     video_shots,
+    view_cite,
     written_texts,
 )
 from iclip_video.iclip_studio.film.studio import CDATA_MARK, COMMENT_MARK
@@ -15,20 +15,20 @@ from iclip_video.iclip_studio.film.studio import CDATA_MARK, COMMENT_MARK
 
 @dataclass(frozen=True, slots=True)
 class PlacedView:
-    image: str
-    video: Node
-    number: int
+    """视频里一个镜头的生成机位图；``cited`` 表示这一镜正文开头引用了它。"""
 
-    reference: Node | None
-    position: int | None
+    image: str
+    reference: str
+    number: int
+    shot: Node
+
+    cited: bool
 
 
 def placed_views(film: Film) -> list[PlacedView]:
     project = film.project
     placed: list[PlacedView] = []
     for video in project.find("ReferenceVideo"):
-        listing = references(project, video)
-        names = [(item.reference("image") or "").partition(".")[0] for item in listing]
         for number, shot in enumerate(project.kids(video_shots(project, video), "Shot"), start=1):
             view = shot.reference("view")
             if view is None:
@@ -36,15 +36,8 @@ def placed_views(film: Film) -> list[PlacedView]:
             image = view.partition(".")[0]
             if project.declared(project.nodes[image]).generation is None:
                 continue
-            index = names.index(image) if image in names else None
             placed.append(
-                PlacedView(
-                    image,
-                    video,
-                    number,
-                    None if index is None else listing[index],
-                    None if index is None else index + 1,
-                )
+                PlacedView(image, view, number, shot, shot.text.startswith(view_cite(view)))
             )
     return placed
 
@@ -71,26 +64,24 @@ def _view_problems(film: Film) -> list[str]:
     )
     problems: list[str] = []
     for view in placed_views(film):
-        video = view.video.attrs["id"]
         chosen = uses.get(view.image)
-        if view.reference is not None and chosen is None:
+        cite = view_cite(view.reference)
+        if view.cited and chosen is None:
             problems.append(
                 _at(
                     FILM_PATH,
-                    view.reference.line,
-                    f"机位图 {view.image} 列进了视频 {video} 的参考图，但还没有选用图片；"
-                    f"在 {RUN_PATH} 补上它的 use，或去掉这一条和第 {view.number} 镜开头的"
-                    f"「参考@Image{view.position}，」并修正其它受影响的图片编号",
+                    view.shot.line,
+                    f"第 {view.number} 镜开头引用了机位图 {view.image}，但它还没有选用图片；"
+                    f"在 {RUN_PATH} 补上它的 use，或去掉开头的「{cite}」",
                 )
             )
-        elif view.reference is None and chosen is not None:
+        elif not view.cited and chosen is not None:
             problems.append(
                 _at(
                     RUN_PATH,
                     chosen.line,
-                    f"机位图 {view.image} 已选用图片，但没有列进视频 {video} 的参考图；"
-                    f"列进去并在第 {view.number} 镜开头写「参考@ImageN，」、修正其它受影响的图片编号，"
-                    "或删掉这条 use",
+                    f"机位图 {view.image} 已选用图片，但第 {view.number} 镜开头没有引用它；"
+                    f"在第 {view.number} 镜开头写「{cite}」，或删掉这条 use",
                 )
             )
     return problems

@@ -12,7 +12,7 @@ from tests.helpers.film import EXPECTED, FILM, PHOTOS, RUN, run_of
 
 URL = "/conversations"
 FIRST_SHOT = [
-    "参考@Image8，中景，平视，手持跟拍。模特A和模特B在红砖街区的人行道上并肩走向镜头。"
+    "参考@{view01}，中景，平视，手持跟拍。模特A和模特B在红砖街区的人行道上并肩走向镜头。"
     "模特A低头看鞋说：",
     " 模特B侧头问：",
     " 音效：两人的脚步声与街道环境声。",
@@ -100,13 +100,11 @@ async def test_film_read_music_text_image_insert_aspect_ratio_and_validation(
         "number": 3,
     }
     shoe_setting = group["settings"][3]
-    assert (
-        shoe_setting["kind"],
-        shoe_setting["label"],
-        shoe_setting["images"],
-        shoe_setting["shared"],
-    ) == ("element", "产品", [], False)
-    assert group["settings"][0]["shared"] is True
+    assert (shoe_setting["kind"], shoe_setting["label"], shoe_setting["images"]) == (
+        "element",
+        "产品",
+        [],
+    )
     photo = group["frames"][0]
     assert (photo["kind"], photo["url"], photo["prompt"], photo["aspectRatio"]) == (
         "photo",
@@ -185,7 +183,7 @@ async def test_film_read_music_text_image_insert_aspect_ratio_and_validation(
     corner = "https://cdn.test/corner.jpg"
     insert_edit = {
         "target": "value:video01Setting",
-        "text": "纽约红砖街区参考 @Image7，街角参考 @Image11。",
+        "text": "纽约红砖街区参考 @{scene}，街角参考 @Image1。",
         "images": [corner],
     }
     inserted = await client.patch(

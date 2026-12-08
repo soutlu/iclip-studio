@@ -102,7 +102,7 @@ class _Reader:
         raw = source[speaker.end() : stop]
         commented = _COMMENT.search(raw) is not None
         visible = _COMMENT.sub(" ", raw)
-        fault = _fault(visible)
+        fault = _fault(name, visible)
         if fault is not None:
             self.problem(at, fault)
             return
@@ -123,7 +123,7 @@ def _skip_space(source: str, position: int, stop: int) -> int:
     return position
 
 
-def _fault(text: str) -> str | None:
+def _fault(name: str, text: str) -> str | None:
     tag = _TAG_LIKE.search(text)
     if tag is not None:
         if "|" in tag.group(0):
@@ -136,7 +136,7 @@ def _fault(text: str) -> str | None:
     if "|" in text:
         return "剧本里不支持单独的 |"
     if "@{" in text:
-        return "剧本里不支持 @{…}"
+        return f"台词 {name} 里不能引用图片"
     if "{" in text or "}" in text:
         return "剧本里不支持花括号"
     if text.count("&") != len(ENTITY.findall(text)):

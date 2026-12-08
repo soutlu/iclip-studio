@@ -98,7 +98,7 @@ publishing.activity = { busy: true, lastTurnReason: null, pendingInteraction: 'a
 markMockAwaitingApproval(publishing.id, publishApproval)
 
 const film = addMockConversation('穿搭种草 · 12 秒')
-seedMockFilm(film.id, { sharedBody: true })
+seedMockFilm(film.id)
 
 const replica = addMockConversation('乐福鞋 · 完全复刻')
 seedMockReplicaWorkspace(replica.id)

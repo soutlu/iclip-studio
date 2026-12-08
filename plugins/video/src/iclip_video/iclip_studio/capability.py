@@ -107,7 +107,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         参数，以及文件里的图片地址能否打开、是否为有效图片。
 
         - 检查分阶段进行，返回本次发现的问题及文件位置，单次最多列出 30 处；修正后需重新检查。
-        - 设定图尚未选用不影响检查，机位图选用了图片才能列进视频参考图；可用 `show` 查看指定节点的最终提示词、参考图和缺图情况，带 `show` 时会先完整检查，不用先单独调用一次。
+        - 设定图尚未选用不影响检查，机位图选用了图片才能在镜头开头引用；可用 `show` 查看指定节点的最终提示词、参考图和缺图情况，带 `show` 时会先完整检查，不用先单独调用一次。
 
         Args:
             show: 填写 film.icml 中图片或视频生成节点的 id，可填一个或多个，如 "镜02机位图" 或
@@ -146,7 +146,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         - 只在用户明确要求生成哪些图时调用；每次调用都会对列出的节点重新生成，已生成过且用户未要求重做的节点不要再列。
         - 一次最多传入 10 个节点，超过 10 个时分多次调用。
         - 生成前先检查工程文件的写法，并检查目标节点用到的参考图能否打开，有问题则不生成。
-        - 运行文件里已选用登记图的节点不生成；所挂参考图中有尚未选用的节点也不生成，结果里会列出缺哪几张，等用户在制作页选用后再生成。
+        - 运行文件里已选用登记图的节点不生成；引用的图片中有尚未选用的也不生成，结果里会列出缺哪几张，等用户在制作页选用后再生成。
         - 单张失败不影响其它张，失败原因在结果里说明，禁止自动重试。
         - 生成出来的图不会自动用上，需用户在制作页选用后才生效。
 
@@ -169,7 +169,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         if unknown:
             raise ModelRetry(f"{'、'.join(unknown)} 不是生图节点；可以写：{'、'.join(known)}。")
         targets = [name for name in known if name in nodes]
-        listed_views = {view.image for view in placed_views(film) if view.reference is not None}
+        cited_views = {view.image for view in placed_views(film) if view.cited}
         outcome: dict[str, str] = {}
         made: list[tuple[str, str]] = []
         pending: list[str] = []
@@ -178,7 +178,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
             if name in film.selected:
                 how = (
                     "要重新生成先按「取消机位图选用」处理"
-                    if name in listed_views
+                    if name in cited_views
                     else "要重新生成先删掉它的 use"
                 )
                 outcome[name] = f"没有生成，运行文件里选用了「{film.selected[name]}」；{how}"

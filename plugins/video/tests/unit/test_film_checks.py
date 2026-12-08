@@ -19,9 +19,11 @@ from tests.helpers.film import (
 )
 
 _VIEW03_LINE = line_of(FILM, '<gpt:Image id="view03"')
+_SCENE_SETTING_LINE = line_of(FILM, '<text:Value id="sceneSetting">')
 _HOOK = "这一双，走起来很轻。</hook>"
-_MREF = "<gpt:Reference image={modelAPortraitPhoto}/>"
-_V1REF = "<gpt:Reference image={view01.image}/>"
+_PERSON_B_OPEN = '<gpt:Image id="personB" prompt={personBPrompt} aspect-ratio="3:4" resolution="2k"'
+_PERSON_B = _PERSON_B_OPEN + "/>"
+_S1_VIEW = 'end="6.0" view={view01.image}>'
 _SOLE_SRC = f'src="{PHOTOS["shoeSolePhoto"]}"'
 _PERSON_B_SRC = f'src="{GENERATED["personB"]}"'
 
@@ -55,9 +57,10 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
             id="标签包没写 as",
         ),
         fault(
-            '<import as="seedance" from="@iclip/seedance@1"/>',
-            '<import as="gpt" from="@iclip/seedance@1"/>',
-            "和前面引入的包重名",
+            '<import as="seedance" from="@iclip/seedance@2"/>',
+            '<import as="seedance" from="@iclip/seedance@2"/>\n  <import as="gpt" from="@iclip/media@1"/>',
+            "标签 gpt:Image 和前面引入的包重名",
+            anchor='<import as="gpt" from="@iclip/media@1"/>',
             id="引入的标签重名",
         ),
         fault(
@@ -67,9 +70,10 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
             id="不认识的标签",
         ),
         fault(
-            _MREF,
-            "<seedance:Reference image={modelAPortraitPhoto}/>",
+            _PERSON_B,
+            _PERSON_B_OPEN + '><text:Set name="capture" text={capture}/></gpt:Image>',
             "不能写在这里",
+            anchor=_PERSON_B_OPEN,
             id="写错了位置",
         ),
         fault(
@@ -79,16 +83,10 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
             id="没有的属性",
         ),
         fault(
-            _MREF,
-            "<gpt:Reference image={modelAPortraitPhoto} for={capture}/>",
-            "没有属性 for",
-            id="生图的参考图写了 for",
-        ),
-        fault(
-            _MREF,
-            "<gpt:Reference image={modelAPortraitPhoto}>半身照</gpt:Reference>",
+            _PERSON_B,
+            _PERSON_B_OPEN + ">半身照</gpt:Image>",
             "不收正文",
-            id="生图的参考图写了正文",
+            id="生图节点写了正文",
         ),
         fault(
             '<text:Value id="配乐">', '<text:Value id="配 乐">', "不能用的字符", id="名字里有空格"
@@ -109,15 +107,13 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
         fault('duration="18"', 'duration="18.0"', "要写整数", id="时长不是整数"),
         fault('start="6.0" end="12.0"', 'start="6.00" end="12.0"', "带一位小数", id="秒数格式不对"),
         fault(
-            _V1REF,
-            "<gpt:Reference image={view03.image}/>",
-            f"写在第 {_VIEW03_LINE} 行",
+            '<text:Set name="setting" text={studioSetting}/>',
+            '<text:Set name="setting" text={sceneSetting}/>',
+            f"写在第 {_SCENE_SETTING_LINE} 行",
             id="先用后定义",
         ),
-        fault(
-            _V1REF, "<gpt:Reference image={view01}/>", "输出是 {view01.image}", id="输出路径写错"
-        ),
-        fault(_MREF, "<gpt:Reference image={capture}/>", "image 要「图」", id="类型不对"),
+        fault(_S1_VIEW, 'end="6.0" view={view01}>', "输出是 {view01.image}", id="输出路径写错"),
+        fault(_S1_VIEW, 'end="6.0" view={capture}>', "view 要「图」", id="类型不对"),
         fault(
             '<text:Render id="view04Prompt" template={kit.picture-v1}>',
             '<text:Render id="view04Prompt" template={kit.picture-v2}>',
@@ -200,10 +196,10 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
         fault(_HOOK, "这一双 || 走起来很轻。</hook>", "不支持 ||", anchor="<hook>", id="两条竖线"),
         fault(
             _HOOK,
-            "这一双 @{weight} 走起来很轻。</hook>",
-            "不支持 @{",
+            "这一双 @{personB.image} 走起来很轻。</hook>",
+            "台词 hook 里不能引用图片",
             anchor="<hook>",
-            id="at 花括号",
+            id="台词里引用图片",
         ),
         fault(
             _HOOK, "这一双 {hook} 走起来很轻。</hook>", "不支持花括号", anchor="<hook>", id="花括号"
@@ -211,16 +207,16 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
         fault(
             _HOOK,
             "这一双参考@Image1，走起来很轻。</hook>",
-            "不能写 @Image",
+            "台词 hook 里不能引用图片",
             anchor="<hook>",
-            id="台词里写了图号",
+            id="台词里写了 @Image",
         ),
         fault(
             _HOOK,
             "这一双 @image，走起来很轻。</hook>",
-            "不能写 @Image",
+            "台词 hook 里不能引用图片",
             anchor="<hook>",
-            id="台词里写了小写的图号",
+            id="台词里写了小写的 @image",
         ),
         fault(
             '<?icml using="@iclip/markup@1"?>\n',
@@ -314,13 +310,6 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
             anchor='<seedance:ReferenceVideo id="video01"',
             id="视频的提示词是画面模板",
         ),
-        fault(
-            "    <gpt:Reference image={shoeSolePhoto}/>\n",
-            "    <gpt:Reference image={shoeSidePhoto}/><!-- 2 -->\n",
-            "和第 2 张重复",
-            anchor="<gpt:Reference image={shoeSidePhoto}/><!-- 2 -->",
-            id="同一张图列两次",
-        ),
     ),
 )
 def test_one_fault_in_the_project_file_is_reported_on_its_line(
@@ -369,7 +358,9 @@ def test_entities_that_xml_knows_are_allowed() -> None:
     assert (
         problems(
             changed(
-                FILM, "纽约红砖街区参考 @Image6。", "纽约&amp;红砖&#39;街区&#x41;参考 @Image6。"
+                FILM,
+                "纽约红砖街区参考 @{scene.image}。",
+                "纽约&amp;红砖&#39;街区&#x41;参考 @{scene.image}。",
             )
         )
         == []
@@ -380,8 +371,8 @@ def test_entities_that_xml_knows_are_allowed() -> None:
     ("old", "new", "anchor", "frag"),
     (
         pytest.param(
-            "纽约红砖街区参考 @Image6。",
-            "R&D纽约红砖街区参考 @Image6。",
+            "纽约红砖街区参考 @{scene.image}。",
+            "R&D纽约红砖街区参考 @{scene.image}。",
             "R&D",
             "&amp;",
             id="正文里的与号",
@@ -394,15 +385,15 @@ def test_entities_that_xml_knows_are_allowed() -> None:
             id="属性值里的与号",
         ),
         pytest.param(
-            "纽约红砖街区参考 @Image6。",
-            "纽约红砖街区&nbsp;参考 @Image6。",
+            "纽约红砖街区参考 @{scene.image}。",
+            "纽约红砖街区&nbsp;参考 @{scene.image}。",
             "&nbsp;",
             "&amp;",
             id="XML 不认的实体",
         ),
         pytest.param(
-            "纽约红砖街区参考 @Image6。",
-            "纽约红砖街区 < 5 公里参考 @Image6。",
+            "纽约红砖街区参考 @{scene.image}。",
+            "纽约红砖街区 < 5 公里参考 @{scene.image}。",
             "< 5",
             "&lt;",
             id="正文里的小于号",
@@ -432,7 +423,11 @@ def test_an_element_left_open_is_reported_where_it_opens() -> None:
     assert (
         "没有正确闭合"
         in problems(
-            changed(FILM, "纽约红砖街区参考 @Image6。</text:Value>", "纽约红砖街区参考 @Image6。")
+            changed(
+                FILM,
+                "纽约红砖街区参考 @{scene.image}。</text:Value>",
+                "纽约红砖街区参考 @{scene.image}。",
+            )
         )[0]
     )
 
@@ -446,39 +441,61 @@ def test_nothing_may_follow_the_root_element() -> None:
     assert "后面不能再写内容" in check_run_content(RUN + "<use/>\n")[0]
 
 
-def test_a_name_defined_later_is_reported_once_at_its_first_reference() -> None:
+def test_an_image_cited_before_its_node_is_reported_once_at_its_first_citation() -> None:
+    # view02 先引用了后面才写的 view03，view03 自己的文字又引用了一次：只在第一处报
+    # 「光线与 @{view01.image}」第一处在 view02Setting，换掉后下一处在 view03Setting
     early = changed(
-        changed(
-            FILM, "<gpt:Reference image={scene.image}/>", "<gpt:Reference image={view03.image}/>"
-        ),
-        _V1REF,
-        "<gpt:Reference image={view03}/>",
+        changed(FILM, "光线与 @{view01.image}", "光线与 @{view03.image}"),
+        "光线与 @{view01.image}",
+        "光线与 @{view03}",
     )
 
     assert problems(early) == [
         at(
             early,
-            "<gpt:Reference image={view03.image}/>",
+            '<text:Value id="view02Setting">',
             f"{{view03.image}} 写在第 {_VIEW03_LINE} 行，要挪到这里之前",
         )
     ]
 
 
-def test_a_name_defined_nowhere_is_reported_as_missing() -> None:
-    missing = changed(
-        FILM, "<gpt:Reference image={scene.image}/>", "<gpt:Reference image={场景.image}/>"
-    )
+def test_an_image_cited_by_a_name_defined_nowhere_is_reported_as_missing() -> None:
+    missing = changed(FILM, "人行道参考 @{scene.image}", "人行道参考 @{场景.image}")
 
     assert problems(missing) == [
-        at(missing, "<gpt:Reference image={场景.image}/>", "没有叫 场景 的节点")
+        at(missing, '<text:Value id="view02Setting">', "没有叫 场景 的节点")
     ]
 
 
-def test_tags_whose_prefix_is_not_imported_are_reported_once_per_tag() -> None:
-    no_gpt = changed(FILM, '  <import as="gpt" from="@iclip/gpt-image@1"/>\n', "")
+@pytest.mark.parametrize(
+    ("cite", "message"),
+    (
+        pytest.param(
+            "@{scene}",
+            "{scene} 写法不对，gpt:Image 的输出是 {scene.image}",
+            id="生成的图没写 .image",
+        ),
+        pytest.param(
+            "@{shoeSolePhoto.image}",
+            "{shoeSolePhoto.image} 写法不对，media:Image 的输出是 {shoeSolePhoto}",
+            id="照片写了 .image",
+        ),
+        pytest.param(
+            "@{capture}", "@{capture} 要「图」，{capture} 是「文字」", id="引用的不是图片"
+        ),
+    ),
+)
+def test_an_image_citation_is_checked_like_an_attribute_reference(cite: str, message: str) -> None:
+    wrong = changed(FILM, "纽约红砖街区参考 @{scene.image}。", f"纽约红砖街区参考 {cite}。")
 
-    assert len(problems(no_gpt)) == 2 and all(
-        "行等：" in p and "没有 import" in p for p in problems(no_gpt)
+    assert problems(wrong) == [at(wrong, '<text:Value id="view01Setting">', message)]
+
+
+def test_tags_whose_prefix_is_not_imported_are_reported_once_per_tag() -> None:
+    no_gpt = changed(FILM, '  <import as="gpt" from="@iclip/gpt-image@2"/>\n', "")
+
+    assert len(problems(no_gpt)) == 1 and all(
+        "行等：" in p and "gpt:Image" in p and "没有 import" in p for p in problems(no_gpt)
     )
 
 

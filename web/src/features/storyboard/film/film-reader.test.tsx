@@ -35,7 +35,7 @@ type MountOpts = {
   problems?: number
   model?: string
   complete?: boolean
-  sharedBody?: boolean
+  twoGroups?: boolean
 }
 const mount = async (opts: MountOpts = {}) => {
   resetMockFilm()
@@ -143,7 +143,7 @@ describe('FilmReader · 制作页完整流程', () => {
         )
     })
     const user = userEvent.setup()
-    const first = await renderFilm({ sharedBody: true })
+    const first = await renderFilm()
     const settings = within(first.script).getByRole('group', { name: '全局设定' })
     expect(stageTag()).toBe('@1')
 
@@ -232,7 +232,7 @@ describe('FilmReader · 制作页完整流程', () => {
     )
     await replaceText(box(script, '镜头 2的描述'), '参考@Image5，换了一句。')
     await waitFor(() =>
-      expect(api.edits.at(-1)?.edits[0]?.parts).toEqual(['参考@Image5，换了一句。\n', '']),
+      expect(api.edits.at(-1)?.edits[0]?.parts).toEqual(['参考@{shot2_view}，换了一句。\n', '']),
     )
 
     await replaceText(box(script, '镜头 4 旁白的台词'), ' ')
@@ -344,7 +344,7 @@ describe('FilmReader · 制作页完整流程', () => {
     await waitFor(() =>
       expect(api.choices[0]).toMatchObject({ filmVersion: 1, node: 'girl_look', runVersion: 1 }),
     )
-    pasteFilesIntoComposer(box(script, '拍摄与剪辑'), [photo()])
+    pasteFilesIntoComposer(box(script, '镜头 2 旁白的台词'), [photo()])
     expect(await screen.findByText(/文字中无法粘贴图片/)).toBeVisible()
     pasteFilesIntoComposer(screen.getByRole('button', { name: '打开原图' }), [photo()])
     await waitFor(() => expect(api.choices).toHaveLength(2))
@@ -463,9 +463,9 @@ describe('FilmReader · 制作页完整流程', () => {
     await waitFor(() => expect(stripNames(second.script)).toHaveLength(5))
   })
 
-  it('字里插入/删除图片：机位图保护、@ 菜单与粘贴新图、删唯一引用重排与共用段禁插', async () => {
+  it('字里插入/删除图片：机位图保护、@ 菜单与粘贴新图、删唯一引用重排、设定段可插图', async () => {
     const api = recordApi()
-    const { script } = await renderFilm({ sharedBody: true })
+    const { script } = await renderFilm()
 
     const shot2 = box(script, '镜头 2的描述')
     await replaceText(shot2, '只剩这一句。')
@@ -487,7 +487,9 @@ describe('FilmReader · 制作页完整流程', () => {
     const [shoe] = within(menu).getAllByRole('option', { name: '插入绒面一脚蹬' })
     if (shoe === undefined) throw new Error('缺少选项')
     await userEvent.click(shoe)
-    await waitFor(() => expect(api.edits.at(-1)?.edits[0]?.parts?.[0]).toMatch(/^@Image2/))
+    await waitFor(() =>
+      expect(api.edits.at(-1)?.edits[0]?.parts?.[0]).toMatch(/^@\{loafer_photo\}/),
+    )
     expect(api.edits.at(-1)?.edits[0]).not.toHaveProperty('images')
 
     let releasePasteSave!: () => void
@@ -504,21 +506,18 @@ describe('FilmReader · 制作页完整流程', () => {
     expect(await within(shot3).findByRole('img', { name: '新插入的图片 新' })).toBeVisible()
     releasePasteSave()
     await waitFor(() => expect(api.edits.at(-1)?.edits[0]?.images).toHaveLength(1))
-    await waitFor(() => expect(stripNames(script)).toContain('在舞台查看素材照片1 @5'))
+    // 镜头 2 的机位图先被引用，新图排在它后面
+    await waitFor(() => expect(stripNames(script)).toContain('在舞台查看素材照片1 @6'))
 
     await replaceText(box(script, '场景'), '户外露天水泥滑板场，坡面喷满涂鸦。')
     await waitFor(() =>
       expect(stripNames(script).some((n) => n?.includes('涂鸦滑板场'))).toBe(false),
     )
 
-    const [person, body] = within(script).getAllByRole('textbox', { name: '人物' })
-    if (person === undefined || body === undefined) throw new Error('人物应有两段')
-    for (const ed of [box(script, '拍摄与剪辑'), box(script, '声音'), body]) {
-      act(() => ed.focus())
-      await userEvent.keyboard('@')
-      expect(screen.queryByRole('listbox', { name: '插入参考图' })).toBeNull()
-    }
-    await openMention(person)
+    await openMention(box(script, '拍摄与剪辑'))
+    // 敲下的 @ 会保存；等它存完，免得卸载时才发出、落进下一条用例
+    await waitFor(() => expect(api.edits.at(-1)?.edits[0]?.target).toBe('value:拍摄与剪辑'))
+    expect(await screen.findByText('已保存')).toBeVisible()
   })
 
   it('字里图片上传期间不自动保存，传完后连同期间的修改保存一次', async () => {
@@ -540,7 +539,7 @@ describe('FilmReader · 制作页完整流程', () => {
       parts: [expect.stringContaining('再走两步。')],
       target: 'shot:board:3',
     })
-    await waitFor(() => expect(stripNames(script)).toContain('在舞台查看素材照片1 @5'))
+    await waitFor(() => expect(stripNames(script)).toContain('在舞台查看素材照片1 @6'))
     await pastSaveDelay()
     expect(api.edits).toHaveLength(1)
   })
@@ -558,7 +557,7 @@ describe('FilmReader · 制作页完整流程', () => {
 
     upload.release()
     await waitFor(() =>
-      expect(chipsIn(product)).toEqual(['在舞台查看绒面一脚蹬 @2', '在舞台查看素材照片1 @4']),
+      expect(chipsIn(product)).toEqual(['在舞台查看绒面一脚蹬 @2', '在舞台查看素材照片1 @3']),
     )
     expect(api.edits).toEqual([
       {
@@ -566,11 +565,49 @@ describe('FilmReader · 制作页完整流程', () => {
           {
             images: [expect.any(String)],
             target: 'value:绒面一脚蹬',
-            text: '绒面一脚蹬，鞋底参考@Image3。@Image6',
+            text: '绒面一脚蹬，鞋底参考@{loafer_sole}。@Image1',
           },
         ],
         filmVersion: 1,
       },
     ])
+  })
+
+  it('两组共用的设定段在第 2 组改字：图按这一组的编号换回节点，两组仍指向原来的图', async () => {
+    const api = recordApi()
+    const user = userEvent.setup()
+    await renderFilm({ twoGroups: true })
+    const productOf = async (group: number) =>
+      box(await screen.findByRole('region', { name: `镜头组 ${String(group)}` }), '产品')
+    // 第 1 组的人物图排在前面，鞋面、鞋底是 @2、@3；第 2 组没有人物图，是 @1、@2
+    expect(chipsIn(await productOf(1))).toEqual([
+      '在舞台查看绒面一脚蹬 @2',
+      '在舞台查看绒面一脚蹬 @3',
+    ])
+
+    await user.click(btn(screen.getByRole('group', { name: '切换镜头组' }), '下一组'))
+    const product = await productOf(2)
+    expect(chipsIn(product)).toEqual(['在舞台查看绒面一脚蹬 @1', '在舞台查看绒面一脚蹬 @2'])
+    act(() => product.focus())
+    pasteTextIntoComposer(product, '新款')
+    await waitFor(() => expect(api.edits).toHaveLength(1))
+    expect(api.edits[0]?.edits).toEqual([
+      {
+        target: 'value:绒面一脚蹬',
+        text: expect.stringContaining(
+          '鞋面参考@{loafer_photo}，鞋底参考@{loafer_sole}。',
+        ) as string,
+      },
+    ])
+    expect(await screen.findByText('已保存')).toBeVisible()
+    expect(chipsIn(await productOf(2))).toEqual([
+      '在舞台查看绒面一脚蹬 @1',
+      '在舞台查看绒面一脚蹬 @2',
+    ])
+
+    await user.click(btn(screen.getByRole('group', { name: '切换镜头组' }), '上一组'))
+    const first = await productOf(1)
+    expect(first).toHaveTextContent('新款')
+    expect(chipsIn(first)).toEqual(['在舞台查看绒面一脚蹬 @2', '在舞台查看绒面一脚蹬 @3'])
   })
 })

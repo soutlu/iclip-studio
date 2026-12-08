@@ -17,7 +17,6 @@ const mkSetting = (kind: FilmSetting['kind'], label: string | null, text: string
   images: [],
   kind,
   label,
-  shared: false,
   target: `value:${text}`,
   text,
 })

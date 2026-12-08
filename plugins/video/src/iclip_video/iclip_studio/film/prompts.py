@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -11,7 +12,7 @@ from iclip_video.iclip_studio.film.kits import (
     VIDEO_SETTING_SLOTS,
     VIDEO_SHOTS_SLOT,
 )
-from iclip_video.iclip_studio.film.markup import Node
+from iclip_video.iclip_studio.film.markup import IMAGE_REFERENCE, Node
 from iclip_video.shot_document import (
     StoredTimelineItem,
     StoredVideoShotPrompt,
@@ -19,9 +20,8 @@ from iclip_video.shot_document import (
 )
 from iclip_video.shot_rules import image_indexes_of
 
-LINE_REFERENCE: Final = re.compile(r"\{([^{}]*)\}")
-
-IMAGE_NUMBER: Final = re.compile(r"@Image([1-9]\d*)")
+# 镜头正文里的台词引用 {段名}；前面带 @ 的是图片引用，不算
+LINE_REFERENCE: Final = re.compile(r"(?<!@)\{([^{}]*)\}")
 
 _SENTENCE_END: Final = "。！？.!?…」）)"
 _LATIN_END: Final = ".!?)"
@@ -93,8 +93,24 @@ def slot_values(project: Document, render: Node) -> dict[str, list[Node]]:
     return filled
 
 
-def references(project: Document, node: Node) -> list[Node]:
-    return project.kids(node, "Reference")
+def view_cite(reference: str) -> str:
+    """选用了图片的机位图写在它那一镜正文开头的引用；``reference`` 是镜头 view 属性的写法。"""
+
+    return f"参考@{{{reference}}}，"
+
+
+def image_reference(project: Document, name: str) -> str:
+    """图片节点在文字里的引用写法：照片是节点名，生成的图是「节点名.image」。"""
+
+    output = project.declared(project.nodes[name]).output
+    assert output is not None, f"{name} 是图片节点"
+    return f"{name}.{output[0]}" if output[0] else name
+
+
+def cited_names(text: str) -> list[str]:
+    """文字里每处图片引用指向的节点名，按出现先后，重复的照列。"""
+
+    return [found.group(1).partition(".")[0] for found in IMAGE_REFERENCE.finditer(text)]
 
 
 def is_kit(project: Document, node: Node, kit: str) -> bool:
@@ -121,16 +137,55 @@ def written_texts(project: Document, node: Node) -> list[Node]:
 
 
 def listed_images(film: Film, node: Node) -> tuple[ListedImage, ...]:
-    return tuple(
-        ListedImage(target.partition(".")[0], film.image_url(target))
-        for target in (
-            _required(reference, "image") for reference in references(film.project, node)
-        )
+    """生成节点的参考图：最终提示词里引用到的图片，按第一次出现的先后，同一节点只算一张。"""
+
+    if film.project.is_a(node, "ReferenceVideo"):
+        settings, cuts = _video_parts(film, node)
+        return _listed(film, [settings, *(text for _, text in cuts)])
+    return _listed(film, [_picture_body(film.project, node)])
+
+
+def number_images(text: str, images: Sequence[ListedImage]) -> str:
+    """把文字里的图片引用换成 @ImageN，N 是这张图在 ``images`` 里的位置。"""
+
+    numbers = {item.image: number for number, item in enumerate(images, start=1)}
+    return IMAGE_REFERENCE.sub(
+        lambda found: f"@Image{numbers[found.group(1).partition('.')[0]]}", text
     )
 
 
 def render_picture(film: Film, image: Node) -> PicturePrompt:
-    project = film.project
+    body = _picture_body(film.project, image)
+    images = _listed(film, [body])
+    numbers = {item.image: number for number, item in enumerate(images, start=1)}
+    runs: list[str | PictureImage] = []
+    for index, piece in enumerate(IMAGE_REFERENCE.split(body)):
+        if index % 2:
+            number = numbers[piece.partition(".")[0]]
+            listed = images[number - 1]
+            runs.append(PictureImage(listed.image, listed.url, number))
+        elif piece:
+            runs.append(piece)
+    return PicturePrompt(tuple(runs), images)
+
+
+def render_video(film: Film, video: Node) -> ShotGroup:
+    settings, cuts = _video_parts(film, video)
+    images = _listed(film, [settings, *(text for _, text in cuts)])
+    return ShotGroup(
+        global_settings=number_images(settings, images),
+        timeline=tuple(ShotCut(times, number_images(text, images)) for times, text in cuts),
+        images=images,
+        seconds=math.ceil(cuts[-1][0][1]),
+    )
+
+
+def _listed(film: Film, texts: Iterable[str]) -> tuple[ListedImage, ...]:
+    names = dict.fromkeys(name for text in texts for name in cited_names(text))
+    return tuple(ListedImage(name, film.image_url(name)) for name in names)
+
+
+def _picture_body(project: Document, image: Node) -> str:
     prompt = project.nodes[_required(image, "prompt")]
     kit = project.template(_required(prompt, "template"))
     filled = slot_values(project, prompt)
@@ -141,18 +196,10 @@ def render_picture(film: Film, image: Node) -> PicturePrompt:
             body = _join(body, value.text)
         if body:
             sections.append(f"{slot.label}\n{body}")
-    images = listed_images(film, image)
-    runs: list[str | PictureImage] = []
-    for index, piece in enumerate(IMAGE_NUMBER.split("\n\n".join(sections))):
-        if index % 2:
-            listed = images[int(piece) - 1]
-            runs.append(PictureImage(listed.image, listed.url, int(piece)))
-        elif piece:
-            runs.append(piece)
-    return PicturePrompt(tuple(runs), images)
+    return "\n\n".join(sections)
 
 
-def render_video(film: Film, video: Node) -> ShotGroup:
+def _video_parts(film: Film, video: Node) -> tuple[str, list[tuple[tuple[float, float], str]]]:
     project = film.project
     prompt = project.nodes[_required(video, "prompt")]
     kit = project.template(_required(prompt, "template"))
@@ -164,22 +211,16 @@ def render_video(film: Film, video: Node) -> ShotGroup:
         body = "\n".join(value.text for value in filled[name])
         if body:
             sections.append(f"{slot.label}\n{body}")
-    shots = project.kids(video_shots(project, video), "Shot")
-    timeline = tuple(
-        ShotCut(
+    cuts = [
+        (
             (float(shot.attrs["start"]), float(shot.attrs["end"])),
             LINE_REFERENCE.sub(
                 lambda found: "{" + film.lines[found.group(1)].text + "}", shot.text
             ),
         )
-        for shot in shots
-    )
-    return ShotGroup(
-        global_settings="\n\n".join(sections),
-        timeline=timeline,
-        images=listed_images(film, video),
-        seconds=math.ceil(float(shots[-1].attrs["end"])),
-    )
+        for shot in project.kids(video_shots(project, video), "Shot")
+    ]
+    return "\n\n".join(sections), cuts
 
 
 def video_row(film: Film, video: Node, index: int) -> VideoShotDocumentRow:
@@ -220,20 +261,22 @@ def _required(node: Node, name: str) -> str:
 
 
 __all__ = [
-    "IMAGE_NUMBER",
     "LINE_REFERENCE",
     "ListedImage",
     "PictureImage",
     "PicturePrompt",
     "ShotCut",
     "ShotGroup",
+    "cited_names",
+    "image_reference",
     "is_kit",
     "listed_images",
-    "references",
+    "number_images",
     "render_picture",
     "render_video",
     "slot_values",
     "video_row",
     "video_shots",
+    "view_cite",
     "written_texts",
 ]

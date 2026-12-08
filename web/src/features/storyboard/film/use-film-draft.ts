@@ -86,13 +86,11 @@ const withEdits = (view: FilmView, edits: ReadonlyMap<string, FilmEdit>): FilmVi
 }
 
 const editIn = (view: FilmView, target: string, value: FilmSegmentValue): FilmTextEditIn => {
-  const group = groupOf(view, target)
   const images: string[] = []
-  const sent =
-    group === undefined ? value : mapText(value, (text) => toRequestText(text, group, images))
+  const sent = mapText(value, (text) => toRequestText(text, images))
   const inserted = images.length === 0 ? {} : { images }
   if (sent.kind === 'text') return { target, text: sent.text, ...inserted }
-  const shot = group?.shots.find((item) => item.target === target)
+  const shot = groupOf(view, target)?.shots.find((item) => item.target === target)
   return {
     lines: (shot?.lines ?? []).map((line, index) => ({
       target: line.target,
@@ -231,11 +229,12 @@ export const useFilmDraft = (
     [conversationId, persist, queryClient],
   )
 
+  // 设定段可能几组共用、各组编号不同，显示的 @N 要按正在编辑的那一组换回节点
   const update = useCallback(
-    (target: string, label: string, shown: FilmSegmentValue) => {
+    (groupIndex: number, target: string, label: string, shown: FilmSegmentValue) => {
       const book = bookRef.current
       const view = readView(queryClient, conversationId)
-      const group = view === undefined ? undefined : groupOf(view, target)
+      const group = view?.groups.find((item) => item.index === groupIndex)
       const existing = book.edits.get(target)
       const base =
         existing?.base ?? (view === undefined ? undefined : segmentValues(view).get(target))

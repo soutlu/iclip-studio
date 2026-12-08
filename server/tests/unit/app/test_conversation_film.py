@@ -30,7 +30,7 @@ PRINCIPAL = Principal(
 NS = namespace_for(OWNER, str(CID))
 UPLOADED = "https://cdn.test/iclip/agent/uploads/my-scene.png"
 SHOT1 = (
-    "参考@Image8，中景，平视，手持跟拍。模特A和模特B在红砖街区的人行道上并肩走向镜头。模特A低头看鞋说：",
+    "参考@{view01}，中景，平视，手持跟拍。模特A和模特B在红砖街区的人行道上并肩走向镜头。模特A低头看鞋说：",
     " 模特B侧头问：",
     " 音效：两人的脚步声与街道环境声。",
 )
@@ -118,14 +118,18 @@ async def test_a_text_edit_without_images_probes_nothing_and_writes_only_the_fil
     assert (probe.asked, store.written) == ([], [FILM_PATH])
 
 
-async def test_an_image_inserted_into_a_shared_value_is_refused_without_probing() -> None:
+async def test_an_image_inserted_into_text_no_video_uses_is_refused_without_probing() -> None:
     adapter, _, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-    with pytest.raises(ValidationFailed, match="无法插入图片"):
+    with pytest.raises(ValidationFailed, match="仅支持在视频描述文本中插入图片"):
         await adapter.edit_text(
             PRINCIPAL,
             OWNER,
             CID,
-            [FilmTextEdit("value:videoCapture", text="拍 @Image11。", images=(UPLOADED,))],
+            [
+                FilmTextEdit(
+                    "value:view01Setting", text="街 @{scene}，角 @Image1。", images=(UPLOADED,)
+                )
+            ],
             film_version=1,
         )
     assert probe.asked == []
@@ -148,7 +152,7 @@ async def test_inserting_a_bad_image_into_text_writes_nothing(bad: FetchFailed |
             CID,
             [
                 FilmTextEdit(
-                    "value:video01Setting", text="街 @Image7，角 @Image11。", images=(UPLOADED,)
+                    "value:video01Setting", text="街 @{scene}，角 @Image1。", images=(UPLOADED,)
                 )
             ],
             film_version=1,

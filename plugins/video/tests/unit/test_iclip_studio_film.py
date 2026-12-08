@@ -43,7 +43,7 @@ NS = f"{USER}/thread-1"
 NO_VIDEO = """<?icml using="@iclip/markup@1"?>
 <icml>
   <import as="text" from="@iclip/text@1"/>
-  <import as="gpt" from="@iclip/gpt-image@1"/>
+  <import as="gpt" from="@iclip/gpt-image@2"/>
   <import as="kit" source="@iclip/film-kits"/>
   <text:Value id="capture">手机实拍，自然光。</text:Value>
   <text:Value id="sceneFraming">平视，画面里没有人。</text:Value>
@@ -55,7 +55,7 @@ NO_VIDEO = """<?icml using="@iclip/markup@1"?>
 </icml>
 """
 
-LISTED_VIEW04 = "<seedance:Reference image={view04.image}/>"
+CITED_VIEW04 = "参考@{view04.image}，"
 VIEW04_USE = '<use output="view04.image" image={view04-v1}/>'
 
 
@@ -278,8 +278,8 @@ def test_loading_checks_only_the_structure() -> None:
     ("project", "run"),
     (
         pytest.param(NO_VIDEO, None, id="no-video"),
-        pytest.param(FILM, RUN_NO_VIEW04, id="view-listed-not-chosen"),
-        pytest.param(FILM_NO_VIEW04, RUN, id="view-chosen-not-listed"),
+        pytest.param(FILM, RUN_NO_VIEW04, id="view-cited-not-chosen"),
+        pytest.param(FILM_NO_VIEW04, RUN, id="view-chosen-not-cited"),
         pytest.param(
             changed(FILM, "摄影：手机拍摄", "<!-- 备注 -->摄影：手机拍摄"), RUN, id="comment"
         ),
@@ -301,32 +301,36 @@ async def test_a_project_without_a_video_is_reported_at_its_root_tag(
     assert listed[0].startswith(f"film.icml 第 {line_of(NO_VIDEO, '<icml>')} 行：")
 
 
-async def test_a_view_listed_before_it_has_an_image_is_reported_at_its_reference(
+async def test_a_view_cited_before_it_has_an_image_is_reported_at_its_shot(
     files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
 ) -> None:
     res = await (await _ws(files, run=RUN_NO_VIEW04)).check_film(ctx)
 
     _, *listed = _text(res).splitlines()
     assert res.metadata == {"chip": "1 处问题"} and media.asked == []
-    assert listed[0].startswith(f"film.icml 第 {line_of(FILM, LISTED_VIEW04)} 行：")
-    assert "view04" in listed[0] and "use" in listed[0] and "@Image7" in listed[0]
+    assert listed == [
+        f"film.icml 第 {line_of(FILM, CITED_VIEW04)} 行：第 1 镜开头引用了机位图 view04，"
+        "但它还没有选用图片；在 film.icrun 补上它的 use，或去掉开头的「参考@{view04.image}，」"
+    ]
 
 
-async def test_a_chosen_view_left_out_of_its_video_is_reported_at_its_use(
+async def test_a_chosen_view_its_shot_does_not_cite_is_reported_at_its_use(
     files: FakeFileStore, ctx: RunContext[object]
 ) -> None:
     res = await (await _ws(files, project=FILM_NO_VIEW04, run=RUN)).check_film(ctx)
 
     _, *listed = _text(res).splitlines()
     assert res.metadata == {"chip": "1 处问题"}
-    assert listed[0].startswith(f"film.icrun 第 {line_of(RUN, VIEW04_USE)} 行：")
-    assert "view04" in listed[0] and "video02" in listed[0] and "use" in listed[0]
+    assert listed == [
+        f"film.icrun 第 {line_of(RUN, VIEW04_USE)} 行：机位图 view04 已选用图片，"
+        "但第 1 镜开头没有引用它；在第 1 镜开头写「参考@{view04.image}，」，或删掉这条 use"
+    ]
 
 
-async def test_a_listed_photo_used_as_a_view_needs_no_chosen_image(
+async def test_a_cited_photo_used_as_a_view_needs_no_chosen_image(
     files: FakeFileStore, ctx: RunContext[object]
 ) -> None:
-    project = changed(FILM, LISTED_VIEW04, "<seedance:Reference image={userView}/>")
+    project = changed(FILM, CITED_VIEW04, "参考@{userView}，")
     project = changed(project, "view={view04.image}", "view={userView}")
     project = changed(
         project,
@@ -351,9 +355,9 @@ async def test_a_listed_photo_used_as_a_view_needs_no_chosen_image(
             id="comment-in-a-shared-video-setting",
         ),
         pytest.param(
-            "参考@Image10，硬切",
-            "参考@Image10，<![CDATA[硬切]]>",
-            "参考@Image10，",
+            "参考@{view03.image}，硬切",
+            "参考@{view03.image}，<![CDATA[硬切]]>",
+            "参考@{view03.image}，",
             "CDATA",
             id="cdata-in-a-shot",
         ),
@@ -463,7 +467,7 @@ async def test_a_node_with_a_selection_in_the_run_file_is_not_generated(
     ] and "scene：没有生成，运行文件里选用了「scene-v1」" in _text(skip)
 
 
-async def test_regenerating_a_listed_view_asks_to_unselect_it_on_the_page(
+async def test_regenerating_a_cited_view_asks_to_unselect_it_on_the_page(
     files: FakeFileStore, images: FakeNodeImages, ctx: RunContext[object]
 ) -> None:
     res = await (await _ws(files, gen=images)).generate_images(ctx, ["view01", "scene"])
@@ -482,7 +486,7 @@ async def test_regenerating_a_listed_view_asks_to_unselect_it_on_the_page(
             FILM,
             RUN_NO_VIEW04.replace('  <use output="personB.image" image={personB-v1}/>\n', ""),
             "personB",
-            id="view-listed-not-chosen",
+            id="view-cited-not-chosen",
         ),
     ),
 )
