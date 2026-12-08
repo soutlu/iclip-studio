@@ -82,8 +82,7 @@ def _more_photos(source: str, count: int) -> tuple[str, str]:
         fault(
             ">参考@{view01.image}，中景，平视，",
             ">中景，平视，参考@{view01.image}，",
-            "{view01.image} 是第 1 镜的机位图，只在那一镜开头写一次「参考@{view01.image}，」，"
-            "现在写了 1 次",
+            "{view01.image} 是第 1 镜的机位图，这一镜正文要以「参考@{view01.image}，」开头",
             anchor='<film:Shot start="0.0" end="6.0"',
             id="机位图的引用没写在开头",
         ),

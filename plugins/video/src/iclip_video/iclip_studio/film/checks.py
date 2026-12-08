@@ -365,14 +365,16 @@ def _check_views(project: Document) -> None:
             reference = shot.reference("view")
             assert reference is not None
             cite = view_cite(reference)
-            message = (
-                f"{{{reference}}} 是第 {number} 镜的机位图，只在那一镜开头写一次「{cite}」，"
-                f"现在写了 {count} 次"
-            )
             if count != 1:
-                project.error(video, message)
+                project.error(
+                    video,
+                    f"{{{reference}}} 是第 {number} 镜的机位图，只在那一镜开头写一次「{cite}」，"
+                    f"现在写了 {count} 次",
+                )
             elif not shot.text.startswith(cite):
-                project.error(shot, message)
+                project.error(
+                    shot, f"{{{reference}}} 是第 {number} 镜的机位图，这一镜正文要以「{cite}」开头"
+                )
 
 
 def _check_run(film: Film, source: str) -> None:

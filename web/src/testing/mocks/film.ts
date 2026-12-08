@@ -21,15 +21,12 @@ const RUN_PATH = 'film.icrun'
 type MockImage = Pick<FilmFrameOut, 'aspectRatio' | 'kind' | 'label' | 'node'> & {
   photo: string | null
   description: string | null
-  references: readonly string[]
 }
 
-type MockGroup = Omit<FilmGroupOut, 'frames' | 'prompt'> & {
-  images: readonly MockImage[]
-  views: readonly MockImage[]
-}
+// 字和工程文件里一样存：图写成 @{节点名}；读出时按这组的引用先后编成 @ImageN
+type MockGroup = Omit<FilmGroupOut, 'frames' | 'prompt'>
 
-type MockFilm = Omit<FilmViewOut, 'groups'> & { groups: MockGroup[] }
+type MockFilm = Omit<FilmViewOut, 'groups'> & { groups: MockGroup[]; images: MockImage[] }
 
 const films = new Map<string, MockFilm>()
 const chosen = new Map<string, Map<string, string | null>>()
@@ -59,7 +56,6 @@ const generated = (
   label: string,
   aspectRatio: string,
   description: string,
-  references: readonly string[] = [],
 ): MockImage => ({
   aspectRatio,
   description,
@@ -67,7 +63,6 @@ const generated = (
   label,
   node,
   photo: null,
-  references,
 })
 
 const photo = (node: string, label: string, url: string): MockImage => ({
@@ -77,22 +72,34 @@ const photo = (node: string, label: string, url: string): MockImage => ({
   label,
   node,
   photo: url,
-  references: [],
 })
+
+const mockImages = (): MockImage[] => [
+  generated(
+    'girl_look',
+    '金发女生',
+    '3:4',
+    '画面是用手机实拍的，真实自然。二十岁上下的白人女生，金色齐耳波波头。',
+  ),
+  photo('loafer_photo', '绒面一脚蹬', loafersImage),
+  photo('loafer_sole', '绒面一脚蹬', `${loafersImage}?side=sole`),
+  generated('park_look', '涂鸦滑板场', '9:16', '户外露天水泥滑板场，坡面和地面喷满街头涂鸦。'),
+  generated(
+    'shot1_view',
+    '镜头 1',
+    '9:16',
+    '@{girl_look}的人物，站在@{park_look}的坡面上，双手把长板横扛在肩后。',
+  ),
+  generated(
+    'shot2_view',
+    '镜头 2',
+    '9:16',
+    '高角度俯拍@{girl_look}的脚部特写，她坐在坡面边缘，小腿悬空。',
+  ),
+]
 
 const mockGroup = (): MockGroup => ({
   aspectRatio: '9:16',
-  images: [
-    generated(
-      'girl_look',
-      '金发女生',
-      '3:4',
-      '画面是用手机实拍的，真实自然。二十岁上下的白人女生，金色齐耳波波头。',
-    ),
-    photo('loafer_photo', '绒面一脚蹬', loafersImage),
-    photo('loafer_sole', '绒面一脚蹬', `${loafersImage}?side=sole`),
-    generated('park_look', '涂鸦滑板场', '9:16', '户外露天水泥滑板场，坡面和地面喷满街头涂鸦。'),
-  ],
   index: 1,
   model: 'vendor-a-seedance-2-5-flash',
   seconds: 12,
@@ -101,7 +108,6 @@ const mockGroup = (): MockGroup => ({
       images: [],
       kind: 'shooting',
       label: '拍摄与剪辑',
-      shared: true,
       target: 'value:拍摄与剪辑',
       text: '摄影：手持拍摄，带轻微呼吸感，以低机位仰拍和脚部特写为主。\n剪辑：全片硬切，快节奏。',
     },
@@ -109,31 +115,34 @@ const mockGroup = (): MockGroup => ({
       images: [],
       kind: 'element',
       label: '人物',
-      shared: false,
       target: 'value:金发女生',
-      text: '金发女生，二十岁上下的白人女生，脸型偏长，金色齐耳波波头，长相参考@Image1。',
+      text: '金发女生，二十岁上下的白人女生，脸型偏长，金色齐耳波波头，长相参考@{girl_look}。',
+    },
+    {
+      images: [],
+      kind: 'element',
+      label: '人物',
+      target: 'value:金发女生身材',
+      text: '身材高挑匀称，肩宽适中。',
     },
     {
       images: [],
       kind: 'element',
       label: '产品',
-      shared: false,
       target: 'value:绒面一脚蹬',
-      text: '绒面一脚蹬，浅米色反绒皮的低帮鞋，鞋面参考@Image2，鞋底参考@Image3。',
+      text: '绒面一脚蹬，浅米色反绒皮的低帮鞋，鞋面参考@{loafer_photo}，鞋底参考@{loafer_sole}。',
     },
     {
       images: [],
       kind: 'element',
       label: '场景',
-      shared: false,
       target: 'value:涂鸦滑板场',
-      text: '户外露天水泥滑板场参考@Image4，坡面和地面喷满街头涂鸦。',
+      text: '户外露天水泥滑板场参考@{park_look}，坡面和地面喷满街头涂鸦。',
     },
     {
       images: [],
       kind: 'voice',
       label: '声音',
-      shared: true,
       target: 'value:旁白声音',
       text: '旁白：年轻女性松弛的中音，普通话，语速偏慢。',
     },
@@ -173,92 +182,79 @@ const mockGroup = (): MockGroup => ({
     },
   ],
   video: 'board_video',
-  views: [
-    generated(
-      'shot1_view',
-      '镜头 1',
-      '9:16',
-      '@Image1的人物，站在@Image2的坡面上，双手把长板横扛在肩后。',
-      ['girl_look', 'park_look'],
-    ),
-    generated(
-      'shot2_view',
-      '镜头 2',
-      '9:16',
-      '高角度俯拍@Image1的脚部特写，她坐在坡面边缘，小腿悬空。',
-      ['girl_look'],
-    ),
-  ],
 })
 
-const IMAGE_NUMBER = /@Image(\d+)/g
+// 与第 1 组共用「产品」一段；这组前面没有人物图，同一张鞋图在两组里编号不同
+const streetGroup = (board: MockGroup): MockGroup => ({
+  aspectRatio: board.aspectRatio,
+  index: 2,
+  model: board.model,
+  seconds: 3,
+  settings: board.settings.filter((setting) => setting.target === 'value:绒面一脚蹬'),
+  shots: [
+    {
+      end: 3,
+      lines: [],
+      parts: ['低机位脚部特写，她踩着长板滑过街角。'],
+      start: 0,
+      target: 'shot:street:1',
+      view: null,
+    },
+  ],
+  video: 'street_video',
+})
 
-const cite = (number: number) => `参考@Image${String(number)}，`
+const CITE = /@\{([^{}]+)\}/g
 
-const renumbered = (group: MockGroup, shift: (number: number) => number): MockGroup => {
-  const apply = (text: string) =>
-    text.replace(IMAGE_NUMBER, (_, digits: string) => `@Image${String(shift(Number(digits)))}`)
+const citedIn = (text: string) => [...text.matchAll(CITE)].map((match) => match[1] ?? '')
+
+const viewCite = (node: string) => `参考@{${node}}，`
+
+/** 这组视频的参考图：设定各段再到各镜头正文里引用到的图，按第一次出现的先后。 */
+const listedOf = (group: MockGroup): string[] => [
+  ...new Set(
+    [
+      ...group.settings.map((setting) => setting.text),
+      ...group.shots.flatMap((shot) => shot.parts),
+    ].flatMap(citedIn),
+  ),
+]
+
+const rendered = (group: MockGroup) => {
+  const listed = listedOf(group)
+  const numbered = (text: string) =>
+    text.replace(CITE, (_, node: string) => `@Image${String(listed.indexOf(node) + 1)}`)
   return {
-    ...group,
-    settings: group.settings.map((setting) => ({ ...setting, text: apply(setting.text) })),
-    shots: group.shots.map((shot) => ({ ...shot, parts: shot.parts.map(apply) })),
+    listed,
+    settings: group.settings.map((setting) => ({ ...setting, text: numbered(setting.text) })),
+    shots: group.shots.map((shot) => ({ ...shot, parts: shot.parts.map(numbered) })),
   }
 }
 
-const editShotHead = (group: MockGroup, index: number, edit: (text: string) => string) => ({
-  ...group,
-  shots: group.shots.map((shot, at) => {
-    if (at !== index) return shot
+const placeView = (group: MockGroup, node: string, cited: boolean): MockGroup => {
+  const cite = viewCite(node)
+  const shots = group.shots.map((shot) => {
+    if (shot.view !== node) return shot
     const [head = '', ...rest] = shot.parts
     const lead = head.length - head.trimStart().length
-    return { ...shot, parts: [head.slice(0, lead) + edit(head.slice(lead)), ...rest] }
-  }),
-})
-
-const placeView = (group: MockGroup, node: string, listed: boolean): MockGroup => {
-  const shot = group.shots.findIndex((item) => item.view === node)
-  const view = group.views.find((item) => item.node === node)
-  if (shot < 0 || view === undefined) return group
-  const present = group.images.findIndex((item) => item.node === node)
-  if (listed === present >= 0) return group
-  if (listed) {
-    const later = group.images.findIndex((item) => {
-      const owner = group.shots.findIndex((candidate) => candidate.view === item.node)
-      return owner > shot
-    })
-    const at = later < 0 ? group.images.length : later
-    const number = at + 1
-    const shifted = renumbered(group, (k) => (k >= number ? k + 1 : k))
-    return editShotHead(
-      { ...shifted, images: shifted.images.toSpliced(at, 0, view) },
-      shot,
-      (text) => cite(number) + text,
-    )
-  }
-  const number = present + 1
-  const stripped = editShotHead(group, shot, (text) =>
-    text.startsWith(cite(number)) ? text.slice(cite(number).length) : text,
-  )
-  const shifted = renumbered(stripped, (k) => (k > number ? k - 1 : k))
-  return { ...shifted, images: shifted.images.toSpliced(present, 1) }
+    const body = head.slice(lead)
+    if (cited === body.startsWith(cite)) return shot
+    const next = cited ? cite + body : body.slice(cite.length)
+    return { ...shot, parts: [head.slice(0, lead) + next, ...rest] }
+  })
+  return shots.every((shot, index) => shot === group.shots[index]) ? group : { ...group, shots }
 }
 
 const placeViews = (groups: readonly MockGroup[], picks: ReadonlyMap<string, string | null>) =>
   groups.map((group) =>
-    group.views.reduce(
-      (placed, view) => placeView(placed, view.node, (picks.get(view.node) ?? null) !== null),
+    group.shots.reduce(
+      (placed, shot) =>
+        shot.view === null
+          ? placed
+          : placeView(placed, shot.view, (picks.get(shot.view) ?? null) !== null),
       group,
     ),
   )
-
-const SHARED_BODY: FilmGroupOut['settings'][number] = {
-  images: [],
-  kind: 'element',
-  label: '人物',
-  shared: true,
-  target: 'value:金发女生身材',
-  text: '身材高挑匀称，肩宽适中。',
-}
 
 export const seedMockFilm = (
   conversationId: string,
@@ -266,7 +262,7 @@ export const seedMockFilm = (
     problems?: number
     model?: string | undefined
     complete?: boolean
-    sharedBody?: boolean
+    twoGroups?: boolean
     musicDescription?: string
   } = {},
 ) => {
@@ -278,17 +274,15 @@ export const seedMockFilm = (
     ...(options.complete === true ? COMPLETE_CHOICES : []),
   ])
   chosen.set(conversationId, picks)
-  const seeded = mockGroup()
   const group = {
-    ...seeded,
+    ...mockGroup(),
     ...(options.model === undefined ? {} : { model: options.model }),
-    ...(options.sharedBody === true
-      ? { settings: seeded.settings.toSpliced(2, 0, SHARED_BODY) }
-      : {}),
   }
+  const groups = options.twoGroups === true ? [group, streetGroup(group)] : [group]
   films.set(conversationId, {
     filmVersion,
-    groups: problems > 0 ? [] : placeViews([group], picks),
+    groups: problems > 0 ? [] : placeViews(groups, picks),
+    images: mockImages(),
     musicDescription: options.musicDescription ?? null,
     problems,
     runVersion,
@@ -316,22 +310,36 @@ export const resetMockFilm = () => {
   generatedCount = 0
 }
 
+const imageOf = (film: MockFilm, node: string) => film.images.find((image) => image.node === node)
+
+const requireImage = (film: MockFilm, node: string): MockImage => {
+  const image = imageOf(film, node)
+  if (image === undefined) throw new Error(`假数据里没有图片节点 ${node}`)
+  return image
+}
+
 const resolvedPrompt = (
   image: MockImage,
   labelOf: (node: string) => string,
   urlOf: (node: string) => string | null,
 ): Pick<FilmFrameOut, 'missing' | 'prompt'> => {
   if (image.description === null) return { missing: [], prompt: null }
-  const missing = image.references.flatMap((node) => (urlOf(node) === null ? [labelOf(node)] : []))
+  const references = [...new Set(citedIn(image.description))]
+  const missing = references.flatMap((node) => (urlOf(node) === null ? [labelOf(node)] : []))
   const prompt: NonNullable<FilmFrameOut['prompt']> = []
   let cursor = 0
-  for (const match of image.description.matchAll(IMAGE_NUMBER)) {
+  for (const match of image.description.matchAll(CITE)) {
     const text = image.description.slice(cursor, match.index)
     if (text !== '') prompt.push({ kind: 'text', text })
     cursor = match.index + match[0].length
-    const number = Number(match[1])
-    const node = image.references[number - 1] ?? ''
-    prompt.push({ kind: 'image', label: labelOf(node), node, number, url: urlOf(node) })
+    const node = match[1] ?? ''
+    prompt.push({
+      kind: 'image',
+      label: labelOf(node),
+      node,
+      number: references.indexOf(node) + 1,
+      url: urlOf(node),
+    })
   }
   const rest = image.description.slice(cursor)
   if (rest !== '') prompt.push({ kind: 'text', text: rest })
@@ -340,7 +348,7 @@ const resolvedPrompt = (
 
 const seconds = (value: number) => String(value)
 
-const videoPrompt = (group: MockGroup): string => {
+const videoPrompt = (group: Pick<FilmGroupOut, 'settings' | 'shots'>): string => {
   const sections: { label: string; texts: string[] }[] = []
   for (const setting of group.settings) {
     const label = setting.label ?? ''
@@ -366,205 +374,91 @@ const videoPrompt = (group: MockGroup): string => {
   ].join('\n')
 }
 
-const allImages = (film: MockFilm) =>
-  film.groups.flatMap((group) => [...group.images, ...group.views])
-
 const urlsOf = (conversationId: string, film: MockFilm) => {
   const picks = chosen.get(conversationId) ?? new Map<string, string | null>()
-  const images = allImages(film)
   return (node: string): string | null => {
     if (picks.has(node)) return picks.get(node) ?? null
-    return images.find((item) => item.node === node)?.photo ?? null
+    return imageOf(film, node)?.photo ?? null
   }
 }
 
 const resolved = (conversationId: string, film: MockFilm): FilmViewOut => {
   const urlOf = urlsOf(conversationId, film)
-  const images = allImages(film)
-  const labelOf = (node: string) => images.find((item) => item.node === node)?.label ?? node
-  const frameOf = (image: MockImage, number: number | null): FilmFrameOut => ({
-    aspectRatio: image.aspectRatio,
-    kind: image.kind,
-    label: image.label,
-    node: image.node,
-    number,
-    url: urlOf(image.node),
-    ...resolvedPrompt(image, labelOf, urlOf),
-  })
+  const labelOf = (node: string) => imageOf(film, node)?.label ?? node
+  const frameOf = (node: string, number: number | null): FilmFrameOut => {
+    const image = requireImage(film, node)
+    return {
+      aspectRatio: image.aspectRatio,
+      kind: image.kind,
+      label: image.label,
+      node,
+      number,
+      url: urlOf(node),
+      ...resolvedPrompt(image, labelOf, urlOf),
+    }
+  }
   return {
-    ...film,
-    groups: film.groups.map(({ images: listed, views, ...group }) => ({
-      ...group,
-      frames: [
-        ...listed.map((image, index) => frameOf(image, index + 1)),
-        ...group.shots.flatMap((shot) => {
-          const view = views.find((item) => item.node === shot.view)
-          return view === undefined || listed.some((item) => item.node === view.node)
-            ? []
-            : [frameOf(view, null)]
-        }),
-      ],
-      prompt: videoPrompt({ images: listed, views, ...group }),
-    })),
+    filmVersion: film.filmVersion,
+    groups: film.groups.map((group) => {
+      const { listed, settings, shots } = rendered(group)
+      // 再是没被引用的机位图，最后是生图描述里引用了、还不在其中的图；边走边追加
+      const shown = [...listed]
+      for (const shot of group.shots)
+        if (shot.view !== null && !shown.includes(shot.view)) shown.push(shot.view)
+      for (const node of shown)
+        for (const cited of citedIn(imageOf(film, node)?.description ?? ''))
+          if (!shown.includes(cited)) shown.push(cited)
+      return {
+        ...group,
+        frames: shown.map((node, index) => frameOf(node, index < listed.length ? index + 1 : null)),
+        prompt: videoPrompt({ settings, shots }),
+        settings,
+        shots,
+      }
+    }),
+    musicDescription: film.musicDescription,
+    problems: film.problems,
+    runVersion: film.runVersion,
   }
 }
 
 const versionsMatch = (film: MockFilm, body: { filmVersion: number; runVersion: number | null }) =>
   body.filmVersion === film.filmVersion && body.runVersion === film.runVersion
 
-const imageOf = (film: MockFilm, node: string) =>
-  allImages(film).find((image) => image.node === node)
-
 const rejected = (detail: string) => HttpResponse.json({ detail }, { status: 422 })
 
-const numbersMatch = (group: MockGroup): boolean => {
-  const texts = [
-    ...group.settings.map((setting) => setting.text),
-    ...group.shots.flatMap((shot) => shot.parts),
-  ].join('\n')
-  const used = new Set([...texts.matchAll(IMAGE_NUMBER)].map((match) => Number(match[1])))
-  return used.size === group.images.length && group.images.every((_, index) => used.has(index + 1))
-}
-
-type MockKey = number | string
-type MockRun = string | { key: MockKey }
+// 改字请求里的图：已有的图写 @{节点名}，新图写 @ImageK，指本条 images 的第 K 张
+const REQUESTED_IMAGE = /@\{([^{}]*)\}|@Image([1-9]\d*)/g
 
 const VIEW_LOCKED = '机位图的引用随选用增删；请在镜头上取消选用'
-
-const parseRuns = (
-  text: string,
-  count: number,
-  keys: readonly MockKey[],
-  temps: Set<number>,
-): MockRun[] | string => {
-  const runs: MockRun[] = []
-  let cursor = 0
-  for (const match of text.matchAll(IMAGE_NUMBER)) {
-    if (match.index > cursor) runs.push(text.slice(cursor, match.index))
-    cursor = match.index + match[0].length
-    const number = Number(match[1])
-    const temp = keys[number - count - 1]
-    if (number >= 1 && number <= count) runs.push({ key: number - 1 })
-    else if (number > count && temp !== undefined) {
-      runs.push({ key: temp })
-      temps.add(number)
-    } else return `字里的 @Image${String(number)} 没有对应的图，刷新后再改`
-  }
-  if (cursor < text.length) runs.push(text.slice(cursor))
-  return runs
-}
-
-const photoFor = (film: MockFilm, url: string): MockImage => {
-  const images = allImages(film)
-  const same = images.find((image) => image.kind === 'photo' && image.photo === url)
-  if (same !== undefined) return same
-  let number = 1
-  while (images.some((image) => image.node === `素材照片${String(number)}`)) number += 1
-  const name = `素材照片${String(number)}`
-  return photo(name, name, url)
-}
-
-const renumberGroup = (
-  film: MockFilm,
-  group: MockGroup,
-  edits: readonly FilmTextEditsIn['edits'][number][],
-  urlOf: (node: string) => string | null,
-): MockGroup | string => {
-  const count = group.images.length
-  const runsOf = new Map<string, MockRun[][]>()
-  const heads = new Map<string, string>()
-  for (const edit of edits) {
-    const setting = group.settings.find((item) => item.target === edit.target)
-    const texts = setting === undefined ? (edit.parts ?? []) : [edit.text ?? '']
-    const images = edit.images ?? []
-    if (
-      setting?.shared === true &&
-      (images.length > 0 || texts.join('').match(IMAGE_NUMBER) !== null)
-    )
-      return '这段文字用在几个地方，无法插入图片；带图号的文字只能用在一个节点里'
-    const keys = images.map((url) => {
-      const same = group.images.findIndex((image) => urlOf(image.node) === url)
-      return same < 0 ? url : same
-    })
-    const temps = new Set<number>()
-    const parsed = texts.map((text) => parseRuns(text, count, keys, temps))
-    const failed = parsed.find((item) => typeof item === 'string')
-    if (failed !== undefined) return failed
-    if (temps.size !== keys.length) return '插入的图和字对不上，刷新后再改'
-    runsOf.set(
-      edit.target,
-      parsed.filter((item) => typeof item !== 'string'),
-    )
-    heads.set(edit.target, texts.join('').trimStart())
-  }
-  const originalKeys = (text: string) =>
-    [...text.matchAll(IMAGE_NUMBER)].map((match) => Number(match[1]) - 1)
-  const keysOf = (target: string | null, texts: readonly string[]): MockKey[] => {
-    const runs = target === null ? undefined : runsOf.get(target)
-    return runs === undefined
-      ? texts.flatMap(originalKeys)
-      : runs.flat().flatMap((run) => (typeof run === 'string' ? [] : [run.key]))
-  }
-  const used = new Map<MockKey, number>()
-  for (const key of [
-    ...group.settings.flatMap((setting) => keysOf(setting.target, [setting.text])),
-    ...group.shots.flatMap((shot) => keysOf(shot.target, shot.parts)),
-  ])
-    used.set(key, (used.get(key) ?? 0) + 1)
-  const views = new Map<number, number>()
-  group.images.forEach((image, index) => {
-    const shot = group.shots.findIndex((item) => item.view === image.node)
-    if (shot >= 0) views.set(index, shot)
-  })
-  for (const [index, shot] of views) {
-    const target = group.shots[shot]?.target ?? null
-    const head = target === null ? undefined : heads.get(target)
-    if ((head !== undefined && !head.startsWith(cite(index + 1))) || used.get(index) !== 1)
-      return VIEW_LOCKED
-  }
-  const added = [...new Set([...used.keys()].filter((key) => typeof key === 'string'))]
-  const firstView = Math.min(count, ...views.keys())
-  const kept = group.images.flatMap((_, index) =>
-    views.has(index) || used.has(index) ? [index] : [],
-  )
-  const order: MockKey[] = [
-    ...kept.filter((index) => index < firstView),
-    ...added,
-    ...kept.filter((index) => index >= firstView),
-  ]
-  const final = new Map(order.map((key, position) => [key, position + 1]))
-  const numbered = (key: MockKey) => `@Image${String(final.get(key) ?? 0)}`
-  const render = (runs: readonly MockRun[]) =>
-    runs.map((run) => (typeof run === 'string' ? run : numbered(run.key))).join('')
-  const renumber = (text: string) =>
-    text.replace(IMAGE_NUMBER, (_, digits: string) => numbered(Number(digits) - 1))
-  return {
-    ...group,
-    images: order.map((key) =>
-      typeof key === 'string' ? photoFor(film, key) : (group.images[key] as MockImage),
-    ),
-    settings: group.settings.map((setting) => {
-      const runs = setting.target === null ? undefined : runsOf.get(setting.target)
-      return {
-        ...setting,
-        text: runs === undefined ? renumber(setting.text) : render(runs[0] ?? []),
-      }
-    }),
-    shots: group.shots.map((shot) => {
-      const runs = shot.target === null ? undefined : runsOf.get(shot.target)
-      return {
-        ...shot,
-        parts: runs === undefined ? shot.parts.map(renumber) : runs.map(render),
-      }
-    }),
-  }
-}
 
 const applyEdits = (
   film: MockFilm,
   body: FilmTextEditsIn,
   urlOf: (node: string) => string | null,
-): MockGroup[] | string => {
+): Pick<MockFilm, 'groups' | 'images'> | string => {
+  const views = new Set(
+    film.groups.flatMap((group) => group.shots.flatMap((shot) => shot.view ?? [])),
+  )
+  const citedViews = (texts: readonly string[]) =>
+    texts
+      .flatMap(citedIn)
+      .filter((node) => views.has(node))
+      .join()
+  const added: MockImage[] = []
+  const nodeFor = (url: string): string => {
+    const same =
+      film.images.find((image) => urlOf(image.node) === url) ??
+      added.find((image) => image.photo === url)
+    if (same !== undefined) return same.node
+    const taken = new Set([...film.images, ...added].map((image) => image.node))
+    let number = 1
+    while (taken.has(`素材照片${String(number)}`)) number += 1
+    const name = `素材照片${String(number)}`
+    added.push(photo(name, name, url))
+    return name
+  }
+  const written = new Map<string, string[]>()
   for (const edit of body.edits) {
     const shot = film.groups
       .flatMap((group) => group.shots)
@@ -572,6 +466,8 @@ const applyEdits = (
     const setting = film.groups
       .flatMap((group) => group.settings)
       .find((item) => item.target === edit.target)
+    let before: string[]
+    let texts: string[]
     if (shot !== undefined) {
       const lines = edit.lines ?? []
       const parts = edit.parts ?? []
@@ -580,40 +476,68 @@ const applyEdits = (
         return '台词只能改字，不能删、不能加，也不能调先后；要动台词跟 AI 导演说'
       if (lines.some((line) => line.text.trim() === '')) return '台词不能是空的'
       if (parts.join('').trim() === '') return '镜头的文字不能是空的'
+      before = shot.parts
+      texts = parts
     } else if (setting !== undefined) {
       if ((edit.text ?? '').trim() === '') return '这段字不能是空的'
+      before = [setting.text]
+      texts = [edit.text ?? '']
     } else {
       return '要改的这段字找不到了，刷新后再改'
     }
-  }
-  const groups: MockGroup[] = []
-  for (const group of film.groups) {
-    const mine = body.edits.filter(
-      (edit) =>
-        group.shots.some((shot) => shot.target === edit.target) ||
-        group.settings.some((setting) => setting.target === edit.target),
+    const images = edit.images ?? []
+    const used = new Set<number>()
+    let failure: string | undefined
+    const after = texts.map((text) =>
+      text.replace(
+        REQUESTED_IMAGE,
+        (token, node: string | undefined, digits: string | undefined) => {
+          if (node !== undefined) {
+            if (imageOf(film, node) === undefined)
+              failure ??= '文本中引用的图片不存在，请刷新后重试'
+            return token
+          }
+          const url = images[Number(digits) - 1]
+          if (url === undefined) {
+            failure ??= `文本中的 @Image${String(digits)} 无对应图片，请刷新后重试`
+            return token
+          }
+          used.add(Number(digits))
+          return `@{${nodeFor(url)}}`
+        },
+      ),
     )
-    const lined = {
-      ...group,
-      shots: group.shots.map((shot) => {
-        const edit = mine.find((item) => item.target === shot.target)
-        return edit === undefined
-          ? shot
-          : {
-              ...shot,
-              lines: shot.lines.map((line, index) => ({
-                ...line,
-                text: edit.lines?.[index]?.text ?? '',
-              })),
-            }
-      }),
+    if (failure !== undefined) return failure
+    if (used.size !== images.length) return '插入的图片与文本不匹配，请刷新后重试'
+    if (citedViews(before) !== citedViews(after)) return VIEW_LOCKED
+    if (shot?.view != null) {
+      const cite = viewCite(shot.view)
+      const opens = (parts: readonly string[]) => (parts[0] ?? '').trimStart().startsWith(cite)
+      if (opens(before) !== opens(after)) return VIEW_LOCKED
     }
-    const renumbered = renumberGroup(film, lined, mine, urlOf)
-    if (typeof renumbered === 'string') return renumbered
-    groups.push(renumbered)
+    written.set(edit.target, after)
   }
-  if (!groups.every(numbersMatch)) return '这样改以后分镜有问题，没有保存；可以跟 AI 导演说想怎么改'
-  return groups
+  const lineEdits = new Map(body.edits.map((edit) => [edit.target, edit.lines ?? []]))
+  return {
+    groups: film.groups.map((group) => ({
+      ...group,
+      settings: group.settings.map((setting) => {
+        const text = setting.target === null ? undefined : written.get(setting.target)?.[0]
+        return text === undefined ? setting : { ...setting, text }
+      }),
+      shots: group.shots.map((shot) => {
+        const parts = shot.target === null ? undefined : written.get(shot.target)
+        if (parts === undefined) return shot
+        const lines = lineEdits.get(shot.target ?? '') ?? []
+        return {
+          ...shot,
+          lines: shot.lines.map((line, index) => ({ ...line, text: lines[index]?.text ?? '' })),
+          parts,
+        }
+      }),
+    })),
+    images: [...film.images, ...added],
+  }
 }
 
 const missingText = (labels: readonly string[]) =>
@@ -635,12 +559,12 @@ export const filmHandlers = [
     if (body.filmVersion !== film.filmVersion)
       return HttpResponse.json({ detail: '分镜刚被改过，刷新后再改' }, { status: 409 })
     if (film.problems > 0) return rejected('分镜有问题，等 AI 导演改好再改')
-    const groups = applyEdits(film, body, urlsOf(conversationId, film))
-    if (typeof groups === 'string') return rejected(groups)
+    const edited = applyEdits(film, body, urlsOf(conversationId, film))
+    if (typeof edited === 'string') return rejected(edited)
     const next = {
       ...film,
+      ...edited,
       filmVersion: putMockWorkspaceFile(conversationId, FILM_PATH, FILM_SOURCE),
-      groups,
     }
     films.set(conversationId, next)
     return HttpResponse.json({ film: resolved(conversationId, next) })
@@ -691,26 +615,22 @@ export const filmHandlers = [
       return HttpResponse.json({ detail: '分镜刚被改过，刷新后再改' }, { status: 409 })
     if (!ASPECT_RATIOS.some((ratio) => ratio === body.aspectRatio))
       return rejected(`不支持 ${body.aspectRatio} 画幅，可选 ${ASPECT_RATIOS.join('、')}`)
-    const views = new Set(film.groups.flatMap((group) => group.views.map((view) => view.node)))
+    const views = new Set(
+      film.groups.flatMap((group) => group.shots.flatMap((shot) => shot.view ?? [])),
+    )
     const reshaped = (image: MockImage): MockImage =>
       views.has(image.node) && image.aspectRatio !== null
         ? { ...image, aspectRatio: body.aspectRatio }
         : image
-    const changed = film.groups.some(
-      (group) =>
-        group.aspectRatio !== body.aspectRatio ||
-        group.views.some((view) => reshaped(view).aspectRatio !== view.aspectRatio),
-    )
+    const changed =
+      film.groups.some((group) => group.aspectRatio !== body.aspectRatio) ||
+      film.images.some((image) => reshaped(image) !== image)
     if (!changed) return HttpResponse.json({ film: resolved(conversationId, film) })
     const next = {
       ...film,
       filmVersion: putMockWorkspaceFile(conversationId, FILM_PATH, FILM_SOURCE),
-      groups: film.groups.map((group) => ({
-        ...group,
-        aspectRatio: body.aspectRatio,
-        images: group.images.map(reshaped),
-        views: group.views.map(reshaped),
-      })),
+      groups: film.groups.map((group) => ({ ...group, aspectRatio: body.aspectRatio })),
+      images: film.images.map(reshaped),
     }
     films.set(conversationId, next)
     return HttpResponse.json({ film: resolved(conversationId, next) })
@@ -729,7 +649,9 @@ export const filmHandlers = [
       if (image?.kind !== 'generated' || image.description === null)
         return rejected('用户给的图不能按描述生成')
       const urlOf = urlsOf(conversationId, film)
-      const missing = image.references.filter((node) => urlOf(node) === null)
+      const missing = [...new Set(citedIn(image.description))].filter(
+        (node) => urlOf(node) === null,
+      )
       if (missing.length > 0)
         return rejected(missingText(missing.map((node) => imageOf(film, node)?.label ?? node)))
       generatedCount += 1
@@ -755,9 +677,11 @@ export const filmHandlers = [
       const group = film.groups.find((item) => item.video === body.video)
       if (group === undefined) return rejected('这一组已经不在分镜里了')
       const urlOf = urlsOf(conversationId, film)
-      const missing = group.images.filter((image) => urlOf(image.node) === null)
-      if (missing.length > 0) return rejected(missingText(missing.map((image) => image.label)))
-      const prompt = videoPrompt(group)
+      const { listed, settings, shots } = rendered(group)
+      const missing = listed.filter((node) => urlOf(node) === null)
+      if (missing.length > 0)
+        return rejected(missingText(missing.map((node) => imageOf(film, node)?.label ?? node)))
+      const prompt = videoPrompt({ settings, shots })
       const created = acceptMockVideo({
         conversationId,
         metadata: { film_node: group.video },

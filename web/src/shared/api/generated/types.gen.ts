@@ -2316,15 +2316,15 @@ export type FilmAspectRatioIn = {
 /**
  * FilmFrameOut
  *
- * 镜头组里的一张图：先是这组视频参考图列表里的，按列表先后；再是这组镜头里还没进列表的机位图，
- * 按镜头先后；最后是前面的生图节点自己列了、还不在其中的参考图，追加进来的生图节点也照此展开，
- * 按发现先后，不重复。``node`` 是换图时传回的定位；``number`` 是它在列表里的位置，即 @N，没进
- * 列表的为 null；``url`` 没有图时为 null。
+ * 镜头组里的一张图：先是这组视频的参考图，即全局设定各段（按先后）再到各镜头正文里引用到的图，
+ * 按第一次出现的先后；再是这组镜头里还没被引用的机位图，按镜头先后；最后是前面的生图节点描述里
+ * 引用了、还不在其中的图，追加进来的生图节点也照此展开，按发现先后，不重复。``node`` 是节点名，
+ * 换图和改字时传回；``number`` 是它在这组视频参考图里的位置，即 @N，不在其中的为 null；``url``
+ * 没有图时为 null。
  *
- * ``prompt`` 是按描述生成时发给模型的描述，按 ``@ImageN`` 拆成文字段和图片段，没有图的参考图
- * 也拆出来；``aspectRatio`` 是文件里写的画幅。用户给的图这两个都是 null。``missing`` 是这张图
- * 挂着、现在没有图的参考图的称呼（叫法同 ``label``），按挂的先后；不为空时这张图不能生成。用户
- * 给的图为空列表。
+ * ``prompt`` 是按描述生成时发给模型的描述，按引用的图拆成文字段和图片段，没有图的参考图也拆出来；
+ * ``aspectRatio`` 是文件里写的画幅。用户给的图这两个都是 null。``missing`` 是这张图引用了、现在
+ * 没有图的参考图的称呼（叫法同 ``label``），按引用先后；不为空时这张图不能生成。用户给的图为空列表。
  */
 export type FilmFrameOut = {
   /**
@@ -2519,8 +2519,8 @@ export type FilmLineOut = {
 /**
  * FilmPromptImageOut
  *
- * 描述里一张参考图所在的位置，即文件里写 ``@ImageN`` 的地方。``number`` 是它在这张图自己的
- * 参考图列表里的位置（即 N），``url`` 还没有选用时为 null。
+ * 描述里引用一张图的地方，发给模型时写作 ``@ImageN``。``number`` 是这张图在本图参考图里的
+ * 位置（即 N），参考图按在描述里第一次出现的先后排；``url`` 还没有选用时为 null。
  */
 export type FilmPromptImageOut = {
   /**
@@ -2563,8 +2563,8 @@ export type FilmPromptTextOut = {
  * FilmSettingOut
  *
  * 全局设定的一段。``target`` 为 null 的这段不能在页面上改；``label`` 是模板里这个槽的段名；
- * ``images`` 恒为空列表，这组的图都在 ``frames`` 里；``shared`` 为 true 的这段还用在别的生成节点里，
- * 字里不能有图号，页面上不给插入图片。
+ * ``text`` 里的图按这组的编号写成 ``@ImageN``，同一段可能还用在别的镜头组或图片里，那边各自编号；
+ * ``images`` 恒为空列表，这组的图都在 ``frames`` 里。
  */
 export type FilmSettingOut = {
   /**
@@ -2579,10 +2579,6 @@ export type FilmSettingOut = {
    * Label
    */
   label: string | null
-  /**
-   * Shared
-   */
-  shared: boolean
   /**
    * Target
    */
@@ -2631,6 +2627,10 @@ export type FilmShotOut = {
  *
  * 改一段字。镜头给 ``parts`` 与 ``lines``：这一镜的每句台词按原来的先后列全，``parts`` 比它
  * 多一段，台词只改字；其余给 ``text``。
+ *
+ * ``text`` / ``parts`` 里的图与组无关地写：已有的图写 ``@{节点名}``（即 ``FilmFrameOut.node``），
+ * 镜头开头的机位图引用也这样写，且要原样留在开头；新图写 ``@ImageK``，指本条 ``images`` 的第 K 张
+ * （从 1 起），``images`` 里的每张都要在字里用到，地址已属于某个图片节点的直接用那个节点。
  */
 export type FilmTextEditIn = {
   /**

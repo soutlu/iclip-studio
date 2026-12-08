@@ -331,7 +331,7 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
               copyBlocked={copyBlocked}
               frame={selectedTake === undefined ? selection.frame : undefined}
               group={group}
-              onEdit={draft.update}
+              onEdit={(target, label, value) => draft.update(group.index, target, label, value)}
               onPickFrame={(position) =>
                 select(contentOfFrame(group, selection.contentId, position), position)
               }

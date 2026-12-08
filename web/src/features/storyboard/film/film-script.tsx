@@ -171,11 +171,7 @@ export function FilmScript({
                     )}
                     {section.settings.map((setting) => (
                       <SettingRow
-                        insert={
-                          !setting.shared && setting.target !== null
-                            ? insertOf(setting.target)
-                            : undefined
-                        }
+                        insert={setting.target === null ? undefined : insertOf(setting.target)}
                         key={setting.target ?? `${setting.kind}:${setting.text}`}
                         onEdit={onEdit}
                         readOnly={readOnly}
