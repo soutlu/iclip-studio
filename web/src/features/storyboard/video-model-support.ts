@@ -5,9 +5,9 @@ type VideoModelProfile = {
 
 /** 认得的视频模型：按 id 匹配短名；表的顺序就是出片栏里的显示顺序。 */
 const PROFILES: readonly VideoModelProfile[] = [
-  { matches: /happywan/, shortName: 'happywan' },
-  { matches: /seedance-2-5-flash/, shortName: 'sd2.5flash' },
-  { matches: /seedance-2-5(?!-flash)/, shortName: 'sd2.5' },
+  { matches: /happywan/, shortName: 'HappyWan' },
+  { matches: /seedance-2-5-flash/, shortName: 'SD2.5 Flash' },
+  { matches: /seedance-2-5(?!-flash)/, shortName: 'SD2.5' },
 ]
 
 const rankOf = (model: string): number => {
