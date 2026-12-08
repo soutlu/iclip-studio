@@ -109,6 +109,16 @@ const openMention = async (editor: HTMLElement) => {
   return screen.findByRole('listbox', { name: '插入参考图' })
 }
 const photo = () => new File(['photo'], '我的照片.png', { type: 'image/png' })
+const holdUploads = () => {
+  let release = () => {}
+  const gate = new Promise<void>((r) => {
+    release = r
+  })
+  server.use(http.post('*/api/uploads/sign', async () => void (await gate)))
+  return { release }
+}
+// 远超测试里 20ms 的保存延时
+const pastSaveDelay = () => act(() => new Promise<void>((r) => setTimeout(r, 200)))
 const stageTag = () =>
   screen.queryByText(/^(@\d+|镜头 \d+)$/, { selector: 'p' })?.textContent ?? null
 const bar = () => screen.getByRole('group', { name: '出片工具栏' })
@@ -507,5 +517,58 @@ describe('FilmReader · 制作页完整流程', () => {
       expect(screen.queryByRole('listbox', { name: '插入参考图' })).toBeNull()
     }
     await openMention(person)
+  })
+
+  it('字里图片上传期间不自动保存，传完后连同期间的修改保存一次', async () => {
+    const api = recordApi()
+    const upload = holdUploads()
+    const { script } = await renderFilm()
+
+    const shot3 = box(script, '镜头 3的描述')
+    act(() => shot3.focus())
+    pasteFilesIntoComposer(shot3, [photo()])
+    pasteTextIntoComposer(shot3, '再走两步。')
+    await pastSaveDelay()
+    expect(api.edits).toEqual([])
+
+    upload.release()
+    await waitFor(() => expect(api.edits).toHaveLength(1))
+    expect(api.edits[0]?.edits[0]).toMatchObject({
+      images: [expect.any(String)],
+      parts: [expect.stringContaining('再走两步。')],
+      target: 'shot:board:3',
+    })
+    await waitFor(() => expect(stripNames(script)).toContain('在舞台查看素材照片1 @5'))
+    await pastSaveDelay()
+    expect(api.edits).toHaveLength(1)
+  })
+
+  it('同段先删靠前的图再粘贴新图：传完后新图仍在字里，图号按保存结果重排', async () => {
+    const api = recordApi()
+    const upload = holdUploads()
+    const { script } = await renderFilm()
+
+    const product = box(script, '产品')
+    await replaceText(product, '绒面一脚蹬，鞋底参考@Image3。')
+    pasteFilesIntoComposer(product, [photo()])
+    await pastSaveDelay()
+    expect(api.edits).toEqual([])
+
+    upload.release()
+    await waitFor(() =>
+      expect(chipsIn(product)).toEqual(['在舞台查看绒面一脚蹬 @2', '在舞台查看素材照片1 @4']),
+    )
+    expect(api.edits).toEqual([
+      {
+        edits: [
+          {
+            images: [expect.any(String)],
+            target: 'value:绒面一脚蹬',
+            text: '绒面一脚蹬，鞋底参考@Image3。@Image6',
+          },
+        ],
+        filmVersion: 1,
+      },
+    ])
   })
 })

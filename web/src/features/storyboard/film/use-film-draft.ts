@@ -107,9 +107,17 @@ const editIn = (view: FilmView, target: string, value: FilmSegmentValue): FilmTe
 const readView = (queryClient: ReturnType<typeof useQueryClient>, conversationId: string) =>
   queryClient.getQueryData<{ film: FilmView }>(filmQueryKey(conversationId))?.film
 
+/**
+ * 分镜文字的草稿与自动保存。
+ *
+ * `paused` 为真（文字里有图片在上传）时不自动保存：上传中的图片还不在文字里，
+ * 先存下去会让后端重排图号、编辑器按新文字重置，正在上传的图随之丢失。
+ * 恢复后把期间的修改合成一次保存；`saveNow` 不受影响。
+ */
 export const useFilmDraft = (
   conversationId: string,
   server: FilmView | undefined,
+  paused: boolean,
   saveDelayMs = SAVE_DELAY_MS,
 ) => {
   const queryClient = useQueryClient()
@@ -119,6 +127,7 @@ export const useFilmDraft = (
     edits: new Map<string, FilmEdit>(),
     conflicts: null as readonly FilmConflict[] | null,
     inFlight: null as Promise<boolean> | null,
+    paused,
     timer: null as ReturnType<typeof setTimeout> | null,
   })
 
@@ -203,6 +212,19 @@ export const useFilmDraft = (
     return book.inFlight
   }, [clearTimer, conversationId, publish, queryClient, reconcile])
 
+  const schedule = useCallback(() => {
+    const book = bookRef.current
+    clearTimer()
+    if (book.paused || book.conflicts !== null || book.edits.size === 0) return
+    book.timer = setTimeout(() => void persist(), saveDelayMs)
+  }, [clearTimer, persist, saveDelayMs])
+
+  useEffect(() => {
+    bookRef.current.paused = paused
+    if (paused) clearTimer()
+    else schedule()
+  }, [clearTimer, paused, schedule])
+
   const saveNow = useCallback(
     async (): Promise<FilmView | null> =>
       (await persist()) ? (readView(queryClient, conversationId) ?? null) : null,
@@ -228,9 +250,9 @@ export const useFilmDraft = (
       clearTimer()
       if (book.conflicts !== null) return
       setState(book.inFlight === null ? { kind: 'idle' } : { kind: 'saving' })
-      if (book.edits.size > 0) book.timer = setTimeout(() => void persist(), saveDelayMs)
+      schedule()
     },
-    [clearTimer, conversationId, persist, publish, queryClient, saveDelayMs],
+    [clearTimer, conversationId, publish, queryClient, schedule],
   )
 
   const resolveConflict = useCallback(
@@ -252,7 +274,8 @@ export const useFilmDraft = (
 
   useEffect(
     () => () => {
-      if (bookRef.current.timer !== null) void persist()
+      const book = bookRef.current
+      if (book.timer !== null || (book.paused && book.edits.size > 0)) void persist()
     },
     [persist],
   )
