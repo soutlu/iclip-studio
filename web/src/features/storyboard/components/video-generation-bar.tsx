@@ -21,7 +21,7 @@ import {
   type GenerationBlocker,
   type GenerationStatusLine,
 } from '../generation-blocker'
-import { orderVideoModels, supportsAspectRatio, videoModelShortName } from '../video-model-support'
+import { orderVideoModels, videoModelShortName } from '../video-model-support'
 import { AspectGlyph } from './aspect-glyph'
 import { BlockedReason } from './blocked-reason'
 import { GenerationPicker, type GenerationPickerOption } from './generation-picker'
@@ -81,10 +81,9 @@ export function VideoGenerationBar({
           data-fade={fade}
           ref={paramsRef}
         >
-          <AspectPicker aspect={aspect} model={value.model} />
+          <AspectPicker aspect={aspect} />
           <span aria-hidden className="storyboard-bar-divider" />
           <ModelPicker
-            aspectRatio={aspect.value}
             models={models}
             onChange={(model) => onChange({ ...value, model })}
             value={value.model}
@@ -205,12 +204,10 @@ function SegmentedPicker({
 }
 
 function ModelPicker({
-  aspectRatio,
   models,
   onChange,
   value,
 }: {
-  aspectRatio: string
   models: VideoModels
   onChange: (model: string) => void
   value: string | undefined
@@ -233,11 +230,6 @@ function ModelPicker({
       label="视频模型"
       onChange={onChange}
       options={orderVideoModels(models.items).map((model) => ({
-        // 已选中的格不置灰：外部带进来的冲突由状态行提示，不替用户改。
-        blockedReason:
-          model === value || supportsAspectRatio(model, aspectRatio)
-            ? undefined
-            : `该模型不支持 ${aspectRatio} 画幅`,
         text: videoModelShortName(model),
         title: model,
         value: model,
@@ -279,8 +271,8 @@ function QualityPicker({
   )
 }
 
-function AspectPicker({ aspect, model }: { aspect: AspectControl; model: string | undefined }) {
-  const ratios: string[] = ASPECT_RATIOS.filter((ratio) => supportsAspectRatio(model, ratio))
+function AspectPicker({ aspect }: { aspect: AspectControl }) {
+  const ratios: string[] = [...ASPECT_RATIOS]
   if (!ratios.includes(aspect.value)) ratios.unshift(aspect.value)
   const options: GenerationPickerOption[] = ratios.map((ratio) => ({
     leading: <AspectGlyph longSide={14} ratio={ratio} />,

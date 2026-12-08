@@ -14,10 +14,10 @@ export const VIDEO_CLIP_MODELS: VideoClipModelOut[] = [
     edit: { minSeconds: 4, maxSeconds: 30 },
   },
   {
-    id: 'wan3.0-video',
-    maxReferenceImages: 10,
-    image: { minSeconds: 2, maxSeconds: 30, defaultSeconds: 5 },
-    edit: { minSeconds: 1, maxSeconds: 15 },
+    id: 'happywan',
+    maxReferenceImages: 30,
+    image: { minSeconds: 2, maxSeconds: 45, defaultSeconds: 5 },
+    edit: { minSeconds: 2, maxSeconds: 45 },
   },
 ]
 

@@ -11,7 +11,7 @@ import {
 
 const STEP_TIMEOUT = 15_000
 
-const openEditor = async (page: Page, group = 2, useWan = true) => {
+const openEditor = async (page: Page, group = 2, useHappyWan = true) => {
   const panel = await openConversation(page, '夜景延时素材生成')
   await openStoryboardShot(panel, group)
   await panel
@@ -23,11 +23,11 @@ const openEditor = async (page: Page, group = 2, useWan = true) => {
   const dialog = page.getByRole('dialog', { name: /^编辑视频/ })
   await expect(dialog).toBeVisible()
   await expect(page).toHaveURL(/[?&]video=/)
-  if (useWan) {
+  if (useHappyWan) {
     await expect(shots(dialog).first()).toBeVisible({ timeout: STEP_TIMEOUT })
     await shot(dialog, 1).click()
     await card(dialog).getByRole('button', { name: '编辑模型', exact: true }).click()
-    await page.getByRole('menuitemradio', { name: 'wan3.0-video', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'happywan', exact: true }).click()
   }
   return dialog
 }
@@ -116,7 +116,7 @@ test('从分镜进编辑：生成编辑段、选用合成自动切到版本视�
     source_job_id: baseJobId,
     range_start_ms: 1000,
     range_end_ms: 3000,
-    model: 'wan3.0-video',
+    model: 'happywan',
     reference_image_urls: [expect.stringMatching(/\/mock-oss\//)],
   })
 
@@ -185,9 +185,10 @@ test('草稿拖拽排序、Escape 取消及横向滚动边缘自动滚动，合�
 
   // 加上 3 段编辑片段撑宽草稿，把第一段拖到右边缘触发自动滚动排到最后
   await shot(dialog, 1).click()
+  await shot(dialog, 2).click({ modifiers: ['Shift'] })
   await requestBox(dialog).fill('换成黄昏的暖光')
   await submitEdit(page, dialog)
-  const partName = (seg: number) => `镜头 1 的编辑片段 · 第 ${seg} 段 · 1.0 秒`
+  const partName = (seg: number) => `镜头 1–2 的编辑片段 · 第 ${seg} 段 · 1.0 秒`
   await expect(partEye(dialog, partName(3))).toBeVisible({ timeout: STEP_TIMEOUT })
   for (const seg of [1, 2, 3]) await partEye(dialog, partName(seg)).click()
   await page.keyboard.press('Escape')
@@ -231,6 +232,7 @@ test('提交尚未受理时刷新会出现浏览器原生离开提示', async ({
   const dialog = await openEditor(page)
   await waitForShots(dialog)
   await shot(dialog, 2).click()
+  await shot(dialog, 3).click({ modifiers: ['Shift'] })
   await requestBox(dialog).fill('等待受理期间刷新')
   await pauseMockResponses(page, '/api/generations/video-edits')
   await generateButton(dialog).click()

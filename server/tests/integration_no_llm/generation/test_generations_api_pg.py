@@ -561,10 +561,10 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
                     "edit": {"minSeconds": 4, "maxSeconds": 30},
                 },
                 {
-                    "id": "wan3.0-video",
-                    "maxReferenceImages": 10,
-                    "image": {"minSeconds": 2, "maxSeconds": 30, "defaultSeconds": 5},
-                    "edit": {"minSeconds": 1, "maxSeconds": 15},
+                    "id": "happywan",
+                    "maxReferenceImages": 30,
+                    "image": {"minSeconds": 2, "maxSeconds": 45, "defaultSeconds": 5},
+                    "edit": {"minSeconds": 2, "maxSeconds": 45},
                 },
             ],
             "draftModels": [],
@@ -623,7 +623,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
             "mmt-seedance-2-5-flash",
             "mmt-seedance-2-0",
             "mmt-seedance-2-5",
-            "wan3.0-video",
+            "happywan-prime",
         ),
         drafts=True,
     )
@@ -633,7 +633,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
     assert {clip["id"]: clip["maxReferenceImages"] for clip in dm["clipModels"]} == {
         "mmt-seedance-2-5-flash": 10,
         "mmt-seedance-2-5": 30,
-        "wan3.0-video": 10,
+        "happywan-prime": 30,
     }
 
 

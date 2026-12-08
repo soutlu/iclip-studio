@@ -49,7 +49,7 @@ export const setupVideoEditorEnv = (
 ) => {
   server.use(
     http.get('*/api/generations/video-models', () =>
-      HttpResponse.json({ ...VIDEO_MODELS, default: 'wan3.0-video' }),
+      HttpResponse.json({ ...VIDEO_MODELS, default: 'happywan' }),
     ),
   )
   files.set(FIX.rootUrl, { keyframes: [0, 1, 2, 3, 4, 5, 6, 7], duration: 8 })

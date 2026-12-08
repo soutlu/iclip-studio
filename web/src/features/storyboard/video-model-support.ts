@@ -1,14 +1,13 @@
 type VideoModelProfile = {
   matches: RegExp
   shortName: string
-  unsupportedAspectRatios: readonly string[]
 }
 
-/** 认得的视频模型：按 id 匹配短名与不支持的画幅；表的顺序就是出片栏里的显示顺序。 */
+/** 认得的视频模型：按 id 匹配短名；表的顺序就是出片栏里的显示顺序。 */
 const PROFILES: readonly VideoModelProfile[] = [
-  { matches: /wan3/, shortName: 'wan3', unsupportedAspectRatios: ['21:9'] },
-  { matches: /seedance-2-5-flash/, shortName: 'sd2.5flash', unsupportedAspectRatios: [] },
-  { matches: /seedance-2-5(?!-flash)/, shortName: 'sd2.5', unsupportedAspectRatios: [] },
+  { matches: /happywan/, shortName: 'happywan' },
+  { matches: /seedance-2-5-flash/, shortName: 'sd2.5flash' },
+  { matches: /seedance-2-5(?!-flash)/, shortName: 'sd2.5' },
 ]
 
 const rankOf = (model: string): number => {
@@ -23,7 +22,3 @@ export const videoModelShortName = (model: string): string =>
 /** 按表的顺序排列模型；不认识的排在最后，彼此保持原来的先后。 */
 export const orderVideoModels = (models: readonly string[]): string[] =>
   models.toSorted((a, b) => rankOf(a) - rankOf(b))
-
-export const supportsAspectRatio = (model: string | undefined, aspectRatio: string): boolean =>
-  model === undefined ||
-  !(PROFILES[rankOf(model)]?.unsupportedAspectRatios.includes(aspectRatio) ?? false)

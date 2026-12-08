@@ -259,7 +259,7 @@ class GenerationService:
             reference_video_urls = [self._public_url(MEDIA_PATHS.edit_reference(job_id=job_id))]
         edit = VideoEditRequest(
             model=request.model,
-            prompt=upstream.prompt(request.prompt),
+            prompt=request.prompt,
             user_name=request.user_name,
             reference_image_urls=request.reference_image_urls,
             reference_video_urls=reference_video_urls,
@@ -305,6 +305,13 @@ class GenerationService:
                 raise ValidationFailed(f"{request.model} 不支持片段编辑")
             if request.seconds is not None:
                 raise ValidationFailed("视频编辑模式的生成时长跟随参考片段，请去掉 seconds")
+            if clip_spec.edit_aspect_follows_reference and request.aspect_ratio not in (
+                None,
+                "adaptive",
+            ):
+                raise ValidationFailed(
+                    f"{request.model} 视频编辑模式的画幅跟随参考片段，请去掉 aspect_ratio"
+                )
             upstream = clip_spec.edit_mode
             seconds = -1
         else:
@@ -366,7 +373,7 @@ class GenerationService:
             reference_video_urls = [self._public_url(MEDIA_PATHS.transition_clip(job_id=job_id))]
         transition = VideoTransitionRequest(
             model=request.model,
-            prompt=upstream.prompt(request.prompt),
+            prompt=request.prompt,
             user_name=request.user_name,
             reference_image_urls=reference_image_urls,
             reference_video_urls=reference_video_urls,

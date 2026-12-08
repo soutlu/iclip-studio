@@ -389,7 +389,7 @@ export const seedMockWorkspace = (
       prompt: '模特走向镜头，停下微笑，暖光。',
       request: {
         aspect_ratio: '16:9',
-        model: 'wan3.0-video',
+        model: 'happywan',
         prompt: '模特走向镜头，停下微笑，暖光。',
         resolution: '1080p',
       },

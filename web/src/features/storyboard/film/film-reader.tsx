@@ -20,7 +20,7 @@ import { StoryboardToolbar } from '../components/storyboard-toolbar'
 import { TakesTray } from '../components/takes-tray'
 import { VideoGenerationBar } from '../components/video-generation-bar'
 import { frameBadgeOf } from '../frame-status'
-import { generationBlockerOf, generationNoticeOf } from '../generation-blocker'
+import { generationBlockerOf } from '../generation-blocker'
 import { imageEditConversationKey, useFrameImageJobs } from '../image-edit/image-edit.api'
 import { useShotGenerations } from '../storyboard.api'
 import { takeActionsOf, takesOfShot } from '../takes'
@@ -301,11 +301,7 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
       : missingBlocker !== undefined && (baseBlocker === undefined || baseBlocker.transient)
         ? { reason: missingBlocker, transient: false }
         : baseBlocker
-  const generateNotice = generationNoticeOf({
-    aspectRatio: group.aspectRatio,
-    model: video.options.model,
-    submitError: draft.hasUnsavedChanges ? undefined : video.errorOf(group.index),
-  })
+  const generateNotice = draft.hasUnsavedChanges ? undefined : video.errorOf(group.index)
   const generate = () =>
     gate.run(async (mounted) => {
       const saved = await draft.saveNow()

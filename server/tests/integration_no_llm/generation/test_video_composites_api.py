@@ -534,9 +534,12 @@ async def test_transitions_first_last_frame_video_edit_settings_one_side_and_rea
             False,
         )
 
-        for model, options, prompt in (
-            ("vendor-a-seedance-2-5", {"omni_reference_task_type": "edit"}, "人物从门口走到窗边"),
-            ("wan3.0-video", None, "编辑视频，人物从门口走到窗边"),
+        # HappyWan 视频编辑模式的画幅须跟随参考片段；Seedance 照旧原样转发固定画幅。
+        for model, aspect_ratio in (
+            ("vendor-a-seedance-2-5", None),
+            ("vendor-a-seedance-2-5", "16:9"),
+            ("happywan", None),
+            ("happywan", "adaptive"),
         ):
             body = _transition_body(
                 left,
@@ -548,6 +551,8 @@ async def test_transitions_first_last_frame_video_edit_settings_one_side_and_rea
                 right_start_ms=1000,
             )
             del body["seconds"]
+            if aspect_ratio is not None:
+                body["aspect_ratio"] = aspect_ratio
             r_ve = await http.post("/generations/video-transitions", json=body)
             assert r_ve.status_code == 202, r_ve.text
             ve = await world.repo.get(uuid.UUID(r_ve.json()["generation"]["id"]), owner=None)
@@ -557,7 +562,11 @@ async def test_transitions_first_last_frame_video_edit_settings_one_side_and_rea
                 public_url(MEDIA_PATHS.transition_clip(job_id=ve.id))
             ]
             assert (ve_req.reference_image_urls, ve_req.seconds) == ([], -1)
-            assert (ve_req.provider_options, ve_req.prompt) == (options, prompt)
+            assert (ve_req.provider_options, ve_req.prompt, ve_req.aspect_ratio) == (
+                {"omni_reference_task_type": "edit"},
+                "人物从门口走到窗边",
+                aspect_ratio,
+            )
 
         for left_end_ms, right_start_ms in ((6000, 4000), (2000, 0), (6050, 4050)):
             body = _transition_body(
@@ -602,7 +611,7 @@ async def test_transitions_refuse_invalid_combinations_and_unreadable_probe(
     conversation = uuid.uuid4()
     left, right = await _seed_pair(engine, owner=owner.user_id, conversation=conversation)
     long_left, long_right = await _seed_pair(
-        engine, owner=owner.user_id, conversation=conversation, duration_ms=20000
+        engine, owner=owner.user_id, conversation=conversation, duration_ms=30000
     )
     elsewhere = await seed_take(engine, owner=owner.user_id, conversation=uuid.uuid4())
     right_edit = await seed_edit(engine, right)
@@ -632,11 +641,11 @@ async def test_transitions_refuse_invalid_combinations_and_unreadable_probe(
             "clip_too_long",
             {
                 **video_edit,
-                "model": "wan3.0-video",
+                "model": "happywan",
                 "left_job_id": str(long_left.id),
                 "right_job_id": str(long_right.id),
                 "left_end_ms": 4000,
-                "right_start_ms": 1,
+                "right_start_ms": 19001,
             },
         ),
         ("flf_no_seconds", {"seconds": None}),
@@ -657,6 +666,21 @@ async def test_transitions_refuse_invalid_combinations_and_unreadable_probe(
             }
             r = await http.post("/generations/video-transitions", json=body)
             assert r.status_code == 422, f"{name}: {r.text}"
+
+        fixed_aspect = {
+            k: v
+            for k, v in _transition_body(
+                left,
+                right,
+                conversation_id=str(conversation),
+                **video_edit,
+                model="happywan",
+                aspect_ratio="16:9",
+            ).items()
+            if v is not None
+        }
+        r = await http.post("/generations/video-transitions", json=fixed_aspect)
+        assert r.status_code == 422 and "aspect_ratio" in r.json()["detail"], r.text
 
         with monkeypatch.context() as mp:
             mp.setattr(generation_service, "clip_model", _without_edit)

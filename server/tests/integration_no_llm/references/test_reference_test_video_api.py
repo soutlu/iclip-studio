@@ -178,7 +178,7 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
     assert (by_editor.status_code, by_viewer.status_code) == (403, 403)
     assert by_editor.json()["detail"] and await trial_jobs(engine) == []
 
-    # Owner submits wan3 video from breakdown
+    # Owner submits HappyWan video from breakdown
     await login_as(http, pg_url, "maya", "editor")
     res = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
     assert res.status_code == 200, res.text
@@ -208,7 +208,7 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
         req["generate_audio"],
         req["prompt"],
         req["user_name"],
-    ) == ("wan3.0-video-prime", "480p", 7, "9:16", True, build_test_prompt(FULL).text, "maya")
+    ) == ("happywan-prime", "480p", 7, "9:16", True, build_test_prompt(FULL).text, "maya")
 
     # Governor submits for someone else's ref in governor's name; owner gets 409 meanwhile
     ada = await login_as(http, pg_url, "ada", "admin")

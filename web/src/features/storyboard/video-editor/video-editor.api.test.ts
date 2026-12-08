@@ -10,7 +10,7 @@ const modelOf = (id: string) => {
   if (!m) throw new Error(`missing model ${id}`)
   return m
 }
-const [SEED, WAN] = [modelOf('vendor-a-seedance-2-5'), modelOf('wan3.0-video')]
+const [SEED, HAPPYWAN] = [modelOf('vendor-a-seedance-2-5'), modelOf('happywan')]
 const CID = 'ff2c1c0e-6c4f-4f0e-9a2b-0f2f3a4b5c6d'
 const SID = '0d6b2f0e-1c4f-4a0e-9a2b-0f2f3a4b5c6d'
 const REF = 'https://cdn.example.com/ref.png'
@@ -24,7 +24,7 @@ describe('submitClipGeneration', () => {
       taskId: null,
       sourceJobId: SID,
       range: { start: 2, end: 3 },
-      model: WAN,
+      model: HAPPYWAN,
       prompt: '人物走两步',
       referenceImageUrls: [REF],
       generation: { mode: 'edit' },
@@ -57,7 +57,7 @@ describe('submitClipGeneration', () => {
       range_start_ms: 1917,
       range_end_ms: 6500,
       mode: 'edit',
-      model: WAN.id,
+      model: HAPPYWAN.id,
       prompt: '换成浅灰背景',
       reference_image_urls: [REF],
     })
@@ -72,8 +72,8 @@ describe('submitClipGeneration', () => {
     expect(pick()).toEqual(['image', SEED.id, 2000, 3000, 5])
     await call({ model: SEED, range: { start: 0.1, end: 4.1 }, referenceImageUrls: [] })
     expect(pick()).toEqual(['edit', SEED.id, 100, 4100, undefined])
-    await call({ model: WAN, range: { start: 1.1, end: 16.1 }, referenceImageUrls: [] })
-    expect(pick()).toEqual(['edit', WAN.id, 1100, 16100, undefined])
+    await call({ model: HAPPYWAN, range: { start: 1.1, end: 46.1 }, referenceImageUrls: [] })
+    expect(pick()).toEqual(['edit', HAPPYWAN.id, 1100, 46100, undefined])
   })
 
   it('无效图生时长、缺图与越界编辑区间均在本地拦截', async () => {
@@ -91,9 +91,9 @@ describe('submitClipGeneration', () => {
         { model: SEED, range: { start: 2, end: 2 + len }, referenceImageUrls: [] },
         /至少|最多/,
       )
-    for (const len of [0.999, 15.001])
+    for (const len of [1.999, 45.001])
       await reject(
-        { model: WAN, range: { start: 2, end: 2 + len }, referenceImageUrls: [] },
+        { model: HAPPYWAN, range: { start: 2, end: 2 + len }, referenceImageUrls: [] },
         /至少|最多/,
       )
     expect(reqs).toEqual([])
