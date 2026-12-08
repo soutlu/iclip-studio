@@ -1,8 +1,15 @@
 import type { VideoGenerationIn } from '@/shared/api/generated/types.gen'
+import { supportsDirect1080p } from './video-model-support'
 
-export const VIDEO_RESOLUTIONS = ['480p', '720p'] as const
+const BASE_RESOLUTIONS = ['480p', '720p'] as const
 
-export type VideoResolution = (typeof VIDEO_RESOLUTIONS)[number]
+const DIRECT_1080P_RESOLUTIONS = [...BASE_RESOLUTIONS, '1080p'] as const
+
+export type VideoResolution = (typeof DIRECT_1080P_RESOLUTIONS)[number]
+
+/** 出片栏里该模型可选的分辨率：只有能直出 1080p 的模型才有 1080p。 */
+export const videoResolutionsOf = (model: string | undefined): readonly VideoResolution[] =>
+  supportsDirect1080p(model) ? DIRECT_1080P_RESOLUTIONS : BASE_RESOLUTIONS
 
 export const DRAFT_QUALITY = 'draft'
 
@@ -41,8 +48,18 @@ export const draftSupportOf = (
       ? 'supported'
       : 'unsupported'
 
-export const usableQuality = (quality: VideoQuality, support: DraftSupport): VideoQuality =>
-  quality === DRAFT_QUALITY && support !== 'supported' ? DEFAULT_VIDEO_RESOLUTION : quality
+/** 选中的画质在该模型下不可用（不支持样片或没有该分辨率）时回到默认分辨率。 */
+export const usableQuality = (
+  quality: VideoQuality,
+  model: string | undefined,
+  support: DraftSupport,
+): VideoQuality => {
+  const available =
+    quality === DRAFT_QUALITY
+      ? support === 'supported'
+      : videoResolutionsOf(model).includes(quality)
+  return available ? quality : DEFAULT_VIDEO_RESOLUTION
+}
 
 export const choiceOf = (
   model: string,

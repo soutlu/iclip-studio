@@ -37,6 +37,11 @@ const shot1 = () => screen.findByRole('region', { name: '镜头组 1' })
 const btn = (root: HTMLElement, name: string | RegExp) => within(root).getByRole('button', { name })
 const modelRadio = (name: string) =>
   within(within(bar()).getByRole('radiogroup', { name: '视频模型' })).getByRole('radio', { name })
+const resolutions = () => within(within(bar()).getByRole('radiogroup', { name: '分辨率' }))
+const resolutionTexts = () =>
+  resolutions()
+    .getAllByRole('radio')
+    .map((r) => r.textContent)
 const recordVideoPosts = () => {
   const posted: Record<string, unknown>[] = []
   server.use(
@@ -328,7 +333,7 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     expect(files.snapshot().shots[0]?.prompt.global_settings).toBe('远端最新 @Image1。')
   })
 
-  it('视频模型短名与排序、画幅选择、自定义画幅与键盘操作', async () => {
+  it('视频模型短名与排序、按模型给 1080p、画幅选择、自定义画幅与键盘操作', async () => {
     const files = provide()
     const posted = recordVideoPosts()
     const user = userEvent.setup()
@@ -341,7 +346,13 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     ).toEqual(['HappyWan', 'SD2.5 Flash', 'SD2.5'])
     expect(modelRadio('SD2.5')).toHaveAttribute('title', 'vendor-a-seedance-2-5')
 
+    expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
+    await user.click(resolutions().getByRole('radio', { name: '样片' }))
+    expect(resolutions().getByRole('radio', { name: '样片' })).toBeChecked()
     await user.click(modelRadio('HappyWan'))
+    expect(resolutionTexts()).toEqual(['480p', '720p', '1080p'])
+    expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
+    await user.click(resolutions().getByRole('radio', { name: '1080p' }))
     await user.click(btn(bar(), '画幅'))
     const ratioMenu = await screen.findByRole('menu', { name: '画幅' })
     expect(
@@ -353,8 +364,21 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     await waitFor(() => expect(files.writes).toHaveLength(1))
     await user.click(btn(bar(), '生成第 1 组'))
     await waitFor(() =>
-      expect(posted[0]).toMatchObject({ aspect_ratio: '21:9', model: 'happywan' }),
+      expect(posted[0]).toMatchObject({
+        aspect_ratio: '21:9',
+        model: 'happywan',
+        resolution: '1080p',
+      }),
     )
+    expect(posted[0]).not.toHaveProperty('provider_options')
+    await user.click(modelRadio('SD2.5 Flash'))
+    expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
+    expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
+    await user.click(modelRadio('HappyWan'))
+    await user.click(resolutions().getByRole('radio', { name: '1080p' }))
+    await user.click(modelRadio('SD2.5'))
+    expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
+    expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
     first.unmount()
 
     const customFiles = provide({ ...document, aspect_ratio: '2.39:1' })
