@@ -12,10 +12,11 @@ from iclip.domains.library.repository import LibraryReports
 from iclip.platform.runtime_api.file_store.namespace import namespace_for
 
 TREATMENT_PATH: Final = "treatment.md"
+OLD_FILM_PATH: Final = "old_film.icml"
 
 SAME_STYLE_FILES: Final = (
     (TREATMENT_PATH, TREATMENT_PATH),
-    (FILM_PATH, "old_film.icml"),
+    (FILM_PATH, OLD_FILM_PATH),
     (RUN_PATH, RUN_PATH),
     (SHOTS_PATH, "old_video_shot.json"),
 )
@@ -43,4 +44,9 @@ class LibrarySameStyleSource:
         return None if row is None else row.conversation_owner
 
 
-__all__ = ["SAME_STYLE", "LibrarySameStyleSource", "ProductionFilesProbe"]
+__all__ = [
+    "OLD_FILM_PATH",
+    "SAME_STYLE",
+    "LibrarySameStyleSource",
+    "ProductionFilesProbe",
+]
