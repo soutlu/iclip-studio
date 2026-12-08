@@ -338,10 +338,10 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
       within(models)
         .getAllByRole('radio')
         .map((r) => r.textContent),
-    ).toEqual(['happywan', 'sd2.5flash', 'sd2.5'])
-    expect(modelRadio('sd2.5')).toHaveAttribute('title', 'vendor-a-seedance-2-5')
+    ).toEqual(['HappyWan', 'SD2.5 Flash', 'SD2.5'])
+    expect(modelRadio('SD2.5')).toHaveAttribute('title', 'vendor-a-seedance-2-5')
 
-    await user.click(modelRadio('happywan'))
+    await user.click(modelRadio('HappyWan'))
     await user.click(btn(bar(), '画幅'))
     const ratioMenu = await screen.findByRole('menu', { name: '画幅' })
     expect(
@@ -367,9 +367,9 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     expect(items[0]).toHaveAccessibleName('2.39:1')
     await user.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(customFiles.snapshot().aspect_ratio).toBe('1:1'))
-    act(() => modelRadio('sd2.5').focus())
+    act(() => modelRadio('SD2.5').focus())
     await user.keyboard('{ArrowLeft} ')
-    expect(modelRadio('sd2.5flash')).toBeChecked()
+    expect(modelRadio('SD2.5 Flash')).toBeChecked()
     second.unmount()
   })
 

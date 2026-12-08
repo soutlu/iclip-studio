@@ -6,7 +6,7 @@ import { useElapsed } from '@/shared/ui/media-preview'
 import { VideoPlayer } from '@/shared/ui/video-player'
 import type { TestVideo } from '../references.api'
 
-const TEST_MODEL_LABEL = 'happywan 480p'
+const TEST_MODEL_LABEL = 'HappyWan 480p'
 
 type CompareOverlayProps = {
   label: string
@@ -177,7 +177,7 @@ function StartPrompt({
           >
             试生成
           </Button>
-          <p className="mt-0.5 text-caption text-on-scrim/52">happywan · 480p</p>
+          <p className="mt-0.5 text-caption text-on-scrim/52">HappyWan · 480p</p>
         </>
       ) : (
         <>
