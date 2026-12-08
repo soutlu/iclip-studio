@@ -101,7 +101,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
             self.add_function(self.generate_images, name="generate_images")
 
     async def check_film(
-        self, ctx: RunContext[AgentDepsT], show: str | list[str] | None = None
+        self, ctx: RunContext[AgentDepsT], show: list[str] | None = None
     ) -> ToolReturn[str]:
         """检查工程文件 film.icml 和运行文件 film.icrun 是否符合工程规范，包括文件结构、引用关系、
         参数，以及文件里的图片地址能否打开、是否为有效图片。
@@ -110,8 +110,8 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         - 设定图尚未选用不影响检查，机位图选用了图片才能在镜头开头引用；可用 `show` 查看指定节点的最终提示词、参考图和缺图情况，带 `show` 时会先完整检查，不用先单独调用一次。
 
         Args:
-            show: 填写 film.icml 中图片或视频生成节点的 id，可填一个或多个，如 "镜02机位图" 或
-                ["全片", "第1组"]。工程规范检查通过后，返回这些节点的最终提示词、参考图及尚未选用的
+            show: 填写 film.icml 中图片或视频生成节点的 id 列表，可填一个或多个，如 `["镜02机位图"]` 或
+                `["全片", "第1组"]`。工程规范检查通过后，返回这些节点的最终提示词、参考图及尚未选用的
                 参考图。
         """
 
@@ -121,7 +121,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         project = film.project
         videos = project.find("ReferenceVideo")
         shown: list[Node] = []
-        for name in dict.fromkeys([show] if isinstance(show, str) else show or []):
+        for name in dict.fromkeys(show or []):
             node = project.nodes.get(name)
             tag = project.tags.get(node.tag) if node is not None else None
             if node is None or tag is None or tag.generation is None:
