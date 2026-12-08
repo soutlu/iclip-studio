@@ -191,13 +191,22 @@ async def test_a_wrong_show_is_rejected_before_any_address_is_probed(
     assert media.asked == []
 
 
+def test_check_film_show_schema_only_accepts_an_array_or_null(files: FakeFileStore) -> None:
+    schema = _cap(files).get_toolset().tools["check_film"].function_schema.json_schema
+    show = schema["properties"]["show"]
+    branches = show.get("anyOf", [show])
+
+    assert any(branch.get("type") == "array" for branch in branches)
+    assert all(branch.get("type") != "string" for branch in branches)
+
+
 async def test_show_must_name_a_generation_node(
     files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
 ) -> None:
     tools = await _ws(files)
 
     with pytest.raises(ModelRetry, match="view06、video01、video02"):
-        await tools.check_film(ctx, show="view02Prompt")
+        await tools.check_film(ctx, show=["view02Prompt"])
     assert media.asked == []
 
 
@@ -217,8 +226,8 @@ async def test_show_takes_several_nodes_and_prints_each_once_in_order(
 ) -> None:
     tools = await _ws(files)
 
-    image = _text(await tools.check_film(ctx, show="view02"))
-    video = _text(await tools.check_film(ctx, show="video01"))
+    image = _text(await tools.check_film(ctx, show=["view02"]))
+    video = _text(await tools.check_film(ctx, show=["video01"]))
     both = _text(await tools.check_film(ctx, show=["view02", "video01", "view02"]))
 
     assert both.splitlines() == [*image.splitlines(), "", *video.splitlines()[2:]]
@@ -230,8 +239,8 @@ async def test_show_prints_the_assembled_prompt_of_one_node(
     tools = await _ws(files)
     film = checked(FILM, RUN)
 
-    image = _text(await tools.check_film(ctx, show="view02"))
-    video = _text(await tools.check_film(ctx, show="video01"))
+    image = _text(await tools.check_film(ctx, show=["view02"]))
+    video = _text(await tools.check_film(ctx, show=["video01"]))
 
     assert (
         image.splitlines()[2] == "view02：画幅 16:9，分辨率 2k"
@@ -247,7 +256,7 @@ async def test_show_names_the_references_that_have_no_image(
     files: FakeFileStore, ctx: RunContext[object]
 ) -> None:
     assert "@Image3 = personB（尚未选用图片）" in _text(
-        await (await _ws(files, run=run_of("no-personB"))).check_film(ctx, show="view01")
+        await (await _ws(files, run=run_of("no-personB"))).check_film(ctx, show=["view01"])
     )
 
 
