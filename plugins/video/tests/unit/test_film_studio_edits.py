@@ -20,6 +20,7 @@ from tests.helpers.film import (
     changed,
     changed_lines,
     checked,
+    line_of,
 )
 
 HOOK = FilmLineEdit("line:hook", "这一双，走起来很轻。")
@@ -338,6 +339,46 @@ def test_an_edit_that_would_break_the_film_is_not_written(
 ) -> None:
     with pytest.raises(FilmEditRejected, match=message):
         written(edits)
+
+
+CAPTURE_OPENING = '<text:Value id="videoCapture">'
+
+
+@pytest.mark.parametrize(
+    "edit",
+    (
+        pytest.param(
+            FilmTextEdit("value:videoCapture", text="摄影：手机拍摄，路人参考 @{personB}。"),
+            id="by-node-name",
+        ),
+        pytest.param(
+            FilmTextEdit(
+                "value:videoCapture",
+                text="摄影：手机拍摄，路人参考 @Image1。",
+                images=(GENERATED["personB"],),
+            ),
+            id="by-address-of-the-node",
+        ),
+    ),
+)
+def test_citing_an_image_written_after_the_text_is_refused_with_a_hint(edit: FilmTextEdit) -> None:
+    assert line_of(FILM, CAPTURE_OPENING) < line_of(FILM, '<gpt:Image id="personB"')
+
+    with pytest.raises(FilmEditRejected) as refused:
+        written([edit])
+
+    assert str(refused.value) == "这段文字无法直接引用这张图片，请告知 AI 导演添加"
+
+
+def test_a_new_photo_can_be_cited_by_the_first_text_after_the_top_photos() -> None:
+    capture = FilmTextEdit(
+        "value:videoCapture", text="摄影：手机拍摄，街角参考 @Image1。", images=(NEW_PHOTO,)
+    )
+
+    added = edit_text(FILM, RUN, checked(), [capture])
+
+    assert added.inserted == (NEW_PHOTO,) and "街角参考 @{素材照片1}。" in added.source
+    assert line_of(added.source, 'id="素材照片1"') < line_of(added.source, CAPTURE_OPENING)
 
 
 def test_a_picture_text_can_be_rewritten_with_the_images_it_already_cites() -> None:
