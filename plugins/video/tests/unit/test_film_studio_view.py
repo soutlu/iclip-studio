@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
-from iclip_video.film_view import FilmGroup, FilmPromptImage, FilmPromptText
+from iclip_video.film_view import FilmGroup, FilmPromptImage, FilmPromptText, FilmTextEdit
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH
 from iclip_video.iclip_studio.film.packages import VIDEO_MAX_REFERENCES
 from iclip_video.iclip_studio.film.prompts import render_video
 from iclip_video.iclip_studio.film.studio import (
     FilmEditRejected,
     choose_image,
+    edit_text,
     film_groups,
     missing_references,
     set_aspect_ratio,
@@ -223,6 +226,8 @@ def test_a_view_that_is_not_chosen_follows_the_list_without_a_number() -> None:
         ("view05", 7, GENERATED["view05"]),
         ("view06", 8, GENERATED["view06"]),
         ("view04", None, None),
+        ("view01", None, GENERATED["view01"]),
+        ("personB", None, GENERATED["personB"]),
     ]
 
 
@@ -234,7 +239,53 @@ def test_views_not_chosen_follow_the_list_in_shot_order() -> None:
         ("view06", 7),
         ("view04", None),
         ("view05", None),
+        ("view01", None),
+        ("personB", None),
     ]
+
+
+def test_images_a_generated_frame_lists_follow_once_without_a_number_until_none_are_new() -> None:
+    _, later = groups()
+
+    assert [(f.node, f.label, f.number, f.url) for f in later.frames] == [
+        ("modelAPortraitPhoto", "modelAPortraitPhoto", 1, PHOTOS["modelAPortraitPhoto"]),
+        ("modelAFullBodyPhoto", "modelAFullBodyPhoto", 2, PHOTOS["modelAFullBodyPhoto"]),
+        ("shoeSidePhoto", "shoeSidePhoto", 3, PHOTOS["shoeSidePhoto"]),
+        ("shoeFrontPhoto", "shoeFrontPhoto", 4, PHOTOS["shoeFrontPhoto"]),
+        ("shoeSolePhoto", "shoeSolePhoto", 5, PHOTOS["shoeSolePhoto"]),
+        ("scene", "scene", 6, GENERATED["scene"]),
+        ("view04", "镜头 1", 7, GENERATED["view04"]),
+        ("view05", "镜头 2", 8, GENERATED["view05"]),
+        ("view06", "镜头 3", 9, GENERATED["view06"]),
+        ("view01", "第 1 组镜头 1", None, GENERATED["view01"]),
+        ("personB", "personB", None, GENERATED["personB"]),
+    ]
+
+
+def test_a_reference_dropped_from_the_video_stays_reachable_through_its_view() -> None:
+    run = run_of("no-personB")
+    listed = {f.node: f for f in first(FILM, run).frames}
+    dropped = edit_text(
+        FILM,
+        run,
+        checked(FILM, run),
+        [FilmTextEdit("value:video01ModelB", text="模特B，黑色齐耳短发。")],
+    ).source
+
+    frames = first(dropped, run).frames
+
+    assert [(f.node, f.missing) for f in frames if f.missing] == [
+        ("view01", ("personB",)),
+        ("view03", ("personB",)),
+    ]
+    assert [f.node for f in frames].count("personB") == 1
+    assert frames[-1] == replace(listed["personB"], number=None)
+    runs = frames[-1].prompt
+    assert (
+        runs is not None
+        and "".join(r.text if isinstance(r, FilmPromptText) else f"@Image{r.number}" for r in runs)
+        == EXPECTED["images"]["personB"]["prompt"]
+    )
 
 
 def test_missing_views_are_named_by_the_group_that_asks() -> None:
@@ -375,7 +426,14 @@ def test_a_view_chosen_between_two_references_on_one_line_goes_between_them() ->
 
     assert [
         (f.node, f.number) for f in groups(chosen[FILM_PATH], chosen[RUN_PATH])[1].frames[5:]
-    ] == [("scene", 6), ("view04", 7), ("view05", 8), ("view06", 9)]
+    ] == [
+        ("scene", 6),
+        ("view04", 7),
+        ("view05", 8),
+        ("view06", 9),
+        ("view01", None),
+        ("personB", None),
+    ]
 
 
 @pytest.mark.parametrize(

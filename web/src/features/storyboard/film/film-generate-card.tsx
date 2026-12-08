@@ -20,6 +20,8 @@ type FilmGenerateCardProps = {
   onGenerate: () => void
   onChoose: (url: string) => void
   onEnlarge: (url: string, label: string) => void
+  /** 描述里的图片在舞台上切过去的动作；舞台上没有这张图时为 undefined，芯片不可点。 */
+  pickOf: (node: string) => (() => void) | undefined
 }
 
 export function FilmGenerateCard({
@@ -30,6 +32,7 @@ export function FilmGenerateCard({
   onChoose,
   onEnlarge,
   onGenerate,
+  pickOf,
   readOnly,
 }: FilmGenerateCardProps) {
   const blockerId = useId()
@@ -127,6 +130,7 @@ export function FilmGenerateCard({
                 key={`${run.node}@${String(index)}`}
                 label={run.label}
                 onEnlarge={(url) => onEnlarge(url, run.label)}
+                onPick={pickOf(run.node)}
                 tag={`@${String(run.number)}`}
                 url={run.url}
               />

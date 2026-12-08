@@ -435,16 +435,17 @@ def test_a_photo_inserted_after_a_reference_on_the_video_line_stays_inside_the_v
 def test_removing_the_only_reference_to_an_image_takes_it_out_of_the_list() -> None:
     removed = written([FilmTextEdit("value:video01ModelB", text="模特B，短发。")])
 
-    assert [n for n, _ in numbered(first(removed))] == [
-        "modelAPortraitPhoto",
-        "modelAFullBodyPhoto",
-        "shoeSidePhoto",
-        "shoeFrontPhoto",
-        "shoeSolePhoto",
-        "scene",
-        "view01",
-        "view02",
-        "view03",
+    assert numbered(first(removed)) == [
+        ("modelAPortraitPhoto", 1),
+        ("modelAFullBodyPhoto", 2),
+        ("shoeSidePhoto", 3),
+        ("shoeFrontPhoto", 4),
+        ("shoeSolePhoto", 5),
+        ("scene", 6),
+        ("view01", 7),
+        ("view02", 8),
+        ("view03", 9),
+        ("personB", None),
     ]
     assert "personB" in checked(removed).project.nodes
 
@@ -477,6 +478,7 @@ def test_inserting_and_removing_in_one_edit_renumbers_once() -> None:
         ("view01", 8),
         ("view02", 9),
         ("view03", 10),
+        ("personB", None),
     ]
     assert cm.settings[4].text == "纽约红砖街区参考 @Image6，街角参考 @Image7。"
     assert [s.parts[0].partition("，")[0] for s in cm.shots] == [
