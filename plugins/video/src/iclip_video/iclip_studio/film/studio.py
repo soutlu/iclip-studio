@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import Final
 
 from iclip_video.film_view import (
@@ -28,6 +29,7 @@ from iclip_video.iclip_studio.film.kits import (
 from iclip_video.iclip_studio.film.markup import Node
 from iclip_video.iclip_studio.film.packages import (
     IMAGE,
+    IMAGE_MAX_REFERENCES,
     MEDIA_PACKAGE,
     RUN_MARKUP,
     RUN_ROOT,
@@ -36,30 +38,36 @@ from iclip_video.iclip_studio.film.packages import (
     VIDEO_MAX_REFERENCES,
 )
 from iclip_video.iclip_studio.film.prompts import (
-    IMAGE_NUMBER,
     LINE_REFERENCE,
+    ListedImage,
     PicturePrompt,
+    cited_names,
+    image_reference,
     listed_images,
-    references,
+    number_images,
     render_picture,
     render_video,
     slot_values,
     video_shots,
+    view_cite,
     written_texts,
 )
 from iclip_video.shot_prompt import format_shot_prompt
 from iclip_video.shot_rules import MAX_PROMPT_CHARS
 
-_LINE_SPLIT: Final = re.compile(r"\{[^{}]*\}")
+_LINE_SPLIT: Final = re.compile(r"(?<!@)\{[^{}]*\}")
 _SRC: Final = re.compile(r"""(\ssrc\s*=\s*)(["'])(.*?)\2""", re.S)
 _ASPECT: Final = re.compile(r"""(\saspect-ratio\s*=\s*)(["'])(.*?)\2""", re.S)
 COMMENT_MARK: Final = "<!--"
 CDATA_MARK: Final = "<![CDATA["
 _UNWRITABLE: Final = (COMMENT_MARK, CDATA_MARK)
 
-_VIEW_CITE: Final = "参考@Image{}，"
+# 修改请求里的图片：已有的图写 @{节点名}，新图写 @ImageK，指本条 images 的第 K 张
+_REQUESTED_IMAGE: Final = re.compile(r"@\{([^{}]*)\}|@Image([1-9]\d*)")
 
 _VIEW_LOCKED: Final = "机位图只在对应镜头开头引用一次，随选用增删；如需取消请在镜头上取消选用"
+
+_UNWRITABLE_HERE: Final = "此处内容无法在页面直接修改，请告知 AI 导演进行修改"
 
 _PHOTO_NAME: Final = "素材照片{}"
 
@@ -72,19 +80,6 @@ class FilmEditRejected(ValueError):
 class TextEdited:
     source: str
     inserted: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class _Slot:
-    key: int | str
-
-
-@dataclass(frozen=True, slots=True)
-class _Typed:
-    target: str
-    node: Node
-    runs: tuple[str | _Slot, ...]
-    head: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,8 +131,8 @@ def film_groups(film: Film, source: str) -> tuple[FilmGroup, ...]:
                 seconds=int(video.attrs["duration"]),
                 aspect_ratio=video.attrs["aspect-ratio"],
                 frames=tuple(frames),
-                settings=_settings(project, video, source),
-                shots=_shots(film, video, source),
+                settings=_settings(project, video, source, listed),
+                shots=_shots(film, video, source, listed),
                 prompt=format_shot_prompt(render_video(film, video)),
             )
         )
@@ -183,18 +178,18 @@ def edit_text(
     if len({edit.target for edit in edits}) != len(edits):
         raise FilmEditRejected("同一文本段单次仅支持修改一处")
     project = film.project
+    views = _views(project, project.find("ReferenceVideo"))
+    photos = _InsertedImages(film, views)
     splice = _Splice()
     expected: list[tuple[str, str]] = []
     said: list[tuple[str, str]] = []
-    groups: dict[Node, list[_Typed]] = {}
-    edited: set[Node] = set()
     for edit in edits:
         node = _resolve(project, edit.target)
         if node is None or not _editable(source, film, node):
             raise FilmEditRejected("未找到待修改的文本，请刷新后重试")
-        edited.add(node)
+        request = _Request(project, edit.images, photos)
         if project.is_a(node, "Shot"):
-            text, lines = _shot_text(node, edit)
+            text, lines = _shot_text(node, edit, request)
             for name, words in lines:
                 line = film.lines[name]
                 if words != line.text:
@@ -202,24 +197,17 @@ def edit_text(
                     splice.replace(line.span, _escape(words))
                     said.append((name, words))
         else:
-            text = _new_text(edit)
-        users = _users(project, node)
-        video = users[0] if len(users) == 1 and project.is_a(users[0], "ReferenceVideo") else None
-        if video is not None:
-            groups.setdefault(video, []).append(_typed(film, video, edit, node, text))
-            continue
-        if len(users) > 1 and (edit.images or IMAGE_NUMBER.search(text)):
-            raise FilmEditRejected(
-                "该段文本被多处引用，无法插入图片；包含图号的文本仅支持用于单个节点"
-            )
-        if edit.images:
+            text = _new_text(edit, request)
+        if len(request.used) != len(edit.images):
+            raise FilmEditRejected("插入的图片与文本不匹配，请刷新后重试")
+        if any(project.is_a(user, "ReferenceVideo") for user in _users(project, node)):
+            if not _keeps_views(node, text, views):
+                raise FilmEditRejected(_VIEW_LOCKED)
+        elif edit.images or not set(cited_names(text)) <= set(cited_names(node.text)):
             raise FilmEditRejected("仅支持在视频描述文本中插入图片")
         assert node.inner is not None
         splice.replace(node.inner, _body(source[slice(*node.inner)], text))
         expected.append((edit.target, text))
-    photos = _InsertedImages(film)
-    for video, typed in groups.items():
-        expected += _renumber_group(source, film, video, typed, edited, splice, photos)
     photos.write(source, splice)
     updated = splice.apply(source)
     rewritten = check(updated, run_source)
@@ -228,7 +216,10 @@ def edit_text(
         over = _over_limit(
             problems,
             prompt=f"修改后的描述超过 {MAX_PROMPT_CHARS} 字上限，请精简后再保存",
-            references=f"插入后该组参考图超过 {VIDEO_MAX_REFERENCES} 张上限，请移除部分图片后再保存",
+            references=(
+                f"插入后参考图超过上限（视频 {VIDEO_MAX_REFERENCES} 张，"
+                f"图片 {IMAGE_MAX_REFERENCES} 张），请移除部分图片后再保存"
+            ),
         )
         raise FilmEditRejected(over or "修改后的分镜存在格式问题，未保存；请告知 AI 导演进行调整")
     assert not isinstance(rewritten, list)
@@ -253,7 +244,7 @@ def choose_image(
         raise FilmEditRejected("同一组参考图中已包含该图片，请更换其他图片")
     if _generated(project, image):
         run_updated = _select_in_run(film, run_source, image, url)
-        project_updated = _place_view(film, project_source, image, listed=url is not None)
+        project_updated = _place_view(film, project_source, image, cited=url is not None)
         if run_updated is None and project_updated is None:
             return []
         new_project = project_updated or project_source
@@ -290,16 +281,18 @@ def choose_image(
 def _over_limit(problems: Sequence[str], *, prompt: str, references: str) -> str | None:
     if any(f"超过 {MAX_PROMPT_CHARS} 字" in problem for problem in problems):
         return prompt
-    if any(f"超过 {VIDEO_MAX_REFERENCES} 张" in problem for problem in problems):
+    limits = [f"张图片，超过 {most} 张" for most in (VIDEO_MAX_REFERENCES, IMAGE_MAX_REFERENCES)]
+    if any(limit in problem for limit in limits for problem in problems):
         return references
     return None
 
 
 def _repeats_a_reference(film: Film, image: str, url: str) -> bool:
     project = film.project
-    view = _views(project, project.find("ReferenceVideo")).get(image)
+    videos = project.find("ReferenceVideo")
+    view = _views(project, videos).get(image)
     joining = None if view is None else view.video
-    for node in project.root.walk():
+    for node in (*film.image_nodes(), *videos):
         listed = listed_images(film, node)
         if node is not joining and all(item.image != image for item in listed):
             continue
@@ -389,7 +382,9 @@ def _generated(project: Document, image: str) -> bool:
     return project.declared(project.nodes[image]).generation is not None
 
 
-def _settings(project: Document, video: Node, source: str) -> tuple[FilmSetting, ...]:
+def _settings(
+    project: Document, video: Node, source: str, listed: tuple[ListedImage, ...]
+) -> tuple[FilmSetting, ...]:
     prompt = project.nodes[_required(video, "prompt")]
     kit = project.template(_required(prompt, "template"))
     filled = slot_values(project, prompt)
@@ -409,22 +404,23 @@ def _settings(project: Document, video: Node, source: str) -> tuple[FilmSetting,
                 kind,
                 f"value:{value.attrs['id']}" if _writable(source, value) else None,
                 slot.title,
-                value.text,
+                number_images(value.text, listed),
                 (),
-                len(_users(project, value)) > 1,
             )
             for value in filled[name]
         ]
     return tuple(settings)
 
 
-def _shots(film: Film, video: Node, source: str) -> tuple[FilmShot, ...]:
+def _shots(
+    film: Film, video: Node, source: str, listed: tuple[ListedImage, ...]
+) -> tuple[FilmShot, ...]:
     project = film.project
     holder = video_shots(project, video)
     name = holder.attrs["id"]
     shots: list[FilmShot] = []
     for number, shot in enumerate(project.kids(holder, "Shot"), start=1):
-        text = shot.text
+        text = number_images(shot.text, listed)
         lines = [
             FilmLine(f"line:{line}", film.lines[line].speaker, film.lines[line].text)
             for line in LINE_REFERENCE.findall(text)
@@ -443,78 +439,47 @@ def _shots(film: Film, video: Node, source: str) -> tuple[FilmShot, ...]:
     return tuple(shots)
 
 
-def _place_view(film: Film, source: str, image: str, *, listed: bool) -> str | None:
+def _place_view(film: Film, source: str, image: str, *, cited: bool) -> str | None:
+    """选用机位图时在它那一镜正文开头写上引用，取消选用时去掉；不用改时返回 None。"""
+
     project = film.project
     view = _views(project, project.find("ReferenceVideo")).get(image)
     if view is None:
         return None
-    target = f"{image}.image"
-    listing = references(project, view.video)
-    present = next((item for item in listing if item.reference("image") == target), None)
-    if listed == (present is not None):
+    reference = view.shot.reference("view")
+    assert reference is not None
+    cite = view_cite(reference)
+    if cited == view.shot.text.startswith(cite):
         return None
-    splice = _Splice()
-    if present is None:
-        later = _later_views(project, view, listing)
-        number = (listing.index(later) if later is not None else len(listing)) + 1
-        prefix = view.video.tag.rpartition(":")[0]
-        line = f"<{prefix + ':' if prefix else ''}Reference image={{{target}}}/>"
-        if later is not None:
-            _insert_before(splice, source, later, [line])
-        elif listing:
-            _insert_after(splice, source, listing[-1], [line])
-        else:
-            _append(splice, source, view.video, [line])
-        shift, cite = 1, _VIEW_CITE.format(number)
-    else:
-        number = listing.index(present) + 1
-        _remove(splice, source, present)
-        shift, cite = -1, ""
-    for text in written_texts(project, view.video):
-        raw = source[slice(*text.inner)] if text.inner is not None else ""
-        kept = raw if shift > 0 else _drop_cite(raw, number, text, view)
-        renumbered = IMAGE_NUMBER.sub(lambda found: _shifted(found, number, shift), kept)
-        if text is view.shot and cite:
-            lead = len(renumbered) - len(renumbered.lstrip())
-            renumbered = renumbered[:lead] + cite + renumbered[lead:]
-        if renumbered == raw:
-            continue
-        if not _writable(source, text):
-            raise FilmEditRejected("该组文本无法在页面调整图号，请告知 AI 导演进行修改")
-        assert text.inner is not None
-        splice.replace(text.inner, renumbered)
-    return splice.apply(source)
-
-
-def _later_views(project: Document, view: _View, listing: list[Node]) -> Node | None:
-    order = {
-        shot.reference("view"): number
-        for number, shot in enumerate(project.kids(video_shots(project, view.video), "Shot"), 1)
-        if shot.reference("view") is not None
-    }
-    return next(
-        (
-            item
-            for item in listing
-            if (position := order.get(item.reference("image"))) is not None
-            and position > view.number
-        ),
-        None,
-    )
-
-
-def _drop_cite(raw: str, number: int, text: Node, view: _View) -> str:
-    cite = _VIEW_CITE.format(number)
+    if not _writable(source, view.shot):
+        raise FilmEditRejected(_UNWRITABLE_HERE)
+    assert view.shot.inner is not None
+    start, stop = view.shot.inner
+    raw = source[start:stop]
     lead = len(raw) - len(raw.lstrip())
-    if text is not view.shot or not raw[lead:].startswith(cite):
-        return raw
-    return raw[:lead] + raw[lead + len(cite) :]
+    if cited:
+        body = raw[:lead] + cite + raw[lead:]
+    elif raw[lead:].startswith(cite):
+        body = raw[:lead] + raw[lead + len(cite) :]
+    else:
+        # 正文读出来以引用开头、原文却不是（写成了实体），页面不改写
+        raise FilmEditRejected(_UNWRITABLE_HERE)
+    return source[:start] + body + source[stop:]
 
 
-def _shifted(found: re.Match[str], number: int, shift: int) -> str:
-    current = int(found.group(1))
-    moves = current >= number if shift > 0 else current > number
-    return f"@Image{current + shift}" if moves else found.group(0)
+def _keeps_views(node: Node, text: str, views: dict[str, _View]) -> bool:
+    """改写后机位图的引用和原来一样：先后不变，镜头开头的那一处还在开头。"""
+
+    def cited_views(written: str) -> list[str]:
+        return [name for name in cited_names(written) if name in views]
+
+    if cited_views(node.text) != cited_views(text):
+        return False
+    reference = node.reference("view")
+    if reference is None:
+        return True
+    cite = view_cite(reference)
+    return node.text.startswith(cite) == text.startswith(cite)
 
 
 def _users(project: Document, text: Node) -> list[Node]:
@@ -527,135 +492,50 @@ def _users(project: Document, text: Node) -> list[Node]:
     ]
 
 
-def _typed(film: Film, video: Node, edit: FilmTextEdit, node: Node, text: str) -> _Typed:
-    old = listed_images(film, video)
-    count = len(old)
-    keys: list[int | str] = []
-    for url in edit.images:
-        same = next((index for index, item in enumerate(old) if item.url == url), None)
-        keys.append(url if same is None else same)
-    runs: list[str | _Slot] = []
-    temps: set[int] = set()
-    for index, piece in enumerate(IMAGE_NUMBER.split(text)):
-        if index % 2 == 0:
-            if piece:
-                runs.append(piece)
-            continue
-        number = int(piece)
-        if number <= count:
-            runs.append(_Slot(number - 1))
-        elif number <= count + len(keys):
-            runs.append(_Slot(keys[number - count - 1]))
-            temps.add(number)
-        else:
+class _Request:
+    """一条修改请求里的字：已有的图写 @{节点名}，新图写 @ImageK，指 ``images`` 的第 K 张。"""
+
+    def __init__(self, project: Document, images: Sequence[str], photos: _InsertedImages) -> None:
+        self._project = project
+        self._images = images
+        self._photos = photos
+        self.used: set[int] = set()
+
+    def written(self, text: str) -> str:
+        """换成文件里的写法：图片写成 @{引用}，其余字里的花括号换成全角。"""
+
+        pieces: list[str] = []
+        last = 0
+        for found in _REQUESTED_IMAGE.finditer(text):
+            name, number = found.groups()
+            reference = self._existing(name) if number is None else self._inserted(int(number))
+            pieces += [_clean(text[last : found.start()]), f"@{{{reference}}}"]
+            last = found.end()
+        pieces.append(_clean(text[last:]))
+        return "".join(pieces)
+
+    def _existing(self, name: str) -> str:
+        node = self._project.nodes.get(name)
+        output = None if node is None else self._project.declared(node).output
+        if output is None or output[1] != IMAGE:
+            raise FilmEditRejected("文本中引用的图片不存在，请刷新后重试")
+        return image_reference(self._project, name)
+
+    def _inserted(self, number: int) -> str:
+        if number > len(self._images):
             raise FilmEditRejected(f"文本中的 @Image{number} 无对应图片，请刷新后重试")
-    if len(temps) != len(keys):
-        raise FilmEditRejected("插入的图片与文本不匹配，请刷新后重试")
-    return _Typed(edit.target, node, tuple(runs), text)
-
-
-def _renumber_group(
-    source: str,
-    film: Film,
-    video: Node,
-    typed: list[_Typed],
-    edited: set[Node],
-    splice: _Splice,
-    photos: _InsertedImages,
-) -> list[tuple[str, str]]:
-    project = film.project
-    listing = references(project, video)
-    count = len(listing)
-    shots = {
-        view: shot
-        for shot in project.kids(video_shots(project, video), "Shot")
-        if (view := shot.reference("view")) is not None
-    }
-    views = {
-        index: shots[reference]
-        for index, item in enumerate(listing)
-        if (reference := item.reference("image")) is not None and reference in shots
-    }
-    texts = written_texts(project, video)
-    by_node = {item.node: item for item in typed}
-    used: dict[int | str, int] = {}
-    for text in texts:
-        item = by_node.get(text)
-        keys = (
-            [run.key for run in item.runs if isinstance(run, _Slot)]
-            if item is not None
-            else [int(number) - 1 for number in IMAGE_NUMBER.findall(text.text)]
-        )
-        for key in keys:
-            used[key] = used.get(key, 0) + 1
-    for index, shot in views.items():
-        item = by_node.get(shot)
-        lead = item is None or item.head.startswith(_VIEW_CITE.format(index + 1))
-        if not lead or used.get(index) != 1:
-            raise FilmEditRejected(_VIEW_LOCKED)
-    added = list(dict.fromkeys(key for key in used if isinstance(key, str)))
-    first_view = min(views, default=count)
-    kept = [index for index in range(count) if index in views or index in used]
-    order: list[int | str] = [
-        *(index for index in kept if index < first_view),
-        *added,
-        *(index for index in kept if index >= first_view),
-    ]
-    final = {key: position for position, key in enumerate(order, start=1)}
-
-    for index in range(count):
-        if index not in final:
-            _remove(splice, source, listing[index])
-    if added:
-        prefix = video.tag.rpartition(":")[0]
-        tag = f"{prefix}:Reference" if prefix else "Reference"
-        lines = [f"<{tag} image={{{photos.reference_for(url)}}}/>" for url in added]
-        if first_view < count:
-            _insert_before(splice, source, listing[first_view], lines)
-        elif listing:
-            _insert_after(splice, source, listing[-1], lines)
-        else:
-            _append(splice, source, video, lines)
-
-    def numbered(key: int | str) -> str:
-        return f"@Image{final[key]}"
-
-    expected: list[tuple[str, str]] = []
-    for text in texts:
-        item = by_node.get(text)
-        if item is not None:
-            assert text.inner is not None, "改过的段在核对时已经确认能就地改"
-            written = "".join(
-                run if isinstance(run, str) else numbered(run.key) for run in item.runs
-            )
-            splice.replace(text.inner, _body(source[slice(*text.inner)], written))
-            expected.append((item.target, written))
-            continue
-        if text in edited or text.inner is None:
-            continue
-        raw = source[slice(*text.inner)]
-        renumbered = IMAGE_NUMBER.sub(lambda found: numbered(int(found.group(1)) - 1), raw)
-        if renumbered == raw:
-            continue
-        if not _writable(source, text):
-            raise FilmEditRejected("该组文本无法在页面调整图号，请告知 AI 导演进行修改")
-        splice.replace(text.inner, renumbered)
-    return expected
+        self.used.add(number)
+        return self._photos.reference_for(self._images[number - 1])
 
 
 class _InsertedImages:
-    def __init__(self, film: Film) -> None:
+    def __init__(self, film: Film, views: dict[str, _View]) -> None:
         project = film.project
         self._project = project
-        views = {
-            view.partition(".")[0]
-            for shot in project.find("Shot")
-            if (view := shot.reference("view")) is not None
-        }
         self._generated: dict[str, str] = {}
         for node in film.image_nodes():
             name = node.attrs["id"]
-            url = film.image_url(f"{name}.image")
+            url = film.image_url(name)
             if url is not None:
                 self._generated.setdefault(url, name)
         self._views = views
@@ -665,20 +545,21 @@ class _InsertedImages:
             if node.parent is project.root
         }
         self._new: list[tuple[str, str]] = []
-        self._inserted: list[str] = []
 
     @property
     def inserted(self) -> tuple[str, ...]:
-        return tuple(self._inserted)
+        """新写进工程文件的照片地址。"""
+
+        return tuple(url for _, url in self._new)
 
     def reference_for(self, url: str) -> str:
-        if url not in self._inserted:
-            self._inserted.append(url)
         generated = self._generated.get(url)
         if generated is not None:
             if generated in self._views:
-                raise FilmEditRejected("机位图仅随选用加入参考图列表，无法直接插入；请在镜头中选用")
-            return f"{generated}.image"
+                raise FilmEditRejected(
+                    "机位图的引用随选用写入镜头开头，无法直接插入；请在镜头中选用"
+                )
+            return image_reference(self._project, generated)
         return self._photo(url)
 
     def _photo(self, url: str) -> str:
@@ -695,18 +576,18 @@ class _InsertedImages:
         return name
 
     def write(self, source: str, splice: _Splice) -> None:
+        """新照片写在文件开头那一串照片之后（没有就写在 import 之后），任何文字都能引用到。"""
+
         if not self._new:
             return
         project = self._project
-        root = project.root.children
-        videos = project.find("ReferenceVideo")
-        before = videos[0].line if videos else None
-        photos = [
-            node
-            for node in project.find("Image", MEDIA_PACKAGE)
-            if node.parent is project.root and (before is None or node.line < before)
-        ]
-        imports = [node for node in root if node.tag == "import"]
+        leading = list(
+            takewhile(
+                lambda node: node.tag == "import" or project.is_a(node, "Image", MEDIA_PACKAGE),
+                project.root.children,
+            )
+        )
+        imports = [node for node in leading if node.tag == "import"]
         media = next(
             (node for node in imports if node.attrs.get("from") == MEDIA_PACKAGE.ref), None
         )
@@ -714,7 +595,7 @@ class _InsertedImages:
         lines = [f'<{prefix}:Image id="{name}" src={_quoted(url)}/>' for name, url in self._new]
         if media is None:
             lines.insert(0, f'<import as="media" from="{MEDIA_PACKAGE.ref}"/>')
-        _insert_after(splice, source, photos[-1] if photos else imports[-1], lines)
+        _insert_after(splice, source, leading[-1], lines)
 
 
 def _resolve(project: Document, target: str) -> Node | None:
@@ -748,10 +629,10 @@ def _editable(source: str, film: Film, node: Node) -> bool:
     return all(film.lines[line].span is not None for line in LINE_REFERENCE.findall(node.text))
 
 
-def _new_text(edit: FilmTextEdit) -> str:
+def _new_text(edit: FilmTextEdit, request: _Request) -> str:
     if edit.text is None:
         raise FilmEditRejected("请提供修改后的文本")
-    text = _clean(edit.text).strip()
+    text = request.written(edit.text).strip()
     if not text:
         raise FilmEditRejected("文本内容不能为空")
     return text
@@ -776,7 +657,9 @@ class _Splice:
         return source
 
 
-def _shot_text(shot: Node, edit: FilmTextEdit) -> tuple[str, list[tuple[str, str]]]:
+def _shot_text(
+    shot: Node, edit: FilmTextEdit, request: _Request
+) -> tuple[str, list[tuple[str, str]]]:
     names = LINE_REFERENCE.findall(shot.text)
     lines = edit.lines
     if edit.parts is None or lines is None or len(edit.parts) != len(lines) + 1:
@@ -789,7 +672,7 @@ def _shot_text(shot: Node, edit: FilmTextEdit) -> tuple[str, list[tuple[str, str
         if not words:
             raise FilmEditRejected("台词内容不能为空")
         said.append((name, words))
-    parts = [_clean(part) for part in edit.parts]
+    parts = [request.written(part) for part in edit.parts]
     body = parts[0] + "".join(
         "{" + name + "}" + part for name, part in zip(names, parts[1:], strict=True)
     )
@@ -936,17 +819,6 @@ def _remove(splice: _Splice, source: str, node: Node) -> None:
         splice.replace((start, stop), "")
 
 
-def _insert_before(splice: _Splice, source: str, node: Node, lines: Sequence[str]) -> None:
-    start, stop = _outer(node)
-    if _alone(source, node):
-        indent = _indent(source, node)
-        splice.insert(
-            _line_of(source, start, stop)[0], "".join(f"{indent}{line}\n" for line in lines)
-        )
-    else:
-        splice.insert(start, "".join(lines))
-
-
 def _insert_after(splice: _Splice, source: str, node: Node, lines: Sequence[str]) -> None:
     start, stop = _outer(node)
     if _alone(source, node):
@@ -970,12 +842,7 @@ def _append(splice: _Splice, source: str, node: Node, lines: Sequence[str]) -> N
         if _alone(source, node)
         else "".join(lines)
     )
-    if node.self_closing:
-        start, stop = _outer(node)
-        head = source[start : stop - 2].rstrip()
-        splice.replace((start + len(head), stop), f">{body}</{node.tag}>")
-        return
-    assert node.inner is not None, "成对标签有整体范围时一定有内容范围"
+    assert node.inner is not None, "只往运行文件的根标签里追加，它一定是成对标签"
     close = node.inner[1]
     line_start = source.rfind("\n", 0, close) + 1
     if line_start > node.inner[0] and not source[line_start:close].strip():

@@ -6,8 +6,14 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from iclip_video.iclip_studio.film.kits import Kit
-from iclip_video.iclip_studio.film.markup import MarkupError, Node, is_reference, parse
-from iclip_video.iclip_studio.film.packages import TEMPLATE, Attr, Package, Tag, ValueType
+from iclip_video.iclip_studio.film.markup import (
+    IMAGE_REFERENCE,
+    MarkupError,
+    Node,
+    is_reference,
+    parse,
+)
+from iclip_video.iclip_studio.film.packages import IMAGE, TEMPLATE, Attr, Package, Tag, ValueType
 from iclip_video.urls import is_http_url
 
 ID: Final = re.compile(r"[\w一-鿿][\w一-鿿-]*")
@@ -206,11 +212,25 @@ def _check_node(document: Document, node: Node, tag: Tag) -> None:
             document.error(node, f"{node.tag} 下的 {child} 要 {low}–{limit} 个，写了 {count} 个")
     if not tag.body and node.has_text:
         document.error(node, f"{node.tag} 不收正文")
+    if tag.cites:
+        _check_cites(document, node)
     name = node.attrs.get("id")
     if name is not None:
         if name in document.nodes or name in document.kits:
             document.error(node, f"名字 {name} 重复")
         document.nodes[name] = node
+
+
+def _check_cites(document: Document, node: Node) -> None:
+    # 和属性引用一样在读到这个节点时解析，后面才定义的节点还没登记，能报「写在后面」；
+    # 空的 @{} 留给内容检查报写法
+    for found in IMAGE_REFERENCE.finditer(node.text):
+        reference = found.group(1)
+        if not reference.strip():
+            continue
+        got = document.type_of(reference, node)
+        if got is not None and got != IMAGE:
+            document.error(node, f"@{{{reference}}} 要「{IMAGE}」，{{{reference}}} 是「{got}」")
 
 
 def _placed(document: Document, node: Node, tag: Tag) -> bool:

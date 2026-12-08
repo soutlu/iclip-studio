@@ -53,8 +53,6 @@ class FilmSetting:
     text: str
     images: tuple[str, ...]
 
-    shared: bool
-
 
 @dataclass(frozen=True, slots=True)
 class FilmLine:
@@ -118,6 +116,9 @@ class FilmLineEdit:
 
 @dataclass(frozen=True, slots=True)
 class FilmTextEdit:
+    """改一段字。``text`` / ``parts`` 里已有的图写 ``@{节点名}``（即 ``FilmFrame.node``），
+    新图写 ``@ImageK``，指 ``images`` 的第 K 张（从 1 起）。"""
+
     target: str
     text: str | None = None
     parts: tuple[str, ...] | None = None

@@ -12,7 +12,7 @@ from iclip_video.iclip_studio.film.kits import (
     VIDEO_KIT,
     VIDEO_SHOTS_SLOT,
 )
-from iclip_video.iclip_studio.film.markup import MarkupError, Node
+from iclip_video.iclip_studio.film.markup import IMAGE_REFERENCE, MarkupError, Node
 from iclip_video.iclip_studio.film.packages import (
     IMAGE,
     PROJECT_MARKUP,
@@ -26,13 +26,14 @@ from iclip_video.iclip_studio.film.packages import (
     SEEDANCE_VARIANTS,
 )
 from iclip_video.iclip_studio.film.prompts import (
-    IMAGE_NUMBER,
     LINE_REFERENCE,
+    cited_names,
+    image_reference,
     is_kit,
-    references,
     render_picture,
     render_video,
     video_shots,
+    view_cite,
     written_texts,
 )
 from iclip_video.iclip_studio.film.script import read_script
@@ -41,6 +42,8 @@ from iclip_video.shot_prompt import format_shot_prompt
 _ANY_MARK: Final = re.compile(r"@image", re.IGNORECASE)
 
 _WRITTEN_MARK: Final = re.compile(r"@image\s*\d*", re.IGNORECASE)
+
+_CITE_START: Final = re.compile(r"@\{")
 
 
 def check(project_source: str, run_source: str | None = None) -> Film | list[str]:
@@ -133,7 +136,7 @@ def _check_content(film: Film, source: str) -> None:
     _check_videos(film)
     if film.errors:
         return
-    _check_numbers(film.project)
+    _check_views(film.project)
 
 
 def _check_script(film: Film, source: str) -> None:
@@ -197,20 +200,23 @@ def _check_marks(film: Film) -> None:
         if not (project.is_a(node, "Value") or project.is_a(node, "Shot")):
             continue
         text = node.text
-        wrong = [
-            _written_mark(text, found.start())
-            for found in _ANY_MARK.finditer(text)
-            if IMAGE_NUMBER.match(text, found.start()) is None
-        ]
-        if wrong:
+        written = [_written_mark(text, found.start()) for found in _ANY_MARK.finditer(text)]
+        if written:
             project.error(
                 node,
-                f"图号 {'、'.join(dict.fromkeys(wrong))} 写错了；"
-                "要写成 @Image 后面直接跟从 1 起的数字，如 @Image1",
+                f"不能直接写 {'、'.join(dict.fromkeys(written))}；"
+                "引用图片写 @{引用}，如 @{网面跑鞋照片}、@{短发女生设定图.image}",
             )
+        if any(_broken_cite(text, found.start()) for found in _CITE_START.finditer(text)):
+            project.error(node, "图片引用 @{ 写错了；要写成 @{引用}，如 @{网面跑鞋照片}")
     for line in film.lines.values():
         if _ANY_MARK.search(line.text):
-            project.error_at(line.line, f"台词 {line.name} 里不能写 @Image")
+            project.error_at(line.line, f"台词 {line.name} 里不能引用图片")
+
+
+def _broken_cite(text: str, start: int) -> bool:
+    found = IMAGE_REFERENCE.match(text, start)
+    return found is None or not found.group(1).strip()
 
 
 def _written_mark(text: str, start: int) -> str:
@@ -227,17 +233,6 @@ def _check_generations(project: Document) -> None:
         if not is_kit(project, project.nodes[reference], kit):
             what = "生图" if kit == PICTURE_KIT else "视频"
             project.error(node, f"{what}的 prompt 要写 {kit} 模板的 text:Render")
-        seen: dict[str, int] = {}
-        for position, item in enumerate(references(project, node), start=1):
-            image = item.reference("image")
-            assert image is not None
-            first = seen.setdefault(image, position)
-            if first != position:
-                project.error(
-                    item,
-                    f"第 {position} 张参考图 {{{image}}} 和第 {first} 张重复了，"
-                    f"去掉第 {position} 张，并修正其它受影响的图片编号",
-                )
 
 
 def _check_shots(film: Film) -> None:
@@ -338,82 +333,46 @@ def _check_videos(film: Film) -> None:
                 )
 
 
-def _check_numbers(project: Document) -> None:
-    nodes = _generation_nodes(project)
-    texts = {node: written_texts(project, node) for node in nodes}
-    for node in nodes:
-        count = len(references(project, node))
-        used = {int(number) for text in texts[node] for number in IMAGE_NUMBER.findall(text.text)}
-        expected = set(range(1, count + 1))
-        if used == expected:
-            continue
-        name = node.attrs["id"]
-        marks = "、".join(f"@Image{number}" for number in sorted(used - expected))
-        if count == 0:
-            project.error(node, f"{name} 没有挂参考图，提示词里不能写图号，写了 {marks}")
-            continue
-        problems = [f"{name} 挂了 {count} 张参考图，提示词里的图号要正好是 @Image1–@Image{count}"]
-        absent = sorted(expected - used)
-        if absent:
-            problems.append(f"没有写 {'、'.join(f'@Image{number}' for number in absent)}")
-        if marks:
-            problems.append(f"{marks} 没有对应的参考图")
-        project.error(node, "；".join(problems))
-    for value in project.find("Value"):
-        if not IMAGE_NUMBER.search(value.text):
-            continue
-        users = [node.attrs["id"] for node in nodes if value in texts[node]]
-        if len(users) != 1:
-            where = f"：{'、'.join(users)}" if users else ""
-            project.error(
-                value,
-                f"{value.attrs['id']} 里写了图号，要正好用在一个生成节点里，"
-                f"现在用在了 {len(users)} 个{where}",
-            )
-    _check_listed_views(project, texts)
+def _check_views(project: Document) -> None:
+    """视频的文字里，机位图只能在它自己那一镜开头写一次「参考@{…}，」；生图节点的文字不受限。"""
 
-
-def _check_listed_views(project: Document, texts: dict[Node, list[Node]]) -> None:
     views: dict[str, tuple[Node, Node, int]] = {}
     for shots in project.find("Shots"):
         for number, shot in enumerate(project.kids(shots, "Shot"), start=1):
             view = shot.reference("view")
             if view is not None:
-                views.setdefault(view, (shots, shot, number))
+                views.setdefault(view.partition(".")[0], (shots, shot, number))
     for video in _videos(project):
         name = video.attrs["id"]
         own = video_shots(project, video)
-        for position, item in enumerate(references(project, video), start=1):
-            image = item.reference("image")
-            if image not in views:
-                continue
+        written: dict[str, int] = {}
+        for text in written_texts(project, video):
+            for image in cited_names(text.text):
+                if image not in views:
+                    continue
+                written[image] = written.get(image, 0) + 1
+                holder, shot, number = views[image]
+                if holder is not own and written[image] == 1:
+                    project.error(
+                        text,
+                        f"{{{shot.reference('view')}}} 是 {holder.attrs['id']} 第 {number} 镜的机位图，"
+                        f"那一镜不在视频 {name} 里",
+                    )
+        for image, count in written.items():
             holder, shot, number = views[image]
             if holder is not own:
-                project.error(
-                    item,
-                    f"{{{image}}} 是 {holder.attrs['id']} 第 {number} 镜的机位图，"
-                    f"那一镜不在视频 {name} 里",
-                )
                 continue
-            cite = f"参考@Image{position}，"
-            cited = shot.text.startswith(cite)
-            if not cited:
-                project.error(
-                    shot,
-                    f"{{{image}}} 在视频 {name} 的参考图里排第 {position}，"
-                    f"这一镜正文要以「{cite}」开头",
-                )
-            written = sum(
-                int(found) == position
-                for text in texts[video]
-                for found in IMAGE_NUMBER.findall(text.text)
+            reference = shot.reference("view")
+            assert reference is not None
+            cite = view_cite(reference)
+            message = (
+                f"{{{reference}}} 是第 {number} 镜的机位图，只在那一镜开头写一次「{cite}」，"
+                f"现在写了 {count} 次"
             )
-            if written != 1 and (cited or written != 0):
-                project.error(
-                    video,
-                    f"@Image{position} 是第 {number} 镜的机位图，只在那一镜开头写一次，"
-                    f"现在写了 {written} 次",
-                )
+            if count != 1:
+                project.error(video, message)
+            elif not shot.text.startswith(cite):
+                project.error(shot, message)
 
 
 def _check_run(film: Film, source: str) -> None:
@@ -463,44 +422,41 @@ def _check_limits(film: Film) -> None:
     for node in _generation_nodes(project):
         tag = project.declared(node)
         assert tag.generation is not None
+        name = node.attrs["id"]
         if _is_picture(project, node):
-            text = render_picture(film, node).text
+            picture = render_picture(film, node)
+            text, images = picture.text, picture.images
             trim = "描述"
             blank = not text.strip()
         else:
             group = render_video(film, node)
-            text = format_shot_prompt(group)
+            text, images = format_shot_prompt(group), group.images
             trim = "设定"
             blank = not group.global_settings.strip()
         if blank:
-            project.error(node, f"{node.attrs['id']} 的{trim}是空的，请补上")
-        count = len(references(project, node))
+            project.error(node, f"{name} 的{trim}是空的，请补上")
         limits = tag.generation
         if len(text) > limits.max_prompt_chars:
             project.error(
                 node,
-                f"{node.attrs['id']} 的提示词有 {len(text)} 字，"
+                f"{name} 的提示词有 {len(text)} 字，"
                 f"超过 {limits.max_prompt_chars} 字，请精简它的{trim}",
             )
-        if count > limits.max_references:
+        if len(images) > limits.max_references:
             most = limits.max_references
             project.error(
-                node,
-                f"{node.attrs['id']} 的参考图有 {count} 张，超过 {most} 张，"
-                f"减到 {most} 张以内，并修正其它受影响的图片编号",
+                node, f"{name} 引用了 {len(images)} 张图片，超过 {most} 张，减到 {most} 张以内"
             )
-        earlier: dict[str, tuple[int, str]] = {}
-        for position, item in enumerate(references(project, node), start=1):
-            image = item.reference("image")
-            url = film.image_url(image)
-            if image is None or url is None:
+        earlier: dict[str, str] = {}
+        for item in images:
+            if item.url is None:
                 continue
-            first_position, first = earlier.setdefault(url, (position, image))
-            if first_position != position:
+            first = earlier.setdefault(item.url, item.image)
+            if first != item.image:
                 project.error(
-                    item,
-                    f"第 {position} 张参考图 {{{image}}} 和第 {first_position} 张 {{{first}}} 重复了，"
-                    f"去掉第 {position} 张，并修正其它受影响的图片编号",
+                    node,
+                    f"{{{image_reference(project, first)}}} 和 "
+                    f"{{{image_reference(project, item.image)}}} 是同一张图片，{name} 只引用其中一个",
                 )
 
 

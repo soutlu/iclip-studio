@@ -14,6 +14,9 @@ HEADER_TARGET: Final = "icml"
 
 _REFERENCE_MARK: Final = "␞ref:"
 
+# 正文里引用图片的写法 @{引用}，花括号里的写法与属性引用相同
+IMAGE_REFERENCE: Final = re.compile(r"@\{([^{}]*)\}")
+
 _USING: Final = re.compile(r'using="([^"]+)"')
 
 _RAW_OPENING: Final = re.compile(rf"<{SCRIPT_TAG}[\s/>]")
@@ -275,4 +278,4 @@ def _tag_to_xml(source: str, start: int, stop: int) -> str:
     return "".join(out)
 
 
-__all__ = ["HEADER_TARGET", "MarkupError", "Node", "is_reference", "parse"]
+__all__ = ["HEADER_TARGET", "IMAGE_REFERENCE", "MarkupError", "Node", "is_reference", "parse"]

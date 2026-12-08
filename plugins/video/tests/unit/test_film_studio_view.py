@@ -43,11 +43,6 @@ PAIRED_USE = changed(
     '<use output="view04.image" image={view04-v1}/>',
     '<use output="view04.image" image={view04-v1}></use>',
 )
-PAIRED_REFERENCE = changed(
-    FILM,
-    "<seedance:Reference image={view03.image}/>",
-    "<seedance:Reference image={view03.image}></seedance:Reference>",
-)
 _RUN_LINES = RUN.splitlines(keepends=True)
 _RUN_IMAGES = [line for line in _RUN_LINES if "<media:Image " in line]
 _RUN_USES = [line for line in _RUN_LINES if "<use " in line]
@@ -164,16 +159,30 @@ def test_a_generated_image_carries_its_prompt_with_the_references_in_place() -> 
 def test_settings_follow_the_video_prompt_and_are_named_by_the_slot() -> None:
     made, later = groups()
 
-    assert [(i.kind, i.target, i.label, i.shared) for i in made.settings] == [
-        ("shooting", "value:videoCapture", "拍摄与剪辑", True),
-        ("element", "value:video01ModelA", "人物", False),
-        ("element", "value:video01ModelB", "人物", False),
-        ("element", "value:video01Shoe", "产品", False),
-        ("element", "value:video01Setting", "场景", False),
-        ("voice", "value:模特A声音", "声音", True),
-        ("voice", "value:模特B声音", "声音", False),
+    assert [(i.kind, i.target, i.label) for i in made.settings] == [
+        ("shooting", "value:videoCapture", "拍摄与剪辑"),
+        ("element", "value:video01ModelA", "人物"),
+        ("element", "value:video01ModelB", "人物"),
+        ("element", "value:video01Shoe", "产品"),
+        ("element", "value:video01Setting", "场景"),
+        ("voice", "value:模特A声音", "声音"),
+        ("voice", "value:模特B声音", "声音"),
     ]
     assert [i.label for i in later.settings] == ["拍摄与剪辑", "人物", "产品", "场景", "声音"]
+
+
+def test_settings_and_shots_show_the_images_by_the_numbers_of_their_group() -> None:
+    made, later = groups()
+
+    assert made.settings[2].text == "模特B，长相、发型和服装参考 @Image3。"
+    assert later.settings[2].text == (
+        "SOLE_STRETCHY 鞋款，外观参考 @Image3（侧面）、@Image4（鞋头）、@Image5（鞋底）。"
+    )
+    assert [s.parts[0].partition("，")[0] for s in later.shots] == [
+        "参考@Image7",
+        "参考@Image8",
+        "参考@Image9",
+    ]
 
 
 def test_shots_carry_their_lines_with_the_speaker_from_the_script() -> None:
@@ -406,34 +415,12 @@ def test_a_half_written_choice_still_passes_and_blocks_its_group_until_it_is_rep
     (
         pytest.param("view04", VIEW04_V2, FILM, PAIRED_USE, id="switch-a-paired-use"),
         pytest.param("view04", None, FILM, PAIRED_USE, id="clear-a-paired-use"),
-        pytest.param("view03", None, PAIRED_REFERENCE, RUN, id="clear-a-paired-reference"),
     ),
 )
 def test_a_choice_written_as_a_tag_pair_is_rewritten_like_a_self_closing_one(
     node: str, url: str | None, project: str, run: str
 ) -> None:
     assert _choose(node, url, project, run) == _choose(node, url)
-
-
-def test_a_view_chosen_between_two_references_on_one_line_goes_between_them() -> None:
-    one_line = changed(
-        FILM_NO_VIEW04,
-        "<seedance:Reference image={scene.image}/>\n    <seedance:Reference image={view05.image}/>",
-        "<seedance:Reference image={scene.image}/><seedance:Reference image={view05.image}/>",
-    )
-
-    chosen = dict(_choose("view04", VIEW04, one_line, RUN_NO_VIEW04))
-
-    assert [
-        (f.node, f.number) for f in groups(chosen[FILM_PATH], chosen[RUN_PATH])[1].frames[5:]
-    ] == [
-        ("scene", 6),
-        ("view04", 7),
-        ("view05", 8),
-        ("view06", 9),
-        ("view01", None),
-        ("personB", None),
-    ]
 
 
 @pytest.mark.parametrize(
@@ -466,27 +453,25 @@ def test_choosing_a_view_past_the_prompt_limit_is_refused() -> None:
 
 
 def test_choosing_a_view_past_the_reference_limit_is_refused() -> None:
+    # 没选 view04 时 video02 引用 8 张，再引用 22 张照片正好 30 张，选用 view04 就超了
     extras = range(9, VIDEO_MAX_REFERENCES + 1)
-    last = "    <seedance:Reference image={view06.image}/>\n"
     full = changed(
         changed(
-            changed(
-                FILM_NO_VIEW04,
-                '  <media:Image id="shoeSolePhoto"',
-                "".join(
-                    f'  <media:Image id="extra{n}" src="https://cdn.test/uploads/extra{n}.jpg"/>\n'
-                    for n in extras
-                )
-                + '  <media:Image id="shoeSolePhoto"',
-            ),
-            last,
-            last + "".join(f"    <seedance:Reference image={{extra{n}}}/>\n" for n in extras),
+            FILM_NO_VIEW04,
+            '  <media:Image id="shoeSolePhoto"',
+            "".join(
+                f'  <media:Image id="extra{n}" src="https://cdn.test/uploads/extra{n}.jpg"/>\n'
+                for n in extras
+            )
+            + '  <media:Image id="shoeSolePhoto"',
         ),
-        '<text:Value id="video02Setting">纽约红砖街区参考 @Image6。',
-        f'<text:Value id="video02Setting">纽约红砖街区参考 @Image6，'
-        f"另见 {'、'.join(f'@Image{n}' for n in extras)}。",
+        '<text:Value id="video02Setting">纽约红砖街区参考 @{scene.image}。',
+        f'<text:Value id="video02Setting">纽约红砖街区参考 @{{scene.image}}，'
+        f"另见 {'、'.join(f'@{{extra{n}}}' for n in extras)}。",
     )
 
+    numbered = [f for f in groups(full, RUN_NO_VIEW04)[1].frames if f.number is not None]
+    assert len(numbered) == VIDEO_MAX_REFERENCES
     with pytest.raises(FilmEditRejected, match=str(VIDEO_MAX_REFERENCES)):
         _choose("view04", VIEW04, full, RUN_NO_VIEW04)
 
@@ -557,8 +542,8 @@ def test_the_aspect_ratio_keeps_the_quotes_it_was_written_with() -> None:
 
     assert (
         q_up is not None
-        and "duration=\"15\" aspect-ratio='1:1'>" in q_up
-        and 'duration="18" aspect-ratio="1:1">' in q_up
+        and "duration=\"15\" aspect-ratio='1:1'/>" in q_up
+        and 'duration="18" aspect-ratio="1:1"/>' in q_up
     )
 
 

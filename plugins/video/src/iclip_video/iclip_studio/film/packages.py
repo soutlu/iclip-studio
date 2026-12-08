@@ -43,6 +43,9 @@ class Tag:
 
     body: bool = False
 
+    # 正文里可以写 @{引用} 引用图片
+    cites: bool = False
+
     output: tuple[str, ValueType] | None = None
 
     top: bool = True
@@ -91,7 +94,7 @@ TEXT_PACKAGE: Final = Package(
     "@iclip/text",
     1,
     (
-        Tag("Value", (Attr("id", "id"),), body=True, output=("", TEXT)),
+        Tag("Value", (Attr("id", "id"),), body=True, cites=True, output=("", TEXT)),
         Tag(
             "Render",
             (Attr("id", "id"), Attr("template", "ref", type=TEMPLATE)),
@@ -129,6 +132,7 @@ DIRECTOR_PACKAGE: Final = Package(
                 Attr("view", "ref", required=False, type=IMAGE),
             ),
             body=True,
+            cites=True,
             top=False,
         ),
     ),
@@ -136,7 +140,7 @@ DIRECTOR_PACKAGE: Final = Package(
 
 GPT_IMAGE_PACKAGE: Final = Package(
     "@iclip/gpt-image",
-    1,
+    2,
     (
         Tag(
             "Image",
@@ -146,17 +150,15 @@ GPT_IMAGE_PACKAGE: Final = Package(
                 Attr("aspect-ratio", "enum", values=GPT_IMAGE_ASPECTS),
                 Attr("resolution", "enum", values=GPT_IMAGE_RESOLUTIONS),
             ),
-            {"Reference": (0, None)},
             output=("image", IMAGE),
             generation=Generation(GPT_IMAGE_MODEL, IMAGE_MAX_REFERENCES, MAX_PROMPT_CHARS),
         ),
-        Tag("Reference", (Attr("image", "ref", type=IMAGE),), top=False),
     ),
 )
 
 SEEDANCE_PACKAGE: Final = Package(
     "@iclip/seedance",
-    1,
+    2,
     (
         Tag(
             "ReferenceVideo",
@@ -167,11 +169,9 @@ SEEDANCE_PACKAGE: Final = Package(
                 Attr("duration", "int"),
                 Attr("aspect-ratio", "enum", values=VIDEO_ASPECTS),
             ),
-            {"Reference": (0, None)},
             output=("video", VIDEO),
             generation=Generation("", VIDEO_MAX_REFERENCES, MAX_PROMPT_CHARS),
         ),
-        Tag("Reference", (Attr("image", "ref", type=IMAGE),), top=False),
     ),
 )
 

@@ -8,11 +8,9 @@ from tests.helpers.film import FILM, RUN, at, changed, fault, line_of, problems
 _SCRIPT = FILM[
     FILM.index('  <script id="lines">') : FILM.index("  </script>\n") + len("  </script>\n")
 ]
-_VIEW01 = FILM[
-    FILM.index('  <gpt:Image id="view01"') : FILM.index("  </gpt:Image>\n")
-    + len("  </gpt:Image>\n")
-]
-_S6 = "纽约红砖街区参考 @Image6。</text:Value>"
+_S6 = "纽约红砖街区参考 @{scene.image}。</text:Value>"
+_V1_SETTING = '<text:Value id="video01Setting">纽约红砖街区参考 @{scene.image}。'
+_V2_SETTING = '<text:Value id="video02Setting">纽约红砖街区参考 @{scene.image}。'
 _BLANK_VIDEO = (
     '  <text:Value id="blankCapture"></text:Value>\n'
     '  <film:Shots id="blankShots"><film:Shot start="0.0" end="4.0">街景。</film:Shot></film:Shots>\n'
@@ -32,13 +30,15 @@ def _emptied(source: str, *names: str) -> str:
     return source
 
 
-def _more_photos(source: str, count: int, tag: str) -> tuple[str, str]:
+def _more_photos(source: str, count: int) -> tuple[str, str]:
+    """在开头加 ``count`` 张照片，返回新文件和依次引用它们的一段字。"""
+
     photos = "".join(
         f'  <media:Image id="多图{n}" src="https://cdn.test/more-{n}.png"/>\n' for n in range(count)
     )
     return (
         changed(source, "\n  <!-- 二、全片设定 -->", f"\n{photos}\n  <!-- 二、全片设定 -->"),
-        "".join(f"    <{tag} image={{多图{n}}}/>\n" for n in range(count)),
+        "、".join(f"@{{多图{n}}}" for n in range(count)),
     )
 
 
@@ -49,67 +49,28 @@ def _more_photos(source: str, count: int, tag: str) -> tuple[str, str]:
             fault(
                 _S6,
                 f"纽约红砖街区参考 {w}。</text:Value>",
-                f"图号 {w} 写错了",
+                f"不能直接写 {w}；引用图片写 @{{引用}}",
                 anchor='<text:Value id="view01Setting">',
-                id=f"图号写成 {w}",
+                id=f"直接写了 {w}",
             )
-            for w in ("@Image", "@Image0", "@Image06", "@Image 6", "@image6", "@IMAGE6")
+            for w in ("@Image1", "@Image", "@Image 6", "@image6", "@IMAGE6")
         ),
         fault(
+            ">参考@{view01.image}，中景",
             ">参考@Image8，中景",
-            ">参考@image8，中景",
-            "图号 @image8 写错了",
+            "不能直接写 @Image8",
             anchor='<film:Shot start="0.0" end="6.0"',
-            id="镜头正文里的图号写成小写",
+            id="镜头正文里直接写了 @Image",
         ),
-        fault(
-            _S6,
-            "纽约红砖街区。</text:Value>",
-            "没有写 @Image6",
-            anchor='<gpt:Image id="view01"',
-            id="少写了一个图号",
-        ),
-        fault(
-            _S6,
-            "纽约红砖街区参考 @Image7。</text:Value>",
-            "@Image7 没有对应的参考图",
-            anchor='<gpt:Image id="view01"',
-            id="图号超出了列表",
-        ),
-        fault(
-            "神情轻松。</text:Value>",
-            "神情轻松，参考 @Image1。</text:Value>",
-            "不能写图号",
-            anchor='<gpt:Image id="personB"',
-            id="没挂参考图却写了图号",
-        ),
-        fault(
-            ">参考@Image10，硬切",
-            ">参考@Image11，硬切",
-            "@Image11 没有对应的参考图",
-            anchor='<seedance:ReferenceVideo id="video01"',
-            id="视频的镜头正文也算",
-        ),
-        fault(
-            '<text:Set name="person" text={video02ModelA}/>',
-            '<text:Set name="person" text={video01ModelA}/>',
-            "现在用在了 2 个",
-            anchor='<text:Value id="video01ModelA">',
-            id="带图号的文字给两个节点用",
-        ),
-        fault(
-            '<text:Set name="person" text={video02ModelA}/>',
-            '<text:Set name="person" text={video01ModelA}/>',
-            "现在用在了 0 个",
-            anchor='<text:Value id="video02ModelA">',
-            id="带图号的文字没用上",
-        ),
-        fault(
-            "  <!-- view02：",
-            _VIEW01.replace('id="view01"', 'id="view01Copy"') + "\n  <!-- view02：",
-            "现在用在了 2 个：view01、view01Copy",
-            anchor='<text:Value id="view01Subject">',
-            id="一个 Render 给两个节点用",
+        *(
+            fault(
+                _S6,
+                f"纽约红砖街区参考 {w}。</text:Value>",
+                "图片引用 @{ 写错了；要写成 @{引用}",
+                anchor='<text:Value id="view01Setting">',
+                id=f"引用写成 {w}",
+            )
+            for w in ("@{scene.image", "@{}", "@{ }")
         ),
         fault(
             'end="12.0" view={view02.image}>',
@@ -119,18 +80,27 @@ def _more_photos(source: str, count: int, tag: str) -> tuple[str, str]:
             id="一张机位图给两个镜头用",
         ),
         fault(
-            ">参考@Image8，中景，平视，",
-            ">中景，平视，参考@Image8，",
-            "以「参考@Image8，」开头",
+            ">参考@{view01.image}，中景，平视，",
+            ">中景，平视，参考@{view01.image}，",
+            "{view01.image} 是第 1 镜的机位图，只在那一镜开头写一次「参考@{view01.image}，」，"
+            "现在写了 1 次",
             anchor='<film:Shot start="0.0" end="6.0"',
             id="机位图的引用没写在开头",
         ),
         fault(
-            "纽约红砖街区参考 @Image7。</text:Value>",
-            "纽约红砖街区参考 @Image7，光线与 @Image8 一致。</text:Value>",
-            "只在那一镜开头写一次",
+            _V1_SETTING,
+            '<text:Value id="video01Setting">纽约红砖街区参考 @{scene.image}，光线与 @{view01.image} 一致。',
+            "{view01.image} 是第 1 镜的机位图，只在那一镜开头写一次「参考@{view01.image}，」，"
+            "现在写了 2 次",
             anchor='<seedance:ReferenceVideo id="video01"',
-            id="机位图的图号写在别处",
+            id="机位图在别处又引用了一次",
+        ),
+        fault(
+            _V2_SETTING,
+            '<text:Value id="video02Setting">纽约红砖街区参考 @{scene.image}，光线与 @{view01.image} 一致。',
+            "{view01.image} 是 video01Shots 第 1 镜的机位图，那一镜不在视频 video02 里",
+            anchor='<text:Value id="video02Setting">',
+            id="引用了别的视频的机位图",
         ),
         fault(
             '<film:Shot start="0.0" end="6.0"',
@@ -151,7 +121,7 @@ def _more_photos(source: str, count: int, tag: str) -> tuple[str, str]:
             id="结束不晚于开始",
         ),
         fault(
-            ">参考@Image10，硬切，近景，平视。模特B低头看了看模特A的鞋，抬头对着镜头笑。她说：{match}<",
+            ">参考@{view03.image}，硬切，近景，平视。模特B低头看了看模特A的鞋，抬头对着镜头笑。她说：{match}<",
             ">{match}<",
             "镜头正文是空的",
             anchor='<film:Shot start="12.0"',
@@ -228,33 +198,20 @@ def test_one_reference_or_shot_fault_is_reported_on_its_line(
     assert any(p.startswith(prefix) and frag in p for p in found), (frag, found)
 
 
-def test_a_mistyped_view_number_is_not_also_counted_as_unwritten() -> None:
-    typo = changed(FILM, "参考@Image8，", "参考@Image88，")
-    found = problems(typo, None)
+def test_a_view_cited_in_another_video_is_its_only_problem() -> None:
+    moved = changed(FILM, "参考@{view06.image}，硬切", "参考@{view03.image}，硬切")
 
-    assert len(found) == 2, found
-    assert any(
-        p.startswith(f"film.icml 第 {line_of(typo, '<seedance:ReferenceVideo id="video01"')} 行：")
-        and "@Image88" in p
-        for p in found
-    )
-    assert any(
-        p.startswith(f"film.icml 第 {line_of(typo, '参考@Image88，')} 行：")
-        and "参考@Image8，" in p
-        for p in found
-    )
+    assert problems(moved, None) == [
+        at(
+            moved,
+            "参考@{view03.image}，硬切，全景",
+            "{view03.image} 是 video01Shots 第 3 镜的机位图，那一镜不在视频 video02 里",
+        )
+    ]
 
 
-def test_a_listed_view_must_belong_to_a_shot_of_that_video() -> None:
-    moved = changed(
-        FILM,
-        "    <seedance:Reference image={view06.image}/>\n  </seedance:ReferenceVideo>\n</icml>",
-        "    <seedance:Reference image={view03.image}/>\n  </seedance:ReferenceVideo>\n</icml>",
-    )
-
-    assert (
-        len(problems(moved, None)) == 1 and "那一镜不在视频 video02 里" in problems(moved, None)[0]
-    )
+def test_a_picture_may_cite_a_view_written_before_it() -> None:
+    assert "红砖墙和光线与 @{view01.image} 保持一致" in FILM and problems(FILM, None) == []
 
 
 def test_the_duration_range_is_checked_against_the_shots_not_the_written_duration() -> None:
@@ -281,69 +238,70 @@ def test_every_video_in_a_file_has_the_same_aspect_ratio() -> None:
     assert any("所有视频的画幅要相同" in p for p in problems(tall))
 
 
-def test_an_image_takes_at_most_ten_references() -> None:
-    img11, img_refs = _more_photos(FILM, 5, "gpt:Reference")
+def test_an_image_takes_at_most_ten_cited_images() -> None:
+    # view01 引用 6 张，再引用 5 张新照片是 11 张；同一张引用两次只算一张
+    img11, cites = _more_photos(FILM, 5)
     img11 = changed(
-        changed(
-            img11,
-            "    <gpt:Reference image={scene.image}/>\n  </gpt:Image>\n\n  <!-- view02",
-            "    <gpt:Reference image={scene.image}/>\n"
-            + img_refs
-            + "  </gpt:Image>\n\n  <!-- view02",
-        ),
-        "纽约红砖街区参考 @Image6。",
-        "纽约红砖街区参考 @Image6；" + "、".join(f"@Image{n}" for n in range(7, 12)) + "。",
+        img11,
+        "纽约红砖街区参考 @{scene.image}。",
+        f"纽约红砖街区参考 @{{scene.image}}；{cites}；@{{多图0}}。",
     )
+    view01 = '<gpt:Image id="view01"'
 
-    assert len(problems(img11, None)) == 1 and "超过 10 张" in problems(img11, None)[0]
+    assert problems(img11, None) == [
+        at(img11, view01, "view01 引用了 11 张图片，超过 10 张，减到 10 张以内")
+    ]
+    img10, cites = _more_photos(FILM, 4)
+    img10 = changed(img10, "街区参考 @{scene.image}。", f"街区参考 @{{scene.image}}；{cites}。")
+    assert problems(img10, None) == []
 
 
-def test_a_video_takes_at_most_thirty_references() -> None:
-    vid31, vid_refs = _more_photos(FILM, 21, "seedance:Reference")
-    vid31 = changed(
-        changed(
+def test_a_video_takes_at_most_thirty_cited_images() -> None:
+    # video01 引用 10 张，再引用 21 张新照片是 31 张
+    vid31, cites = _more_photos(FILM, 21)
+    vid31 = changed(vid31, _V1_SETTING, f"{_V1_SETTING}{cites}。")
+
+    assert problems(vid31, None) == [
+        at(
             vid31,
-            "    <seedance:Reference image={view03.image}/>\n",
-            "    <seedance:Reference image={view03.image}/>\n" + vid_refs,
-        ),
-        "纽约红砖街区参考 @Image7。",
-        "纽约红砖街区参考 @Image7；" + "、".join(f"@Image{n}" for n in range(11, 32)) + "。",
-    )
-
-    assert len(problems(vid31, None)) == 1 and "超过 30 张" in problems(vid31, None)[0]
+            '<seedance:ReferenceVideo id="video01"',
+            "video01 引用了 31 张图片，超过 30 张，减到 30 张以内",
+        )
+    ]
 
 
-def test_two_given_photos_with_one_address_are_reported_on_the_later_reference() -> None:
-    doubled, dbl_refs = _more_photos(FILM, 2, "seedance:Reference")
+def test_two_given_photos_with_one_address_cited_by_one_node_are_reported_at_that_node() -> None:
+    doubled, cites = _more_photos(FILM, 2)
     doubled = changed(
-        changed(
-            changed(doubled, "https://cdn.test/more-1.png", "https://cdn.test/more-0.png"),
-            "    <seedance:Reference image={view03.image}/>\n",
-            "    <seedance:Reference image={view03.image}/>\n" + dbl_refs,
-        ),
-        "纽约红砖街区参考 @Image7。",
-        "纽约红砖街区参考 @Image7；@Image11、@Image12。",
+        changed(doubled, "https://cdn.test/more-1.png", "https://cdn.test/more-0.png"),
+        _V1_SETTING,
+        f"{_V1_SETTING}{cites}。",
     )
 
-    assert (
-        len(problems(doubled, None)) == 1
-        and "第 12 张参考图 {多图1} 和第 11 张 {多图0} 重复" in problems(doubled, None)[0]
-    )
+    assert problems(doubled, None) == [
+        at(
+            doubled,
+            '<seedance:ReferenceVideo id="video01"',
+            "{多图0} 和 {多图1} 是同一张图片，video01 只引用其中一个",
+        )
+    ]
 
 
-def test_references_that_share_an_address_only_through_the_run_file_are_reported_with_it() -> None:
+def test_images_that_share_an_address_only_through_the_run_file_are_reported_with_it() -> None:
     dup_run = changed(
         RUN,
         '<use output="view02.image" image={view02-v1}/>',
         '<use output="view02.image" image={view01-v1}/>',
     )
 
-    assert (
-        len(problems(FILM, dup_run)) == 1
-        and "第 9 张参考图 {view02.image} 和第 8 张 {view01.image} 重复"
-        in problems(FILM, dup_run)[0]
-        and problems(FILM, None) == []
-    )
+    assert problems(FILM, None) == []
+    assert problems(FILM, dup_run) == [
+        at(
+            FILM,
+            '<seedance:ReferenceVideo id="video01"',
+            "{view01.image} 和 {view02.image} 是同一张图片，video01 只引用其中一个",
+        )
+    ]
 
 
 def test_a_picture_prompt_longer_than_the_model_takes_is_reported() -> None:

@@ -198,8 +198,8 @@ def test_saving_the_run_file_alone_checks_each_use(
         ),
         pytest.param(
             '<import as="media" from="@iclip/media@1"/>',
-            '<import as="media" from="@iclip/media@1"/><import as="gpt" from="@iclip/gpt-image@1"/>',
-            "没有这个包：@iclip/gpt-image@1",
+            '<import as="media" from="@iclip/media@1"/><import as="gpt" from="@iclip/gpt-image@2"/>',
+            "没有这个包：@iclip/gpt-image@2",
             id="引入了运行文件不能用的包",
         ),
         pytest.param(
@@ -284,6 +284,49 @@ def test_a_missing_reference_is_split_out_without_a_url() -> None:
         (6, False),
     ]
     assert not any(isinstance(r, str) and "@Image" in r for r in pic.runs)
+
+
+def test_one_text_used_by_two_nodes_is_numbered_by_each_of_them() -> None:
+    # view01Setting 也填进 video01 的场景槽：scene 在 view01 里排第 6，在 video01 里排第 7
+    shared = changed(
+        project_of("both"),
+        '<text:Set name="setting" text={video01Setting}/>',
+        '<text:Set name="setting" text={view01Setting}/>',
+    )
+    film = checked(shared)
+
+    picture = render_picture(film, film.project.nodes["view01"])
+    group = render_video(film, film.project.nodes["video01"])
+
+    assert "纽约红砖街区参考 @Image6。" in picture.text and picture.images[5].image == "scene"
+    assert "纽约红砖街区参考 @Image7。" in group.global_settings
+    assert group.images[6].image == "scene"
+
+
+def test_images_are_numbered_by_their_first_citation_and_a_repeat_keeps_its_number() -> None:
+    # 在 view02 主体前面先引用 view01，它就排第 1；场景里再引用一次仍是 @Image1
+    first_view = changed(
+        project_of("both"),
+        "模特A的小腿和双脚，裤装参考 @{modelAFullBodyPhoto}；她脚上的 SOLE_STRETCHY 鞋款，外观参考 @{shoeSidePhoto}（侧面）、@{shoeSolePhoto}（鞋底）",
+        "站位与 @{view01.image} 一致；模特A的小腿和双脚，裤装参考 @{modelAFullBodyPhoto}；她脚上的 SOLE_STRETCHY 鞋款，外观参考 @{shoeSidePhoto}（侧面）、@{shoeSolePhoto}（鞋底）",
+    )
+    film = checked(first_view)
+
+    pic = render_picture(film, film.project.nodes["view02"])
+
+    assert [i.image for i in pic.images] == [
+        "view01",
+        "modelAFullBodyPhoto",
+        "shoeSidePhoto",
+        "shoeSolePhoto",
+        "scene",
+    ]
+    assert "站位与 @Image1 一致；模特A的小腿和双脚，裤装参考 @Image2；" in pic.text
+    assert "人行道参考 @Image5，红砖墙和光线与 @Image1 保持一致。" in pic.text
+    assert list(pic.image_urls) == [
+        GENERATED["view01"],
+        *EXPECTED["images"]["view02"]["input_str_list"][:4],
+    ]
 
 
 def test_a_video_request_copies_the_shot_times_and_the_list_as_it_is() -> None:
