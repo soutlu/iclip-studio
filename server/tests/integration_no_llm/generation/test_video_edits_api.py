@@ -280,31 +280,32 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
 ) -> None:
     owner = await make_principal(engine, "generation:submit")
     long_take = await seed_take(engine, owner=owner.user_id, duration_ms=40000)
+    longer_take = await seed_take(engine, owner=owner.user_id, duration_ms=50000)
     short_measured = await seed_take(engine, owner=owner.user_id, duration_ms=6000, shot_index=3)
     short_unmeasured = await seed_take(engine, owner=owner.user_id, duration_ms=None)
     world = await build_world(engine, durations=DURATIONS_MS)
 
     async with world.client(owner) as http:
         edit_cases = [
-            ("vendor-a-seedance-2-5", 1000, 5000, True),
-            ("vendor-a-seedance-2-5", 0, 30000, True),
-            ("vendor-a-seedance-2-5", 1000, 4999, False),
-            ("vendor-a-seedance-2-5", 0, 30001, False),
-            ("vendor-a-seedance-2-5", 36000, 40050, True),
-            ("vendor-a-seedance-2-5", 36001, 40050, False),
-            ("vendor-a-seedance-2-5-flash", 1000, 5000, True),
-            ("vendor-a-seedance-2-5-flash", 1001, 5000, False),
-            ("wan3.0-video", 1000, 2000, True),
-            ("wan3.0-video", 0, 15000, True),
-            ("wan3.0-video", 1000, 1999, False),
-            ("wan3.0-video", 0, 15001, False),
+            (long_take, "vendor-a-seedance-2-5", 1000, 5000, True),
+            (long_take, "vendor-a-seedance-2-5", 0, 30000, True),
+            (long_take, "vendor-a-seedance-2-5", 1000, 4999, False),
+            (long_take, "vendor-a-seedance-2-5", 0, 30001, False),
+            (long_take, "vendor-a-seedance-2-5", 36000, 40050, True),
+            (long_take, "vendor-a-seedance-2-5", 36001, 40050, False),
+            (long_take, "vendor-a-seedance-2-5-flash", 1000, 5000, True),
+            (long_take, "vendor-a-seedance-2-5-flash", 1001, 5000, False),
+            (longer_take, "happywan", 1000, 3000, True),
+            (longer_take, "happywan", 0, 45000, True),
+            (longer_take, "happywan", 1000, 2999, False),
+            (longer_take, "happywan", 0, 45001, False),
         ]
-        for model, start_ms, end_ms, ok in edit_cases:
+        for take, model, start_ms, end_ms, ok in edit_cases:
             r = await http.post(
                 "/generations/video-edits",
                 json={
                     **EDIT_BODY,
-                    "source_job_id": str(long_take.id),
+                    "source_job_id": str(take.id),
                     "model": model,
                     "range_start_ms": start_ms,
                     "range_end_ms": end_ms,
@@ -326,11 +327,11 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
             ("vendor-a-seedance-2-5", 30, True),
             ("vendor-a-seedance-2-5", 3, False),
             ("vendor-a-seedance-2-5", 31, False),
-            ("wan3.0-video", 2, True),
-            ("wan3.0-video", 30, True),
-            ("wan3.0-video", 1, False),
-            ("wan3.0-video", 31, False),
-            ("wan3.0-video", 2.5, False),
+            ("happywan", 2, True),
+            ("happywan", 45, True),
+            ("happywan", 1, False),
+            ("happywan", 46, False),
+            ("happywan", 2.5, False),
         ]
         for model, secs, ok in img_cases:
             r = await http.post(
@@ -362,17 +363,17 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
         for base_take, measured in ((short_measured, True), (short_unmeasured, False)):
             world.probe.probed.clear()
             for start_ms, end_ms, ok in (
-                (5000, 6000, True),
-                (5000, 6050, True),
-                (5000, 6051, False),
-                (6000, 7000, False),
+                (4000, 6000, True),
+                (4000, 6050, True),
+                (4000, 6051, False),
+                (6000, 8000, False),
             ):
                 r = await http.post(
                     "/generations/video-edits",
                     json={
                         **EDIT_BODY,
                         "source_job_id": str(base_take.id),
-                        "model": "wan3.0-video",
+                        "model": "happywan",
                         "range_start_ms": start_ms,
                         "range_end_ms": end_ms,
                     },
@@ -391,7 +392,7 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
         assert r_err.status_code == 422 and "基底" in r_err.json()["detail"]
 
 
-async def test_edit_aspect_ratio_resolution_wan_prefix_reference_limits_and_unknown_model(
+async def test_edit_aspect_ratio_resolution_happywan_edit_reference_limits_and_unknown_model(
     engine: AsyncEngine,
 ) -> None:
     owner = await make_principal(engine, "generation:submit", "generation:read")
@@ -484,48 +485,26 @@ async def test_edit_aspect_ratio_resolution_wan_prefix_reference_limits_and_unkn
             )
             assert r.status_code == 422 and "画幅" in r.json()["detail"]
 
-        for prompt in ("换成编织凉鞋", "编辑视频，换成编织凉鞋"):
-            r = await http.post(
-                "/generations/video-edits",
-                json={
-                    **EDIT_BODY,
-                    "source_job_id": str(portrait.id),
-                    "model": "wan3.0-video",
-                    "prompt": prompt,
-                },
-            )
-            assert r.status_code == 202
-            pw = stored_request(
-                await world.repo.get(uuid.UUID(r.json()["generation"]["id"]), owner=None)
-            ).model_dump()
-            assert (pw["prompt"], pw["provider_options"]) == ("编辑视频，换成编织凉鞋", None)
-
-        for prompt, status in (
-            ("改" * 3995, 202),
-            ("改" * 3996, 422),
-            ("改" * 4000, 422),
-            ("编辑视频，" + "改" * 3995, 202),
-        ):
-            r = await http.post(
-                "/generations/video-edits",
-                json={
-                    **EDIT_BODY,
-                    "source_job_id": str(portrait.id),
-                    "model": "wan3.0-video",
-                    "prompt": prompt,
-                },
-            )
-            assert r.status_code == status, r.text
-            if status == 202:
-                sent = stored_request(
-                    await world.repo.get(uuid.UUID(r.json()["generation"]["id"]), owner=None)
-                ).model_dump()["prompt"]
-                assert len(sent) == 4000
+        r_happywan = await http.post(
+            "/generations/video-edits",
+            json={**EDIT_BODY, "source_job_id": str(portrait.id), "model": "happywan"},
+        )
+        assert r_happywan.status_code == 202, r_happywan.text
+        ph = stored_request(
+            await world.repo.get(uuid.UUID(r_happywan.json()["generation"]["id"]), owner=None)
+        ).model_dump()
+        assert (ph["prompt"], ph["provider_options"], ph["seconds"], ph["aspect_ratio"]) == (
+            EDIT_BODY["prompt"],
+            {"omni_reference_task_type": "edit"},
+            -1,
+            None,
+        )
+        assert len(ph["reference_video_urls"]) == 1
 
         for model, limit in (
             ("vendor-a-seedance-2-5-flash", 10),
             ("vendor-a-seedance-2-5", 30),
-            ("wan3.0-video", 10),
+            ("happywan", 30),
         ):
             for editing in (False, True):
                 for over in (False, True):
@@ -543,14 +522,14 @@ async def test_edit_aspect_ratio_resolution_wan_prefix_reference_limits_and_unkn
                     assert r.status_code == (422 if over else 202)
 
     mixed = await build_world(
-        engine, video_models=("other-model", "atlas-seedance-2-5", "wan3.0-video-prime")
+        engine, video_models=("other-model", "atlas-seedance-2-5", "happywan-prime")
     )
     async with mixed.client(owner) as http:
         models = (await http.get("/generations/video-models")).json()
-        assert models["items"] == ["other-model", "atlas-seedance-2-5", "wan3.0-video-prime"]
+        assert models["items"] == ["other-model", "atlas-seedance-2-5", "happywan-prime"]
         assert [c["id"] for c in models["clipModels"]] == [
             "atlas-seedance-2-5",
-            "wan3.0-video-prime",
+            "happywan-prime",
         ]
         assert (
             await http.post(

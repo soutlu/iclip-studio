@@ -110,7 +110,7 @@ const SPECS: readonly Spec[] = [
         takes: 3,
       },
     ],
-    model: 'wan3.0-video-prime',
+    model: 'happywan-prime',
     title: '童鞋海边亲子',
   },
   {
@@ -172,7 +172,7 @@ const SPECS: readonly Spec[] = [
         shot: 1,
       },
     ],
-    model: 'wan3.0-video-prime',
+    model: 'happywan-prime',
     title: '跑鞋质感大片',
   },
 ]

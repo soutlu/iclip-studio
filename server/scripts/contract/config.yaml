@@ -37,7 +37,7 @@ media_generation:
     allowed_models:
       - vendor-b-seedance-2-5-flash
       - vendor-b-seedance-2-5
-      - wan3.0-video-prime
+      - happywan-prime
     # 配置此项即开通样片功能（先生成 480p 样片，完成后转为 1080p）；支持样片的模型由代码侧按模型名判定，状态查询复用 status_base_url。
     draft_complete_url: https://placeholder.invalid/video/draft/complete
     # 配置此段即启用高清版（超分）；状态查询复用 status_base_url，密钥与 model_id 取自各配置组。
@@ -99,7 +99,7 @@ model_groups:
     video_models:
       vendor-b-seedance-2-5-flash: vendor-b-seedance-2-5-flash
       vendor-b-seedance-2-5: vendor-b-seedance-2-5
-      wan3.0-video-prime: wan3.0-video-prime
+      happywan-prime: happywan-prime
       video-enhance: video-enhance
 
 # 配置此段即启用视频拆解（video_breakdown 与参考视频后台拆解）及资料库 AI 打标；须同时配置 object_store 段

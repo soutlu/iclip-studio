@@ -61,7 +61,7 @@ from tests.helpers.generation import (
 )
 from tests.helpers.model_groups import default_only
 
-VIDEO_MODELS = ("vendor-a-seedance-2-5-flash", "vendor-a-seedance-2-5", "wan3.0-video")
+VIDEO_MODELS = ("vendor-a-seedance-2-5-flash", "vendor-a-seedance-2-5", "happywan")
 IMAGE_MODELS: Mapping[str, ImageModelSpec] = {
     "nano_banana_pro": NANO_BANANA_PRO.spec,
     "seedream_v5_pro": SEEDREAM_V5_PRO.spec,

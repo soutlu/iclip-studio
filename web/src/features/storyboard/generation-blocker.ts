@@ -1,6 +1,5 @@
 import type { SaveState } from './use-shots-draft'
 import { MODELS_PENDING_TEXT, type VideoModelsStatus } from './video-generation-options'
-import { supportsAspectRatio } from './video-model-support'
 
 export type GenerationFacts = {
   readOnly: boolean
@@ -35,14 +34,4 @@ export const generationStatusOf = (
   const line: GenerationStatusLine | undefined =
     notice === undefined ? undefined : { text: notice, tone: 'error' }
   return { hiddenReason: blocked?.reason, line }
-}
-
-export const generationNoticeOf = (facts: {
-  submitError: string | undefined
-  model: string | undefined
-  aspectRatio: string
-}): string | undefined => {
-  if (facts.submitError !== undefined) return facts.submitError
-  if (supportsAspectRatio(facts.model, facts.aspectRatio)) return undefined
-  return `${facts.model} 不支持 ${facts.aspectRatio} 画幅`
 }

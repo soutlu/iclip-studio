@@ -167,7 +167,7 @@ async def test_video_submit_sends_protocol_payload_and_key(
 ) -> None:
     job = make_job(
         video_request(
-            model="wan3.0-video",
+            model="happywan",
             reference_image_urls=["https://example.test/first.png"],
             reference_video_urls=["https://example.test/ref.mp4"],
             reference_audio_urls=["https://example.test/ref.wav"],

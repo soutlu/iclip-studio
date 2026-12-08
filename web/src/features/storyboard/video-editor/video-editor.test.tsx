@@ -403,7 +403,7 @@ describe('草稿编辑、持久化与失败提醒', () => {
     second.unmount()
 
     window.localStorage.clear()
-    const range = { rangeStartMs: 2500, rangeEndMs: 4000 }
+    const range = { rangeStartMs: 2000, rangeEndMs: 4000 }
     const editChain: GenerationJob[] = [
       VE.editSegment({ ...fail, ...range, id: FIX.editId, errorMessage: '上游失败' }),
     ]
@@ -417,7 +417,7 @@ describe('草稿编辑、持久化与失败提醒', () => {
     await ui.originalTrack()
     await user.click(ui.viewButton('版本'))
     await clickNotice()
-    expect(screen.getByText('2.5 秒 · 选区 2.5–4.0')).toBeVisible()
+    expect(screen.getByText('2.0 秒 · 选区 2.0–4.0')).toBeVisible()
     expect(within(ui.openCard()).getByText('上次生成失败：上游失败')).toBeVisible()
     pasteTextIntoComposer(ui.requestBox(), '换成黄昏')
     await waitFor(() => expect(ui.generateButton()).toBeEnabled())

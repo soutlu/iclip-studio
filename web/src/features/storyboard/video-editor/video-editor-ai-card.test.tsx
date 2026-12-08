@@ -57,7 +57,7 @@ describe('AI 改段卡', () => {
 
   it('模型不可编辑回退；清单失败可重试、不限贴图但禁生成', async () => {
     const user = userEvent.setup()
-    const ids = ['wan3.0-video', 'vendor-a-seedance-2-5-flash']
+    const ids = ['happywan', 'vendor-a-seedance-2-5-flash']
     const clipModels = VIDEO_MODELS.clipModels
       .filter((m) => ids.includes(m.id))
       .map((m) => (m.id === ids[1] ? { ...m, edit: null } : m))
@@ -70,7 +70,7 @@ describe('AI 改段卡', () => {
     const fallback = await VE.renderEditor()
     await user.click(await ui.shot(2))
     await waitFor(() =>
-      expect(inCard().getByRole('button', { name: '编辑模型' })).toHaveTextContent('wan3.0-video'),
+      expect(inCard().getByRole('button', { name: '编辑模型' })).toHaveTextContent('happywan'),
     )
     fallback.unmount()
 
@@ -121,17 +121,17 @@ describe('AI 改段卡', () => {
 
     pasteTextIntoComposer(ui.requestBox(), '换成黄昏的暖光')
     act(() => screen.getByRole('slider', { name: '裁剪开头' }).focus())
-    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}')
+    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}')
     expect(ui.openCard()).toBe(opened)
     expect(ui.requestBox()).toHaveTextContent('换成黄昏的暖光')
     expect(thumbs()).toEqual([
-      expect.stringContaining('t_700,'),
+      expect.stringContaining('t_500,'),
       expect.stringContaining('t_2400,'),
     ])
     await waitFor(() => expect(ui.generateButton()).toBeEnabled())
     await user.click(ui.generateButton())
     await waitFor(() => expect(submitted).toHaveLength(1))
-    expect(submitted[0]).toMatchObject({ mode: 'edit', range_start_ms: 700, range_end_ms: 2500 })
+    expect(submitted[0]).toMatchObject({ mode: 'edit', range_start_ms: 500, range_end_ms: 2500 })
   })
 
   it('Seedance 编辑门槛、图生滑杆（切模型越界/提交锁定）与收起丢弃未传完图', async () => {
@@ -169,7 +169,7 @@ describe('AI 改段卡', () => {
       await user.click(inCard().getByRole('button', { name: '图生模型' }))
       await user.click(screen.getByRole('menuitemradio', { name }))
     }
-    await pickModel('wan3.0-video')
+    await pickModel('happywan')
     act(() => slider().focus())
     await user.keyboard('{Home}')
     await pickModel('vendor-a-seedance-2-5-flash')
@@ -258,6 +258,10 @@ describe('AI 改段卡', () => {
     await user.keyboard('{Control>}a{/Control}{Backspace}')
     pasteFilesIntoComposer(ui.requestBox(), manyImgs(3))
     await waitFor(() => expect(ui.generateButton()).toBeEnabled())
+    // 编辑区间至少 2 秒：把选区从镜头 4 扩到镜头 4–5
+    await user.keyboard('{Shift>}')
+    await user.click(await ui.shot(5))
+    await user.keyboard('{/Shift}')
     await user.click(radio('编辑'))
     expect(ui.generateButton()).toBeDisabled()
     pasteTextIntoComposer(ui.requestBox(), ' 调光')
@@ -364,8 +368,8 @@ describe('AI 改段卡', () => {
 
   it('AiEditCard：满额可 @ 重引用已有图；切到 9 图上限禁提交，删至 9 张恢复', async () => {
     const FIRST = 'https://example.com/first.jpg'
-    const found = VIDEO_CLIP_MODELS.find((m) => m.id === 'wan3.0-video')
-    if (!found) throw new Error('missing wan3.0-video')
+    const found = VIDEO_CLIP_MODELS.find((m) => m.id === 'happywan')
+    if (!found) throw new Error('missing happywan')
     const MODEL = found
     const mk = (n: number): ComposerPart[] =>
       Array.from({ length: n }, (_, i) => ({

@@ -26,7 +26,7 @@ from iclip.domains.references.models import (
 )
 from iclip.domains.references.test_prompt import TestPrompt
 
-TEST_VIDEO_MODEL: Final = "wan3.0-video-prime"
+TEST_VIDEO_MODEL: Final = "happywan-prime"
 TEST_VIDEO_RESOLUTION: Final = "480p"
 
 

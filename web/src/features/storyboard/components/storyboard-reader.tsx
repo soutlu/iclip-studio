@@ -6,7 +6,7 @@ import { toast } from '@/shared/ui/toast'
 import { useWorkspaceFile, type ArtifactRendererProps } from '@/shared/workbench'
 import { formatShotPrompt, shotGroupSummary, validateShot, type Shot } from '../shot-document'
 import { frameBadges, latestFrameJobs } from '../frame-status'
-import { generationBlockerOf, generationNoticeOf } from '../generation-blocker'
+import { generationBlockerOf } from '../generation-blocker'
 import { useFrameImageJobs } from '../image-edit/image-edit.api'
 import { SHOTS_PATH } from '../shots'
 import { submitVideoGeneration, useShotGenerations } from '../storyboard.api'
@@ -111,11 +111,7 @@ function StoryboardWorkspace({
           saveState: draft.state.kind,
           uploading: gate.uploading,
         })
-  const generateNotice = generationNoticeOf({
-    aspectRatio: document.aspect_ratio,
-    model: video.options.model,
-    submitError: draft.hasUnsavedChanges ? undefined : video.errorOf(shot.index),
-  })
+  const generateNotice = draft.hasUnsavedChanges ? undefined : video.errorOf(shot.index)
   const generate = () =>
     gate.run(async (mounted) => {
       const saved = await draft.saveNow()
