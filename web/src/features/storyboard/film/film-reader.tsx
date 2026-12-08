@@ -77,7 +77,18 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
   const film = useFilmView(conversationId)
   useFilmFileChanges(conversationId)
   useLiveGenerations(conversationId)
-  const draft = useFilmDraft(conversationId, film.data, saveDelayMs)
+  const [textUploads, setTextUploads] = useState<ReadonlySet<string>>(() => new Set())
+  const onTextUploading = useCallback((key: string, busy: boolean) => {
+    setTextUploads((current) => {
+      if (current.has(key) === busy) return current
+      const next = new Set(current)
+      if (busy) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
+  const textUploading = textUploads.size > 0
+  const draft = useFilmDraft(conversationId, film.data, textUploading, saveDelayMs)
   const generations = useShotGenerations(conversationId)
   const imageJobs = useFrameImageJobs(conversationId)
   const gate = useGenerationGate()
@@ -152,20 +163,9 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
     reportUploading(replace.busy)
     return () => reportUploading(false)
   }, [replace.busy])
-  const [textUploads, setTextUploads] = useState<ReadonlySet<string>>(() => new Set())
-  const onTextUploading = useCallback((key: string, busy: boolean) => {
-    setTextUploads((current) => {
-      if (current.has(key) === busy) return current
-      const next = new Set(current)
-      if (busy) next.add(key)
-      else next.delete(key)
-      return next
-    })
-  }, [])
   const reportTextUploading = useEffectEvent((busy: boolean) =>
     gate.onUploadingChange(TEXT_UPLOAD, busy),
   )
-  const textUploading = textUploads.size > 0
   useEffect(() => {
     reportTextUploading(textUploading)
     return () => reportTextUploading(false)
