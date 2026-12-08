@@ -205,6 +205,8 @@ def edit_text(
                 raise FilmEditRejected(_VIEW_LOCKED)
         elif edit.images or not set(cited_names(text)) <= set(cited_names(node.text)):
             raise FilmEditRejected("仅支持在视频描述文本中插入图片")
+        if _cites_later(project, node, text):
+            raise FilmEditRejected("这段文字无法直接引用这张图片，请告知 AI 导演添加")
         assert node.inner is not None
         splice.replace(node.inner, _body(source[slice(*node.inner)], text))
         expected.append((edit.target, text))
@@ -480,6 +482,18 @@ def _keeps_views(node: Node, text: str, views: dict[str, _View]) -> bool:
         return True
     cite = view_cite(reference)
     return node.text.startswith(cite) == text.startswith(cite)
+
+
+def _cites_later(project: Document, node: Node, text: str) -> bool:
+    """改写后的文字是否引用了写在它后面的节点。
+
+    检查按文件先后登记节点，这样的引用写回后会报「写在后面」。新照片还不在文件里，
+    写回时放在开头的照片之后，不算在内。
+    """
+
+    walked = list(project.root.walk())
+    later = {each.attrs.get("id") for each in walked[walked.index(node) + 1 :]}
+    return any(name in later for name in cited_names(text))
 
 
 def _users(project: Document, text: Node) -> list[Node]:
