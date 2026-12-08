@@ -10,7 +10,7 @@ import {
   DRAFT_LABEL,
   DRAFT_QUALITY,
   MODELS_PENDING_TEXT,
-  VIDEO_RESOLUTIONS,
+  videoResolutionsOf,
   type DraftSupport,
   type VideoGenerationOptions,
   type VideoModelsStatus,
@@ -21,7 +21,7 @@ import {
   type GenerationBlocker,
   type GenerationStatusLine,
 } from '../generation-blocker'
-import { orderVideoModels, videoModelShortName } from '../video-model-support'
+import { orderVideoModels, supportsDirect1080p, videoModelShortName } from '../video-model-support'
 import { AspectGlyph } from './aspect-glyph'
 import { BlockedReason } from './blocked-reason'
 import { GenerationPicker, type GenerationPickerOption } from './generation-picker'
@@ -90,6 +90,7 @@ export function VideoGenerationBar({
           />
           <QualityPicker
             draft={models.draft}
+            model={value.model}
             onChange={(quality) => onChange({ ...value, quality })}
             value={value.quality}
           />
@@ -241,15 +242,19 @@ function ModelPicker({
 
 function QualityPicker({
   draft,
+  model,
   onChange,
   value,
 }: {
   draft: DraftSupport
+  model: string | undefined
   onChange: (quality: VideoQuality) => void
   value: VideoQuality
 }) {
+  const resolutions = videoResolutionsOf(model)
+  // 样片是先出 480p 再转 1080p 的途径；能直出 1080p 的模型用不上，不给这格
   const qualities: readonly VideoQuality[] =
-    draft === 'off' ? VIDEO_RESOLUTIONS : [...VIDEO_RESOLUTIONS, DRAFT_QUALITY]
+    draft === 'off' || supportsDirect1080p(model) ? resolutions : [...resolutions, DRAFT_QUALITY]
   return (
     <SegmentedPicker
       label="分辨率"

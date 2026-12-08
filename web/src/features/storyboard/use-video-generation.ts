@@ -42,7 +42,7 @@ export const useVideoGeneration = (conversationId: string, fileModel?: string) =
   const options: VideoGenerationOptions = {
     ...wanted,
     model,
-    quality: usableQuality(wanted.quality, draftSupport),
+    quality: usableQuality(wanted.quality, model, draftSupport),
   }
 
   const attempt = async (index: number, task: () => Promise<unknown>, fallback: string) => {
@@ -92,7 +92,7 @@ export const useVideoGeneration = (conversationId: string, fileModel?: string) =
       const nextModel = resolveModel(next.model)
       setWanted({
         ...next,
-        quality: usableQuality(next.quality, draftSupportOf(draftModels, nextModel)),
+        quality: usableQuality(next.quality, nextModel, draftSupportOf(draftModels, nextModel)),
       })
     },
     submit,
