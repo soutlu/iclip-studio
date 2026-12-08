@@ -109,13 +109,25 @@ def film_groups(film: Film, source: str) -> tuple[FilmGroup, ...]:
             for image, view in views.items()
             if view.group == index and image not in names
         )
-        frames = tuple(
-            _frame(film, item.image, item.url, number, index, views)
-            for number, item in enumerate(listed, start=1)
-        ) + tuple(
-            _frame(film, image, film.image_url(f"{image}.image"), None, index, views)
-            for _, image in unlisted
-        )
+        frames = [
+            *(
+                _frame(film, item.image, item.url, number, index, views)
+                for number, item in enumerate(listed, start=1)
+            ),
+            *(
+                _frame(film, image, film.image_url(f"{image}.image"), None, index, views)
+                for _, image in unlisted
+            ),
+        ]
+        shown = {frame.node for frame in frames}
+        # 边走边追加：追加进来的生图节点也会被展开，直到没有新的图。
+        for frame in frames:
+            if frame.kind != "generated":
+                continue
+            for item in listed_images(film, project.nodes[frame.node]):
+                if item.image not in shown:
+                    shown.add(item.image)
+                    frames.append(_frame(film, item.image, item.url, None, index, views))
         groups.append(
             FilmGroup(
                 index=index,
@@ -123,7 +135,7 @@ def film_groups(film: Film, source: str) -> tuple[FilmGroup, ...]:
                 model=SEEDANCE_VARIANTS[video.attrs["model"]][0],
                 seconds=int(video.attrs["duration"]),
                 aspect_ratio=video.attrs["aspect-ratio"],
-                frames=frames,
+                frames=tuple(frames),
                 settings=_settings(project, video, source),
                 shots=_shots(film, video, source),
                 prompt=format_shot_prompt(render_video(film, video)),

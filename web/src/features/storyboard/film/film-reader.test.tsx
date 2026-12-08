@@ -365,6 +365,8 @@ describe('FilmReader · 制作页完整流程', () => {
     const shot1Card = await screen.findByRole('region', { name: '镜头 1的生图描述' })
     expect(btn(shot1Card, '生成图片')).toBeDisabled()
     expect(shot1Card).toHaveTextContent('@1的人物，站在@2的坡面上')
+    await userEvent.click(btn(shot1Card, '在舞台查看涂鸦滑板场 @2'))
+    await waitFor(() => expect(stageTag()).toBe('@4'))
 
     await userEvent.click(btn(script, '在舞台查看镜头 2的画面'))
     await userEvent.click(await screen.findByRole('button', { name: '编辑图片' }))

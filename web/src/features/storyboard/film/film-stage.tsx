@@ -149,6 +149,10 @@ export function FilmStage({
             onChoose={generate.onChoose}
             onEnlarge={(image, name) => onOpen({ name, url: image })}
             onGenerate={generate.onGenerate}
+            pickOf={(node) => {
+              const index = group.frames.findIndex((item) => item.node === node)
+              return index < 0 ? undefined : () => onStep(index + 1)
+            }}
             readOnly={readOnly}
           />
         ) : (
