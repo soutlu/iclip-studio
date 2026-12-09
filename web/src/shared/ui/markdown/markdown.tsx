@@ -89,7 +89,7 @@ function MarkdownLink({ children, href, node }: ComponentProps<'a'> & ExtraProps
   }
   return (
     <a
-      className="text-chat-link-text no-underline decoration-chat-link-border underline-offset-2 hover:underline"
+      className="rounded-xs text-chat-link-text no-underline decoration-chat-link-border underline-offset-2 ui-focus ui-focus-offset hover:underline"
       href={href}
       rel="noreferrer noopener"
       target="_blank"

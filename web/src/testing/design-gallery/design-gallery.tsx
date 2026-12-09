@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { ComponentSections } from './component-sections'
+import { FocusSection } from './focus-section'
 import { IconSection } from './icon-section'
 import { ScaleSections } from './scale-sections'
 import { TokenSections } from './token-sections'
@@ -46,6 +47,7 @@ export function DesignGallery() {
         <TokenSections themeVersion={themeVersion} />
         <ScaleSections />
         <ComponentSections />
+        <FocusSection />
         <IconSection />
       </main>
     </div>

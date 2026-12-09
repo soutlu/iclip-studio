@@ -6,6 +6,7 @@
   --color-state-pressed: color-mix(in srgb, var(--color-on-scrim) 18%, transparent);
   --color-state-active: color-mix(in srgb, var(--color-on-scrim) 16%, transparent);
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
 
   position: relative;
   display: flex;
@@ -258,6 +259,7 @@
 
 .wf-source-pill button {
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
 
   display: grid;
   width: 22px;

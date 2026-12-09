@@ -46,6 +46,7 @@ const INK_LEVELS: Array<{ token: string; label: string }> = [
 
 const LINE_LEVELS: Array<{ token: string; label: string }> = [
   { token: '--color-focus-ring', label: 'focus' },
+  { token: '--color-focus-halo', label: 'halo' },
   { token: '--color-outline', label: 'outline' },
   { token: '--color-outline-variant', label: 'variant' },
   { token: '--color-hairline', label: 'hairline' },
@@ -224,7 +225,7 @@ export function TokenSections({ themeVersion }: TokenSectionsProps) {
             ))}
           </div>
 
-          <div className="grid grid-cols-4 gap-3 border-t border-hairline pt-3">
+          <div className="grid grid-cols-5 gap-3 border-t border-hairline pt-3">
             {LINE_LEVELS.map((item) => (
               <button
                 aria-label={`复制 ${item.token}`}

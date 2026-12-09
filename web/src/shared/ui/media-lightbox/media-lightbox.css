@@ -3,6 +3,7 @@
 .media-lightbox {
   /* 灰环在浅色主题的半透明遮罩上看不见，和其他深色媒体面一样改用 on-scrim。 */
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
 
   background: color-mix(in srgb, var(--color-scrim) 60%, transparent);
 }

@@ -184,8 +184,9 @@
    舞台上的文字与控件一律按深底配色（on-scrim、深色玻璃）。
    裁切用 clip 而不是 hidden：模糊铺底外扩出舞台，hidden 会让舞台可被滚动，聚焦箭头时浏览器把画面滚歪。 */
 .storyboard-stage {
-  /* 墨色焦点环在深底上看不见，舞台内改用 on-scrim。 */
+  /* 深底上焦点环和光晕改用 on-scrim 才看得清。 */
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
   position: relative;
   display: grid;
   min-width: 0;

@@ -203,6 +203,7 @@
 
 .editor-enlarge-transport {
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
 
   position: absolute;
   bottom: 16px;

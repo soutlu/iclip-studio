@@ -226,7 +226,7 @@
 .media-tip-open:hover .lucide {
   color: var(--color-inverse-on-surface);
 }
-/* 反相底上全局的墨色焦点环看不见，改用反相字色的细线，同样只在键盘焦点时出现。 */
+/* 反相底上全局焦点环的灰色对比不够，改用反相字色的细线，同样只在键盘焦点时出现。 */
 .media-tip-open:focus-visible {
   outline: 1px solid var(--color-inverse-on-surface);
   outline-offset: 1px;
