@@ -1,7 +1,7 @@
 /* ===== 制作页文案列 =====
    卡片、左轨、镜头条都用分镜页的（storyboard.css 的「文案列」一节），这里只管制作页多出来的几样：
    一段里几个编辑器上下排、段间与分镜页一样留 6px；全局设定按节排，与发给模型的写法一样：每节标题单独一行，
-   标题紧贴第一条，下面一条一个编辑器、各占一行，条与条之间与编辑器里的段间一样留 6px，节与节之间隔得更宽；台词单独一行，说话人是固定的小标签，字套在中文引号里，引号画在编辑器的段落上，跟着字折行。
+   标题紧贴第一条，下面一条一个编辑器、各占一行，条与条之间与编辑器里的段间一样留 6px，节与节之间隔得更宽；台词单独一条，写法见下面「台词条」。
    收成摘要时（data-clamped）整段正文按行高截断：镜头两行、全局设定三行。 */
 .film-segment-body {
   display: flex;
@@ -92,34 +92,63 @@
   border-radius: var(--radius-xs);
 }
 
+/* 台词条：一条微凹的圆角条，左边说话人、右边台词，中间一道细竖线；两边按第一行的基线对齐，台词折行落在竖线右侧。
+   能改时悬停叠一层加深并露出发丝边；光标在台词里时提成浮起层的底色，加中性强边框。只读时只有凹底。
+   台词的字不随卡片未选中变浅。工作台窄于 480px 时说话人与台词上下排，不留竖线。 */
 .film-line {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--color-on-surface) 4%, transparent);
+  transition-duration: var(--dur-s);
+  transition-property: background-color, border-color, box-shadow;
+  transition-timing-function: var(--ease);
+}
+.dark .film-line {
+  border-color: var(--color-panel-line);
+}
+.film-line:has(.prompt-editor-content[contenteditable='true']):hover {
+  border-color: var(--color-hairline);
+  background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+}
+.film-line:has(.prompt-editor-content[contenteditable='true']:focus) {
+  border-color: var(--color-border-hover);
+  background-color: var(--color-top-layer);
+  background-image: none;
+  box-shadow: var(--shadow-xs);
 }
 .film-line-role {
   flex: none;
-  margin-top: 2px;
-  padding: 0 6px;
-  border: 0.5px solid var(--color-hairline);
-  border-radius: var(--radius-xs);
-  background: var(--color-top-layer);
-  color: var(--color-on-surface-variant);
+  padding-right: 10px;
+  border-right: 1px solid var(--color-hairline);
+  color: var(--color-on-surface-muted);
   font-size: var(--text-label);
   font-weight: 600;
-  line-height: 20px;
+  line-height: var(--text-label--line-height);
   white-space: nowrap;
+  user-select: none;
 }
 .film-line-words {
   min-width: 0;
   flex: 1;
 }
-.film-line-words .prompt-editor-content p::before {
-  content: '“';
+.storyboard-segment .film-line-words .prompt-editor-content {
+  color: var(--color-on-surface);
 }
-.film-line-words .prompt-editor-content p::after {
-  content: '”';
+@container storyboard-workbench (width < 480px) {
+  .film-line {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .film-line-role {
+    padding-right: 0;
+    border-right: 0;
+  }
 }
 
 /* ===== 生成卡 =====
