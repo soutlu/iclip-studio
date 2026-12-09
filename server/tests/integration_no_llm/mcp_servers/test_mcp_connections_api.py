@@ -12,9 +12,10 @@ from pydantic_ai.models import Model
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import SsoSection
-from tests.helpers.agents import AgentSeed, model_builder, seed_agents
-from tests.helpers.app import make_client, make_runtime_config, new_conversation
+from tests.helpers.agents import TEST_PROVIDER, AgentSeed, model_builder, seed_agents, seed_provider
+from tests.helpers.app import TEST_MODEL_NAME, make_client, make_runtime_config, new_conversation
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
+from tests.helpers.mcp import TOKEN, LocalMcp, local_mcp
 from tests.helpers.mcp_oauth import ISSUER, MCP_ORIGIN, FakeAuthServer, authorization_query
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
@@ -63,6 +64,12 @@ def app(
 
 
 @pytest.fixture
+async def mcp() -> AsyncIterator[LocalMcp]:
+    async with local_mcp() as server:
+        yield server
+
+
+@pytest.fixture
 async def member(app: FastAPI, migrated_pg: str) -> AsyncIterator[httpx.AsyncClient]:
     async with make_client(app) as other:
         await login_as_editor(other, migrated_pg, username="mia")
@@ -95,6 +102,37 @@ async def states(client: httpx.AsyncClient, **params: str) -> dict[str, str]:
     listed = await client.get("/mcp-connections", params=params)
     assert listed.status_code == 200, listed.text
     return {one["serverId"]: one["state"] for one in listed.json()["items"]}
+
+
+async def publish_mounting(
+    client: httpx.AsyncClient, agent_id: str, server_id: str, *, listed: bool, category: str | None
+) -> None:
+    """建一个挂着 ``server_id`` 的 ``add`` 工具的 agent 并发布。"""
+
+    created = await client.post(
+        "/agents", json={"id": agent_id, "name": agent_id, "category": category}
+    )
+    assert created.status_code == 201, created.text
+    saved = await client.put(
+        f"/agents/{agent_id}/draft",
+        json={
+            "config": {
+                "schema_version": 1,
+                "model": {"provider": TEST_PROVIDER, "name": TEST_MODEL_NAME},
+                "tools": [{"type": "mcp", "server": server_id, "tools": ["add"]}],
+            },
+            "skillIds": [],
+            "lockVersion": created.json()["draft"]["lockVersion"],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    published = await client.post(
+        f"/agents/{agent_id}/versions", json={"lockVersion": saved.json()["draft"]["lockVersion"]}
+    )
+    assert published.status_code == 201, published.text
+    if listed:
+        shown = await client.patch(f"/agents/{agent_id}", json={"listed": True})
+        assert shown.status_code == 200, shown.text
 
 
 async def test_mcp_connections_oauth_agent_draft_filters_and_conversation_guards(
@@ -154,11 +192,13 @@ async def test_mcp_connections_oauth_agent_draft_filters_and_conversation_guards
     )
     assert saved.status_code == 200 and saved.json()["draft"]["config"]["tools"] == tools
     assert await states(client, agentId="director", draft="true") == {"other": "none"}
-    assert await states(member, agentId="director") == {}
     assert (
         await member.get("/mcp-connections", params={"agentId": "director", "draft": "true"})
     ).status_code == 403
-    assert (await member.get("/mcp-connections", params={"agentId": "nobody"})).status_code == 404
+    nobody = await member.get("/mcp-connections", params={"agentId": "nobody"})
+    unpublished = await member.get("/mcp-connections", params={"agentId": "director"})
+    assert nobody.status_code == unpublished.status_code == 404
+    assert unpublished.content == nobody.content
 
     # Conversation scoping & query parameter mutual exclusion
     await seed_agents(config_services_of(app), engine, (AgentSeed(WRITER),))
@@ -175,6 +215,51 @@ async def test_mcp_connections_oauth_agent_draft_filters_and_conversation_guards
                 "/mcp-connections", params={"conversationId": str(uuid.uuid4()), **extra}
             )
         ).status_code == 422
+
+
+async def test_agents_outside_the_roster_read_as_missing_without_manage(
+    app: FastAPI,
+    engine: AsyncEngine,
+    client: httpx.AsyncClient,
+    member: httpx.AsyncClient,
+    migrated_pg: str,
+    mcp: LocalMcp,
+) -> None:
+    await login_as_root(client, migrated_pg)
+    await seed_provider(config_services_of(app), engine)
+    # 按用户登录的服务要管理员本人连上才能测试；这里先按共享方式测出工具，再切成按用户登录。
+    await create(
+        client,
+        {
+            "id": "calc",
+            "name": "calc",
+            "url": mcp.http_url,
+            "transport": "streamable_http",
+            "headers": [{"name": "Authorization", "value": TOKEN}],
+        },
+    )
+    assert (await client.post("/mcp-servers/calc/check")).json()["ok"] is True
+    switched = await client.patch("/mcp-servers/calc", json={"authMode": "per_user"})
+    assert switched.status_code == 200, switched.text
+    await create(client, per_user("unused"))
+    await publish_mounting(client, "helper", "calc", listed=True, category=None)
+    await publish_mounting(client, "hidden", "calc", listed=False, category=None)
+    await publish_mounting(client, "crm-helper", "calc", listed=True, category="crm")
+
+    issued = await client.post("/api-keys", json={"name": "runner", "permissions": ["agent:run"]})
+    assert issued.status_code == 201, issued.text
+    async with make_client(app) as machine:
+        machine.headers["Authorization"] = f"Bearer {issued.json()['apiKey']['token']}"
+        missing = (await client.get("/mcp-connections", params={"agentId": "nobody"})).content
+        for caller in (member, machine):
+            assert await states(caller, agentId="helper") == {"calc": "none"}
+            for agent_id in ("hidden", "crm-helper", "nobody"):
+                refused = await caller.get("/mcp-connections", params={"agentId": agent_id})
+                assert refused.status_code == 404, (agent_id, refused.text)
+                assert refused.content == missing, agent_id
+
+    for agent_id in ("hidden", "crm-helper"):
+        assert await states(client, agentId=agent_id) == {"calc": "none"}
 
 
 @pytest.mark.parametrize("sso_on", [False])

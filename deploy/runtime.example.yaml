@@ -17,6 +17,17 @@ apps:
       gate: http://server:7788/internal/runtime/hooks/gate
       run_started: http://server:7788/internal/runtime/hooks/run-started
       turn_started: http://server:7788/internal/runtime/hooks/turn-started
+  # 外部应用接入样例（默认不启用）：非管理应用只能使用 agent_category 与自己相同的 agent。
+  # 不填 agent_category 即归入默认类，能看到默认类（即 iClip）的 agent。
+  # crm:
+  #   # 外部应用持有的密钥（不少于 32 个字符），与 RUNTIME_APP_KEY 不同。
+  #   key_env: CRM_APP_KEY
+  #   admin: false
+  #   agent_category: crm
+  #   hooks:
+  #     gate: null
+  #     run_started: null
+  #     turn_started: null
 
 plugins:
   factory: iclip_video.registry:open_video_plugins

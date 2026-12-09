@@ -5,7 +5,7 @@ from typing import Annotated, Final, Protocol
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from iclip.common.errors import Conflict, PermissionDenied, ValidationFailed
+from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from iclip.domains.identity.public import Principal, require_authenticated, require_permission
 from iclip.domains.mcp_servers.schemas import (
     McpAuthorizeOut,
@@ -33,6 +33,8 @@ from iclip.platform.runtime_api.config.mcp_servers.schemas import (
 )
 
 _MANAGE: Final = "agent:manage"
+# 与运行时没有这个 agent 时的报错同一句，管理者与其他人看到的 404 一致。
+_AGENT_NOT_FOUND: Final = "Agent 不存在"
 
 SignedIn = Annotated[Principal, Depends(require_authenticated)]
 
@@ -175,14 +177,22 @@ def create_mcp_connections_router(
         已有的对话给 ``conversationId``：按这段对话锁定的版本（测试预览按它跑的那份）算；要是我能发消息的
         对话或我的测试预览，否则 404；对话没有能跑的版本是 409 ``agent_unavailable``。还没建的对话给
         ``agentId``：按这个 agent 的当前版本（``draft=true`` 时是草稿，要 ``agent:manage``）算；没有这个
-        agent 是 404。``conversationId`` 与 ``agentId`` 或 ``draft=true`` 一起给是 422。"""
+        agent 是 404。没有 ``agent:manage`` 时 ``agentId`` 须在本应用的名册里（分类相同、已上架、在用、
+        发布过），不在的与没有这个 agent 一样是 404。``conversationId`` 与 ``agentId`` 或 ``draft=true``
+        一起给是 422。"""
 
         if conversation_id is not None:
             if agent_id is not None or draft:
                 raise ValidationFailed("conversationId 不可与 agentId 或 draft 同时传入")
             await conversations.agent_of(principal, str(conversation_id), writing=True)
-        elif draft and not principal.has(_MANAGE):
-            raise PermissionDenied(f"需要 {_MANAGE} 权限")
+        elif not principal.has(_MANAGE):
+            if draft:
+                raise PermissionDenied(f"需要 {_MANAGE} 权限")
+            # 后端以管理应用接入，运行时不替它按分类筛 agent；没有这个 agent 的也走这里，404 一模一样。
+            if agent_id is not None and agent_id not in {
+                one.id for one in (await runtime.agents()).items
+            }:
+                raise NotFound(_AGENT_NOT_FOUND)
         found = await runtime.mcp_connections(
             user=principal.user_id, agent_id=agent_id, draft=draft, session_id=conversation_id
         )
