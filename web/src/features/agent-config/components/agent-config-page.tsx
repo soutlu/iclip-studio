@@ -81,7 +81,7 @@ export function AgentConfigPage({
     if (panel !== null) return
     const opener = openerRef.current
     openerRef.current = null
-    if (opener?.isConnected === true) handBackFocus(opener)
+    if (opener?.isConnected === true) handBackFocus(opener, { preventScroll: true })
   }, [panel])
 
   const agentEntryRef = useRef<HTMLButtonElement>(null)
@@ -91,7 +91,7 @@ export function AgentConfigPage({
   }
   const cancelCreating = () => {
     setCreating(false)
-    requestAnimationFrame(() => handBackFocus(agentEntryRef.current))
+    requestAnimationFrame(() => handBackFocus(agentEntryRef.current, { preventScroll: true }))
   }
 
   const tab =

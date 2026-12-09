@@ -5,7 +5,7 @@ import { TriggerScope, useHandBackToTrigger, useTriggerRef } from './trigger-foc
 
 export function PopupRoot(props: ComponentProps<typeof Popover.Root>) {
   return (
-    <TriggerScope>
+    <TriggerScope modal={props.modal ?? false}>
       <Popover.Root {...props} />
     </TriggerScope>
   )
@@ -35,17 +35,14 @@ export function PopupSurface({
   className,
   container = null,
   onCloseAutoFocus,
+  onInteractOutside,
   showArrow = false,
   ...props
 }: PopupSurfaceProps) {
-  const handBack = useHandBackToTrigger(onCloseAutoFocus)
+  const handBack = useHandBackToTrigger({ onCloseAutoFocus, onInteractOutside })
   return (
     <Popover.Portal container={container}>
-      <Popover.Content
-        className={cn(POPUP_SURFACE_CLASS, className)}
-        {...props}
-        onCloseAutoFocus={handBack}
-      >
+      <Popover.Content className={cn(POPUP_SURFACE_CLASS, className)} {...props} {...handBack}>
         {children}
         {showArrow ? (
           <Popover.Arrow className={cn('fill-popup-bg', arrowClassName)} height={8} width={16} />

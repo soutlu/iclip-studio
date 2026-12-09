@@ -20,7 +20,7 @@ import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip
 
 export function MenuRoot(props: ComponentProps<typeof DropdownMenu.Root>) {
   return (
-    <TriggerScope>
+    <TriggerScope modal={props.modal ?? true}>
       <DropdownMenu.Root {...props} />
     </TriggerScope>
   )
@@ -63,17 +63,18 @@ export function MenuSurface({
   className,
   container = null,
   onCloseAutoFocus,
+  onInteractOutside,
   sideOffset = 4,
   ...props
 }: MenuSurfaceProps) {
-  const handBack = useHandBackToTrigger(onCloseAutoFocus)
+  const handBack = useHandBackToTrigger({ onCloseAutoFocus, onInteractOutside })
   return (
     <DropdownMenu.Portal container={container}>
       <DropdownMenu.Content
         className={cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1', className)}
         sideOffset={sideOffset}
         {...props}
-        onCloseAutoFocus={handBack}
+        {...handBack}
       />
     </DropdownMenu.Portal>
   )
@@ -163,7 +164,8 @@ export function ContextMenuSurface({
   onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof ContextMenu.Content>) {
-  // 右键菜单没有触发按钮：菜单挂上时焦点还没移进来，记下这时有焦点的元素，关掉时照下拉菜单的规则交还给它
+  // 右键菜单没有触发按钮：菜单挂上时焦点还没移进来，记下这时有焦点的元素，关掉时交还给它。
+  // 它可能早已滚出视野，和 Radix 原来一样不滚动页面
   const openerRef = useRef<HTMLElement | null>(null)
   const rememberOpener = useCallback((content: HTMLDivElement | null) => {
     if (content === null) return
@@ -175,7 +177,9 @@ export function ContextMenuSurface({
       <ContextMenu.Content
         className={cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1', className)}
         {...props}
-        onCloseAutoFocus={(event) => handBackOnClose(event, openerRef.current, onCloseAutoFocus)}
+        onCloseAutoFocus={(event) =>
+          handBackOnClose(event, openerRef.current, onCloseAutoFocus, { preventScroll: true })
+        }
         ref={rememberOpener}
       />
     </ContextMenu.Portal>

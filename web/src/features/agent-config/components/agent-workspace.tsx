@@ -211,7 +211,7 @@ function LoadedWorkspace({
   const closePanel = () => onPanelChange(null)
   const closeMeta = () => {
     setMetaOpen(false)
-    requestAnimationFrame(() => handBackFocus(metaToggleRef.current))
+    requestAnimationFrame(() => handBackFocus(metaToggleRef.current, { preventScroll: true }))
   }
   const current = { id: agent.id, isSubagent: agent.isSubagent }
 
