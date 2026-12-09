@@ -2,7 +2,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ApiError, errorMessageOf } from '@/shared/api/client'
 import { useMediaDownload } from '@/shared/api/media-download'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { Button, IconButton } from '@/shared/ui/button'
 import { DialogTitle } from '@/shared/ui/dialog'
@@ -139,7 +138,7 @@ function ViewerBody({
     if (previousModeRef.current === mode) return
     previousModeRef.current = mode
     if (mode === 'edit') editorRef.current?.focus()
-    else handBackFocus(editTriggerRef.current)
+    else editTriggerRef.current?.focus()
   }, [mode])
   useEffect(() => {
     if (conflict)

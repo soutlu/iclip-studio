@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '@/shared/icons'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
@@ -35,7 +34,7 @@ export function CategoryChips({ choices, disabled, labelId, onChange, value }: C
     // 输入框卸载后焦点落到 body 才还给「新分类」；这一帧里焦点已去了别处（如打开的弹层）就不抢
     requestAnimationFrame(() => {
       if (document.activeElement === null || document.activeElement === document.body)
-        handBackFocus(addRef.current)
+        addRef.current?.focus()
     })
   }
   const confirm = () => {

@@ -1,36 +1,12 @@
 import { ContextMenu, DropdownMenu } from 'radix-ui'
-import {
-  useCallback,
-  useRef,
-  type ComponentProps,
-  type ComponentPropsWithoutRef,
-  type ComponentPropsWithRef,
-  type ReactNode,
-} from 'react'
+import type { ComponentProps, ComponentPropsWithoutRef, ReactNode } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
-import { handBackOnClose } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
-import {
-  POPUP_SURFACE_CLASS,
-  TriggerScope,
-  useHandBackToTrigger,
-  useTriggerRef,
-} from '@/shared/ui/popup'
+import { POPUP_SURFACE_CLASS } from '@/shared/ui/popup'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 
-export function MenuRoot(props: ComponentProps<typeof DropdownMenu.Root>) {
-  return (
-    <TriggerScope modal={props.modal ?? true}>
-      <DropdownMenu.Root {...props} />
-    </TriggerScope>
-  )
-}
-
-export function MenuTrigger({ ref, ...props }: ComponentPropsWithRef<typeof DropdownMenu.Trigger>) {
-  const triggerRef = useTriggerRef(ref)
-  return <DropdownMenu.Trigger ref={triggerRef} {...props} />
-}
-
+export const MenuRoot = DropdownMenu.Root
+export const MenuTrigger = DropdownMenu.Trigger
 export const MenuRadioGroup = DropdownMenu.RadioGroup
 
 /** 本身没有外观的菜单项：配合 `asChild` 把一个按钮放进菜单的方向键导航。 */
@@ -62,19 +38,15 @@ type MenuSurfaceProps = ComponentPropsWithoutRef<typeof DropdownMenu.Content> & 
 export function MenuSurface({
   className,
   container = null,
-  onCloseAutoFocus,
-  onInteractOutside,
   sideOffset = 4,
   ...props
 }: MenuSurfaceProps) {
-  const handBack = useHandBackToTrigger({ onCloseAutoFocus, onInteractOutside })
   return (
     <DropdownMenu.Portal container={container}>
       <DropdownMenu.Content
         className={cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1', className)}
         sideOffset={sideOffset}
         {...props}
-        {...handBack}
       />
     </DropdownMenu.Portal>
   )
@@ -161,26 +133,13 @@ export const ContextMenuTrigger = ContextMenu.Trigger
 
 export function ContextMenuSurface({
   className,
-  onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof ContextMenu.Content>) {
-  // 右键菜单没有触发按钮：菜单挂上时焦点还没移进来，记下这时有焦点的元素，关掉时交还给它。
-  // 它可能早已滚出视野，和 Radix 原来一样不滚动页面
-  const openerRef = useRef<HTMLElement | null>(null)
-  const rememberOpener = useCallback((content: HTMLDivElement | null) => {
-    if (content === null) return
-    const active = document.activeElement
-    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null
-  }, [])
   return (
     <ContextMenu.Portal>
       <ContextMenu.Content
         className={cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1', className)}
         {...props}
-        onCloseAutoFocus={(event) =>
-          handBackOnClose(event, openerRef.current, onCloseAutoFocus, { preventScroll: true })
-        }
-        ref={rememberOpener}
       />
     </ContextMenu.Portal>
   )

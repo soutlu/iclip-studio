@@ -11,7 +11,6 @@ import {
 } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
@@ -402,7 +401,7 @@ export function AiEditCard({
     if (!toggled || card === null) return
     const active = document.activeElement
     if (!open && (active === null || active === document.body || active.contains(card)))
-      handBackFocus(miniRef.current)
+      miniRef.current?.focus()
     const after = boxRef.current
     if (before === null || after === null) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
