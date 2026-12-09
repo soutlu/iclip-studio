@@ -15,6 +15,7 @@ import { ResizeHandle } from '@/shared/ui/resize-handle'
 import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
 import type { DraftValue } from '../agent-draft'
 import { useAgent, useAgents, useAgentVersions } from '../agents.api'
+import { returnFocus } from '../return-focus'
 import {
   DEFAULT_SPLIT,
   resizeSplit,
@@ -80,7 +81,7 @@ export function AgentConfigPage({
     if (panel !== null) return
     const opener = openerRef.current
     openerRef.current = null
-    if (opener?.isConnected === true) opener.focus({ preventScroll: true })
+    if (opener?.isConnected === true) returnFocus(opener)
   }, [panel])
 
   const agentEntryRef = useRef<HTMLButtonElement>(null)
@@ -90,7 +91,7 @@ export function AgentConfigPage({
   }
   const cancelCreating = () => {
     setCreating(false)
-    requestAnimationFrame(() => agentEntryRef.current?.focus({ preventScroll: true }))
+    requestAnimationFrame(() => returnFocus(agentEntryRef.current))
   }
 
   const tab =

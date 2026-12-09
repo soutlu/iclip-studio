@@ -25,6 +25,7 @@ import {
   type AgentProblem,
 } from '../agents.api'
 import { publishStatusOf } from '../publish-status'
+import { returnFocus } from '../return-focus'
 import { AgentEditorPane, type SectionProblems } from './agent-editor-pane'
 import { AgentHeader } from './agent-header'
 import { AgentMetaForm } from './agent-meta-form'
@@ -210,7 +211,7 @@ function LoadedWorkspace({
   const closePanel = () => onPanelChange(null)
   const closeMeta = () => {
     setMetaOpen(false)
-    requestAnimationFrame(() => metaToggleRef.current?.focus({ preventScroll: true }))
+    requestAnimationFrame(() => returnFocus(metaToggleRef.current))
   }
   const current = { id: agent.id, isSubagent: agent.isSubagent }
 

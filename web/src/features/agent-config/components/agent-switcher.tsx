@@ -11,6 +11,7 @@ import {
 } from '@/shared/ui/search-list'
 import { DEFAULT_CATEGORY_LABEL } from '../agent-category'
 import type { Agent } from '../agents.api'
+import { returnFocus } from '../return-focus'
 import { CardBadge, CardGlyph } from './resource-card'
 
 type AgentSwitcherProps = {
@@ -56,9 +57,11 @@ export function AgentSwitcher({
           aria-label="切换 Agent"
           className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-32px)] flex-col overflow-y-auto overscroll-contain p-2 text-on-surface"
           onCloseAutoFocus={(event) => {
-            if (!creatingRef.current) return
-            creatingRef.current = false
+            // 不用弹层自带的还焦点：焦点是从搜索框交出来的，自带的做法连鼠标选一项都会画出焦点环
             event.preventDefault()
+            if (creatingRef.current) creatingRef.current = false
+            // 点了弹层外别的控件时焦点已在那里，不抢回来
+            else if (document.activeElement === document.body) returnFocus(triggerRef.current)
           }}
           side="bottom"
           sideOffset={6}
