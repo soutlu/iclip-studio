@@ -123,7 +123,7 @@ def create_conversations_router(
     async def list_agents(
         _: Annotated[Principal, require_permission("agent:run")],
     ) -> ConversationAgentsOut:
-        """首页能选的顶层 Agent：分类与本后端在运行时的应用配置相同（不填即默认类）、上菜单、在用、发布过，
+        """首页能选的顶层 Agent：分类与本后端在运行时的应用配置相同（不填即默认类）、已上架、在用、发布过，
         按配置里的先后；第一个是默认项。"""
 
         directory = await agents()
@@ -143,7 +143,7 @@ def create_conversations_router(
         带 ``sameAs`` 是做同款：调用者没有 ``generation:read``、或 ``sameAs`` 不是挂着对话的
         资料库卡是 404，源没有工程文件或分镜文件是 422。
 
-        新对话固定在 agent 此刻的当前版本上：没有这个 agent 或它不上首页菜单是 422，已归档或还没发布过
+        新对话固定在 agent 此刻的当前版本上：没有这个 agent 或它没上架是 422，已归档或还没发布过
         是 409。
         """
 
@@ -612,7 +612,7 @@ def create_previews_router(service: ConversationService) -> APIRouter:
         body: AgentPreviewIn | None = None,
     ) -> AgentPreviewOut:
         """给调用者开一段新的测试预览，换掉他在这个 agent 上的当前预览：不给 ``versionId`` 试这个 agent 当下的
-        草稿（每次发消息都按那一刻的草稿装配），给了试它的那一版。不看上不上菜单、在不在用、发没发布过。
+        草稿（每次发消息都按那一刻的草稿装配），给了试它的那一版。不看上没上架、在不在用、发没发布过。
 
         没有这个 agent 是 404，版本不是它的是 422，这时当前那段不动。换掉之前先中断当前那段，中断不成就返回错误、
         不换；换掉的那段 id 在哪个端点上都是 404。"""

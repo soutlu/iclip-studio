@@ -60,7 +60,7 @@ def create_agent_config_router(runtime: RuntimeClient, user_names: UserNames) ->
         body: AgentCreateIn,
         principal: Annotated[Principal, require_permission(_MANAGE)],
     ) -> Response:
-        """新建一个 agent，草稿是空配置；``listed`` 不给就不上首页菜单。标识已被占用是 409，分类格式不对
+        """新建一个 agent，草稿是空配置；``listed`` 不给就不上架。标识已被占用是 409，分类格式不对
         是 422。"""
 
         return await named(AgentDetailOut, "POST", "agents", principal, body)
@@ -123,7 +123,7 @@ def create_agent_config_router(runtime: RuntimeClient, user_names: UserNames) ->
         body: AgentUpdateIn,
         principal: Annotated[Principal, require_permission(_MANAGE)],
     ) -> Response:
-        """改名称、描述、上不上菜单或分类；标识不能改，分类格式不对是 422。"""
+        """改名称、描述、是否上架或分类；标识不能改，分类格式不对是 422。"""
 
         return await named(AgentDetailOut, "PATCH", admin_path("agents", agent_id), principal, body)
 
