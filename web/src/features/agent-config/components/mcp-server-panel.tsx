@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { Button, IconButton } from '@/shared/ui/button'
 import { ListError, ListPending } from '@/shared/ui/list-state'
 import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
@@ -304,7 +305,7 @@ function McpServerForm({
 
   const closeConfirm = () => {
     setConfirm(null)
-    saveRef.current?.focus()
+    handBackFocus(saveRef.current)
   }
 
   const confirmSave = async () => {
@@ -400,10 +401,6 @@ function McpServerForm({
           align="end"
           aria-label="保存确认"
           className="flex w-67 flex-col gap-3 p-3"
-          onEscapeKeyDown={(event) => {
-            event.preventDefault()
-            closeConfirm()
-          }}
           role="dialog"
           side="top"
           sideOffset={8}

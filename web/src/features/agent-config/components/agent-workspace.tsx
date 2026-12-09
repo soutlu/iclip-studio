@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
 import { errorMessageOf, UserFacingError } from '@/shared/api/client'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { ListError, ListPending } from '@/shared/ui/list-state'
@@ -25,7 +26,6 @@ import {
   type AgentProblem,
 } from '../agents.api'
 import { publishStatusOf } from '../publish-status'
-import { returnFocus } from '../return-focus'
 import { AgentEditorPane, type SectionProblems } from './agent-editor-pane'
 import { AgentHeader } from './agent-header'
 import { AgentMetaForm } from './agent-meta-form'
@@ -211,7 +211,7 @@ function LoadedWorkspace({
   const closePanel = () => onPanelChange(null)
   const closeMeta = () => {
     setMetaOpen(false)
-    requestAnimationFrame(() => returnFocus(metaToggleRef.current))
+    requestAnimationFrame(() => handBackFocus(metaToggleRef.current))
   }
   const current = { id: agent.id, isSubagent: agent.isSubagent }
 

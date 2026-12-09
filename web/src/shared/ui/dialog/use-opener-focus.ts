@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 
 export function useOpenerFocus() {
   const openerRef = useRef<HTMLElement | null>(null)
@@ -12,7 +13,7 @@ export function useOpenerFocus() {
       openerRef.current = null
       if (event.defaultPrevented || opener === null || !opener.isConnected) return
       event.preventDefault()
-      opener.focus()
+      handBackFocus(opener)
     },
   }
 }

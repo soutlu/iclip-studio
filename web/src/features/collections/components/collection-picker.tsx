@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
@@ -70,7 +71,7 @@ export function CollectionPicker({
             onCreate={
               onCreate
                 ? (name) => {
-                    triggerRef.current?.focus()
+                    handBackFocus(triggerRef.current)
                     setOpen(false)
                     onCreate(name)
                   }

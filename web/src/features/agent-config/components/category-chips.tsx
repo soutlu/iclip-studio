@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '@/shared/icons'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
 import { CATEGORY_ERROR, CATEGORY_PATTERN, DEFAULT_CATEGORY_LABEL } from '../agent-category'
-import { returnFocus } from '../return-focus'
 
 // 合法分类必须以小写字母开头，这个值不会和分类撞上
 const DEFAULT_VALUE = '@default'
@@ -35,7 +35,7 @@ export function CategoryChips({ choices, disabled, labelId, onChange, value }: C
     // 输入框卸载后焦点落到 body 才还给「新分类」；这一帧里焦点已去了别处（如打开的弹层）就不抢
     requestAnimationFrame(() => {
       if (document.activeElement === null || document.activeElement === document.body)
-        returnFocus(addRef.current)
+        handBackFocus(addRef.current)
     })
   }
   const confirm = () => {

@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
 import { Button } from '@/shared/ui/button'
@@ -15,7 +16,6 @@ import { ResizeHandle } from '@/shared/ui/resize-handle'
 import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
 import type { DraftValue } from '../agent-draft'
 import { useAgent, useAgents, useAgentVersions } from '../agents.api'
-import { returnFocus } from '../return-focus'
 import {
   DEFAULT_SPLIT,
   resizeSplit,
@@ -81,7 +81,7 @@ export function AgentConfigPage({
     if (panel !== null) return
     const opener = openerRef.current
     openerRef.current = null
-    if (opener?.isConnected === true) returnFocus(opener)
+    if (opener?.isConnected === true) handBackFocus(opener)
   }, [panel])
 
   const agentEntryRef = useRef<HTMLButtonElement>(null)
@@ -91,7 +91,7 @@ export function AgentConfigPage({
   }
   const cancelCreating = () => {
     setCreating(false)
-    requestAnimationFrame(() => returnFocus(agentEntryRef.current))
+    requestAnimationFrame(() => handBackFocus(agentEntryRef.current))
   }
 
   const tab =
