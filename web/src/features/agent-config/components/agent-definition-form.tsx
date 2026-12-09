@@ -32,7 +32,7 @@ type FieldRefs = {
   categoryRef: RefObject<HTMLInputElement | null>
 }
 
-const CATEGORY_ERROR = '分类须以小写字母开头，仅含小写字母、数字、下划线与短横线'
+const CATEGORY_ERROR = '分类以小写字母开头，只能用小写字母、数字、下划线和连字符，最多 64 个字符'
 
 const validCategory = (category: string) => category === '' || CATEGORY_PATTERN.test(category)
 
@@ -152,10 +152,13 @@ function DefinitionFields({
           value={values.category}
           {...errorProps('category')}
         />
-        <span className="text-body-sm text-on-surface-variant" id={`${baseId}-category-hint`}>
-          只有分类相同的接入应用可以列出并使用该 Agent
-        </span>
-        <FieldError id={`${baseId}-category-error`}>{errors.category}</FieldError>
+        {errors.category === undefined ? (
+          <span className="text-body-sm text-on-surface-variant" id={`${baseId}-category-hint`}>
+            只有分类相同的接入应用可以列出并使用该 Agent
+          </span>
+        ) : (
+          <FieldError id={`${baseId}-category-error`}>{errors.category}</FieldError>
+        )}
       </div>
       {errors.form === undefined ? null : (
         <p className="text-body-sm text-error" role="alert">

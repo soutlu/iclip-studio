@@ -191,7 +191,7 @@ describe('AgentConfigPage 新建、模型与子 Agent', () => {
     fill(category, 'CRM')
     await save()
     expect(category).toHaveAccessibleDescription(
-      '分类须以小写字母开头，仅含小写字母、数字、下划线与短横线',
+      '分类以小写字母开头，只能用小写字母、数字、下划线和连字符，最多 64 个字符',
     )
     await waitFor(() => expect(category).toHaveFocus())
     expect(patches).toHaveLength(0)
