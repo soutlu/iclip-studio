@@ -42,7 +42,7 @@ const rad = (el: HTMLElement, name: string | RegExp) => within(el).getByRole('ra
 const box = (el: HTMLElement, name: string) => within(el).getByRole('textbox', { name })
 const mrad = (name: RegExp) => screen.findByRole('menuitemradio', { name })
 
-const recordBodies = (method: 'PUT' | 'POST', path: RegExp) => {
+const recordBodies = (method: 'PUT' | 'POST' | 'PATCH', path: RegExp) => {
   const bodies: Body[] = []
   server.events.on('request:start', async ({ request }) => {
     if (request.method === method && path.test(new URL(request.url).pathname))
@@ -169,11 +169,45 @@ describe('AgentConfigPage 新建、模型与子 Agent', () => {
       await screen.findByRole('button', { name: '切换 Agent，当前：海外选品助手' }),
     ).toBeVisible()
     expect(creates.at(-1)).toEqual({
+      category: null,
       description: '',
       id: 'overseas-helper',
       listed: false,
       name: '海外选品助手',
     })
+  })
+
+  it('Agent 定义的分类：格式不对时提示且不发请求，保存带分类，清空后保存为 null', async () => {
+    const { user } = await renderPage()
+    const patches = recordBodies('PATCH', /\/api\/agents\/director$/)
+    const openCategory = async () => {
+      await user.click(screen.getByRole('button', { name: '编辑 Agent 定义' }))
+      return box(side(), '分类')
+    }
+    const save = () => user.click(btn(side(), '保存'))
+
+    let category = await openCategory()
+    expect(category).toHaveValue('')
+    fill(category, 'CRM')
+    await save()
+    expect(category).toHaveAccessibleDescription(
+      '分类须以小写字母开头，仅含小写字母、数字、下划线与短横线',
+    )
+    await waitFor(() => expect(category).toHaveFocus())
+    expect(patches).toHaveLength(0)
+
+    fill(category, 'crm')
+    await save()
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toMatchObject({ category: 'crm', name: 'AI 导演' })
+
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: '分类' })).toBeNull())
+    category = await openCategory()
+    expect(category).toHaveValue('crm')
+    fill(category, '')
+    await save()
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toMatchObject({ category: null })
   })
 
   it('模型设置与原生工具：依赖联动、动态名录、恢复默认思考、换供应商重置密钥与发布 422', async () => {

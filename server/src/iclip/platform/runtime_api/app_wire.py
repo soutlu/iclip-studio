@@ -38,8 +38,9 @@ class PreviewTargetIn(Envelope):
 
 
 class SessionOpenIn(Envelope):
-    """开一个会话，``agent_id`` 与 ``preview`` 恰好给一个：给 ``agent_id`` 固定这个 agent 此刻的当前版本；
-    给 ``preview`` 开预览会话（不看上不上菜单、在不在用、发没发布过）。"""
+    """开一个会话，``agent_id`` 与 ``preview`` 恰好给一个：给 ``agent_id`` 固定这个 agent 此刻的当前版本，
+    agent 的分类须与调用方应用的相同；给 ``preview`` 开预览会话，只有管理应用能开（不看分类、上不上菜单、
+    在不在用、发没发布过）。"""
 
     id: uuid.UUID
     agent_id: AgentIdField | None = None
@@ -119,7 +120,8 @@ class AgentEntryOut(Envelope):
 
 
 class AgentDirectoryOut(Envelope):
-    """上菜单、在用、发布过的 agent，按配置里的先后；``default`` 是第一个，名册空着为空。"""
+    """分类与调用方应用相同、上菜单、在用、发布过的 agent，按配置里的先后；``default`` 是第一个，名册空着
+    为空。"""
 
     items: tuple[AgentEntryOut, ...]
     default: str | None

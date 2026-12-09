@@ -131,7 +131,7 @@ const version = (
 
 const agent = (
   sortOrder: number,
-  fields: Pick<AgentDetailOut, 'description' | 'id' | 'listed' | 'name' | 'status'>,
+  fields: Pick<AgentDetailOut, 'category' | 'description' | 'id' | 'listed' | 'name' | 'status'>,
   draft: { config: AgentConfig; skillIds: string[]; baseVersionId: string | null },
   versions: AgentVersionDetailOut[],
 ): MockAgent => ({
@@ -181,6 +181,7 @@ const seedAgents = (): MockAgent[] => {
     agent(
       1,
       {
+        category: null,
         description: '将参考素材与创作需求转化为新片方案。',
         id: 'director',
         listed: true,
@@ -221,6 +222,7 @@ const seedAgents = (): MockAgent[] => {
     agent(
       2,
       {
+        category: null,
         description: '把创作 Brief 整理成镜头脚本。',
         id: 'storyboard-helper',
         listed: false,
@@ -233,6 +235,7 @@ const seedAgents = (): MockAgent[] => {
     agent(
       3,
       {
+        category: null,
         description: '分析参考片的镜头、节奏与视觉语言。',
         id: 'breakdown-helper',
         listed: false,
@@ -245,6 +248,7 @@ const seedAgents = (): MockAgent[] => {
     agent(
       4,
       {
+        category: null,
         description: '把一条中文方案批量改写成英语、西语与法语的短视频版本。',
         id: 'cross-border-multilingual',
         listed: false,
@@ -261,6 +265,7 @@ const seedAgents = (): MockAgent[] => {
     agent(
       5,
       {
+        category: null,
         description: '早期的文案助手，已由 AI 导演接替。',
         id: 'legacy-copywriter',
         listed: false,
@@ -313,6 +318,7 @@ const toOut = (item: MockAgent): AgentOut => {
       active === undefined
         ? null
         : { id: active.id, publishedAt: active.createdAt, version: active.version },
+    category: item.category,
     createdAt: item.createdAt,
     createdBy: item.createdBy,
     createdByName: item.createdByName,
@@ -507,6 +513,7 @@ export const agentConfigHandlers = (actor: () => Actor) => [
     const created = agent(
       Math.max(...agents.map((item) => item.sortOrder)) + 1,
       {
+        category: body.category ?? null,
         description: body.description ?? '',
         id: body.id,
         listed: body.listed ?? false,
@@ -543,6 +550,7 @@ export const agentConfigHandlers = (actor: () => Actor) => [
     if (body.description !== undefined && body.description !== null)
       item.description = body.description
     if (body.listed !== undefined && body.listed !== null) item.listed = body.listed
+    if (body.category !== undefined) item.category = body.category
     item.updatedAt = new Date().toISOString()
     return HttpResponse.json(toDetail(item))
   }),

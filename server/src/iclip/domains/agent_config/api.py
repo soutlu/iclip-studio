@@ -60,7 +60,8 @@ def create_agent_config_router(runtime: RuntimeClient, user_names: UserNames) ->
         body: AgentCreateIn,
         principal: Annotated[Principal, require_permission(_MANAGE)],
     ) -> Response:
-        """新建一个 agent，草稿是空配置；``listed`` 不给就不上首页菜单。标识已被占用是 409。"""
+        """新建一个 agent，草稿是空配置；``listed`` 不给就不上首页菜单。标识已被占用是 409，分类格式不对
+        是 422。"""
 
         return await named(AgentDetailOut, "POST", "agents", principal, body)
 
@@ -95,8 +96,8 @@ def create_agent_config_router(runtime: RuntimeClient, user_names: UserNames) ->
         principal: Annotated[Principal, require_permission(_MANAGE)],
         dry_run: Annotated[bool, Query(alias="dryRun")] = False,
     ) -> Response:
-        """导入一个导出包：``dryRun=true`` 只检查不写；否则覆盖同标识 agent 的草稿、新建没有的，都不
-        发布，有问题是 422。"""
+        """导入一个导出包：``dryRun=true`` 只检查不写；否则覆盖同标识 agent 的草稿、新建没有的（分类取包里
+        的 ``category``，没有即默认类），都不发布，有问题是 422。"""
 
         return await relay(
             runtime,
@@ -122,7 +123,7 @@ def create_agent_config_router(runtime: RuntimeClient, user_names: UserNames) ->
         body: AgentUpdateIn,
         principal: Annotated[Principal, require_permission(_MANAGE)],
     ) -> Response:
-        """改名称、描述或上不上菜单；标识不能改。"""
+        """改名称、描述、上不上菜单或分类；标识不能改，分类格式不对是 422。"""
 
         return await named(AgentDetailOut, "PATCH", admin_path("agents", agent_id), principal, body)
 

@@ -123,7 +123,8 @@ def create_conversations_router(
     async def list_agents(
         _: Annotated[Principal, require_permission("agent:run")],
     ) -> ConversationAgentsOut:
-        """首页能选的顶层 Agent：上菜单、在用、发布过，按配置里的先后；第一个是默认项。"""
+        """首页能选的顶层 Agent：分类与本后端在运行时的应用配置相同（不填即默认类）、上菜单、在用、发布过，
+        按配置里的先后；第一个是默认项。"""
 
         directory = await agents()
         return ConversationAgentsOut(
