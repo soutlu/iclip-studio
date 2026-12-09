@@ -23,7 +23,7 @@ import {
   type SplitLayout,
 } from '../split-layout'
 import { useSplitLayout } from '../use-split-layout'
-import { CreateAgentPage } from './agent-definition-form'
+import { AgentCreatePane } from './agent-create-pane'
 import { AgentWorkspace, type DraftSaver } from './agent-workspace'
 import type { Panel } from './panel'
 import { PreviewHost, type PreviewConversationProps } from './preview-host'
@@ -187,7 +187,14 @@ export function AgentConfigPage({
         style={gridVars}
       >
         {creating ? (
-          <CreateAgentPage onCancel={cancelCreating} onCreated={selectAgent} />
+          <AgentCreatePane
+            agents={list}
+            onCancel={cancelCreating}
+            onCreated={(id, unsaved) => {
+              if (unsaved !== undefined) setEdits((current) => ({ ...current, [id]: unsaved }))
+              selectAgent(id)
+            }}
+          />
         ) : agents.isPending ? (
           <div className="col-span-full">
             <ListPending label="正在读取 Agent…" />
@@ -235,7 +242,7 @@ export function AgentConfigPage({
             viewingVersionId={viewingVersionId}
           />
         )}
-        {creating || currentId === null || !currentDetail.isSuccess ? null : (
+        {!creating && (currentId === null || !currentDetail.isSuccess) ? null : (
           // 绝对定位的外层不占网格单元，按同一变量与网格列同步过渡；窄屏单栏时连同拖柄一起隐藏。
           <div
             className={cn(

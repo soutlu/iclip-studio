@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useImperativeHandle, useState, type Ref, type RefObject } from 'react'
+import { useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
 import { errorMessageOf, UserFacingError } from '@/shared/api/client'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
@@ -25,9 +25,10 @@ import {
   type AgentProblem,
 } from '../agents.api'
 import { publishStatusOf } from '../publish-status'
-import { AgentDefinitionPanel } from './agent-definition-form'
 import { AgentEditorPane, type SectionProblems } from './agent-editor-pane'
 import { AgentHeader } from './agent-header'
+import { AgentMetaForm } from './agent-meta-form'
+import { AgentPropertiesEditor } from './agent-properties'
 import { FooterNote } from './footer-note'
 import { McpListPanel } from './mcp-list-panel'
 import { McpServerPanel } from './mcp-server-panel'
@@ -107,6 +108,8 @@ function LoadedWorkspace({
   const restore = useRestoreVersion()
   const [problems, setProblems] = useState<AgentProblem[]>([])
   const [notice, setNotice] = useState<string | null>(null)
+  const [metaOpen, setMetaOpen] = useState(false)
+  const metaToggleRef = useRef<HTMLButtonElement>(null)
 
   const server = draftOf(agent)
   const draft = edit ?? server
@@ -205,6 +208,10 @@ function LoadedWorkspace({
   }
 
   const closePanel = () => onPanelChange(null)
+  const closeMeta = () => {
+    setMetaOpen(false)
+    requestAnimationFrame(() => metaToggleRef.current?.focus({ preventScroll: true }))
+  }
   const current = { id: agent.id, isSubagent: agent.isSubagent }
 
   return (
@@ -219,17 +226,18 @@ function LoadedWorkspace({
             agents={agents}
             current={{
               activeVersionId: agent.activeVersion?.id ?? null,
+              category: agent.category,
               id: agent.id,
               name: agent.name,
             }}
-            definitionOpen={panel?.type === 'definition'}
+            metaOpen={metaOpen}
+            metaToggleRef={metaToggleRef}
             onCreateAgent={onCreateAgent}
-            onEditDefinition={() =>
-              onPanelChange(panel?.type === 'definition' ? null : { type: 'definition' })
-            }
             onSelectAgent={onSelectAgent}
+            onToggleMeta={() => setMetaOpen((open) => !open)}
             onViewVersion={(versionId) => {
               onViewVersion(versionId)
+              if (versionId !== null) setMetaOpen(false)
               setNotice(null)
             }}
             unpublished={unpublished}
@@ -254,6 +262,14 @@ function LoadedWorkspace({
             problems={viewingVersion ? {} : grouped}
             readOnly={viewingVersion}
             skills={skills.data ?? []}
+            top={
+              <>
+                {metaOpen ? <AgentMetaForm agent={agent} onClose={closeMeta} /> : null}
+                <div className="border-b border-hairline pb-6">
+                  <AgentPropertiesEditor agent={agent} agents={agents} disabled={viewingVersion} />
+                </div>
+              </>
+            }
             value={shown}
           />
         )}
@@ -377,10 +393,8 @@ function LoadedWorkspace({
             onOpenPanel={onPanelChange}
             serverId={panel.server}
           />
-        ) : panel.type === 'providers' ? (
-          <ProviderPanel onClose={closePanel} />
         ) : (
-          <AgentDefinitionPanel agent={agent} key={agent.updatedAt} onClose={closePanel} />
+          <ProviderPanel onClose={closePanel} />
         )}
       </section>
     </>
