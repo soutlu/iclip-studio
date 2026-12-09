@@ -1,0 +1,146 @@
+/* ===== 素材片区 =====
+   位于脚本面板底部的单行横向滚动出片卡区，顶部以面板细线与正文分隔。左缘对齐正文起点，右缘延伸至面板边缘并自然裁切；
+   左右并排时正文区独立滚动、素材片区固定于面板底部常驻可见，上下堆叠时随正文排列并由主体统一滚动。
+   行高 176px，卡片宽度由 takeCardSize 计算并内联写入，同行底边对齐；翻页箭头仅在内容溢出时显示。
+   整张卡片为交互按钮，选中项绘制中性外描边；滚动容器四周预留 4px 描边空间并通过负外边距抵消，保持卡片起点与正文对齐。 */
+.storyboard-takes {
+  --storyboard-fade: 40px;
+  min-width: 0;
+  flex: none;
+  padding: 10px 0 12px 14px;
+  border-top: 1px solid var(--color-panel-line);
+}
+.storyboard-takes-head {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-right: 12px;
+  color: var(--color-on-surface-muted);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+}
+.storyboard-takes-count {
+  margin-left: 4px;
+  color: var(--color-on-surface-faint);
+  font-variant-numeric: tabular-nums;
+}
+.storyboard-takes-pager {
+  display: flex;
+  gap: 4px;
+}
+.storyboard-takes-rail {
+  margin: -4px 0 0 -4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 4px 14px;
+  scrollbar-width: none;
+}
+.storyboard-takes-list {
+  display: flex;
+  width: max-content;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 4px 14px 4px 4px;
+}
+.storyboard-take-item {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+.storyboard-take-time {
+  color: var(--color-on-surface-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--text-caption--line-height);
+  white-space: nowrap;
+}
+.storyboard-take {
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-container);
+  box-shadow: var(--shadow-1);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  transition: box-shadow var(--dur-s) var(--ease);
+}
+.storyboard-take:is([data-state='running'], [data-state='failed']) {
+  background: var(--color-surface-container-high);
+  box-shadow: none;
+}
+/* 选中态：以 2px 面板底色为间隙、外加 2px 正文色描边，保持中性而不使用品牌主色。 */
+.storyboard-take[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-on-surface);
+}
+.storyboard-take-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--media-scrim-cover);
+  pointer-events: none;
+  transition: background var(--dur-s) var(--ease);
+}
+.storyboard-take:hover .storyboard-take-veil {
+  background: var(--media-scrim-photo-strong);
+}
+/* 在途与失败卡中间的状态：转圈加走表，或错误图标。 */
+.storyboard-take-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--text-label--line-height);
+}
+/* 压在画面上的角标用深色玻璃，浅色画面上也读得清；在途与失败卡没有画面，换浅底。 */
+.storyboard-take-pill {
+  position: absolute;
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--storyboard-glass);
+  backdrop-filter: blur(12px);
+  color: var(--color-on-scrim);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--text-caption--line-height);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.storyboard-take:is([data-state='running'], [data-state='failed']) .storyboard-take-pill {
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface-variant);
+}
+.storyboard-take-resolution {
+  top: 8px;
+  left: 8px;
+}
+.storyboard-take-edits {
+  bottom: 8px;
+  left: 8px;
+}
+.storyboard-take-duration {
+  right: 8px;
+  bottom: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storyboard-take,
+  .storyboard-take-veil {
+    transition: none;
+  }
+}

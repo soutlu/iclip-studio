@@ -5,6 +5,7 @@ import { TakeCard } from './take-card'
 import { useHorizontalWheel } from './use-horizontal-wheel'
 import { useScrollFade } from './use-scroll-fade'
 import { workbenchControl } from './workbench-control'
+import './takes-tray.css'
 
 type TakeSelection = {
   selectedId: string | undefined
