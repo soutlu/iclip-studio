@@ -1,7 +1,7 @@
 /* ===== 素材片区 =====
    位于脚本面板底部的单行横向滚动出片卡区，顶部以面板细线与正文分隔。左缘对齐正文起点，右缘延伸至面板边缘并自然裁切；
    左右并排时正文区独立滚动、素材片区固定于面板底部常驻可见，上下堆叠时随正文排列并由主体统一滚动。
-   行高 176px，卡片宽度由 takeCardSize 计算并内联写入，同行底边对齐；翻页箭头仅在内容溢出时显示。
+   行高 176px，卡片宽度由 takeCardSize 计算并内联写入，同行底边对齐；翻页箭头仅在内容溢出时显示，靠右。
    整张卡片为交互按钮，选中项绘制中性外描边；滚动容器四周预留 4px 描边空间并通过负外边距抵消，保持卡片起点与正文对齐。 */
 .storyboard-takes {
   --storyboard-fade: 40px;
@@ -14,21 +14,53 @@
   display: flex;
   height: 28px;
   align-items: center;
-  justify-content: space-between;
   margin-bottom: 8px;
   padding-right: 12px;
   color: var(--color-on-surface-muted);
   font-size: var(--text-label);
   line-height: var(--text-label--line-height);
 }
+.storyboard-takes-title {
+  flex: none;
+  white-space: nowrap;
+}
 .storyboard-takes-count {
   margin-left: 4px;
   color: var(--color-on-surface-faint);
   font-variant-numeric: tabular-nums;
 }
+/* 标题后的摘要：悬停中的卡，否则是选中卡；前面画一条竖线，窄时只截断模型名。 */
+.storyboard-takes-summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  color: var(--color-on-surface-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.storyboard-takes-summary::before {
+  width: 1px;
+  height: 10px;
+  flex: none;
+  margin: 0 8px;
+  background: var(--color-hairline);
+  content: '';
+}
+.storyboard-takes-model {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-on-surface-variant);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.storyboard-takes-summary[data-previewing] .storyboard-takes-model {
+  color: var(--color-on-surface);
+}
 .storyboard-takes-pager {
   display: flex;
+  flex: none;
   gap: 4px;
+  margin-left: auto;
 }
 .storyboard-takes-rail {
   margin: -4px 0 0 -4px;
@@ -55,7 +87,12 @@
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
   line-height: var(--text-caption--line-height);
+  transition: color var(--dur-s) var(--ease);
   white-space: nowrap;
+}
+.storyboard-take[aria-pressed='true'] + .storyboard-take-time {
+  color: var(--color-on-surface);
+  font-weight: 500;
 }
 .storyboard-take {
   position: relative;
@@ -103,7 +140,7 @@
   font-variant-numeric: tabular-nums;
   line-height: var(--text-label--line-height);
 }
-/* 压在画面上的角标用深色玻璃，浅色画面上也读得清；在途与失败卡没有画面，换浅底。 */
+/* 压在画面上的角标用深色玻璃加细边，与舞台工具按钮同一种材质，浅色画面上也读得清；在途与失败卡没有画面，换浅底。 */
 .storyboard-take-pill {
   position: absolute;
   display: inline-flex;
@@ -111,6 +148,7 @@
   align-items: center;
   gap: 2px;
   padding: 0 4px;
+  border: 0.5px solid var(--storyboard-glass-line);
   border-radius: var(--radius-full);
   background: var(--storyboard-glass);
   backdrop-filter: blur(12px);
@@ -122,16 +160,34 @@
   white-space: nowrap;
 }
 .storyboard-take:is([data-state='running'], [data-state='failed']) .storyboard-take-pill {
+  border-color: var(--color-hairline);
   background: var(--color-surface-container-lowest);
   color: var(--color-on-surface-variant);
 }
-.storyboard-take-resolution {
+/* 左上角标：模型短名，没记录模型时是画质；不认识的长 id 放不下时右端渐隐，不出省略号。 */
+.storyboard-take-label {
   top: 8px;
   left: 8px;
+  max-width: calc(100% - 16px);
+  padding: 0 6px;
+  font-weight: 500;
 }
-.storyboard-take-edits {
+.storyboard-take-label-text {
+  --storyboard-fade: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+.storyboard-take-edits,
+.storyboard-take-draft {
   bottom: 8px;
   left: 8px;
+}
+/* 样片：同一种玻璃角标的轻量版，虚线边、底色更浅。 */
+.storyboard-take-draft {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--color-on-scrim) 34%, transparent);
+  background: color-mix(in srgb, var(--color-scrim) 46%, transparent);
+  color: color-mix(in srgb, var(--color-on-scrim) 90%, transparent);
 }
 .storyboard-take-duration {
   right: 8px;
@@ -139,6 +195,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .storyboard-take-time,
   .storyboard-take,
   .storyboard-take-veil {
     transition: none;

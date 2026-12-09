@@ -1,9 +1,13 @@
+import { useRef } from 'react'
 import { Icon } from '@/shared/icons'
 import { formatShortTime } from '@/shared/lib/date-time'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { formatDuration } from '@/shared/ui/media-preview'
 import { qualityLabelOf, type Take } from '../takes'
+import { DRAFT_LABEL } from '../video-generation-options'
+import { videoModelShortName } from '../video-model-support'
 import { useElapsed } from '@/shared/ui/media-preview'
+import { useScrollFade } from './use-scroll-fade'
 
 const POSTER_WIDTH = 640
 
@@ -15,12 +19,13 @@ type TakeCardProps = {
   now: Date
   selected: boolean
   onSelect: () => void
+  onHover: (hovered: boolean) => void
 }
 
-export function TakeCard({ now, onSelect, selected, size, take }: TakeCardProps) {
+export function TakeCard({ now, onHover, onSelect, selected, size, take }: TakeCardProps) {
   const { job } = take
   const time = formatShortTime(job.createdAt, now)
-  const quality = qualityLabelOf(take)
+  const label = take.model === undefined ? qualityLabelOf(take) : videoModelShortName(take.model)
   return (
     <li className="storyboard-take-item">
       <button
@@ -29,6 +34,8 @@ export function TakeCard({ now, onSelect, selected, size, take }: TakeCardProps)
         className="storyboard-take ui-focus"
         data-state={take.state}
         onClick={onSelect}
+        onPointerEnter={() => onHover(true)}
+        onPointerLeave={() => onHover(false)}
         style={{ height: size.height, width: size.width }}
         type="button"
       >
@@ -41,9 +48,7 @@ export function TakeCard({ now, onSelect, selected, size, take }: TakeCardProps)
         ) : (
           <CompletedFace url={take.outputUrl} />
         )}
-        {quality === undefined ? null : (
-          <span className="storyboard-take-pill storyboard-take-resolution">{quality}</span>
-        )}
+        {label === undefined ? null : <TakeLabel text={label} />}
         {take.editCount > 0 ? (
           <span
             aria-label={`编辑过 ${take.editCount} 次`}
@@ -53,6 +58,8 @@ export function TakeCard({ now, onSelect, selected, size, take }: TakeCardProps)
             <Icon decorative name="edit-video" size="xs" />
             {take.editCount}
           </span>
+        ) : take.draft ? (
+          <span className="storyboard-take-pill storyboard-take-draft">{DRAFT_LABEL}</span>
         ) : null}
         {take.durationSeconds === undefined ? null : (
           <span className="storyboard-take-pill storyboard-take-duration">
@@ -64,6 +71,23 @@ export function TakeCard({ now, onSelect, selected, size, take }: TakeCardProps)
         {time}
       </time>
     </li>
+  )
+}
+
+/** 左上角标：模型短名或画质；不认识的长 id 放不下时右端渐隐。 */
+function TakeLabel({ text }: { text: string }) {
+  const textRef = useRef<HTMLSpanElement | null>(null)
+  const { fade } = useScrollFade(textRef)
+  return (
+    <span className="storyboard-take-pill storyboard-take-label">
+      <span
+        className="storyboard-take-label-text storyboard-scroll-fade"
+        data-fade={fade}
+        ref={textRef}
+      >
+        {text}
+      </span>
+    </span>
   )
 }
 

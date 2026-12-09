@@ -594,4 +594,43 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
     await pickTake(draftTake)
     expect(btn(await shot1(), '查看 1080p')).toBeVisible()
   })
+
+  it('素材片卡左上显示模型短名，标题栏摘要跟随选中与悬停的卡', async () => {
+    const SD = 'vendor-a-seedance-2-5'
+    const mk = (t: string, request: Record<string, unknown>, extra: Partial<GenerationJob> = {}) =>
+      makeGenerationJob({
+        createdAt: `2026-09-01T${t}Z`,
+        outputUrl: 'https://ex.com/t.mp4',
+        request,
+        shotIndex: 1,
+        ...extra,
+      })
+    const sdTake = mk('10:00:00', { model: SD, resolution: '720p' })
+    const wanTake = mk('10:01:00', { model: 'happywan', resolution: '1080p' })
+    const noModelTake = mk('10:02:00', { resolution: '480p' })
+    const failedTake = mk('10:03:00', { model: SD }, { outputUrl: null, status: 'failed' })
+    provide()
+    server.use(
+      http.get('*/api/generations', () =>
+        HttpResponse.json({ items: [sdTake, wanTake, noModelTake, failedTake] }),
+      ),
+    )
+    await renderReader('/?shot=1')
+    const tray = await screen.findByRole('region', { name: '本组素材片' })
+    const summaryOf = (model: string) => within(tray).getByTitle(model).closest('p')
+
+    expect(within(await cardOf(sdTake)).getByText('SD2.5')).toBeVisible()
+    expect(within(await cardOf(wanTake)).getByText('HappyWan')).toBeVisible()
+    expect(within(await cardOf(noModelTake)).getByText('480p')).toBeVisible()
+
+    await pickTake(sdTake)
+    expect(summaryOf(SD)).toHaveTextContent('SD2.5 · 720p')
+    await userEvent.hover(await cardOf(wanTake))
+    expect(summaryOf('happywan')).toHaveTextContent('HappyWan · 1080p')
+    await userEvent.unhover(await cardOf(wanTake))
+    expect(summaryOf(SD)).toHaveTextContent('SD2.5 · 720p')
+
+    await pickTake(failedTake)
+    expect(summaryOf(SD)).toHaveTextContent('SD2.5 · 生成失败')
+  })
 })

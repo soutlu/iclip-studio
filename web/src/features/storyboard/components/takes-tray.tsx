@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
-import { takeCardSize, type Take } from '../takes'
+import { qualityLabelOf, takeCardSize, type Take } from '../takes'
+import { videoModelShortName } from '../video-model-support'
 import { TakeCard } from './take-card'
 import { useHorizontalWheel } from './use-horizontal-wheel'
 import { useScrollFade } from './use-scroll-fade'
@@ -35,6 +36,9 @@ function TakesRail({ onSelect, selectedId, takes }: TakeSelection & { takes: rea
   const { fade, width } = useScrollFade(railRef)
   useHorizontalWheel(railRef)
   const [now] = useState(() => new Date())
+  const [hoveredId, setHoveredId] = useState<string>()
+  const hovered = takes.find((take) => take.job.id === hoveredId)
+  const summarized = hovered ?? takes.find((take) => take.job.id === selectedId)
   const newest = takes[0]?.job.id
   useEffect(() => {
     if (railRef.current !== null) railRef.current.scrollLeft = 0
@@ -58,9 +62,12 @@ function TakesRail({ onSelect, selectedId, takes }: TakeSelection & { takes: rea
   return (
     <section aria-label="本组素材片" className="storyboard-takes">
       <div className="storyboard-takes-head">
-        <h3>
+        <h3 className="storyboard-takes-title">
           本组素材片<span className="storyboard-takes-count">{takes.length}</span>
         </h3>
+        {summarized === undefined ? null : (
+          <TakeSummary previewing={hovered !== undefined} take={summarized} />
+        )}
         {fade === 'none' ? null : (
           <div className="storyboard-takes-pager">
             <button
@@ -92,6 +99,7 @@ function TakesRail({ onSelect, selectedId, takes }: TakeSelection & { takes: rea
             <TakeCard
               key={take.job.id}
               now={now}
+              onHover={(over) => setHoveredId(over ? take.job.id : undefined)}
               onSelect={() => onSelect(take.job.id)}
               selected={take.job.id === selectedId}
               size={takeCardSize(take.aspect, width)}
@@ -101,5 +109,37 @@ function TakesRail({ onSelect, selectedId, takes }: TakeSelection & { takes: rea
         </ul>
       </div>
     </section>
+  )
+}
+
+type SummaryPart = { key: string; text: string; className?: string; title?: string }
+
+/** 标题栏摘要：模型 · 画质 · 状态，有的才显示；一段都没有时连同前面的竖线一起不显示。 */
+function TakeSummary({ previewing, take }: { previewing: boolean; take: Take }) {
+  const quality = qualityLabelOf(take)
+  const parts: SummaryPart[] = []
+  if (take.model !== undefined)
+    parts.push({
+      className: 'storyboard-takes-model',
+      key: 'model',
+      text: videoModelShortName(take.model),
+      title: take.model,
+    })
+  if (quality !== undefined) parts.push({ key: 'quality', text: quality })
+  if (take.state === 'running') parts.push({ key: 'state', text: '生成中' })
+  if (take.state === 'failed')
+    parts.push({ className: 'text-error', key: 'state', text: '生成失败' })
+  if (parts.length === 0) return null
+  return (
+    <p className="storyboard-takes-summary" data-previewing={previewing || undefined}>
+      {parts.map((part, index) => (
+        <Fragment key={part.key}>
+          {index === 0 ? null : ' · '}
+          <span className={part.className} title={part.title}>
+            {part.text}
+          </span>
+        </Fragment>
+      ))}
+    </p>
   )
 }
