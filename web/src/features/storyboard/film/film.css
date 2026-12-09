@@ -92,14 +92,13 @@
   border-radius: var(--radius-xs);
 }
 
-/* 台词条：一条微凹的圆角条，左边说话人、右边台词，中间一道细竖线；两边按第一行的基线对齐，台词折行落在竖线右侧。
+/* 台词条：一条微凹的圆角条，说话人是排在台词开头的一枚标签，后面一道细竖线，再接台词；台词折行后回到条的左边、
+   占满整条宽度，说话人下面不留空。做法是说话人浮动在左上角、台词绕着它排：说话人连上外距不高过一行，只让第一行让位。
    能改时悬停叠一层加深并露出发丝边；光标在台词里时提成浮起层的底色，加中性强边框。只读时只有凹底。
-   台词的字不随卡片未选中变浅。工作台窄于 480px 时说话人与台词上下排，不留竖线。 */
+   台词的字不随卡片未选中变浅。 */
 .film-line {
-  display: flex;
+  display: flow-root;
   min-width: 0;
-  align-items: baseline;
-  gap: 10px;
   padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -122,8 +121,9 @@
   box-shadow: var(--shadow-xs);
 }
 .film-line-role {
-  flex: none;
+  margin: 4px 10px 0 0;
   padding-right: 10px;
+  float: left;
   border-right: 1px solid var(--color-hairline);
   color: var(--color-on-surface-muted);
   font-size: var(--text-label);
@@ -132,23 +132,8 @@
   white-space: nowrap;
   user-select: none;
 }
-.film-line-words {
-  min-width: 0;
-  flex: 1;
-}
 .storyboard-segment .film-line-words .prompt-editor-content {
   color: var(--color-on-surface);
-}
-@container storyboard-workbench (width < 480px) {
-  .film-line {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
-  }
-  .film-line-role {
-    padding-right: 0;
-    border-right: 0;
-  }
 }
 
 /* ===== 生成卡 =====
