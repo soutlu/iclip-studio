@@ -7,3 +7,21 @@
  */
 export const handBackFocus = (element: HTMLElement | null | undefined): void =>
   element?.focus({ focusVisible: false, preventScroll: true })
+
+/**
+ * 弹层或对话框关掉时把焦点交还 `target`，代替 Radix 自带的那次 focus()。在内容的 `onCloseAutoFocus` 里调用。
+ *
+ * 调用方的 `onCloseAutoFocus` 先执行，它 `preventDefault()` 了就什么都不做；没有可交还的元素时也不接手，照 Radix 原样。
+ * 只在焦点落在 body 时交还：点了弹层外别的控件、焦点已在那里时不抢回来。
+ */
+export const handBackOnClose = (
+  event: Event,
+  target: HTMLElement | null,
+  onCloseAutoFocus?: (event: Event) => void,
+) => {
+  onCloseAutoFocus?.(event)
+  if (event.defaultPrevented || target === null) return
+  event.preventDefault()
+  const active = document.activeElement
+  if (active === null || active === document.body) handBackFocus(target)
+}

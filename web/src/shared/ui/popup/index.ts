@@ -5,4 +5,4 @@ export {
   PopupSurface,
   PopupTrigger,
 } from './popup-content'
-export { handBackOnClose, TriggerScope, useHandBackToTrigger, useTriggerRef } from './trigger-focus'
+export { TriggerScope, useHandBackToTrigger, useTriggerRef } from './trigger-focus'

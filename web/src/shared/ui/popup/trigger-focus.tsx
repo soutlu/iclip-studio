@@ -1,25 +1,6 @@
 import { useComposedRefs } from 'radix-ui/internal'
 import { createContext, use, useRef, type ReactNode, type Ref, type RefObject } from 'react'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
-
-/**
- * 弹层关掉时由共用层把焦点交还 `target`，代替 Radix 自带的那次 focus()：上一步按过键（Esc、回车）时它会在按钮上画出焦点环。
- * 在弹层内容的 `onCloseAutoFocus` 里调用。
- *
- * 调用方的 `onCloseAutoFocus` 先执行，它 `preventDefault()` 了就什么都不做；没有可交还的元素时也不接手，照 Radix 原样。
- * 只在焦点落在 body 时交还：点了弹层外别的控件、焦点已在那里时不抢回来。
- */
-export const handBackOnClose = (
-  event: Event,
-  target: HTMLElement | null,
-  onCloseAutoFocus: ((event: Event) => void) | undefined,
-) => {
-  onCloseAutoFocus?.(event)
-  if (event.defaultPrevented || target === null) return
-  event.preventDefault()
-  const active = document.activeElement
-  if (active === null || active === document.body) handBackFocus(target)
-}
+import { handBackOnClose } from '@/shared/lib/hand-back-focus'
 
 // 由 Root 持有：Radix 在内容卸载之后才发 onCloseAutoFocus，那时调用方可能已把 Surface 一起卸掉
 const TriggerContext = createContext<RefObject<HTMLElement | null> | null>(null)

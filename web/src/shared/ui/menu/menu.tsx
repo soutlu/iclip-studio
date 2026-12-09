@@ -8,9 +8,9 @@ import {
   type ReactNode,
 } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
+import { handBackOnClose } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import {
-  handBackOnClose,
   POPUP_SURFACE_CLASS,
   TriggerScope,
   useHandBackToTrigger,
