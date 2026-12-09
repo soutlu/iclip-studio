@@ -192,7 +192,7 @@ export function TaskMediaField({
           <button
             aria-label={`添加${name}`}
             className={cn(
-              'flex ui-state cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-outline-variant/60 bg-surface-container-low/50 text-on-surface-variant ui-focus disabled:cursor-not-allowed',
+              'flex ui-state cursor-pointer items-center justify-center gap-2 rounded-md border ui-focus-dashed border-dashed border-outline-variant/60 bg-surface-container-low/50 text-on-surface-variant ui-focus disabled:cursor-not-allowed',
               kind === 'video'
                 ? 'h-10 w-full text-body-sm'
                 : compact

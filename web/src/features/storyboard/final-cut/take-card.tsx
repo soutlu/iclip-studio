@@ -453,7 +453,7 @@ export function TakeCard({
                   {/* 仅作划选草稿的外观占位，松手前不可交互且不进入焦点序，故不渲染可交互 TrimHandle */}
                   {(['start', 'end'] as const).map((edge) => (
                     <span
-                      className={`timeline-handle is-${edge}`}
+                      className={`timeline-handle is-${edge} ui-focus-no-halo`}
                       data-testid="pick-draft-handle"
                       key={edge}
                       style={handleAt(edge)}

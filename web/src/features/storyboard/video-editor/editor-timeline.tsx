@@ -1194,7 +1194,7 @@ function Eye({ label, on, onToggle }: EyeProps) {
       <button
         aria-label={label}
         aria-pressed={on}
-        className="timeline-toggle"
+        className="timeline-toggle ui-focus-no-halo"
         onClick={onToggle}
         title={label}
         type="button"

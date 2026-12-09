@@ -76,7 +76,7 @@ function QueueRow({
       {first && canSteer ? (
         <button
           aria-label="立即发送"
-          className="grid size-(--control-height-xs) shrink-0 cursor-pointer place-items-center rounded-full bg-inverse-surface text-inverse-on-surface shadow-[var(--shadow-xs)] ui-focus transition-[background-color,transform] ui-motion-s active:scale-90"
+          className="grid size-(--control-height-xs) shrink-0 cursor-pointer place-items-center rounded-full bg-inverse-surface text-inverse-on-surface shadow-[var(--shadow-xs)] ui-focus transition-[background-color,transform] ui-motion-s ui-focus-offset active:scale-90"
           onClick={() => onSteer(prompt.promptId)}
           type="button"
         >

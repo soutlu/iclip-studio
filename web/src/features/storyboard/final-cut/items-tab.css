@@ -26,10 +26,10 @@
   user-select: none;
 }
 
-/* 焦点框画在整张卡片外面：选择按钮被封面盖着，它自己的焦点框看不见 */
+/* 焦点环画在整张卡片外面：选择按钮被封面盖着，它自己的环看不见；光晕仍由盖满卡片的选择按钮画 */
 .wf-item:has(> .wf-item-select:focus-visible) {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
+  outline: var(--state-focus-ring) solid var(--color-focus-ring);
+  outline-offset: var(--state-focus-offset);
 }
 
 .wf-item.is-lifting {

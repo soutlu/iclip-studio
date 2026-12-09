@@ -80,7 +80,7 @@ export function CategoryChips({ choices, disabled, labelId, onChange, value }: C
           // 用 aria-disabled 而不是 disabled：保存期间焦点能留在这里，不掉到 body
           <button
             aria-disabled={disabled || undefined}
-            className="inline-flex h-(--control-height-compact) ui-state cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border px-2.5 text-body-sm whitespace-nowrap text-on-surface-variant ui-focus aria-disabled:cursor-not-allowed aria-disabled:text-disabled-text"
+            className="inline-flex h-(--control-height-compact) ui-state cursor-pointer items-center gap-1 rounded-sm border ui-focus-dashed border-dashed border-border px-2.5 text-body-sm whitespace-nowrap text-on-surface-variant ui-focus aria-disabled:cursor-not-allowed aria-disabled:text-disabled-text"
             onClick={() => {
               if (!disabled) setDraft('')
             }}

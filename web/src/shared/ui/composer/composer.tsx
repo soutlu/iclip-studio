@@ -204,7 +204,9 @@ export function Composer<N extends ComposerNode = never, Item = never>({
     ariaLabel,
     attachments,
     attachmentsEnabled,
-    className: dense ? 'composer-editor composer-editor-dense' : 'composer-editor',
+    className: dense
+      ? 'composer-editor composer-editor-dense ui-focus-no-halo'
+      : 'composer-editor ui-focus-no-halo',
     enter: { canSend: canSendNow, kind: 'submit', onSubmit: submit },
     nodes: nodeSpecs,
     plugins: () => [mentionCore.createPlugin()],
@@ -352,7 +354,7 @@ export function Composer<N extends ComposerNode = never, Item = never>({
                 className={cn(
                   'grid size-(--control-height-md) ui-state cursor-pointer place-items-center rounded-full ui-focus',
                   canSend
-                    ? 'bg-inverse-surface text-inverse-on-surface shadow-[var(--shadow-send)] active:scale-95'
+                    ? 'bg-inverse-surface text-inverse-on-surface shadow-[var(--shadow-send)] ui-focus-offset active:scale-95'
                     : 'bg-surface-container-high',
                 )}
                 disabled={!canSend}

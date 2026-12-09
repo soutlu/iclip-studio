@@ -550,7 +550,7 @@ export function TrimHandle({
       aria-valuemin={roundSeconds(bounds.min)}
       aria-valuenow={roundSeconds(value)}
       aria-valuetext={valueText}
-      className={cn('timeline-handle', `is-${edge}`, pressed && 'is-pressed')}
+      className={cn('timeline-handle ui-focus-no-halo', `is-${edge}`, pressed && 'is-pressed')}
       onKeyDown={onKeyDown}
       onPointerCancel={onPointerCancel}
       onPointerDown={onPointerDown}

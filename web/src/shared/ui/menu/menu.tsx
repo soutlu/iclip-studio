@@ -16,7 +16,7 @@ export const MenuBareItem = DropdownMenu.Item
 // 条目里自带颜色的图标和快捷键按 `DIMMED_WITH_ITEM` 跟着变暗
 const ITEM_CLASS =
   // design-allow -- Radix 用 .focus() 移动高亮，浏览器默认框会和 ui-focus 的焦点环叠一起
-  'group/menu-item ui-state ui-focus flex h-(--control-height-sm) cursor-pointer items-center gap-2 rounded-sm px-2 text-body outline-none select-none'
+  'group/menu-item ui-state ui-focus ui-focus-row flex h-(--control-height-sm) cursor-pointer items-center gap-2 rounded-sm px-2 text-body outline-none select-none'
 
 // Radix 置灰的条目也写 aria-disabled，和 ui-state 认的是同一个
 const DIMMED_WITH_ITEM = 'group-aria-disabled/menu-item:text-disabled-text'
@@ -190,7 +190,7 @@ export function MenuRadioItem({
 
 const ICON_ITEM_CLASS =
   // design-allow -- Radix 用 .focus() 移动高亮，浏览器默认框会和 ui-focus 的焦点环叠一起
-  'ui-state ui-focus grid h-6.5 w-7.5 shrink-0 cursor-pointer place-items-center rounded-sm text-on-surface-variant outline-none select-none data-[state=checked]:bg-state-active data-[state=checked]:text-on-surface'
+  'ui-state ui-focus ui-focus-row grid h-6.5 w-7.5 shrink-0 cursor-pointer place-items-center rounded-sm text-on-surface-variant outline-none select-none data-[state=checked]:bg-state-active data-[state=checked]:text-on-surface'
 
 type MenuIconRadioItemProps = Omit<ComponentProps<typeof DropdownMenu.RadioItem>, 'children'> & {
   icon: IconName

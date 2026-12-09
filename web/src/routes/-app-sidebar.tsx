@@ -398,7 +398,7 @@ function SidebarAction({
             SIDEBAR_ACTION_CLASS,
             'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
             emphasis
-              ? 'mb-2 h-10 bg-inverse-surface font-semibold text-inverse-on-surface shadow-[var(--shadow-1)] hover:shadow-[var(--shadow-2)] aria-disabled:text-inverse-on-surface'
+              ? 'mb-2 h-10 bg-inverse-surface font-semibold text-inverse-on-surface shadow-[var(--shadow-1)] ui-focus-offset hover:shadow-[var(--shadow-2)] aria-disabled:text-inverse-on-surface'
               : 'text-on-surface-variant hover:not-aria-disabled:text-on-surface',
             active && cn(SIDEBAR_ROW_ACTIVE, 'text-on-surface'),
             compact && 'mx-auto size-10 justify-center px-0',

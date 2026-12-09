@@ -54,7 +54,7 @@ export function FilmImageChip({
     ) : (
       <button
         aria-label={`在舞台查看${spoken}`}
-        className="frame-chip film-chip ui-focus"
+        className="frame-chip film-chip ui-focus ui-focus-no-halo"
         data-highlighted={highlighted ? '' : undefined}
         onClick={onPick}
         onFocus={(event) => event.stopPropagation()}

@@ -57,9 +57,9 @@ const triggerVariants = cva(
           'rounded-xs px-2 text-body text-on-surface-variant data-[state=active]:font-medium',
           'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-on-surface after:opacity-0 after:transition-opacity after:duration-(--dur-s) data-[state=active]:after:opacity-100',
         ],
-        // 材质见 SEGMENTED_ITEM；外槽启用裁切，焦点环通过负偏移向内绘制
+        // 材质见 SEGMENTED_ITEM；外槽启用裁切，焦点环画在项里面
         segmented: [
-          'h-7 shrink-0 px-3 transition-[color,background-color,box-shadow] [--state-focus-offset:calc(var(--state-focus-ring)*-1)]',
+          'h-7 shrink-0 ui-focus-row px-3 transition-[color,background-color,box-shadow]',
           SEGMENTED_ITEM,
         ],
       },

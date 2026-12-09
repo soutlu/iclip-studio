@@ -48,7 +48,7 @@ const useSearchListContext = (): SearchListContextValue => {
 }
 
 const OPTION_CLASS =
-  'flex min-h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body text-on-surface ui-focus disabled:cursor-not-allowed disabled:text-disabled-text'
+  'flex min-h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body text-on-surface ui-focus ui-focus-row disabled:cursor-not-allowed disabled:text-disabled-text'
 
 type SearchListRootProps = {
   options: readonly SearchListOption[]

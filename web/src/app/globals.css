@@ -135,6 +135,7 @@
   --color-disabled-text: var(--color-disabled-text);
   --color-disabled-container: var(--color-disabled-container);
   --color-focus-ring: var(--color-focus-ring);
+  --color-focus-halo: var(--color-focus-halo);
   --color-warning: var(--color-warning);
   --color-on-warning: var(--color-on-warning);
   --color-warning-container: var(--color-warning-container);
@@ -271,17 +272,63 @@
   );
 }
 
-/* 行内编辑框通过变量调整全局焦点环，保持焦点样式只有一份实现。 */
-@utility ui-focus-inline {
-  --state-focus-ring: 1px;
-  --state-focus-offset: -1px;
-}
-
-/* 键盘焦点环：只在 :focus-visible 触发，鼠标点击不显示 */
+/* 键盘焦点：只在 :focus-visible 触发，鼠标点击不显示；与 base.css 的全局规则同一套声明。
+   1px 环用 outline 画：组件自带的阴影盖不住它，强制颜色模式去掉阴影后它还在。光晕用 box-shadow 画，放在 Tailwind
+   阴影合成的 --tw-ring-offset-shadow 一槽：shadow-* 写 --tw-shadow，ring-* 写 --tw-ring-shadow（有的控件拿 ring-1 当描边），
+   这一槽全站没用，所以光晕和控件原有的阴影、描边叠着显示。box-shadow 压在一个类的分量上，组件样式自己写了阴影时让给它，只少光晕。
+   下面的 ui-focus-offset / -dashed / -inline / -row / -no-halo 只改几何变量或底色，不另画环。 */
 @utility ui-focus {
   &:focus-visible {
+    --tw-ring-offset-shadow: 0 0 0 var(--state-focus-halo) var(--color-focus-halo);
     outline: var(--state-focus-ring) solid var(--color-focus-ring);
     outline-offset: var(--state-focus-offset);
+  }
+
+  &:where(:focus-visible) {
+    box-shadow:
+      var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+      var(--tw-ring-offset-shadow), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+  }
+}
+
+/* 实心或深色底的控件（主按钮、反色、危险、选中的选项小块、发送）：环与控件之间留 1.5px 缝，光晕放到 5px。 */
+@utility ui-focus-offset {
+  &:focus-visible {
+    --state-focus-offset: 1.5px;
+    --state-focus-halo: 5px;
+  }
+}
+
+/* 虚线边的添加类按钮：聚焦时虚线换成透明实线（等于收起虚线），叠一层悬停色，再照常规画环。 */
+@utility ui-focus-dashed {
+  &:focus-visible {
+    border-style: solid;
+    border-color: transparent;
+    background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+  }
+}
+
+/* 内描边：环画在控件里面、不带光晕，用于输入槽（槽的加深由 field.css 给）和外面会被裁切的画布、预览。 */
+@utility ui-focus-inline {
+  &:focus-visible {
+    --state-focus-offset: calc(-1 * var(--state-focus-ring));
+    --state-focus-halo: 0px;
+  }
+}
+
+/* 列表行、菜单项、分段里的项：内描边再叠一层选中底色。 */
+@utility ui-focus-row {
+  &:focus-visible {
+    --state-focus-offset: calc(-1 * var(--state-focus-ring));
+    --state-focus-halo: 0px;
+    background-image: linear-gradient(var(--color-state-active), var(--color-state-active));
+  }
+}
+
+/* 自己不画环、改用底色或别处描边表示焦点的元素：一并关掉光晕，免得只剩一圈光晕。 */
+@utility ui-focus-no-halo {
+  &:focus-visible {
+    --state-focus-halo: 0px;
   }
 }
 

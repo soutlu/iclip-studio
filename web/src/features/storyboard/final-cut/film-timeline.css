@@ -282,8 +282,9 @@
   background: var(--color-on-surface);
 }
 
+/* 把手的焦点框保持原来的 2px 形状，只跟着换焦点色 */
 .wf-clip > .timeline-handle:focus-visible {
-  outline: var(--state-focus-ring) solid var(--color-focus-ring);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 1px;
 }
 

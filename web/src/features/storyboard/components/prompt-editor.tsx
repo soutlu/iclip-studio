@@ -88,7 +88,7 @@ export function PromptEditor({
     ariaLabel,
     attachments,
     attachmentsEnabled: images !== undefined && !readOnly,
-    className: 'prompt-editor-content',
+    className: 'prompt-editor-content ui-focus-no-halo',
     clipboardTextParser: pastedText,
     enter: { kind: 'paragraph' },
     initialDoc: () => promptToDoc(value),

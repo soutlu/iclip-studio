@@ -101,7 +101,10 @@ export function MixStyle({
           return (
             <button
               aria-checked={checked}
-              className={cn('wf-mix-tile ui-state ui-focus', checked && 'is-active')}
+              className={cn(
+                'wf-mix-tile ui-state ui-focus',
+                checked && 'is-active ui-focus-offset',
+              )}
               key={id ?? ORIGINAL}
               onClick={() => {
                 if (!checked) onPick(id)

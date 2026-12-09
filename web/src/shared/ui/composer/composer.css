@@ -1,4 +1,4 @@
-/* 焦点由卡片 focus-within 边框提供（≥3:1）；在匿名层覆盖全局输入框焦点环，避免双重指示。 */
+/* 焦点由卡片 focus-within 边框提供（≥3:1）；覆盖全局输入框焦点环，避免双重指示（光晕由 ui-focus-no-halo 关掉）。 */
 .composer-editor:focus-visible {
   outline: none;
 }
@@ -60,13 +60,13 @@
 .attachment-pill.attachment-uploading {
   color: var(--color-on-surface-variant);
 }
-/* 选中与当前一律用墨色细描边（同行内焦点环的 1px），主色只留给「生成」与运行状态。
+/* 选中与当前一律用墨色细描边（1px，不是键盘焦点，不跟焦点环换色），主色只留给「生成」与运行状态。
    画在 outline 上，不占 box-shadow：失败 chip 的红圈在 box-shadow 上，两者叠着各自可见。
    使用方节点的内容自己带 data-selected（如画布上选中的标注）时用同一个环。 */
 .attachment-pill.ProseMirror-selectednode,
 .composer-node.ProseMirror-selectednode > *,
 .composer-node > [data-selected] {
-  outline: 1px solid var(--color-focus-ring);
+  outline: 1px solid var(--color-on-surface);
   outline-offset: 1px;
 }
 .attachment-pill.attachment-error {

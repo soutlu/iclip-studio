@@ -39,12 +39,12 @@ const itemVariants = cva(
         chip: 'hit-48 h-(--control-height-sm) gap-1.5 rounded-full border border-chip-border bg-chip-bg px-3.5 font-medium data-[state=on]:border-transparent data-[state=on]:bg-state-active data-[state=on]:text-on-surface',
         // 悬停只加深文字：撤掉 ui-state 的叠层色。hit-48 的热区伸出格子，放进会横向滚动的地方时要在那里裁掉
         segmented: [
-          'hit-48 h-full min-w-0 justify-center gap-1.5 px-2.5 whitespace-nowrap [--color-state-hover:transparent] [--color-state-pressed:transparent]',
+          'hit-48 h-full min-w-0 justify-center gap-1.5 ui-focus-row px-2.5 whitespace-nowrap [--color-state-hover:transparent] [--color-state-pressed:transparent]',
           SEGMENTED_ITEM,
         ],
-        // 表单里的选项小块：没选浅灰底，选中 ink 底
+        // 表单里的选项小块：没选浅灰底，选中 ink 底；选中后是实心块，焦点环离开一道缝
         option:
-          'hit-48 h-(--control-height-compact) rounded-sm bg-surface-container px-2.5 whitespace-nowrap data-[state=on]:bg-inverse-surface data-[state=on]:text-inverse-on-surface',
+          'hit-48 h-(--control-height-compact) rounded-sm bg-surface-container px-2.5 whitespace-nowrap data-[state=on]:bg-inverse-surface data-[state=on]:text-inverse-on-surface data-[state=on]:ui-focus-offset',
       },
       size: { regular: '', compact: '' },
     },

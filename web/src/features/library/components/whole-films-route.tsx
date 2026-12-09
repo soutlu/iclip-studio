@@ -235,7 +235,7 @@ function FilmViewer({
         >
           {film.versions.map((item, index) => (
             <button
-              className="library-viewer-segment ui-focus"
+              className="library-viewer-segment ui-focus-row ui-focus"
               aria-pressed={item.jobId === version.jobId}
               key={item.jobId}
               type="button"

@@ -35,7 +35,7 @@ export function LibraryVersionBar({
             return (
               <button
                 aria-pressed={item === group}
-                className="library-viewer-segment ui-focus"
+                className="library-viewer-segment ui-focus-row ui-focus"
                 key={name}
                 onClick={() => {
                   if (latest !== undefined) onSelect(latest.jobId)
@@ -54,7 +54,7 @@ export function LibraryVersionBar({
           {versions.map((item, order) => (
             <button
               aria-pressed={item.jobId === version.jobId}
-              className="library-viewer-segment ui-focus"
+              className="library-viewer-segment ui-focus-row ui-focus"
               key={item.jobId}
               onClick={() => onSelect(item.jobId)}
               title={`${item.label} · ${formatRelativeTime(item.finishedAt)}`}

@@ -39,7 +39,7 @@ export function PanelShell({
       <header className="flex h-15 shrink-0 items-center gap-2 border-b border-hairline pr-4 pl-3">
         <IconButton label="返回" name="back" onClick={onClose} size="md" />
         <h2
-          className="min-w-0 flex-1 truncate text-title font-semibold text-on-surface focus-visible:outline-0"
+          className="min-w-0 flex-1 truncate text-title font-semibold text-on-surface ui-focus-no-halo focus-visible:outline-0"
           id={titleId}
           ref={titleRef}
           tabIndex={-1}

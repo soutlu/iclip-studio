@@ -40,11 +40,6 @@
   cursor: grabbing;
 }
 
-.wf-row-hit:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
-}
-
 /* 按意图显露的次要操作（.wf-reveal）：指针停在宿主（.wf-reveal-host）上、键盘焦点在宿主里、宿主里有菜单或浮层开着时显出来；
    平时占着位置但透明、不接指针，显出来时同一格里平时的内容（.wf-reveal-rest）淡出。没有悬停能力的设备一直显示 */
 .wf-reveal,

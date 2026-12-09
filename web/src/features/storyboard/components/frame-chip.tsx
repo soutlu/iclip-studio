@@ -25,7 +25,7 @@ export function FrameChip({ n }: { n: number }) {
   return (
     <span
       aria-label={`查看第 ${n} 帧`}
-      className="frame-chip cursor-pointer select-none"
+      className="frame-chip cursor-pointer select-none ui-focus-no-halo"
       data-highlighted={chips?.highlighted === n ? '' : undefined}
       onClick={(event) => {
         event.preventDefault()

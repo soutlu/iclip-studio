@@ -311,7 +311,7 @@ function VoicePickerBody({
             hit={
               <button
                 aria-label={picked === null ? `${ORIGINAL_VOICE_NAME}，当前` : ORIGINAL_VOICE_NAME}
-                className="wf-row-hit"
+                className="wf-row-hit ui-focus-row"
                 onClick={() => choose(null)}
                 type="button"
               />
@@ -452,7 +452,7 @@ function VoiceRow({
       hit={
         <button
           aria-label={picked ? `${audio.title}，当前` : `选用：${audio.title}`}
-          className="wf-row-hit"
+          className="wf-row-hit ui-focus-row"
           onClick={onUse}
           type="button"
         />

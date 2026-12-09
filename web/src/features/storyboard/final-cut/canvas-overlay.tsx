@@ -301,7 +301,7 @@ export function CanvasOverlay({
   return (
     <div
       aria-label="预览画面"
-      className="wf-canvas-layer"
+      className="wf-canvas-layer ui-focus-no-halo"
       data-canvas-layer=""
       data-hover-text={hover?.text === true ? '' : undefined}
       onDoubleClick={onDoubleClick}

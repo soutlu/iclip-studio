@@ -293,7 +293,7 @@ export function AudioTab({
         >
           <button
             aria-label="生成音乐"
-            className="wf-chip-btn is-soft ui-state ui-focus"
+            className="wf-chip-btn is-soft ui-state ui-focus ui-focus-offset"
             type="button"
           >
             <Icon decorative name="final-cut-generate" size="sm" />
@@ -508,7 +508,7 @@ function AudioRow({
         <button
           aria-keyshortcuts="Enter"
           aria-label={used ? `${title}，${USED_LABEL}` : title}
-          className={cn('wf-row-hit', !addsOnClick && !used && 'is-inert')}
+          className={cn('wf-row-hit ui-focus-row', !addsOnClick && !used && 'is-inert')}
           onClick={() => {
             if (clickAfterDrag.take()) return
             if (used) onReveal()

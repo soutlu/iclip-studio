@@ -198,7 +198,7 @@ function CaptionRow({
     >
       <button
         aria-label={`选中 ${range} 的字幕`}
-        className="wf-row-hit"
+        className="wf-row-hit ui-focus-row"
         onClick={onSelect}
         tabIndex={-1}
         type="button"

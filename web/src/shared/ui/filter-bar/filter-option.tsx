@@ -13,7 +13,7 @@ export type FilterOption = {
 
 /** 筛选弹层里一行的样子，单选和多选共用；选中的行另加 `bg-state-active`。 */
 export const FILTER_ROW_CLASS =
-  'flex w-full ui-state cursor-pointer items-start gap-2.5 rounded-sm px-2.5 py-2 text-left text-body-sm text-on-surface ui-focus'
+  'flex w-full ui-state cursor-pointer items-start gap-2.5 rounded-sm px-2.5 py-2 text-left text-body-sm text-on-surface ui-focus ui-focus-row'
 
 /** 一行的内容：选中时打 ✓、名字加粗，下面是说明，右边是条数。 */
 export function FilterOptionContent({

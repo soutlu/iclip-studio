@@ -11,11 +11,11 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: `bg-primary text-on-primary shadow-[var(--shadow-1)] disabled:shadow-none aria-disabled:shadow-none ${FILLED_DISABLED}`,
+        primary: `bg-primary text-on-primary shadow-[var(--shadow-1)] ui-focus-offset disabled:shadow-none aria-disabled:shadow-none ${FILLED_DISABLED}`,
         tonal: `bg-secondary-container text-on-secondary-container ${FILLED_DISABLED}`,
         outlined: 'border border-hairline bg-transparent text-on-surface',
-        inverted: `bg-action-neutral text-on-action-neutral ${FILLED_DISABLED}`,
-        danger: `bg-error text-on-error ${FILLED_DISABLED}`,
+        inverted: `bg-action-neutral text-on-action-neutral ui-focus-offset ${FILLED_DISABLED}`,
+        danger: `bg-error text-on-error ui-focus-offset ${FILLED_DISABLED}`,
         ghost: 'bg-transparent text-on-surface',
       },
       size: {
