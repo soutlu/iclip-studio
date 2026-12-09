@@ -7,6 +7,7 @@
   --color-state-hover: color-mix(in srgb, var(--color-on-scrim) 13%, transparent);
   --color-state-pressed: color-mix(in srgb, var(--color-on-scrim) 18%, transparent);
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
 
   position: relative;
   z-index: var(--z-local-1);

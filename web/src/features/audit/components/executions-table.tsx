@@ -138,7 +138,7 @@ function ExecutionRow({ execution, thresholds, open, onToggle, nameOf }: Executi
           <div className="flex min-w-0 items-center">
             {execution.deletedAt === null ? null : <DeletedMark />}
             <Link
-              className="min-w-0 truncate text-on-surface ui-focus hover:underline"
+              className="min-w-0 truncate rounded-xs text-on-surface ui-focus ui-focus-offset hover:underline"
               params={{ conversationId: execution.conversationId }}
               title={execution.title}
               to="/c/$conversationId"

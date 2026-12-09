@@ -245,8 +245,9 @@
    手机上播放区按内容高度排（容器只量宽度），格宽只按宽度算。 */
 .reference-compare {
   --reference-compare-gap: 12px;
-  /* 压在深色画面上，墨色焦点环看不见，改用 on-scrim。 */
+  /* 压在深色画面上，焦点环和光晕改用 on-scrim 才看得清。 */
   --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
