@@ -9,6 +9,7 @@ from pydantic.alias_generators import to_camel
 
 from iclip.platform.runtime_api.config.agent_config.config import AgentConfig
 from iclip.platform.runtime_api.config.agent_config.models import AgentStatus
+from iclip.platform.runtime_api.slugs import Slug
 
 
 class CamelModel(BaseModel):
@@ -31,11 +32,14 @@ class ActiveVersionOut(CamelModel):
 
 
 class AgentOut(CamelModel):
+    """``category`` 是 Agent 的分类，为空即默认类；应用只能列出、新开与自己配置的分类相同的 Agent。"""
+
     id: str
     name: str
     description: str
     status: AgentStatus
     listed: bool
+    category: str | None
     sort_order: int
     active_version: ActiveVersionOut | None
     has_unpublished_changes: bool
@@ -68,18 +72,23 @@ class AgentDraftOut(CamelModel):
 
 
 class AgentCreateIn(CamelModel):
+    """``category`` 不给或给 ``null`` 即默认类。"""
+
     id: str
     name: str
     description: str = ""
     listed: bool = False
+    category: Slug | None = None
 
 
 class AgentUpdateIn(CamelModel):
-    """不给或给 ``null`` 的项不动。"""
+    """``name``、``description``、``listed`` 不给或给 ``null`` 不动；``category`` 不给不动，给 ``null``
+    清回默认类，给值改成该分类。"""
 
     name: str | None = None
     description: str | None = None
     listed: bool | None = None
+    category: Slug | None = None
 
 
 class AgentOrderIn(CamelModel):

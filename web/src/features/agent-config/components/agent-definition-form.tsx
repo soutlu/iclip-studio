@@ -18,18 +18,26 @@ import { useEscapeWithin } from './use-escape-within'
 
 const ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/
 
-type Errors = { name?: string; id?: string; form?: string }
+const CATEGORY_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/
+
+type Errors = { name?: string; id?: string; category?: string; form?: string }
 
 const LABEL_CLASS = 'text-label font-medium text-on-surface'
 
-type Values = { name: string; id: string; description: string; listed: boolean }
+type Values = { name: string; id: string; description: string; listed: boolean; category: string }
 
 type FieldRefs = {
   nameRef: RefObject<HTMLInputElement | null>
   idRef: RefObject<HTMLInputElement | null>
+  categoryRef: RefObject<HTMLInputElement | null>
 }
 
+const CATEGORY_ERROR = '分类以小写字母开头，只能用小写字母、数字、下划线和连字符，最多 64 个字符'
+
+const validCategory = (category: string) => category === '' || CATEGORY_PATTERN.test(category)
+
 function DefinitionFields({
+  categoryRef,
   disabled,
   errors,
   existingId,
@@ -48,7 +56,7 @@ function DefinitionFields({
   useEffect(() => {
     nameRef.current?.focus({ preventScroll: true })
   }, [nameRef])
-  const errorProps = (field: 'name' | 'id') =>
+  const errorProps = (field: 'name' | 'id' | 'category') =>
     errors[field] === undefined
       ? {}
       : { 'aria-describedby': `${baseId}-${field}-error`, 'aria-invalid': true }
@@ -125,6 +133,33 @@ function DefinitionFields({
           onCheckedChange={(listed) => onChange({ listed })}
         />
       </div>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL_CLASS} htmlFor={`${baseId}-category`}>
+          分类
+        </label>
+        <Input
+          aria-describedby={`${baseId}-category-hint`}
+          autoCapitalize="none"
+          autoComplete="off"
+          className="tabular-nums"
+          disabled={disabled}
+          id={`${baseId}-category`}
+          maxLength={64}
+          onChange={(event) => onChange({ category: event.currentTarget.value })}
+          placeholder="不填即默认类"
+          ref={categoryRef}
+          spellCheck={false}
+          value={values.category}
+          {...errorProps('category')}
+        />
+        {errors.category === undefined ? (
+          <span className="text-body-sm text-on-surface-variant" id={`${baseId}-category-hint`}>
+            只有分类相同的接入应用可以列出并使用该 Agent
+          </span>
+        ) : (
+          <FieldError id={`${baseId}-category-error`}>{errors.category}</FieldError>
+        )}
+      </div>
       {errors.form === undefined ? null : (
         <p className="text-body-sm text-error" role="alert">
           {errors.form}
@@ -148,19 +183,28 @@ const useDefinitionForm = (initial: Values) => {
   const [errors, setErrors] = useState<Errors>({})
   const nameRef = useRef<HTMLInputElement>(null)
   const idRef = useRef<HTMLInputElement>(null)
+  const categoryRef = useRef<HTMLInputElement>(null)
   const change = (changes: Partial<Values>) => {
     setValues((current) => ({ ...current, ...changes }))
     setErrors((current) => ({
       ...(changes.name === undefined ? { name: current.name } : {}),
       ...(changes.id === undefined ? { id: current.id } : {}),
+      ...(changes.category === undefined ? { category: current.category } : {}),
     }))
   }
   const reject = (next: Errors) => {
     setErrors(next)
-    const target = next.name !== undefined ? nameRef : next.id !== undefined ? idRef : null
+    const target =
+      next.name !== undefined
+        ? nameRef
+        : next.id !== undefined
+          ? idRef
+          : next.category !== undefined
+            ? categoryRef
+            : null
     requestAnimationFrame(() => target?.current?.focus())
   }
-  return { change, errors, refs: { idRef, nameRef }, reject, values }
+  return { change, errors, refs: { categoryRef, idRef, nameRef }, reject, values }
 }
 
 export function AgentDefinitionPanel({
@@ -172,6 +216,7 @@ export function AgentDefinitionPanel({
 }) {
   const update = useUpdateAgent()
   const { change, errors, refs, reject, values } = useDefinitionForm({
+    category: agent.category ?? '',
     description: agent.description,
     id: agent.id,
     listed: agent.listed,
@@ -180,10 +225,19 @@ export function AgentDefinitionPanel({
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const name = values.name.trim()
-    if (name === '') return reject({ name: '请填写名称' })
+    const category = values.category.trim()
+    const problems: Errors = {}
+    if (name === '') problems.name = '请填写名称'
+    if (!validCategory(category)) problems.category = CATEGORY_ERROR
+    if (Object.keys(problems).length > 0) return reject(problems)
     try {
       await update.mutateAsync({
-        changes: { description: values.description.trim(), listed: values.listed, name },
+        changes: {
+          category: category === '' ? null : category,
+          description: values.description.trim(),
+          listed: values.listed,
+          name,
+        },
         id: agent.id,
       })
       onClose()
@@ -238,6 +292,7 @@ export function CreateAgentPage({
     if (!create.isPending) onCancel()
   })
   const { change, errors, refs, reject, values } = useDefinitionForm({
+    category: '',
     description: '',
     id: '',
     listed: true,
@@ -247,14 +302,17 @@ export function CreateAgentPage({
     event.preventDefault()
     const name = values.name.trim()
     const id = values.id.trim()
+    const category = values.category.trim()
     const problems: Errors = {}
     if (name === '') problems.name = '请填写名称'
     if (id === '') problems.id = '请填写标识'
     else if (!ID_PATTERN.test(id))
       problems.id = '标识以小写字母开头，只能用小写字母、数字和连字符，最多 40 个字符'
-    if (problems.name !== undefined || problems.id !== undefined) return reject(problems)
+    if (!validCategory(category)) problems.category = CATEGORY_ERROR
+    if (Object.keys(problems).length > 0) return reject(problems)
     try {
       const created = await create.mutateAsync({
+        category: category === '' ? null : category,
         description: values.description.trim(),
         id,
         listed: values.listed,

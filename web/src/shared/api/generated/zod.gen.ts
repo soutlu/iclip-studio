@@ -27,8 +27,15 @@ export const zActiveVersionOut = z.object({
 
 /**
  * AgentCreateIn
+ *
+ * ``category`` 不给或给 ``null`` 即默认类。
  */
 export const zAgentCreateIn = z.object({
+  category: z
+    .string()
+    .max(64)
+    .regex(/^[a-z][a-z0-9_-]*$/)
+    .nullish(),
   description: z.string().optional().default(''),
   id: z.string(),
   listed: z.boolean().optional().default(false),
@@ -81,6 +88,7 @@ export const zAgentOrderIn = z.object({
  */
 export const zAgentOut = z.object({
   activeVersion: zActiveVersionOut.nullable(),
+  category: z.string().nullable(),
   createdAt: z.iso.datetime(),
   createdBy: z.uuid(),
   createdByName: z.string().nullable(),
@@ -212,9 +220,15 @@ export const zAgentStatusMeta = z.object({
 /**
  * AgentUpdateIn
  *
- * 不给或给 ``null`` 的项不动。
+ * ``name``、``description``、``listed`` 不给或给 ``null`` 不动；``category`` 不给不动，给 ``null``
+ * 清回默认类，给值改成该分类。
  */
 export const zAgentUpdateIn = z.object({
+  category: z
+    .string()
+    .max(64)
+    .regex(/^[a-z][a-z0-9_-]*$/)
+    .nullish(),
   description: z.string().nullish(),
   listed: z.boolean().nullish(),
   name: z.string().nullish(),
@@ -2655,6 +2669,7 @@ export const zAgentDraftOut = z.object({
  */
 export const zAgentDetailOut = z.object({
   activeVersion: zActiveVersionOut.nullable(),
+  category: z.string().nullable(),
   createdAt: z.iso.datetime(),
   createdBy: z.uuid(),
   createdByName: z.string().nullable(),

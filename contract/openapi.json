@@ -110,7 +110,21 @@
       },
       "AgentCreateIn": {
         "additionalProperties": false,
+        "description": "``category`` 不给或给 ``null`` 即默认类。",
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "description": {
             "default": "",
             "title": "Description",
@@ -224,6 +238,17 @@
               }
             ]
           },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "createdAt": {
             "format": "date-time",
             "title": "Createdat",
@@ -308,6 +333,7 @@
           "description",
           "status",
           "listed",
+          "category",
           "sortOrder",
           "activeVersion",
           "hasUnpublishedChanges",
@@ -610,6 +636,17 @@
               }
             ]
           },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "createdAt": {
             "format": "date-time",
             "title": "Createdat",
@@ -684,6 +721,7 @@
           "description",
           "status",
           "listed",
+          "category",
           "sortOrder",
           "activeVersion",
           "hasUnpublishedChanges",
@@ -966,8 +1004,21 @@
       },
       "AgentUpdateIn": {
         "additionalProperties": false,
-        "description": "不给或给 ``null`` 的项不动。",
+        "description": "``name``、``description``、``listed`` 不给或给 ``null`` 不动；``category`` 不给不动，给 ``null``\n清回默认类，给值改成该分类。",
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "description": {
             "anyOf": [
               {
@@ -15962,7 +16013,7 @@
         ]
       },
       "post": {
-        "description": "新建一个 agent，草稿是空配置；``listed`` 不给就不上首页菜单。标识已被占用是 409。",
+        "description": "新建一个 agent，草稿是空配置；``listed`` 不给就不上首页菜单。标识已被占用是 409，分类格式不对\n是 422。",
         "operationId": "create_agent_agents_post",
         "requestBody": {
           "content": {
@@ -16016,7 +16067,7 @@
     },
     "/agents/import": {
       "post": {
-        "description": "导入一个导出包：``dryRun=true`` 只检查不写；否则覆盖同标识 agent 的草稿、新建没有的，都不\n发布，有问题是 422。",
+        "description": "导入一个导出包：``dryRun=true`` 只检查不写；否则覆盖同标识 agent 的草稿、新建没有的（分类取包里\n的 ``category``，没有即默认类），都不发布，有问题是 422。",
         "operationId": "import_agents_agents_import_post",
         "parameters": [
           {
@@ -16257,7 +16308,7 @@
         ]
       },
       "patch": {
-        "description": "改名称、描述或上不上菜单；标识不能改。",
+        "description": "改名称、描述、上不上菜单或分类；标识不能改，分类格式不对是 422。",
         "operationId": "update_agent_agents__agent_id__patch",
         "parameters": [
           {
@@ -17930,7 +17981,7 @@
     },
     "/conversations/agents": {
       "get": {
-        "description": "首页能选的顶层 Agent：上菜单、在用、发布过，按配置里的先后；第一个是默认项。",
+        "description": "首页能选的顶层 Agent：分类与本后端在运行时的应用配置相同（不填即默认类）、上菜单、在用、发布过，\n按配置里的先后；第一个是默认项。",
         "operationId": "list_agents_conversations_agents_get",
         "responses": {
           "200": {

@@ -66,8 +66,14 @@ export type AgentConfig = {
 
 /**
  * AgentCreateIn
+ *
+ * ``category`` 不给或给 ``null`` 即默认类。
  */
 export type AgentCreateIn = {
+  /**
+   * Category
+   */
+  category?: string | null
   /**
    * Description
    */
@@ -121,6 +127,10 @@ export type AgentDescriptor = {
  */
 export type AgentDetailOut = {
   activeVersion: ActiveVersionOut | null
+  /**
+   * Category
+   */
+  category: string | null
   /**
    * Createdat
    */
@@ -328,6 +338,10 @@ export type AgentOrderIn = {
  */
 export type AgentOut = {
   activeVersion: ActiveVersionOut | null
+  /**
+   * Category
+   */
+  category: string | null
   /**
    * Createdat
    */
@@ -546,9 +560,14 @@ export type AgentStatusMeta = {
 /**
  * AgentUpdateIn
  *
- * 不给或给 ``null`` 的项不动。
+ * ``name``、``description``、``listed`` 不给或给 ``null`` 不动；``category`` 不给不动，给 ``null``
+ * 清回默认类，给值改成该分类。
  */
 export type AgentUpdateIn = {
+  /**
+   * Category
+   */
+  category?: string | null
   /**
    * Description
    */
