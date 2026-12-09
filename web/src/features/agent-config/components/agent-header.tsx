@@ -1,10 +1,9 @@
-import { useRef, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import { Icon } from '@/shared/icons'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import {
-  MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
   MenuRoot,
@@ -13,7 +12,7 @@ import {
   MenuTrigger,
 } from '@/shared/ui/menu'
 import type { Agent, AgentVersion } from '../agents.api'
-import { CardGlyph } from './resource-card'
+import { AgentSwitcher } from './agent-switcher'
 
 const DRAFT = 'draft'
 
@@ -35,11 +34,12 @@ function DraftDot() {
 type AgentHeaderProps = {
   agents: readonly Agent[]
   agentEntryRef: RefObject<HTMLButtonElement | null>
-  current: { id: string; name: string; activeVersionId: string | null }
+  current: { id: string; name: string; category: string | null; activeVersionId: string | null }
   onCreateAgent: () => void
   onSelectAgent: (id: string) => void
-  definitionOpen: boolean
-  onEditDefinition: () => void
+  metaOpen: boolean
+  onToggleMeta: () => void
+  metaToggleRef: RefObject<HTMLButtonElement | null>
   versions: readonly AgentVersion[] | undefined
   viewingVersionId: string | null
   onViewVersion: (versionId: string | null) => void
@@ -50,74 +50,37 @@ export function AgentHeader({
   agents,
   agentEntryRef,
   current,
-  definitionOpen,
+  metaOpen,
+  metaToggleRef,
   onCreateAgent,
-  onEditDefinition,
   onSelectAgent,
+  onToggleMeta,
   onViewVersion,
   unpublished,
   versions,
   viewingVersionId,
 }: AgentHeaderProps) {
-  const creatingRef = useRef(false)
   const viewing = versions?.find((item) => item.id === viewingVersionId)
-  const switchable = agents.filter((agent) => agent.status === 'active' || agent.id === current.id)
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
-      <MenuRoot>
-        <MenuTrigger
-          aria-label={`切换 Agent，当前：${current.name}`}
-          className="flex h-10 max-w-[min(420px,100%)] min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-sm pr-2 pl-1 text-left text-on-surface ui-focus data-[state=open]:bg-state-active"
-          ref={agentEntryRef}
-        >
-          <CardGlyph className="size-9" name="agent" />
-          <span className="min-w-0 truncate text-title font-semibold">{current.name}</span>
-          <Icon className="shrink-0 text-on-surface-faint" decorative name="expand" size="sm" />
-        </MenuTrigger>
-        <MenuSurface
-          align="start"
-          className="max-w-[min(420px,calc(100vw-32px))] min-w-60"
-          onCloseAutoFocus={(event) => {
-            if (!creatingRef.current) return
-            creatingRef.current = false
-            event.preventDefault()
-          }}
-        >
-          <MenuRadioGroup onValueChange={onSelectAgent} value={current.id}>
-            {switchable.map((agent) => (
-              <MenuRadioItem key={agent.id} value={agent.id}>
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <Icon
-                    className="shrink-0 text-on-surface-variant"
-                    decorative
-                    name="agent"
-                    size="sm"
-                  />
-                  <span className="min-w-0 truncate">{agent.name}</span>
-                </span>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-          <MenuSeparator />
-          <MenuItem
-            icon="add"
-            onSelect={() => {
-              creatingRef.current = true
-              onCreateAgent()
-            }}
-          >
-            新建 Agent
-          </MenuItem>
-        </MenuSurface>
-      </MenuRoot>
+      <AgentSwitcher
+        agents={agents}
+        current={current}
+        onCreateAgent={onCreateAgent}
+        onSelectAgent={onSelectAgent}
+        triggerRef={agentEntryRef}
+      />
       <IconButton
-        aria-pressed={definitionOpen}
-        className={cn(definitionOpen && 'bg-state-active text-on-surface')}
-        label="编辑 Agent 定义"
+        aria-pressed={metaOpen}
+        className={cn(metaOpen && 'bg-state-active text-on-surface')}
+        disabled={viewingVersionId !== null}
+        label="编辑名称与说明"
         name="edit"
-        onClick={onEditDefinition}
+        onClick={onToggleMeta}
+        ref={metaToggleRef}
         size="sm"
       />
+      <IconButton label="新建 Agent" name="add" onClick={onCreateAgent} size="sm" />
       <span className="min-w-0 flex-1" />
       <MenuRoot>
         <MenuTrigger

@@ -1,8 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { SearchListInput, SearchListOptions, SearchListRoot, SearchListStatus } from './search-list'
+import {
+  SearchListInput,
+  SearchListOptions,
+  SearchListRoot,
+  SearchListStatus,
+  type SearchListOption,
+} from './search-list'
 
 const FRUITS = [
   { id: 'apple', label: '苹果' },
@@ -13,7 +19,7 @@ function Harness(p: {
   disabled?: boolean
   error?: string
   initialValue?: string | null
-  options?: typeof FRUITS
+  options?: readonly SearchListOption[]
   pending?: boolean
 }) {
   const [value, setValue] = useState(p.initialValue ?? null)
@@ -83,5 +89,33 @@ describe('SearchList', () => {
     expect(box()).toBeDisabled()
     await user.click(opt('苹果'))
     expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument()
+  })
+
+  it('分组：相邻同组归在带数量的组标题下，键盘跨组移动与选中照常，搜索后数量随之变化', async () => {
+    const user = userEvent.setup()
+    render(
+      <Harness
+        options={[
+          { groupName: '水果', id: 'apple', label: '苹果' },
+          { groupName: '水果', id: 'pear', label: '梨' },
+          { groupName: '蔬菜', id: 'kale', label: '羽衣甘蓝' },
+        ]}
+      />,
+    )
+    const fruit = screen.getByRole('group', { name: '水果' })
+    const veg = screen.getByRole('group', { name: '蔬菜' })
+    expect(within(fruit).getAllByRole('option')).toHaveLength(2)
+    expect(fruit).toHaveTextContent(/^水果2/)
+    expect(within(veg).getByRole('option', { name: '羽衣甘蓝' })).toBeVisible()
+
+    await user.click(box())
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
+    expect(box()).toHaveAttribute('aria-activedescendant', opt('羽衣甘蓝').id)
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(opt('苹果')).toHaveAttribute('aria-selected', 'true')
+
+    await user.type(box(), '梨')
+    expect(screen.getByRole('group', { name: '水果' })).toHaveTextContent(/^水果1/)
+    expect(screen.queryByRole('group', { name: '蔬菜' })).toBeNull()
   })
 })

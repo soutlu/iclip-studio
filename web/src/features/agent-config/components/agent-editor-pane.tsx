@@ -84,6 +84,8 @@ type AgentEditorPaneProps = {
   problems: SectionProblems
   panel: Panel | null
   onOpenPanel: (panel: Panel) => void
+  /** 排在「指令」之上的 Agent 自身属性（名称与说明、分类、上架）。 */
+  top: ReactNode
 }
 
 export function AgentEditorPane({
@@ -96,6 +98,7 @@ export function AgentEditorPane({
   problems,
   readOnly,
   skills,
+  top,
   value,
 }: AgentEditorPaneProps) {
   const ref = useRef<HTMLDivElement>(null)
@@ -126,6 +129,7 @@ export function AgentEditorPane({
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-8" ref={ref}>
       <div className="flex min-w-0 flex-col gap-7">
+        {top}
         {problems.general === undefined ? null : (
           <div className="scroll-mt-4" data-section="general">
             <ProblemList problems={problems.general} />

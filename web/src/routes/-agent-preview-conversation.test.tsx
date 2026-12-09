@@ -151,7 +151,8 @@ const send = async (user: User, text: string) => {
 
 const switchAgent = async (user: User, label: string) => {
   await user.click(btn(ed(), /^切换 Agent，当前：/))
-  await user.click(await mrad(new RegExp(`^${label}`)))
+  const list = await screen.findByRole('dialog', { name: '切换 Agent' })
+  await user.click(within(list).getByRole('option', { name: new RegExp(`^${label}`) }))
   await screen.findByRole('button', { name: `切换 Agent，当前：${label}` })
 }
 

@@ -13,7 +13,12 @@ import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/field'
 
-export type SearchListOption = { id: string; label: string }
+export type SearchListOption = {
+  id: string
+  label: string
+  /** 所属分组的名称：相邻同组的选项归在一个带组名和数量的标题下；调用方负责按组排好顺序。 */
+  groupName?: string | undefined
+}
 
 type SearchListContextValue = {
   matches: readonly SearchListOption[]
@@ -87,7 +92,9 @@ export function SearchListRoot({
     const option = matches[index]
     if (!option) return
     setActiveId(option.id)
-    listRef.current?.children.item(index)?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.ownerDocument
+      .getElementById(optionDomId(listId, option.id))
+      ?.scrollIntoView({ block: 'nearest' })
   }
 
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -201,6 +208,20 @@ type SearchListOptionsProps = {
   label: string
   className?: string | undefined
   renderOption?: ((option: SearchListOption, state: SearchListOptionState) => ReactNode) | undefined
+  /** 分组标题里组名的写法；不传时按 `groupName` 原文显示。 */
+  renderGroupLabel?: ((groupName: string) => ReactNode) | undefined
+}
+
+type OptionRun = { group: string | undefined; options: SearchListOption[] }
+
+const runsOf = (options: readonly SearchListOption[]): OptionRun[] => {
+  const runs: OptionRun[] = []
+  for (const option of options) {
+    const last = runs.at(-1)
+    if (last !== undefined && last.group === option.groupName) last.options.push(option)
+    else runs.push({ group: option.groupName, options: [option] })
+  }
+  return runs
 }
 
 export function SearchListOptions({
@@ -209,6 +230,7 @@ export function SearchListOptions({
   renderOption = (option, { selected }) => (
     <SearchListOptionContent option={option} selected={selected} />
   ),
+  renderGroupLabel,
 }: SearchListOptionsProps) {
   const {
     matches,
@@ -222,6 +244,30 @@ export function SearchListOptions({
     listRef,
     select,
   } = useSearchListContext()
+  const renderItem = (option: SearchListOption) => {
+    const selected = isSelected(option.id)
+    const active = option.id === activeId
+    return (
+      <button
+        aria-selected={selected}
+        className={cn(OPTION_CLASS, selected && 'bg-state-active', active && 'bg-state-focus')}
+        disabled={disabled}
+        id={optionDomId(listId, option.id)}
+        key={option.id}
+        onClick={() => select(option.id)}
+        onPointerDown={(event) => {
+          if (event.button === 0) event.preventDefault()
+        }}
+        onPointerMove={() => setActiveId(option.id)}
+        role="option"
+        tabIndex={-1}
+        title={option.label}
+        type="button"
+      >
+        {renderOption(option, { selected, active })}
+      </button>
+    )
+  }
   return (
     <div
       aria-busy={pending}
@@ -232,30 +278,29 @@ export function SearchListOptions({
       ref={listRef}
       role="listbox"
     >
-      {matches.map((option) => {
-        const selected = isSelected(option.id)
-        const active = option.id === activeId
-        return (
-          <button
-            aria-selected={selected}
-            className={cn(OPTION_CLASS, selected && 'bg-state-active', active && 'bg-state-focus')}
-            disabled={disabled}
-            id={optionDomId(listId, option.id)}
-            key={option.id}
-            onClick={() => select(option.id)}
-            onPointerDown={(event) => {
-              if (event.button === 0) event.preventDefault()
-            }}
-            onPointerMove={() => setActiveId(option.id)}
-            role="option"
-            tabIndex={-1}
-            title={option.label}
-            type="button"
-          >
-            {renderOption(option, { selected, active })}
-          </button>
-        )
-      })}
+      {runsOf(matches).flatMap(({ group, options }, index) =>
+        group === undefined
+          ? options.map(renderItem)
+          : [
+              <div
+                aria-label={group}
+                className={cn(index > 0 && 'mt-1 border-t border-hairline pt-1')}
+                key={`group:${group}`}
+                role="group"
+              >
+                <div
+                  aria-hidden
+                  className="flex items-center gap-3 px-3 pt-2 pb-1 text-caption text-on-surface-faint"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {renderGroupLabel === undefined ? group : renderGroupLabel(group)}
+                  </span>
+                  <span className="shrink-0 tabular-nums">{options.length}</span>
+                </div>
+                {options.map(renderItem)}
+              </div>,
+            ],
+      )}
     </div>
   )
 }
@@ -264,12 +309,15 @@ type SearchListOptionContentProps = {
   option: SearchListOption
   selected: boolean
   leading?: ReactNode
+  /** 名称右侧、选中勾之前的补充信息。 */
+  trailing?: ReactNode
 }
 
 export function SearchListOptionContent({
   option,
   selected,
   leading,
+  trailing,
 }: SearchListOptionContentProps) {
   return (
     <>
@@ -277,6 +325,7 @@ export function SearchListOptionContent({
       <span className="min-w-0 flex-1 truncate">
         <HighlightedLabel text={option.label} />
       </span>
+      {trailing}
       {selected ? <Icon className="shrink-0" decorative name="check" size="sm" /> : null}
     </>
   )

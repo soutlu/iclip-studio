@@ -3,7 +3,6 @@ export type Panel =
   | { type: 'model' }
   | { type: 'plugins' }
   | { type: 'subagents'; focus: string | undefined }
-  | { type: 'definition' }
   | { type: 'skills'; view: SkillView }
   | { type: 'mcp-library' }
   | { type: 'mcp-select' }
