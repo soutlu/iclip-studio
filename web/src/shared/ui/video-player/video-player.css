@@ -23,6 +23,7 @@
   --color-focus-ring: var(--color-on-scrim);
   --state-focus-ring: 2px;
   --state-focus-offset: -2px;
+  --state-focus-halo: 0px;
   --color-state-hover: color-mix(in srgb, var(--color-on-scrim) 12%, transparent);
   --color-state-pressed: color-mix(in srgb, var(--color-on-scrim) 18%, transparent);
   position: absolute;

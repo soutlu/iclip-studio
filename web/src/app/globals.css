@@ -291,11 +291,12 @@
   }
 }
 
-/* 实心或深色底的控件（主按钮、反色、危险、选中的选项小块、发送）：环与控件之间留 1.5px 缝，光晕放到 5px。 */
+/* 实心或深色底的控件（主按钮、反色、危险、选中的选项小块、发送），以及焦点框就是文字本身的链接：环与控件之间留 2px 缝，
+   光晕放到 5.5px。缝取整数：1.5px 在 Chromium 里按 1px 画、WebKit 里按 1.5px 画，两边会不一样。 */
 @utility ui-focus-offset {
   &:focus-visible {
-    --state-focus-offset: 1.5px;
-    --state-focus-halo: 5px;
+    --state-focus-offset: 2px;
+    --state-focus-halo: 5.5px;
   }
 }
 
