@@ -1,5 +1,6 @@
 import { createContext, use, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 
@@ -45,7 +46,7 @@ export function FilterBarRoot({
         },
         triggerRef,
         close: () => {
-          if (openFilter !== null) triggersRef.current.get(openFilter)?.current?.focus()
+          if (openFilter !== null) handBackFocus(triggersRef.current.get(openFilter)?.current)
           setOpenFilter(null)
         },
       }}

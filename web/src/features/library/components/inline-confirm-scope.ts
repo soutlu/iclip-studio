@@ -1,4 +1,5 @@
 import { createContext, use, useEffect, useEffectEvent, useState, type RefObject } from 'react'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 
 type ConfirmState = { open: string | null; restore: string | null }
 
@@ -58,7 +59,7 @@ export function useInlineConfirm(
   const scope = useScope()
   const restoring = scope.restore === id
   const restoreFocus = useEffectEvent(() => {
-    triggerRef.current?.focus()
+    handBackFocus(triggerRef.current)
     scope.restored()
   })
   useEffect(() => {

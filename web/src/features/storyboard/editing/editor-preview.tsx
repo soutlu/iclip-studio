@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/shared/icons'
+import { handBackOnClose } from '@/shared/lib/hand-back-focus'
 import { mergeSpans, sameSpans, spansOf, windowSpans, type TimeSpan } from '@/shared/lib/time-spans'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
@@ -488,10 +489,7 @@ export function EditorPreview({
             aria-describedby={undefined}
             bare
             className="editor-enlarge"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              enlargeRef.current?.focus()
-            }}
+            onCloseAutoFocus={(event) => handBackOnClose(event, enlargeRef.current)}
             onInteractOutside={(event) => event.preventDefault()}
             onOpenAutoFocus={(event) => {
               event.preventDefault()

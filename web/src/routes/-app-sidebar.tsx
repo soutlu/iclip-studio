@@ -10,6 +10,7 @@ import {
 import { SettingsDialog } from '@/features/settings'
 import { canAuditAll, canManageMembers, hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon, type IconName } from '@/shared/icons'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
 import { IconButton } from '@/shared/ui/button'
@@ -35,7 +36,7 @@ export function AppSidebar({ collapsed, compact = false, onCollapsedChange }: Ap
   useEffect(() => {
     if (!restoreToggleFocusRef.current) return
     restoreToggleFocusRef.current = false
-    document.getElementById(toggleId)?.focus()
+    handBackFocus(document.getElementById(toggleId))
   }, [collapsed, toggleId])
   const toggleCollapsed = () => {
     restoreToggleFocusRef.current = compact

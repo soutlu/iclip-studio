@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 
 export function useSidebarRowEditing<T extends HTMLElement>(
   onInteractionChange: (active: boolean) => void,
@@ -11,7 +12,7 @@ export function useSidebarRowEditing<T extends HTMLElement>(
   useEffect(() => {
     if (editing || !refocusRef.current) return
     refocusRef.current = false
-    returnRef.current?.focus()
+    handBackFocus(returnRef.current)
   }, [editing])
   useEffect(
     () => onInteractionChange(editing || menuOpen),

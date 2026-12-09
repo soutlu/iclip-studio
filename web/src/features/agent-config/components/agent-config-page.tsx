@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
+import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
 import { Button } from '@/shared/ui/button'
@@ -80,7 +81,7 @@ export function AgentConfigPage({
     if (panel !== null) return
     const opener = openerRef.current
     openerRef.current = null
-    if (opener?.isConnected === true) opener.focus({ preventScroll: true })
+    if (opener?.isConnected === true) handBackFocus(opener, { preventScroll: true })
   }, [panel])
 
   const agentEntryRef = useRef<HTMLButtonElement>(null)
@@ -90,7 +91,7 @@ export function AgentConfigPage({
   }
   const cancelCreating = () => {
     setCreating(false)
-    requestAnimationFrame(() => agentEntryRef.current?.focus({ preventScroll: true }))
+    requestAnimationFrame(() => handBackFocus(agentEntryRef.current, { preventScroll: true }))
   }
 
   const tab =
