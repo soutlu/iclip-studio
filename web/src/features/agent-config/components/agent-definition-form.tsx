@@ -124,7 +124,7 @@ function DefinitionFields({
       </div>
       <div className="flex items-center justify-between border-t border-hairline pt-5">
         <span className="text-body text-on-surface" id={`${baseId}-listed`}>
-          首页可见
+          上架
         </span>
         <Switch
           aria-labelledby={`${baseId}-listed`}
