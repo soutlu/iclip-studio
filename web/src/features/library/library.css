@@ -141,10 +141,8 @@
   background-color: var(--color-surface-container-low);
 }
 
+/* 轨道可滑会裁掉按钮外沿，焦点环由 ui-focus-row 画到按钮内侧。 */
 .library-viewer-segment {
-  /* 轨道可滑会裁掉按钮外沿，焦点环画到按钮内侧。 */
-  --state-focus-offset: calc(-1 * var(--state-focus-ring));
-
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;

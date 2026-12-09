@@ -14,7 +14,7 @@ export function UsedBadge({ children }: { children: string }) {
 }
 
 type MediaRowProps = {
-  /** 盖满整行的按钮（加 `wf-row-hit` 类）：点、拖、右键整行都落在它上面，别的控件叠在它上面。 */
+  /** 盖满整行的按钮（加 `wf-row-hit ui-focus-row` 类）：点、拖、右键整行都落在它上面，别的控件叠在它上面。 */
   hit?: ReactNode
   /** 左边的封面（一般是 `AudioCover`，点了试听 / 暂停）。 */
   cover: ReactNode

@@ -122,7 +122,7 @@ export function ModelPanel({
           <MenuRoot>
             <MenuTrigger
               aria-label={`密钥：${credentialId === null ? '默认' : (credential?.name ?? '未设置')}`}
-              className="inline-flex h-(--control-height-md) max-w-60 ui-state cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-body-sm text-on-surface ring-1 ring-border ui-focus ring-inset data-[state=open]:bg-state-active"
+              className="inline-flex h-(--control-height-md) max-w-60 ui-state cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-body-sm text-on-surface ring-1 ui-focus ring-border ring-inset data-[state=open]:bg-state-active"
               disabled={provider === undefined}
             >
               <Icon className="text-on-surface-faint" decorative name="credential" size="sm" />

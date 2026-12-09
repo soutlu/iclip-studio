@@ -204,8 +204,10 @@
   --state-dragged: 0.16;
   --state-disabled-content: 0.38;
   --state-disabled-container: 0.12;
-  --state-focus-ring: 2px;
-  --state-focus-offset: 2px;
+  /* 键盘焦点：1px 环紧贴控件，光晕从控件边缘外扩到 halo；实心、虚线、列表行与输入槽由 globals.css 的 ui-focus-* 改写这三个值。 */
+  --state-focus-ring: 1px;
+  --state-focus-offset: 0px;
+  --state-focus-halo: 3.5px;
 
   /* State layer 颜色（由上方透明度派生；交互态叠加背景的唯一来源，组件不得散写 hover/pressed 底色） */
   --color-state-hover: color-mix(
@@ -306,8 +308,9 @@
     var(--color-on-surface) calc(var(--state-disabled-container) * 100%),
     transparent
   );
-  /* 键盘焦点全局指示：墨色不用主色，明暗随 on-surface 换向，浅深主题对相邻表面都 ≥9:1；深色媒体面由容器改指 on-scrim。 */
-  --color-focus-ring: var(--color-on-surface);
+  /* 键盘焦点全局指示：石墨灰环（outline 档，对相邻表面 ≥3:1）外加一圈主文字色的淡光晕；深色媒体面由容器把环改指 on-scrim。 */
+  --color-focus-ring: var(--color-outline);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-surface) 9%, transparent);
   --color-thumb-fallback: var(--n80);
   --color-badge-border: var(--color-hairline);
 
@@ -447,6 +450,8 @@
 
 /* 深色仅覆盖语义色与直接取色板的领域 token；引用语义色的别名自动跟随。 */
 .dark {
+  /* 深色底上光晕要更浓才看得出。 */
+  --color-focus-halo: color-mix(in srgb, var(--color-on-surface) 14%, transparent);
   /* 深色主色使用 60 档，对比度由 pnpm lint:design 校验。 */
   --color-primary: var(--p60);
   --color-primary-hover: var(--p70);
@@ -589,8 +594,13 @@ body {
   display: none;
 }
 
-/* 全局 :focus-visible 使用零特异性；组件覆盖时仍须提供 ≥3:1 对比度的焦点指示。 */
+/* 全局键盘焦点：与 globals.css 的 ui-focus 同一套声明，画法见那里。选择器只有一个伪类的分量，排在工具类之后，
+   压得过 shadow-* / outline-none；组件样式自己写了 outline 或 box-shadow 时让给组件，组件仍须提供 ≥3:1 的焦点指示。 */
 :where(a, button, input, textarea, select, summary, [role='button'], [tabindex]):focus-visible {
+  --tw-ring-offset-shadow: 0 0 0 var(--state-focus-halo) var(--color-focus-halo);
   outline: var(--state-focus-ring) solid var(--color-focus-ring);
   outline-offset: var(--state-focus-offset);
+  box-shadow:
+    var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+    var(--tw-ring-offset-shadow), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
 }

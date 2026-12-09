@@ -10,7 +10,6 @@ import {
 import { SettingsDialog } from '@/features/settings'
 import { canAuditAll, canManageMembers, hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon, type IconName } from '@/shared/icons'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
 import { IconButton } from '@/shared/ui/button'
@@ -36,7 +35,7 @@ export function AppSidebar({ collapsed, compact = false, onCollapsedChange }: Ap
   useEffect(() => {
     if (!restoreToggleFocusRef.current) return
     restoreToggleFocusRef.current = false
-    handBackFocus(document.getElementById(toggleId))
+    document.getElementById(toggleId)?.focus()
   }, [collapsed, toggleId])
   const toggleCollapsed = () => {
     restoreToggleFocusRef.current = compact
@@ -399,7 +398,7 @@ function SidebarAction({
             SIDEBAR_ACTION_CLASS,
             'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
             emphasis
-              ? 'mb-2 h-10 bg-inverse-surface font-semibold text-inverse-on-surface shadow-[var(--shadow-1)] hover:shadow-[var(--shadow-2)] aria-disabled:text-inverse-on-surface'
+              ? 'mb-2 h-10 bg-inverse-surface font-semibold text-inverse-on-surface shadow-[var(--shadow-1)] ui-focus-offset hover:shadow-[var(--shadow-2)] aria-disabled:text-inverse-on-surface'
               : 'text-on-surface-variant hover:not-aria-disabled:text-on-surface',
             active && cn(SIDEBAR_ROW_ACTIVE, 'text-on-surface'),
             compact && 'mx-auto size-10 justify-center px-0',

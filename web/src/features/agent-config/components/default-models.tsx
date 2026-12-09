@@ -58,7 +58,7 @@ export function DefaultModels({
               <MenuRoot>
                 <MenuTrigger
                   aria-label={`${kind}默认模型：${shown}`}
-                  className="inline-flex h-(--control-height-md) max-w-72 min-w-0 ui-state cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-body-sm text-on-surface ring-1 ring-border ui-focus ring-inset data-[state=open]:bg-state-active"
+                  className="inline-flex h-(--control-height-md) max-w-72 min-w-0 ui-state cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-body-sm text-on-surface ring-1 ui-focus ring-border ring-inset data-[state=open]:bg-state-active"
                   disabled={setDefault.isPending}
                 >
                   <Icon className="text-on-surface-faint" decorative name="provider" size="sm" />

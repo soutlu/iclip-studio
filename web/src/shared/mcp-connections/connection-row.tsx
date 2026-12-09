@@ -9,7 +9,7 @@ import { useMcpConnect } from './use-mcp-connect'
 
 /** 「连接 / 重新连接」的深色小按钮。 */
 export const CONNECT_PILL =
-  'inline-flex h-7 shrink-0 ui-state cursor-pointer items-center gap-1 rounded-full bg-inverse-surface px-2.5 text-body-sm font-medium text-inverse-on-surface ui-focus'
+  'inline-flex h-7 shrink-0 ui-state cursor-pointer items-center gap-1 rounded-full bg-inverse-surface px-2.5 text-body-sm font-medium text-inverse-on-surface ui-focus ui-focus-offset'
 
 function StatusDot({ ok }: { ok: boolean }) {
   return (

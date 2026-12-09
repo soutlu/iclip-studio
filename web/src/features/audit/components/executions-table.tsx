@@ -128,7 +128,7 @@ function ExecutionRow({ execution, thresholds, open, onToggle, nameOf }: Executi
       <tr
         aria-expanded={open}
         aria-label={`${execution.title}，${open ? '收起' : '展开'}镜头与模型用量`}
-        className="group/row cursor-pointer ui-focus [--state-focus-offset:calc(var(--state-focus-ring)*-1)] hover:bg-state-hover"
+        className="group/row cursor-pointer ui-focus-row ui-focus hover:bg-state-hover"
         onClick={onClick}
         onKeyDown={onKeyDown}
         tabIndex={0}

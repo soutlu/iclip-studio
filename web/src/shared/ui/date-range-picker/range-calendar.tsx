@@ -111,7 +111,9 @@ const calendarComponents = (size: RangeCalendarSize) => {
         className={cn(
           'relative mx-auto grid ui-state cursor-pointer place-items-center rounded-full text-body tabular-nums ui-focus disabled:cursor-default disabled:opacity-35',
           button,
-          endpoint ? 'bg-inverse-surface text-inverse-on-surface' : 'text-on-surface',
+          endpoint
+            ? 'bg-inverse-surface text-inverse-on-surface ui-focus-offset'
+            : 'text-on-surface',
           modifiers['today'] === true && !endpoint && 'font-semibold',
         )}
         data-preset={modifiers['preset'] === true ? true : undefined}

@@ -147,7 +147,7 @@ export function FilmTextEditor({
     ariaLabel,
     attachments,
     attachmentsEnabled: uploads,
-    className: 'prompt-editor-content',
+    className: 'prompt-editor-content ui-focus-no-halo',
     clipboardTextParser: pastedText(singleLine),
     enter: { kind: 'paragraph' },
     initialDoc: () => promptToDoc(value),

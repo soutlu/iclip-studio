@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '@/shared/icons'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
@@ -35,7 +34,7 @@ export function CategoryChips({ choices, disabled, labelId, onChange, value }: C
     // 输入框卸载后焦点落到 body 才还给「新分类」；这一帧里焦点已去了别处（如打开的弹层）就不抢
     requestAnimationFrame(() => {
       if (document.activeElement === null || document.activeElement === document.body)
-        handBackFocus(addRef.current)
+        addRef.current?.focus()
     })
   }
   const confirm = () => {
@@ -81,7 +80,7 @@ export function CategoryChips({ choices, disabled, labelId, onChange, value }: C
           // 用 aria-disabled 而不是 disabled：保存期间焦点能留在这里，不掉到 body
           <button
             aria-disabled={disabled || undefined}
-            className="inline-flex h-(--control-height-compact) ui-state cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border px-2.5 text-body-sm whitespace-nowrap text-on-surface-variant ui-focus aria-disabled:cursor-not-allowed aria-disabled:text-disabled-text"
+            className="inline-flex h-(--control-height-compact) ui-state cursor-pointer items-center gap-1 rounded-sm border ui-focus-dashed border-dashed border-border px-2.5 text-body-sm whitespace-nowrap text-on-surface-variant ui-focus aria-disabled:cursor-not-allowed aria-disabled:text-disabled-text"
             onClick={() => {
               if (!disabled) setDraft('')
             }}

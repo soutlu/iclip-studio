@@ -1,4 +1,3 @@
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { FrameImageEditor } from '../image-edit/frame-image-editor'
 import type { GenerationJob } from '../storyboard.api'
 import type { FilmGroup } from './film.api'
@@ -61,11 +60,8 @@ export function FilmImageEdit({
         onClose(latestJob !== undefined && opened.has(latestJob.id) ? latestJob : undefined)
         requestAnimationFrame(() => {
           const trigger = session.trigger
-          handBackFocus(
-            trigger?.isConnected
-              ? trigger
-              : window.document.querySelector<HTMLElement>(`[${FILM_EDIT_TRIGGER}]`),
-          )
+          if (trigger?.isConnected) trigger.focus()
+          else window.document.querySelector<HTMLElement>(`[${FILM_EDIT_TRIGGER}]`)?.focus()
         })
       }}
       regenerate={

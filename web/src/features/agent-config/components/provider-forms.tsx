@@ -253,7 +253,7 @@ function ModelGroupPicker({
         className={cn(
           INPUT_CLASS,
           // 和同一表单里的输入框同一种槽
-          'field-well inline-flex w-full min-w-0 ui-state cursor-pointer items-center justify-between gap-2 text-body text-on-surface ui-focus disabled:cursor-not-allowed disabled:text-disabled-text',
+          'field-well inline-flex w-full min-w-0 ui-state cursor-pointer items-center justify-between gap-2 text-body text-on-surface ui-focus ui-focus-inline disabled:cursor-not-allowed disabled:text-disabled-text',
         )}
         disabled={disabled}
         id={id}

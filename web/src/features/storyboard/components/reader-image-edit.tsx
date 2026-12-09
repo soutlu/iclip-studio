@@ -1,4 +1,3 @@
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { frameJobKey } from '../frame-status'
 import { FrameImageEditor } from '../image-edit/frame-image-editor'
 import type { StoryboardFrameTarget } from '../image-edit/image-edit-types'
@@ -43,13 +42,11 @@ export function ReaderImageEdit({
         onClose(latest !== undefined && opened.has(latest.id) ? latest : undefined)
         requestAnimationFrame(() => {
           const trigger = session.trigger
-          handBackFocus(
-            trigger?.isConnected
-              ? trigger
-              : window.document.querySelector<HTMLElement>(
-                  frameEditTriggerSelector(target.shotIndex),
-                ),
-          )
+          if (trigger?.isConnected) trigger.focus()
+          else
+            window.document
+              .querySelector<HTMLElement>(frameEditTriggerSelector(target.shotIndex))
+              ?.focus()
         })
       }}
       onApply={(previousUrl, url) => {

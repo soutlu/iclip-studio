@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
 import { errorMessageOf, UserFacingError } from '@/shared/api/client'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { ListError, ListPending } from '@/shared/ui/list-state'
@@ -211,7 +210,7 @@ function LoadedWorkspace({
   const closePanel = () => onPanelChange(null)
   const closeMeta = () => {
     setMetaOpen(false)
-    requestAnimationFrame(() => handBackFocus(metaToggleRef.current, { preventScroll: true }))
+    requestAnimationFrame(() => metaToggleRef.current?.focus({ preventScroll: true }))
   }
   const current = { id: agent.id, isSubagent: agent.isSubagent }
 

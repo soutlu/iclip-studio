@@ -27,7 +27,10 @@ function PropAction({
     <BlockedReason reason={blocked}>
       <button
         aria-disabled={blocked === undefined ? undefined : true}
-        className={cn('wf-chip-btn ui-state ui-focus', tone === 'soft' && 'is-soft')}
+        className={cn(
+          'wf-chip-btn ui-state ui-focus',
+          tone === 'soft' && 'is-soft ui-focus-offset',
+        )}
         onClick={() => {
           if (blocked === undefined) onClick()
         }}

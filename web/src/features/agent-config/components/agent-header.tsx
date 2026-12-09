@@ -85,7 +85,7 @@ export function AgentHeader({
       <MenuRoot>
         <MenuTrigger
           aria-label={`查看版本，当前：${viewing === undefined ? '草稿' : `v${viewing.version}`}`}
-          className="inline-flex h-8 shrink-0 ui-state cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-3 text-body text-on-surface tabular-nums ring-1 ring-border ui-focus ring-inset data-[state=open]:bg-state-active"
+          className="inline-flex h-8 shrink-0 ui-state cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-3 text-body text-on-surface tabular-nums ring-1 ui-focus ring-border ring-inset data-[state=open]:bg-state-active"
         >
           {viewing === undefined ? (
             <>

@@ -319,7 +319,7 @@ export function Dropdown({
       <MenuTrigger asChild>
         <button
           aria-label={`${label}：${shown}`}
-          className="field-well wf-field wf-prop-select ui-state ui-focus"
+          className="field-well wf-field wf-prop-select ui-state ui-focus ui-focus-inline"
           id={id}
           type="button"
         >

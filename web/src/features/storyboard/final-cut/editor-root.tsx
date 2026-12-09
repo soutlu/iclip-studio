@@ -56,7 +56,7 @@ export function EditorRoot({
   return (
     <div
       aria-label="final-cut 编辑器"
-      className="wf-editor"
+      className="wf-editor ui-focus-no-halo"
       data-final-cut-editor=""
       ref={setRoot}
       role="group"

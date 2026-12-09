@@ -284,7 +284,7 @@ export function TaskFormFields({
         })}
         {editable('products') && inputs.products.length < MAX_PRODUCTS && (
           <button
-            className="flex h-10 w-full ui-state cursor-pointer items-center justify-center gap-2 rounded-sm border border-dashed border-outline-variant bg-surface text-body-sm text-on-surface-variant ui-focus"
+            className="flex h-10 w-full ui-state cursor-pointer items-center justify-center gap-2 rounded-sm border ui-focus-dashed border-dashed border-outline-variant bg-surface text-body-sm text-on-surface-variant ui-focus"
             onClick={addProduct}
             type="button"
           >

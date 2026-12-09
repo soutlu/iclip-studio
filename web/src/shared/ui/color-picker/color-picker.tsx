@@ -38,7 +38,7 @@ export function ColorPicker({ value, onChange, onCommit, children }: ColorPicker
               aria-label={hex}
               aria-pressed={hex === current}
               className={cn(
-                'aspect-square rounded-xs ring-1 ring-outline-variant ui-focus ring-inset',
+                'aspect-square rounded-xs ring-1 ui-focus ring-outline-variant ring-inset',
                 hex === current && 'outline outline-offset-1 outline-on-surface',
               )}
               key={hex}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { AUDIO_FILTER_VALUES, type ReferenceAudio } from '@/shared/api/reference-audios'
-import { handBackFocus } from '@/shared/lib/hand-back-focus'
 import {
   AUDIO_FILTER_LABELS,
   AudioCover,
@@ -143,7 +142,7 @@ export function VoicePicker({
           onCloseAutoFocus={(event) => {
             // 锚是量出来的位置，Radix 不知道把焦点还给谁：还给唤起它的按钮
             event.preventDefault()
-            if (anchor?.isConnected === true) handBackFocus(anchor)
+            if (anchor?.isConnected === true) anchor.focus()
           }}
           onOpenAutoFocus={(event) => {
             // 打开后先落在搜索框上
@@ -312,7 +311,7 @@ function VoicePickerBody({
             hit={
               <button
                 aria-label={picked === null ? `${ORIGINAL_VOICE_NAME}，当前` : ORIGINAL_VOICE_NAME}
-                className="wf-row-hit"
+                className="wf-row-hit ui-focus-row"
                 onClick={() => choose(null)}
                 type="button"
               />
@@ -453,7 +452,7 @@ function VoiceRow({
       hit={
         <button
           aria-label={picked ? `${audio.title}，当前` : `选用：${audio.title}`}
-          className="wf-row-hit"
+          className="wf-row-hit ui-focus-row"
           onClick={onUse}
           type="button"
         />

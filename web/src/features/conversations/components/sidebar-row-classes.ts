@@ -4,7 +4,7 @@ export const SIDEBAR_ROW_BOX =
 export const SIDEBAR_ROW_CLASS = `group ui-state cursor-pointer ${SIDEBAR_ROW_BOX}`
 
 export const SIDEBAR_ROW_TITLE_CLASS =
-  'flex min-w-0 flex-1 items-center gap-2.5 rounded-xs ui-focus'
+  'flex min-w-0 flex-1 items-center gap-2.5 rounded-xs ui-focus ui-focus-offset'
 
 export const SIDEBAR_ROW_ACTIVE = 'bg-state-active font-medium'
 

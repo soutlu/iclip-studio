@@ -436,7 +436,7 @@ export function SkillEditor({ onBack, onRemove, skillId }: SkillEditorProps) {
   const draftDot = skill.latestVersion !== null && status.kind !== 'published'
 
   const inlineClass =
-    'w-full rounded-sm bg-transparent px-2 py-0.5 ui-motion-s transition-colors placeholder:text-on-surface-faint hover:bg-state-hover focus:bg-state-hover focus-visible:outline-0 disabled:cursor-default aria-invalid:ring-1 aria-invalid:ring-error aria-invalid:ring-inset'
+    'w-full rounded-sm bg-transparent px-2 py-0.5 ui-motion-s transition-colors placeholder:text-on-surface-faint hover:bg-state-hover focus:bg-state-hover ui-focus-no-halo focus-visible:outline-0 disabled:cursor-default aria-invalid:ring-1 aria-invalid:ring-error aria-invalid:ring-inset'
   const fieldError = errors.name ?? errors.title ?? errors.description
 
   return (

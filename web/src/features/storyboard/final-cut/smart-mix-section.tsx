@@ -97,7 +97,7 @@ export function SmartMixSection({
           <MenuTrigger asChild>
             <button
               aria-label={`角色：${roleLabel ?? ''}`}
-              className="field-well wf-field wf-prop-select ui-state ui-focus"
+              className="field-well wf-field wf-prop-select ui-state ui-focus ui-focus-inline"
               id={roleId}
               type="button"
             >

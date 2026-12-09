@@ -91,7 +91,7 @@ export function DubRows({
           <button
             aria-disabled={blocked === undefined ? undefined : true}
             aria-label={`音色：${name}`}
-            className="field-well wf-field wf-prop-select ui-state ui-focus"
+            className="field-well wf-field wf-prop-select ui-state ui-focus ui-focus-inline"
             disabled={pick === undefined}
             id={voiceId}
             onClick={(event) => {

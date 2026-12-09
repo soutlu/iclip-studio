@@ -192,7 +192,7 @@ function ProviderDetail({
         <div className="-ml-2 flex min-w-0 flex-1 flex-col gap-0.5">
           <input
             aria-label="供应商显示名"
-            className="w-full min-w-0 rounded-sm bg-transparent px-2 py-0.5 text-title font-semibold text-on-surface transition-colors ui-motion-s hover:bg-state-hover focus:bg-state-hover focus-visible:outline-0"
+            className="w-full min-w-0 rounded-sm bg-transparent px-2 py-0.5 text-title font-semibold text-on-surface transition-colors ui-motion-s ui-focus-no-halo hover:bg-state-hover focus:bg-state-hover focus-visible:outline-0"
             maxLength={50}
             onBlur={commitLabel}
             onChange={(event) => setLabel(event.currentTarget.value)}

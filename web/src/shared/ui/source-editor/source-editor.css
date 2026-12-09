@@ -110,7 +110,10 @@
   color: var(--color-on-surface);
   font-size: var(--text-label);
 }
+/* 搜索框由编辑器生成、挂不上工具类：焦点改用边框色表示，在这里一并关掉全局光晕 */
 .source-editor .cm-editor .cm-search .cm-textfield:focus {
+  --state-focus-halo: 0px;
+
   border-color: var(--color-on-surface);
   outline: 0;
 }

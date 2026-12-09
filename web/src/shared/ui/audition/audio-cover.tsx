@@ -211,7 +211,7 @@ export function AuditionButton({
       className={cn(
         'relative grid size-9 shrink-0 ui-state cursor-pointer place-items-center rounded-full ui-focus',
         ink || playing
-          ? 'bg-inverse-surface text-inverse-on-surface'
+          ? 'bg-inverse-surface text-inverse-on-surface ui-focus-offset'
           : 'bg-surface-container text-on-surface',
         className,
       )}

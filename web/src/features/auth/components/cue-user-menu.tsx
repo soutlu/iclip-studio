@@ -40,7 +40,7 @@ const ALIGN_PLACEMENT: Record<
 }
 
 const USER_CARD_BUTTON_CLASS =
-  'group flex h-12 w-full ui-state cursor-pointer items-center gap-2.5 rounded-md px-2 text-body text-on-surface select-none focus-visible:bg-inverse-surface focus-visible:text-inverse-on-surface focus-visible:outline-hidden data-[state=open]:bg-state-active'
+  'group flex h-12 w-full ui-state cursor-pointer items-center gap-2.5 rounded-md px-2 text-body text-on-surface select-none focus-visible:bg-inverse-surface focus-visible:text-inverse-on-surface focus-visible:outline-hidden ui-focus-no-halo data-[state=open]:bg-state-active'
 
 const APPEARANCE: Record<ThemePreference, { icon: IconName; label: string }> = {
   dark: { icon: 'theme-dark', label: '深色' },

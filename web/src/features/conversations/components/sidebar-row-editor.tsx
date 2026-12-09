@@ -88,7 +88,7 @@ export function SidebarRowEditor({
           aria-describedby={error ? errorId : undefined}
           aria-invalid={error ? true : undefined}
           aria-label={label}
-          className="sidebar-row-input h-5 min-w-0 flex-1 bg-transparent p-0 placeholder:text-on-surface-faint"
+          className="sidebar-row-input h-5 min-w-0 flex-1 bg-transparent p-0 ui-focus-no-halo placeholder:text-on-surface-faint"
           defaultValue={initialValue}
           maxLength={MAX_NAME_CHARS}
           onBlur={(event) => void submit(event.currentTarget.value)}

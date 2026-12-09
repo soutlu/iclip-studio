@@ -515,7 +515,7 @@ function AnnotationMark({
           onSelect()
         }
       }}
-      className="image-edit-annotation"
+      className="image-edit-annotation ui-focus-no-halo"
       style={{
         color: 'var(--color-error)',
         cursor: draft ? 'crosshair' : selected ? 'move' : 'pointer',

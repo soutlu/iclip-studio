@@ -146,7 +146,7 @@ export function DubButton({ voice }: { voice: VoiceControl }) {
       <button
         aria-disabled={action.blocked === undefined ? undefined : true}
         aria-label={name}
-        className="wf-chip-btn is-soft wf-dub-main ui-state ui-focus"
+        className="wf-chip-btn is-soft wf-dub-main ui-state ui-focus ui-focus-offset"
         onClick={action.run}
         type="button"
       >
