@@ -9,10 +9,9 @@ import {
   SearchListStatus,
   type SearchListOption,
 } from '@/shared/ui/search-list'
-import { Tag } from '@/shared/ui/tag'
 import { DEFAULT_CATEGORY_LABEL } from '../agent-category'
 import type { Agent } from '../agents.api'
-import { CardGlyph } from './resource-card'
+import { CardBadge, CardGlyph } from './resource-card'
 
 type AgentSwitcherProps = {
   agents: readonly Agent[]
@@ -44,9 +43,9 @@ export function AgentSwitcher({
           <CardGlyph className="size-9" name="agent" />
           <span className="min-w-0 truncate text-title font-semibold">{current.name}</span>
           {current.category === null ? null : (
-            <Tag className="min-w-0 shrink font-mono">
-              <span className="truncate">{current.category}</span>
-            </Tag>
+            <CardBadge>
+              <span className="max-w-32 truncate font-mono">{current.category}</span>
+            </CardBadge>
           )}
           <Icon className="shrink-0 text-on-surface-faint" decorative name="expand" size="sm" />
         </button>
