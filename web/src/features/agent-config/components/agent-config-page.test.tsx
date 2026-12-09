@@ -163,7 +163,7 @@ describe('AgentConfigPage 新建、模型与子 Agent', () => {
     await waitFor(() => expect(box(form, '标识')).toHaveAccessibleDescription(/不可用/))
 
     fill(box(form, '标识'), 'overseas-helper')
-    await user.click(sw(form, '首页可见'))
+    await user.click(sw(form, '上架'))
     await user.click(btn(form, '创建并配置'))
     expect(
       await screen.findByRole('button', { name: '切换 Agent，当前：海外选品助手' }),
