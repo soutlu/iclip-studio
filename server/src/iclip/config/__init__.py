@@ -1,5 +1,6 @@
 from iclip.config.models import (
     AppSection,
+    CatalogImagesSection,
     DbSection,
     FinalCutSection,
     ImageGenerationSection,
@@ -36,6 +37,7 @@ from iclip.config.models import (
 
 __all__ = [
     "AppSection",
+    "CatalogImagesSection",
     "DbSection",
     "FinalCutSection",
     "ImageGenerationSection",

@@ -19,6 +19,13 @@ export type ComposerAttachment = {
   readonly url: string | undefined
   readonly error: string | undefined
   readonly file: File | undefined
+  /** 调用方给的来源标识（如商品图路径），用来认出自己插入的附件；本地文件和回填的附件没有。 */
+  readonly source: string | undefined
+}
+
+/** 由调用方自己上传的附件：插入时的样子，完成前用 `previewUrl` 显示缩略图。 */
+export type ComposerUploadDraft = Pick<ComposerAttachment, 'kind' | 'name' | 'source'> & {
+  readonly previewUrl: string
 }
 
 const PROGRESS_WRITE_MS = 120
@@ -51,6 +58,7 @@ export const readyAttachment = ({
   previewUrl: url,
   progress: undefined,
   size: undefined,
+  source: undefined,
   status: 'ready',
   url,
 })
@@ -149,11 +157,34 @@ export const useComposerAttachments = (accept: ComposerAccept = 'media') => {
       previewUrl: previewUrlOf(kind, file),
       progress: undefined,
       size: file.size,
+      source: undefined,
       status: 'uploading',
       url: undefined,
     }
     setEntries((prev) => new Map(prev).set(entry.attId, entry))
     void upload(entry, file)
+    return entry
+  }
+
+  // 没有进度、不能重试；附件已从正文删掉时结果只落在用不到的条目上
+  const trackUpload = (draft: ComposerUploadDraft, uploaded: Promise<string>) => {
+    const entry: ComposerAttachment = {
+      ...draft,
+      attId: mintAttachmentId(),
+      error: undefined,
+      file: undefined,
+      mediaType: `${draft.kind}/*`,
+      progress: undefined,
+      size: undefined,
+      status: 'uploading',
+      url: undefined,
+    }
+    setEntries((prev) => new Map(prev).set(entry.attId, entry))
+    uploaded.then(
+      (url) => patch(entry.attId, { previewUrl: url, status: 'ready', url }),
+      (error: unknown) =>
+        patch(entry.attId, { error: errorMessageOf(error, '上传失败'), status: 'error' }),
+    )
     return entry
   }
 
@@ -195,7 +226,7 @@ export const useComposerAttachments = (accept: ComposerAccept = 'media') => {
     })
   }, [])
 
-  return { entries, mintEntry, purgeExcept, restoreEntries, retry, takeReady }
+  return { entries, mintEntry, purgeExcept, restoreEntries, retry, takeReady, trackUpload }
 }
 
 export type ComposerAttachments = ReturnType<typeof useComposerAttachments>

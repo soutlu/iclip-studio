@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { ComposerHandle, ComposerPart, ComposerSubmission } from '@/shared/ui/composer'
 import { Composer, readyAttachment } from '@/shared/ui/composer'
 import { ComposerConnectorsButton, type McpConnectionsScope } from '@/shared/mcp-connections'
+import { StyleImagePicker } from '@/shared/style-images'
 
 const PLACEHOLDER = '例如：给这双白色帆布鞋写一份 15 秒的产品分镜'
 const SAME_STYLE_PLACEHOLDER = '参照该视频做同款，请输入要替换的内容'
@@ -48,6 +49,7 @@ export function HomeComposer({
   const submittingRef = useRef(false)
   const [initialParts] = useState(draftParts)
   const partsRef = useRef<readonly ComposerPart[]>(initialParts ?? [])
+  const [currentParts, setCurrentParts] = useState<readonly ComposerPart[]>([])
   const referenceRef = useRef<{ url: string; attId: string } | null>(null)
 
   useEffect(() => {
@@ -93,6 +95,7 @@ export function HomeComposer({
     const removed =
       reference !== null && partsRef.current.some(isReference) && !parts.some(isReference)
     partsRef.current = parts
+    setCurrentParts(parts)
     onDraftChange?.(parts)
     if (removed) {
       referenceRef.current = null
@@ -113,6 +116,17 @@ export function HomeComposer({
   return (
     <div>
       <Composer
+        addControl={
+          attachmentsEnabled
+            ? (openFilePicker) => (
+                <StyleImagePicker
+                  composer={composerRef}
+                  onUpload={openFilePicker}
+                  parts={currentParts}
+                />
+              )
+            : undefined
+        }
         attachmentsEnabled={attachmentsEnabled}
         leading={
           <>

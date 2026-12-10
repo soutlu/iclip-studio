@@ -394,6 +394,39 @@ export const zCapToolConfig = z.object({
 })
 
 /**
+ * CatalogImageImportIn
+ */
+export const zCatalogImageImportIn = z.object({
+  path: z.string().min(1).max(1024),
+  styleNo: z.string().min(1).max(64),
+})
+
+/**
+ * CatalogImageImportOut
+ */
+export const zCatalogImageImportOut = z.object({
+  url: z.string(),
+})
+
+/**
+ * CatalogImageOut
+ *
+ * 一张商品图。``path`` 是这张图的固定标识；``url`` 是限时签名的原图地址，约 15 分钟后失效。
+ */
+export const zCatalogImageOut = z.object({
+  colorName: z.string(),
+  path: z.string(),
+  url: z.string(),
+})
+
+/**
+ * CatalogImagesOut
+ */
+export const zCatalogImagesOut = z.object({
+  images: z.array(zCatalogImageOut),
+})
+
+/**
  * ClipEditDurationOut
  *
  * 片段编辑接受的实际参考视频时长范围，单位秒。
@@ -4400,6 +4433,22 @@ export const zAuthorizeAuthSsoAuthorizeGetResponse = zSsoAuthorizeOut
 export const zCallbackAuthSsoCallbackGetQuery = z.object({
   jwt: z.string(),
 })
+
+export const zFindCatalogImagesCatalogImagesGetQuery = z.object({
+  styleNo: z.string().min(1).max(64),
+})
+
+/**
+ * Successful Response
+ */
+export const zFindCatalogImagesCatalogImagesGetResponse = zCatalogImagesOut
+
+export const zImportCatalogImageCatalogImagesImportPostBody = zCatalogImageImportIn
+
+/**
+ * Successful Response
+ */
+export const zImportCatalogImageCatalogImagesImportPostResponse = zCatalogImageImportOut
 
 export const zListCollectionsCollectionsGetQuery = z.object({
   scope: z.enum(['me', 'all']).optional().default('me'),

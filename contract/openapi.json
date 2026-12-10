@@ -1818,6 +1818,85 @@
         "title": "CapToolConfig",
         "type": "object"
       },
+      "CatalogImageImportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "styleNo": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Styleno",
+            "type": "string"
+          }
+        },
+        "required": [
+          "styleNo",
+          "path"
+        ],
+        "title": "CatalogImageImportIn",
+        "type": "object"
+      },
+      "CatalogImageImportOut": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "CatalogImageImportOut",
+        "type": "object"
+      },
+      "CatalogImageOut": {
+        "additionalProperties": false,
+        "description": "一张商品图。``path`` 是这张图的固定标识；``url`` 是限时签名的原图地址，约 15 分钟后失效。",
+        "properties": {
+          "colorName": {
+            "title": "Colorname",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "url",
+          "colorName"
+        ],
+        "title": "CatalogImageOut",
+        "type": "object"
+      },
+      "CatalogImagesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogImageOut"
+            },
+            "title": "Images",
+            "type": "array"
+          }
+        },
+        "required": [
+          "images"
+        ],
+        "title": "CatalogImagesOut",
+        "type": "object"
+      },
       "ClipEditDurationOut": {
         "additionalProperties": false,
         "description": "片段编辑接受的实际参考视频时长范围，单位秒。",
@@ -17566,6 +17645,117 @@
           }
         },
         "summary": "Callback"
+      }
+    },
+    "/catalog-images": {
+      "get": {
+        "description": "按款号查商品图，顺序与商品图接口一致；查不到 ``images`` 为空。\n\n款号去首尾空格后原样查（区分大小写），去空后为空 422。未配置商品图查询 409，商品图接口读不到 502。",
+        "operationId": "find_catalog_images_catalog_images_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "styleNo",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Styleno",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogImagesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "uploads:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "uploads:write"
+            ]
+          }
+        ],
+        "summary": "Find Catalog Images",
+        "tags": [
+          "catalog-images"
+        ]
+      }
+    },
+    "/catalog-images:import": {
+      "post": {
+        "description": "把该款号下 ``path`` 对应的那张商品图转存进本系统，答本系统地址。同一张图不论谁转存几次，\n都是同一条上传记录、同一个地址。\n\n该款号下没有这张图 404，下载的文件不是受支持的图片 422，未配置商品图查询 409，商品图接口读不到 502。",
+        "operationId": "import_catalog_image_catalog_images_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogImageImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogImageImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "uploads:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "uploads:write"
+            ]
+          }
+        ],
+        "summary": "Import Catalog Image",
+        "tags": [
+          "catalog-images"
+        ]
       }
     },
     "/collections": {
