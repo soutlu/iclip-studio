@@ -14,8 +14,10 @@ REQUEST_TIMEOUT_SECONDS: Final = 10.0
 
 READ_FAILED: Final = "商品图读取失败"
 
-# 签名地址不能增删参数，否则对方报 SignatureDoesNotMatch；原图靠查询时带 original=true，地址原样使用。
-_FIXED_PARAMS: Final = {"type": "ERP", "original": "true"}
+# 签名地址不能增删参数，否则对方报 SignatureDoesNotMatch，地址一律原样使用。默认答 640px 缩略图供预览，
+# 转存时查询带 original=true 取原图；同一张图两种地址的路径相同。
+_FIXED_PARAMS: Final = {"type": "ERP"}
+_ORIGINAL_PARAMS: Final = {"original": "true"}
 
 
 class CatalogImagesUnavailable(Exception):
@@ -24,7 +26,7 @@ class CatalogImagesUnavailable(Exception):
 
 @dataclass(frozen=True, slots=True)
 class CatalogImage:
-    """一张商品图。``path`` 是签名地址去掉查询串后的路径，同一张图永远不变；``url`` 是限时签名的原图地址。"""
+    """一张商品图。``path`` 是签名地址去掉查询串后的路径，同一张图永远不变；``url`` 是限时签名地址，预览查询时是 640px 缩略图，原图查询时是原图。"""
 
     path: str
     url: str
@@ -59,11 +61,15 @@ class CatalogImageClient:
         self._url = url
         self._client = httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, transport=transport)
 
-    async def images(self, style_no: str) -> tuple[CatalogImage, ...]:
-        """按款号原样查商品图，顺序与接口一致；查不到返回空。失败抛 ``CatalogImagesUnavailable``。"""
+    async def images(self, style_no: str, *, original: bool = False) -> tuple[CatalogImage, ...]:
+        """按款号原样查商品图，顺序与接口一致；查不到返回空。失败抛 ``CatalogImagesUnavailable``。
 
+        ``original`` 为假时 ``url`` 是 640px 缩略图，为真时是原图。
+        """
+
+        params = {**_FIXED_PARAMS, "code": style_no, **(_ORIGINAL_PARAMS if original else {})}
         try:
-            response = await self._client.get(self._url, params={**_FIXED_PARAMS, "code": style_no})
+            response = await self._client.get(self._url, params=params)
         except httpx.HTTPError as exc:
             _logger.warning("商品图接口请求失败", error=type(exc).__name__)
             raise CatalogImagesUnavailable(READ_FAILED) from exc

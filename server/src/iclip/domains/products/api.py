@@ -39,7 +39,7 @@ def create_catalog_images_router(service: CatalogImageService | None) -> APIRout
         style_no: Annotated[StyleNo, Query(alias="styleNo")],
         _principal: Annotated[Principal, require_permission("uploads:write")],
     ) -> CatalogImagesOut:
-        """按款号查商品图，顺序与商品图接口一致；查不到 ``images`` 为空。
+        """按款号查商品图，顺序与商品图接口一致，``url`` 是 640px 缩略图；查不到 ``images`` 为空。
 
         款号去首尾空格后原样查（区分大小写），去空后为空 422。未配置商品图查询 409，商品图接口读不到 502。
         """
@@ -52,7 +52,7 @@ def create_catalog_images_router(service: CatalogImageService | None) -> APIRout
         body: CatalogImageImportIn,
         principal: Annotated[Principal, require_permission("uploads:write")],
     ) -> CatalogImageImportOut:
-        """把该款号下 ``path`` 对应的那张商品图转存进本系统，答本系统地址。同一张图不论谁转存几次，
+        """把该款号下 ``path`` 对应的那张商品图取原图转存进本系统，答本系统地址。同一张图不论谁转存几次，
         都是同一条上传记录、同一个地址。
 
         该款号下没有这张图 404，下载的文件不是受支持的图片 422，未配置商品图查询 409，商品图接口读不到 502。

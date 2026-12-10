@@ -25,6 +25,14 @@ HEEL = "/catalog-images/ERP/2304/boot-heel.webp"
 SOLE = "/catalog-images/ERP/2304/boot-sole.webp"
 
 
+def preview_url(path: str, signature: int) -> str:
+    return f"https://images.example.test{path}?x-oss-process=image%2Fresize%2Cw_640&Signature={signature}"
+
+
+def original_url(path: str) -> str:
+    return f"https://images.example.test{path}"
+
+
 def picture() -> bytes:
     out = BytesIO()
     Image.new("RGB", (600, 800), "white").save(out, format="PNG")
@@ -33,7 +41,8 @@ def picture() -> bytes:
 
 @dataclass
 class FakeCatalog:
-    """商品图接口：每次答复的签名都不一样，按款号原样查；``failure`` 给了就照它失败。"""
+    """商品图接口：按款号原样查；默认答缩略图地址且每次签名不同，带 ``original=true`` 答原图地址，
+    两者路径相同；``failure`` 给了就照它失败。"""
 
     styles: dict[str, list[tuple[str, str]]]
     failure: str | None = None
@@ -47,14 +56,16 @@ class FakeCatalog:
             return httpx.Response(500, text="upstream down")
         if self.failure == "body":
             return httpx.Response(200, json={"items": [{"colorName": "BLACK"}]})
-        signature = len(self.requests)
+        original = request.url.params.get("original") == "true"
         items = [
             {
                 "skcCode": "ignored",
                 "colorCode": "01",
                 "colorName": color,
                 "category": {"name": "ignored"},
-                "imageUrl": f"https://images.example.test{path}?Expires=900&Signature={signature}",
+                "imageUrl": original_url(path)
+                if original
+                else preview_url(path, len(self.requests)),
                 "expiresAt": "2026-12-10T00:15:00Z",
             }
             for path, color in self.styles.get(request.url.params["code"], [])
@@ -122,19 +133,12 @@ async def test_find_trims_style_no_keeps_case_and_maps_upstream_failures(
         assert found.status_code == 200, found.text
         assert found.json() == {
             "images": [
-                {
-                    "path": path,
-                    "url": f"https://images.example.test{path}?Expires=900&Signature=1",
-                    "colorName": color,
-                }
+                {"path": path, "url": preview_url(path, 1), "colorName": color}
                 for path, color in ((BOOT, "BLACK"), (HEEL, "BLACK"), (SOLE, "KHAKI"))
             ]
         }
-        assert dict(catalog.requests[0].url.params) == {
-            "type": "ERP",
-            "code": "A1001",
-            "original": "true",
-        }
+        # 预览不带 original，用对方默认的缩略图
+        assert dict(catalog.requests[0].url.params) == {"type": "ERP", "code": "A1001"}
         assert catalog.requests[0].url.copy_with(query=None) == CATALOG_URL
 
         lower = await client.get("/catalog-images", params={"styleNo": "a1001"})
@@ -179,10 +183,13 @@ async def test_import_requeries_and_stores_each_image_once(
             "/catalog-images:import", json={"styleNo": " A1001 ", "path": BOOT}
         )
         assert (first.status_code, first.json()) == (200, {"url": expected})
-        # 用转存时重新查到的那条签名地址下载，原样不改
-        assert fetch.calls == [
-            f"https://images.example.test{BOOT}?Expires=900&Signature={len(catalog.requests)}"
-        ]
+        # 转存时带 original=true 重新查，用查到的原图地址原样下载
+        assert dict(catalog.requests[-1].url.params) == {
+            "type": "ERP",
+            "code": "A1001",
+            "original": "true",
+        }
+        assert fetch.calls == [original_url(BOOT)]
 
     async with make_client(app) as other:
         await login_as_editor(other, pg_url, username="sara")
