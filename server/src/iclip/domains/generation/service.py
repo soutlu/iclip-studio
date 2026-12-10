@@ -259,7 +259,7 @@ class GenerationService:
             reference_video_urls = [self._public_url(MEDIA_PATHS.edit_reference(job_id=job_id))]
         edit = VideoEditRequest(
             model=request.model,
-            prompt=request.prompt,
+            prompt=upstream.prompt(request.prompt),
             user_name=request.user_name,
             reference_image_urls=request.reference_image_urls,
             reference_video_urls=reference_video_urls,
@@ -373,7 +373,7 @@ class GenerationService:
             reference_video_urls = [self._public_url(MEDIA_PATHS.transition_clip(job_id=job_id))]
         transition = VideoTransitionRequest(
             model=request.model,
-            prompt=request.prompt,
+            prompt=upstream.prompt(request.prompt),
             user_name=request.user_name,
             reference_image_urls=reference_image_urls,
             reference_video_urls=reference_video_urls,

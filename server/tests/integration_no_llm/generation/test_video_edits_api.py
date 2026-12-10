@@ -299,6 +299,10 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
             (longer_take, "happywan", 0, 45000, True),
             (longer_take, "happywan", 1000, 2999, False),
             (longer_take, "happywan", 0, 45001, False),
+            (long_take, "wan3.0-video-prime", 1000, 2000, True),
+            (long_take, "wan3.0-video-prime", 0, 15000, True),
+            (long_take, "wan3.0-video-prime", 1000, 1999, False),
+            (long_take, "wan3.0-video-prime", 0, 15001, False),
         ]
         for take, model, start_ms, end_ms, ok in edit_cases:
             r = await http.post(
@@ -332,6 +336,10 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
             ("happywan", 1, False),
             ("happywan", 46, False),
             ("happywan", 2.5, False),
+            ("wan3.0-video-prime", 2, True),
+            ("wan3.0-video-prime", 30, True),
+            ("wan3.0-video-prime", 1, False),
+            ("wan3.0-video-prime", 31, False),
         ]
         for model, secs, ok in img_cases:
             r = await http.post(
@@ -392,7 +400,7 @@ async def test_edit_and_image_clip_model_duration_and_base_probe_bounds(
         assert r_err.status_code == 422 and "基底" in r_err.json()["detail"]
 
 
-async def test_edit_aspect_ratio_resolution_happywan_edit_reference_limits_and_unknown_model(
+async def test_edit_aspect_ratio_resolution_upstream_edit_modes_reference_limits_and_unknown_model(
     engine: AsyncEngine,
 ) -> None:
     owner = await make_principal(engine, "generation:submit", "generation:read")
@@ -438,7 +446,11 @@ async def test_edit_aspect_ratio_resolution_happywan_edit_reference_limits_and_u
             pe = stored_request(
                 await world.repo.get(uuid.UUID(r_edit.json()["generation"]["id"]), owner=None)
             ).model_dump()
-            assert (pe["aspect_ratio"], pe["resolution"]) == (None, "1080p")
+            assert (pe["aspect_ratio"], pe["resolution"], pe["prompt"]) == (
+                None,
+                "1080p",
+                EDIT_BODY["prompt"],
+            )
 
         for one_or_two in (
             {**IMAGE_CLIP, "reference_image_urls": ["https://cdn.test/first.png"]},
@@ -499,12 +511,52 @@ async def test_edit_aspect_ratio_resolution_happywan_edit_reference_limits_and_u
             -1,
             None,
         )
+
+        for prompt in ("换成编织凉鞋", "编辑视频，换成编织凉鞋"):
+            r = await http.post(
+                "/generations/video-edits",
+                json={
+                    **EDIT_BODY,
+                    "source_job_id": str(portrait.id),
+                    "model": "wan3.0-video-prime",
+                    "prompt": prompt,
+                },
+            )
+            assert r.status_code == 202, r.text
+            pw = stored_request(
+                await world.repo.get(uuid.UUID(r.json()["generation"]["id"]), owner=None)
+            ).model_dump()
+            assert (pw["prompt"], pw["provider_options"]) == ("编辑视频，换成编织凉鞋", None)
+
+        for prompt, status in (
+            ("改" * 3995, 202),
+            ("改" * 3996, 422),
+            ("编辑视频，" + "改" * 3995, 202),
+        ):
+            r = await http.post(
+                "/generations/video-edits",
+                json={
+                    **EDIT_BODY,
+                    "source_job_id": str(portrait.id),
+                    "model": "wan3.0-video-prime",
+                    "prompt": prompt,
+                },
+            )
+            assert r.status_code == status, r.text
+            if status == 422:
+                assert r.json()["detail"] == "编辑修改要求最多 3995 字，请缩短后重试"
+            else:
+                sent = stored_request(
+                    await world.repo.get(uuid.UUID(r.json()["generation"]["id"]), owner=None)
+                ).model_dump()["prompt"]
+                assert len(sent) == 4000
         assert len(ph["reference_video_urls"]) == 1
 
         for model, limit in (
             ("vendor-a-seedance-2-5-flash", 10),
             ("vendor-a-seedance-2-5", 30),
             ("happywan", 30),
+            ("wan3.0-video-prime", 10),
         ):
             for editing in (False, True):
                 for over in (False, True):

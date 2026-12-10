@@ -20,7 +20,7 @@ import { StoryboardToolbar } from '../components/storyboard-toolbar'
 import { TakesTray } from '../components/takes-tray'
 import { VideoGenerationBar } from '../components/video-generation-bar'
 import { frameBadgeOf } from '../frame-status'
-import { generationBlockerOf } from '../generation-blocker'
+import { generationBlockerOf, generationNoticeOf } from '../generation-blocker'
 import { imageEditConversationKey, useFrameImageJobs } from '../image-edit/image-edit.api'
 import { useShotGenerations } from '../storyboard.api'
 import { takeActionsOf, takesOfShot } from '../takes'
@@ -290,7 +290,7 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
     draft.hasUnsavedChanges || draft.state.kind === 'saving' ? '修改尚未保存，无法复制' : undefined
   const missingBlocker = missingFramesText(group)
   const baseBlocker = generationBlockerOf({
-    modelsStatus: video.modelsStatus,
+    modelsStatus: video.models.status,
     readOnly,
     saveState: draft.state.kind,
     uploading: gate.uploading,
@@ -301,7 +301,11 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
       : missingBlocker !== undefined && (baseBlocker === undefined || baseBlocker.transient)
         ? { reason: missingBlocker, transient: false }
         : baseBlocker
-  const generateNotice = draft.hasUnsavedChanges ? undefined : video.errorOf(group.index)
+  const generateNotice = generationNoticeOf({
+    aspectRatio: group.aspectRatio,
+    model: video.options.model,
+    submitError: draft.hasUnsavedChanges ? undefined : video.errorOf(group.index),
+  })
   const generate = () =>
     gate.run(async (mounted) => {
       const saved = await draft.saveNow()
@@ -444,7 +448,7 @@ function FilmWorkspace({ conversationId, readOnly, saveDelayMs }: FilmReaderProp
             value: group.aspectRatio,
           }}
           blocker={generateBlocker}
-          models={{ draft: video.draftSupport, items: video.models, status: video.modelsStatus }}
+          models={video.models}
           notice={generateNotice}
           onChange={video.setOptions}
           onGenerate={() => void generate()}

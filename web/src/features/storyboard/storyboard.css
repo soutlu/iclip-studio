@@ -317,9 +317,62 @@
   }
 }
 
+/* ===== 两行菜单项 =====
+   镜头组列表与出片栏视频模型菜单共用的行：粗体标题（后面可跟一段淡色注记），下面是次级说明；
+   选中的行铺选中态底色，右侧墨色对勾；置灰的行两行文字一起走置灰色（同 shared/ui/menu 的 DIMMED_WITH_ITEM）。 */
+.storyboard-menu-row {
+  height: auto;
+  flex: none;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+}
+.storyboard-menu-row[data-state='checked'] {
+  background-color: var(--color-state-active);
+}
+.storyboard-menu-row > svg {
+  margin-left: auto;
+  flex: none;
+}
+.storyboard-menu-row-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.storyboard-menu-row-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.storyboard-menu-row-title strong {
+  color: var(--color-on-surface);
+  font-size: var(--text-body-sm);
+  font-weight: 600;
+  line-height: var(--text-body-sm--line-height);
+}
+.storyboard-menu-row-title span {
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+}
+.storyboard-menu-row-detail {
+  overflow: hidden;
+  color: var(--color-on-surface-variant);
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storyboard-menu-row[aria-disabled='true'] :is(strong, .storyboard-menu-row-detail) {
+  color: var(--color-disabled-text);
+}
+
 /* ===== 顶栏镜头组列表 =====
    挂在组号胶囊下方、右缘对齐的下拉：抬高层底色、发丝描边与弹窗投影，组多时内部滚动。
-   每行首帧缩略图按分镜画幅、宽 40px；当前组铺选中态底色，右侧墨色对勾；细条按各镜头时长分段，只用中性色。 */
+   每行是上面的两行菜单项，前面加首帧缩略图（按分镜画幅、宽 40px），标题与组名之间夹一根细条，按各镜头时长分段，只用中性色。 */
 .shot-group-menu {
   width: 360px;
   max-width: calc(100vw - 32px);
@@ -349,20 +402,6 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.shot-group-menu-row {
-  height: auto;
-  flex: none;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-}
-.shot-group-menu-row[data-state='checked'] {
-  background-color: var(--color-state-active);
-}
-.shot-group-menu-row > svg {
-  margin-left: auto;
-  flex: none;
-}
 .shot-group-menu-thumb {
   display: grid;
   width: 40px;
@@ -382,30 +421,6 @@
   height: 100%;
   object-fit: cover;
 }
-.shot-group-menu-copy {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-}
-.shot-group-menu-title {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  white-space: nowrap;
-}
-.shot-group-menu-title strong {
-  color: var(--color-on-surface);
-  font-size: var(--text-body-sm);
-  font-weight: 600;
-  line-height: var(--text-body-sm--line-height);
-}
-.shot-group-menu-title span {
-  color: var(--color-on-surface-faint);
-  font-size: var(--text-caption);
-  line-height: var(--text-caption--line-height);
-}
 .shot-group-menu-strip {
   display: flex;
   height: 4px;
@@ -414,14 +429,6 @@
 .shot-group-menu-strip i {
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-on-surface) 16%, transparent);
-}
-.shot-group-menu-name {
-  overflow: hidden;
-  color: var(--color-on-surface-variant);
-  font-size: var(--text-body-sm);
-  line-height: var(--text-body-sm--line-height);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ===== 文案列 =====
@@ -731,14 +738,15 @@
 }
 
 /* ===== 出片栏 =====
-   一行 32px 高的控件：画幅键在最左，以竖线隔开视频模型、分辨率两个分段槽和音频键，「生成第 N 组」在最右。
+   一行 32px 高的控件：画幅键在最左，以竖线隔开视频模型键、分辨率分段槽和音频键，「生成第 N 组」在最右。
    参数区始终单行，放不下时横向滚动并在两端渐隐；工作台窄于 480px（移动视口）时分为两行，主按钮占满次行。
-   单点键（画幅、音频）是卡片白底的浮起键：外环与轻投影代替描边，顶部 1px 高光，菜单展开时凹下去。
+   单点键（画幅、视频模型、音频）是卡片白底的浮起键：外环与轻投影代替描边，顶部 1px 高光，菜单展开时凹下去。
    单点键与弹窗里复用的同一组控件共用规则，尺寸与材质由出片栏设 --storyboard-control-* 变量给出；
    弹窗里不在出片栏内，沿用默认的 34px 高度、sm 圆角、发丝线描边、白底与正文字号。
-   视频模型、分辨率是共用分段（ChipGroup segmented）的默认样子，只把槽高对齐到单点键；不可用的格置灰、悬停说明原因；
-   模型读取中或读取失败时，模型槽的位置换成同高、同材质的凹槽占位。
-   品牌主色只用于出片按钮；画幅菜单只列当前模型支持的画幅，通过 Portal 向上展开。
+   视频模型也是单点键，宽度取最长的模型短名，换模型时后面的控件不挪位；菜单每项两行（名字与能力说明），
+   系列之间画分隔线，不支持当前画幅的模型置灰并写明原因；模型读取中或读取失败时，键上写读取状态并置灰。
+   分辨率是共用分段（ChipGroup segmented）的默认样子，只把槽高对齐到单点键；不可用的格置灰、悬停说明原因。
+   品牌主色只用于出片按钮；画幅菜单只列当前模型支持的画幅；菜单都通过 Portal 向上展开。
    控件上方的状态行仅在存在提示内容时渲染：禁用说明使用次级文字色，错误提示使用错误色。 */
 .storyboard-bar {
   --storyboard-control-height: 32px;
@@ -800,7 +808,7 @@
   flex: none;
   background: var(--color-hairline);
 }
-/* 单点键：画幅、音频与弹窗里的模型、分辨率选择；悬停、按下与禁用由 ui-state 给。 */
+/* 单点键：画幅、视频模型、音频与弹窗里的模型、分辨率选择；悬停、按下与禁用由 ui-state 给。 */
 .storyboard-bar-control {
   display: inline-flex;
   flex: none;
@@ -862,18 +870,6 @@
 /* 音频关着：图标换成静音并变淡。 */
 .storyboard-bar-audio[aria-pressed='false']:enabled {
   color: var(--color-on-surface-muted);
-}
-/* 模型读取中的占位：和模型槽同高，材质见 SEGMENTED_TRACK。 */
-.storyboard-bar-models-pending {
-  height: var(--storyboard-control-height);
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  color: var(--color-on-surface-muted);
-  font-size: var(--text-label);
-  line-height: var(--text-label--line-height);
 }
 /* 弹窗里的分段（视频编辑卡的「图生 / 编辑」）：外框与单点键同高、同描边、同底，选中项是一块中性灰底，不浮起。 */
 .storyboard-bar-segmented {
