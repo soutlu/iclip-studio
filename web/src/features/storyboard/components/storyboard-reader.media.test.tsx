@@ -31,6 +31,7 @@ import {
   pasteImage,
   patchShot1,
   STORYBOARD_PATH as PATH,
+  pickVideoModel,
   provideStoryboard as provide,
   renderStoryboardReader as renderReader,
   retryChip,
@@ -539,11 +540,11 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
 
     await waitFor(() => expect(radio('分辨率', '样片')).toBeVisible())
     await click(radio('分辨率', '样片'))
-    await click(radio('视频模型', 'SD2.5 Flash'))
+    await pickVideoModel('vendor-a-seedance-2-5-flash')
     expect(radio('分辨率', '720p')).toBeChecked()
     await click(radio('分辨率', '样片'))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('该模型不支持样片')
-    await click(radio('视频模型', 'SD2.5'))
+    await pickVideoModel(M)
     await click(radio('分辨率', '样片'))
     await click(btn(bar(), '生成第 1 组'))
     await waitFor(() =>

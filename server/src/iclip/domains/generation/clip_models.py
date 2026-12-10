@@ -5,6 +5,7 @@ from typing import Any, Final
 
 from iclip.common.errors import ValidationFailed
 from iclip.domains.generation.schemas import (
+    MAX_PROMPT_CHARS,
     MAX_REFERENCE_URLS,
     ClipEditDurationOut,
     ClipImageDurationOut,
@@ -14,7 +15,18 @@ from iclip.domains.generation.schemas import (
 
 @dataclass(frozen=True, slots=True)
 class UpstreamMode:
+    prompt_prefix: str = ""
     provider_options: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+
+    def prompt(self, prompt: str) -> str:
+        if not self.prompt_prefix:
+            return prompt
+        prefixed = prompt if prompt.startswith(self.prompt_prefix) else self.prompt_prefix + prompt
+        if len(prefixed) > MAX_PROMPT_CHARS:
+            raise ValidationFailed(
+                f"编辑修改要求最多 {MAX_PROMPT_CHARS - len(self.prompt_prefix)} 字，请缩短后重试"
+            )
+        return prefixed
 
     def options(self, given: dict[str, Any] | None) -> dict[str, Any] | None:
         if not self.provider_options:
@@ -68,6 +80,16 @@ _MODELS = (
         ),
         edit_mode=_EDIT_SUBTASK,
         edit_aspect_follows_reference=True,
+    ),
+    ClipModel(
+        VideoClipModelOut(
+            id="wan3",
+            max_reference_images=10,
+            image=ClipImageDurationOut(min_seconds=2, max_seconds=30, default_seconds=5),
+            edit=ClipEditDurationOut(min_seconds=1, max_seconds=15),
+        ),
+        # Wan3 只通过提示词开头的「编辑视频，」前缀识别视频编辑任务，网关不接受它带 provider_options。
+        edit_mode=UpstreamMode(prompt_prefix="编辑视频，"),
     ),
 )
 

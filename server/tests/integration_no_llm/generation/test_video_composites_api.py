@@ -534,12 +534,15 @@ async def test_transitions_first_last_frame_video_edit_settings_one_side_and_rea
             False,
         )
 
-        # HappyWan 视频编辑模式的画幅须跟随参考片段；Seedance 照旧原样转发固定画幅。
-        for model, aspect_ratio in (
-            ("vendor-a-seedance-2-5", None),
-            ("vendor-a-seedance-2-5", "16:9"),
-            ("happywan", None),
-            ("happywan", "adaptive"),
+        # HappyWan 视频编辑模式的画幅须跟随参考片段；Seedance 照旧原样转发固定画幅；
+        # Wan3 不带 provider_options，靠提示词前缀识别视频编辑。
+        edit_subtask = {"omni_reference_task_type": "edit"}
+        for model, aspect_ratio, options, prompt in (
+            ("vendor-a-seedance-2-5", None, edit_subtask, "人物从门口走到窗边"),
+            ("vendor-a-seedance-2-5", "16:9", edit_subtask, "人物从门口走到窗边"),
+            ("happywan", None, edit_subtask, "人物从门口走到窗边"),
+            ("happywan", "adaptive", edit_subtask, "人物从门口走到窗边"),
+            ("wan3.0-video-prime", None, None, "编辑视频，人物从门口走到窗边"),
         ):
             body = _transition_body(
                 left,
@@ -563,8 +566,8 @@ async def test_transitions_first_last_frame_video_edit_settings_one_side_and_rea
             ]
             assert (ve_req.reference_image_urls, ve_req.seconds) == ([], -1)
             assert (ve_req.provider_options, ve_req.prompt, ve_req.aspect_ratio) == (
-                {"omni_reference_task_type": "edit"},
-                "人物从门口走到窗边",
+                options,
+                prompt,
                 aspect_ratio,
             )
 

@@ -19,6 +19,12 @@ export const VIDEO_CLIP_MODELS: VideoClipModelOut[] = [
     image: { minSeconds: 2, maxSeconds: 45, defaultSeconds: 5 },
     edit: { minSeconds: 2, maxSeconds: 45 },
   },
+  {
+    id: 'wan3.0-video-prime',
+    maxReferenceImages: 10,
+    image: { minSeconds: 2, maxSeconds: 30, defaultSeconds: 5 },
+    edit: { minSeconds: 1, maxSeconds: 15 },
+  },
 ]
 
 export const VIDEO_MODELS: VideoModelsOut = {

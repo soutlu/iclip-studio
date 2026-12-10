@@ -15,6 +15,7 @@ import {
   usableQuality,
   type VideoChoice,
   type VideoGenerationOptions,
+  type VideoModels,
   type VideoModelsStatus,
 } from './video-generation-options'
 
@@ -80,12 +81,18 @@ export const useVideoGeneration = (conversationId: string, fileModel?: string) =
     }
   }
 
+  const videoModels: VideoModels = {
+    clipModels: models.data?.clipModels ?? [],
+    draft: draftSupport,
+    draftModels,
+    items,
+    status: modelsStatus(models),
+  }
+
   return {
     completeDraft,
-    draftSupport,
     errorOf: (index: number) => (failure?.index === index ? failure.message : undefined),
-    models: items,
-    modelsStatus: modelsStatus(models),
+    models: videoModels,
     options,
     reportError: (index: number, message: string) => setFailure({ index, message }),
     setOptions: (next: VideoGenerationOptions) => {

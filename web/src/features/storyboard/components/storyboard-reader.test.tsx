@@ -20,23 +20,25 @@ import {
   imageFile,
   STORYBOARD_JOBS as jobs,
   openShot,
+  openVideoModelMenu,
   patchShot1,
   STORYBOARD_PATH as PATH,
+  pickVideoModel,
   provideStoryboard as provide,
   renderStoryboardReader as renderReader,
   replaceText,
   STORYBOARD_RUNNING_JOB as runningJob,
   segmentOf,
   takeCard,
+  videoModelButton,
 } from '@/testing/storyboard-reader'
+import { VIDEO_MODELS } from '@/testing/video-models'
 import { SUBMIT_HOLD_MS } from '../use-submit-lock'
 import { StoryboardReader } from './storyboard-reader'
 
 const bar = () => screen.getByRole('group', { name: '出片工具栏' })
 const shot1 = () => screen.findByRole('region', { name: '镜头组 1' })
 const btn = (root: HTMLElement, name: string | RegExp) => within(root).getByRole('button', { name })
-const modelRadio = (name: string) =>
-  within(within(bar()).getByRole('radiogroup', { name: '视频模型' })).getByRole('radio', { name })
 const resolutions = () => within(within(bar()).getByRole('radiogroup', { name: '分辨率' }))
 const resolutionTexts = () =>
   resolutions()
@@ -333,25 +335,47 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     expect(files.snapshot().shots[0]?.prompt.global_settings).toBe('远端最新 @Image1。')
   })
 
-  it('视频模型短名与排序、按模型给 1080p、画幅选择、自定义画幅与键盘操作', async () => {
+  it('视频模型菜单的排序与说明、按模型给 1080p、画幅与模型互相限制、自定义画幅与键盘操作', async () => {
     const files = provide()
     const posted = recordVideoPosts()
     const user = userEvent.setup()
     const first = await renderReader()
-    const models = await within(bar()).findByRole('radiogroup', { name: '视频模型' })
-    expect(
-      within(models)
-        .getAllByRole('radio')
-        .map((r) => r.textContent),
-    ).toEqual(['HappyWan', 'SD2.5 Flash', 'SD2.5'])
-    expect(modelRadio('SD2.5')).toHaveAttribute('title', 'vendor-a-seedance-2-5')
+    await waitFor(() => expect(videoModelButton()).toHaveAttribute('title', 'SD2.5'))
+    const menu = within(await openVideoModelMenu())
+    const rows = menu.getAllByRole('menuitemradio')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'HappyWan最长 45 秒 · 最高 1080p',
+      'Wan3最长 30 秒 · 最高 1080p',
+      'SD2.5 Flash最长 30 秒 · 最高 720p',
+      'SD2.5最长 30 秒 · 最高 720p · 可出样片',
+    ])
+    expect(rows.map((row) => row.title)).toEqual([
+      'happywan',
+      'wan3.0-video-prime',
+      'vendor-a-seedance-2-5-flash',
+      'vendor-a-seedance-2-5',
+    ])
+    expect(rows[3]).toBeChecked()
+    expect(rows[2]?.previousElementSibling).toBe(menu.getByRole('separator'))
+    await user.keyboard('{Escape}')
 
     expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
     await user.click(resolutions().getByRole('radio', { name: '样片' }))
     expect(resolutions().getByRole('radio', { name: '样片' })).toBeChecked()
-    await user.click(modelRadio('HappyWan'))
+    await pickVideoModel('wan3.0-video-prime')
+    expect(videoModelButton()).toHaveAttribute('title', 'Wan3')
     expect(resolutionTexts()).toEqual(['480p', '720p', '1080p'])
     expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
+    await user.click(btn(bar(), '画幅'))
+    expect(
+      within(await screen.findByRole('menu', { name: '画幅' }))
+        .getAllByRole('menuitemradio')
+        .map((r) => r.textContent),
+    ).toEqual(['1:1', '3:4', '4:3', '9:16', '16:9'])
+    await user.keyboard('{Escape}')
+
+    await pickVideoModel('happywan')
+    expect(resolutionTexts()).toEqual(['480p', '720p', '1080p'])
     await user.click(resolutions().getByRole('radio', { name: '1080p' }))
     await user.click(btn(bar(), '画幅'))
     const ratioMenu = await screen.findByRole('menu', { name: '画幅' })
@@ -362,6 +386,12 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     ).toEqual(['1:1', '3:4', '4:3', '9:16', '16:9', '21:9'])
     await user.click(within(ratioMenu).getByRole('menuitemradio', { name: '21:9' }))
     await waitFor(() => expect(files.writes).toHaveLength(1))
+    const wan3 = within(await openVideoModelMenu()).getByTitle('wan3.0-video-prime')
+    expect(wan3).toHaveAttribute('aria-disabled', 'true')
+    expect(wan3).toHaveTextContent('Wan3不支持 21:9 画幅')
+    await user.click(wan3)
+    await user.keyboard('{Escape}')
+    expect(videoModelButton()).toHaveAttribute('title', 'HappyWan')
     await user.click(btn(bar(), '生成第 1 组'))
     await waitFor(() =>
       expect(posted[0]).toMatchObject({
@@ -371,12 +401,12 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
       }),
     )
     expect(posted[0]).not.toHaveProperty('provider_options')
-    await user.click(modelRadio('SD2.5 Flash'))
+    await pickVideoModel('vendor-a-seedance-2-5-flash')
     expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
     expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
-    await user.click(modelRadio('HappyWan'))
+    await pickVideoModel('happywan')
     await user.click(resolutions().getByRole('radio', { name: '1080p' }))
-    await user.click(modelRadio('SD2.5'))
+    await pickVideoModel('vendor-a-seedance-2-5')
     expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
     expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
     first.unmount()
@@ -391,10 +421,43 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     expect(items[0]).toHaveAccessibleName('2.39:1')
     await user.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(customFiles.snapshot().aspect_ratio).toBe('1:1'))
-    act(() => modelRadio('SD2.5').focus())
-    await user.keyboard('{ArrowLeft} ')
-    expect(modelRadio('SD2.5 Flash')).toBeChecked()
+    act(() => videoModelButton().focus())
+    await user.keyboard('{Enter}')
+    await screen.findByRole('menu', { name: '视频模型' })
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    expect(videoModelButton()).toHaveAttribute('title', 'SD2.5 Flash')
     second.unmount()
+
+    // 外部带进来的冲突（Wan3 遇到 21:9 的分镜）：不替用户换模型，状态行报错，仍可提交
+    provide({ ...document, aspect_ratio: '21:9' })
+    server.use(
+      http.get('*/api/generations/video-models', () =>
+        HttpResponse.json({ ...VIDEO_MODELS, default: 'wan3.0-video-prime' }),
+      ),
+    )
+    const conflictPosts = recordVideoPosts()
+    await renderReader()
+    await waitFor(() => expect(videoModelButton()).toHaveAttribute('title', 'Wan3'))
+    expect(await within(bar()).findByRole('alert', { name: 'Wan3 不支持 21:9 画幅' })).toBeVisible()
+    const selected = within(await openVideoModelMenu()).getByTitle('wan3.0-video-prime')
+    expect(selected).toBeChecked()
+    expect(selected).not.toHaveAttribute('aria-disabled')
+    expect(selected).toHaveTextContent('Wan3不支持 21:9 画幅')
+    await user.keyboard('{Escape}')
+    await user.click(btn(bar(), '画幅'))
+    expect(
+      within(await screen.findByRole('menu', { name: '画幅' }))
+        .getAllByRole('menuitemradio')
+        .map((r) => r.textContent),
+    ).toEqual(['21:9', '1:1', '3:4', '4:3', '9:16', '16:9'])
+    await user.keyboard('{Escape}')
+    await user.click(btn(bar(), '生成第 1 组'))
+    await waitFor(() =>
+      expect(conflictPosts[0]).toMatchObject({
+        aspect_ratio: '21:9',
+        model: 'wan3.0-video-prime',
+      }),
+    )
   })
 
   it('提交出片过程锁与 1.5 秒停留、422 拒收可重试、模型读取失败与只读模式锁定', async () => {
@@ -412,9 +475,10 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const first = await renderReader()
-    await within(bar()).findByRole('radiogroup', { name: '视频模型' })
+    await waitFor(() => expect(videoModelButton()).toBeEnabled())
     const controls = [
       btn(bar(), '画幅'),
+      videoModelButton(),
       btn(bar(), '生成音频'),
       ...within(bar()).getAllByRole('radio'),
     ]

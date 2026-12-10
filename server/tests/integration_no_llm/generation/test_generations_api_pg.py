@@ -566,6 +566,12 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
                     "image": {"minSeconds": 2, "maxSeconds": 45, "defaultSeconds": 5},
                     "edit": {"minSeconds": 2, "maxSeconds": 45},
                 },
+                {
+                    "id": "wan3.0-video-prime",
+                    "maxReferenceImages": 10,
+                    "image": {"minSeconds": 2, "maxSeconds": 30, "defaultSeconds": 5},
+                    "edit": {"minSeconds": 1, "maxSeconds": 15},
+                },
             ],
             "draftModels": [],
         }
@@ -624,6 +630,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
             "mmt-seedance-2-0",
             "mmt-seedance-2-5",
             "happywan-prime",
+            "wan3.0-video-prime",
         ),
         drafts=True,
     )
@@ -634,6 +641,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
         "mmt-seedance-2-5-flash": 10,
         "mmt-seedance-2-5": 30,
         "happywan-prime": 30,
+        "wan3.0-video-prime": 10,
     }
 
 

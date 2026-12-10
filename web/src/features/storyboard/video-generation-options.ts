@@ -1,4 +1,4 @@
-import type { VideoGenerationIn } from '@/shared/api/generated/types.gen'
+import type { VideoGenerationIn, VideoModelsOut } from '@/shared/api/generated/types.gen'
 import { supportsDirect1080p } from './video-model-support'
 
 const BASE_RESOLUTIONS = ['480p', '720p'] as const
@@ -70,6 +70,15 @@ export const choiceOf = (
     : { generateAudio, model, resolution: quality }
 
 export type VideoModelsStatus = 'loading' | 'ready' | 'unavailable'
+
+/** 出片栏要的模型清单：可选模型、读取状态、当前模型的样片支持，以及菜单说明用到的片段规格与样片模型。 */
+export type VideoModels = {
+  items: readonly string[]
+  status: VideoModelsStatus
+  draft: DraftSupport
+  clipModels: VideoModelsOut['clipModels']
+  draftModels: readonly string[]
+}
 
 export const MODELS_PENDING_TEXT: Record<Exclude<VideoModelsStatus, 'ready'>, string> = {
   loading: '正在读取视频模型',

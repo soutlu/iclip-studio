@@ -290,3 +290,18 @@ export const openShot = async (index: number) => {
     within(list).getByRole('menuitemradio', { name: new RegExp(`^第 ${index} 组`) }),
   )
 }
+
+export const videoModelButton = () =>
+  within(screen.getByRole('group', { name: '出片工具栏' })).getByRole('button', {
+    name: '视频模型',
+  })
+
+/** 打开出片栏的视频模型菜单；菜单项的 title 是完整模型 id。 */
+export const openVideoModelMenu = async () => {
+  await userEvent.click(videoModelButton())
+  return screen.findByRole('menu', { name: '视频模型' })
+}
+
+export const pickVideoModel = async (model: string) => {
+  await userEvent.click(within(await openVideoModelMenu()).getByTitle(model))
+}

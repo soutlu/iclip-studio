@@ -1,10 +1,8 @@
 import { useId, useRef } from 'react'
 import { Icon } from '@/shared/icons'
 import { ASPECT_RATIOS } from '@/shared/lib/aspect-ratio'
-import { cn } from '@/shared/lib/utils'
 import { SubmitButton, type SubmitPhase } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
-import { SEGMENTED_TRACK } from '@/shared/ui/segmented'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import {
   DRAFT_LABEL,
@@ -13,7 +11,7 @@ import {
   videoResolutionsOf,
   type DraftSupport,
   type VideoGenerationOptions,
-  type VideoModelsStatus,
+  type VideoModels,
   type VideoQuality,
 } from '../video-generation-options'
 import {
@@ -21,7 +19,13 @@ import {
   type GenerationBlocker,
   type GenerationStatusLine,
 } from '../generation-blocker'
-import { orderVideoModels, supportsDirect1080p, videoModelShortName } from '../video-model-support'
+import {
+  orderVideoModels,
+  supportsAspectRatio,
+  supportsDirect1080p,
+  videoModelFamily,
+  videoModelShortName,
+} from '../video-model-support'
 import { AspectGlyph } from './aspect-glyph'
 import { BlockedReason } from './blocked-reason'
 import { GenerationPicker, type GenerationPickerOption } from './generation-picker'
@@ -34,8 +38,6 @@ type AspectControl = {
   onChange: (aspectRatio: string) => void
   description: string
 }
-
-type VideoModels = { items: readonly string[]; status: VideoModelsStatus; draft: DraftSupport }
 
 type VideoGenerationBarProps = {
   shotIndex: number
@@ -81,9 +83,10 @@ export function VideoGenerationBar({
           data-fade={fade}
           ref={paramsRef}
         >
-          <AspectPicker aspect={aspect} />
+          <AspectPicker aspect={aspect} model={value.model} />
           <span aria-hidden className="storyboard-bar-divider" />
           <ModelPicker
+            aspectRatio={aspect.value}
             models={models}
             onChange={(model) => onChange({ ...value, model })}
             value={value.model}
@@ -147,19 +150,16 @@ function BarStatusLine({ id, status }: { id: string; status: GenerationStatusLin
 
 /** 出片栏里的分段槽：一组单选格，不可用的格置灰、点不中，悬停或点击时说明原因。 */
 function SegmentedPicker({
-  className,
   label,
   onChange,
   options,
   value,
 }: {
-  className?: string
   label: string
   onChange: (value: string) => void
   options: readonly {
     value: string
     text: string
-    title?: string
     blockedReason?: string | undefined
   }[]
   value: string
@@ -168,7 +168,7 @@ function SegmentedPicker({
     <ChipGroup
       aria-label={label}
       // 与单点键同高：槽 32px，格 28px
-      className={cn('h-(--storyboard-control-height)', className)}
+      className="h-(--storyboard-control-height)"
       onValueChange={(next) => {
         const option = options.find((item) => item.value === next)
         if (option !== undefined && option.blockedReason === undefined) onChange(option.value)
@@ -184,7 +184,6 @@ function SegmentedPicker({
             aria-disabled={blocked ? true : undefined}
             className="tabular-nums"
             key={option.value}
-            title={blocked ? undefined : option.title}
             value={option.value}
             variant="segmented"
           >
@@ -204,37 +203,66 @@ function SegmentedPicker({
   )
 }
 
+/** 菜单第二行：从模型数据推出的最长时长、最高分辨率与能否出样片。 */
+const modelDetailOf = (model: string, models: VideoModels): string => {
+  const maxSeconds = models.clipModels.find((clip) => clip.id === model)?.image.maxSeconds
+  return [
+    maxSeconds === undefined ? undefined : `最长 ${maxSeconds} 秒`,
+    supportsDirect1080p(model) ? '最高 1080p' : '最高 720p',
+    models.draftModels.includes(model) ? '可出样片' : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(' · ')
+}
+
 function ModelPicker({
+  aspectRatio,
   models,
   onChange,
   value,
 }: {
+  aspectRatio: string
   models: VideoModels
   onChange: (model: string) => void
   value: string | undefined
 }) {
+  const leading = <Icon decorative name="video" size="sm" />
   if (models.status !== 'ready')
     return (
-      <span
-        aria-label="视频模型"
-        className={cn(SEGMENTED_TRACK, 'storyboard-bar-models-pending')}
-        role="group"
-      >
-        <Icon decorative name="video" size="sm" />
-        {MODELS_PENDING_TEXT[models.status]}
-      </span>
+      <GenerationPicker
+        disabled
+        label="视频模型"
+        leading={leading}
+        onChange={onChange}
+        options={[]}
+        text={MODELS_PENDING_TEXT[models.status]}
+        value=""
+      />
     )
+  const ordered = orderVideoModels(models.items)
+  const options = ordered.map((model, index): GenerationPickerOption => {
+    const supported = supportsAspectRatio(model, aspectRatio)
+    const previous = ordered[index - 1]
+    return {
+      detail: supported ? modelDetailOf(model, models) : `不支持 ${aspectRatio} 画幅`,
+      // 已选中的项不置灰：外部带进来的冲突由状态行提示，不替用户换模型
+      disabled: !supported && model !== value,
+      label: videoModelShortName(model),
+      separatorBefore:
+        previous !== undefined && videoModelFamily(previous) !== videoModelFamily(model),
+      title: model,
+      value: model,
+    }
+  })
   return (
-    <SegmentedPicker
-      // 模型短名长短不一，按各自宽度排；分辨率照共用分段默认等宽
-      className="auto-cols-auto"
+    <GenerationPicker
+      disabled={false}
       label="视频模型"
+      leading={leading}
       onChange={onChange}
-      options={orderVideoModels(models.items).map((model) => ({
-        text: videoModelShortName(model),
-        title: model,
-        value: model,
-      }))}
+      options={options}
+      sizingTexts={ordered.map((model) => videoModelShortName(model))}
+      text={value === undefined ? '' : videoModelShortName(value)}
       value={value ?? ''}
     />
   )
@@ -276,8 +304,8 @@ function QualityPicker({
   )
 }
 
-function AspectPicker({ aspect }: { aspect: AspectControl }) {
-  const ratios: string[] = [...ASPECT_RATIOS]
+function AspectPicker({ aspect, model }: { aspect: AspectControl; model: string | undefined }) {
+  const ratios: string[] = ASPECT_RATIOS.filter((ratio) => supportsAspectRatio(model, ratio))
   if (!ratios.includes(aspect.value)) ratios.unshift(aspect.value)
   const options: GenerationPickerOption[] = ratios.map((ratio) => ({
     leading: <AspectGlyph longSide={14} ratio={ratio} />,

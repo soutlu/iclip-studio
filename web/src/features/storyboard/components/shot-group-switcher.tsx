@@ -93,7 +93,7 @@ export function ShotGroupSwitcher({ groups, onGo, position }: ShotGroupSwitcherP
           >
             {groups.map((group) => (
               <MenuRadioItem
-                className="shot-group-menu-row"
+                className="storyboard-menu-row"
                 key={group.index}
                 ref={group.index === position ? currentRef : undefined}
                 textValue={`第 ${group.index} 组 ${group.name}`}
@@ -131,8 +131,8 @@ function ShotGroupRow({ group }: { group: ShotGroupSummary }) {
           <img alt="" draggable={false} src={group.thumbnailUrl} />
         )}
       </span>
-      <span className="shot-group-menu-copy">
-        <span className="shot-group-menu-title">
+      <span className="storyboard-menu-row-copy">
+        <span className="storyboard-menu-row-title">
           <strong>第 {group.index} 组</strong>
           <span>
             {formatSeconds(group.seconds)} 秒 · {group.sceneSeconds.length} 个镜头
@@ -146,7 +146,7 @@ function ShotGroupRow({ group }: { group: ShotGroupSummary }) {
             />
           ))}
         </span>
-        <span className="shot-group-menu-name">{group.name}</span>
+        <span className="storyboard-menu-row-detail">{group.name}</span>
       </span>
     </>
   )
