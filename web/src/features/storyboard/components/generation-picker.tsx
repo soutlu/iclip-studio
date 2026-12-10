@@ -1,14 +1,7 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import {
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuRoot,
-  MenuSeparator,
-  MenuSurface,
-  MenuTrigger,
-} from '@/shared/ui/menu'
+import { MenuRadioGroup, MenuRadioItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 
 export type GenerationPickerOption = {
@@ -20,8 +13,6 @@ export type GenerationPickerOption = {
   /** 第二行说明；给了就排成两行（粗体名在上，说明在下），不再显示 leading 与 hint。 */
   detail?: string
   title?: string
-  /** 在这一项前画分隔线。 */
-  separatorBefore?: boolean
 }
 
 const SIZED_TEXT_CLASS = 'col-start-1 row-start-1 max-w-full truncate'
@@ -103,35 +94,33 @@ export function GenerationPicker({
           {options.map((option) => {
             const optionLabel = option.label ?? option.value
             return (
-              <Fragment key={option.value}>
-                {option.separatorBefore === true ? <MenuSeparator /> : null}
-                <MenuRadioItem
-                  className={option.detail === undefined ? undefined : 'storyboard-menu-row'}
-                  disabled={option.disabled === true}
-                  textValue={optionLabel}
-                  title={option.title}
-                  value={option.value}
-                >
-                  {option.detail === undefined ? (
-                    <span className="storyboard-bar-option">
-                      {option.leading === undefined ? null : (
-                        <span className="storyboard-bar-option-leading">{option.leading}</span>
-                      )}
-                      <span className="storyboard-bar-option-label">{optionLabel}</span>
-                      {option.hint === undefined ? null : (
-                        <small className="storyboard-bar-option-hint">{option.hint}</small>
-                      )}
+              <MenuRadioItem
+                className={option.detail === undefined ? undefined : 'storyboard-menu-row'}
+                disabled={option.disabled === true}
+                key={option.value}
+                textValue={optionLabel}
+                title={option.title}
+                value={option.value}
+              >
+                {option.detail === undefined ? (
+                  <span className="storyboard-bar-option">
+                    {option.leading === undefined ? null : (
+                      <span className="storyboard-bar-option-leading">{option.leading}</span>
+                    )}
+                    <span className="storyboard-bar-option-label">{optionLabel}</span>
+                    {option.hint === undefined ? null : (
+                      <small className="storyboard-bar-option-hint">{option.hint}</small>
+                    )}
+                  </span>
+                ) : (
+                  <span className="storyboard-menu-row-copy">
+                    <span className="storyboard-menu-row-title">
+                      <strong>{optionLabel}</strong>
                     </span>
-                  ) : (
-                    <span className="storyboard-menu-row-copy">
-                      <span className="storyboard-menu-row-title">
-                        <strong>{optionLabel}</strong>
-                      </span>
-                      <span className="storyboard-menu-row-detail">{option.detail}</span>
-                    </span>
-                  )}
-                </MenuRadioItem>
-              </Fragment>
+                    <span className="storyboard-menu-row-detail">{option.detail}</span>
+                  </span>
+                )}
+              </MenuRadioItem>
             )
           })}
         </MenuRadioGroup>
