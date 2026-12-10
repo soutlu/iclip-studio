@@ -16,7 +16,9 @@ class CatalogImagesUnconfigured(Conflict):
 
 
 class CatalogImageSource(Protocol):
-    async def images(self, style_no: str) -> tuple[CatalogImage, ...]: ...
+    async def images(
+        self, style_no: str, *, original: bool = False
+    ) -> tuple[CatalogImage, ...]: ...
 
 
 class StoreImage(Protocol):
@@ -31,14 +33,15 @@ class CatalogImageService:
         self._store = store
 
     async def find(self, style_no: str) -> tuple[CatalogImage, ...]:
-        """按款号查商品图；款号只去首尾空格、区分大小写，去空后为空 ``ValidationFailed``。"""
+        """按款号查商品图，``url`` 是 640px 缩略图；款号只去首尾空格、区分大小写，去空后为空 ``ValidationFailed``。"""
 
         return await self._source.images(_style_no(style_no))
 
     async def import_image(self, principal: Principal, style_no: str, path: str) -> str:
-        """重新按款号查一次，取 ``path`` 相同的那张转存，返回本系统地址；该款号下没有这张 ``NotFound``。"""
+        """按款号重新查一次原图，取 ``path`` 相同的那张转存，返回本系统地址；该款号下没有这张 ``NotFound``。"""
 
-        image = next((found for found in await self.find(style_no) if found.path == path), None)
+        found = await self._source.images(_style_no(style_no), original=True)
+        image = next((candidate for candidate in found if candidate.path == path), None)
         if image is None:
             raise NotFound("该款号下没有这张商品图")
         return await self._store(

@@ -21,7 +21,7 @@ class CamelModel(BaseModel):
 
 
 class CatalogImageOut(CamelModel):
-    """一张商品图。``path`` 是这张图的固定标识；``url`` 是限时签名的原图地址，约 15 分钟后失效。"""
+    """一张商品图。``path`` 是这张图的固定标识；``url`` 是限时签名的预览图地址（640px 缩略图），约 15 分钟后失效。"""
 
     path: str
     url: str
