@@ -23,7 +23,6 @@ import {
   orderVideoModels,
   supportsAspectRatio,
   supportsDirect1080p,
-  videoModelFamily,
   videoModelShortName,
 } from '../video-model-support'
 import { AspectGlyph } from './aspect-glyph'
@@ -240,16 +239,13 @@ function ModelPicker({
       />
     )
   const ordered = orderVideoModels(models.items)
-  const options = ordered.map((model, index): GenerationPickerOption => {
+  const options = ordered.map((model): GenerationPickerOption => {
     const supported = supportsAspectRatio(model, aspectRatio)
-    const previous = ordered[index - 1]
     return {
       detail: supported ? modelDetailOf(model, models) : `不支持 ${aspectRatio} 画幅`,
       // 已选中的项不置灰：外部带进来的冲突由状态行提示，不替用户换模型
       disabled: !supported && model !== value,
       label: videoModelShortName(model),
-      separatorBefore:
-        previous !== undefined && videoModelFamily(previous) !== videoModelFamily(model),
       title: model,
       value: model,
     }

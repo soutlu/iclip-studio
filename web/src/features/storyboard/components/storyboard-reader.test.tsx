@@ -356,7 +356,7 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
       'vendor-a-seedance-2-5',
     ])
     expect(rows[3]).toBeChecked()
-    expect(rows[2]?.previousElementSibling).toBe(menu.getByRole('separator'))
+    expect(menu.queryByRole('separator')).toBeNull()
     await user.keyboard('{Escape}')
 
     expect(resolutionTexts()).toEqual(['480p', '720p', '样片'])
