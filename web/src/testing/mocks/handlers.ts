@@ -13,6 +13,7 @@ import { agentConfigHandlers, mockMcpServerUsage, mockModelUsage } from './agent
 import { agentPreviewHandlers, mockAgentPreview } from './agent-previews'
 import { audioHandlers } from './audio'
 import { auditHandlers } from './audit'
+import { catalogImageHandlers } from './catalog-images'
 import { enhancementHandlers } from './enhancements'
 import { filmHandlers } from './film'
 import { forgetMockHitCaseTags, hitCaseHandlers, mockHitCaseTagSets } from './hit-cases'
@@ -535,6 +536,7 @@ export const handlers = [
   }),
 
   ...uploadHandlers,
+  ...catalogImageHandlers,
 
   http.post('*/api/tracking/events', () => new HttpResponse(null, { status: 204 })),
 

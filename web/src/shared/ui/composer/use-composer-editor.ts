@@ -27,6 +27,7 @@ import type {
   ComposerAttachmentKind,
   ComposerAttachments,
   ComposerPart,
+  ComposerUploadDraft,
 } from './use-composer-attachments'
 
 type AnyPart = ComposerPart<ComposerNode>
@@ -218,7 +219,12 @@ export const useComposerEditor = ({
     view.focus()
   }
 
-  const insertParts = (parts: readonly AnyPart[], position: 'selection' | 'end' = 'selection') => {
+  // focus 为假时不把焦点挪进输入框：从开着的弹层里插入，弹层要留着
+  const insertParts = (
+    parts: readonly AnyPart[],
+    position: 'selection' | 'end' = 'selection',
+    { focus = true }: { focus?: boolean } = {},
+  ) => {
     const view = viewRef.current
     if (view === null) return
     const slice = sliceOf(parts)
@@ -241,7 +247,12 @@ export const useComposerEditor = ({
         insert(end, end)
       }
     }
-    view.focus()
+    if (focus) view.focus()
+  }
+
+  const insertUpload = (draft: ComposerUploadDraft, uploaded: Promise<string>) => {
+    const media = latestRef.current.attachments.trackUpload(draft, uploaded)
+    insertParts([{ kind: 'media', media }], 'selection', { focus: false })
   }
 
   const clearDoc = () => {
@@ -295,7 +306,7 @@ export const useComposerEditor = ({
     return view.state.tr.replace(pos, pos + 1, sliceOf(parts)).setMeta('addToHistory', false)
   }
 
-  const removeAttachment = (attId: string) => {
+  const removeAttachment = (attId: string, { focus = true }: { focus?: boolean } = {}) => {
     const view = viewRef.current
     if (view === null) return
     const positions: number[] = []
@@ -307,7 +318,7 @@ export const useComposerEditor = ({
     const tr = view.state.tr
     for (const pos of positions.toReversed()) tr.delete(pos, pos + 1)
     view.dispatch(tr)
-    view.focus()
+    if (focus) view.focus()
   }
 
   const focusEditor = () => viewRef.current?.focus()
@@ -486,6 +497,7 @@ export const useComposerEditor = ({
     focusEditor,
     insertFiles,
     insertParts,
+    insertUpload,
     mountEditor,
     nodeViews: {
       failureCard,

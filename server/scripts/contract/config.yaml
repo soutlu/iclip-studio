@@ -114,6 +114,10 @@ shot_video: {}
 # 配置此段即启用产品资料库查询（爆款视频按款号降级）；须在 .env 中设置只读连接串 PRODUCT_CATALOG_DATABASE_URL。
 product_catalog: {}
 
+# 配置此段即启用按款号查商品图（输入框「+」里选商品图），url 填商品图接口的完整地址；须同时配置 object_store 段。
+catalog_images:
+  url: https://placeholder.invalid/catalog-images
+
 final_cut:
   # 配置后即启用成片导出（转发至该地址的渲染服务）；须同时配置 object_store 与 media_generation。
   render_url: https://placeholder.invalid/render

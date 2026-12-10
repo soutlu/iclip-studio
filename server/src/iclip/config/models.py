@@ -291,6 +291,17 @@ class ProductCatalogSection(ConfigSection):
     pass
 
 
+class CatalogImagesSection(ConfigSection):
+    """按款号查商品图的接口地址（完整地址，不带查询参数）。"""
+
+    url: NonEmptyText
+
+    @field_validator("url")
+    @classmethod
+    def _url_is_http(cls, value: str) -> str:
+        return _http_address(value, "catalog_images.url")
+
+
 class FinalCutSection(ConfigSection):
     render_url: NonEmptyText | None = None
     preview_origin: NonEmptyText | None = None
@@ -337,6 +348,7 @@ class RuntimeConfig(BaseSettings):
     shot_video: ShotVideoSection | None = None
     iclip_studio: IclipStudioSection | None = None
     product_catalog: ProductCatalogSection | None = None
+    catalog_images: CatalogImagesSection | None = None
     final_cut: FinalCutSection = FinalCutSection()
     model_groups: dict[str, ModelGroupSection] | None = None
     runtime: RuntimeServiceSection
@@ -501,6 +513,11 @@ class ResolvedProductCatalog:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedCatalogImages:
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedFinalCutRender:
     url: str
 
@@ -525,6 +542,7 @@ class ResolvedSettings:
     shot_video: bool
     iclip_studio: ResolvedIclipStudio | None
     product_catalog: ResolvedProductCatalog | None
+    catalog_images: ResolvedCatalogImages | None
     final_cut_render: ResolvedFinalCutRender | None
     final_cut_preview_origin: str | None
     runtime_internal_token: str
@@ -766,6 +784,19 @@ def _resolve_product_catalog(
     return ResolvedProductCatalog(database_url=_from_env(ProductCatalogEnv).database_url)
 
 
+def _resolve_catalog_images(
+    section: CatalogImagesSection | None, *, object_store_on: bool
+) -> ResolvedCatalogImages | None:
+    if section is None:
+        return None
+    if not object_store_on:
+        raise RuntimeError(
+            "已配置 catalog_images 段但缺失 object_store 段：选中的商品图要转存为本系统公开对象。"
+            "请补充 object_store 配置段"
+        )
+    return ResolvedCatalogImages(url=section.url)
+
+
 def _resolve_final_cut_render(
     render_url: str | None, *, object_store_on: bool, media_generation_on: bool
 ) -> ResolvedFinalCutRender | None:
@@ -813,6 +844,9 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
             config.iclip_studio, object_store_on=object_store is not None
         ),
         product_catalog=_resolve_product_catalog(config.product_catalog),
+        catalog_images=_resolve_catalog_images(
+            config.catalog_images, object_store_on=object_store is not None
+        ),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,
             object_store_on=object_store is not None,

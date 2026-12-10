@@ -24,6 +24,7 @@ import type {
   ComposerAttachment,
   ComposerPart,
   ComposerSubmission,
+  ComposerUploadDraft,
 } from './use-composer-attachments'
 import { useComposerAttachments } from './use-composer-attachments'
 
@@ -34,8 +35,11 @@ export type ComposerHandle<N extends ComposerNode = never> = {
   restore: (submission: ComposerSubmission<N>) => void
   insert: (parts: readonly ComposerPart<N>[]) => void
   append: (parts: readonly ComposerPart<N>[]) => void
+  /** 在光标处插入调用方自己上传的附件：先是上传中，`uploaded` 兑现地址后完成、拒绝后失败。不挪焦点。 */
+  insertUpload: (draft: ComposerUploadDraft, uploaded: Promise<string>) => void
   focus: () => void
-  removeAttachment: (attId: string) => void
+  /** 删掉正文里这个附件；`focus` 为假时不把焦点挪进输入框。 */
+  removeAttachment: (attId: string, options?: { focus?: boolean }) => void
 }
 
 export type ComposerMentionMenu<Item> = {
@@ -231,7 +235,8 @@ export function Composer<N extends ComposerNode = never, Item = never>({
       },
       focus: () => editorRef.current.focusEditor(),
       insert: (parts) => editorRef.current.insertParts(parts),
-      removeAttachment: (attId) => editorRef.current.removeAttachment(attId),
+      insertUpload: (draft, uploaded) => editorRef.current.insertUpload(draft, uploaded),
+      removeAttachment: (attId, options) => editorRef.current.removeAttachment(attId, options),
       restore: (submission) => {
         setNotice(null)
         editorRef.current.restoreDoc(submission.parts)

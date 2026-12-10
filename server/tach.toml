@@ -169,7 +169,7 @@ depends_on = ["iclip.domains.identity", "iclip.platform.runtime_admin", "iclip.p
 
 [[modules]]
 path = "iclip.domains.products"
-depends_on = ["iclip.common"]
+depends_on = ["iclip.common", "iclip.domains.identity"]
 
 [[modules]]
 path = "iclip.domains.inspirations"

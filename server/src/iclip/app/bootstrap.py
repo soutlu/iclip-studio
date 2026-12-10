@@ -136,7 +136,10 @@ from iclip.domains.library.module import build_library_module
 from iclip.domains.library.reports_pg import PgLibraryReports
 from iclip.domains.mcp_servers.module import build_mcp_servers_module
 from iclip.domains.model_providers.module import build_model_providers_module
+from iclip.domains.products.catalog_images import CatalogImageClient
 from iclip.domains.products.catalog_pg import PgStyleDirectory
+from iclip.domains.products.module import build_products_module
+from iclip.domains.products.service import CatalogImageService
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -365,6 +368,7 @@ def build_app(
     image_fetcher: FetchBytes | None = None,
     queue_connector: procrastinate.BaseConnector | None = None,
     product_catalog_engine: AsyncEngine | None = None,
+    catalog_images_transport: httpx.AsyncBaseTransport | None = None,
     reference_breakdowns: VideoBreakdowns | None = None,
     library_tagger: Tagger | None = None,
     final_cut_translator: FinalCutTranslator | None = None,
@@ -512,6 +516,20 @@ def build_app(
             conversation_writable=conversation_writable,
             lineage=fork_lineage,
         )
+    catalog_image_client: CatalogImageClient | None = None
+    catalog_images: CatalogImageService | None = None
+    if settings.catalog_images is not None:
+        if uploads is None:
+            raise RuntimeError(
+                "商品图查询已启用但上传模块未装配；resolve_settings 应当已拒绝该配置"
+            )
+        catalog_image_client = CatalogImageClient(
+            settings.catalog_images.url, transport=catalog_images_transport
+        )
+        catalog_images = CatalogImageService(catalog_image_client, uploads.service.import_image)
+    else:
+        _logger.warning("未配置商品图查询，按款号选商品图不可用")
+    products = build_products_module(catalog_images)
     reference_store = SqlReferenceStore(active_engine)
     reference_lookup = SqlReferenceLookup(active_engine)
 
@@ -770,6 +788,8 @@ def build_app(
             await public_http_client.aclose()
             if render_client is not None:
                 await render_client.aclose()
+            if catalog_image_client is not None:
+                await catalog_image_client.aclose()
             await public_fetcher.aclose()
             if owns_catalog_engine and catalog_engine is not None:
                 await catalog_engine.dispose()
@@ -794,6 +814,8 @@ def build_app(
     for router in uploads.routers if uploads is not None else ():
         app.include_router(router)
     for router in inspirations.routers:
+        app.include_router(router)
+    for router in products.routers:
         app.include_router(router)
     for router in conversations.routers:
         app.include_router(router)

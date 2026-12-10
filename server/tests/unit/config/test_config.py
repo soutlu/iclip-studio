@@ -70,6 +70,7 @@ def test_optional_features_are_off_when_their_sections_are_absent(
                 minimal.object_store,
                 minimal.iclip_studio,
                 minimal.product_catalog,
+                minimal.catalog_images,
                 minimal.final_cut_render,
                 minimal.final_cut_preview_origin,
             )
@@ -305,6 +306,11 @@ def test_the_object_store_section_turns_it_on_and_needs_both_keys(
         pytest.param(VALID + MEDIA + DEFAULT, "object_store", id="media-without-object-store"),
         pytest.param(
             VALID + "iclip_studio: {}\n", "object_store", id="studio-without-object-store"
+        ),
+        pytest.param(
+            VALID + "catalog_images:\n  url: https://catalog.example.test/images\n",
+            "object_store",
+            id="catalog-images-without-object-store",
         ),
         pytest.param(
             VALID + RENDER_YAML,

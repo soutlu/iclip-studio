@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { IconButton } from '@/shared/ui/button'
+import { CheckBadge } from '@/shared/ui/check-badge'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import { FrameTile } from '../components/frame-tile'
 import type { EditFrame } from './image-edit-types'
@@ -66,19 +67,11 @@ export function EditAddPopover({
                     setOpen(false)
                     onInsert(frame)
                   }}
-                  outlined={used}
                   ratio={ratio}
                   title={blocked ?? (used ? '正文中已引用，再次点击仍会插入' : '插入到光标处')}
                   url={url}
                 />
-                {used ? (
-                  <span
-                    aria-hidden
-                    className="absolute top-2 right-2 grid size-4 place-items-center rounded-full bg-inverse-surface text-inverse-on-surface"
-                  >
-                    <Icon decorative name="check" size="xs" />
-                  </span>
-                ) : null}
+                {used ? <CheckBadge /> : null}
               </li>
             )
           })}

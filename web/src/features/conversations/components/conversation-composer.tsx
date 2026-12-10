@@ -3,6 +3,7 @@ import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import type { PromptContentPart } from '@/shared/transcript/vendor'
 import type { ComposerHandle, ComposerPart, ComposerSubmission } from '@/shared/ui/composer'
 import { ComposerConnectorsButton, type McpConnectionsScope } from '@/shared/mcp-connections'
+import { StyleImagePicker } from '@/shared/style-images'
 import { Composer, composerParts } from '@/shared/ui/composer'
 import { ContextUsageIndicator } from './context-usage-indicator'
 
@@ -46,7 +47,9 @@ export function ConversationComposer({
 }: ConversationComposerProps) {
   const composerRef = useRef<ComposerHandle>(null)
   const [sending, setSending] = useState(false)
+  const [currentParts, setCurrentParts] = useState<readonly ComposerPart[]>([])
   const { data: user } = useUser()
+  const canUpload = hasPermission(user, PERMISSION.uploadsWrite)
 
   useEffect(() => {
     const handle = composerRef.current
@@ -87,12 +90,24 @@ export function ConversationComposer({
         </div>
       )}
       <Composer
-        attachmentsEnabled={hasPermission(user, PERMISSION.uploadsWrite)}
+        addControl={
+          canUpload
+            ? (openFilePicker) => (
+                <StyleImagePicker
+                  composer={composerRef}
+                  onUpload={openFilePicker}
+                  parts={currentParts}
+                />
+              )
+            : undefined
+        }
+        attachmentsEnabled={canUpload}
         busy={busy}
         dense
         leading={
           connections === undefined ? undefined : <ComposerConnectorsButton scope={connections} />
         }
+        onChange={setCurrentParts}
         onStop={onStop}
         onSubmit={(submission) => void send(submission)}
         placeholder={awaitingApproval ? '等待上方确认，也可先输入后续指令' : placeholder}

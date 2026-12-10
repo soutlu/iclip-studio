@@ -1009,6 +1009,60 @@ export type CapToolConfig = {
 }
 
 /**
+ * CatalogImageImportIn
+ */
+export type CatalogImageImportIn = {
+  /**
+   * Path
+   */
+  path: string
+  /**
+   * Styleno
+   */
+  styleNo: string
+}
+
+/**
+ * CatalogImageImportOut
+ */
+export type CatalogImageImportOut = {
+  /**
+   * Url
+   */
+  url: string
+}
+
+/**
+ * CatalogImageOut
+ *
+ * 一张商品图。``path`` 是这张图的固定标识；``url`` 是限时签名的原图地址，约 15 分钟后失效。
+ */
+export type CatalogImageOut = {
+  /**
+   * Colorname
+   */
+  colorName: string
+  /**
+   * Path
+   */
+  path: string
+  /**
+   * Url
+   */
+  url: string
+}
+
+/**
+ * CatalogImagesOut
+ */
+export type CatalogImagesOut = {
+  /**
+   * Images
+   */
+  images: Array<CatalogImageOut>
+}
+
+/**
  * ClipEditDurationOut
  *
  * 片段编辑接受的实际参考视频时长范围，单位秒。
@@ -9190,6 +9244,65 @@ export type CallbackAuthSsoCallbackGetResponses = {
    */
   200: unknown
 }
+
+export type FindCatalogImagesCatalogImagesGetData = {
+  body?: never
+  path?: never
+  query: {
+    /**
+     * Styleno
+     */
+    styleNo: string
+  }
+  url: '/catalog-images'
+}
+
+export type FindCatalogImagesCatalogImagesGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type FindCatalogImagesCatalogImagesGetError =
+  FindCatalogImagesCatalogImagesGetErrors[keyof FindCatalogImagesCatalogImagesGetErrors]
+
+export type FindCatalogImagesCatalogImagesGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: CatalogImagesOut
+}
+
+export type FindCatalogImagesCatalogImagesGetResponse =
+  FindCatalogImagesCatalogImagesGetResponses[keyof FindCatalogImagesCatalogImagesGetResponses]
+
+export type ImportCatalogImageCatalogImagesImportPostData = {
+  body: CatalogImageImportIn
+  path?: never
+  query?: never
+  url: '/catalog-images:import'
+}
+
+export type ImportCatalogImageCatalogImagesImportPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ImportCatalogImageCatalogImagesImportPostError =
+  ImportCatalogImageCatalogImagesImportPostErrors[keyof ImportCatalogImageCatalogImagesImportPostErrors]
+
+export type ImportCatalogImageCatalogImagesImportPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: CatalogImageImportOut
+}
+
+export type ImportCatalogImageCatalogImagesImportPostResponse =
+  ImportCatalogImageCatalogImagesImportPostResponses[keyof ImportCatalogImageCatalogImagesImportPostResponses]
 
 export type ListCollectionsCollectionsGetData = {
   body?: never
