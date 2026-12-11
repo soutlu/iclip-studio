@@ -1,5 +1,5 @@
 import type { VideoGenerationIn, VideoModelsOut } from '@/shared/api/generated/types.gen'
-import { supportsDirect1080p } from './video-model-support'
+import { supportsDirect1080p } from '@/shared/lib/video-model-support'
 
 const BASE_RESOLUTIONS = ['480p', '720p'] as const
 

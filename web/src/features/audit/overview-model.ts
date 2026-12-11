@@ -1,7 +1,5 @@
 import type { Metrics, MovingAverages, Overview, OverviewBucket } from './audit.api'
 import {
-  EMPTY,
-  durationParts,
   durationTicks,
   durationTickText,
   fmtCount,
@@ -16,6 +14,7 @@ import {
   percentTickText,
   periodLabel,
   rateTicks,
+  statParts,
   tickLabel,
   tokenTickText,
 } from './overview-format'
@@ -329,16 +328,18 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
         value: fmtCount(current.deliveries),
       }
     }
-    case 'attempts':
+    case 'attempts': {
+      const [value, unit] = statParts(key, current)
       return {
         aside: current.shots > 0 ? `一次通过 ${fmtRate(current.oneTakeRate)}` : null,
         delta: metricDelta('attempts', current, previous),
         detail: `${fmtCount(current.shots)} 镜`,
-        unit: '次',
-        value: current.attemptsPerShot === null ? EMPTY : current.attemptsPerShot.toFixed(1),
+        unit,
+        value,
       }
+    }
     case 'cycle': {
-      const [value, unit] = durationParts(current.activeCycleSeconds?.avg ?? null)
+      const [value, unit] = statParts(key, current)
       return {
         aside: null,
         delta: metricDelta('cycle', current, previous),
@@ -348,17 +349,17 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
       }
     }
     case 'effective': {
-      const rate = current.effectiveRate
+      const [value, unit] = statParts(key, current)
       return {
         aside: null,
         delta: metricDelta('effective', current, previous),
         detail: `${fmtCount(current.downloadedVideos)} / ${fmtCount(current.ratedVideos)} 条视频有人下载过`,
-        unit: '%',
-        value: rate === null ? EMPTY : String(Math.round(rate * 100)),
+        unit,
+        value,
       }
     }
     case 'perDelivery': {
-      const [value = EMPTY, magnitude = ''] = fmtTokens(current.tokensPerDelivery).split(' ')
+      const [value, unit] = statParts(key, current)
       const each = (tokens: number) => fmtTokens(tokens / current.deliveries)
       return {
         aside: null,
@@ -367,7 +368,7 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
           current.deliveries === 0
             ? '所选时间范围内暂无出片'
             : `每件：输入 ${each(current.usage.inputTokens)} · 输出 ${each(current.usage.outputTokens)} · 缓存写入 ${each(current.usage.cacheWriteTokens)} · 缓存读取 ${each(current.usage.cacheReadTokens)}`,
-        unit: magnitude === '' ? 'token' : `${magnitude} token`,
+        unit,
         value,
       }
     }

@@ -37,6 +37,7 @@ from iclip.domains.audit.schemas import (
     SpreadOut,
     TopShotOut,
     UsageOut,
+    VideoModelShareOut,
 )
 
 _VIDEO_JOBS: Final = """
@@ -53,12 +54,13 @@ _DELIVERED: Final = "(g.status = 'completed' AND g.finished_at IS NOT NULL)"
 # same_shot_draft：由样片转出的 1080p，且样片在同一段对话、同一个镜号里时，是那条样片的 id。
 _VIDEOS: Final = f"""
     SELECT j.id, j.conversation_id, j.status, j.created_at, j.submitted_at, j.finished_at,
-           j.duration_ms, j.delivered, j.shot, j.user_name, j.task_id,
+           j.duration_ms, j.delivered, j.shot, j.user_name, j.task_id, j.model,
            d.id AS same_shot_draft, r.downloaded
     FROM (
         SELECT g.id, c.id AS conversation_id, g.status, g.created_at, g.submitted_at,
                g.finished_at,
                (g.output ->> 'duration_ms')::int AS duration_ms,
+               g.request ->> 'model' AS model,
                {_DELIVERED} AS delivered,
                CASE WHEN c.id IS NOT NULL THEN g.shot_index END AS shot,
                u.username AS user_name,
@@ -194,13 +196,16 @@ _BUILD_TABLES: Final = tuple(
 _WINDOW: Final = """
     AND (CAST(:since AS timestamptz) IS NULL OR {anchor} >= CAST(:since AS timestamptz))
     AND (CAST(:until AS timestamptz) IS NULL OR {anchor} < CAST(:until AS timestamptz))"""
-# same_style 打开时只留做同款对话里的行；没有对话的行 IN 得 NULL，一并排除。
+# same_style 为空不筛，真只留做同款对话里的行，假只留其余的行；没有对话的行 IN 得 NULL，
+# COALESCE 成假后归入其余，做同款与其余相加等于不筛。
 _FILTERS: Final = """
     AND (CAST(:user_name AS text) IS NULL OR {t}.user_name = CAST(:user_name AS text))
     AND (CAST(:conversation_ids AS uuid[]) IS NULL
          OR {t}.conversation_id = ANY(CAST(:conversation_ids AS uuid[])))
-    AND (NOT CAST(:same_style AS boolean)
-         OR {t}.conversation_id IN (SELECT ss.conversation_id FROM person ss WHERE ss.same_style))"""
+    AND (CAST(:same_style AS boolean) IS NULL
+         OR COALESCE({t}.conversation_id IN (SELECT ss.conversation_id FROM person ss
+                                             WHERE ss.same_style), false)
+            = CAST(:same_style AS boolean))"""
 
 
 def _spread(expr: str, prefix: str) -> str:
@@ -385,6 +390,19 @@ WHERE TRUE
 {_FILTERS.format(t="s")}
 GROUP BY s.attempts
 ORDER BY s.attempts
+""")
+
+# 行与时间窗锚点同 _METRICS 的 completed_videos（takes 即 videos 里 delivered 的行），各模型之和与它相等。
+_VIDEO_MODELS: Final = text(f"""
+SELECT v.model, count(*) AS videos,
+       count(*) FILTER (WHERE v.conversation_id IN (
+           SELECT ss.conversation_id FROM person ss WHERE ss.same_style)) AS same_style_videos
+FROM videos v
+WHERE v.delivered
+{_WINDOW.format(anchor="v.finished_at")}
+{_FILTERS.format(t="v")}
+GROUP BY v.model
+ORDER BY videos DESC, v.model NULLS LAST
 """)
 
 _ACTIVE_DAYS: Final = text(f"""
@@ -745,6 +763,17 @@ class PgAuditSnapshot:
             for row in rows
         ]
 
+    async def video_models(self, scope: Scope) -> Sequence[VideoModelShareOut]:
+        rows = (await self._conn.execute(_VIDEO_MODELS, self._params(scope))).mappings().all()
+        return [
+            VideoModelShareOut(
+                model=row["model"],
+                videos=int(row["videos"]),
+                same_style_videos=int(row["same_style_videos"]),
+            )
+            for row in rows
+        ]
+
     async def executions(
         self,
         scope: Scope,
@@ -815,7 +844,7 @@ class PgAuditSnapshot:
             "until": None,
             "user_name": None,
             "conversation_ids": list(ids),
-            "same_style": False,
+            "same_style": None,
         }
         metric_rows = (
             (await self._conn.execute(_METRICS_SQL["conversation"], scoped)).mappings().all()

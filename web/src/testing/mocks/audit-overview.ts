@@ -7,6 +7,7 @@ import {
   type zMovingAveragesOut,
   type zTrendPointOut,
 } from '@/shared/api/generated/zod.gen'
+import { VIDEO_CLIP_MODELS } from '../video-models'
 import { mockAuthUser, mockGovernor } from './auth-user'
 
 type Overview = z.output<typeof zOverviewOut>
@@ -33,6 +34,9 @@ const HOUR_WEIGHT = [0.5, 1.2, 1.4, 0.5, 0.6, 1.3, 1.4, 1.4, 1.2, 0.8, 0.5, 0.35
 export const GOODS = ['童鞋', '滑板鞋', '跑鞋', '帆布鞋', '凉鞋', '徒步鞋', '老爹鞋', '雨靴']
 export const USES = ['主图视频', '种草短片', '上新视频', '卖点讲解', '开箱', '穿搭']
 const CLIP_SECONDS = [5, 8, 10, 12, 15]
+// 每段对话的出片记到一个视频模型上：按序号轮流取、不抽随机数，排得靠前的模型条数多。
+const [FLASH, SEEDANCE, HAPPYWAN, WAN] = VIDEO_CLIP_MODELS.map((model) => model.id)
+const MODEL_TURNS = [SEEDANCE, WAN, SEEDANCE, FLASH, SEEDANCE, WAN, HAPPYWAN, SEEDANCE]
 
 const OFFSET_MS = 8 * HOUR_MS
 const DAY_MS = 24 * HOUR_MS
@@ -125,6 +129,8 @@ type Cell = {
   final: number
   discarded: number
   histogram: number[]
+  /** 各视频模型的成功出片条数，之和等于 completedVideos。 */
+  models: Record<string, number>
 }
 
 type HeavyShot = {
@@ -162,6 +168,7 @@ const emptyCell = (): Cell => ({
   final: 0,
   discarded: 0,
   histogram: [],
+  models: {},
 })
 
 const addSum = (into: Sum, from: Sum) => {
@@ -197,11 +204,14 @@ const addCell = (into: Cell, from: Cell) => {
   from.histogram.forEach((shots, attempts) => {
     into.histogram[attempts] = (into.histogram[attempts] ?? 0) + (shots ?? 0)
   })
+  for (const [model, videos] of Object.entries(from.models)) {
+    into.models[model] = (into.models[model] ?? 0) + videos
+  }
 }
 
 type Slice = { hours: Map<number, Cell>; total: Cell }
 
-type Day = Slice & { sameStyle: Slice; heavy: HeavyShot[] }
+type Day = Slice & { sameStyle: Slice; others: Slice; heavy: HeavyShot[] }
 
 const emptySlice = (): Slice => ({ hours: new Map(), total: emptyCell() })
 
@@ -309,7 +319,7 @@ const dayOf = (dayStart: number, now: number): Day => {
   const key = `${dayStart}:${lengthFrom}`
   const cached = dayCache.get(key)
   if (cached !== undefined) return cached
-  const day: Day = { ...emptySlice(), heavy: [], sameStyle: emptySlice() }
+  const day: Day = { ...emptySlice(), heavy: [], others: emptySlice(), sameStyle: emptySlice() }
   const number = dayNumber(dayStart)
   const tooOld = dayStart < addDays(startOfDay(now), -HISTORY_DAYS)
   const inactive = number % 29 >= 9 && number % 29 <= 11
@@ -328,11 +338,16 @@ const dayOf = (dayStart: number, now: number): Day => {
         { day: number, hourStart, index, withLength: dayStart >= lengthFrom },
         day.heavy,
       )
+      if (conversation.completedVideos > 0) {
+        const model = MODEL_TURNS[(number + index) % MODEL_TURNS.length] ?? ''
+        conversation.models[model] = conversation.completedVideos
+      }
       addCell(hourCell(day, hour), conversation)
-      // 三段对话取一段算做同款；按序号取、不抽随机数，其余演示数据保持不变。
-      if ((number + index) % 3 === 0) addCell(hourCell(day.sameStyle, hour), conversation)
+      // 三段对话取一段算做同款、其余算其他出片；按序号取、不抽随机数，其余演示数据保持不变。
+      const part = (number + index) % 3 === 0 ? day.sameStyle : day.others
+      addCell(hourCell(part, hour), conversation)
     }
-    for (const slice of [day, day.sameStyle]) {
+    for (const slice of [day, day.sameStyle, day.others]) {
       for (const cell of slice.hours.values()) addCell(slice.total, cell)
     }
   }
@@ -550,6 +565,7 @@ export const mockPeriodsOf = (since: number, until: number) => {
 }
 
 const sameStyleOf = (day: Day): Slice => day.sameStyle
+const othersOf = (day: Day): Slice => day.others
 
 export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now()): Overview => {
   const since = new Date(query.get('since') ?? '').getTime()
@@ -561,6 +577,7 @@ export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now())
   const previousUntil = addDays(until, -days)
   const context: AverageContext = { floor: Math.min(previousSince, addDays(since, -60)), now }
   const current = collect(since, until, now)
+  const sameStyle = collect(since, until, now, sameStyleOf)
   const series: TrendPoint[] = periodStarts(since, until, bucket).map((start) => {
     const end = Math.min(nextPeriod(start, bucket), until)
     const cell = collect(Math.max(start, since), end, now)
@@ -587,7 +604,8 @@ export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now())
       metrics: metricsOf(collect(previousSince, previousUntil, now)),
     },
     sameStyle: {
-      current: metricsOf(collect(since, until, now, sameStyleOf)),
+      current: metricsOf(sameStyle),
+      others: metricsOf(collect(since, until, now, othersOf)),
       previous: metricsOf(collect(previousSince, previousUntil, now, sameStyleOf)),
     },
     series,
@@ -601,6 +619,9 @@ export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now())
         title,
         userName,
       })),
+    videoModels: Object.entries(current.models)
+      .map(([model, videos]) => ({ model, sameStyleVideos: sameStyle.models[model] ?? 0, videos }))
+      .sort((a, b) => b.videos - a.videos || a.model.localeCompare(b.model)),
     window: {
       bucket,
       generatedAt: iso(now),
@@ -667,7 +688,12 @@ type FixtureOptions = {
   previous?: Partial<Metrics>
   previousActiveDays?: number
   points?: FixturePoint[]
-  sameStyle?: { current?: Partial<Metrics>; previous?: Partial<Metrics> }
+  sameStyle?: {
+    current?: Partial<Metrics>
+    previous?: Partial<Metrics>
+    others?: Partial<Metrics>
+  }
+  videoModels?: Overview['videoModels']
 }
 
 const fixtureAverages = (end: number, bucket: Bucket): MovingAverages => {
@@ -701,6 +727,7 @@ export const overviewFixture = ({
   previousActiveDays = 7,
   points = Array.from({ length: 7 }, () => ({})),
   sameStyle = {},
+  videoModels = [],
 }: FixtureOptions = {}): Overview => {
   const since = FIXTURE_SINCE
   const starts = points.map((_, index) =>
@@ -719,6 +746,7 @@ export const overviewFixture = ({
     },
     sameStyle: {
       current: { ...emptyAuditMetrics(), ...sameStyle.current },
+      others: { ...emptyAuditMetrics(), ...sameStyle.others },
       previous: { ...emptyAuditMetrics(), ...sameStyle.previous },
     },
     series: points.map((point, index) => {
@@ -733,6 +761,7 @@ export const overviewFixture = ({
       }
     }),
     topShots: [],
+    videoModels,
     window: {
       bucket,
       generatedAt: iso(until),

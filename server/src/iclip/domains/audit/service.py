@@ -134,7 +134,9 @@ class AuditService:
                 same_style=SameStyleOut(
                     current=await reports.overall(replace(current, same_style=True)),
                     previous=await reports.overall(replace(previous, same_style=True)),
+                    others=await reports.overall(replace(current, same_style=False)),
                 ),
+                video_models=list(await reports.video_models(current)),
             )
 
     async def people(

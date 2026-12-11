@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
+import { videoModelShortName } from '@/shared/lib/video-model-support'
 import { qualityLabelOf, takeCardSize, type Take } from '../takes'
-import { videoModelShortName } from '../video-model-support'
 import { TakeCard } from './take-card'
 import { useHorizontalWheel } from './use-horizontal-wheel'
 import { useScrollFade } from './use-scroll-fade'

@@ -14,6 +14,7 @@ from iclip.domains.audit.schemas import (
     MetricsOut,
     PeriodMetricsOut,
     TopShotOut,
+    VideoModelShareOut,
 )
 
 
@@ -47,6 +48,8 @@ class AuditSnapshot(Protocol):
     async def top_shots(self, scope: Scope, *, limit: int) -> Sequence[TopShotOut]: ...
 
     async def attempt_distribution(self, scope: Scope) -> Sequence[AttemptBucketOut]: ...
+
+    async def video_models(self, scope: Scope) -> Sequence[VideoModelShareOut]: ...
 
     async def executions(
         self,

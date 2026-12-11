@@ -15,10 +15,16 @@ ExecutionAnomalyKind = Literal["retry", "stuck", "spend", "task_stuck"]
 
 @dataclass(frozen=True, slots=True)
 class Scope:
+    """报表的筛选范围。
+
+    ``same_style`` 为 ``None`` 时不按做同款筛；``True`` 只留做同款对话里的行；``False`` 只留
+    其他行，没有对话的出片也算在内，两者相加等于不筛。
+    """
+
     since: datetime
     until: datetime | None = None
     user_name: str | None = None
-    same_style: bool = False
+    same_style: bool | None = None
 
 
 __all__ = [
