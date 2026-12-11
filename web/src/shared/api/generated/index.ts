@@ -1207,6 +1207,7 @@ export type {
   VideoModelGroupIn,
   VideoModelGroupOut,
   VideoModelGroupsOut,
+  VideoModelShareOut,
   VideoModelsOut,
   VideoSearchIn,
   VideoSearchOut,

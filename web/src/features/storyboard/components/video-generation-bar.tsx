@@ -1,6 +1,12 @@
 import { useId, useRef } from 'react'
 import { Icon } from '@/shared/icons'
 import { ASPECT_RATIOS } from '@/shared/lib/aspect-ratio'
+import {
+  orderVideoModels,
+  supportsAspectRatio,
+  supportsDirect1080p,
+  videoModelShortName,
+} from '@/shared/lib/video-model-support'
 import { SubmitButton, type SubmitPhase } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
@@ -19,12 +25,6 @@ import {
   type GenerationBlocker,
   type GenerationStatusLine,
 } from '../generation-blocker'
-import {
-  orderVideoModels,
-  supportsAspectRatio,
-  supportsDirect1080p,
-  videoModelShortName,
-} from '../video-model-support'
 import { AspectGlyph } from './aspect-glyph'
 import { BlockedReason } from './blocked-reason'
 import { GenerationPicker, type GenerationPickerOption } from './generation-picker'

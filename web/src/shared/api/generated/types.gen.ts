@@ -4733,6 +4733,10 @@ export type OverviewOut = {
    * Topshots
    */
   topShots: Array<TopShotOut>
+  /**
+   * Videomodels
+   */
+  videoModels: Array<VideoModelShareOut>
   window: OverviewWindowOut
 }
 
@@ -5551,13 +5555,15 @@ export type RunStatusOut = {
 /**
  * SameStyleOut
  *
- * 做同款对话在本期与上期的指标。
+ * 做同款对话在本期与上期的指标，以及本期其他出片的指标。
  *
  * 做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。
- * 各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。
+ * 各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。``others`` 是本期
+ * 除做同款之外的部分，没有对话的出片也算在内；出片条数、镜数、出片次数与 ``current`` 相加等于全部。
  */
 export type SameStyleOut = {
   current: MetricsOut
+  others: MetricsOut
   previous: MetricsOut
 }
 
@@ -8075,6 +8081,31 @@ export type VideoModelGroupsOut = {
    * Models
    */
   models: Array<string>
+}
+
+/**
+ * VideoModelShareOut
+ *
+ * 本期成功出片里，一个视频模型出了多少条。
+ *
+ * 口径与本期 ``completed_videos`` 相同：按完成时刻落在本期内的成功出片计数，样片转出的
+ * 1080p 也算一条，各模型 ``videos`` 之和等于 ``completed_videos``。``same_style_videos``
+ * 是其中出自做同款对话的条数，各模型之和等于做同款的 ``completed_videos``；其他出片为两者之差。
+ * ``model`` 取自生成请求，请求里没记模型时为空。
+ */
+export type VideoModelShareOut = {
+  /**
+   * Model
+   */
+  model: string | null
+  /**
+   * Samestylevideos
+   */
+  sameStyleVideos: number
+  /**
+   * Videos
+   */
+  videos: number
 }
 
 /**

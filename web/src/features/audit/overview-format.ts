@@ -1,4 +1,4 @@
-import type { Overview, OverviewBucket } from './audit.api'
+import type { Metrics, Overview, OverviewBucket } from './audit.api'
 import { addDays, zonedParts } from './audit-time'
 
 export const EMPTY = '—'
@@ -39,6 +39,31 @@ export const lengthParts = (seconds: number | null): [string, string] => {
 }
 
 export const fmtLength = (seconds: number | null): string => joinParts(lengthParts(seconds))
+
+type StatKey = 'attempts' | 'cycle' | 'effective' | 'oneTake' | 'perDelivery'
+
+const percentParts = (rate: number | null): [string, string] => [
+  rate === null ? EMPTY : String(Math.round(rate * 100)),
+  '%',
+]
+
+/** 指标大字的数值与单位，写法同总览顶部卡片；值为空时数值为「—」。 */
+export function statParts(key: StatKey, metrics: Metrics): [string, string] {
+  switch (key) {
+    case 'attempts':
+      return [metrics.attemptsPerShot?.toFixed(1) ?? EMPTY, '次']
+    case 'cycle':
+      return durationParts(metrics.activeCycleSeconds?.avg ?? null)
+    case 'effective':
+      return percentParts(metrics.effectiveRate)
+    case 'oneTake':
+      return percentParts(metrics.oneTakeRate)
+    case 'perDelivery': {
+      const [value = EMPTY, magnitude = ''] = fmtTokens(metrics.tokensPerDelivery).split(' ')
+      return [value, magnitude === '' ? 'token' : `${magnitude} token`]
+    }
+  }
+}
 
 const pad2 = (value: number) => String(value).padStart(2, '0')
 

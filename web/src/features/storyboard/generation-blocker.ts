@@ -1,10 +1,10 @@
+import { supportsAspectRatio, videoModelShortName } from '@/shared/lib/video-model-support'
 import type { SaveState } from './use-shots-draft'
 import {
   MODELS_PENDING_TEXT,
   UNASSIGNED_MODELS_TEXT,
   type VideoModelsStatus,
 } from './video-generation-options'
-import { supportsAspectRatio, videoModelShortName } from './video-model-support'
 
 export type GenerationFacts = {
   readOnly: boolean

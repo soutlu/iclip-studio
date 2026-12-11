@@ -448,6 +448,10 @@ async def test_same_style_counts_only_conversations_opened_from_a_sample(
             await plant.video(
                 cid, owner=sara, shot=shot, created_at=at, finished_at=at + timedelta(minutes=5)
             )
+        # 没有对话的出片归入其他出片。
+        await plant.video(
+            None, owner=sara, shot=None, created_at=local(DAY0, 14), finished_at=local(DAY0, 15)
+        )
 
     overview = await service.overview(
         since=local(DAY0), until=local(DAY0 + timedelta(days=7)), timezone="Asia/Singapore"
@@ -463,8 +467,57 @@ async def test_same_style_counts_only_conversations_opened_from_a_sample(
         )
 
     assert shots(overview.same_style.current) == (3, 2, 3, 1.5, 1)
-    assert shots(overview.current.metrics) == (5, 4, 5, 1.25, 3)
+    assert shots(overview.same_style.others) == (3, 2, 2, 1.0, 2)
+    assert shots(overview.current.metrics) == (6, 4, 5, 1.25, 3)
     assert shots(overview.same_style.previous) == (1, 1, 1, 1.0, 1)
+    parts = (overview.same_style.current, overview.same_style.others)
+    assert sum(part.completed_videos for part in parts) == overview.current.metrics.completed_videos
+    assert sum(part.shots for part in parts) == overview.current.metrics.shots
+    assert sum(part.attempts for part in parts) == overview.current.metrics.attempts
+
+
+async def test_video_models_count_completed_videos_of_the_window_by_model(
+    service: AuditService, engine: AsyncEngine
+) -> None:
+    seedance, wan = "mmt-seedance-2-5", "wan3.0-video-prime"
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        plain = await plant.conversation(sara, at=local(DAY0 - timedelta(days=3)))
+        same = await plant.conversation(sara, at=local(DAY0, 8), same_as=plain)
+        for cid, shot, model, status, at in (
+            (plain, 1, seedance, STATUS_COMPLETED, local(DAY0, 9)),
+            (same, 1, seedance, STATUS_COMPLETED, local(DAY0, 10)),
+            (plain, 2, wan, STATUS_COMPLETED, local(DAY0, 11)),
+            (same, 2, wan, STATUS_FAILED, local(DAY0, 12)),
+            (plain, 3, None, STATUS_COMPLETED, local(DAY0, 13)),
+            (same, 3, wan, STATUS_COMPLETED, local(DAY0 - timedelta(days=2), 9)),
+        ):
+            await plant.video(
+                cid,
+                owner=sara,
+                shot=shot,
+                model=model,
+                status=status,
+                created_at=at,
+                finished_at=at + timedelta(minutes=5),
+            )
+
+    overview = await service.overview(
+        since=local(DAY0), until=local(DAY0 + timedelta(days=7)), timezone="Asia/Singapore"
+    )
+
+    assert [(row.model, row.videos, row.same_style_videos) for row in overview.video_models] == [
+        (seedance, 2, 1),
+        (wan, 1, 0),
+        (None, 1, 0),
+    ]
+    assert sum(row.videos for row in overview.video_models) == (
+        overview.current.metrics.completed_videos
+    )
+    assert sum(row.same_style_videos for row in overview.video_models) == (
+        overview.same_style.current.completed_videos
+    )
 
 
 async def test_shot_landing_hourly_clipping_weekly_buckets_and_post_window_runner(

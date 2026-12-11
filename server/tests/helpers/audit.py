@@ -255,9 +255,13 @@ class Plant:
         task_id: uuid.UUID | None = None,
         operation: str = OPERATION_GENERATE,
         source: uuid.UUID | None = None,
+        model: str | None = "m",
     ) -> uuid.UUID:
+        """``model`` 为空时请求里不写模型。"""
         video_id = uuid.uuid4()
-        request: dict[str, Any] = {"model": "m", "prompt": "p", "user_name": self._names[owner]}
+        request: dict[str, Any] = {"prompt": "p", "user_name": self._names[owner]}
+        if model is not None:
+            request["model"] = model
         if draft_of is not None:
             request |= {"draft_job_id": str(draft_of), "draft_task_id": f"up-{draft_of}"}
         await self._conn.execute(

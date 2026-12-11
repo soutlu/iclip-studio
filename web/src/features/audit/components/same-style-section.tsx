@@ -1,21 +1,30 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/shared/lib/utils'
 import type { Metrics, Overview } from '../audit.api'
-import { deltaTitleOf, EMPTY, fmtCount, fmtDuration, fmtRate, fmtTokens } from '../overview-format'
 import {
-  DELTA_SPECS,
-  METRICS,
-  metricDelta,
-  relativeDelta,
-  withUnit,
-  type Delta,
-} from '../overview-model'
-import { DeltaText, Section, ToneText } from './overview-bits'
-import { TableCard, TableScroll, TD, TH } from './table-bits'
+  deltaTitleOf,
+  EMPTY,
+  fmtCount,
+  fmtDuration,
+  fmtRate,
+  fmtTokens,
+  statParts,
+} from '../overview-format'
+import { DELTA_SPECS, METRICS, metricDelta, relativeDelta, withUnit } from '../overview-model'
+import {
+  DeltaText,
+  MiniHead,
+  Panel,
+  Section,
+  StackBar,
+  StackKeys,
+  Stat,
+  ToneText,
+} from './overview-bits'
 
 const points = (value: number) => `${Math.round(value * 100)} 个百分点`
 
-// 差值的说法：[比全部小时的词, 比全部大时的词]，以及差值绝对值的写法。
+// 差值的说法：[比其他出片小时的词, 比其他出片大时的词]，以及差值绝对值的写法。
 const VERSUS = {
   attempts: { words: ['少', '多'], amount: (value: number) => `${value.toFixed(1)} 次` },
   oneTake: { words: ['低', '高'], amount: points },
@@ -24,9 +33,9 @@ const VERSUS = {
   perDelivery: { words: ['少', '多'], amount: fmtTokens },
 } as const
 
-type MetricRow = keyof typeof VERSUS
+type MetricCardKey = keyof typeof VERSUS
 
-const METRIC_ROWS: readonly MetricRow[] = [
+const METRIC_CARDS: readonly MetricCardKey[] = [
   'attempts',
   'oneTake',
   'effective',
@@ -34,104 +43,165 @@ const METRIC_ROWS: readonly MetricRow[] = [
   'perDelivery',
 ]
 
-const COLUMNS = ['指标', '做同款', '全部', '做同款比全部', '做同款环比'] as const
+const SAME_STYLE_COLOR = 'var(--color-chart-1)'
+const OTHERS_COLOR = 'var(--color-chart-2)'
 
-type Row = { label: string; sameStyle: string; all: string; versus: ReactNode; delta: Delta | null }
-
-const valueOf = (key: MetricRow, metrics: Metrics) => {
-  const raw = METRICS[key].raw(metrics)
-  return raw === null ? EMPTY : withUnit(METRICS[key], raw)
-}
-
-// 做同款比全部：差值按该指标的写法取整，取整后为 0 记为持平；不设样本门槛。
-function versusAll(key: MetricRow, sameStyle: Metrics, all: Metrics): ReactNode {
-  const mine = METRICS[key].raw(sameStyle)
-  const theirs = METRICS[key].raw(all)
+// 做同款比其他出片：差值按该指标的写法取整，取整后为 0 记为持平；不设样本门槛。
+function versusOthers(key: MetricCardKey, mine: number | null, theirs: number | null): ReactNode {
   if (mine === null || theirs === null) return EMPTY
   const diff = mine - theirs
   const amount = VERSUS[key].amount(Math.abs(diff))
-  if (Number.parseFloat(amount) === 0) return <ToneText tone="flat">持平</ToneText>
+  if (Number.parseFloat(amount) === 0) return <ToneText tone="flat">与其他出片持平</ToneText>
   const better = DELTA_SPECS[key].better === (diff > 0 ? 'up' : 'down')
   return (
     <ToneText tone={better ? 'good' : 'bad'}>
-      {VERSUS[key].words[diff < 0 ? 0 : 1]} {amount}
+      比其他出片{VERSUS[key].words[diff < 0 ? 0 : 1]} {amount}
     </ToneText>
   )
 }
 
+type CompareRow = { label: string; value: number; text: string; color: string; ink: string }
+
+// 做同款与其他出片各一根短条，长度按两者中较大的值折算。
+function CompareBars({ rows }: { rows: readonly CompareRow[] }) {
+  const max = Math.max(...rows.map((row) => row.value))
+  return (
+    <div className="mt-3 flex flex-col gap-1.5">
+      {rows.map((row) => (
+        <div className="flex items-center gap-2 text-label" key={row.label}>
+          <span className="w-12 shrink-0 text-on-surface-variant">{row.label}</span>
+          <span aria-hidden className="flex h-2 flex-1">
+            <i
+              className="rounded-full"
+              style={{
+                background: row.color,
+                width: `${max === 0 ? 0 : (row.value / max) * 100}%`,
+              }}
+            />
+          </span>
+          <span className={cn('w-16 shrink-0 text-right tabular-nums', row.ink)}>{row.text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function MetricCard({
+  metric,
+  current,
+  previous,
+  others,
+  deltaTitle,
+}: {
+  metric: MetricCardKey
+  current: Metrics
+  previous: Metrics
+  others: Metrics
+  deltaTitle: string
+}) {
+  const spec = METRICS[metric]
+  const [value, unit] = statParts(metric, current)
+  const delta = metricDelta(metric, current, previous)
+  const mine = spec.raw(current)
+  const theirs = spec.raw(others)
+  return (
+    <Panel>
+      <MiniHead
+        end={delta === null ? null : <DeltaText delta={delta} title={deltaTitle} />}
+        title={spec.label}
+      />
+      <Stat sub={versusOthers(metric, mine, theirs)} unit={unit} value={value} />
+      {mine === null || theirs === null ? null : (
+        <CompareBars
+          rows={[
+            {
+              color: SAME_STYLE_COLOR,
+              ink: 'font-semibold text-on-surface',
+              label: '做同款',
+              text: withUnit(spec, mine),
+              value: mine,
+            },
+            {
+              color: OTHERS_COLOR,
+              ink: 'font-medium text-on-surface-variant',
+              label: '其他',
+              text: withUnit(spec, theirs),
+              value: theirs,
+            },
+          ]}
+        />
+      )}
+    </Panel>
+  )
+}
+
 export function SameStyleSection({ id, overview }: { id: string; overview: Overview }) {
-  const { current, previous } = overview.sameStyle
+  const { current, previous, others } = overview.sameStyle
   const all = overview.current.metrics
   const share = all.completedVideos === 0 ? null : current.completedVideos / all.completedVideos
-  const rows: Row[] = [
-    {
-      all: `${fmtCount(all.completedVideos)} 条`,
-      delta: relativeDelta(current.completedVideos, previous.completedVideos, 'up'),
-      label: '出片条数',
-      sameStyle: `${fmtCount(current.completedVideos)} 条`,
-      versus:
-        share === null ? (
-          EMPTY
-        ) : (
-          <span className="text-label text-on-surface-variant">占 {fmtRate(share)}</span>
-        ),
-    },
-    ...METRIC_ROWS.map((key) => ({
-      all: valueOf(key, all),
-      delta: metricDelta(key, current, previous),
-      label: METRICS[key].label,
-      sameStyle: valueOf(key, current),
-      versus: versusAll(key, current, all),
-    })),
-  ]
   const deltaTitle = deltaTitleOf(overview)
   const count = `所选时间范围内做同款出片 ${fmtCount(current.completedVideos)} 条`
   return (
     <Section
       aside={
         <span className="text-label text-on-surface-muted">
-          {share === null ? count : `${count}，占全部出片 ${fmtRate(share)}`}
+          {share === null
+            ? count
+            : `${count}，占全部出片 ${fmtRate(share)}；各项与其他出片（${fmtCount(others.completedVideos)} 条）对比`}
         </span>
       }
       id={id}
-      info="从资料库「成片素材」「爆款素材库」点做同款新开的对话；「全部」列为所有出片，环比为做同款与上期相比，样本不足时不显示"
+      info="从资料库「成片素材」「爆款素材库」点做同款新开的对话；其他出片为同一时间范围内不是做同款的出片"
       title="做同款"
     >
-      <TableCard>
-        <TableScroll>
-          <table
-            aria-label="做同款与全部对照"
-            className="w-full border-separate border-spacing-0 text-body"
-          >
-            <thead>
-              <tr>
-                {COLUMNS.map((name) => (
-                  <th className={TH} key={name} scope="col">
-                    {name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr className="group/row hover:bg-state-hover" key={row.label}>
-                  <td className={cn(TD, 'text-on-surface')}>{row.label}</td>
-                  <td className={cn(TD, 'font-semibold text-on-surface')}>{row.sameStyle}</td>
-                  <td className={cn(TD, 'text-on-surface-variant')}>{row.all}</td>
-                  <td className={TD}>{row.versus}</td>
-                  <td className={TD}>
-                    {row.delta === null ? (
-                      EMPTY
-                    ) : (
-                      <DeltaText delta={row.delta} title={deltaTitle} />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
-      </TableCard>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Panel>
+          <MiniHead
+            end={
+              <DeltaText
+                delta={relativeDelta(current.completedVideos, previous.completedVideos, 'up')}
+                title={deltaTitle}
+              />
+            }
+            title="出片条数"
+          />
+          <Stat
+            sub={share === null ? EMPTY : `占全部出片 ${fmtRate(share)}`}
+            unit="条"
+            value={fmtCount(current.completedVideos)}
+          />
+          <StackBar
+            parts={[
+              { color: SAME_STYLE_COLOR, value: current.completedVideos },
+              { color: OTHERS_COLOR, value: others.completedVideos },
+            ]}
+          />
+          <StackKeys
+            items={[
+              {
+                color: SAME_STYLE_COLOR,
+                name: '做同款',
+                value: `${fmtCount(current.completedVideos)} 条`,
+              },
+              {
+                color: OTHERS_COLOR,
+                name: '其他出片',
+                value: `${fmtCount(others.completedVideos)} 条`,
+              },
+            ]}
+          />
+        </Panel>
+        {METRIC_CARDS.map((metric) => (
+          <MetricCard
+            current={current}
+            deltaTitle={deltaTitle}
+            key={metric}
+            metric={metric}
+            others={others}
+            previous={previous}
+          />
+        ))}
+      </div>
     </Section>
   )
 }

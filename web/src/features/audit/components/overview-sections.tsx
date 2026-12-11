@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 import { cn } from '@/shared/lib/utils'
 import type { Metrics, Overview } from '../audit.api'
 import {
@@ -14,26 +14,21 @@ import {
 import { attemptSummary, ATTEMPT_BINS, RETRY_AT_LEAST } from '../attempt-model'
 import { chartModel, relativeDelta, TOKEN_PARTS } from '../overview-model'
 import { AttemptBars } from './attempt-bars'
-import { Card, DeltaText, InfoTip, LegendItem, Mark, Section } from './overview-bits'
+import {
+  DeltaText,
+  LegendItem,
+  Mark,
+  MiniHead,
+  Panel,
+  Section,
+  StackBar,
+  StackKeys,
+  Stat,
+} from './overview-bits'
 import { OverviewChart } from './overview-chart'
+import { VideoModelShare } from './video-model-share'
 
 type SectionProps = { id: string; overview: Overview }
-
-function Panel({ children }: { children: ReactNode }) {
-  return <Card className="@container px-5 py-5">{children}</Card>
-}
-
-function MiniHead({ title, info, end }: { title: string; info?: string; end?: ReactNode }) {
-  return (
-    <div className="mb-2 flex items-baseline justify-between gap-2">
-      <h4 className="flex shrink-0 items-center text-title font-semibold text-on-surface">
-        {title}
-        {info === undefined ? null : <InfoTip text={info} />}
-      </h4>
-      {end}
-    </div>
-  )
-}
 
 export function QualitySection({
   id,
@@ -490,60 +485,8 @@ export function CostSection({ id, overview }: SectionProps) {
           <OverviewChart height={220} label="token 消耗" model={tokenModel} />
         </Panel>
       </div>
+      <VideoModelShare shares={overview.videoModels} />
     </Section>
-  )
-}
-
-function Stat({ value, unit, sub }: { value: string; unit?: string; sub: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-headline font-semibold tracking-tight text-on-surface tabular-nums">
-        {value}
-        {unit === undefined || value === EMPTY ? null : (
-          <small className="ml-1.5 text-body font-medium text-on-surface-variant">{unit}</small>
-        )}
-      </span>
-      <span className="text-label text-on-surface-muted">{sub}</span>
-    </div>
-  )
-}
-
-function StackBar({ parts }: { parts: readonly { color: string; value: number }[] }) {
-  const total = parts.reduce((sum, part) => sum + part.value, 0)
-  return (
-    <div aria-hidden className="mt-3 mb-2.5 flex h-3 gap-0.5 overflow-hidden rounded-full">
-      {parts.map((part) => (
-        <i
-          className="block h-full"
-          key={part.color}
-          style={{
-            background: part.color,
-            width: `${total === 0 ? 0 : (part.value / total) * 100}%`,
-          }}
-        />
-      ))}
-    </div>
-  )
-}
-
-function StackKeys({
-  items,
-}: {
-  items: readonly { color: string; name: string; value: string }[]
-}) {
-  return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-label @[20rem]:grid-cols-2">
-      {items.map((item) => (
-        <span
-          className="flex items-center gap-1.5 whitespace-nowrap text-on-surface-variant"
-          key={item.color}
-        >
-          <Mark color={item.color} kind="swatch" />
-          {item.name}
-          <b className="ml-auto font-semibold text-on-surface tabular-nums">{item.value}</b>
-        </span>
-      ))}
-    </div>
   )
 }
 

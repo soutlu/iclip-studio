@@ -19,7 +19,7 @@ const rankOf = (model: string): number => {
   return rank === -1 ? PROFILES.length : rank
 }
 
-/** 出片栏里显示的短名；不认识的模型显示完整 id。 */
+/** 界面上显示的模型短名（出片栏、审计总览）；不认识的模型显示完整 id。 */
 export const videoModelShortName = (model: string): string =>
   PROFILES[rankOf(model)]?.shortName ?? model
 

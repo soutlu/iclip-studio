@@ -177,33 +177,64 @@ describe('OverviewPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('报表暂不可用')
   })
 
-  it('做同款一节对照做同款与全部的出片条数、占比、每镜头重试次数及差值', async () => {
+  it('做同款一节用指标卡对照做同款与其他出片的出片条数、占比、每镜头重试次数及差值', async () => {
     await renderOverview(
       overviewFixture({
         current: { attemptsPerShot: 1.6, completedVideos: 40, shots: 25 },
         sameStyle: {
           current: { attemptsPerShot: 1.2, completedVideos: 10, shots: 8 },
+          others: { attemptsPerShot: 1.8, completedVideos: 30, shots: 17 },
           previous: { completedVideos: 8 },
         },
       }),
     )
-    const section = screen.getByRole('region', { name: '做同款' })
-    const cellsOf = (name: string) =>
-      within(within(section).getByRole('row', { name: new RegExp(`^${name}`) })).getAllByRole(
-        'cell',
-      )
+    const section = within(screen.getByRole('region', { name: '做同款' }))
     expect(
-      within(section).getByText('所选时间范围内做同款出片 10 条，占全部出片 25%'),
+      section.getByText(
+        '所选时间范围内做同款出片 10 条，占全部出片 25%；各项与其他出片（30 条）对比',
+      ),
     ).toBeVisible()
-    const [, videos, allVideos, videosVersus, videosDelta] = cellsOf('出片条数')
-    expect(videos).toHaveTextContent('10 条')
-    expect(allVideos).toHaveTextContent('40 条')
-    expect(videosVersus).toHaveTextContent('占 25%')
-    expect(videosDelta).toHaveTextContent('升25%')
-    const [, attempts, allAttempts, attemptsVersus] = cellsOf('每镜头重试次数')
-    expect(attempts).toHaveTextContent('1.2 次')
-    expect(allAttempts).toHaveTextContent('1.6 次')
-    expect(attemptsVersus).toHaveTextContent('少 0.4 次')
+    expect(section.getByText('占全部出片 25%')).toBeVisible()
+    expect(section.getByText('其他出片')).toHaveTextContent('30 条')
+    // 样本不足门槛的指标不显示环比，只剩出片条数一处。
+    expect(section.getByTitle(/^与 .+ 相比$/)).toHaveTextContent('升25%')
+    expect(section.getByText('比其他出片少 0.6 次')).toBeVisible()
+    expect(section.getByText('1.2 次')).toBeVisible()
+    expect(section.getByText('其他').parentElement).toHaveTextContent('1.8 次')
+  })
+
+  it('视频模型占比分全部、做同款、其他出片三行，按条数排序，色板之外的并成「其余模型」', async () => {
+    await renderOverview(
+      overviewFixture({
+        current: { completedVideos: 100 },
+        videoModels: [
+          { model: 'happywan', sameStyleVideos: 0, videos: 6 },
+          { model: 'vendor-a-seedance-2-5', sameStyleVideos: 20, videos: 40 },
+          { model: 'wan3.0-video-prime', sameStyleVideos: 5, videos: 10 },
+          { model: null, sameStyleVideos: 0, videos: 15 },
+          { model: 'kling-3', sameStyleVideos: 5, videos: 25 },
+          { model: 'vendor-a-seedance-2-5-flash', sameStyleVideos: 0, videos: 4 },
+        ],
+      }),
+    )
+    const section = within(screen.getByRole('region', { name: '模型消耗' }))
+    expect(section.getByText('视频模型占比')).toBeVisible()
+    expect(section.getByText('全部 100 条 · 做同款 30 条 · 其他 70 条')).toBeVisible()
+    const rows = ['全部出片', '做同款', '其他出片'].map((label) => section.getByText(label))
+    // SD2.5 在三行各占 40 / 100、20 / 30、20 / 70。
+    expect(rows.map((row) => row.parentElement?.textContent?.split('%')[0])).toEqual([
+      '全部出片40',
+      '做同款67',
+      '其他出片29',
+    ])
+    const legend = ['SD2.5', 'kling-3', '未记录', 'Wan3', '其余模型'].map((name) =>
+      section.getByText(name),
+    )
+    for (const [index, item] of legend.slice(1).entries()) {
+      const before = legend[index]
+      expect(before?.compareDocumentPosition(item)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    }
+    expect(section.queryByText(/^(HappyWan|SD2\.5 Flash)$/)).toBeNull()
   })
 })
 
