@@ -7987,9 +7987,81 @@ export type VideoGenerationIn = {
 }
 
 /**
+ * VideoModelGroupIn
+ *
+ * 一个组能用的出片模型、默认模型与高清版模型。
+ *
+ * ``models`` 须为接入的出片模型且不重复；有模型时 ``defaultModel`` 必填且是其中之一，一个都不选时
+ * ``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的高清版模型，
+ * 高清版没开通时须为 ``null``。
+ */
+export type VideoModelGroupIn = {
+  /**
+   * Defaultmodel
+   */
+  defaultModel: string | null
+  /**
+   * Enhancemodel
+   */
+  enhanceModel: string | null
+  /**
+   * Models
+   */
+  models: Array<string>
+}
+
+/**
+ * VideoModelGroupOut
+ *
+ * 一个组生效的视频模型分配：库里保存的与当前配置取交集。``group`` 为 ``default`` 表示未分组用户。
+ *
+ * ``models`` 只含仍接入的模型、按配置顺序；``defaultModel`` 不在 ``models`` 中时为 ``null``，此时这组
+ * 不能出片；``enhanceModel`` 不在接入的高清版模型中（或高清版没开通）时为 ``null``。
+ */
+export type VideoModelGroupOut = {
+  /**
+   * Defaultmodel
+   */
+  defaultModel: string | null
+  /**
+   * Enhancemodel
+   */
+  enhanceModel: string | null
+  /**
+   * Group
+   */
+  group: string
+  /**
+   * Models
+   */
+  models: Array<string>
+}
+
+/**
+ * VideoModelGroupsOut
+ *
+ * 接入的出片模型与高清版模型（高清版没开通时为空），以及各组生效的分配（``default`` 在前）。
+ */
+export type VideoModelGroupsOut = {
+  /**
+   * Enhancemodels
+   */
+  enhanceModels: Array<string>
+  /**
+   * Groups
+   */
+  groups: Array<VideoModelGroupOut>
+  /**
+   * Models
+   */
+  models: Array<string>
+}
+
+/**
  * VideoModelsOut
  *
- * 配置允许的视频模型及片段入口已接入的模型能力。``draftModels`` 为其中支持样片的模型列表，未开通样片功能时为空。
+ * 调用者所在组能用的视频模型及片段入口已接入的模型能力。所在组还没有分配视频模型时 ``items``
+ * 为空、``default`` 为 ``null``。``draftModels`` 为其中支持样片的模型列表，未开通样片功能时为空。
  */
 export type VideoModelsOut = {
   /**
@@ -7999,7 +8071,7 @@ export type VideoModelsOut = {
   /**
    * Default
    */
-  default: string
+  default: string | null
   /**
    * Draftmodels
    */
@@ -11389,6 +11461,59 @@ export type SubmitVideoEnhancementGenerationsVideoEnhancementsPostResponses = {
 
 export type SubmitVideoEnhancementGenerationsVideoEnhancementsPostResponse =
   SubmitVideoEnhancementGenerationsVideoEnhancementsPostResponses[keyof SubmitVideoEnhancementGenerationsVideoEnhancementsPostResponses]
+
+export type ListVideoModelGroupsGenerationsVideoModelGroupsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/generations/video-model-groups'
+}
+
+export type ListVideoModelGroupsGenerationsVideoModelGroupsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: VideoModelGroupsOut
+}
+
+export type ListVideoModelGroupsGenerationsVideoModelGroupsGetResponse =
+  ListVideoModelGroupsGenerationsVideoModelGroupsGetResponses[keyof ListVideoModelGroupsGenerationsVideoModelGroupsGetResponses]
+
+export type PutVideoModelGroupGenerationsVideoModelGroupsGroupPutData = {
+  body: VideoModelGroupIn
+  path: {
+    /**
+     * Group
+     */
+    group: string
+  }
+  query?: never
+  url: '/generations/video-model-groups/{group}'
+}
+
+export type PutVideoModelGroupGenerationsVideoModelGroupsGroupPutErrors = {
+  /**
+   * 配置组不存在
+   */
+  404: unknown
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type PutVideoModelGroupGenerationsVideoModelGroupsGroupPutError =
+  PutVideoModelGroupGenerationsVideoModelGroupsGroupPutErrors[keyof PutVideoModelGroupGenerationsVideoModelGroupsGroupPutErrors]
+
+export type PutVideoModelGroupGenerationsVideoModelGroupsGroupPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: VideoModelGroupOut
+}
+
+export type PutVideoModelGroupGenerationsVideoModelGroupsGroupPutResponse =
+  PutVideoModelGroupGenerationsVideoModelGroupsGroupPutResponses[keyof PutVideoModelGroupGenerationsVideoModelGroupsGroupPutResponses]
 
 export type ListVideoModelsGenerationsVideoModelsGetData = {
   body?: never

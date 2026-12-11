@@ -982,12 +982,47 @@ class VideoClipModelOut(CamelModel):
 
 
 class VideoModelsOut(CamelModel):
-    """配置允许的视频模型及片段入口已接入的模型能力。``draftModels`` 为其中支持样片的模型列表，未开通样片功能时为空。"""
+    """调用者所在组能用的视频模型及片段入口已接入的模型能力。所在组还没有分配视频模型时 ``items``
+    为空、``default`` 为 ``null``。``draftModels`` 为其中支持样片的模型列表，未开通样片功能时为空。"""
 
-    default: str
+    default: str | None
     items: list[str]
     clip_models: list[VideoClipModelOut]
     draft_models: list[str]
+
+
+class VideoModelGroupOut(CamelModel):
+    """一个组生效的视频模型分配：库里保存的与当前配置取交集。``group`` 为 ``default`` 表示未分组用户。
+
+    ``models`` 只含仍接入的模型、按配置顺序；``defaultModel`` 不在 ``models`` 中时为 ``null``，此时这组
+    不能出片；``enhanceModel`` 不在接入的高清版模型中（或高清版没开通）时为 ``null``。
+    """
+
+    group: str
+    models: list[str]
+    default_model: str | None
+    enhance_model: str | None
+
+
+class VideoModelGroupsOut(CamelModel):
+    """接入的出片模型与高清版模型（高清版没开通时为空），以及各组生效的分配（``default`` 在前）。"""
+
+    models: list[str]
+    enhance_models: list[str]
+    groups: list[VideoModelGroupOut]
+
+
+class VideoModelGroupIn(CamelModel):
+    """一个组能用的出片模型、默认模型与高清版模型。
+
+    ``models`` 须为接入的出片模型且不重复；有模型时 ``defaultModel`` 必填且是其中之一，一个都不选时
+    ``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的高清版模型，
+    高清版没开通时须为 ``null``。
+    """
+
+    models: list[str]
+    default_model: str | None
+    enhance_model: str | None
 
 
 class ImageModelOut(CamelModel):
@@ -1124,6 +1159,9 @@ __all__ = [
     "VideoEnhanceTierOut",
     "VideoEnhancementsOut",
     "VideoGenerationIn",
+    "VideoModelGroupIn",
+    "VideoModelGroupOut",
+    "VideoModelGroupsOut",
     "VideoModelsOut",
     "VideoShotIn",
     "VideoShotTimelineItemIn",

@@ -15235,9 +15235,132 @@
         "title": "VideoGenerationIn",
         "type": "object"
       },
+      "VideoModelGroupIn": {
+        "additionalProperties": false,
+        "description": "一个组能用的出片模型、默认模型与高清版模型。\n\n``models`` 须为接入的出片模型且不重复；有模型时 ``defaultModel`` 必填且是其中之一，一个都不选时\n``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的高清版模型，\n高清版没开通时须为 ``null``。",
+        "properties": {
+          "defaultModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultmodel"
+          },
+          "enhanceModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enhancemodel"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "defaultModel",
+          "enhanceModel"
+        ],
+        "title": "VideoModelGroupIn",
+        "type": "object"
+      },
+      "VideoModelGroupOut": {
+        "additionalProperties": false,
+        "description": "一个组生效的视频模型分配：库里保存的与当前配置取交集。``group`` 为 ``default`` 表示未分组用户。\n\n``models`` 只含仍接入的模型、按配置顺序；``defaultModel`` 不在 ``models`` 中时为 ``null``，此时这组\n不能出片；``enhanceModel`` 不在接入的高清版模型中（或高清版没开通）时为 ``null``。",
+        "properties": {
+          "defaultModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultmodel"
+          },
+          "enhanceModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enhancemodel"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "models",
+          "defaultModel",
+          "enhanceModel"
+        ],
+        "title": "VideoModelGroupOut",
+        "type": "object"
+      },
+      "VideoModelGroupsOut": {
+        "additionalProperties": false,
+        "description": "接入的出片模型与高清版模型（高清版没开通时为空），以及各组生效的分配（``default`` 在前）。",
+        "properties": {
+          "enhanceModels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Enhancemodels",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/VideoModelGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "enhanceModels",
+          "groups"
+        ],
+        "title": "VideoModelGroupsOut",
+        "type": "object"
+      },
       "VideoModelsOut": {
         "additionalProperties": false,
-        "description": "配置允许的视频模型及片段入口已接入的模型能力。``draftModels`` 为其中支持样片的模型列表，未开通样片功能时为空。",
+        "description": "调用者所在组能用的视频模型及片段入口已接入的模型能力。所在组还没有分配视频模型时 ``items``\n为空、``default`` 为 ``null``。``draftModels`` 为其中支持样片的模型列表，未开通样片功能时为空。",
         "properties": {
           "clipModels": {
             "items": {
@@ -15247,8 +15370,15 @@
             "type": "array"
           },
           "default": {
-            "title": "Default",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
           },
           "draftModels": {
             "items": {
@@ -21920,9 +22050,105 @@
         "summary": "Submit Video Enhancement"
       }
     },
+    "/generations/video-model-groups": {
+      "get": {
+        "description": "列出接入的出片模型与高清版模型（高清版没开通时为空），以及各配置组生效的视频模型分配：\n``default``（未分组用户）在前，其后按部署配置的顺序。",
+        "operationId": "list_video_model_groups_generations_video_model_groups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoModelGroupsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "model:manage"
+            ]
+          },
+          {
+            "BearerToken": [
+              "model:manage"
+            ]
+          }
+        ],
+        "summary": "List Video Model Groups"
+      }
+    },
+    "/generations/video-model-groups/{group}": {
+      "put": {
+        "description": "保存一个配置组能用的出片模型、默认模型与高清版模型，即时生效；返回保存后生效的分配。\n\n``group`` 为 ``default`` 或部署配置中的组名，不存在时 404；分配不合规时 422。",
+        "operationId": "put_video_model_group_generations_video_model_groups__group__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group",
+            "required": true,
+            "schema": {
+              "title": "Group",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoModelGroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoModelGroupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "配置组不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "model:manage"
+            ]
+          },
+          {
+            "BearerToken": [
+              "model:manage"
+            ]
+          }
+        ],
+        "summary": "Put Video Model Group"
+      }
+    },
     "/generations/video-models": {
       "get": {
-        "description": "返回允许的视频模型与默认模型；``clipModels`` 声明片段图生与编辑能力及时长范围；\n``draftModels`` 列出支持样片的模型（未开通样片功能时为空）。",
+        "description": "返回调用者所在组能用的视频模型与默认模型（API key 按其所属用户的组）；所在组还没有分配\n视频模型时 ``items`` 为空、``default`` 为 ``null``，此时出片、编辑与衔接都会 422。\n``clipModels`` 声明片段图生与编辑能力及时长范围；``draftModels`` 列出支持样片的模型（未开通\n样片功能时为空）。所属配置组已不在部署配置中时 409。",
         "operationId": "list_video_models_generations_video_models_get",
         "responses": {
           "200": {

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import ModelGroupSection, RuntimeConfig
+from iclip.domains.generation.infra_sql import SqlVideoModelChoiceStore
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
+from iclip.domains.generation.video_model_groups import VideoModelChoice
 from tests.helpers.pg import connected
 
 MKT: Final = "mkt"
@@ -26,26 +29,41 @@ class GroupBook:
 
 
 def default_only(
-    models: Iterable[str] = (),
     *,
-    video_api_key: str = "vk-test",
     subtitle_api_key: str | None = None,
     music_api_key: str | None = None,
     speech_api_key: str | None = None,
 ) -> ModelGroups:
-    """只有 ``default`` 组、人人都在默认组的 ``ModelGroups``；``models`` 里的产品模型名原样作该组的
-    model_id。"""
+    """只有 ``default`` 组、人人都在默认组的 ``ModelGroups``。"""
 
     return ModelGroups(
         ModelGroup(
             name=DEFAULT,
-            video_api_key=video_api_key,
-            video_models={model: model for model in models},
             subtitle_api_key=subtitle_api_key,
             music_api_key=music_api_key,
             speech_api_key=speech_api_key,
         ),
         group_of=GroupBook(),
+    )
+
+
+async def assign_video_models(
+    engine: AsyncEngine,
+    models: Sequence[str],
+    *,
+    group: str = DEFAULT,
+    default: str | None = None,
+    enhance: str | None = None,
+) -> None:
+    """直接存一个组的视频模型分配（不校验）；``default`` 不给时取 ``models`` 的第一个。"""
+
+    await SqlVideoModelChoiceStore(engine).save(
+        VideoModelChoice(
+            group=group,
+            models=tuple(models),
+            default=default if default is not None else (models[0] if models else None),
+            enhance=enhance,
+        )
     )
 
 
@@ -56,12 +74,7 @@ def with_model_groups(config: RuntimeConfig, names: Sequence[str]) -> RuntimeCon
         update={
             "model_groups": {
                 **(config.model_groups or {}),
-                **{
-                    name: ModelGroupSection(
-                        video_api_key_env=f"VIDEO_API_KEY_{name.upper()}", video_models={}
-                    )
-                    for name in names
-                },
+                **{name: ModelGroupSection() for name in names},
             }
         }
     )
@@ -80,6 +93,7 @@ async def set_model_group_in_db(pg_url: str, user_id: str, group: str | None) ->
 __all__ = [
     "MKT",
     "GroupBook",
+    "assign_video_models",
     "default_only",
     "set_model_group_in_db",
     "with_model_groups",

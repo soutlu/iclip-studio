@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from iclip.common.errors import NotFound, ValidationFailed
 from iclip.domains.generation.api import create_generations_router
-from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.models import (
     STATUS_FAILED,
     STATUS_PENDING,
@@ -29,6 +29,7 @@ from iclip.domains.generation.schemas import (
     VideoTransitionRequest,
 )
 from iclip.domains.generation.stored_requests import GenerationRequest
+from iclip.domains.generation.video_model_groups import VideoModelGroups
 from iclip.domains.identity.acting import ActAs
 from iclip.domains.identity.infra_sql import SqlUserRepository
 from iclip.domains.identity.public import Principal
@@ -59,9 +60,15 @@ def query_client(engine: AsyncEngine, owner: uuid.UUID) -> httpx.AsyncClient:
     )
     app = app_with_principal(principal)
     act_as = ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False)))
+    unassigned = VideoModelGroups(
+        SqlVideoModelChoiceStore(engine), models=(), enhance_models=(), named_groups=()
+    )
     app.include_router(
         create_generations_router(
-            film_image_service(engine), act_as=act_as, takeaways=IgnoredTakeaways()
+            film_image_service(engine),
+            act_as=act_as,
+            takeaways=IgnoredTakeaways(),
+            video_models=unassigned,
         )
     )
     return make_client(app)

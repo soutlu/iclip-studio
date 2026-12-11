@@ -213,8 +213,8 @@ async def test_dubbing_records_owners_model_group(engine: AsyncEngine) -> None:
         return current_group if user_id == me.user_id else None
 
     groups = ModelGroups(
-        ModelGroup(name="default", video_api_key="vk-default", video_models={}),
-        (ModelGroup(name="mkt", video_api_key="vk-mkt", video_models={}),),
+        ModelGroup(name="default"),
+        (ModelGroup(name="mkt"),),
         group_of=group_of,
     )
     world = await build_world(engine, [take], dubbing=FAKE_DUBBING_PROVIDER, model_groups=groups)

@@ -38,14 +38,9 @@ FULL = (
     + MEDIA.replace(
         "allowed_models: [seedance, seedance-other]",
         "allowed_models: [seedance, seedance-other]\n    draft_complete_url: https://video.example.test/draft/complete\n"
-        "    enhance:\n      submit_url: https://video.example.test/enhance\n      model: video-enhance\n      resolutions: [1080p]",
+        "    enhance:\n      submit_url: https://video.example.test/enhance\n      models: [video-enhance]\n      resolutions: [1080p]",
     )
-    + groups(
-        DEFAULT_GROUP.replace(
-            "seedance-other: default-seedance-other\n",
-            "seedance-other: default-seedance-other\n      video-enhance: default-enhance\n",
-        )
-    )
+    + groups(DEFAULT_GROUP)
     + "\nfinal_cut:\n  render_url: http://render:8080/\n  preview_origin: https://preview.example.test/\n"
 )
 RENDER_YAML = "\nfinal_cut:\n  render_url: http://render:8080\n"
@@ -100,10 +95,16 @@ def test_every_address_and_name_is_read_from_the_config_file(
         full.media_generation.video_submit_url,
         full.media_generation.video_draft_complete_url,
         full.media_generation.video_enhance.submit_url,
+        full.media_generation.video_allowed_models,
+        full.media_generation.video_enhance.models,
+        full.media_generation.video_api_key,
     ) == (
         "https://video.example.test/generate",
         "https://video.example.test/draft/complete",
         "https://video.example.test/enhance",
+        ("seedance", "seedance-other"),
+        ("video-enhance",),
+        "vk",
     )
     assert [m.api_base for m in full.media_generation.image_models] == [
         "https://image.example.test/gateway/nano-banana-pro",
@@ -147,9 +148,9 @@ def test_every_address_and_name_is_read_from_the_config_file(
             id="no-allowed-models",
         ),
         pytest.param(
-            VALID + MEDIA.replace("[seedance, seedance-other]", "[other]"),
-            "model",
-            id="default-model-not-allowed",
+            VALID + MEDIA.replace("[seedance, seedance-other]", "[seedance, seedance]"),
+            r"video\.allowed_models 不能重复",
+            id="duplicate-allowed-models",
         ),
         pytest.param(
             VALID + MEDIA.replace("[seedance, seedance-other]", "[seedance, '   ']"),
@@ -183,9 +184,25 @@ def test_every_address_and_name_is_read_from_the_config_file(
             with_enhance(ENHANCE.replace("fps: 30", "fps: 90")), "fps", id="enhance-fps-too-high"
         ),
         pytest.param(
-            with_enhance(ENHANCE.replace("model: video-enhance", "model: ''")),
-            "model",
+            with_enhance(ENHANCE.replace("[video-enhance, video-enhance-pro]", "[]")),
+            "models",
+            id="enhance-no-models",
+        ),
+        pytest.param(
+            with_enhance(
+                ENHANCE.replace("[video-enhance, video-enhance-pro]", "[video-enhance, '']")
+            ),
+            "models",
             id="enhance-blank-model",
+        ),
+        pytest.param(
+            with_enhance(
+                ENHANCE.replace(
+                    "[video-enhance, video-enhance-pro]", "[video-enhance, video-enhance]"
+                )
+            ),
+            r"enhance\.models 不能重复",
+            id="enhance-duplicate-models",
         ),
         pytest.param(MEDIA_ON + "  speech: {url: ''}\n", "url", id="speech-blank-url"),
         pytest.param(

@@ -36,15 +36,12 @@ MANIFEST = (
     "QWEN_SUBTITLE_API_KEY",
     "QWEN_MUSIC_API_KEY",
     "QWEN_SPEECH_API_KEY",
-    "VIDEO_API_KEY_DEFAULT",
     "ASR_KEY_DEFAULT",
     "MUSIC_KEY_DEFAULT",
     "SPEECH_KEY_DEFAULT",
-    "VIDEO_API_KEY_MKT",
     "QWEN_SUBTITLE_API_KEY_MKT",
     "QWEN_MUSIC_API_KEY_MKT",
     "QWEN_SPEECH_API_KEY_MKT",
-    "VIDEO_API_KEY_ECOM",
     "RUNTIME_INTERNAL_TOKEN",
     "RUNTIME_APP_KEY",
 )
@@ -81,7 +78,6 @@ media_generation:
   video:
     submit_url: https://video.example.test/generate
     status_base_url: https://video.example.test/tasks
-    model: seedance
     allowed_models: [seedance, seedance-other]
   image:
     api_base: https://image.example.test/gateway
@@ -101,30 +97,18 @@ media_generation:
 """
 
 DEFAULT_GROUP = """  default:
-    video_api_key_env: VIDEO_API_KEY_DEFAULT
     subtitle_api_key_env: ASR_KEY_DEFAULT
     music_api_key_env: MUSIC_KEY_DEFAULT
     speech_api_key_env: SPEECH_KEY_DEFAULT
-    video_models:
-      seedance: default-seedance
-      seedance-other: default-seedance-other
 """
 
 MKT_GROUP = """  mkt:
-    video_api_key_env: VIDEO_API_KEY_MKT
     subtitle_api_key_env: QWEN_SUBTITLE_API_KEY_MKT
     music_api_key_env: QWEN_MUSIC_API_KEY_MKT
     speech_api_key_env: QWEN_SPEECH_API_KEY_MKT
-    video_models:
-      seedance: mkt-seedance
-      seedance-other: mkt-seedance-other
 """
 
-ECOM_GROUP = """  ecom:
-    video_api_key_env: VIDEO_API_KEY_ECOM
-    video_models:
-      seedance: ecom-seedance
-      seedance-other: ecom-seedance-other
+ECOM_GROUP = """  ecom: {}
 """
 
 
@@ -135,12 +119,12 @@ def groups(*entries: str) -> str:
 DEFAULT = groups(DEFAULT_GROUP)
 GROUPS = groups(DEFAULT_GROUP, MKT_GROUP, ECOM_GROUP)
 MEDIA_ON = VALID + OBJECT_STORE + MEDIA
-MEDIA_KEYS = {**OBJECT_STORE_KEYS, "VIDEO_API_KEY_DEFAULT": "vk-default"}
+MEDIA_KEYS = {**OBJECT_STORE_KEYS, "VIDEO_API_KEY": "vk"}
 
 ENHANCE = """
     enhance:
       submit_url: https://video.example.test/enhance
-      model: video-enhance
+      models: [video-enhance, video-enhance-pro]
       resolutions: [1080p, 720p]
       fps: 30"""
 

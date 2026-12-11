@@ -86,6 +86,7 @@ from iclip.domains.generation.schemas import (
 )
 from iclip.domains.generation.segment_end import check_segment_end, exceeds_source
 from iclip.domains.generation.stored_requests import GenerationRequest
+from iclip.domains.generation.video_model_groups import GroupVideoModels, VideoModelGroups
 from iclip.domains.identity.public import Principal, visible_owner_incl_act_as
 from iclip.platform.media.errors import MediaError
 from iclip.platform.object_store.layout import MEDIA_PATHS
@@ -109,7 +110,9 @@ class ProviderTarget:
 
 @dataclass(frozen=True, slots=True)
 class VideoEnhanceSpec:
-    model: str
+    """高清版规格；``models`` 为接入的全部高清版模型，各组用哪个由分配决定。"""
+
+    models: tuple[str, ...]
     resolutions: tuple[VideoEnhanceResolution, ...]
     fps: int | None
 
@@ -133,8 +136,7 @@ class GenerationService:
         *,
         video_provider_name: str,
         compose_provider_name: str,
-        video_default_model: str,
-        video_allowed_models: tuple[str, ...],
+        video_models: VideoModelGroups,
         image_models: Mapping[str, ImageModelSpec],
         image_default_model: str,
         clear_completion: ClearCompletion,
@@ -158,8 +160,7 @@ class GenerationService:
         self._queue = queue
         self._video_provider_name = video_provider_name
         self._compose_provider_name = compose_provider_name
-        self._video_default_model = video_default_model
-        self._video_allowed_models = video_allowed_models
+        self._video_models = video_models
         self._image_models = image_models
         self._image_default_model = image_default_model
         self._clear_completion = clear_completion
@@ -181,7 +182,7 @@ class GenerationService:
     async def submit_video(self, principal: Principal, request: VideoGenerationIn) -> GenerationJob:
         """受理一次出片；传进来的是 ``VideoTrialRequest`` 时记成试生成，别的都一样。"""
 
-        self._require_video_model(request.model)
+        model_group = await self._video_model_group(principal, request.model)
         _require_user_name(request.user_name)
         if request.reference_ids:
             unlisted = await self._references.unlisted(request.reference_ids)
@@ -189,9 +190,6 @@ class GenerationService:
                 raise ValidationFailed(
                     f"reference_ids 中以下参考不存在于资料库或已移除：{'、'.join(map(str, unlisted))}"
                 )
-        model_group, upstream_model = await self._model_groups.video_model_of(
-            principal.user_id, request.model
-        )
         return await self._accept(
             principal,
             request,
@@ -201,11 +199,11 @@ class GenerationService:
             metadata=request.metadata,
             shot_index=request.shot_index,
             model_group=model_group,
-            upstream_model=upstream_model,
+            upstream_model=request.model,
         )
 
     async def submit_video_edit(self, principal: Principal, request: VideoEditIn) -> GenerationJob:
-        self._require_video_model(request.model)
+        model_group = await self._video_model_group(principal, request.model)
         clip_spec = clip_model(request.model)
         if clip_spec is None:
             raise ValidationFailed(f"{request.model} 尚未接入片段生成")
@@ -271,9 +269,6 @@ class GenerationService:
             range_start_ms=request.range_start_ms,
             range_end_ms=request.range_end_ms,
         )
-        model_group, upstream_model = await self._model_groups.video_model_of(
-            principal.user_id, request.model
-        )
         return await self._accept(
             principal,
             edit,
@@ -285,14 +280,14 @@ class GenerationService:
             root_job_id=base.root_job_id or base.id,
             source_job_id=base.id,
             model_group=model_group,
-            upstream_model=upstream_model,
+            upstream_model=request.model,
             job_id=job_id,
         )
 
     async def submit_video_transition(
         self, principal: Principal, request: VideoTransitionIn
     ) -> GenerationJob:
-        self._require_video_model(request.model)
+        model_group = await self._video_model_group(principal, request.model)
         clip_spec = clip_model(request.model)
         if clip_spec is None:
             raise ValidationFailed(f"{request.model} 尚未接入片段生成")
@@ -388,9 +383,6 @@ class GenerationService:
             right_job_id=right.id,
             right_start_ms=request.right_start_ms,
         )
-        model_group, upstream_model = await self._model_groups.video_model_of(
-            principal.user_id, request.model
-        )
         return await self._accept(
             principal,
             transition,
@@ -402,7 +394,7 @@ class GenerationService:
             root_job_id=left.root_job_id or left.id,
             source_job_id=left.id,
             model_group=model_group,
-            upstream_model=upstream_model,
+            upstream_model=request.model,
             job_id=job_id,
         )
 
@@ -541,9 +533,18 @@ class GenerationService:
             _logger.warning("受理时探不出时长", what=what, job_id=job_id, error=str(exc))
             raise ValidationFailed(f"无法读取{what}时长，请稍后重试") from exc
 
-    def _require_video_model(self, model: str) -> None:
-        if model not in self._video_allowed_models:
-            raise ValidationFailed(f"视频生成仅支持模型 {'、'.join(self._video_allowed_models)}")
+    async def _video_model_group(self, principal: Principal, model: str) -> str | None:
+        """按属主所在组生效的分配核对出片模型，返回记进记录的组名（默认组为 ``None``）。"""
+
+        group = await self._model_groups.group_of(principal.user_id)
+        assigned = await self._video_models.of(group)
+        if not assigned.ready:
+            raise ValidationFailed("所在组还没有分配视频模型，请联系管理员")
+        if model not in assigned.models:
+            raise ValidationFailed(
+                f"当前账号不能使用视频模型 {model}，可用模型：{'、'.join(assigned.models)}"
+            )
+        return group
 
     async def submit_image(self, principal: Principal, request: ImageGenerationIn) -> GenerationJob:
         _require_user_name(request.user_name)
@@ -855,13 +856,14 @@ class GenerationService:
                 return existing
         if request.user_name is None:
             raise ValidationFailed("user_name 必填")
-        model_group, upstream_model = await self._model_groups.video_model_of(
-            principal.user_id, enhance.model
-        )
+        model_group = await self._model_groups.group_of(principal.user_id)
+        model = (await self._video_models.of(model_group)).enhance
+        if model is None:
+            raise ValidationFailed("所在组没有分配高清版模型，请联系管理员")
         return await self._queue_new(
             _pending_job(
                 VideoEnhanceRequest(
-                    model=enhance.model,
+                    model=model,
                     resolution=request.resolution,
                     fps=enhance.fps,
                     video_url=source.output.url,
@@ -876,7 +878,7 @@ class GenerationService:
                 shot_index=source.shot_index,
                 source_job_id=source.id,
                 model_group=model_group,
-                upstream_model=upstream_model,
+                upstream_model=model,
             )
         )
 
@@ -975,11 +977,20 @@ class GenerationService:
         channel = request.channel or (spec.channels[0] if spec.channels else None)
         return request.model_copy(update={"model": model, "channel": channel}), model
 
-    def video_models(self) -> VideoModelsOut:
-        clips = [(model, clip_model(model)) for model in self._video_allowed_models]
+    async def video_models(self, principal: Principal) -> VideoModelsOut:
+        """调用者所在组能用的出片模型。"""
+
+        group = await self._model_groups.group_of(principal.user_id)
+        return self.video_models_of(await self._video_models.of(group))
+
+    def video_models_of(self, assigned: GroupVideoModels) -> VideoModelsOut:
+        """按一个组生效的分配列出出片模型；组还不能出片时 ``items`` 为空、``default`` 为 ``None``。"""
+
+        items = assigned.models if assigned.ready else ()
+        clips = [(model, clip_model(model)) for model in items]
         return VideoModelsOut(
-            default=self._video_default_model,
-            items=list(self._video_allowed_models),
+            default=assigned.default,
+            items=list(items),
             clip_models=[clip.spec for _, clip in clips if clip is not None],
             draft_models=[
                 model for model, clip in clips if self._drafts and clip is not None and clip.draft

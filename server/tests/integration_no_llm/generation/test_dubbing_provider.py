@@ -149,8 +149,8 @@ async def _nobody_is_grouped(_user_id: uuid.UUID) -> str | None:
 
 
 GROUPS = ModelGroups(
-    ModelGroup(name="default", video_api_key="vk-default", video_models={}, speech_api_key="dub"),
-    (ModelGroup(name="mkt", video_api_key="vk-mkt", video_models={}, speech_api_key="dub-mkt"),),
+    ModelGroup(name="default", speech_api_key="dub"),
+    (ModelGroup(name="mkt", speech_api_key="dub-mkt"),),
     group_of=_nobody_is_grouped,
 )
 

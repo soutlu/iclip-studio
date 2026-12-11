@@ -24,6 +24,7 @@ APP_TABLES = (
     "iclip.tasks",
     "iclip.task_assignees",
     "iclip.generation_jobs",
+    "iclip.group_video_models",
     "iclip.media_uploads",
     "iclip.tracking_events",
     "iclip.inspiration_videos",

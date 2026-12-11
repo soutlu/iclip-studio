@@ -31,6 +31,9 @@ from iclip.domains.generation.schemas import (
     VideoEnhancementsOut,
     VideoEnhanceTierOut,
     VideoGenerationIn,
+    VideoModelGroupIn,
+    VideoModelGroupOut,
+    VideoModelGroupsOut,
     VideoModelsOut,
     VideoSubmitOut,
     VideoTaskOut,
@@ -39,6 +42,7 @@ from iclip.domains.generation.schemas import (
     video_task_out,
 )
 from iclip.domains.generation.service import GenerationService
+from iclip.domains.generation.video_model_groups import GroupVideoModels, VideoModelGroups
 from iclip.domains.identity.public import (
     ActAs,
     Principal,
@@ -49,7 +53,11 @@ from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 
 
 def create_generations_router(
-    service: GenerationService, *, act_as: ActAs, takeaways: ProgramTakeaways
+    service: GenerationService,
+    *,
+    act_as: ActAs,
+    takeaways: ProgramTakeaways,
+    video_models: VideoModelGroups,
 ) -> APIRouter:
     router = APIRouter(prefix="/generations")
 
@@ -375,10 +383,49 @@ def create_generations_router(
     async def list_video_models(
         principal: Annotated[Principal, require_permission("generation:read")],
     ) -> VideoModelsOut:
-        """返回允许的视频模型与默认模型；``clipModels`` 声明片段图生与编辑能力及时长范围；
-        ``draftModels`` 列出支持样片的模型（未开通样片功能时为空）。"""
+        """返回调用者所在组能用的视频模型与默认模型（API key 按其所属用户的组）；所在组还没有分配
+        视频模型时 ``items`` 为空、``default`` 为 ``null``，此时出片、编辑与衔接都会 422。
+        ``clipModels`` 声明片段图生与编辑能力及时长范围；``draftModels`` 列出支持样片的模型（未开通
+        样片功能时为空）。所属配置组已不在部署配置中时 409。"""
 
-        return service.video_models()
+        return await service.video_models(principal)
+
+    @router.get("/video-model-groups", response_model=VideoModelGroupsOut)
+    async def list_video_model_groups(
+        _: Annotated[Principal, require_permission("model:manage")],
+    ) -> VideoModelGroupsOut:
+        """列出接入的出片模型与高清版模型（高清版没开通时为空），以及各配置组生效的视频模型分配：
+        ``default``（未分组用户）在前，其后按部署配置的顺序。"""
+
+        return VideoModelGroupsOut(
+            models=list(video_models.models),
+            enhance_models=list(video_models.enhance_models),
+            groups=[_group_out(assigned) for assigned in await video_models.all()],
+        )
+
+    @router.put(
+        "/video-model-groups/{group}",
+        response_model=VideoModelGroupOut,
+        responses={404: {"description": "配置组不存在"}},
+    )
+    async def put_video_model_group(
+        group: str,
+        body: VideoModelGroupIn,
+        _: Annotated[Principal, require_permission("model:manage")],
+    ) -> VideoModelGroupOut:
+        """保存一个配置组能用的出片模型、默认模型与高清版模型，即时生效；返回保存后生效的分配。
+
+        ``group`` 为 ``default`` 或部署配置中的组名，不存在时 404；分配不合规时 422。
+        """
+
+        return _group_out(
+            await video_models.assign(
+                group,
+                models=body.models,
+                default=body.default_model,
+                enhance=body.enhance_model,
+            )
+        )
 
     @router.get("/image-models", response_model=ImageModelsOut)
     async def list_image_models(
@@ -456,6 +503,15 @@ def create_generations_router(
         return await envelope(job)
 
     return router
+
+
+def _group_out(assigned: GroupVideoModels) -> VideoModelGroupOut:
+    return VideoModelGroupOut(
+        group=assigned.group,
+        models=list(assigned.models),
+        default_model=assigned.default,
+        enhance_model=assigned.enhance,
+    )
 
 
 def _sent_by_program(request: Request) -> bool:

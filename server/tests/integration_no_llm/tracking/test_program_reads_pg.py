@@ -46,7 +46,7 @@ from tests.helpers.generation_world import (
 
 READ = "generation:read"
 WEB_PAGE = {"Sec-Fetch-Site": "same-origin"}
-ENHANCE = VideoEnhanceSpec(model="video-enhance", resolutions=("1080p",), fps=30)
+ENHANCE = VideoEnhanceSpec(models=("video-enhance",), resolutions=("1080p",), fps=30)
 NOW = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 
 Row = tuple[str, uuid.UUID, uuid.UUID | None, uuid.UUID, uuid.UUID | None]

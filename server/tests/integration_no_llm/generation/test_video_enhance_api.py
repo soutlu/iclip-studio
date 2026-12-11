@@ -39,7 +39,7 @@ from tests.helpers.generation_world import (
     seed_job,
 )
 
-ENHANCE = VideoEnhanceSpec(model="video-enhance", resolutions=("1080p", "720p"), fps=30)
+ENHANCE = VideoEnhanceSpec(models=("video-enhance",), resolutions=("1080p", "720p"), fps=30)
 URL = "/generations/video-enhancements"
 NOW = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
 

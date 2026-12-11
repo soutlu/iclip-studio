@@ -57,6 +57,7 @@ from iclip.domains.generation.service import (
 )
 from iclip.domains.generation.subtitles import SUBTITLE_MODEL, QwenSubtitleProvider
 from iclip.domains.generation.video import HttpVideoProvider, VideoProviderSettings
+from iclip.domains.generation.video_model_groups import VideoModelChoiceStore, VideoModelGroups
 from iclip.domains.identity.public import ActAs
 from iclip.platform.media.codec import MediaCodec
 from iclip.platform.media.probe import probe_remote_duration_ms
@@ -103,8 +104,8 @@ def build_generation_module(
     lineage: ConversationLineage,
     references: ReferenceAssets,
     video: VideoProviderSettings,
-    video_default_model: str,
-    video_allowed_models: tuple[str, ...],
+    video_models: tuple[str, ...],
+    video_model_choices: VideoModelChoiceStore,
     image_models: Sequence[ImageModelConfig],
     image_default_model: str,
     image_env: str,
@@ -146,9 +147,14 @@ def build_generation_module(
         concurrency=settings.compose_concurrency,
     )
     record_of = partial(repo.get, owner=None)
+    video_model_groups = VideoModelGroups(
+        video_model_choices,
+        models=video_models,
+        enhance_models=() if video_enhance is None else video_enhance.models,
+        named_groups=model_groups.names,
+    )
     video_provider = HttpVideoProvider(
         video,
-        model_groups=model_groups,
         edit_references=EditReferenceCutter(
             processor,
             report_stage=report_stage,
@@ -243,8 +249,7 @@ def build_generation_module(
         queue,
         video_provider_name=video_provider.name,
         compose_provider_name=compose_provider.name,
-        video_default_model=video_default_model,
-        video_allowed_models=video_allowed_models,
+        video_models=video_model_groups,
         image_models={name: IMAGE_MODEL_SPECS[name] for name in declared},
         image_default_model=image_default_model,
         clear_completion=clear_completion,
@@ -261,7 +266,11 @@ def build_generation_module(
         model_groups=model_groups,
     )
     return GenerationModule(
-        routers=(create_generations_router(service, act_as=act_as, takeaways=takeaways),),
+        routers=(
+            create_generations_router(
+                service, act_as=act_as, takeaways=takeaways, video_models=video_model_groups
+            ),
+        ),
         service=service,
         queue=queue,
         image_models=frozenset(declared),

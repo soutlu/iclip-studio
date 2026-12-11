@@ -91,7 +91,7 @@ from iclip.domains.conversations.service import (
     CollectionInfo,
     ConversationActivity,
 )
-from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
 from iclip.domains.generation.models import InFlightPhase
 from iclip.domains.generation.module import (
@@ -114,6 +114,7 @@ from iclip.domains.generation.schemas import KIND_VIDEO
 from iclip.domains.generation.service import ClearCompletion, SettledRecords, VideoEnhanceSpec
 from iclip.domains.generation.speech import QwenSpeechSynthesizer
 from iclip.domains.generation.video import VideoProviderSettings
+from iclip.domains.generation.video_model_groups import VideoModelChoiceStore
 from iclip.domains.identity.accounts import CookieAuthSettings
 from iclip.domains.identity.infra_sql import DB_SCHEMA
 from iclip.domains.identity.middleware import (
@@ -264,8 +265,6 @@ def _qwen_service(resolved: ResolvedQwenService | None) -> QwenServiceConfig | N
 def _model_group(resolved: ResolvedMediaModelGroup) -> ModelGroup:
     return ModelGroup(
         name=resolved.name,
-        video_api_key=resolved.video_api_key,
-        video_models=resolved.video_models,
         subtitle_api_key=resolved.subtitle_api_key,
         music_api_key=resolved.music_api_key,
         speech_api_key=resolved.speech_api_key,
@@ -285,6 +284,7 @@ def _dubbing(resolved: ResolvedQwenService | None) -> DubbingSetup | None:
 def _generation_module(
     settings: ResolvedMediaGeneration,
     repo: GenerationRepository,
+    video_model_choices: VideoModelChoiceStore,
     *,
     act_as: ActAs,
     clear_completion: ClearCompletion,
@@ -311,16 +311,17 @@ def _generation_module(
         video=VideoProviderSettings(
             submit_url=settings.video_submit_url,
             status_base_url=settings.video_status_base_url,
+            api_key=settings.video_api_key,
             enhance_submit_url=None if enhance is None else enhance.submit_url,
             draft_complete_url=settings.video_draft_complete_url,
         ),
         video_enhance=None
         if enhance is None
         else VideoEnhanceSpec(
-            model=enhance.model, resolutions=enhance.resolutions, fps=enhance.fps
+            models=enhance.models, resolutions=enhance.resolutions, fps=enhance.fps
         ),
-        video_default_model=settings.video_model,
-        video_allowed_models=settings.video_allowed_models,
+        video_models=settings.video_allowed_models,
+        video_model_choices=video_model_choices,
         image_models=tuple(
             ImageModelConfig(
                 name=model.name,
@@ -570,6 +571,7 @@ def build_app(
         generation = _generation_module(
             settings.media_generation,
             generation_repo,
+            SqlVideoModelChoiceStore(active_engine),
             act_as=identity.act_as,
             clear_completion=clear_conversation_completion,
             takeaways=tracking.service,
