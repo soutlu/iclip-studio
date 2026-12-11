@@ -23,6 +23,7 @@ from tests.helpers.film import EXPECTED, FILM, GENERATED, RUN, SHOE_FRONT, run_o
 from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import film_image_service, image_request, make_job
 from tests.helpers.media_probe import ScriptedProbe
+from tests.helpers.model_groups import assign_video_models
 
 GENERATED_SCENE = "https://cdn.test/scene-generated.png"
 NO_SCENE = RUN.replace('  <use output="scene.image" image={scene-v1}/>\n', "")
@@ -83,7 +84,10 @@ async def _page(
         await store.write(namespace, path, content)
     probe = ScriptedProbe()
     repo = SqlGenerationRepository(engine)
-    generation = film_image_service(engine, image_models=image_models) if with_generation else None
+    generation = None
+    if with_generation:
+        generation = film_image_service(engine, image_models=image_models)
+        await assign_video_models(engine, ["vendor-a-seedance-2-5"])
     adapter = ConversationFilmAdapter(store=store, probe=probe, generation=generation)
     return _Page(adapter, store, probe, repo, owner_id, principal, conversation, namespace)
 
