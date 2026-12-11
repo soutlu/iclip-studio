@@ -10,7 +10,6 @@ from tests.unit.config.fixtures import (
     DEFAULT,
     DEFAULT_GROUP,
     ECOM_GROUP,
-    ENHANCE,
     GROUPS,
     MEDIA_ON,
     MKT_GROUP,
@@ -152,54 +151,6 @@ def test_enhance_lists_every_enhance_model_in_order(tmp_path: Path) -> None:
     ).media_generation
     assert media is not None and media.video_enhance is not None
     assert media.video_enhance.models == ("video-enhance", "video-enhance-pro")
-
-
-@pytest.mark.parametrize(
-    ("content", "match"),
-    [
-        pytest.param(
-            MEDIA_ON.replace(
-                "    allowed_models: [seedance, seedance-other]",
-                "    model: seedance\n    allowed_models: [seedance, seedance-other]",
-            )
-            + GROUPS,
-            r"media_generation\.video\.model 已废弃：默认出片模型改在设置页为每个组选择",
-            id="video-model",
-        ),
-        pytest.param(
-            with_enhance(
-                ENHANCE.replace(
-                    "      models: [video-enhance, video-enhance-pro]\n",
-                    "      model: video-enhance\n",
-                )
-            )
-            + GROUPS,
-            r"media_generation\.video\.enhance\.model 已废弃：改用 "
-            r"media_generation\.video\.enhance\.models",
-            id="enhance-model",
-        ),
-        pytest.param(
-            MEDIA_ON
-            + GROUPS.replace("  mkt:\n", "  mkt:\n    video_api_key_env: VIDEO_API_KEY_MKT\n"),
-            r"model_groups\.mkt\.video_api_key_env 已废弃：视频网关密钥统一取自 \.env 的 VIDEO_API_KEY",
-            id="group-video-key",
-        ),
-        pytest.param(
-            MEDIA_ON
-            + GROUPS.replace(
-                "  default:\n", "  default:\n    video_models:\n      seedance: seedance\n"
-            ),
-            r"model_groups\.default\.video_models 已废弃：接入的出片模型写在 "
-            r"media_generation\.video\.allowed_models.*设置页分配",
-            id="group-video-models",
-        ),
-    ],
-)
-def test_retired_video_settings_are_refused_saying_where_they_moved(
-    tmp_path: Path, content: str, match: str
-) -> None:
-    with pytest.raises(ValidationError, match=match):
-        load_runtime_config(write(tmp_path, content))
 
 
 @pytest.mark.parametrize(

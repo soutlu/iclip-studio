@@ -66,12 +66,6 @@ _RETIRED_SECTIONS: Final[Mapping[str, str]] = {
     "video": "视频理解已由运行时固定注册，模型固化在代码中，凭证复用管理后台的火山方舟供应商",
 }
 
-_RETIRED_VIDEO_GROUP_KEYS: Final[Mapping[str, str]] = {
-    "video_api_key_env": "视频网关密钥统一取自 .env 的 VIDEO_API_KEY",
-    "video_models": "接入的出片模型写在 media_generation.video.allowed_models（填网关 model_id），"
-    "各组能用的模型在设置页分配",
-}
-
 
 class ConfigSection(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -407,47 +401,6 @@ class RuntimeConfig(BaseSettings):
             raise ValueError(
                 "shot_video 配置段的出图重试策略已迁移至运行时配置文件（configs/runtime.yaml 的 "
                 "plugins.config.shot_video），后端配置请仅保留 shot_video: {}"
-            )
-        return data
-
-    @model_validator(mode="before")
-    @classmethod
-    def _no_retired_video_settings(cls, data: Any) -> Any:
-        if not isinstance(data, Mapping):
-            return data
-        sections: Mapping[str, Any] = data
-        retired: list[tuple[str, str]] = []
-        media = sections.get("media_generation")
-        video = media.get("video") if isinstance(media, Mapping) else None
-        if isinstance(video, Mapping):
-            if "model" in video:
-                retired.append(
-                    ("media_generation.video.model", "默认出片模型改在设置页为每个组选择")
-                )
-            enhance = video.get("enhance")
-            if isinstance(enhance, Mapping) and "model" in enhance:
-                retired.append(
-                    (
-                        "media_generation.video.enhance.model",
-                        "改用 media_generation.video.enhance.models 列出接入的全部高清版模型",
-                    )
-                )
-        groups = sections.get("model_groups")
-        if isinstance(groups, Mapping):
-            for name, group in groups.items():
-                if not isinstance(group, Mapping):
-                    continue
-                retired.extend(
-                    (f"model_groups.{name}.{key}", moved_to)
-                    for key, moved_to in _RETIRED_VIDEO_GROUP_KEYS.items()
-                    if key in group
-                )
-        if retired:
-            raise ValueError(
-                "\n".join(
-                    f"{path} 已废弃：{moved_to}，请将其从配置文件中移除"
-                    for path, moved_to in retired
-                )
             )
         return data
 
