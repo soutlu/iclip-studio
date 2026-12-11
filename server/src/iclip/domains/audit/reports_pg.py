@@ -122,16 +122,11 @@ _ACTIVE_CYCLES: Final = f"""
     ),
     cycle_spans AS (
         SELECT y.conversation_id,
-               greatest(i.s, y.started_at) AS s,
-               least(i.e, y.delivered_at) AS e
+               greatest(a.started_at, y.started_at) AS s,
+               least(a.ended_at, y.delivered_at) AS e
         FROM cycles y
-        JOIN (
-            SELECT a.conversation_id, a.started_at AS s, a.ended_at AS e FROM agent_runs a
-            UNION ALL
-            SELECT v.conversation_id, v.created_at, COALESCE(v.finished_at, v.created_at)
-            FROM videos v
-        ) i ON i.conversation_id = y.conversation_id
-        WHERE i.s <= y.delivered_at AND i.e >= y.started_at
+        JOIN agent_runs a ON a.conversation_id = y.conversation_id
+        WHERE a.started_at <= y.delivered_at AND a.ended_at >= y.started_at
     ),
     cycle_reach AS (
         SELECT z.conversation_id, z.s, z.e,
@@ -152,7 +147,7 @@ _ACTIVE_CYCLES: Final = f"""
         GROUP BY l.conversation_id, l.island
     )
     SELECT y.conversation_id, y.user_name, y.task_id, y.started_at, y.delivered_at,
-           COALESCE(sum(extract(epoch FROM w.span)), 0) AS active_seconds
+           sum(extract(epoch FROM w.span)) AS active_seconds
     FROM cycles y
     LEFT JOIN island_spans w ON w.conversation_id = y.conversation_id
     GROUP BY y.conversation_id, y.user_name, y.task_id, y.started_at, y.delivered_at"""

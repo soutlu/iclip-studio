@@ -88,13 +88,19 @@ async def plant_sortable(
         await take(e4, 2, created[3], 1, STATUS_FAILED)
         await take(e4, 2, created[3] + timedelta(minutes=1), 2)
         await take(e6, 1, created[5], 1, STATUS_FAILED)
-        for conversation_id, at in ((e3, created[2]), (e5, created[4])):
+        # e1 runs 3 of its 10 video minutes and e2 runs 10 before a delivery at +22; e4 never runs.
+        for conversation_id, at, length in (
+            (e1, created[0], 3),
+            (e2, created[1], 10),
+            (e3, created[2], 1),
+            (e5, created[4], 1),
+        ):
             start = at + timedelta(minutes=1)
             await plant.turn(
                 conversation_id,
                 user_name=SARA,
                 started_at=start,
-                ended_at=start + timedelta(minutes=1),
+                ended_at=start + timedelta(minutes=length),
             )
         for conversation_id, tokens in ((e1, 500), (e2, 100), (e3, 300), (e6, 200)):
             await plant.usage(conversation_id, tokens=tokens, at=BASE - timedelta(hours=1))
@@ -102,7 +108,7 @@ async def plant_sortable(
     return {
         "start": dict(zip((e1, e2, e3, e4, e5, e6), created, strict=True)),
         "retries": {e1: 1.0, e2: 2.0, e3: None, e4: 1.0, e5: None, e6: None},
-        "cycle": {e1: 600.0, e2: 1260.0, e3: None, e4: 300.0, e5: None, e6: None},
+        "cycle": {e1: 180.0, e2: 600.0, e3: None, e4: None, e5: None, e6: None},
         "tokens": {e1: 500, e2: 100, e3: 300, e4: 0, e5: 0, e6: 200},
     }
 
