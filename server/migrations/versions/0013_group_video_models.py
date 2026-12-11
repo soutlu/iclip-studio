@@ -1,4 +1,4 @@
-"""新表 ``iclip.group_video_models``：各配置组能用的出片模型、默认模型与高清版模型，由设置页分配。
+"""新表 ``iclip.group_video_models``：各配置组能用的出片模型、默认模型与视频超分模型，由设置页分配。
 
 Revision ID: 7c2e5a9f1b38
 Revises: d406ee4c2fc8
