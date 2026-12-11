@@ -3472,6 +3472,19 @@ export const zAuditPeopleOut = z.object({
 })
 
 /**
+ * SameStyleOut
+ *
+ * 做同款对话在本期与上期的指标。
+ *
+ * 做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。
+ * 各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。
+ */
+export const zSameStyleOut = z.object({
+  current: zMetricsOut,
+  previous: zMetricsOut,
+})
+
+/**
  * TrendPointOut
  *
  * 趋势的一期。按周时首期从所在周的周一算起，指标仍只统计时间窗内。
@@ -3491,6 +3504,7 @@ export const zOverviewOut = z.object({
   attemptDistribution: z.array(zAttemptBucketOut),
   current: zOverviewPeriodOut,
   previous: zOverviewPeriodOut,
+  sameStyle: zSameStyleOut,
   series: z.array(zTrendPointOut),
   topShots: z.array(zTopShotOut),
   window: zOverviewWindowOut,

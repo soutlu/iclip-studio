@@ -80,7 +80,8 @@ _PERSON: Final = f"""
     SELECT c.id AS conversation_id, c.title, c.owner_user_id, c.task_id,
            c.created_at, c.updated_at, c.deleted_at,
            COALESCE(f.latest_user_name, o.user_name) AS user_name,
-           f.first_prompt_at
+           f.first_prompt_at,
+           c.same_as IS NOT NULL AS same_style
     FROM iclip.conversations c
     LEFT JOIN {SESSION_FACTS} ON f.conversation_id = c.id
     LEFT JOIN latest_video_owner o ON o.conversation_id = c.id"""
@@ -193,10 +194,13 @@ _BUILD_TABLES: Final = tuple(
 _WINDOW: Final = """
     AND (CAST(:since AS timestamptz) IS NULL OR {anchor} >= CAST(:since AS timestamptz))
     AND (CAST(:until AS timestamptz) IS NULL OR {anchor} < CAST(:until AS timestamptz))"""
+# same_style 打开时只留做同款对话里的行；没有对话的行 IN 得 NULL，一并排除。
 _FILTERS: Final = """
     AND (CAST(:user_name AS text) IS NULL OR {t}.user_name = CAST(:user_name AS text))
     AND (CAST(:conversation_ids AS uuid[]) IS NULL
-         OR {t}.conversation_id = ANY(CAST(:conversation_ids AS uuid[])))"""
+         OR {t}.conversation_id = ANY(CAST(:conversation_ids AS uuid[])))
+    AND (NOT CAST(:same_style AS boolean)
+         OR {t}.conversation_id IN (SELECT ss.conversation_id FROM person ss WHERE ss.same_style))"""
 
 
 def _spread(expr: str, prefix: str) -> str:
@@ -575,6 +579,7 @@ def _scope_params(scope: Scope) -> dict[str, Any]:
         "until": scope.until,
         "user_name": scope.user_name,
         "conversation_ids": None,
+        "same_style": scope.same_style,
     }
 
 
@@ -805,7 +810,13 @@ class PgAuditSnapshot:
         dict[uuid.UUID, list[ExecutionShotOut]],
         dict[uuid.UUID, list[ModelUsageOut]],
     ]:
-        scoped = {"since": None, "until": None, "user_name": None, "conversation_ids": list(ids)}
+        scoped = {
+            "since": None,
+            "until": None,
+            "user_name": None,
+            "conversation_ids": list(ids),
+            "same_style": False,
+        }
         metric_rows = (
             (await self._conn.execute(_METRICS_SQL["conversation"], scoped)).mappings().all()
         )

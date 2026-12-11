@@ -229,7 +229,7 @@ export type MetricKey = keyof typeof METRICS
 
 const isBarLike = (kind: ChartKind) => kind === 'bar' || kind === 'stackbar'
 
-const withUnit = (spec: MetricSpec, value: number | null): string => {
+export const withUnit = (spec: MetricSpec, value: number | null): string => {
   if (value === null) return '无'
   const shown =
     spec.format === fmtCount && !Number.isInteger(value) ? value.toFixed(1) : spec.format(value)
@@ -266,6 +266,29 @@ export const relativeDelta = (
 const sampled = (key: SampleKey, current: Metrics, previous: Metrics) =>
   SAMPLES[key].count(current) >= SAMPLES[key].periodMin &&
   SAMPLES[key].count(previous) >= SAMPLES[key].periodMin
+
+// 比率按百分点比，其余按相对变化比。
+export const DELTA_SPECS = {
+  attempts: { better: 'down', points: false },
+  oneTake: { better: 'up', points: true },
+  cycle: { better: 'down', points: false },
+  effective: { better: 'up', points: true },
+  perDelivery: { better: 'down', points: false },
+} as const satisfies Partial<Record<MetricKey, { better: 'up' | 'down'; points: boolean }>>
+
+type DeltaKey = keyof typeof DELTA_SPECS
+
+/** 一项指标本期对上期的环比；任一期样本不足门槛时为空。 */
+export function metricDelta(key: DeltaKey, current: Metrics, previous: Metrics): Delta | null {
+  const spec = METRICS[key]
+  if (!sampled(spec.sample, current, previous)) return null
+  const { better, points } = DELTA_SPECS[key]
+  const [value, before] = [spec.raw(current), spec.raw(previous)]
+  if (!points) return relativeDelta(value, before, better)
+  if (value === null || before === null) return null
+  const diff = Math.round((value - before) * 100)
+  return diff === 0 ? FLAT : relativeDelta(value, before, better, `${Math.abs(diff)} 个百分点`)
+}
 
 export const CARD_KEYS = ['deliveries', 'attempts', 'cycle', 'effective', 'perDelivery'] as const
 
@@ -309,9 +332,7 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
     case 'attempts':
       return {
         aside: current.shots > 0 ? `一次通过 ${fmtRate(current.oneTakeRate)}` : null,
-        delta: sampled('shots', current, previous)
-          ? relativeDelta(current.attemptsPerShot, previous.attemptsPerShot, 'down')
-          : null,
+        delta: metricDelta('attempts', current, previous),
         detail: `${fmtCount(current.shots)} 镜`,
         unit: '次',
         value: current.attemptsPerShot === null ? EMPTY : current.attemptsPerShot.toFixed(1),
@@ -320,13 +341,7 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
       const [value, unit] = durationParts(current.activeCycleSeconds?.avg ?? null)
       return {
         aside: null,
-        delta: sampled('cycles', current, previous)
-          ? relativeDelta(
-              current.activeCycleSeconds?.avg ?? null,
-              previous.activeCycleSeconds?.avg ?? null,
-              'down',
-            )
-          : null,
+        delta: metricDelta('cycle', current, previous),
         detail: `中位 ${fmtDuration(current.activeCycleSeconds?.median ?? null)}；含空闲时段的平均 ${fmtDuration(current.cycleSeconds?.avg ?? null)}`,
         unit,
         value,
@@ -334,18 +349,9 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
     }
     case 'effective': {
       const rate = current.effectiveRate
-      const previousRate = previous.effectiveRate
-      const points =
-        rate === null || previousRate === null ? null : Math.round((rate - previousRate) * 100)
-      const delta =
-        points === null || !sampled('ratedVideos', current, previous)
-          ? null
-          : points === 0
-            ? FLAT
-            : relativeDelta(rate, previousRate, 'up', `${Math.abs(points)} 个百分点`)
       return {
         aside: null,
-        delta,
+        delta: metricDelta('effective', current, previous),
         detail: `${fmtCount(current.downloadedVideos)} / ${fmtCount(current.ratedVideos)} 条视频有人下载过`,
         unit: '%',
         value: rate === null ? EMPTY : String(Math.round(rate * 100)),
@@ -356,9 +362,7 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
       const each = (tokens: number) => fmtTokens(tokens / current.deliveries)
       return {
         aside: null,
-        delta: sampled('deliveries', current, previous)
-          ? relativeDelta(current.tokensPerDelivery, previous.tokensPerDelivery, 'down')
-          : null,
+        delta: metricDelta('perDelivery', current, previous),
         detail:
           current.deliveries === 0
             ? '所选时间范围内暂无出片'

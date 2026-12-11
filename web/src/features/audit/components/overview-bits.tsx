@@ -68,6 +68,10 @@ const TONE_CLASS = {
   flat: 'font-medium text-on-surface-muted',
 } as const satisfies Record<Delta['tone'], string>
 
+export function ToneText({ tone, children }: { tone: Delta['tone']; children: ReactNode }) {
+  return <span className={cn('text-label whitespace-nowrap', TONE_CLASS[tone])}>{children}</span>
+}
+
 export function DeltaText({
   delta,
   title,

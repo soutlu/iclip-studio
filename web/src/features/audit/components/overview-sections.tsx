@@ -2,9 +2,9 @@ import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '@/shared/lib/utils'
 import type { Metrics, Overview } from '../audit.api'
 import {
+  deltaTitleOf,
   EMPTY,
   fmtCount,
-  fmtDayRange,
   fmtDuration,
   fmtLength,
   fmtRate,
@@ -34,9 +34,6 @@ function MiniHead({ title, info, end }: { title: string; info?: string; end?: Re
     </div>
   )
 }
-
-const deltaTitleOf = (overview: Overview) =>
-  `与 ${fmtDayRange(new Date(overview.window.previousSince), new Date(overview.window.previousUntil))} 相比`
 
 export function QualitySection({
   id,

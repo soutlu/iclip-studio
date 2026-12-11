@@ -9,6 +9,7 @@ import type { OverviewRange } from '../overview-range'
 import { Card, InfoTip, LegendItem, Mark } from './overview-bits'
 import { CostSection, ProducersSection, QualitySection, SpeedSection } from './overview-sections'
 import { OverviewToolbar } from './overview-toolbar'
+import { SameStyleSection } from './same-style-section'
 import { TrendCard } from './trend-card'
 
 type OverviewPanelProps = {
@@ -119,6 +120,7 @@ export function OverviewPanel({ range, onRangeChange, nameOf }: OverviewPanelPro
           <SpeedSection id={sectionId('speed')} overview={data} />
           <CostSection id={sectionId('cost')} overview={data} />
           <ProducersSection id={sectionId('output')} overview={data} />
+          <SameStyleSection id={`${baseId}-same-style`} overview={data} />
         </div>
       )}
     </div>

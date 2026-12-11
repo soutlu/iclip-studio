@@ -4724,6 +4724,7 @@ export type OverviewOut = {
   attemptDistribution: Array<AttemptBucketOut>
   current: OverviewPeriodOut
   previous: OverviewPeriodOut
+  sameStyle: SameStyleOut
   /**
    * Series
    */
@@ -5545,6 +5546,19 @@ export type RunStatusOut = {
    * Status
    */
   status: 'running' | 'awaiting' | 'completed' | 'failed' | 'aborted' | 'idle'
+}
+
+/**
+ * SameStyleOut
+ *
+ * 做同款对话在本期与上期的指标。
+ *
+ * 做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。
+ * 各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。
+ */
+export type SameStyleOut = {
+  current: MetricsOut
+  previous: MetricsOut
 }
 
 /**

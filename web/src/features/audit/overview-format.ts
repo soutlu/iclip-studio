@@ -1,4 +1,4 @@
-import type { OverviewBucket } from './audit.api'
+import type { Overview, OverviewBucket } from './audit.api'
 import { addDays, zonedParts } from './audit-time'
 
 export const EMPTY = '—'
@@ -60,6 +60,9 @@ export const fmtDayRange = (since: Date, until: Date): string => {
     return `${monthDay(since)}–${monthDay(last)}`
   return from.day === to.day ? monthDay(since) : `${monthDay(since)}–${to.day}日`
 }
+
+export const deltaTitleOf = (overview: Overview): string =>
+  `与 ${fmtDayRange(new Date(overview.window.previousSince), new Date(overview.window.previousUntil))} 相比`
 
 export const periodLabel = (
   start: Date,
