@@ -8643,6 +8643,9 @@
           "previous": {
             "$ref": "#/components/schemas/OverviewPeriodOut"
           },
+          "sameStyle": {
+            "$ref": "#/components/schemas/SameStyleOut"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/TrendPointOut"
@@ -8667,7 +8670,8 @@
           "previous",
           "series",
           "attemptDistribution",
-          "topShots"
+          "topShots",
+          "sameStyle"
         ],
         "title": "OverviewOut",
         "type": "object"
@@ -10476,6 +10480,24 @@
           "status"
         ],
         "title": "RunStatusOut",
+        "type": "object"
+      },
+      "SameStyleOut": {
+        "additionalProperties": false,
+        "description": "做同款对话在本期与上期的指标。\n\n做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。\n各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/MetricsOut"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/MetricsOut"
+          }
+        },
+        "required": [
+          "current",
+          "previous"
+        ],
+        "title": "SameStyleOut",
         "type": "object"
       },
       "ScriptCutOut": {

@@ -426,6 +426,47 @@ async def test_daily_overview_dedupes_deliveries_and_fetches_each_runtime_fact_o
     assert clipped.series[0].period_start == local(DAY0) and len(clipped.top_shots) == 3
 
 
+async def test_same_style_counts_only_conversations_opened_from_a_sample(
+    service: AuditService, engine: AsyncEngine
+) -> None:
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        plain = await plant.conversation(sara, at=local(DAY0 - timedelta(days=10)))
+        same = await plant.conversation(sara, at=local(DAY0, 8), same_as=plain)
+        earlier = await plant.conversation(
+            sara, at=local(DAY0 - timedelta(days=3), 8), same_as=plain
+        )
+        for cid, shot, at in (
+            (same, 1, local(DAY0, 9)),
+            (same, 1, local(DAY0, 10)),
+            (same, 2, local(DAY0, 11)),
+            (plain, 1, local(DAY0, 12)),
+            (plain, 2, local(DAY0, 13)),
+            (earlier, 1, local(DAY0 - timedelta(days=3), 9)),
+        ):
+            await plant.video(
+                cid, owner=sara, shot=shot, created_at=at, finished_at=at + timedelta(minutes=5)
+            )
+
+    overview = await service.overview(
+        since=local(DAY0), until=local(DAY0 + timedelta(days=7)), timezone="Asia/Singapore"
+    )
+
+    def shots(found: MetricsOut) -> tuple[int, int, int, float | None, int]:
+        return (
+            found.completed_videos,
+            found.shots,
+            found.attempts,
+            found.attempts_per_shot,
+            found.one_take_shots,
+        )
+
+    assert shots(overview.same_style.current) == (3, 2, 3, 1.5, 1)
+    assert shots(overview.current.metrics) == (5, 4, 5, 1.25, 3)
+    assert shots(overview.same_style.previous) == (1, 1, 1, 1.0, 1)
+
+
 async def test_shot_landing_hourly_clipping_weekly_buckets_and_post_window_runner(
     engine: AsyncEngine, reports: FreshReports, service: AuditService
 ) -> None:

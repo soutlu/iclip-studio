@@ -176,6 +176,35 @@ describe('OverviewPanel', () => {
     )
     expect(await screen.findByRole('alert')).toHaveTextContent('报表暂不可用')
   })
+
+  it('做同款一节对照做同款与全部的出片条数、占比、每镜头重试次数及差值', async () => {
+    await renderOverview(
+      overviewFixture({
+        current: { attemptsPerShot: 1.6, completedVideos: 40, shots: 25 },
+        sameStyle: {
+          current: { attemptsPerShot: 1.2, completedVideos: 10, shots: 8 },
+          previous: { completedVideos: 8 },
+        },
+      }),
+    )
+    const section = screen.getByRole('region', { name: '做同款' })
+    const cellsOf = (name: string) =>
+      within(within(section).getByRole('row', { name: new RegExp(`^${name}`) })).getAllByRole(
+        'cell',
+      )
+    expect(
+      within(section).getByText('所选时间范围内做同款出片 10 条，占全部出片 25%'),
+    ).toBeVisible()
+    const [, videos, allVideos, videosVersus, videosDelta] = cellsOf('出片条数')
+    expect(videos).toHaveTextContent('10 条')
+    expect(allVideos).toHaveTextContent('40 条')
+    expect(videosVersus).toHaveTextContent('占 25%')
+    expect(videosDelta).toHaveTextContent('升25%')
+    const [, attempts, allAttempts, attemptsVersus] = cellsOf('每镜头重试次数')
+    expect(attempts).toHaveTextContent('1.2 次')
+    expect(allAttempts).toHaveTextContent('1.6 次')
+    expect(attemptsVersus).toHaveTextContent('少 0.4 次')
+  })
 })
 
 describe('DetailsPanel', () => {

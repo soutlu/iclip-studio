@@ -226,6 +226,17 @@ class TopShotOut(CamelModel):
     attempts: int
 
 
+class SameStyleOut(CamelModel):
+    """做同款对话在本期与上期的指标。
+
+    做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。
+    各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。
+    """
+
+    current: MetricsOut
+    previous: MetricsOut
+
+
 class OverviewOut(CamelModel):
     window: OverviewWindowOut
     current: OverviewPeriodOut
@@ -233,6 +244,7 @@ class OverviewOut(CamelModel):
     series: list[TrendPointOut]
     attempt_distribution: list[AttemptBucketOut]
     top_shots: list[TopShotOut]
+    same_style: SameStyleOut
 
 
 class ModelUsageOut(CamelModel):
@@ -321,6 +333,7 @@ __all__ = [
     "PeriodDeliveriesOut",
     "PeriodMetricsOut",
     "PersonOut",
+    "SameStyleOut",
     "SpreadOut",
     "TopShotOut",
     "TrendPointOut",

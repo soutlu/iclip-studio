@@ -155,17 +155,20 @@ class Plant:
         deleted_at: datetime | None = None,
         forked_from: uuid.UUID | None = None,
         api_key_id: uuid.UUID | None = None,
+        same_as: uuid.UUID | None = None,
     ) -> uuid.UUID:
         conversation_id = uuid.uuid4()
         await self._conn.execute(
             text(
                 "INSERT INTO iclip.conversations (id, owner_user_id, agent_id, title, task_id,"
-                " created_at, updated_at, deleted_at, forked_from, fork_turn, api_key_id)"
+                " created_at, updated_at, deleted_at, forked_from, fork_turn, api_key_id,"
+                " same_as)"
                 " VALUES (:id, :owner, 'agent', :title, :task_id, :at, :at, :deleted_at,"
-                " :forked_from, :fork_turn, :api_key_id)"
+                " :forked_from, :fork_turn, :api_key_id, :same_as)"
             ),
             {
                 "api_key_id": api_key_id,
+                "same_as": same_as,
                 "id": conversation_id,
                 "owner": owner,
                 "title": title or f"对话 {conversation_id}",

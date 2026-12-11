@@ -199,7 +199,17 @@ const addCell = (into: Cell, from: Cell) => {
   })
 }
 
-type Day = { hours: Map<number, Cell>; total: Cell; heavy: HeavyShot[] }
+type Slice = { hours: Map<number, Cell>; total: Cell }
+
+type Day = Slice & { sameStyle: Slice; heavy: HeavyShot[] }
+
+const emptySlice = (): Slice => ({ hours: new Map(), total: emptyCell() })
+
+const hourCell = (slice: Slice, hour: number): Cell => {
+  const cell = slice.hours.get(hour) ?? emptyCell()
+  slice.hours.set(hour, cell)
+  return cell
+}
 
 const simulateConversation = (
   random: () => number,
@@ -299,7 +309,7 @@ const dayOf = (dayStart: number, now: number): Day => {
   const key = `${dayStart}:${lengthFrom}`
   const cached = dayCache.get(key)
   if (cached !== undefined) return cached
-  const day: Day = { heavy: [], hours: new Map(), total: emptyCell() }
+  const day: Day = { ...emptySlice(), heavy: [], sameStyle: emptySlice() }
   const number = dayNumber(dayStart)
   const tooOld = dayStart < addDays(startOfDay(now), -HISTORY_DAYS)
   const inactive = number % 29 >= 9 && number % 29 <= 11
@@ -311,25 +321,34 @@ const dayOf = (dayStart: number, now: number): Day => {
     for (let index = 0; index < count; index += 1) {
       const hour = pickWeighted(random, HOURS, HOUR_WEIGHT)
       const hourStart = dayStart + hour * HOUR_MS
-      const cell = day.hours.get(hour) ?? emptyCell()
-      day.hours.set(hour, cell)
+      const conversation = emptyCell()
       simulateConversation(
         random,
-        cell,
+        conversation,
         { day: number, hourStart, index, withLength: dayStart >= lengthFrom },
         day.heavy,
       )
+      addCell(hourCell(day, hour), conversation)
+      // 三段对话取一段算做同款；按序号取、不抽随机数，其余演示数据保持不变。
+      if ((number + index) % 3 === 0) addCell(hourCell(day.sameStyle, hour), conversation)
     }
-    for (const cell of day.hours.values()) addCell(day.total, cell)
+    for (const slice of [day, day.sameStyle]) {
+      for (const cell of slice.hours.values()) addCell(slice.total, cell)
+    }
   }
   dayCache.set(key, day)
   return day
 }
 
-const collect = (from: number, to: number, now: number): Cell => {
+const collect = (
+  from: number,
+  to: number,
+  now: number,
+  sliceOf: (day: Day) => Slice = (day) => day,
+): Cell => {
   const into = emptyCell()
   for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
-    const data = dayOf(day, now)
+    const data = sliceOf(dayOf(day, now))
     if (day >= from && addDays(day, 1) <= to) {
       addCell(into, data.total)
       continue
@@ -530,6 +549,8 @@ export const mockPeriodsOf = (since: number, until: number) => {
   }
 }
 
+const sameStyleOf = (day: Day): Slice => day.sameStyle
+
 export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now()): Overview => {
   const since = new Date(query.get('since') ?? '').getTime()
   const requestedUntil = query.get('until')
@@ -564,6 +585,10 @@ export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now())
     previous: {
       activeDays: activeDaysIn(previousSince, previousUntil, now),
       metrics: metricsOf(collect(previousSince, previousUntil, now)),
+    },
+    sameStyle: {
+      current: metricsOf(collect(since, until, now, sameStyleOf)),
+      previous: metricsOf(collect(previousSince, previousUntil, now, sameStyleOf)),
     },
     series,
     topShots: heavy
@@ -642,6 +667,7 @@ type FixtureOptions = {
   previous?: Partial<Metrics>
   previousActiveDays?: number
   points?: FixturePoint[]
+  sameStyle?: { current?: Partial<Metrics>; previous?: Partial<Metrics> }
 }
 
 const fixtureAverages = (end: number, bucket: Bucket): MovingAverages => {
@@ -674,6 +700,7 @@ export const overviewFixture = ({
   previous = {},
   previousActiveDays = 7,
   points = Array.from({ length: 7 }, () => ({})),
+  sameStyle = {},
 }: FixtureOptions = {}): Overview => {
   const since = FIXTURE_SINCE
   const starts = points.map((_, index) =>
@@ -689,6 +716,10 @@ export const overviewFixture = ({
     previous: {
       activeDays: previousActiveDays,
       metrics: { ...emptyAuditMetrics(), ...previous },
+    },
+    sameStyle: {
+      current: { ...emptyAuditMetrics(), ...sameStyle.current },
+      previous: { ...emptyAuditMetrics(), ...sameStyle.previous },
     },
     series: points.map((point, index) => {
       const start = starts[index] ?? since

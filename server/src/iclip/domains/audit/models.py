@@ -18,6 +18,7 @@ class Scope:
     since: datetime
     until: datetime | None = None
     user_name: str | None = None
+    same_style: bool = False
 
 
 __all__ = [

@@ -901,6 +901,7 @@ export type {
   RunStatusConversationsConversationIdStatusGetResponse,
   RunStatusConversationsConversationIdStatusGetResponses,
   RunStatusOut,
+  SameStyleOut,
   SaveAgentDraftAgentsAgentIdDraftPutData,
   SaveAgentDraftAgentsAgentIdDraftPutError,
   SaveAgentDraftAgentsAgentIdDraftPutErrors,

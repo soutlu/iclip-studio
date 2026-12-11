@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Final, overload
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -33,6 +34,7 @@ from iclip.domains.audit.schemas import (
     OverviewPeriodOut,
     OverviewWindowOut,
     PersonOut,
+    SameStyleOut,
     TrendPointOut,
 )
 from iclip.platform.paging import check_limit
@@ -129,6 +131,10 @@ class AuditService:
                 series=await _series(reports, window, timezone),
                 attempt_distribution=list(await reports.attempt_distribution(current)),
                 top_shots=list(await reports.top_shots(current, limit=TOP_SHOT_COUNT)),
+                same_style=SameStyleOut(
+                    current=await reports.overall(replace(current, same_style=True)),
+                    previous=await reports.overall(replace(previous, same_style=True)),
+                ),
             )
 
     async def people(
