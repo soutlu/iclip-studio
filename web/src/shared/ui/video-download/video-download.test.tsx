@@ -52,21 +52,26 @@ const job = (status: Job['status'], o: Partial<Job> = {}) =>
   makeGenerationJob({
     createdAt: new Date(Date.now() - 42_000).toISOString(),
     operation: 'enhance',
+    request: { fps: 30, resolution: '1080p' },
     sourceJobId: JOB_ID,
     status,
     ...o,
   })
-const serveTiers = (initial: Tier[]) => {
+const serveTiers = (initial: Tier[], fps: number | null = 30) => {
   let current = initial
   server.use(
     http.get(`*/api/generations/${JOB_ID}/enhancements`, () =>
-      HttpResponse.json({ tiers: current.map((t) => ({ ...t, mine: t.mine ?? true })) }),
+      HttpResponse.json({ fps, tiers: current.map((t) => ({ ...t, mine: t.mine ?? true })) }),
     ),
   )
   return (next: Tier[]) => {
     current = next
   }
 }
+const itemTexts = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((i) => i.textContent)
 const dlBtn = (name = '下载视频') => screen.getByRole('button', { name })
 const renderDl = async (props: Partial<Parameters<typeof VideoDownload>[0]> = {}) => {
   const r = await renderWithProviders(
@@ -137,24 +142,44 @@ describe('VideoDownload', () => {
     expect(saved).not.toHaveBeenCalled()
   })
 
-  it('高清版菜单、失败重试不关菜单、高清下载关通知与已读语义', async () => {
-    const setTiers = serveTiers([
+  it('视频超分分区：不可点的标题，档名带帧率；没有帧率时只写清晰度，没有时长时只写「生成」', async () => {
+    serveTiers([
       { job: null, resolution: '1080p' },
-      { job: job('submitted'), resolution: '720p' },
+      { job: null, resolution: '720p' },
     ])
     const v1 = await renderDl({ durationMs: 6000, enhanceSourceId: JOB_ID, watermarkUrl: MARKED })
     const m1 = await openMenu(v1.user)
-    expect(
-      within(m1)
-        .getAllByRole('menuitem')
-        .map((i) => i.textContent),
-    ).toEqual([
+    expect(within(m1).getByText('视频超分')).toBeVisible()
+    expect(itemTexts(m1)).toEqual([
       '下载原片',
       '下载水印版',
-      '生成高清版 1080p约 2 分钟',
-      expect.stringMatching(/^正在生成高清版 720p0:4\d$/),
+      '1080p 30fps生成（约 2 分钟）',
+      '720p 30fps生成（约 2 分钟）',
     ])
-    expect(within(m1).getByRole('menuitem', { name: /^正在生成高清版 720p/ })).toHaveAttribute(
+    v1.unmount()
+
+    serveTiers([{ job: null, resolution: '1080p' }], null)
+    const v2 = await renderDl({ enhanceSourceId: JOB_ID })
+    const m2 = await openMenu(v2.user)
+    expect(within(m2).getByText('视频超分')).toBeVisible()
+    expect(itemTexts(m2)).toEqual(['下载原片', '1080p生成'])
+  })
+
+  it('各档状态：未生成可提交、进行中不可点、失败重试不关菜单、已完成下载并关通知与已读语义', async () => {
+    const setTiers = serveTiers([
+      { job: null, resolution: '1080p' },
+      { job: job('submitted', { request: { fps: 30, resolution: '720p' } }), resolution: '720p' },
+    ])
+    const v1 = await renderDl({ durationMs: 6000, enhanceSourceId: JOB_ID, watermarkUrl: MARKED })
+    expect(dlBtn()).toHaveAccessibleDescription('视频超分进行中')
+    const m1 = await openMenu(v1.user)
+    expect(itemTexts(m1)).toEqual([
+      '下载原片',
+      '下载水印版',
+      '1080p 30fps生成（约 2 分钟）',
+      expect.stringMatching(/^720p 30fps0:4\d$/),
+    ])
+    expect(within(m1).getByRole('menuitem', { name: /^720p 30fps/ })).toHaveAttribute(
       'aria-disabled',
       'true',
     )
@@ -169,11 +194,16 @@ describe('VideoDownload', () => {
     )
     setTiers([{ job: job('failed'), resolution: '1080p' }])
     const v3 = await renderDl({ enhanceSourceId: JOB_ID })
-    expect(dlBtn()).toHaveAccessibleDescription('高清版生成失败')
+    expect(dlBtn()).toHaveAccessibleDescription('视频超分失败')
     const m3 = await openMenu(v3.user)
     setTiers([{ job: job('pending'), resolution: '1080p' }])
-    await v3.user.click(within(m3).getByRole('menuitem', { name: '高清版 1080p 生成失败，请重试' }))
-    await within(m3).findByRole('menuitem', { name: /^正在生成高清版 1080p/ })
+    await v3.user.click(within(m3).getByRole('menuitem', { name: '1080p 30fps生成失败，请重试' }))
+    await waitFor(() =>
+      expect(within(m3).getByRole('menuitem', { name: /^1080p 30fps\d+:\d{2}$/ })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    )
     await waitFor(() => expect(bodies).toEqual([{ resolution: '1080p', sourceJobId: JOB_ID }]))
     v3.unmount()
 
@@ -182,17 +212,18 @@ describe('VideoDownload', () => {
     const { fetched, saved } = stubSaving()
     const events = trackEvents()
     const v4 = await renderDl({ enhanceSourceId: JOB_ID })
+    expect(dlBtn()).toHaveAccessibleDescription('视频超分已完成')
     act(() => {
-      toast('第 2 组的高清版 1080p 已生成', { id: enhanceNoticeId(JOB_ID, '1080p') })
+      toast('第 2 组的视频超分 1080p 30fps 已完成', { id: enhanceNoticeId(JOB_ID, '1080p') })
     })
-    await v4.user.click(
-      within(await openMenu(v4.user)).getByRole('menuitem', { name: '下载高清版 1080p' }),
-    )
+    const m4 = await openMenu(v4.user)
+    expect(itemTexts(m4)).toEqual(['下载原片', '1080p 30fps'])
+    await v4.user.click(within(m4).getByRole('menuitem', { name: '1080p 30fps' }))
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1))
     expect(fetched).toEqual([HD])
     await waitFor(() => expect(events).toEqual([{ jobId: done.id, name: 'video.downloaded' }]))
     await waitFor(() =>
-      expect(screen.queryByText('第 2 组的高清版 1080p 已生成')).not.toBeInTheDocument(),
+      expect(screen.queryByText('第 2 组的视频超分 1080p 30fps 已完成')).not.toBeInTheDocument(),
     )
     v4.unmount()
 

@@ -22,6 +22,7 @@ import { resetMockReferences } from './mocks/references'
 import { server } from './mocks/server'
 import { resetMockSkills } from './mocks/skills'
 import { resetMockTranscript } from './mocks/transcript'
+import { resetMockVideoModelGroups } from './mocks/video-model-groups'
 import { resetMockWholeFilm } from './mocks/whole-film'
 import { resetMockWorkspace } from './mocks/workspace'
 
@@ -145,6 +146,7 @@ afterEach(() => {
   resetMockTasks()
   resetMockTranscript()
   resetMockUsers()
+  resetMockVideoModelGroups()
   resetMockWholeFilm()
   resetMockWorkspace()
   cleanup()

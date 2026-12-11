@@ -69,7 +69,22 @@ export const choiceOf = (
     ? { draft: true, generateAudio, model, resolution: DRAFT_RESOLUTION }
     : { generateAudio, model, resolution: quality }
 
-export type VideoModelsStatus = 'loading' | 'ready' | 'unavailable'
+/** `unassigned`：读到了，但所在组还没有分配视频模型（`default` 为 `null`）。 */
+export type VideoModelsStatus = 'loading' | 'ready' | 'unavailable' | 'unassigned'
+
+export const videoModelsStatusOf = (query: {
+  isError: boolean
+  data: VideoModelsOut | undefined
+}): VideoModelsStatus =>
+  query.isError
+    ? 'unavailable'
+    : query.data === undefined
+      ? 'loading'
+      : query.data.default === null
+        ? 'unassigned'
+        : 'ready'
+
+export const UNASSIGNED_MODELS_TEXT = '所在组还没有分配视频模型，请联系管理员'
 
 /** 出片栏要的模型清单：可选模型、读取状态、当前模型的样片支持，以及菜单说明用到的片段规格与样片模型。 */
 export type VideoModels = {
@@ -80,7 +95,9 @@ export type VideoModels = {
   draftModels: readonly string[]
 }
 
+/** 模型还不能选时，出片栏模型键上的文字。 */
 export const MODELS_PENDING_TEXT: Record<Exclude<VideoModelsStatus, 'ready'>, string> = {
   loading: '正在读取视频模型',
   unavailable: '视频模型读取失败',
+  unassigned: '无可用模型',
 }

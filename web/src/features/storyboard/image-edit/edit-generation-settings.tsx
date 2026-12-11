@@ -1,6 +1,13 @@
 import { Icon } from '@/shared/icons'
 import { IconButton } from '@/shared/ui/button'
-import { MenuRadioGroup, MenuRadioItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
+import {
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRoot,
+  MenuSurface,
+  MenuTrigger,
+} from '@/shared/ui/menu'
 import { AspectGlyph } from '../components/aspect-glyph'
 import { GenerationPicker } from '../components/generation-picker'
 import {
@@ -81,7 +88,7 @@ export function EditGenerationSettings({
             />
           </MenuTrigger>
           <MenuSurface align="end" aria-label="生成设置">
-            <p className="px-2 py-1 text-caption text-on-surface-muted">生成渠道</p>
+            <MenuLabel>生成渠道</MenuLabel>
             <MenuRadioGroup
               aria-label="图片生成渠道"
               value={channel}

@@ -10,7 +10,6 @@ import httpx
 import structlog
 
 from iclip.common.urls import is_http_url
-from iclip.domains.generation.model_groups import ModelGroups
 from iclip.domains.generation.models import GenerationJob
 from iclip.domains.generation.processing import EditReferenceCutter, TransitionInputs
 from iclip.domains.generation.provider import (
@@ -58,8 +57,11 @@ _TOKEN_KEYS: Final = ("input_tokens", "output_tokens")
 
 @dataclass(frozen=True, slots=True)
 class VideoProviderSettings:
+    """``api_key`` 为视频网关密钥，提交与查询都用它，不分配置组。"""
+
     submit_url: str
     status_base_url: str
+    api_key: str
     enhance_submit_url: str | None = None
     draft_complete_url: str | None = None
 
@@ -69,13 +71,11 @@ class HttpVideoProvider:
         self,
         settings: VideoProviderSettings,
         *,
-        model_groups: ModelGroups,
         edit_references: EditReferenceCutter,
         transition_inputs: TransitionInputs,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._settings = settings
-        self._model_groups = model_groups
         self._edit_references = edit_references
         self._transition_inputs = transition_inputs
         self._transport = transport
@@ -87,18 +87,17 @@ class HttpVideoProvider:
     async def submit(self, job: GenerationJob) -> ProviderSubmission:
         request = request_of(job, _REQUESTS, provider=PROVIDER_NAME)
         user_name_of(request)
-        group = self._model_groups.of(job)
         upstream_model = job.upstream_model
         if upstream_model is None and job.model_group is not None:
             raise ProviderError(
-                f"配置组 {group.name} 的生成记录缺少视频网关 model_id",
+                f"配置组 {job.model_group} 的生成记录缺少视频网关 model_id",
                 code="MODEL_GROUP_UPSTREAM_MODEL_MISSING",
                 retryable=False,
             )
         if isinstance(request, VideoEnhanceRequest):
             if self._settings.enhance_submit_url is None:
                 raise ProviderError(
-                    "高清版（超分）功能未启用，缺少超分提交地址",
+                    "视频超分未开通，缺少超分提交地址",
                     code="ENHANCE_NOT_CONFIGURED",
                     retryable=False,
                 )
@@ -128,7 +127,7 @@ class HttpVideoProvider:
         body = await self._request(
             "POST",
             url,
-            api_key=group.video_api_key,
+            api_key=self._settings.api_key,
             json=payload,
             timeout=_SUBMIT_TIMEOUT_SECONDS,
             result_unknown_on_transport_error=True,
@@ -155,7 +154,7 @@ class HttpVideoProvider:
         body = await self._request(
             "GET",
             url,
-            api_key=self._model_groups.of(job).video_api_key,
+            api_key=self._settings.api_key,
             params={"user_name": user_name_of(request)},
             timeout=_POLL_TIMEOUT_SECONDS,
         )

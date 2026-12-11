@@ -13,7 +13,6 @@ from iclip.config import (
     ImageGenerationSection,
     ImageModelSection,
     MediaGenerationSection,
-    ModelGroupSection,
     RuntimeConfig,
     VideoGenerationSection,
 )
@@ -359,7 +358,7 @@ def whole_film_request(*sources: uuid.UUID) -> WholeFilmRequest:
 def make_enhancement(
     source: GenerationJob, resolution: VideoEnhanceResolution = "1080p", **fields: Any
 ) -> GenerationJob:
-    assert source.output.url is not None, "只给有地址的来源做高清版"
+    assert source.output.url is not None, "只给有地址的来源做视频超分"
     fields.setdefault("shot_index", source.shot_index)
     return make_job(
         VideoEnhanceRequest(
@@ -459,26 +458,19 @@ def build_queue(
 
 
 MEDIA_ENVS = {**OBJECT_STORE_KEYS, "VIDEO_API_KEY": "vk"}
-"""``config_with_media`` 要的密钥：对象存储的两把与 ``default`` 组的视频 key。"""
+"""``config_with_media`` 要的密钥：对象存储的两把与视频网关 key。"""
 
 
 def config_with_media(video_models: Sequence[str] = ("seedance",)) -> RuntimeConfig:
-    """开着对象存储与媒体生成的配置：``video_models`` 是允许的出片模型，第一个是默认；``default``
-    组用 ``VIDEO_API_KEY``，产品模型名原样作 model_id。"""
+    """开着对象存储与媒体生成的配置：``video_models`` 是接入的出片模型；各组能用哪些要另用
+    ``assign_video_models`` 存进库。"""
 
     return make_runtime_config(object_store=TEST_OBJECT_STORE).model_copy(
         update={
-            "model_groups": {
-                "default": ModelGroupSection(
-                    video_api_key_env="VIDEO_API_KEY",
-                    video_models={model: model for model in video_models},
-                )
-            },
             "media_generation": MediaGenerationSection(
                 video=VideoGenerationSection(
                     submit_url="https://video.test/submit",
                     status_base_url="https://video.test/status",
-                    model=video_models[0],
                     allowed_models=tuple(video_models),
                 ),
                 image=ImageGenerationSection(
@@ -513,7 +505,10 @@ def film_image_service(
     *,
     image_models: Sequence[str] = ("nano_banana_pro", "gpt-image-2.5"),
 ) -> GenerationService:
-    from iclip.domains.generation.infra_sql import SqlGenerationRepository
+    from iclip.domains.generation.infra_sql import (
+        SqlGenerationRepository,
+        SqlVideoModelChoiceStore,
+    )
     from iclip.domains.identity.infra_sql import SqlUserRepository
 
     store = MemoryObjectStore()
@@ -527,9 +522,10 @@ def film_image_service(
         video=VideoProviderSettings(
             submit_url="https://video.test/generate",
             status_base_url="https://video.test/tasks",
+            api_key="vk-test",
         ),
-        video_default_model="vendor-a-seedance-2-5",
-        video_allowed_models=("vendor-a-seedance-2-5",),
+        video_models=("vendor-a-seedance-2-5",),
+        video_model_choices=SqlVideoModelChoiceStore(engine),
         image_models=[
             ImageModelConfig(name=name, api_base=f"https://image.test/{name}", concurrency=1)
             for name in image_models
@@ -543,7 +539,7 @@ def film_image_service(
         queue_connector=InMemoryConnector(),
         media_codec=SOFTWARE,
         fetch_url=as_is,
-        model_groups=default_only(("vendor-a-seedance-2-5",)),
+        model_groups=default_only(),
     ).service
 
 

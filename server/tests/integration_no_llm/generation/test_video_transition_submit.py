@@ -16,7 +16,7 @@ from PIL import Image, ImageStat
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
     STATUS_FAILED,
@@ -58,7 +58,7 @@ from tests.helpers.generation import (
 )
 from tests.helpers.media import duration_ms_of, synthesize_video
 from tests.helpers.media_server import serving
-from tests.helpers.model_groups import default_only
+from tests.helpers.model_groups import assign_video_models, default_only
 
 pytestmark = pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
 
@@ -81,13 +81,14 @@ def _principal(user_id: uuid.UUID) -> Principal:
     )
 
 
-def _module(
+async def _module(
     engine: AsyncEngine, sent: list[dict[str, Any]], *, store: MemoryObjectStore
 ) -> GenerationModule:
     def upstream(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"task_id": "upstream-1"})
 
+    await assign_video_models(engine, [MODEL])
     return build_generation_module(
         SqlGenerationRepository(engine),
         act_as=ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))),
@@ -98,9 +99,10 @@ def _module(
         video=VideoProviderSettings(
             submit_url="https://video.test/generate",
             status_base_url="https://video.test/tasks",
+            api_key="vk-test",
         ),
-        video_default_model=MODEL,
-        video_allowed_models=(MODEL,),
+        video_models=(MODEL,),
+        video_model_choices=SqlVideoModelChoiceStore(engine),
         image_models=[
             ImageModelConfig(name="nano_banana_pro", api_base="https://image.test", concurrency=1)
         ],
@@ -113,7 +115,7 @@ def _module(
         queue_connector=InMemoryConnector(),
         media_codec=SOFTWARE,
         fetch_url=as_is,
-        model_groups=default_only((MODEL,)),
+        model_groups=default_only(),
         video_transport=httpx.MockTransport(upstream),
     )
 
@@ -223,7 +225,7 @@ async def test_first_last_frame_extraction_cut_points_and_output_settings(
         ):
             store = MemoryObjectStore()
             sent: list[dict[str, Any]] = []
-            module = _module(engine, sent, store=store)
+            module = await _module(engine, sent, store=store)
             job = await module.service.submit_video_transition(
                 _principal(owner),
                 _transition_in(
@@ -270,7 +272,7 @@ async def test_first_last_frame_extraction_cut_points_and_output_settings(
 
         # Explicit output settings forwarded upstream
         custom_sent: list[dict[str, Any]] = []
-        custom_mod = _module(engine, custom_sent, store=MemoryObjectStore())
+        custom_mod = await _module(engine, custom_sent, store=MemoryObjectStore())
         custom_job = await custom_mod.service.submit_video_transition(
             _principal(owner),
             _transition_in(
@@ -309,7 +311,7 @@ async def test_video_edit_reference_joins_a_tail_and_b_head_and_feeds_compose(
         ):
             store = MemoryObjectStore()
             sent: list[dict[str, Any]] = []
-            module = _module(engine, sent, store=store)
+            module = await _module(engine, sent, store=store)
             job = await module.service.submit_video_transition(
                 principal,
                 _transition_in(
@@ -393,7 +395,7 @@ async def test_failed_preparation_fails_both_modes_without_going_upstream(
             right = await _plant_take(repo, owner, server.url("b.mp4"), duration_ms=6000)
             for mode in ("first_last_frame", "video_edit"):
                 sent: list[dict[str, Any]] = []
-                module = _module(engine, sent, store=store_cls())
+                module = await _module(engine, sent, store=store_cls())
                 job = await module.service.submit_video_transition(
                     _principal(owner),
                     _transition_in(left, right, mode=mode, left_end_ms=3000, right_start_ms=2000),

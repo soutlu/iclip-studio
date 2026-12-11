@@ -17,7 +17,6 @@ from iclip.domains.generation.image_upstream import (
     GatewayImageProvider,
     GatewayImageSettings,
 )
-from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
 from iclip.domains.generation.models import GenerationJob, GenerationOutput
 from iclip.domains.generation.nano_banana import NANO_BANANA_PRO
 from iclip.domains.generation.processing import (
@@ -47,24 +46,15 @@ from tests.helpers.generation import (
     video_shot,
     whole_film_request,
 )
-from tests.helpers.model_groups import GroupBook, default_only
 
 Handler = Callable[[httpx.Request], httpx.Response]
-VSET = VideoProviderSettings("https://video.test/generate", "https://video.test/tasks")
+VSET = VideoProviderSettings(
+    "https://video.test/generate", "https://video.test/tasks", "secret-key"
+)
 ENHANCE_URL = "https://video.test/videos/enhance/async"
 DRAFT_URL = "https://video.test/videos/draft/complete/async"
 OK_RES = {"output_url": "https://cdn.test/v.mp4", "watermark_output_url": "https://cdn.test/wm.mp4"}
 REFS = ["https://cdn.test/a.png", "https://cdn.test/b.png"]
-DEF_GROUPS = default_only(video_api_key="secret-key")
-MKT_GROUPS = ModelGroups(
-    ModelGroup(name="default", video_api_key="secret-key", video_models={}),
-    (
-        ModelGroup(
-            name="mkt", video_api_key="mkt-key", video_models={"vendor-a-seedance-2-5": "mkt-s25"}
-        ),
-    ),
-    group_of=GroupBook(),
-)
 
 
 async def _no_rec(_id: uuid.UUID) -> GenerationJob:
@@ -97,13 +87,10 @@ def _img(
     )
 
 
-def _vid(
-    handler: Handler, settings: VideoProviderSettings = VSET, groups: ModelGroups = DEF_GROUPS
-) -> HttpVideoProvider:
+def _vid(handler: Handler, settings: VideoProviderSettings = VSET) -> HttpVideoProvider:
     proc = _local()
     return HttpVideoProvider(
         settings,
-        model_groups=groups,
         edit_references=EditReferenceCutter(
             proc, report_stage=_stage, record_of=_no_rec, media_probe=FakeMediaProbe()
         ),
@@ -148,9 +135,7 @@ def upstream() -> VideoUpstream:
 @pytest.fixture
 def full(upstream: VideoUpstream) -> HttpVideoProvider:
     return _vid(
-        upstream,
-        replace(VSET, enhance_submit_url=ENHANCE_URL, draft_complete_url=DRAFT_URL),
-        MKT_GROUPS,
+        upstream, replace(VSET, enhance_submit_url=ENHANCE_URL, draft_complete_url=DRAFT_URL)
     )
 
 
@@ -715,7 +700,7 @@ async def test_a_draft_completion_sends_exactly_the_five_keys_upstream_accepts(
     await full.submit(draft_completion())
     assert upstream.sent[-1] == (
         DRAFT_URL,
-        "mkt-key",
+        "secret-key",
         {
             "draft_task_id": "up-draft-1",
             "resolution": "1080p",
@@ -730,7 +715,7 @@ async def test_a_draft_completion_is_polled_like_a_take_with_the_drafts_user_nam
     full: HttpVideoProvider, upstream: VideoUpstream
 ) -> None:
     await full.poll(replace(draft_completion(), provider_task_id="c-1"))
-    assert upstream.sent[-1][0] == "https://video.test/tasks/c-1?user_name=logan"
+    assert upstream.sent[-1][:2] == ("https://video.test/tasks/c-1?user_name=logan", "secret-key")
 
 
 @pytest.mark.parametrize(
@@ -746,7 +731,7 @@ async def test_a_job_without_its_address_fails_for_good_without_calling_out(
     job: Callable[[], GenerationJob], code: str
 ) -> None:
     called: list[str] = []
-    plain = _vid(lambda r: (called.append(str(r.url)), httpx.Response(200))[1], groups=MKT_GROUPS)
+    plain = _vid(lambda r: (called.append(str(r.url)), httpx.Response(200))[1])
     with pytest.raises(ProviderError) as err:
         await plain.submit(job())
     assert (err.value.code, err.value.retryable) == (code, False)

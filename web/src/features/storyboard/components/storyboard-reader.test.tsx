@@ -460,6 +460,21 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     )
   })
 
+  it('所在组还没有分配视频模型：状态行写明原因，模型键与生成锁定，分辨率只剩 480p / 720p', async () => {
+    const reason = '所在组还没有分配视频模型，请联系管理员'
+    loginAs(mockAuthUser, { modelGroup: 'ecom' })
+    provide()
+    await renderReader()
+    await shot1()
+    const generate = btn(bar(), '生成第 1 组')
+    await waitFor(() => expect(generate).toHaveAccessibleDescription(reason))
+    expect(generate).toHaveAttribute('aria-disabled', 'true')
+    expect(within(bar()).getByText(reason)).toBeVisible()
+    expect(videoModelButton()).toBeDisabled()
+    expect(videoModelButton()).toHaveTextContent('无可用模型')
+    expect(resolutionTexts()).toEqual(['480p', '720p'])
+  })
+
   it('提交出片过程锁与 1.5 秒停留、422 拒收可重试、模型读取失败与只读模式锁定', async () => {
     provide()
     const hold = deferred()

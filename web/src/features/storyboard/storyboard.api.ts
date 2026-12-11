@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { type z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import { drainPages } from '@/shared/api/paging'
+import { VIDEO_MODELS_QUERY_KEY } from '@/shared/api/video-models'
 import type {
   VideoDraftCompletionIn,
   VideoGenerationIn,
@@ -35,7 +36,7 @@ export const storyboardQueryKeys = {
   videoJobs: (conversationId: string) =>
     [...conversationGenerationsKey(conversationId), 'video'] as const,
   imageModels: ['generations', 'image-models'] as const,
-  videoModels: ['generations', 'video-models'] as const,
+  videoModels: VIDEO_MODELS_QUERY_KEY,
 }
 
 export const useVideoModels = () =>

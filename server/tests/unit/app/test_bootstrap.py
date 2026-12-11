@@ -29,6 +29,7 @@ from iclip.config import (
     VideoGenerationSection,
 )
 from iclip.config.models import IclipStudioSection, ShotVideoSection
+from iclip.domains.generation.video_model_groups import GroupVideoModels
 from iclip.platform.db.engine import build_engine
 from iclip.platform.media.codec import SOFTWARE, VIDEOTOOLBOX, MediaCodec
 from tests.helpers.generation import MemoryObjectStore
@@ -54,18 +55,15 @@ def _with_media() -> RuntimeConfig:
             ),
             "model_groups": {
                 "default": ModelGroupSection(
-                    video_api_key_env="VIDEO_API_KEY",
                     subtitle_api_key_env="QWEN_SUBTITLE_API_KEY",
                     music_api_key_env="QWEN_MUSIC_API_KEY",
                     speech_api_key_env="QWEN_SPEECH_API_KEY",
-                    video_models={"seedance-2-5": "seedance-2-5"},
                 )
             },
             "media_generation": MediaGenerationSection(
                 video=VideoGenerationSection(
                     submit_url="https://video.test/generate",
                     status_base_url="https://video.test/tasks",
-                    model="seedance-2-5",
                     allowed_models=("seedance-2-5",),
                 ),
                 image=ImageGenerationSection(
@@ -96,6 +94,15 @@ def _codec_choices(logs: list[MutableMapping[str, Any]]) -> list[tuple[Any, ...]
         for log in logs
         if log["event"] == "本地视频编解码已选定"
     ]
+
+
+def _draft_models(started: Started) -> list[str]:
+    """一个分到了 seedance-2-5 的组在出片栏里看到的样片模型。"""
+
+    assigned = GroupVideoModels(
+        group="default", models=("seedance-2-5",), default="seedance-2-5", enhance=None
+    )
+    return started.app.state.generation.service.video_models_of(assigned).draft_models
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
@@ -247,7 +254,7 @@ def test_startup_says_which_subfeatures_are_off_and_drafts_stay_off_without_thei
     assert {"字幕识别未启用", "音乐生成未启用", "配音未启用"} <= {
         log["event"] for log in video_only_media.logs
     }
-    assert video_only_media.app.state.generation.service.video_models().draft_models == []
+    assert _draft_models(video_only_media) == []
 
 
 @pytest.mark.parametrize(
@@ -286,7 +293,7 @@ def test_configured_subfeatures_start_without_off_notices_and_drafts_switch_on(
         {log["event"] for log in full_media.logs}
         & {"字幕识别未启用", "音乐生成未启用", "配音未启用"}
     )
-    assert full_media.app.state.generation.service.video_models().draft_models == ["seedance-2-5"]
+    assert _draft_models(full_media) == ["seedance-2-5"]
 
 
 async def test_plugin_services_offer_shot_video_image_models_and_breakdown_when_all_are_on(

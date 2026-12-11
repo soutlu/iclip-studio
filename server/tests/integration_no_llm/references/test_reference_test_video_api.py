@@ -12,11 +12,13 @@ from procrastinate.testing import InMemoryConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.app.reference_test_video import TEST_VIDEO_MODEL
 from iclip.domains.references.test_prompt import build_test_prompt
 from iclip.platform.media.codec import SOFTWARE
 from tests.helpers.app import make_client
 from tests.helpers.auth import set_roles_in_db
 from tests.helpers.generation import MEDIA_ENVS, MemoryObjectStore
+from tests.helpers.model_groups import assign_video_models
 from tests.helpers.references import (
     DOCUMENT,
     FakeModelCalls,
@@ -83,7 +85,8 @@ def media_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.fixture
-async def http(media_app: FastAPI) -> AsyncGenerator[httpx.AsyncClient]:
+async def http(media_app: FastAPI, engine: AsyncEngine) -> AsyncGenerator[httpx.AsyncClient]:
+    await assign_video_models(engine, [TEST_VIDEO_MODEL])
     async with make_client(media_app) as client:
         yield client
 

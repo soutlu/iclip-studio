@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from iclip.domains.generation.api import create_generations_router
-from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.model_groups import ModelGroups
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
@@ -37,6 +37,7 @@ from iclip.domains.generation.service import (
     ProviderTarget,
     VideoEnhanceSpec,
 )
+from iclip.domains.generation.video_model_groups import VideoModelGroups
 from iclip.domains.identity.acting import ActAs
 from iclip.domains.identity.infra_sql import SqlUserRepository
 from iclip.domains.identity.models import Principal
@@ -59,8 +60,9 @@ from tests.helpers.generation import (
     public_url,
     video_request,
 )
-from tests.helpers.model_groups import default_only
+from tests.helpers.model_groups import assign_video_models, default_only
 
+DEFAULT_VIDEO_MODEL = "vendor-a-seedance-2-5"
 VIDEO_MODELS = (
     "vendor-a-seedance-2-5-flash",
     "vendor-a-seedance-2-5",
@@ -257,6 +259,7 @@ class GenerationWorld:
     queue: GenerationQueue
     connector: InMemoryConnector
     service: GenerationService
+    video_models: VideoModelGroups
     probe: FakeMediaProbe
     cleared: ClearedCompletions
     video: ScriptedProvider
@@ -297,6 +300,7 @@ class GenerationWorld:
                 self.service,
                 act_as=ActAs(self.users),
                 takeaways=TrackingService(SqlTrackingRepository(self.engine)),
+                video_models=self.video_models,
             )
         )
         return app
@@ -357,15 +361,27 @@ async def build_world(
     )
     queue = GenerationQueue(repo, lanes=lanes, connector=connector, settings=QUEUE_SETTINGS)
 
-    group_models = (*video_models, enhance.model) if enhance is not None else video_models
+    groups = model_groups or default_only()
+    enhance_models = () if enhance is None else enhance.models
+    assignments = VideoModelGroups(
+        SqlVideoModelChoiceStore(engine),
+        models=video_models,
+        enhance_models=enhance_models,
+        named_groups=groups.names,
+    )
+    await assign_video_models(
+        engine,
+        video_models,
+        default=DEFAULT_VIDEO_MODEL if DEFAULT_VIDEO_MODEL in video_models else None,
+        enhance=enhance_models[0] if enhance_models else None,
+    )
     resolved_image_models = IMAGE_MODELS if image_models is None else image_models
     service = GenerationService(
         repo,
         queue,
         video_provider_name=video_provider_name,
         compose_provider_name="ffmpeg",
-        video_default_model="vendor-a-seedance-2-5",
-        video_allowed_models=video_models,
+        video_models=assignments,
         image_models=resolved_image_models,
         image_default_model="nano_banana_pro",
         clear_completion=cleared.record,
@@ -378,7 +394,7 @@ async def build_world(
         dubbing_provider=dubbing,
         enhance=enhance,
         drafts=drafts,
-        model_groups=model_groups or default_only(group_models),
+        model_groups=groups,
     )
     return GenerationWorld(
         engine=engine,
@@ -387,6 +403,7 @@ async def build_world(
         queue=queue,
         connector=connector,
         service=service,
+        video_models=assignments,
         probe=probe,
         cleared=cleared,
         video=video,

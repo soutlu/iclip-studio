@@ -25,11 +25,9 @@ from tests.unit.config.fixtures import (
 )
 
 GROUP_KEYS = {
-    "VIDEO_API_KEY_MKT": "vk-mkt",
     "QWEN_SUBTITLE_API_KEY_MKT": "asr-mkt",
     "QWEN_MUSIC_API_KEY_MKT": "music-mkt",
     "QWEN_SPEECH_API_KEY_MKT": "dub-mkt",
-    "VIDEO_API_KEY_ECOM": "vk-ecom",
 }
 
 SERVICES = [
@@ -77,14 +75,12 @@ def test_the_default_group_is_left_out_of_the_choosable_groups_wherever_it_is_wr
     assert reordered.model_groups == ("mkt", "ecom") and reordered.media_generation is not None
     default = reordered.media_generation.default_model_group
     mkt, ecom = reordered.media_generation.model_groups
-    assert (
-        default.name,
-        default.video_api_key,
-        mkt.name,
-        mkt.video_api_key,
-        mkt.subtitle_api_key,
-        ecom.name,
-    ) == ("default", "vk-default", "mkt", "vk-mkt", None, "ecom")
+    assert (default.name, mkt.name, mkt.subtitle_api_key, ecom.name) == (
+        "default",
+        "mkt",
+        None,
+        "ecom",
+    )
 
 
 @pytest.mark.usefixtures("group_env")
@@ -95,25 +91,66 @@ def test_only_the_default_group_leaves_nothing_to_choose(tmp_path: Path) -> None
 
 
 @pytest.mark.usefixtures("group_env")
-def test_every_group_maps_the_enhance_model(tmp_path: Path) -> None:
-    mapped = (
-        GROUPS.replace(
-            "default-seedance-other\n",
-            "default-seedance-other\n      video-enhance: default-enhance\n",
-        )
-        .replace("mkt-seedance-other\n", "mkt-seedance-other\n      video-enhance: mkt-enhance\n")
-        .replace(
-            "ecom-seedance-other\n", "ecom-seedance-other\n      video-enhance: ecom-enhance\n"
-        )
-    )
-    media = resolve_settings(
-        load_runtime_config(write(tmp_path, with_enhance() + mapped))
-    ).media_generation
+@pytest.mark.parametrize(
+    "written",
+    [
+        pytest.param("", id="no-model-groups"),
+        pytest.param(groups(MKT_GROUP, ECOM_GROUP), id="named-groups-only"),
+    ],
+)
+def test_without_subtitles_music_or_speech_the_default_group_may_be_left_out(
+    tmp_path: Path, written: str
+) -> None:
+    settings = resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON + written)))
+    media = settings.media_generation
+    assert media is not None
+    default = media.default_model_group
     assert (
-        media is not None
-        and media.default_model_group.video_models["video-enhance"] == "default-enhance"
-    )
-    assert media.model_groups[0].video_models["video-enhance"] == "mkt-enhance"
+        default.name,
+        default.subtitle_api_key,
+        default.music_api_key,
+        default.speech_api_key,
+    ) == ("default", None, None, None)
+    assert settings.model_groups == tuple(group.name for group in media.model_groups)
+
+
+@pytest.mark.usefixtures("group_env")
+@pytest.mark.parametrize(SERVICE_ARGS, SERVICES)
+def test_once_subtitles_music_or_speech_is_on_the_default_group_is_required(
+    tmp_path: Path, section: str, field: str, default_env: str, mkt_env: str
+) -> None:
+    with pytest.raises(RuntimeError, match="model_groups 中缺少 default"):
+        resolve_settings(
+            load_runtime_config(write(tmp_path, MEDIA_ON + section + groups(MKT_GROUP)))
+        )
+
+
+@pytest.mark.usefixtures("group_env")
+def test_the_video_key_is_read_from_its_fixed_variable(tmp_path: Path) -> None:
+    media = resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON))).media_generation
+    assert media is not None and media.video_api_key == "vk"
+
+
+@pytest.mark.usefixtures("group_env")
+@pytest.mark.parametrize("value", [pytest.param(None, id="unset"), pytest.param("  ", id="blank")])
+def test_media_generation_needs_the_video_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("VIDEO_API_KEY")
+    else:
+        monkeypatch.setenv("VIDEO_API_KEY", value)
+    with pytest.raises(ValidationError, match="VIDEO_API_KEY"):
+        resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON)))
+
+
+@pytest.mark.usefixtures("group_env")
+def test_enhance_lists_every_enhance_model_in_order(tmp_path: Path) -> None:
+    media = resolve_settings(
+        load_runtime_config(write(tmp_path, with_enhance() + GROUPS))
+    ).media_generation
+    assert media is not None and media.video_enhance is not None
+    assert media.video_enhance.models == ("video-enhance", "video-enhance-pro")
 
 
 @pytest.mark.parametrize(
@@ -122,12 +159,6 @@ def test_every_group_maps_the_enhance_model(tmp_path: Path) -> None:
         pytest.param(("  mkt:\n", "  Mkt:\n"), "Mkt", id="upper-case"),
         pytest.param(("  mkt:\n", "  1mkt:\n"), "1mkt", id="leading-digit"),
         pytest.param(("  mkt:\n", "  mkt-a:\n"), "mkt-a", id="dash"),
-        pytest.param(("seedance: ecom-seedance\n", "seedance: ''\n"), "seedance", id="empty-model"),
-        pytest.param(
-            ("    video_api_key_env: VIDEO_API_KEY_ECOM\n", ""),
-            "video_api_key_env",
-            id="no-video-key",
-        ),
     ],
 )
 def test_malformed_model_groups_are_refused_naming_what_is_wrong(
@@ -135,47 +166,6 @@ def test_malformed_model_groups_are_refused_naming_what_is_wrong(
 ) -> None:
     with pytest.raises(ValidationError, match=match):
         load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS.replace(*change)))
-
-
-@pytest.mark.usefixtures("group_env")
-@pytest.mark.parametrize(
-    ("content", "match"),
-    [
-        pytest.param(MEDIA_ON, "model_groups 中缺少 default", id="no-model-groups"),
-        pytest.param(
-            MEDIA_ON + groups(MKT_GROUP, ECOM_GROUP),
-            "model_groups 中缺少 default",
-            id="named-groups-only",
-        ),
-        pytest.param(
-            MEDIA_ON + GROUPS.replace("      seedance-other: ecom-seedance-other\n", ""),
-            "ecom.video_models 缺少 seedance-other",
-            id="missing-model",
-        ),
-        pytest.param(
-            MEDIA_ON + GROUPS.replace("default-seedance-other\n", "x\n      wan: y\n"),
-            "default.video_models 包含多余项 wan",
-            id="default-unknown-model",
-        ),
-        pytest.param(
-            with_enhance() + GROUPS,
-            r"default\.video_models 缺少 video-enhance",
-            id="enhance-model-missing",
-        ),
-    ],
-)
-def test_incomplete_model_groups_fail_at_startup(tmp_path: Path, content: str, match: str) -> None:
-    with pytest.raises(RuntimeError, match=match):
-        resolve_settings(load_runtime_config(write(tmp_path, content)))
-
-
-@pytest.mark.usefixtures("group_env")
-def test_a_group_video_key_must_have_a_value(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("VIDEO_API_KEY_ECOM", "  ")
-    with pytest.raises(RuntimeError, match=r"ecom\.video_api_key_env.*VIDEO_API_KEY_ECOM"):
-        resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS)))
 
 
 @pytest.mark.usefixtures("group_env")

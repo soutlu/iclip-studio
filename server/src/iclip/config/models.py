@@ -114,6 +114,10 @@ class RuntimeInternalEnv(EnvSettings):
         return value
 
 
+class VideoApiKeyEnv(EnvSettings):
+    api_key: RequiredEnv = Field(validation_alias="VIDEO_API_KEY")
+
+
 class RuntimeAppKeyEnv(EnvSettings):
     app_key: RequiredEnv = Field(validation_alias="RUNTIME_APP_KEY")
 
@@ -178,11 +182,24 @@ class ObjectStoreSection(ConfigSection):
     internal_endpoint: NonEmptyText | None = None
 
 
+def _require_distinct(value: tuple[str, ...], where: str) -> tuple[str, ...]:
+    if len(set(value)) != len(value):
+        raise ValueError(f"{where} 不能重复")
+    return value
+
+
 class VideoEnhanceSection(ConfigSection):
+    """视频超分；``models`` 为接入的全部视频超分模型（网关 model_id），各组用哪个在设置页分配。"""
+
     submit_url: NonEmptyText
-    model: str = Field(min_length=1)
+    models: tuple[NonEmptyText, ...] = Field(min_length=1)
     resolutions: tuple[VideoEnhanceResolution, ...] = Field(min_length=1)
     fps: int | None = Field(default=None, ge=15, le=60)
+
+    @field_validator("models")
+    @classmethod
+    def _distinct_models(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _require_distinct(value, "enhance.models")
 
     @field_validator("resolutions")
     @classmethod
@@ -195,20 +212,18 @@ class VideoEnhanceSection(ConfigSection):
 
 
 class VideoGenerationSection(ConfigSection):
+    """``allowed_models`` 为接入的全部出片模型（网关 model_id），各组能用哪些、默认哪个在设置页分配。"""
+
     submit_url: NonEmptyText
     status_base_url: NonEmptyText
-    model: str
-    allowed_models: tuple[
-        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)], ...
-    ] = Field(min_length=1)
+    allowed_models: tuple[NonEmptyText, ...] = Field(min_length=1)
     enhance: VideoEnhanceSection | None = None
     draft_complete_url: NonEmptyText | None = None
 
-    @model_validator(mode="after")
-    def _default_model_is_allowed(self) -> VideoGenerationSection:
-        if self.model not in self.allowed_models:
-            raise ValueError("video.model 必须包含在 video.allowed_models 中")
-        return self
+    @field_validator("allowed_models")
+    @classmethod
+    def _distinct_models(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _require_distinct(value, "video.allowed_models")
 
 
 class ImageModelSection(ConfigSection):
@@ -266,17 +281,15 @@ class MediaGenerationSection(ConfigSection):
 
 
 class ModelGroupSection(ConfigSection):
-    """单个配置组的媒体生成密钥与网关 model_id 映射；用户所属配置组由 root 在管理后台分配并持久化至数据库。
+    """单个配置组的字幕识别、配乐与配音密钥；用户所属配置组由 root 在管理后台分配并持久化至数据库。
 
-    各密钥字段仅声明对应的环境变量名；``video_models`` 为「产品模型名 → 该组网关 model_id」映射。
-    ``default`` 为保留组名，供未分组用户使用，启用媒体生成时必填，且不可分配给用户。
+    各密钥字段仅声明对应的环境变量名。``default`` 为保留组名，供未分组用户使用，不可分配给用户；
+    开通字幕识别、配乐或配音中任一项时必填。
     """
 
-    video_api_key_env: NonEmptyText
     subtitle_api_key_env: NonEmptyText | None = None
     music_api_key_env: NonEmptyText | None = None
     speech_api_key_env: NonEmptyText | None = None
-    video_models: dict[NonEmptyText, NonEmptyText]
 
 
 class IclipStudioSection(ConfigSection):
@@ -460,18 +473,16 @@ class ResolvedQwenService:
 @dataclass(frozen=True, slots=True)
 class ResolvedVideoEnhance:
     submit_url: str
-    model: str
+    models: tuple[str, ...]
     resolutions: tuple[VideoEnhanceResolution, ...]
     fps: int | None
 
 
 @dataclass(frozen=True, slots=True)
 class ResolvedMediaModelGroup:
-    """配置组在媒体生成中使用的密钥与网关 model_id；字幕、配乐或配音未启用时对应密钥为 ``None``。"""
+    """配置组的字幕识别、配乐与配音密钥；对应功能未启用时为 ``None``。"""
 
     name: str
-    video_api_key: str
-    video_models: Mapping[str, str]
     subtitle_api_key: str | None
     music_api_key: str | None
     speech_api_key: str | None
@@ -481,8 +492,10 @@ class ResolvedMediaModelGroup:
 class ResolvedMediaGeneration:
     video_submit_url: str
     video_status_base_url: str
-    video_model: str
+    video_api_key: str
+    """视频网关密钥，出片、编辑、衔接、样片转出与视频超分共用。"""
     video_allowed_models: tuple[str, ...]
+    """接入的全部出片模型（网关 model_id），按配置顺序排列。"""
     video_enhance: ResolvedVideoEnhance | None
     video_draft_complete_url: str | None
     image_models: tuple[ResolvedImageModel, ...]
@@ -497,7 +510,7 @@ class ResolvedMediaGeneration:
     music: ResolvedQwenService | None
     speech: ResolvedQwenService | None
     default_model_group: ResolvedMediaModelGroup
-    """``model_groups.default``：未分组用户使用的密钥与 model_id 映射。"""
+    """``model_groups.default``：未分组用户使用的密钥；配置未写该组时各密钥为 ``None``。"""
     model_groups: tuple[ResolvedMediaModelGroup, ...]
     """其余配置组，按配置文件中的声明顺序排列。"""
 
@@ -634,34 +647,34 @@ def _resolve_media_generation(
             "已配置 media_generation 段但缺失 object_store 段：图片生成结果须转存为本系统公开"
             "对象，避免落库上游短期失效的签名地址。请补充 object_store 配置段"
         )
-    if _DEFAULT_MODEL_GROUP not in model_groups:
-        raise RuntimeError(
-            f"model_groups 中缺少 {_DEFAULT_MODEL_GROUP}：启用媒体生成时，未分组用户依赖该组的密钥与 "
-            "model_id，请补充该配置组"
-        )
-    enhance = _resolve_video_enhance(section.video.enhance)
     subtitle = _resolve_qwen_service(section.subtitle)
     music = _resolve_qwen_service(section.music)
     speech = _resolve_qwen_service(section.speech)
+    keyed = subtitle is not None or music is not None or speech is not None
+    if keyed and _DEFAULT_MODEL_GROUP not in model_groups:
+        raise RuntimeError(
+            f"model_groups 中缺少 {_DEFAULT_MODEL_GROUP}：已开通字幕识别、配乐或配音，未分组用户依赖"
+            "该组的密钥，请补充该配置组"
+        )
     groups = {
         name: _resolve_media_model_group(
             name,
             group,
-            video_models=frozenset(section.video.allowed_models),
-            enhance_model=None if enhance is None else enhance.model,
             subtitle_on=subtitle is not None,
             music_on=music is not None,
             speech_on=speech is not None,
         )
         for name, group in model_groups.items()
     }
-    default = groups.pop(_DEFAULT_MODEL_GROUP)
+    default = groups.pop(_DEFAULT_MODEL_GROUP, None) or ResolvedMediaModelGroup(
+        name=_DEFAULT_MODEL_GROUP, subtitle_api_key=None, music_api_key=None, speech_api_key=None
+    )
     return ResolvedMediaGeneration(
         video_submit_url=section.video.submit_url,
         video_status_base_url=section.video.status_base_url,
-        video_model=section.video.model,
+        video_api_key=_from_env(VideoApiKeyEnv).api_key,
         video_allowed_models=section.video.allowed_models,
-        video_enhance=enhance,
+        video_enhance=_resolve_video_enhance(section.video.enhance),
         video_draft_complete_url=section.video.draft_complete_url,
         image_models=tuple(
             ResolvedImageModel(
@@ -692,27 +705,13 @@ def _resolve_media_model_group(
     name: str,
     group: ModelGroupSection,
     *,
-    video_models: frozenset[str],
-    enhance_model: str | None,
     subtitle_on: bool,
     music_on: bool,
     speech_on: bool,
 ) -> ResolvedMediaModelGroup:
     where = f"model_groups.{name}"
-    expected = video_models if enhance_model is None else video_models | {enhance_model}
-    which = "allowed_models 中的全部模型" + ("及高清版模型 enhance.model" if enhance_model else "")
-    missing = sorted(expected - group.video_models.keys())
-    if missing:
-        raise RuntimeError(
-            f"{where}.video_models 缺少 {'、'.join(missing)}：须为{which}配置对应的网关 model_id"
-        )
-    extra = sorted(group.video_models.keys() - expected)
-    if extra:
-        raise RuntimeError(f"{where}.video_models 包含多余项 {'、'.join(extra)}：仅允许声明{which}")
     return ResolvedMediaModelGroup(
         name=name,
-        video_api_key=_group_key(where, "video_api_key_env", group.video_api_key_env),
-        video_models=dict(group.video_models),
         subtitle_api_key=_group_key(where, "subtitle_api_key_env", group.subtitle_api_key_env)
         if subtitle_on
         else None,
@@ -741,7 +740,7 @@ def _resolve_video_enhance(section: VideoEnhanceSection | None) -> ResolvedVideo
         return None
     return ResolvedVideoEnhance(
         submit_url=section.submit_url,
-        model=section.model,
+        models=section.models,
         resolutions=section.resolutions,
         fps=section.fps,
     )

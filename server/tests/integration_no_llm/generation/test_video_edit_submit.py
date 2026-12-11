@@ -13,7 +13,7 @@ import pytest
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
     STATUS_FAILED,
@@ -54,7 +54,7 @@ from tests.helpers.generation import (
 )
 from tests.helpers.media import duration_ms_of, synthesize_video
 from tests.helpers.media_server import serving
-from tests.helpers.model_groups import default_only
+from tests.helpers.model_groups import assign_video_models, default_only
 
 pytestmark = pytest.mark.skipif(not ffmpeg_available(), reason="本机 PATH 上没有 ffmpeg/ffprobe")
 
@@ -82,7 +82,7 @@ def _principal(user_id: uuid.UUID) -> Principal:
     )
 
 
-def _edit_module(
+async def _edit_module(
     engine: AsyncEngine,
     sent: list[dict[str, Any]],
     *,
@@ -94,6 +94,7 @@ def _edit_module(
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"task_id": "upstream-1"})
 
+    await assign_video_models(engine, [MODEL])
     return build_generation_module(
         SqlGenerationRepository(engine),
         act_as=ActAs(SqlUserRepository(async_sessionmaker(engine, expire_on_commit=False))),
@@ -104,9 +105,10 @@ def _edit_module(
         video=VideoProviderSettings(
             submit_url="https://video.test/generate",
             status_base_url="https://video.test/tasks",
+            api_key="vk-test",
         ),
-        video_default_model=MODEL,
-        video_allowed_models=(MODEL,),
+        video_models=(MODEL,),
+        video_model_choices=SqlVideoModelChoiceStore(engine),
         image_models=[
             ImageModelConfig(name="nano_banana_pro", api_base="https://image.test", concurrency=1)
         ],
@@ -120,7 +122,7 @@ def _edit_module(
         media_codec=SOFTWARE,
         fetch_url=fetch_url,
         queue_settings=queue_settings,
-        model_groups=default_only((MODEL,)),
+        model_groups=default_only(),
         video_transport=httpx.MockTransport(upstream),
     )
 
@@ -200,7 +202,7 @@ async def test_edit_cuts_reference_rewrites_fetch_url_and_routes_image_clips(
         for start_ms, end_ms, clip_ms in ((1000, 5000, 4000), (2000, 6040, 4000)):
             store = MemoryObjectStore()
             sent: list[dict[str, Any]] = []
-            module = _edit_module(engine, sent, store=store)
+            module = await _edit_module(engine, sent, store=store)
             job = await module.service.submit_video_edit(
                 _principal(owner), _edit_in(take.id, start_ms=start_ms, end_ms=end_ms)
             )
@@ -231,7 +233,7 @@ async def test_edit_cuts_reference_rewrites_fetch_url_and_routes_image_clips(
         server.deliveries.clear()
         rw_store = MemoryObjectStore()
         rw_sent: list[dict[str, Any]] = []
-        rw_mod = _edit_module(
+        rw_mod = await _edit_module(
             engine, rw_sent, store=rw_store, fetch_url=rewriting(public, server.base_url)
         )
         rw_take = await _plant_take(repo, owner, f"{public}/iclip/agent/base.mp4")
@@ -251,7 +253,7 @@ async def test_edit_cuts_reference_rewrites_fetch_url_and_routes_image_clips(
     )
     img_sent: list[dict[str, Any]] = []
     img_store = MemoryObjectStore()
-    img_mod = _edit_module(engine, img_sent, store=img_store)
+    img_mod = await _edit_module(engine, img_sent, store=img_store)
     img_job = await img_mod.service.submit_video_edit(
         _principal(owner),
         VideoEditIn(
@@ -294,7 +296,7 @@ async def test_failed_cut_fails_edit_without_going_upstream(
     for served, store_cls, code in cases:
         sent: list[dict[str, Any]] = []
         async with serving({"base.mp4": base_video} if served is None else served) as server:
-            module = _edit_module(engine, sent, store=store_cls())
+            module = await _edit_module(engine, sent, store=store_cls())
             take = await _plant_take(repo, owner, server.url("base.mp4"), duration_ms=6000)
             job = await module.service.submit_video_edit(
                 _principal(owner), _edit_in(take.id, start_ms=1000, end_ms=5000)
@@ -314,7 +316,7 @@ async def test_composites_and_edit_cuts_share_one_local_processing_limit(
     store = _HeldStore()
     sent: list[dict[str, Any]] = []
     async with serving({"base.mp4": base_video}) as server:
-        module = _edit_module(
+        module = await _edit_module(
             engine,
             sent,
             store=store,

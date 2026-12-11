@@ -18,6 +18,18 @@ export const RAISE_ON_HOVER_CLASS = [
   'data-[state=open]:bg-card data-[state=open]:shadow-[var(--shadow-panel),0_0_0_1px_var(--color-panel-line-strong),var(--shadow-specular)] dark:data-[state=open]:bg-surface-container-high',
 ].join(' ')
 
+/** 分区主体的白色卡片（成员表与视频模型分配共用）。 */
+export const SECTION_CARD_CLASS =
+  'flex min-h-0 flex-1 overflow-hidden rounded-lg bg-card shadow-[var(--shadow-panel-card),var(--shadow-specular)]'
+
+/** 分区底栏：左侧统计，右侧提示或操作。 */
+export const SECTION_FOOTER_CLASS =
+  'flex shrink-0 items-center justify-between gap-4 text-label text-on-surface-faint tabular-nums'
+
+/** 卡片内的列表表头：高 36px，说明文字，底部发丝线。 */
+export const LIST_HEAD_CLASS =
+  'h-9 shrink-0 border-b border-panel-line text-caption font-medium text-on-surface-faint'
+
 /**
  * 成员表头与数据行共用的网格布局：成员、角色、配置组三列。窄屏下隐藏表头，每条记录折为两行：
  * 第一行为成员信息（跨两列），第二行为角色与配置组（角色格左缩进 48px，列宽计入该缩进以确保各行配置组列对齐）。

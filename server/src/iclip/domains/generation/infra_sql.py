@@ -55,6 +55,7 @@ from iclip.domains.generation.schemas import (
     request_to_payload,
 )
 from iclip.domains.generation.stored_requests import request_from_payload
+from iclip.domains.generation.video_model_groups import VideoModelChoice
 from iclip.platform.db.ownership import owner_conditions
 
 DB_SCHEMA: Final = "iclip"
@@ -173,6 +174,16 @@ generation_jobs_table = Table(
         postgresql_using="hash",
         postgresql_where=text("(output ->> 'url'::text) IS NOT NULL"),
     ),
+)
+
+group_video_models_table = Table(
+    "group_video_models",
+    metadata_obj,
+    Column("model_group", Text, primary_key=True),
+    Column("models", JSONB, nullable=False),
+    Column("default_model", Text, nullable=True),
+    Column("enhance_model", Text, nullable=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 
 _JOBS = generation_jobs_table.c
@@ -668,9 +679,55 @@ def _job_from_row(row: RowMapping) -> GenerationJob:
     )
 
 
+class SqlVideoModelChoiceStore:
+    """各组视频模型分配的存取；一个组一行，保存即覆盖。"""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def all(self) -> Mapping[str, VideoModelChoice]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(select(group_video_models_table))).mappings().all()
+        return {row["model_group"]: _choice_from_row(row) for row in rows}
+
+    async def get(self, group: str) -> VideoModelChoice | None:
+        table = group_video_models_table
+        async with self._engine.connect() as conn:
+            row = (
+                (await conn.execute(select(table).where(table.c.model_group == group)))
+                .mappings()
+                .one_or_none()
+            )
+        return None if row is None else _choice_from_row(row)
+
+    async def save(self, choice: VideoModelChoice) -> None:
+        values = {
+            "models": list(choice.models),
+            "default_model": choice.default,
+            "enhance_model": choice.enhance,
+            "updated_at": func.now(),
+        }
+        statement = pg_insert(group_video_models_table).values(model_group=choice.group, **values)
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                statement.on_conflict_do_update(index_elements=["model_group"], set_=values)
+            )
+
+
+def _choice_from_row(row: RowMapping) -> VideoModelChoice:
+    return VideoModelChoice(
+        group=row["model_group"],
+        models=tuple(row["models"]),
+        default=row["default_model"],
+        enhance=row["enhance_model"],
+    )
+
+
 __all__ = [
     "DB_SCHEMA",
     "SqlGenerationRepository",
+    "SqlVideoModelChoiceStore",
     "generation_jobs_table",
+    "group_video_models_table",
     "metadata_obj",
 ]

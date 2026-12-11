@@ -421,11 +421,8 @@ function Editor({
       ? undefined
       : generatingSameShots
         ? '这几个镜头正在生成，无法再次生成；请等待生成完成'
-        : chosen === undefined
-          ? '暂无可用的视频模型'
-          : requestBlock?.cause === 'selection'
-            ? requestBlock.message
-            : undefined
+        : (settings.modelBlock ??
+          (requestBlock?.cause === 'selection' ? requestBlock.message : undefined))
   const canGenerate = range !== undefined && blockReason === undefined
 
   const seedJob = (job: GenerationJob) =>

@@ -46,7 +46,7 @@ from tests.helpers.generation_world import (
 
 READ = "generation:read"
 WEB_PAGE = {"Sec-Fetch-Site": "same-origin"}
-ENHANCE = VideoEnhanceSpec(model="video-enhance", resolutions=("1080p",), fps=30)
+ENHANCE = VideoEnhanceSpec(models=("video-enhance",), resolutions=("1080p",), fps=30)
 NOW = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 
 Row = tuple[str, uuid.UUID, uuid.UUID | None, uuid.UUID, uuid.UUID | None]
@@ -67,7 +67,7 @@ def finished(owner: uuid.UUID, **fields: Any) -> GenerationJob:
 
 @dataclass(frozen=True)
 class Shelf:
-    """属主的四条完成出片，每条只经一个读接口读到；``enhanced`` 的高清版也是属主的。"""
+    """属主的四条完成出片，每条只经一个读接口读到；``enhanced`` 的视频超分结果也是属主的。"""
 
     owner: Principal
     by_id: GenerationJob

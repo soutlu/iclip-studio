@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -39,7 +40,7 @@ from tests.helpers.generation_world import (
     seed_job,
 )
 
-ENHANCE = VideoEnhanceSpec(model="video-enhance", resolutions=("1080p", "720p"), fps=30)
+ENHANCE = VideoEnhanceSpec(models=("video-enhance",), resolutions=("1080p", "720p"), fps=30)
 URL = "/generations/video-enhancements"
 NOW = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
 
@@ -349,6 +350,7 @@ async def test_enhancement_tier_listing_reports_most_recent_mine_and_guards(
 
     assert mine.status_code == 200, mine.text
     body = mine.json()
+    assert body["fps"] == 30
     assert [(t["resolution"], t["job"] and t["job"]["id"], t["mine"]) for t in body["tiers"]] == [
         ("1080p", str(newer.id), True),
         ("720p", None, False),
@@ -358,14 +360,21 @@ async def test_enhancement_tier_listing_reports_most_recent_mine_and_guards(
         ("1080p", False),
         ("720p", False),
     ]
-    assert non_enhanceable.status_code == 200 and non_enhanceable.json() == {"tiers": []}
+    assert non_enhanceable.status_code == 200
+    assert non_enhanceable.json() == {"tiers": [], "fps": 30}
     assert missing.status_code == 404
 
     disabled = await build_world(engine, enhance=None)
     await seed_job(engine, _take("480p"))
     async with disabled.client(reader) as http:
         off = await http.get(f"/generations/{source.id}/enhancements")
-        assert off.status_code == 200 and off.json() == {"tiers": []}
+        assert off.status_code == 200 and off.json() == {"tiers": [], "fps": None}
+
+    no_fps = await build_world(engine, enhance=replace(ENHANCE, fps=None))
+    async with no_fps.client(reader) as http:
+        plain = (await http.get(f"/generations/{source.id}/enhancements")).json()
+    assert plain["fps"] is None
+    assert [t["resolution"] for t in plain["tiers"]] == ["1080p", "720p"]
 
     async with world.client(submit_only) as http:
         assert (await http.get(f"/generations/{source.id}/enhancements")).status_code == 403

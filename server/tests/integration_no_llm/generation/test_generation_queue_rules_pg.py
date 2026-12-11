@@ -16,7 +16,7 @@ from procrastinate.types import JobToDefer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from iclip.domains.generation.infra_sql import SqlGenerationRepository
+from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.models import (
     STATUS_COMPLETED,
     STATUS_FAILED,
@@ -68,7 +68,7 @@ from tests.helpers.generation import (
     video_request,
 )
 from tests.helpers.generation_world import make_principal, seed_job
-from tests.helpers.model_groups import default_only
+from tests.helpers.model_groups import assign_video_models, default_only
 
 
 class _PollDeferFailsOnce(InMemoryConnector):
@@ -433,10 +433,11 @@ OWN_KEYS = {
 VIDEO = VideoProviderSettings(
     submit_url="https://video.test/generate",
     status_base_url="https://video.test/tasks",
+    api_key="vk-test",
 )
-GROUPS = default_only(("vendor-a-seedance-2-5", "video-enhance"), subtitle_api_key="sk-test")
+GROUPS = default_only(subtitle_api_key="sk-test")
 ENHANCE_URL = "https://video.test/videos/enhance/async"
-ENHANCE = VideoEnhanceSpec(model="video-enhance", resolutions=("1080p", "720p"), fps=30)
+ENHANCE = VideoEnhanceSpec(models=("video-enhance",), resolutions=("1080p", "720p"), fps=30)
 SUBTITLES = QwenServiceConfig(
     endpoint=QwenEndpoint(url="https://asr.test/generation", timeout_seconds=30),
     concurrency=1,
@@ -472,8 +473,8 @@ def _build_module(
         video_enhance=video_enhance,
         video_transport=video_transport,
         subtitles=subtitles,
-        video_default_model="vendor-a-seedance-2-5",
-        video_allowed_models=("vendor-a-seedance-2-5",),
+        video_models=("vendor-a-seedance-2-5",),
+        video_model_choices=SqlVideoModelChoiceStore(engine),
         image_models=list(image_configs)
         if image_configs is not None
         else [
@@ -612,6 +613,7 @@ async def test_enhance_wiring_and_manual_only_subtitles(engine: AsyncEngine) -> 
         video_transport=httpx.MockTransport(handler),
         subtitles=SUBTITLES,
     )
+    await assign_video_models(engine, ["vendor-a-seedance-2-5"], enhance="video-enhance")
 
     enhanced = await module.service.submit_video_enhance(
         principal, VideoEnhanceIn(source_job_id=take.id, resolution="1080p", user_name="tester")
@@ -650,5 +652,5 @@ async def test_module_assembly_rejects_unknown_adapter_and_half_wired_enhance(
         (replace(VIDEO, enhance_submit_url=ENHANCE_URL), None),
         (VIDEO, ENHANCE),
     ):
-        with pytest.raises(RuntimeError, match="高清版"):
+        with pytest.raises(RuntimeError, match="视频超分的提交地址与模型规格须同时配置"):
             _build_module(engine, names=["nano_banana_pro"], video=video, video_enhance=enhance)

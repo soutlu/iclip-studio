@@ -38,6 +38,7 @@ from tests.helpers.generation import (
     make_job,
     video_request,
 )
+from tests.helpers.model_groups import assign_video_models
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
 
@@ -440,6 +441,7 @@ async def media_app(
         credential_probe=KeyCheckingProbe({GOOD_KEY}),
     )
     await seed_agents(config_services_of(built), engine, (AgentSeed(AGENT_ID),))
+    await assign_video_models(engine, ["vendor-a-seedance-2-5"])
     return built
 
 

@@ -5,6 +5,7 @@ import { recordVideoDownloaded } from '@/shared/api/tracking'
 import {
   enhanceBadge,
   enhanceNoticeId,
+  enhanceTierLabel,
   settledOwnJobIds,
   useEnhanceTiers,
   useSubmitVideoEnhancement,
@@ -19,7 +20,14 @@ import { cn } from '@/shared/lib/utils'
 import { BusyRing } from '@/shared/ui/busy-ring'
 import { Button, IconButton } from '@/shared/ui/button'
 import { useElapsed } from '@/shared/ui/media-preview'
-import { MenuItem, MenuRoot, MenuSeparator, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
+import {
+  MenuItem,
+  MenuLabel,
+  MenuRoot,
+  MenuSeparator,
+  MenuSurface,
+  MenuTrigger,
+} from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 
 type VideoDownloadProps = {
@@ -46,9 +54,9 @@ const estimateText = (durationMs: number | null | undefined): string | undefined
     : `约 ${Math.ceil(((durationMs / 1000) * ENHANCE_SLOWDOWN) / 60)} 分钟`
 
 const BADGE_LABEL: Record<EnhanceBadge, string> = {
-  done: '高清版已生成',
-  failed: '高清版生成失败',
-  running: '高清版正在生成',
+  done: '视频超分已完成',
+  failed: '视频超分失败',
+  running: '视频超分进行中',
 }
 
 const FALLBACK_NAME = '生成的视频'
@@ -111,9 +119,11 @@ export function VideoDownload({
     if (enhanceSourceId !== undefined) submit.mutate({ resolution, sourceJobId: enhanceSourceId })
   }
 
-  const downloadTier = (resolution: EnhanceResolution, href: string, tierJobId: string) => {
-    if (enhanceSourceId !== undefined) toast.dismiss(enhanceNoticeId(enhanceSourceId, resolution))
-    void download(href, `${FALLBACK_NAME}（高清版 ${resolution}）`, tierJobId)
+  const downloadTier = (row: DoneTier) => {
+    if (enhanceSourceId !== undefined)
+      toast.dismiss(enhanceNoticeId(enhanceSourceId, row.resolution))
+    const name = `${FALLBACK_NAME}（视频超分 ${enhanceTierLabel(row.resolution, row.madeFps)}）`
+    void download(row.url, name, row.jobId)
   }
 
   const direct = watermarkUrl === null && rows.length === 0
@@ -184,7 +194,12 @@ export function VideoDownload({
               下载水印版
             </MenuItem>
           )}
-          {rows.length === 0 ? null : <MenuSeparator />}
+          {rows.length === 0 ? null : (
+            <>
+              <MenuSeparator />
+              <MenuLabel>视频超分</MenuLabel>
+            </>
+          )}
           {rows.map((row) => (
             <EnhanceTierItem
               estimate={estimateText(durationMs)}
@@ -201,61 +216,76 @@ export function VideoDownload({
   )
 }
 
+type DoneTier = Extract<EnhanceTierRow, { state: 'done' }>
+
 type EnhanceTierItemProps = {
   row: EnhanceTierRow
   estimate: string | undefined
   onSubmit: (resolution: EnhanceResolution) => void
-  onDownload: (resolution: EnhanceResolution, url: string, jobId: string) => void
+  onDownload: (row: DoneTier) => void
 }
 
+/** 视频超分的一档：条目文字只写这一档的叫法，状态都放在行尾，各档叫法左对齐。 */
 function EnhanceTierItem({ estimate, onDownload, onSubmit, row }: EnhanceTierItemProps) {
   const { resolution } = row
+  const label = enhanceTierLabel(resolution, row.fps)
+  // 提交后菜单不关，好看到这一档转成进行中
+  const submitInPlace = (event: Event) => {
+    event.preventDefault()
+    onSubmit(resolution)
+  }
   switch (row.state) {
     case 'none':
       return (
         <MenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            onSubmit(resolution)
-          }}
-          trailing={estimate}
+          onSelect={submitInPlace}
+          trailing={estimate === undefined ? '生成' : `生成（${estimate}）`}
         >
-          生成高清版 {resolution}
+          {label}
         </MenuItem>
       )
     case 'running':
-      return <RunningTierItem resolution={resolution} since={row.since} />
+      return <RunningTierItem label={label} since={row.since} />
     case 'done':
       return (
-        <MenuItem onSelect={() => onDownload(resolution, row.url, row.jobId)}>
-          下载高清版 {resolution}
+        <MenuItem
+          onSelect={() => onDownload(row)}
+          trailing={<Icon decorative name="download" size="sm" />}
+        >
+          {label}
         </MenuItem>
       )
     case 'failed':
       return (
         <MenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            onSubmit(resolution)
-          }}
-          trailing={<Icon decorative name="refresh" size="sm" />}
+          onSelect={submitInPlace}
+          trailing={
+            <span className="flex items-center gap-1">
+              <span className="text-error">生成失败，请重试</span>
+              <Icon decorative name="refresh" size="sm" />
+            </span>
+          }
         >
-          高清版 {resolution} 生成失败，请重试
+          {label}
         </MenuItem>
       )
   }
 }
 
-function RunningTierItem({ resolution, since }: { resolution: EnhanceResolution; since: string }) {
+function RunningTierItem({ label, since }: { label: string; since: string }) {
   const elapsed = useElapsed(since)
   return (
     <MenuItem
-      className="aria-disabled:cursor-default aria-disabled:text-on-surface-variant [&>svg]:animate-spin"
+      className="aria-disabled:cursor-default aria-disabled:text-on-surface-variant"
       disabled
-      icon="spinner"
-      trailing={elapsed}
+      trailing={
+        <span className="flex items-center gap-1">
+          <Icon className="animate-spin" decorative name="spinner" size="sm" />
+          {elapsed}
+        </span>
+      }
     >
-      正在生成高清版 {resolution}
+      {label}
     </MenuItem>
   )
 }

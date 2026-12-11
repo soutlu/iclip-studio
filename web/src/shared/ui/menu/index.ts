@@ -7,6 +7,7 @@ export {
   MenuBareItem,
   MenuIconRadioItem,
   MenuItem,
+  MenuLabel,
   MenuRadioGroup,
   MenuRadioItem,
   MenuRoot,

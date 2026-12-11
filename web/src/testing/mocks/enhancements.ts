@@ -10,6 +10,8 @@ type Resolution = z.output<typeof zVideoEnhanceIn>['resolution']
 
 const TIERS: readonly Resolution[] = ['1080p', '720p']
 
+const FPS = 30
+
 const SHORT_SIDE: Record<string, number> = { '480p': 480, '720p': 720, '1080p': 1080 }
 
 const SUBMITTED_AFTER_MS = 1_000
@@ -89,7 +91,7 @@ const recordOf = (source: MockSource, resolution: Resolution): EnhanceRecord => 
   outputUrl: null,
   rangeEndMs: null,
   rangeStartMs: null,
-  request: { fps: null, model: 'mock-enhance', resolution, user_name: null, video_url: source.url },
+  request: { fps: FPS, model: 'mock-enhance', resolution, user_name: null, video_url: source.url },
   rootJobId: null,
   sentences: null,
   shotIndex: source.shotIndex,
@@ -185,6 +187,7 @@ export const enhancementHandlers = (activeUserId: () => string) => [
     const source = sourceOf(String(params['jobId']))
     if (source === undefined) return notFound()
     return HttpResponse.json({
+      fps: FPS,
       tiers: offeredTiers(source).map((resolution) => {
         const job = latestOf(source.id, resolution) ?? null
         return { job, mine: job !== null && owners.get(job.id) === activeUserId(), resolution }

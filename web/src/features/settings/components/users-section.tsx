@@ -7,6 +7,7 @@ import { TabsRoot } from '@/shared/ui/tabs'
 import { highestRole } from '../roles'
 import { useAllUsers, type ManagedUser } from '../users.api'
 import { MemberTable, NoMatch } from './member-table'
+import { SECTION_FOOTER_CLASS } from './settings-surface'
 import { UserRow } from './user-row'
 import { UsersToolbar } from './users-toolbar'
 
@@ -23,10 +24,10 @@ const searchText = (user: ManagedUser) =>
     .toLowerCase()
 
 /**
- * 「用户」设置分区：包含工具栏（角色筛选、关键词搜索）、成员表卡片与底栏统计，无障碍名称关联弹窗头部「用户」（`labelledBy`）。
+ * 「用户」设置分区：包含工具栏（角色筛选、关键词搜索）、成员表卡片与底栏统计。
  * 角色筛选与关键词搜索叠加生效：角色按成员最高角色匹配，搜索不区分大小写匹配显示名、用户名、邮箱与部门名。
  */
-export function UsersSection({ labelledBy }: { labelledBy: string }) {
+export function UsersSection() {
   const me = useUser().data
   const users = useAllUsers()
   const groups = useModelGroups()
@@ -91,7 +92,7 @@ export function UsersSection({ labelledBy }: { labelledBy: string }) {
 
   return (
     <TabsRoot asChild onValueChange={setRole} value={role}>
-      <section aria-labelledby={labelledBy} className="flex min-h-0 flex-1 flex-col gap-3.5">
+      <section className="flex min-h-0 flex-1 flex-col gap-3.5">
         <UsersToolbar onQueryChange={setQuery} query={query} />
         <MemberTable value={role}>{body}</MemberTable>
         <UsersFooter summary={summary} />
@@ -107,7 +108,7 @@ function Centered({ children }: { children: ReactNode }) {
 /** 分区底栏：左侧显示成员与配置组统计（加载中与失败态留空），右侧展示「即时生效」提示。 */
 function UsersFooter({ summary }: { summary: string | null }) {
   return (
-    <footer className="flex shrink-0 items-center justify-between gap-4 text-label text-on-surface-faint tabular-nums">
+    <footer className={SECTION_FOOTER_CLASS}>
       <span>{summary}</span>
       <span className="flex items-center gap-1.5">
         <span aria-hidden className="size-1.5 rounded-full bg-primary" />
