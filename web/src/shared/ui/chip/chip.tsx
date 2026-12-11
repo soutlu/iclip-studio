@@ -18,6 +18,7 @@ const groupVariants = cva('', {
       // 默认各项等宽；按内容宽排的地方另给 auto-cols-auto
       segmented: ['grid h-7.5 shrink-0 auto-cols-fr grid-flow-col gap-0.5 p-0.5', SEGMENTED_TRACK],
       option: 'flex flex-wrap items-center gap-1.5',
+      swatch: 'flex flex-wrap items-center gap-1',
     },
     size: { regular: '', compact: '' },
   },
@@ -45,6 +46,9 @@ const itemVariants = cva(
         // 表单里的选项小块：没选浅灰底，选中 ink 底；选中后是实心块，焦点环离开一道缝
         option:
           'hit-48 h-(--control-height-compact) rounded-sm bg-surface-container px-2.5 whitespace-nowrap data-[state=on]:bg-inverse-surface data-[state=on]:text-inverse-on-surface data-[state=on]:ui-focus-offset',
+        // 图片色卡（单选）：40px 格子里放一张 32px 的图，选中同分镜当前帧，只铺浅灰底、不描边。
+        // 选中认 aria-checked 而不是 data-state：外面套 Tooltip 的 Trigger 时，它的 data-state 会盖掉 on/off
+        swatch: 'size-10 justify-center rounded-sm p-1 aria-checked:bg-state-active',
       },
       size: { regular: '', compact: '' },
     },
