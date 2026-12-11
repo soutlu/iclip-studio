@@ -1,8 +1,8 @@
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { Button, IconButton } from '@/shared/ui/button'
-import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import type { ComposerHandle, ComposerPart } from '@/shared/ui/composer'
 import { Input } from '@/shared/ui/field'
+import { StyleColorSwatches, type StyleColorOption } from './style-color-swatches'
 import { StyleImageGrid, type StyleImageTileItem } from './style-image-grid'
 import {
   catalogReadError,
@@ -37,9 +37,14 @@ const insertedOf = (parts: readonly ComposerPart[]) => {
   return inserted
 }
 
-const colorsOf = (images: readonly CatalogImage[]) => [
-  ...new Set(images.map((image) => image.colorName)),
-]
+/** 结果里出现的颜色，按接口顺序；每种颜色取它的第一张图作代表图。 */
+const colorsOf = (images: readonly CatalogImage[]): StyleColorOption[] => {
+  const firstUrls = new Map<string, string>()
+  for (const image of images) {
+    if (!firstUrls.has(image.colorName)) firstUrls.set(image.colorName, image.url)
+  }
+  return [...firstUrls].map(([color, url]) => ({ color, url }))
+}
 
 export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: StyleImagePanelProps) {
   const { color, draft, ratios, styleNo } = memory
@@ -64,7 +69,8 @@ export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: Sty
 
   const images = query.data ?? []
   const colors = colorsOf(images)
-  const shownColor = color !== null && colors.includes(color) ? color : colors[0]
+  const shownColor =
+    color !== null && colors.some((option) => option.color === color) ? color : colors[0]?.color
   const name = styleNo?.trim() ?? ''
   const items = images.flatMap((image, index): StyleImageTileItem[] =>
     colors.length < 2 || image.colorName === shownColor
@@ -121,21 +127,11 @@ export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: Sty
         wrapperClassName="h-10 shrink-0 rounded-sm px-3"
       />
       {colors.length < 2 || shownColor === undefined ? null : (
-        <ChipGroup
-          aria-label="颜色"
-          className="shrink-0"
-          onValueChange={(next) => {
-            if (next !== '') remember({ color: next })
-          }}
-          type="single"
+        <StyleColorSwatches
+          onValueChange={(next) => remember({ color: next })}
+          options={colors}
           value={shownColor}
-        >
-          {colors.map((option) => (
-            <FilterChip key={option} value={option}>
-              {option}
-            </FilterChip>
-          ))}
-        </ChipGroup>
+        />
       )}
       {styleNo === null ? null : query.isPending ? (
         <div className="-mx-1.5 grid shrink-0 grid-cols-3" role="status">
