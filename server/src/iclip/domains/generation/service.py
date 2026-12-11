@@ -859,7 +859,7 @@ class GenerationService:
         model_group = await self._model_groups.group_of(principal.user_id)
         model = (await self._video_models.of(model_group)).enhance
         if model is None:
-            raise ValidationFailed("所在组没有分配高清版模型，请联系管理员")
+            raise ValidationFailed("所在组没有分配视频超分模型，请联系管理员")
         return await self._queue_new(
             _pending_job(
                 VideoEnhanceRequest(

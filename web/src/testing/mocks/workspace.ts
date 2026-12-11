@@ -22,7 +22,6 @@ import sampleEditedUrl from '../fixtures/sample-edited.mp4?no-inline'
 import sampleLongUrl from '../fixtures/sample-video-long.mp4?no-inline'
 import sampleWideUrl from '../fixtures/sample-video-wide.mp4?no-inline'
 import sampleVideoUrl from '../fixtures/sample-video.mp4?no-inline'
-import { VIDEO_MODELS } from '../video-models'
 import { MOCK_MUSIC_SECONDS, MOCK_MUSIC_URL } from './audio'
 import { addMockUpload } from './uploads'
 
@@ -954,8 +953,6 @@ export const workspaceHandlers = [
       ],
     }),
   ),
-
-  http.get('*/api/generations/video-models', () => HttpResponse.json(VIDEO_MODELS)),
 
   http.get('*/api/generations', ({ request }) => {
     const params = new URL(request.url).searchParams

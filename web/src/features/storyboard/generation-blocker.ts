@@ -1,5 +1,9 @@
 import type { SaveState } from './use-shots-draft'
-import { MODELS_PENDING_TEXT, type VideoModelsStatus } from './video-generation-options'
+import {
+  MODELS_PENDING_TEXT,
+  UNASSIGNED_MODELS_TEXT,
+  type VideoModelsStatus,
+} from './video-generation-options'
 import { supportsAspectRatio, videoModelShortName } from './video-model-support'
 
 export type GenerationFacts = {
@@ -18,6 +22,7 @@ export const generationBlockerOf = (facts: GenerationFacts): GenerationBlocker |
   if (facts.saveState === 'conflict') return blocker('分镜存在版本冲突，无法出片；请处理冲突')
   if (facts.saveState === 'error') return blocker('分镜保存失败，请重试保存')
   if (facts.modelsStatus === 'unavailable') return blocker(MODELS_PENDING_TEXT.unavailable)
+  if (facts.modelsStatus === 'unassigned') return blocker(UNASSIGNED_MODELS_TEXT)
   if (facts.saveState === 'saving') return blocker('分镜保存中', true)
   if (facts.uploading) return blocker('图片上传中', true)
   if (facts.modelsStatus === 'loading') return blocker(MODELS_PENDING_TEXT.loading, true)

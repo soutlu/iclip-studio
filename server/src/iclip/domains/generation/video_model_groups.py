@@ -104,10 +104,10 @@ class VideoModelGroups:
             raise ValidationFailed("默认模型须是所选视频模型之一")
         if enhance is not None:
             if not self.enhance_models:
-                raise ValidationFailed("高清版尚未开通，高清版模型须为空")
+                raise ValidationFailed("视频超分尚未开通，视频超分模型须为空")
             if enhance not in self.enhance_models:
                 raise ValidationFailed(
-                    f"高清版模型 {enhance} 未接入，可选模型：{'、'.join(self.enhance_models)}"
+                    f"视频超分模型 {enhance} 未接入，可选模型：{'、'.join(self.enhance_models)}"
                 )
         choice = VideoModelChoice(
             group=group, models=tuple(models), default=default, enhance=enhance

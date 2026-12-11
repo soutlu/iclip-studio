@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
+import { PERMISSION } from '@/shared/auth'
 import { Toaster, toast } from '@/shared/ui/toast'
-import { addMockUser, loginAs, mockGovernor } from '@/testing/mocks/handlers'
+import { addMockUser, loginAs, mockGovernor, type MockUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
 import { SettingsDialog } from './settings-dialog'
@@ -20,8 +21,8 @@ const dept = {
   type: 'department',
   uid: 'od-content',
 }
-const mountDialog = async () => {
-  loginAs(mockGovernor)
+const mountDialog = async (overrides: Partial<MockUser> = {}) => {
+  loginAs(mockGovernor, overrides)
   const view = await renderWithProviders(
     <>
       <Toaster />
@@ -138,5 +139,96 @@ describe('SettingsDialog 用户', () => {
     expect(group).toHaveAttribute('aria-disabled', 'true')
     await user.hover(group)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('当前未配置其他配置组')
+  })
+})
+
+describe('SettingsDialog 视频模型', () => {
+  const FLASH = 'vendor-a-seedance-2-5-flash'
+  const SEEDANCE = 'vendor-a-seedance-2-5'
+  const HAPPY = 'happywan'
+
+  it('开关模型、默认模型必选后才能保存，逐组提交，失败的组保留改动', async () => {
+    const user = userEvent.setup()
+    addMockUser('陈晓', undefined, { modelGroup: 'ecom' })
+    const sent: Record<string, unknown> = {}
+    server.events.on('request:start', ({ request: req }) => {
+      const { pathname } = new URL(req.url)
+      if (req.method === 'PUT' && pathname.startsWith('/api/generations/video-model-groups/'))
+        void req
+          .clone()
+          .json()
+          .then((body: unknown) => (sent[pathname.split('/').pop() ?? ''] = body))
+    })
+    await mountDialog()
+    await user.click(await screen.findByRole('tab', { name: '视频模型' }))
+    expect(
+      screen.getByText('为每个组分配出片模型、默认模型和视频超分模型，保存后立即生效'),
+    ).toBeVisible()
+
+    const groups = within(await screen.findByRole('tablist', { name: '配置组' }))
+    const tab = (name: string) => groups.getByRole('tab', { name: new RegExp(`^${name}`) })
+    expect(tab('默认组')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('默认组')).toHaveTextContent('2 位成员')
+    expect(tab('ecom')).toHaveTextContent('1 位成员 · 未分配')
+    expect(screen.getByText('3 个组 · 4 个出片模型 · 1 个视频超分模型')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+
+    act(() => tab('默认组').focus())
+    await user.keyboard('{ArrowDown}')
+    expect(tab('mkt')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('mkt')).toHaveFocus()
+    await user.click(screen.getByRole('switch', { name: SEEDANCE }))
+    expect(screen.getByRole('switch', { name: SEEDANCE })).not.toBeChecked()
+    const save = screen.getByRole('button', { name: '保存' })
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+    expect(save).toHaveAccessibleDescription('mkt 还没选默认模型')
+    expect(screen.getByRole('alert')).toHaveTextContent('mkt 还没选默认模型')
+
+    await user.click(screen.getByRole('button', { name: 'mkt的默认模型：请选择' }))
+    const options = await screen.findAllByRole('menuitemradio')
+    expect(options.map((option) => option.textContent)).toEqual([FLASH])
+    await user.click(options[0] as HTMLElement)
+    await user.click(screen.getByRole('button', { name: 'mkt的视频超分模型：mock-enhance' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: '不分配' }))
+    expect(save).not.toHaveAttribute('aria-disabled')
+
+    await user.click(tab('ecom'))
+    expect(screen.getByRole('button', { name: 'ecom的默认模型：无' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.click(screen.getByRole('switch', { name: HAPPY }))
+    await user.click(screen.getByRole('button', { name: 'ecom的默认模型：请选择' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: HAPPY }))
+
+    server.use(
+      http.put('*/api/generations/video-model-groups/ecom', () =>
+        HttpResponse.json({ detail: '模型暂不可用' }, { status: 422 }),
+      ),
+    )
+    await user.click(save)
+    expect(await screen.findByText('ecom的视频模型保存失败：模型暂不可用')).toBeVisible()
+    expect(sent).toEqual({
+      ecom: { defaultModel: HAPPY, enhanceModel: null, models: [HAPPY] },
+      mkt: { defaultModel: FLASH, enhanceModel: null, models: [FLASH] },
+    })
+    expect(screen.getByRole('switch', { name: HAPPY })).toBeChecked()
+    expect(tab('ecom')).not.toHaveTextContent('未分配')
+
+    await user.click(tab('mkt'))
+    expect(screen.getByRole('button', { name: `mkt的默认模型：${FLASH}` })).toBeVisible()
+    await user.click(tab('ecom'))
+    await user.click(screen.getByRole('switch', { name: HAPPY }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull())
+  })
+
+  it('没有 model:manage 时不显示分区页签，只有「用户」分区', async () => {
+    await mountDialog({
+      permissions: mockGovernor.permissions.filter((item) => item !== PERMISSION.modelManage),
+    })
+    expect(await screen.findByText('我')).toBeVisible()
+    expect(screen.queryByRole('tablist', { name: '设置分区' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: '视频模型' })).toBeNull()
+    expect(screen.getByText('为成员设置角色和配置组，修改后立即生效')).toBeVisible()
   })
 })

@@ -45,6 +45,7 @@ import { forgetMockReferenceTags, mockReferenceTagSets, referenceHandlers } from
 import { skillHandlers } from './skills'
 import { transcriptHandlers } from './transcript'
 import { resetMockUploads, uploadHandlers } from './uploads'
+import { videoModelGroupHandlers } from './video-model-groups'
 import { wholeFilmHandlers } from './whole-film'
 import { workspaceHandlers } from './workspace'
 
@@ -185,6 +186,13 @@ const editMockUser = (id: string, changes: Partial<MockUser>) => {
   }
   mockUserEdits.set(id, { ...mockUserEdits.get(id), ...changes })
   return HttpResponse.json({ user: listedUsers().find((user) => user.id === id) })
+}
+
+// 「设置 → 用户」里改过的配置组优先于登录时的记录
+const activeModelGroup = () => {
+  const user = currentUser ?? mockAuthUser
+  const edited = mockUserEdits.get(user.id)?.modelGroup
+  return edited === undefined ? user.modelGroup : edited
 }
 
 export const resetMockUsers = () => {
@@ -540,6 +548,7 @@ export const handlers = [
 
   http.post('*/api/tracking/events', () => new HttpResponse(null, { status: 204 })),
 
+  ...videoModelGroupHandlers(activeModelGroup),
   ...workspaceHandlers,
   ...filmHandlers,
   ...wholeFilmHandlers,

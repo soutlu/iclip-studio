@@ -2,7 +2,12 @@ import type { ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { TabsContent } from '@/shared/ui/tabs'
-import { MEMBER_GRID_CLASS, TRAY_SURFACE_CLASS } from './settings-surface'
+import {
+  LIST_HEAD_CLASS,
+  MEMBER_GRID_CLASS,
+  SECTION_CARD_CLASS,
+  TRAY_SURFACE_CLASS,
+} from './settings-surface'
 
 /**
  * 成员表白色卡片容器，对应角色筛选分段的 `TabsContent`（`value` 与当前筛选值同步）。
@@ -10,16 +15,8 @@ import { MEMBER_GRID_CLASS, TRAY_SURFACE_CLASS } from './settings-surface'
  */
 export function MemberTable({ children, value }: { children: ReactNode; value: string }) {
   return (
-    <TabsContent
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card shadow-[var(--shadow-panel-card),var(--shadow-specular)]"
-      value={value}
-    >
-      <div
-        className={cn(
-          MEMBER_GRID_CLASS,
-          'h-9 shrink-0 border-b border-panel-line text-caption font-medium text-on-surface-faint max-sm:hidden',
-        )}
-      >
+    <TabsContent className={cn(SECTION_CARD_CLASS, 'flex-col')} value={value}>
+      <div className={cn(MEMBER_GRID_CLASS, LIST_HEAD_CLASS, 'max-sm:hidden')}>
         <span>成员</span>
         <span>角色</span>
         <span>配置组</span>

@@ -129,7 +129,7 @@ async def test_allocations_are_listed_validated_saved_and_take_effect_at_once(
             (_assignment([], SEEDANCE), "默认模型须是所选视频模型之一"),
             (
                 _assignment([SEEDANCE], SEEDANCE, "没接入的高清版"),
-                "高清版模型 没接入的高清版 未接入",
+                "视频超分模型 没接入的高清版 未接入",
             ),
         ):
             refused = await http.put(f"{URL}/mkt", json=body)
@@ -159,7 +159,7 @@ async def test_allocations_are_listed_validated_saved_and_take_effect_at_once(
     async with without_enhance.client(team.manager) as http:
         assert (await http.get(URL)).json()["enhanceModels"] == []
         refused = await http.put(f"{URL}/mkt", json=_assignment([SEEDANCE], SEEDANCE, ENHANCE))
-        assert refused.status_code == 422 and "高清版尚未开通" in refused.json()["detail"]
+        assert refused.status_code == 422 and "视频超分尚未开通" in refused.json()["detail"]
 
 
 async def test_a_group_whose_default_model_leaves_the_config_can_no_longer_generate(
@@ -268,7 +268,7 @@ async def test_submissions_are_checked_against_the_owners_group(engine: AsyncEng
         )
         assert (refused.status_code, refused.json()["detail"]) == (
             422,
-            "所在组没有分配高清版模型，请联系管理员",
+            "所在组没有分配视频超分模型，请联系管理员",
         )
     assert {job.id for job in await world.new_jobs(seeded)} == {take.id, enhancement.id}
 

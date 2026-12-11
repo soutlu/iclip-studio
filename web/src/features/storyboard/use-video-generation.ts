@@ -16,11 +16,8 @@ import {
   type VideoChoice,
   type VideoGenerationOptions,
   type VideoModels,
-  type VideoModelsStatus,
+  videoModelsStatusOf,
 } from './video-generation-options'
-
-const modelsStatus = (query: { isError: boolean; data: unknown }): VideoModelsStatus =>
-  query.isError ? 'unavailable' : query.data === undefined ? 'loading' : 'ready'
 
 export const useVideoGeneration = (conversationId: string, fileModel?: string) => {
   const queryClient = useQueryClient()
@@ -37,7 +34,7 @@ export const useVideoGeneration = (conversationId: string, fileModel?: string) =
   const allowed = (candidate: string | undefined) =>
     candidate !== undefined && items.includes(candidate) ? candidate : undefined
   const resolveModel = (candidate: string | undefined) =>
-    allowed(candidate) ?? allowed(fileModel) ?? models.data?.default
+    allowed(candidate) ?? allowed(fileModel) ?? models.data?.default ?? undefined
   const model = resolveModel(wanted.model)
   const draftSupport = draftSupportOf(draftModels, model)
   const options: VideoGenerationOptions = {
@@ -86,7 +83,7 @@ export const useVideoGeneration = (conversationId: string, fileModel?: string) =
     draft: draftSupport,
     draftModels,
     items,
-    status: modelsStatus(models),
+    status: videoModelsStatusOf(models),
   }
 
   return {
