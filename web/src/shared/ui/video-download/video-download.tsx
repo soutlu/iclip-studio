@@ -225,7 +225,7 @@ type EnhanceTierItemProps = {
   onDownload: (row: DoneTier) => void
 }
 
-/** 视频超分的一档：条目文字只写这一档的叫法，状态放在行首图标与行尾。 */
+/** 视频超分的一档：条目文字只写这一档的叫法，状态都放在行尾，各档叫法左对齐。 */
 function EnhanceTierItem({ estimate, onDownload, onSubmit, row }: EnhanceTierItemProps) {
   const { resolution } = row
   const label = enhanceTierLabel(resolution, row.fps)
@@ -248,7 +248,10 @@ function EnhanceTierItem({ estimate, onDownload, onSubmit, row }: EnhanceTierIte
       return <RunningTierItem label={label} since={row.since} />
     case 'done':
       return (
-        <MenuItem icon="download" onSelect={() => onDownload(row)}>
+        <MenuItem
+          onSelect={() => onDownload(row)}
+          trailing={<Icon decorative name="download" size="sm" />}
+        >
           {label}
         </MenuItem>
       )
@@ -273,10 +276,14 @@ function RunningTierItem({ label, since }: { label: string; since: string }) {
   const elapsed = useElapsed(since)
   return (
     <MenuItem
-      className="aria-disabled:cursor-default aria-disabled:text-on-surface-variant [&>svg]:animate-spin"
+      className="aria-disabled:cursor-default aria-disabled:text-on-surface-variant"
       disabled
-      icon="spinner"
-      trailing={elapsed}
+      trailing={
+        <span className="flex items-center gap-1">
+          <Icon className="animate-spin" decorative name="spinner" size="sm" />
+          {elapsed}
+        </span>
+      }
     >
       {label}
     </MenuItem>
