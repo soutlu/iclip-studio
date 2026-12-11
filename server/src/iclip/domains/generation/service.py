@@ -110,7 +110,7 @@ class ProviderTarget:
 
 @dataclass(frozen=True, slots=True)
 class VideoEnhanceSpec:
-    """高清版规格；``models`` 为接入的全部高清版模型，各组用哪个由分配决定。"""
+    """视频超分规格；``models`` 为接入的全部视频超分模型，各组用哪个由分配决定。"""
 
     models: tuple[str, ...]
     resolutions: tuple[VideoEnhanceResolution, ...]
@@ -126,6 +126,7 @@ class EnhanceTier:
 @dataclass(frozen=True, slots=True)
 class VideoEnhancements:
     tiers: tuple[EnhanceTier, ...]
+    fps: int | None
 
 
 class GenerationService:
@@ -843,13 +844,13 @@ class GenerationService:
         enhance = self._require_enhance()
         source = await self._repo.get(request.source_job_id, owner=None)
         if not _enhanceable(source) or source.output.url is None:
-            raise ValidationFailed("仅素材片（已完成的出片或合成视频）与已导出成片支持生成高清版")
+            raise ValidationFailed("仅素材片（已完成的出片或合成视频）与已导出成片支持视频超分")
         tiers = await self._enhance_tiers(enhance, source)
         if request.resolution not in tiers:
             if not tiers:
-                raise ValidationFailed("当前视频清晰度已达上限，暂无更高规格的高清版可生成")
+                raise ValidationFailed("当前视频清晰度已达上限，没有更高的视频超分规格")
             raise ValidationFailed(
-                f"当前视频不支持生成 {request.resolution} 高清版，可选规格：{'、'.join(tiers)}"
+                f"当前视频不支持视频超分到 {request.resolution}，可选规格：{'、'.join(tiers)}"
             )
         for existing in await self._repo.enhancements_of(source.id):
             if existing.status != STATUS_FAILED and _enhanced_to(existing) == request.resolution:
@@ -884,8 +885,10 @@ class GenerationService:
 
     async def enhancements(self, job_id: uuid.UUID) -> VideoEnhancements:
         source = await self._repo.get(job_id, owner=None)
-        if not _enhanceable(source) or self._enhance is None:
-            return VideoEnhancements(tiers=())
+        if self._enhance is None:
+            return VideoEnhancements(tiers=(), fps=None)
+        if not _enhanceable(source):
+            return VideoEnhancements(tiers=(), fps=self._enhance.fps)
         latest: dict[VideoEnhanceResolution, GenerationJob] = {}
         for job in await self._repo.enhancements_of(source.id):
             resolution = _enhanced_to(job)
@@ -896,11 +899,12 @@ class GenerationService:
                 EnhanceTier(resolution=resolution, job=latest.get(resolution))
                 for resolution in await self._enhance_tiers(self._enhance, source)
             ),
+            fps=self._enhance.fps,
         )
 
     def _require_enhance(self) -> VideoEnhanceSpec:
         if self._enhance is None:
-            raise ValidationFailed("高清版功能尚未开通，暂时无法生成")
+            raise ValidationFailed("视频超分尚未开通，暂时无法生成")
         return self._enhance
 
     async def _enhance_tiers(

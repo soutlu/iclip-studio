@@ -652,5 +652,5 @@ async def test_module_assembly_rejects_unknown_adapter_and_half_wired_enhance(
         (replace(VIDEO, enhance_submit_url=ENHANCE_URL), None),
         (VIDEO, ENHANCE),
     ):
-        with pytest.raises(RuntimeError, match="高清版"):
+        with pytest.raises(RuntimeError, match="视频超分的提交地址与模型规格须同时配置"):
             _build_module(engine, names=["nano_banana_pro"], video=video, video_enhance=enhance)

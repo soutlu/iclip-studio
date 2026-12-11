@@ -28,7 +28,7 @@ object_store:
   internal_endpoint: https://placeholder-internal.invalid # 可选；同地域内网读写地址，仅填写 scheme 与 host
 
 # 配置此段即启用媒体生成路由与后台队列；须同时配置 object_store，并在 .env 中设置视频网关密钥 VIDEO_API_KEY
-# （出片、编辑、衔接、样片转出与高清版共用）。
+# （出片、编辑、衔接、样片转出与视频超分共用）。
 media_generation:
   video:
     submit_url: https://placeholder.invalid/video/submit
@@ -42,7 +42,7 @@ media_generation:
       - wan3.0-video-prime
     # 配置此项即开通样片功能（先生成 480p 样片，完成后转为 1080p）；支持样片的模型由代码侧按模型名判定，状态查询复用 status_base_url。
     draft_complete_url: https://placeholder.invalid/video/draft/complete
-    # 配置此段即启用高清版（超分）；状态查询复用 status_base_url。models 为接入的全部高清版模型（网关
+    # 配置此段即开通视频超分；状态查询复用 status_base_url。models 为接入的全部视频超分模型（网关
     # model_id，不能重复），各组用哪个在设置页分配。
     enhance:
       submit_url: https://placeholder.invalid/video/enhance

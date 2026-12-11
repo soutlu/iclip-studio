@@ -358,7 +358,7 @@ def whole_film_request(*sources: uuid.UUID) -> WholeFilmRequest:
 def make_enhancement(
     source: GenerationJob, resolution: VideoEnhanceResolution = "1080p", **fields: Any
 ) -> GenerationJob:
-    assert source.output.url is not None, "只给有地址的来源做高清版"
+    assert source.output.url is not None, "只给有地址的来源做视频超分"
     fields.setdefault("shot_index", source.shot_index)
     return make_job(
         VideoEnhanceRequest(

@@ -23,6 +23,19 @@ const DIMMED_WITH_ITEM = 'group-aria-disabled/menu-item:text-disabled-text'
 
 const SEPARATOR_CLASS = 'mx-2 my-1 h-px bg-hairline'
 
+/** 菜单里一组条目上方的小标题；不可点击，不进方向键导航。 */
+export function MenuLabel({
+  className,
+  ...props
+}: ComponentPropsWithoutRef<typeof DropdownMenu.Label>) {
+  return (
+    <DropdownMenu.Label
+      className={cn('px-2 py-1 text-caption text-on-surface-muted', className)}
+      {...props}
+    />
+  )
+}
+
 export function MenuSeparator({
   className,
   ...props

@@ -1,5 +1,9 @@
 import { useState, type ReactElement } from 'react'
-import { useEnhanceTiers, type EnhanceTierRow } from '@/shared/api/video-enhancements'
+import {
+  enhanceTierLabel,
+  useEnhanceTiers,
+  type EnhanceTierRow,
+} from '@/shared/api/video-enhancements'
 import { Icon } from '@/shared/icons'
 import { Button } from '@/shared/ui/button'
 import { PopupAnchor, PopupRoot, PopupSurface } from '@/shared/ui/popup'
@@ -147,11 +151,18 @@ function StartTip({
 }
 
 const enhanceStatus = (rows: readonly EnhanceTierRow[]): Status | undefined => {
-  const running = rows.find((row) => row.state === 'running')
-  if (running !== undefined) return { text: `正在生成高清版 ${running.resolution}`, tone: 'busy' }
-  const failed = rows.find((row) => row.state === 'failed')
-  if (failed !== undefined)
-    return { text: `高清版 ${failed.resolution} 生成失败，请重试`, tone: 'error' }
+  for (const row of rows)
+    if (row.state === 'running')
+      return {
+        text: `正在视频超分 ${enhanceTierLabel(row.resolution, row.madeFps)}`,
+        tone: 'busy',
+      }
+  for (const row of rows)
+    if (row.state === 'failed')
+      return {
+        text: `视频超分 ${enhanceTierLabel(row.resolution, row.madeFps)} 失败，请重试`,
+        tone: 'error',
+      }
   return undefined
 }
 

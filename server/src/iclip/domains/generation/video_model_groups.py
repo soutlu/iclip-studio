@@ -25,7 +25,7 @@ class GroupVideoModels:
     """一个组生效的视频模型分配：库里存的与当前配置取交集后的结果。
 
     ``models`` 按配置顺序排列；``default`` 不在 ``models`` 中时为 ``None``；``enhance`` 不在接入的
-    高清版模型中（或高清版没开通）时为 ``None``。
+    视频超分模型中（或视频超分没开通）时为 ``None``。
     """
 
     group: str
@@ -50,7 +50,7 @@ class VideoModelChoiceStore(Protocol):
 class VideoModelGroups:
     """各组能用的视频模型：存库、即时生效，每次读取都与当前配置取交集。
 
-    ``models`` 为配置接入的全部出片模型，``enhance_models`` 为接入的全部高清版模型（没开通为空），
+    ``models`` 为配置接入的全部出片模型，``enhance_models`` 为接入的全部视频超分模型（没开通为空），
     ``named_groups`` 为配置里的可分配组名（不含 ``default``），均按配置顺序排列。配置里已经没有的组，
     库里的分配被忽略。
     """
@@ -87,7 +87,7 @@ class VideoModelGroups:
 
         Raises:
             NotFound: 组不在当前部署配置中。
-            ValidationFailed: 模型不在接入范围、重复，或默认模型、高清版模型不合规。
+            ValidationFailed: 模型不在接入范围、重复，或默认模型、视频超分模型不合规。
         """
         if group not in self.groups:
             raise NotFound(f"配置组不存在：{group}")

@@ -128,8 +128,8 @@ async def test_allocations_are_listed_validated_saved_and_take_effect_at_once(
             (_assignment([SEEDANCE], HAPPY), "默认模型须是所选视频模型之一"),
             (_assignment([], SEEDANCE), "默认模型须是所选视频模型之一"),
             (
-                _assignment([SEEDANCE], SEEDANCE, "没接入的高清版"),
-                "视频超分模型 没接入的高清版 未接入",
+                _assignment([SEEDANCE], SEEDANCE, "没接入的超分模型"),
+                "视频超分模型 没接入的超分模型 未接入",
             ),
         ):
             refused = await http.put(f"{URL}/mkt", json=body)

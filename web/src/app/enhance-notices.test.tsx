@@ -29,7 +29,7 @@ const serveRecords = (list: Parameters<typeof makeGenerationJob>[0][]) => {
     makeGenerationJob({
       operation: 'enhance',
       outputUrl: HD,
-      request: { resolution: '1080p' },
+      request: { fps: 30, resolution: '1080p' },
       shotIndex: 2,
       sourceJobId: SRC,
       status: 'completed',
@@ -44,7 +44,7 @@ const serveRecords = (list: Parameters<typeof makeGenerationJob>[0][]) => {
     ),
     http.get(`*/api/generations/${SRC}/enhancements`, () => {
       enhReads += 1
-      return HttpResponse.json({ tiers: [] })
+      return HttpResponse.json({ fps: 30, tiers: [] })
     }),
   )
   return { getEnhReads: () => enhReads, ids: jobs.map((j) => j.id) }
@@ -119,20 +119,27 @@ describe('EnhanceNotices', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const [id1 = '', id2 = ''] = serveRecords([
       {},
-      { outputUrl: null, request: { resolution: '720p' }, shotIndex: null, status: 'failed' },
+      {
+        outputUrl: null,
+        request: { fps: null, resolution: '720p' },
+        shotIndex: null,
+        status: 'failed',
+      },
     ]).ids
     const { socket } = await renderNotices()
 
     act(() => socket.deliver(frame('completed', id1)))
     await userEvent.click(
-      within(await noticeOf('第 2 组的高清版 1080p 已生成')).getByRole('button', { name: '下载' }),
+      within(await noticeOf('第 2 组的视频超分 1080p 30fps 已完成')).getByRole('button', {
+        name: '下载',
+      }),
     )
     await waitFor(() => expect(events).toEqual([{ jobId: id1, name: 'video.downloaded' }]))
     await waitFor(() => expect(seenIds()).toContain(id1))
 
     act(() => socket.deliver(frame('failed', id2)))
     await userEvent.click(
-      within(await noticeOf('视频的高清版 720p 生成失败，请重试')).getByRole('button', {
+      within(await noticeOf('视频的视频超分 720p 失败，请重试')).getByRole('button', {
         name: '重试',
       }),
     )
@@ -144,7 +151,7 @@ describe('EnhanceNotices', () => {
     const {
       getEnhReads,
       ids: [id1 = '', id2 = ''],
-    } = serveRecords([{}, { request: { resolution: '720p' } }])
+    } = serveRecords([{}, { request: { fps: 30, resolution: '720p' } }])
     const { socket } = await renderNotices()
     await waitFor(() => expect(getEnhReads()).toBe(1))
 
@@ -154,10 +161,10 @@ describe('EnhanceNotices', () => {
       socket.deliver(frame('completed', id1, mockAuthUser.id, 'generate'))
     })
     await waitFor(() => expect(getEnhReads()).toBe(3))
-    expect(screen.queryByText(/高清版/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/视频超分/)).not.toBeInTheDocument()
 
     act(() => socket.deliver(frame('completed', id1)))
-    const notice = await noticeOf('第 2 组的高清版 1080p 已生成')
+    const notice = await noticeOf('第 2 组的视频超分 1080p 30fps 已完成')
     for (const [fn, y] of [
       [fireEvent.pointerDown, 0],
       [fireEvent.pointerMove, 5],
@@ -177,12 +184,12 @@ describe('EnhanceNotices', () => {
     await waitFor(() => expect(getEnhReads()).toBe(4))
 
     act(() => socket.deliver(frame('completed', id2)))
-    expect(await screen.findByText('第 2 组的高清版 720p 已生成')).toBeVisible()
+    expect(await screen.findByText('第 2 组的视频超分 720p 30fps 已完成')).toBeVisible()
     act(() => {
       vi.advanceTimersByTime(9_000)
     })
     await waitFor(() =>
-      expect(screen.queryByText('第 2 组的高清版 720p 已生成')).not.toBeInTheDocument(),
+      expect(screen.queryByText('第 2 组的视频超分 720p 30fps 已完成')).not.toBeInTheDocument(),
     )
     expect(seenIds()).not.toContain(id2)
   })

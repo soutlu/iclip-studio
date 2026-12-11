@@ -3923,7 +3923,7 @@ export const zVideoEditIn = z.object({
 /**
  * VideoEnhanceIn
  *
- * 给一条素材片或一条导出的成片做高清版的受理输入。
+ * 给一条素材片或一条导出的成片做视频超分的受理输入。
  *
  * ``userName`` 的规则同出片：发给上游对账，持 ``users:act_as`` 的钥匙按它替人办事。
  */
@@ -3936,7 +3936,7 @@ export const zVideoEnhanceIn = z.object({
 /**
  * VideoEnhanceTierOut
  *
- * 高清版的一档：清晰度与这一档最近的一条超分记录（谁提的都算），还没有为空。
+ * 视频超分的一档：清晰度与这一档最近的一条超分记录（谁提的都算），还没有为空。
  */
 export const zVideoEnhanceTierOut = z.object({
   job: zGenerationOut.nullable(),
@@ -3947,20 +3947,23 @@ export const zVideoEnhanceTierOut = z.object({
 /**
  * VideoEnhancementsOut
  *
- * 一条视频能做的高清版各档。
+ * 一条视频能做的视频超分各档。
+ *
+ * ``fps`` 为配置的插帧帧率，没配置或视频超分没开通时为 ``null``。
  */
 export const zVideoEnhancementsOut = z.object({
+  fps: z.int().nullable(),
   tiers: z.array(zVideoEnhanceTierOut),
 })
 
 /**
  * VideoModelGroupIn
  *
- * 一个组能用的出片模型、默认模型与高清版模型。
+ * 一个组能用的出片模型、默认模型与视频超分模型。
  *
  * ``models`` 须为接入的出片模型且不重复；有模型时 ``defaultModel`` 必填且是其中之一，一个都不选时
- * ``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的高清版模型，
- * 高清版没开通时须为 ``null``。
+ * ``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的视频超分模型，
+ * 视频超分没开通时须为 ``null``。
  */
 export const zVideoModelGroupIn = z.object({
   defaultModel: z.string().nullable(),
@@ -3974,7 +3977,7 @@ export const zVideoModelGroupIn = z.object({
  * 一个组生效的视频模型分配：库里保存的与当前配置取交集。``group`` 为 ``default`` 表示未分组用户。
  *
  * ``models`` 只含仍接入的模型、按配置顺序；``defaultModel`` 不在 ``models`` 中时为 ``null``，此时这组
- * 不能出片；``enhanceModel`` 不在接入的高清版模型中（或高清版没开通）时为 ``null``。
+ * 不能出片；``enhanceModel`` 不在接入的视频超分模型中（或视频超分没开通）时为 ``null``。
  */
 export const zVideoModelGroupOut = z.object({
   defaultModel: z.string().nullable(),
@@ -3986,7 +3989,7 @@ export const zVideoModelGroupOut = z.object({
 /**
  * VideoModelGroupsOut
  *
- * 接入的出片模型与高清版模型（高清版没开通时为空），以及各组生效的分配（``default`` 在前）。
+ * 接入的出片模型与视频超分模型（视频超分没开通时为空），以及各组生效的分配（``default`` 在前）。
  */
 export const zVideoModelGroupsOut = z.object({
   enhanceModels: z.array(z.string()),

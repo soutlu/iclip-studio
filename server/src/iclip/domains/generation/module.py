@@ -136,7 +136,7 @@ def build_generation_module(
             f"默认图片模型 {image_default_model} 不在已声明的图片模型列表中（{'、'.join(declared)}）"
         )
     if (video.enhance_submit_url is None) != (video_enhance is None):
-        raise RuntimeError("高清版（超分）的提交地址与模型规格须同时配置，缺一不可")
+        raise RuntimeError("视频超分的提交地址与模型规格须同时配置，缺一不可")
     settings = queue_settings or GenerationQueueSettings()
     report_stage = _clip_stage_reporter(repo)
     media_probe = _FetchingProbe(fetch_url)

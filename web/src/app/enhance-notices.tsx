@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { use, useEffect, useEffectEvent } from 'react'
-import { z } from 'zod'
 import { useUser } from '@/shared/auth'
-import { zVideoEnhanceIn } from '@/shared/api/generated/zod.gen'
 import { useMediaDownload } from '@/shared/api/media-download'
 import { recordVideoDownloaded } from '@/shared/api/tracking'
 import {
   enhanceNoticeId,
+  enhanceRequestOf,
+  enhanceTierLabel,
   readGeneration,
   useSubmitVideoEnhancement,
   videoEnhancementsKeys,
@@ -17,8 +17,6 @@ import { TranscriptConnectionContext } from '@/shared/transcript/transcript-cont
 import { toast } from '@/shared/ui/toast'
 
 const NOTICE_MS = 8000
-
-const enhanceRequestSchema = z.object({ resolution: zVideoEnhanceIn.shape.resolution })
 
 const sourceLabel = (job: { shotIndex?: number | null | undefined }): string => {
   if (job.shotIndex !== null && job.shotIndex !== undefined) return `第 ${job.shotIndex} 组`
@@ -36,17 +34,18 @@ export function EnhanceNotices() {
     const job = await readGeneration(jobId)
     const sourceJobId = job.sourceJobId
     if (sourceJobId === null || sourceJobId === undefined) throw new Error('超分记录没有来源')
-    const { resolution } = enhanceRequestSchema.parse(job.request)
+    const { fps, resolution } = enhanceRequestOf(job)
     const id = enhanceNoticeId(sourceJobId, resolution)
     const label = sourceLabel(job)
+    const tier = enhanceTierLabel(resolution, fps)
     const seen = () => markEnhancementsSeen([job.id])
     if (job.status === 'completed' && job.outputUrl !== null) {
       const outputUrl = job.outputUrl
       const save = async () => {
-        if (await download(outputUrl, `生成的视频（高清版 ${resolution}）`))
+        if (await download(outputUrl, `生成的视频（视频超分 ${tier}）`))
           recordVideoDownloaded(job.id)
       }
-      toast(`${label}的高清版 ${resolution} 已生成`, {
+      toast(`${label}的视频超分 ${tier} 已完成`, {
         action: {
           label: '下载',
           onClick: () => {
@@ -59,7 +58,7 @@ export function EnhanceNotices() {
         onDismiss: seen,
       })
     } else if (job.status === 'failed') {
-      toast.error(`${label}的高清版 ${resolution} 生成失败，请重试`, {
+      toast.error(`${label}的视频超分 ${tier} 失败，请重试`, {
         action: {
           label: '重试',
           onClick: () => {
@@ -84,7 +83,7 @@ export function EnhanceNotices() {
     const settled = update.status === 'completed' || update.status === 'failed'
     if (!settled || user === null || user === undefined || update.ownerUserId !== user.id) return
     announce(update.jobId).catch((error: unknown) => {
-      console.warn('高清版提示没弹出', { error, jobId: update.jobId })
+      console.warn('视频超分提示没弹出', { error, jobId: update.jobId })
     })
   })
 

@@ -97,7 +97,7 @@ class HttpVideoProvider:
         if isinstance(request, VideoEnhanceRequest):
             if self._settings.enhance_submit_url is None:
                 raise ProviderError(
-                    "高清版（超分）功能未启用，缺少超分提交地址",
+                    "视频超分未开通，缺少超分提交地址",
                     code="ENHANCE_NOT_CONFIGURED",
                     retryable=False,
                 )

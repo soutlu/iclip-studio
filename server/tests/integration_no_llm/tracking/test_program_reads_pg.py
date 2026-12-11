@@ -67,7 +67,7 @@ def finished(owner: uuid.UUID, **fields: Any) -> GenerationJob:
 
 @dataclass(frozen=True)
 class Shelf:
-    """属主的四条完成出片，每条只经一个读接口读到；``enhanced`` 的高清版也是属主的。"""
+    """属主的四条完成出片，每条只经一个读接口读到；``enhanced`` 的视频超分结果也是属主的。"""
 
     owner: Principal
     by_id: GenerationJob

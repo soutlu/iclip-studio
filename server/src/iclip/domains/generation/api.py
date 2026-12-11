@@ -266,11 +266,11 @@ def create_generations_router(
         body: VideoEnhanceIn,
         principal: Annotated[Principal, require_permission("generation:submit")],
     ) -> GenerationEnvelope:
-        """给一条素材片或一条导出完成的成片做一档高清版（超分），记一条超分记录（操作 ``enhance``，
+        """给一条素材片或一条导出完成的成片做一档视频超分，记一条超分记录（操作 ``enhance``，
         种类 ``video``）；完成后 ``outputUrl`` / ``watermarkOutputUrl`` 同出片。
 
         ``sourceJobId`` 不按属主取：资料库里看得到的片谁都能提。来源不存在 404；不是素材片或成片、
-        ``resolution`` 不比来源清晰（可做的档见 ``GET /generations/{id}/enhancements``）、高清版没开通
+        ``resolution`` 不比来源清晰（可做的档见 ``GET /generations/{id}/enhancements``）、视频超分没开通
         都是 422。同一来源同一档已有没失败的超分记录（谁提的都算）时直接给那一条，不新建。
         ``userName`` 的规则同出片。
         """
@@ -394,7 +394,7 @@ def create_generations_router(
     async def list_video_model_groups(
         _: Annotated[Principal, require_permission("model:manage")],
     ) -> VideoModelGroupsOut:
-        """列出接入的出片模型与高清版模型（高清版没开通时为空），以及各配置组生效的视频模型分配：
+        """列出接入的出片模型与视频超分模型（视频超分没开通时为空），以及各配置组生效的视频模型分配：
         ``default``（未分组用户）在前，其后按部署配置的顺序。"""
 
         return VideoModelGroupsOut(
@@ -413,7 +413,7 @@ def create_generations_router(
         body: VideoModelGroupIn,
         _: Annotated[Principal, require_permission("model:manage")],
     ) -> VideoModelGroupOut:
-        """保存一个配置组能用的出片模型、默认模型与高清版模型，即时生效；返回保存后生效的分配。
+        """保存一个配置组能用的出片模型、默认模型与视频超分模型，即时生效；返回保存后生效的分配。
 
         ``group`` 为 ``default`` 或部署配置中的组名，不存在时 404；分配不合规时 422。
         """
@@ -467,10 +467,11 @@ def create_generations_router(
         request: Request,
         principal: Annotated[Principal, require_permission("generation:read")],
     ) -> VideoEnhancementsOut:
-        """一条视频能做的高清版各档（比它清晰的，按运行配置的先后）与各档最近的一条超分记录（谁提的
-        都算，``mine`` 标它是不是读的人的）。
+        """一条视频能做的视频超分各档（比它清晰的，按运行配置的先后）与各档最近的一条超分记录（谁提的
+        都算，``mine`` 标它是不是读的人的），以及配置的插帧帧率 ``fps``。
 
-        来源不按属主取，id 不存在 404。来源不是素材片或导出完成的成片、高清版没开通时 ``tiers`` 为空。
+        来源不按属主取，id 不存在 404。来源不是素材片或导出完成的成片、视频超分没开通时 ``tiers`` 为空；
+        没配置帧率或视频超分没开通时 ``fps`` 为 ``null``。
         """
 
         found = await service.enhancements(job_id)
@@ -488,6 +489,7 @@ def create_generations_router(
                 )
                 for tier in found.tiers
             ],
+            fps=found.fps,
         )
 
     @router.get("/{job_id}", response_model=GenerationEnvelope)

@@ -189,7 +189,7 @@ def _require_distinct(value: tuple[str, ...], where: str) -> tuple[str, ...]:
 
 
 class VideoEnhanceSection(ConfigSection):
-    """高清版（超分）；``models`` 为接入的全部高清版模型（网关 model_id），各组用哪个在设置页分配。"""
+    """视频超分；``models`` 为接入的全部视频超分模型（网关 model_id），各组用哪个在设置页分配。"""
 
     submit_url: NonEmptyText
     models: tuple[NonEmptyText, ...] = Field(min_length=1)
@@ -493,7 +493,7 @@ class ResolvedMediaGeneration:
     video_submit_url: str
     video_status_base_url: str
     video_api_key: str
-    """视频网关密钥，出片、编辑、衔接、样片转出与高清版共用。"""
+    """视频网关密钥，出片、编辑、衔接、样片转出与视频超分共用。"""
     video_allowed_models: tuple[str, ...]
     """接入的全部出片模型（网关 model_id），按配置顺序排列。"""
     video_enhance: ResolvedVideoEnhance | None

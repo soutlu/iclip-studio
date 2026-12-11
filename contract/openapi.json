@@ -14947,7 +14947,7 @@
       },
       "VideoEnhanceIn": {
         "additionalProperties": false,
-        "description": "给一条素材片或一条导出的成片做高清版的受理输入。\n\n``userName`` 的规则同出片：发给上游对账，持 ``users:act_as`` 的钥匙按它替人办事。",
+        "description": "给一条素材片或一条导出的成片做视频超分的受理输入。\n\n``userName`` 的规则同出片：发给上游对账，持 ``users:act_as`` 的钥匙按它替人办事。",
         "properties": {
           "resolution": {
             "enum": [
@@ -14985,7 +14985,7 @@
       },
       "VideoEnhanceTierOut": {
         "additionalProperties": false,
-        "description": "高清版的一档：清晰度与这一档最近的一条超分记录（谁提的都算），还没有为空。",
+        "description": "视频超分的一档：清晰度与这一档最近的一条超分记录（谁提的都算），还没有为空。",
         "properties": {
           "job": {
             "anyOf": [
@@ -15020,8 +15020,19 @@
       },
       "VideoEnhancementsOut": {
         "additionalProperties": false,
-        "description": "一条视频能做的高清版各档。",
+        "description": "一条视频能做的视频超分各档。\n\n``fps`` 为配置的插帧帧率，没配置或视频超分没开通时为 ``null``。",
         "properties": {
+          "fps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
           "tiers": {
             "items": {
               "$ref": "#/components/schemas/VideoEnhanceTierOut"
@@ -15031,7 +15042,8 @@
           }
         },
         "required": [
-          "tiers"
+          "tiers",
+          "fps"
         ],
         "title": "VideoEnhancementsOut",
         "type": "object"
@@ -15237,7 +15249,7 @@
       },
       "VideoModelGroupIn": {
         "additionalProperties": false,
-        "description": "一个组能用的出片模型、默认模型与高清版模型。\n\n``models`` 须为接入的出片模型且不重复；有模型时 ``defaultModel`` 必填且是其中之一，一个都不选时\n``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的高清版模型，\n高清版没开通时须为 ``null``。",
+        "description": "一个组能用的出片模型、默认模型与视频超分模型。\n\n``models`` 须为接入的出片模型且不重复；有模型时 ``defaultModel`` 必填且是其中之一，一个都不选时\n``defaultModel`` 须为 ``null``（这组不能出片）。``enhanceModel`` 为 ``null`` 或接入的视频超分模型，\n视频超分没开通时须为 ``null``。",
         "properties": {
           "defaultModel": {
             "anyOf": [
@@ -15279,7 +15291,7 @@
       },
       "VideoModelGroupOut": {
         "additionalProperties": false,
-        "description": "一个组生效的视频模型分配：库里保存的与当前配置取交集。``group`` 为 ``default`` 表示未分组用户。\n\n``models`` 只含仍接入的模型、按配置顺序；``defaultModel`` 不在 ``models`` 中时为 ``null``，此时这组\n不能出片；``enhanceModel`` 不在接入的高清版模型中（或高清版没开通）时为 ``null``。",
+        "description": "一个组生效的视频模型分配：库里保存的与当前配置取交集。``group`` 为 ``default`` 表示未分组用户。\n\n``models`` 只含仍接入的模型、按配置顺序；``defaultModel`` 不在 ``models`` 中时为 ``null``，此时这组\n不能出片；``enhanceModel`` 不在接入的视频超分模型中（或视频超分没开通）时为 ``null``。",
         "properties": {
           "defaultModel": {
             "anyOf": [
@@ -15326,7 +15338,7 @@
       },
       "VideoModelGroupsOut": {
         "additionalProperties": false,
-        "description": "接入的出片模型与高清版模型（高清版没开通时为空），以及各组生效的分配（``default`` 在前）。",
+        "description": "接入的出片模型与视频超分模型（视频超分没开通时为空），以及各组生效的分配（``default`` 在前）。",
         "properties": {
           "enhanceModels": {
             "items": {
@@ -22001,7 +22013,7 @@
     },
     "/generations/video-enhancements": {
       "post": {
-        "description": "给一条素材片或一条导出完成的成片做一档高清版（超分），记一条超分记录（操作 ``enhance``，\n种类 ``video``）；完成后 ``outputUrl`` / ``watermarkOutputUrl`` 同出片。\n\n``sourceJobId`` 不按属主取：资料库里看得到的片谁都能提。来源不存在 404；不是素材片或成片、\n``resolution`` 不比来源清晰（可做的档见 ``GET /generations/{id}/enhancements``）、高清版没开通\n都是 422。同一来源同一档已有没失败的超分记录（谁提的都算）时直接给那一条，不新建。\n``userName`` 的规则同出片。",
+        "description": "给一条素材片或一条导出完成的成片做一档视频超分，记一条超分记录（操作 ``enhance``，\n种类 ``video``）；完成后 ``outputUrl`` / ``watermarkOutputUrl`` 同出片。\n\n``sourceJobId`` 不按属主取：资料库里看得到的片谁都能提。来源不存在 404；不是素材片或成片、\n``resolution`` 不比来源清晰（可做的档见 ``GET /generations/{id}/enhancements``）、视频超分没开通\n都是 422。同一来源同一档已有没失败的超分记录（谁提的都算）时直接给那一条，不新建。\n``userName`` 的规则同出片。",
         "operationId": "submit_video_enhancement_generations_video_enhancements_post",
         "requestBody": {
           "content": {
@@ -22052,7 +22064,7 @@
     },
     "/generations/video-model-groups": {
       "get": {
-        "description": "列出接入的出片模型与高清版模型（高清版没开通时为空），以及各配置组生效的视频模型分配：\n``default``（未分组用户）在前，其后按部署配置的顺序。",
+        "description": "列出接入的出片模型与视频超分模型（视频超分没开通时为空），以及各配置组生效的视频模型分配：\n``default``（未分组用户）在前，其后按部署配置的顺序。",
         "operationId": "list_video_model_groups_generations_video_model_groups_get",
         "responses": {
           "200": {
@@ -22083,7 +22095,7 @@
     },
     "/generations/video-model-groups/{group}": {
       "put": {
-        "description": "保存一个配置组能用的出片模型、默认模型与高清版模型，即时生效；返回保存后生效的分配。\n\n``group`` 为 ``default`` 或部署配置中的组名，不存在时 404；分配不合规时 422。",
+        "description": "保存一个配置组能用的出片模型、默认模型与视频超分模型，即时生效；返回保存后生效的分配。\n\n``group`` 为 ``default`` 或部署配置中的组名，不存在时 404；分配不合规时 422。",
         "operationId": "put_video_model_group_generations_video_model_groups__group__put",
         "parameters": [
           {
@@ -22336,7 +22348,7 @@
     },
     "/generations/{job_id}/enhancements": {
       "get": {
-        "description": "一条视频能做的高清版各档（比它清晰的，按运行配置的先后）与各档最近的一条超分记录（谁提的\n都算，``mine`` 标它是不是读的人的）。\n\n来源不按属主取，id 不存在 404。来源不是素材片或导出完成的成片、高清版没开通时 ``tiers`` 为空。",
+        "description": "一条视频能做的视频超分各档（比它清晰的，按运行配置的先后）与各档最近的一条超分记录（谁提的\n都算，``mine`` 标它是不是读的人的），以及配置的插帧帧率 ``fps``。\n\n来源不按属主取，id 不存在 404。来源不是素材片或导出完成的成片、视频超分没开通时 ``tiers`` 为空；\n没配置帧率或视频超分没开通时 ``fps`` 为 ``null``。",
         "operationId": "list_video_enhancements_generations__job_id__enhancements_get",
         "parameters": [
           {
