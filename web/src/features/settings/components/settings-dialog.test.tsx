@@ -150,14 +150,18 @@ describe('SettingsDialog 视频模型', () => {
   it('开关模型、默认模型必选后才能保存，逐组提交，失败的组保留改动', async () => {
     const user = userEvent.setup()
     addMockUser('陈晓', undefined, { modelGroup: 'ecom' })
+    const puts: string[] = []
     const sent: Record<string, unknown> = {}
     server.events.on('request:start', ({ request: req }) => {
       const { pathname } = new URL(req.url)
-      if (req.method === 'PUT' && pathname.startsWith('/api/generations/video-model-groups/'))
-        void req
-          .clone()
-          .json()
-          .then((body: unknown) => (sent[pathname.split('/').pop() ?? ''] = body))
+      if (req.method !== 'PUT' || !pathname.startsWith('/api/generations/video-model-groups/'))
+        return
+      const group = pathname.split('/').pop() ?? ''
+      puts.push(group)
+      void req
+        .clone()
+        .json()
+        .then((body: unknown) => (sent[group] = body))
     })
     await mountDialog()
     await user.click(await screen.findByRole('tab', { name: '视频模型' }))
@@ -183,6 +187,8 @@ describe('SettingsDialog 视频模型', () => {
     expect(save).toHaveAttribute('aria-disabled', 'true')
     expect(save).toHaveAccessibleDescription('mkt 还没选默认模型')
     expect(screen.getByRole('alert')).toHaveTextContent('mkt 还没选默认模型')
+    await user.click(save)
+    expect(puts).toEqual([])
 
     await user.click(screen.getByRole('button', { name: 'mkt的默认模型：请选择' }))
     const options = await screen.findAllByRole('menuitemradio')
@@ -220,6 +226,7 @@ describe('SettingsDialog 视频模型', () => {
     await user.click(tab('ecom'))
     await user.click(screen.getByRole('switch', { name: HAPPY }))
     await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull())
+    expect(puts.toSorted()).toEqual(['ecom', 'mkt'])
   })
 
   it('没有 model:manage 时不显示分区页签，只有「用户」分区', async () => {

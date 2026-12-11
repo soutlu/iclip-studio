@@ -94,6 +94,21 @@ describe('AI 改段卡', () => {
     expect(ui.generateButton()).toBeDisabled()
   })
 
+  it('所在组还没有分配视频模型：改段卡写明原因并禁生成', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get('*/api/generations/video-models', () =>
+        HttpResponse.json({ clipModels: [], default: null, draftModels: [], items: [] }),
+      ),
+    )
+    VE.serveChain([])
+    await VE.renderEditor()
+    await user.click(await ui.shot(2))
+    expect(await inCard().findByText('所在组还没有分配视频模型，请联系管理员')).toBeVisible()
+    pasteTextIntoComposer(ui.requestBox(), '调光')
+    expect(ui.generateButton()).toBeDisabled()
+  })
+
   it('点占位选镜头、拖选区冻结首尾帧松手更新，键盘修剪保留输入并按选区提交', async () => {
     const ossRoot = 'https://bucket.oss-cn-hangzhou.aliyuncs.com/root.mp4'
     files.set(ossRoot, { keyframes: [0, 1, 2, 3, 4, 5, 6, 7], duration: 8 })

@@ -76,7 +76,8 @@ export function VideoModelsSection({ draft, onDraftChange }: VideoModelsSectionP
   const { enhanceModels, models } = groups.data
   const saved = groups.data.groups
   const current = (group: VideoModelGroup) => draft.edits[group.group] ?? group
-  const changed = saved.filter((group) => draft.edits[group.group] !== undefined)
+  // 后台重新读取可能让服务端追上本地改动，只算仍有差异的组
+  const changed = saved.filter((group) => !sameAllocation(current(group), group))
   const missingDefault = changed.filter((group) => {
     const allocation = current(group)
     return allocation.models.length > 0 && allocation.defaultModel === null
