@@ -45,8 +45,8 @@ dev = [
     # 供测试在进程内启动运行时服务、注入配置与构造测试替身；生产环境不安装。
     "agent-runtime",
     # 供测试使用 pydantic-ai 的测试模型与运行工具。
-    "pydantic-ai-slim[openai]>=2.77",
-    "pydantic-ai-harness>=0.77",
+    "pydantic-ai-slim[openai]>=2.80",
+    "pydantic-ai-harness>=0.80",
 ]
 
 [build-system]
