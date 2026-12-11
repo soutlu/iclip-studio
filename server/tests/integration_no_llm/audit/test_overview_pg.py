@@ -124,13 +124,13 @@ async def test_run_seconds_count_top_level_runs_that_reached_an_end(
     assert overall.agent_run_seconds.count == 2
 
 
-async def test_active_cycle_counts_only_run_and_generation_time(
+async def test_active_cycle_counts_only_agent_run_time(
     engine: AsyncEngine, reports: FreshReports, service: AuditService
 ) -> None:
     async with engine.begin() as conn:
         plant = Plant(conn)
         sara = await plant.user(SARA)
-        x, y, z = [await plant.conversation(sara, at=minutes(-5)) for _ in range(3)]
+        x, y, z, w = [await plant.conversation(sara, at=minutes(-5)) for _ in range(4)]
         for conversation_id in (x, y, z):
             await plant.turn(
                 conversation_id,
@@ -163,22 +163,25 @@ async def test_active_cycle_counts_only_run_and_generation_time(
         await plant.video(z, owner=sara, shot=1, created_at=minutes(80), finished_at=minutes(90))
         prompt_id = await plant.prompt(z, user_name=SARA, at=minutes(95))
         await plant.run(prompt_id, started_at=minutes(95), ended_at=None)
+        # w: delivered without any agent run, so it has no active-time sample.
+        await plant.video(w, owner=sara, shot=1, created_at=minutes(0), finished_at=minutes(10))
 
     page = await service.executions(since=minutes(-10), limit=10)
     rows = {row.conversation_id: row.metrics for row in page.items}
     assert {
         k: v.active_cycle_seconds.avg if v.active_cycle_seconds else None for k, v in rows.items()
-    } == {x: 1200, y: 1500, z: 4200}
+    } == {x: 1200, y: 600, z: 3600, w: None}
     assert {k: v.cycle_seconds.avg if v.cycle_seconds else None for k, v in rows.items()} == {
         x: 2400,
         y: 1500,
         z: 5400,
+        w: 900,
     }
 
     overall = await reports.overall(Scope(since=EVER))
     assert overall.active_cycle_seconds is not None and overall.cycle_seconds is not None
-    assert (overall.active_cycle_seconds.count, overall.active_cycle_seconds.median) == (3, 1500)
-    assert overall.cycle_seconds.count == 3
+    assert (overall.active_cycle_seconds.count, overall.active_cycle_seconds.median) == (3, 1200)
+    assert overall.cycle_seconds.count == 4
     assert overall.agent_run_seconds is not None
     assert (overall.agent_run_seconds.count, overall.agent_run_seconds.avg) == (
         5,

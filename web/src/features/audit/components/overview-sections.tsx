@@ -186,7 +186,7 @@ const SPAN_ROWS: readonly {
 }[] = [
   {
     name: '单任务平均时长',
-    hint: '从首次运行到最后一条出片，仅计运行中的时间',
+    hint: '从首次运行到最后一条出片，仅计 agent 运行的时间',
     pick: (m) => m.activeCycleSeconds,
   },
   {
@@ -202,7 +202,7 @@ export function SpeedSection({ id, overview }: SectionProps) {
   return (
     <Section
       id={id}
-      info="中位：一半样本在此时长以内；最慢一成：最慢 10% 样本的分界线。单任务平均时长只计 agent 运行和视频生成的时间，空档不计入。"
+      info="中位：一半样本在此时长以内；最慢一成：最慢 10% 样本的分界线。单任务平均时长只计 agent 运行的时间，视频生成和空档不计入。"
       title="耗时"
     >
       <div className="grid gap-3 md:grid-cols-2">
