@@ -49,13 +49,13 @@ def _stream() -> httpx.Response:
         (DELTA, {"type": DELTA, "delta": "\n  # 出场元素\n……"}),
         # 没有 type 的事件按 event: 行认。
         (DELTA, {"delta": "\n# 时间线\n……"}),
-        (DELTA, {"type": DELTA, "delta": "\n# 拍摄与剪辑\n……\n# 整片分析\n……\n\n"}),
+        (DELTA, {"type": DELTA, "delta": "\n# 全局设定\n……\n# 整片分析\n……\n\n"}),
         ("response.completed", DONE),
         tail="data: [DONE]\n\n",
     )
 
 
-DOCUMENT = "# 出场元素\n……\n# 时间线\n……\n# 拍摄与剪辑\n……\n# 整片分析\n……"
+DOCUMENT = "# 出场元素\n……\n# 时间线\n……\n# 全局设定\n……\n# 整片分析\n……"
 
 
 class FakeSplitter:
