@@ -10,6 +10,7 @@ type LoginDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   ssoErrorCode?: string | undefined
+  description?: string | undefined
 }
 
 function entryFocusTarget(
@@ -21,7 +22,7 @@ function entryFocusTarget(
   return ssoButtonRef.current
 }
 
-export function LoginDialog({ open, onOpenChange, ssoErrorCode }: LoginDialogProps) {
+export function LoginDialog({ open, onOpenChange, ssoErrorCode, description }: LoginDialogProps) {
   const usernameRef = useRef<HTMLInputElement>(null)
   const ssoButtonRef = useRef<HTMLButtonElement>(null)
   const ssoErrorMessage = ssoErrorCode ? ssoErrorMessageOf(ssoErrorCode) : undefined
@@ -56,6 +57,7 @@ export function LoginDialog({ open, onOpenChange, ssoErrorCode }: LoginDialogPro
       >
         <DialogHeader closeLabel="关闭登录" title="欢迎登录 iClip" />
         <DialogBody>
+          {description ? <p className="mb-4 text-body text-on-surface">{description}</p> : null}
           {ssoProbe.isError ? (
             <InlineAlert
               action={{ label: '重试', onClick: () => void ssoProbe.refetch() }}

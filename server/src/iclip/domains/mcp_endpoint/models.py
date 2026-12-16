@@ -39,6 +39,7 @@ class GrantToken:
 class ConsentView:
     client_name: str | None
     redirect_host: str
+    returns_to_this_device: bool
 
 
 __all__ = ["ApprovedCode", "ConsentView", "GrantToken", "PendingRequest", "TokenKind"]

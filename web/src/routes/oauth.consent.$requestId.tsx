@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { LoginDialog } from '@/features/auth'
 import { OAuthConsentPage } from '@/features/oauth-consent'
 
 export const Route = createFileRoute('/oauth/consent/$requestId')({
@@ -8,5 +9,5 @@ export const Route = createFileRoute('/oauth/consent/$requestId')({
 function OAuthConsentRoute() {
   const { requestId } = Route.useParams()
 
-  return <OAuthConsentPage requestId={requestId} />
+  return <OAuthConsentPage LoginDialog={LoginDialog} requestId={requestId} />
 }

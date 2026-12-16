@@ -42,6 +42,7 @@ _REFRESH_TTL: Final = timedelta(days=30)
 _REQUEST_GONE: Final = "授权请求已失效"
 # 库对回调地址只校验是 URL，不限协议；授权页会在本站跳转到回调地址，能执行脚本的协议必须挡在注册时。
 _SCRIPT_SCHEMES: Final = frozenset({"javascript", "data", "vbscript"})
+_LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 PrincipalOf = Callable[[uuid.UUID], Awaitable[Principal]]
 
@@ -220,10 +221,12 @@ class AuthorizationServer(
         info = None if pending is None else await self._store.get_client(pending.client_id)
         if pending is None or info is None:
             raise NotFound(_REQUEST_GONE)
-        params = _params_of(pending)
+        redirect_uri = _params_of(pending).redirect_uri
         return ConsentView(
             client_name=OAuthClientInformationFull.model_validate(info).client_name,
-            redirect_host=params.redirect_uri.host or params.redirect_uri.scheme,
+            redirect_host=redirect_uri.host or redirect_uri.scheme,
+            returns_to_this_device=redirect_uri.scheme == "http"
+            and redirect_uri.host in _LOOPBACK_HOSTS,
         )
 
     async def approve(self, principal: Principal, request_id: str) -> str:

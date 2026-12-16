@@ -15,11 +15,16 @@ def create_consent_router(server: AuthorizationServer) -> APIRouter:
     router = APIRouter(prefix="/oauth/requests", tags=["oauth"])
 
     @router.get("/{request_id}", response_model=ConsentRequestOut)
-    async def read_consent_request(request_id: str, _: SignedIn) -> ConsentRequestOut:
-        """读取一条待确认的授权请求。不存在、已过期或已处理过的一律 404。"""
+    async def read_consent_request(request_id: str) -> ConsentRequestOut:
+        """读取一条待确认的授权请求，无需登录：登录页要先说明是哪个客户端在申请，请求 id 不可猜。
+        不存在、已过期或已处理过的一律 404。"""
 
         view = await server.consent(request_id)
-        return ConsentRequestOut(client_name=view.client_name, redirect_host=view.redirect_host)
+        return ConsentRequestOut(
+            client_name=view.client_name,
+            redirect_host=view.redirect_host,
+            returns_to_this_device=view.returns_to_this_device,
+        )
 
     @router.post("/{request_id}:approve", response_model=ConsentDecisionOut)
     async def approve_consent_request(request_id: str, principal: SignedIn) -> ConsentDecisionOut:

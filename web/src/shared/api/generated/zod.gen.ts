@@ -506,11 +506,12 @@ export const zConsentDecisionOut = z.object({
  * ConsentRequestOut
  *
  * 待确认的授权请求。``clientName`` 为客户端注册时给的名称，没给时为空；``redirectHost`` 为授权后
- * 回到的主机。
+ * 回到的主机；``returnsToThisDevice`` 为真表示授权结果发回本机回环地址，即装在这台电脑上的客户端。
  */
 export const zConsentRequestOut = z.object({
   clientName: z.string().nullable(),
   redirectHost: z.string(),
+  returnsToThisDevice: z.boolean(),
 })
 
 /**

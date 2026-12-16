@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
+import type { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import { zConsentDecisionOut, zConsentRequestOut } from '@/shared/api/generated/zod.gen'
 
 export type ConsentDecision = 'approve' | 'deny'
+export type ConsentRequestData = z.infer<typeof zConsentRequestOut>
 
 const requestPath = (requestId: string) => `/oauth/requests/${encodeURIComponent(requestId)}`
 
@@ -16,6 +18,7 @@ export const useConsentRequest = (requestId: string) =>
         signal,
       }),
     retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
   })
 
 export const decideConsent = (requestId: string, decision: ConsentDecision) =>

@@ -2075,7 +2075,7 @@
         "type": "object"
       },
       "ConsentRequestOut": {
-        "description": "待确认的授权请求。``clientName`` 为客户端注册时给的名称，没给时为空；``redirectHost`` 为授权后\n回到的主机。",
+        "description": "待确认的授权请求。``clientName`` 为客户端注册时给的名称，没给时为空；``redirectHost`` 为授权后\n回到的主机；``returnsToThisDevice`` 为真表示授权结果发回本机回环地址，即装在这台电脑上的客户端。",
         "properties": {
           "clientName": {
             "anyOf": [
@@ -2091,11 +2091,16 @@
           "redirectHost": {
             "title": "Redirecthost",
             "type": "string"
+          },
+          "returnsToThisDevice": {
+            "title": "Returnstothisdevice",
+            "type": "boolean"
           }
         },
         "required": [
           "clientName",
-          "redirectHost"
+          "redirectHost",
+          "returnsToThisDevice"
         ],
         "title": "ConsentRequestOut",
         "type": "object"
@@ -25190,7 +25195,7 @@
     },
     "/oauth/requests/{request_id}": {
       "get": {
-        "description": "读取一条待确认的授权请求。不存在、已过期或已处理过的一律 404。",
+        "description": "读取一条待确认的授权请求，无需登录：登录页要先说明是哪个客户端在申请，请求 id 不可猜。\n不存在、已过期或已处理过的一律 404。",
         "operationId": "read_consent_request_oauth_requests__request_id__get",
         "parameters": [
           {
@@ -25225,14 +25230,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "SessionCookie": []
-          },
-          {
-            "BearerToken": []
-          }
-        ],
         "summary": "Read Consent Request",
         "tags": [
           "oauth"

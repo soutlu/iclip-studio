@@ -68,14 +68,19 @@ async def _register(client: httpx.AsyncClient) -> str:
 
 
 async def _authorize(
-    client: httpx.AsyncClient, client_id: str, challenge: str, *, resource: str = RESOURCE
+    client: httpx.AsyncClient,
+    client_id: str,
+    challenge: str,
+    *,
+    resource: str = RESOURCE,
+    redirect_uri: str = REDIRECT,
 ) -> httpx.Response:
     return await client.get(
         "/authorize",
         params={
             "response_type": "code",
             "client_id": client_id,
-            "redirect_uri": REDIRECT,
+            "redirect_uri": redirect_uri,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
             "state": "state-1",
@@ -85,8 +90,10 @@ async def _authorize(
     )
 
 
-async def _request_id(client: httpx.AsyncClient, client_id: str, challenge: str) -> str:
-    started = await _authorize(client, client_id, challenge)
+async def _request_id(
+    client: httpx.AsyncClient, client_id: str, challenge: str, *, redirect_uri: str = REDIRECT
+) -> str:
+    started = await _authorize(client, client_id, challenge, redirect_uri=redirect_uri)
     assert started.status_code == 302, started.text
     location = started.headers["location"]
     assert location.startswith(f"{SITE}/oauth/consent/")
@@ -266,7 +273,26 @@ async def test_granted_client_lists_only_own_tasks_and_refresh_rotates(
         assert (await _call_list_tasks(site, granted["access_token"])).status_code == 401
 
 
-async def test_consent_needs_login_and_each_request_is_used_once(
+async def test_request_bound_for_another_host_is_not_marked_as_returning_to_this_device(
+    mcp_app: FastAPI,
+) -> None:
+    remote = "https://client.example.com/callback"
+    async with _site(mcp_app) as site:
+        registered = await _post_registration(site, remote)
+        assert registered.status_code == 201, registered.text
+        _, challenge = _pkce()
+        request_id = await _request_id(
+            site, str(registered.json()["client_id"]), challenge, redirect_uri=remote
+        )
+
+        assert (await site.get(f"/oauth/requests/{request_id}")).json() == {
+            "clientName": "桌面客户端",
+            "redirectHost": "client.example.com",
+            "returnsToThisDevice": False,
+        }
+
+
+async def test_deciding_needs_login_and_each_request_is_used_once(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:
     async with _site(mcp_app) as site, _site(mcp_app) as user:
@@ -275,12 +301,13 @@ async def test_consent_needs_login_and_each_request_is_used_once(
         _, challenge = _pkce()
 
         approve_id = await _request_id(site, client_id, challenge)
-        assert (await site.get(f"/oauth/requests/{approve_id}")).status_code == 401
-        assert (await site.post(f"/oauth/requests/{approve_id}:approve")).status_code == 401
-        assert (await user.get(f"/oauth/requests/{approve_id}")).json() == {
+        assert (await site.get(f"/oauth/requests/{approve_id}")).json() == {
             "clientName": "桌面客户端",
             "redirectHost": "127.0.0.1",
+            "returnsToThisDevice": True,
         }
+        assert (await site.post(f"/oauth/requests/{approve_id}:approve")).status_code == 401
+        assert (await site.post(f"/oauth/requests/{approve_id}:deny")).status_code == 401
         assert (await user.post(f"/oauth/requests/{approve_id}:approve")).status_code == 200
         assert (await user.get(f"/oauth/requests/{approve_id}")).status_code == 404
         assert (await user.post(f"/oauth/requests/{approve_id}:approve")).status_code == 404
