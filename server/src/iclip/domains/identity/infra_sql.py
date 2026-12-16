@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column, relationship
 
-from iclip.domains.identity.models import ApiKeyRecord, PmsDepartment, UserAccount
+from iclip.domains.identity.models import ApiKeyRecord, PmsDepartment, UserAccount, UserProfile
 from iclip.platform.db.ownership import scope_to_owner
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -137,6 +137,10 @@ def account_from_row(row: User) -> UserAccount:
     )
 
 
+def _shown_name(display_name: str, username: str | None, email: str) -> str:
+    return display_name or username or email
+
+
 def _record_from_row(row: ApiKeyRow) -> ApiKeyRecord:
     return ApiKeyRecord(
         id=row.id,
@@ -171,8 +175,37 @@ class SqlUserRepository:
                 )
             )
             return {
-                user_id: display_name or username or email
+                user_id: _shown_name(display_name, username, email)
                 for user_id, display_name, username, email in rows.tuples()
+            }
+
+    async def profiles(self, user_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, UserProfile]:
+        """按 id 批量取显示名、头像与部门名称；不存在的 id 不在结果里。显示名取法与 ``display_names`` 相同。"""
+
+        if not user_ids:
+            return {}
+        users = User.__table__.c
+        async with self._sessions() as session:
+            rows = await session.execute(
+                select(
+                    users.id,
+                    users.display_name,
+                    users.username,
+                    users.email,
+                    users.avatar_url,
+                    users.departments,
+                ).where(users.id.in_(list(user_ids)))
+            )
+            return {
+                user_id: UserProfile(
+                    id=user_id,
+                    display_name=_shown_name(display_name, username, email),
+                    avatar_url=avatar_url or None,
+                    departments=tuple(
+                        _department_from_json(department).name for department in departments
+                    ),
+                )
+                for user_id, display_name, username, email, avatar_url, departments in rows.tuples()
             }
 
     async def list_page(self, *, offset: int, limit: int) -> tuple[tuple[UserAccount, ...], int]:

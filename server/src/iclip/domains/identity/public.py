@@ -8,7 +8,7 @@ from iclip.domains.identity.middleware import (
     websocket_principal,
 )
 from iclip.domains.identity.model_groups import ModelGroupAssignments, ModelGroupOf
-from iclip.domains.identity.models import Principal, UserAccount
+from iclip.domains.identity.models import Principal, UserAccount, UserProfile
 from iclip.domains.identity.rbac import (
     ACT_AS_PERMISSION,
     AGENT_MANAGE_PERMISSION,
@@ -32,6 +32,7 @@ __all__ = [
     "ModelGroupOf",
     "Principal",
     "UserAccount",
+    "UserProfile",
     "effective_permissions",
     "hash_api_key_token",
     "origin_allowed",

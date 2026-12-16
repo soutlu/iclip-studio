@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
-from typing import Any
 
 import httpx
 import pytest
@@ -12,57 +10,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from iclip.config import CatalogStyleSection
 from tests.helpers.app import make_client, make_runtime_config
 from tests.helpers.auth import login_as_editor, register_and_login
+from tests.helpers.catalog import CATALOG_STYLE_URL, FakeCatalogStyle, style_found
 from tests.helpers.runtime_backed import build_backed_app
-
-CATALOG_STYLE_URL = "https://catalog.example.test/catalog-style"
-
-
-def found(style: str, brand: dict[str, Any] | None, ct: dict[str, Any] | None) -> dict[str, Any]:
-    return {
-        "style": style,
-        "brand": brand,
-        "ct": ct,
-        "coverUrl": "https://images.example.test/cover.webp?Signature=1",
-        "expiresAt": "2026-12-10T00:15:00Z",
-    }
-
-
-@dataclass
-class FakeCatalogStyle:
-    """款号资料接口：按 ``style`` 原样精确匹配，查不到答 404；``failure`` 给了就照它失败。"""
-
-    styles: dict[str, dict[str, Any]]
-    failure: str | None = None
-    requests: list[httpx.Request] = field(default_factory=list[httpx.Request])
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        if self.failure == "timeout":
-            raise httpx.ReadTimeout("timed out", request=request)
-        if self.failure == "status":
-            return httpx.Response(503, text="upstream down")
-        if self.failure == "not-json":
-            return httpx.Response(200, text="<html>gateway</html>")
-        if self.failure == "no-brand-name":
-            return httpx.Response(200, json=found("A1001", {"id": 2}, None))
-        if self.failure == "no-brand-key":
-            return httpx.Response(200, json={"style": "A1001", "ct": None})
-        body = self.styles.get(request.url.params["style"])
-        if body is None:
-            return httpx.Response(404, json={"code": "CATALOG_STYLE_NOT_FOUND"})
-        return httpx.Response(200, json=body)
 
 
 @pytest.fixture
 def catalog() -> FakeCatalogStyle:
     return FakeCatalogStyle(
         styles={
-            "A1001": found(
+            "A1001": style_found(
                 "A1001",
                 {"id": 2, "brandName": "Example Brand"},
                 {"code": "EXC", "name": "Example Comfort"},
             ),
-            "B2002": found("B2002", {"id": 7, "brandName": "Other Brand"}, None),
+            "B2002": style_found("B2002", {"id": 7, "brandName": "Other Brand"}, None),
         }
     )
 

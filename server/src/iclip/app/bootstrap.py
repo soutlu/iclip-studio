@@ -149,7 +149,11 @@ from iclip.domains.products.catalog_images import CatalogImageClient
 from iclip.domains.products.catalog_pg import PgStyleDirectory
 from iclip.domains.products.catalog_style import CatalogStyleClient
 from iclip.domains.products.module import build_products_module
-from iclip.domains.products.service import CatalogImageService, CatalogStyleService
+from iclip.domains.products.service import (
+    CatalogImageService,
+    CatalogStyleService,
+    StyleSnapshotService,
+)
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -554,7 +558,11 @@ def build_app(
         catalog_style = CatalogStyleService(catalog_style_client)
     else:
         _logger.warning("未配置品牌与 CT 查询，按款号查品牌与 CT 不可用")
-    products = build_products_module(catalog_images, catalog_style)
+    products = build_products_module(
+        catalog_images,
+        catalog_style,
+        StyleSnapshotService(catalog_style_client, catalog_images),
+    )
     reference_store = SqlReferenceStore(active_engine)
     reference_lookup = SqlReferenceLookup(active_engine)
 
