@@ -95,6 +95,10 @@ class TaskRepository(Protocol):
         self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
     ) -> Task | None: ...
 
+    async def unclaim(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
+    ) -> Task | None: ...
+
     async def deliver(
         self, task_id: uuid.UUID, *, producer: uuid.UUID, delivery_url: str, now: datetime
     ) -> Task | None: ...

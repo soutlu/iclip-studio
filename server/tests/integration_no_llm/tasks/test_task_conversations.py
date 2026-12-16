@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 
 from iclip.domains.conversations.repository import MISSING_TASK
 from tests.helpers.agents import CONVERSABLE_SEEDS, AgentSeed
-from tests.helpers.auth import set_roles_in_db
+from tests.helpers.audit import Plant
+from tests.helpers.pg import connected
 from tests.helpers.tasks import URL, People, act, drafted, people_of, producing, submitted
 
 CONVERSATIONS = "/conversations"
@@ -22,9 +25,7 @@ def agent_seeds() -> tuple[AgentSeed, ...]:
 
 @pytest.fixture
 async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
-    async with people_of(app) as found:
-        for name in ("carol", "peter", "sam"):
-            await set_roles_in_db(pg_url, f"{name}@example.com", ["editor"])
+    async with people_of(app, pg_url) as found:
         yield found
 
 
@@ -98,6 +99,46 @@ async def test_someone_elses_draft_counts_as_missing(people: People) -> None:
         assert (response.status_code, response.json()["detail"]) == (422, MISSING_TASK)
     # 自己的草稿看得到但没有制作人
     assert (await _open(people.creator, others_draft["id"])).status_code == 403
+
+
+async def test_unclaiming_keeps_history_but_stops_new_attachments(
+    people: People, pg_url: str
+) -> None:
+    task = await producing(people.creator, people.producer)
+    task_id = task["id"]
+    opened = await _open(people.producer, task_id)
+    assert opened.status_code == 201, opened.text
+    kept_id = opened.json()["conversation"]["id"]
+    async with connected(pg_url) as conn:
+        plant = Plant(conn)
+        job_id = await plant.video(
+            None,
+            owner=await plant.user("gen-owner"),
+            shot=None,
+            created_at=datetime.now(UTC),
+            task_id=uuid.UUID(task_id),
+        )
+
+    await act(people.producer, task_id, "unclaim")
+
+    def ids(response: httpx.Response) -> list[str]:
+        return [item["id"] for item in response.json()["items"]]
+
+    assert ids(await people.producer.get(f"{CONVERSATIONS}/by-task/{task_id}")) == [kept_id]
+    assert await _attach(people.producer, await _loose(people.producer), task_id) == 403
+    async with connected(pg_url) as conn:
+        job_task = await conn.scalar(
+            text("SELECT task_id FROM iclip.generation_jobs WHERE id = :id"), {"id": job_id}
+        )
+    assert str(job_task) == task_id
+
+    await act(people.stranger, task_id, "claim")
+    taken = await _open(people.stranger, task_id)
+    assert taken.status_code == 201, taken.text
+    assert ids(await people.stranger.get(f"{CONVERSATIONS}/by-task/{task_id}")) == [
+        taken.json()["conversation"]["id"]
+    ]
+    assert ids(await people.producer.get(f"{CONVERSATIONS}/by-task/{task_id}")) == [kept_id]
 
 
 async def test_attaching_someone_elses_conversation_is_not_found(people: People) -> None:

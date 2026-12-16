@@ -180,6 +180,16 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
 
         return await envelope(await service.claim(principal, task_id))
 
+    @router.post("/{task_id}/unclaim", response_model=TaskEnvelope)
+    async def unclaim_task(
+        task_id: uuid.UUID,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> TaskEnvelope:
+        """制作人放弃认领进行中的需求单：回到待认领，制作人与认领时间清空。
+        已挂到该单的对话与生成记录保留，不解除关联。"""
+
+        return await envelope(await service.unclaim(principal, task_id))
+
     @router.post("/{task_id}/deliver", response_model=TaskEnvelope)
     async def deliver_task(
         task_id: uuid.UUID,

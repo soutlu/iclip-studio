@@ -28761,6 +28761,62 @@
         ]
       }
     },
+    "/tasks/{task_id}/unclaim": {
+      "post": {
+        "description": "制作人放弃认领进行中的需求单：回到待认领，制作人与认领时间清空。\n已挂到该单的对话与生成记录保留，不解除关联。",
+        "operationId": "unclaim_task_tasks__task_id__unclaim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Unclaim Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/tasks/{task_id}/withdraw": {
       "post": {
         "description": "下单人撤回待认领的需求单；进行中的不能撤回。",

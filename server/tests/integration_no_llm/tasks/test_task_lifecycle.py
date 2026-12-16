@@ -33,8 +33,8 @@ from tests.helpers.tasks import (
 
 
 @pytest.fixture
-async def people(app: FastAPI) -> AsyncGenerator[People]:
-    async with people_of(app) as found:
+async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
+    async with people_of(app, pg_url) as found:
         yield found
 
 
@@ -79,6 +79,13 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "delivered": (403, 409, 409),
         "withdrawn": (403, 409, 409),
     },
+    "unclaim": {
+        "draft": (403, 404, 404),
+        "submitted": (403, 403, 403),
+        "producing": (403, 200, 403),
+        "delivered": (403, 409, 403),
+        "withdrawn": (403, 403, 403),
+    },
     "deliver": {
         "draft": (403, 404, 404),
         "submitted": (403, 403, 403),
@@ -113,6 +120,7 @@ AFTER_SUCCESS: dict[str, str | None] = {
     "edit": "draft",
     "submit": "submitted",
     "claim": "producing",
+    "unclaim": "submitted",
     "deliver": "delivered",
     "withdraw": "withdrawn",
     "withdraw-delivery": "producing",
@@ -237,6 +245,99 @@ async def test_full_lifecycle_records_events_and_shows_people(people: People, pg
 
     withdrawn = await _withdrawn(people.creator)
     assert [event["kind"] for event in withdrawn["events"]] == ["withdrawn", "submitted"]
+
+
+async def _counts(client: httpx.AsyncClient) -> dict[str, int]:
+    response = await client.get(f"{URL}/counts")
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+async def test_unclaim_returns_the_task_to_the_queue(people: People) -> None:
+    task = await producing(people.creator, people.producer)
+    before = await _counts(people.producer)
+
+    released = await act(people.producer, task["id"], "unclaim")
+    assert (released["status"], released["producer"], released["claimedAt"]) == (
+        "submitted",
+        None,
+        None,
+    )
+    assert [event["kind"] for event in released["events"]] == ["submitted"]
+    assert released["updatedAt"] > task["updatedAt"]
+    after = await _counts(people.producer)
+    assert (after["queue"], after["claimed"]) == (before["queue"] + 1, before["claimed"] - 1)
+
+
+async def test_only_the_producer_unclaims_a_task_in_progress(people: People) -> None:
+    task = await producing(people.creator, people.producer)
+    for outsider in (people.creator, people.stranger):
+        refused = await outsider.post(f"{URL}/{task['id']}/unclaim")
+        assert (refused.status_code, refused.json()["detail"]) == (403, "只有制作人可以放弃认领")
+
+    done = await delivered(people.creator, people.producer)
+    refused = await people.producer.post(f"{URL}/{done['id']}/unclaim")
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "只有进行中的需求单可以放弃认领",
+    )
+    await act(people.producer, done["id"], "withdraw-delivery")
+    assert (await act(people.producer, done["id"], "unclaim"))["status"] == "submitted"
+
+    others_draft = await drafted(people.creator)
+    missing = await people.producer.post(f"{URL}/{others_draft['id']}/unclaim")
+    assert missing.status_code == 404
+
+
+async def test_an_unclaimed_task_is_an_ordinary_queued_task(people: People) -> None:
+    task = await producing(people.creator, people.producer)
+    task_id = task["id"]
+    await act(people.producer, task_id, "unclaim")
+
+    again = await act(people.producer, task_id, "claim")
+    assert again["producer"]["id"] == people.producer_id
+    await act(people.producer, task_id, "unclaim")
+
+    taken = await act(people.stranger, task_id, "claim")
+    assert taken["producer"]["id"] == people.stranger_id
+    await act(people.stranger, task_id, "unclaim")
+
+    withdrawn = await act(people.creator, task_id, "withdraw")
+    assert (withdrawn["status"], withdrawn["producer"]) == ("withdrawn", None)
+
+
+async def test_viewer_reads_tasks_but_every_write_is_refused(app: FastAPI, people: People) -> None:
+    task = await submitted(people.creator)
+    async with make_client(app) as viewer:
+        await register_and_login(viewer, username="vera", email="vera@example.com")
+        listed = await viewer.get(URL)
+        assert listed.status_code == 200
+        assert [item["id"] for item in listed.json()["items"]] == [task["id"]]
+        assert (await viewer.get(f"{URL}/{task['id']}")).status_code == 200
+        assert (await viewer.get(f"{URL}/counts")).json()["all"] == 1
+        assert (await viewer.get(f"{URL}/filter-options")).status_code == 200
+
+        writes = [await create(viewer)]
+        for action in (
+            "edit",
+            "delete",
+            "submit",
+            "claim",
+            "unclaim",
+            "deliver",
+            "withdraw",
+            "withdraw-delivery",
+            "images",
+        ):
+            writes.append(await _perform(viewer, action, task["id"]))
+        for response in writes:
+            assert (response.status_code, response.json()["detail"]) == (
+                403,
+                "需要 tasks:write 权限",
+            ), response.request.url
+    assert (await people.creator.get(f"{URL}/{task['id']}")).json()["task"]["status"] == (
+        "submitted"
+    )
 
 
 async def test_submit_requires_complete_content(people: People) -> None:

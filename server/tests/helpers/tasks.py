@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from iclip.domains.tasks.models import BUSINESS_TIMEZONE
 from tests.helpers.app import make_client
-from tests.helpers.auth import register_and_login
+from tests.helpers.auth import login_as_editor
 
 STYLE_NO = "DEMO24001W"
 
@@ -89,7 +89,7 @@ async def delivered(
 
 @dataclass(frozen=True)
 class People:
-    """下单人、制作人（认领后）与旁人三个已登录的普通账号（默认角色）。"""
+    """下单人、制作人（认领后）与旁人三个已登录的编辑者账号。"""
 
     creator: httpx.AsyncClient
     producer: httpx.AsyncClient
@@ -100,14 +100,14 @@ class People:
 
 
 @asynccontextmanager
-async def people_of(app: FastAPI) -> AsyncGenerator[People]:
+async def people_of(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
     async with (
         make_client(app) as creator,
         make_client(app) as producer,
         make_client(app) as stranger,
     ):
         ids = [
-            await register_and_login(client, username=name, email=f"{name}@example.com")
+            await login_as_editor(client, pg_url, username=name)
             for client, name in ((creator, "carol"), (producer, "peter"), (stranger, "sam"))
         ]
         yield People(creator, producer, stranger, *ids)

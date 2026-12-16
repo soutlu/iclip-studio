@@ -116,13 +116,13 @@ async def test_upload_round_trip_media_kinds_dedup_act_as_and_permissions(
     pg_url: str,
     bucket: MemoryObjectStore,
 ) -> None:
-    # Default viewer may upload; an account without roles gets 403 on sign & listing
+    # Unprivileged viewer gets 403 on sign & listing
     async with make_client(uploads_app) as viewer:
         await register_and_login(viewer, username="viewer", email="viewer@example.com")
-        me = (await viewer.get("/users/me")).json()["user"]
-        assert "inspirations:read" in me["permissions"] and "uploads:write" in me["permissions"]
-        await set_roles_in_db(pg_url, "viewer@example.com", [])
         assert (await sign(viewer, "image/jpeg")).status_code == 403
+        me = (await viewer.get("/users/me")).json()["user"]
+        assert "inspirations:read" in me["permissions"] and "uploads:write" not in me["permissions"]
+        await set_roles_in_db(pg_url, "viewer@example.com", [])
         assert (await viewer.get(f"/conversations/{uuid.uuid4()}/uploads")).status_code == 403
 
     # Sign & confirm round trip, missing-object 409, idempotent re-confirm

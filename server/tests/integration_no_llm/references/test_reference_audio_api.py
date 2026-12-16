@@ -435,12 +435,8 @@ async def test_audio_traits_editing_legacy_row_and_permissions(
     assert (await http.patch(vpath, json={"title": "抢改"})).status_code == 403
     assert (await http.delete(vpath)).status_code == 403
 
-    # 默认角色可以上传，但不能拿别人的上传建参考
     await login_as(http, pg_url, "vera", "viewer")
-    assert (await http.get(URL)).json()["canUpload"] is True
-    assert (await http.post(URL, json=voice(voice_uid))).status_code == 404
-    await login_as(http, pg_url, "nora", "viewer")
-    await set_roles_in_db(pg_url, "nora@example.com", [])
+    assert (await http.get(URL)).json()["canUpload"] is False
     assert (await http.post(URL, json=voice(voice_uid))).status_code == 403
 
     await login_as(http, pg_url, "maya", "editor")

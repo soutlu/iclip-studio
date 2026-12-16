@@ -191,13 +191,9 @@ async def test_video_reference_permissions_tags_retagging_and_viewer(
     assert (await http.delete(path)).status_code == 403
     assert (await http.post(f"{path}/breakdowns")).status_code == 403
 
-    # Viewer reads list & owner filters, may upload, cannot rerun others' breakdowns
+    # Viewer reads list & owner filters, cannot upload or rerun
     await login_as(http, pg_url, "vera", "viewer")
-    assert (await http.get("/references/videos")).json()["canUpload"] is True
-    await login_as(http, pg_url, "nora", "viewer")
-    await set_roles_in_db(pg_url, "nora@example.com", [])
-    assert (await http.post("/references/videos", json={"uploadId": upload_id})).status_code == 403
-    await login_as(http, pg_url, "vera", "viewer")
+    assert (await http.get("/references/videos")).json()["canUpload"] is False
     assert (await http.get("/references/videos/filters")).json() == {
         "owners": [{"userName": "maya", "count": 1}]
     }

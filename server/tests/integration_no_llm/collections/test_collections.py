@@ -39,12 +39,11 @@ async def open_conversation(client: httpx.AsyncClient, **body: object) -> dict[s
     return dict(created.json()["conversation"])
 
 
-async def open_task(app: FastAPI, client: httpx.AsyncClient) -> str:
+async def open_task(app: FastAPI, client: httpx.AsyncClient, pg_url: str) -> str:
     """另一人提交一张单、由 ``client`` 认领：只有进行中需求单的制作人能把对话挂上去。"""
 
     async with make_client(app) as requester:
-        name = f"req{uuid.uuid4().hex[:8]}"
-        await register_and_login(requester, username=name, email=f"{name}@example.com")
+        await login_as_editor(requester, pg_url, username=f"req{uuid.uuid4().hex[:8]}")
         task = await submitted(requester)
     claimed = await client.post(f"{TASKS}/{task['id']}/claim")
     assert claimed.status_code == 200, claimed.text
@@ -139,7 +138,7 @@ async def test_conversation_collection_and_task_attachment_and_cleanup(
 ) -> None:
     await login_as_editor(client, pg_url)
     c1, c2 = await open_collection(client, "C1"), await open_collection(client, "C2")
-    t1, t2 = await open_task(app, client), await open_task(app, client)
+    t1, t2 = await open_task(app, client, pg_url), await open_task(app, client, pg_url)
 
     conv = await open_conversation(client, taskId=t1, collectionId=c1)
     assert (conv["taskId"], conv["collectionId"]) == (t1, c1)
@@ -197,7 +196,7 @@ async def test_sidebar_grouping_creation_order_privacy_and_filters(
     assert (
         await client.patch(f"{CONVERSATIONS}/{early['id']}", json={"title": "改名"})
     ).status_code == 200
-    tid = await open_task(app, client)
+    tid = await open_task(app, client, pg_url)
     assert (
         await client.put(f"{CONVERSATIONS}/{loose_early['id']}/task", json={"taskId": tid})
     ).status_code == 200
@@ -324,7 +323,7 @@ async def test_audit_filters_time_window_and_cursor_pagination(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
     owner = await login_as_editor(client, pg_url)
-    tid = await open_task(app, client)
+    tid = await open_task(app, client, pg_url)
     on_task = await open_conversation(client, taskId=tid, title="挂单的")
     loose = await open_conversation(client, title="没挂单的")
     await plant_job(

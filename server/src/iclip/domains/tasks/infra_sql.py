@@ -520,6 +520,20 @@ class SqlTaskRepository:
             },
         )
 
+    async def unclaim(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
+    ) -> Task | None:
+        return await self._transition(
+            task_id,
+            (_T.status == STATUS_PRODUCING, _T.producer_user_id == producer),
+            {
+                "status": STATUS_SUBMITTED,
+                "producer_user_id": None,
+                "claimed_at": None,
+                "updated_at": now,
+            },
+        )
+
     async def deliver(
         self, task_id: uuid.UUID, *, producer: uuid.UUID, delivery_url: str, now: datetime
     ) -> Task | None:

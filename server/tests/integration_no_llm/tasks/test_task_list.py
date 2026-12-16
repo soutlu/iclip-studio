@@ -92,8 +92,8 @@ async def _board(people: People) -> Board:
 
 
 @pytest.fixture
-async def board(app: FastAPI) -> AsyncGenerator[Board]:
-    async with people_of(app) as people:
+async def board(app: FastAPI, pg_url: str) -> AsyncGenerator[Board]:
+    async with people_of(app, pg_url) as people:
         yield await _board(people)
 
 

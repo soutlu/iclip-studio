@@ -124,8 +124,8 @@ async def app(
 
 
 @pytest.fixture
-async def people(app: FastAPI) -> AsyncGenerator[People]:
-    async with people_of(app) as found:
+async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
+    async with people_of(app, pg_url) as found:
         yield found
 
 
@@ -221,8 +221,8 @@ async def unconfigured(base_env: None, engine: AsyncEngine) -> AsyncGenerator[Fa
     yield build_backed_app(make_runtime_config(), engine=engine)
 
 
-async def test_unconfigured_sources_still_submit(unconfigured: FastAPI) -> None:
-    async with people_of(unconfigured) as people:
+async def test_unconfigured_sources_still_submit(unconfigured: FastAPI, pg_url: str) -> None:
+    async with people_of(unconfigured, pg_url) as people:
         task = await submitted(people.creator, products=_products("A1001"))
     product = task["products"][0]
     assert (task["status"], product["brand"], product["ct"], product["coverUrl"]) == (

@@ -63,6 +63,7 @@ Action = Literal[
     "delete",
     "submit",
     "claim",
+    "unclaim",
     "deliver",
     "withdraw",
     "withdraw_delivery",
@@ -87,6 +88,9 @@ _RULES: Final[Mapping[Action, _Rule]] = {
     "submit": _Rule("creator", STATUS_DRAFT, "只有下单人可以提交需求单", "需求单已提交"),
     "claim": _Rule(
         "not_creator", STATUS_SUBMITTED, "不能认领自己提交的需求单", "需求单不在待认领状态"
+    ),
+    "unclaim": _Rule(
+        "producer", STATUS_PRODUCING, "只有制作人可以放弃认领", "只有进行中的需求单可以放弃认领"
     ),
     "deliver": _Rule(
         "producer", STATUS_PRODUCING, "只有制作人可以交付", "只有进行中的需求单可以交付"
@@ -288,6 +292,14 @@ class TaskService:
         _guard(await self._repo.get(task_id), user_id, "claim")
         claimed = await self._repo.claim(task_id, producer=user_id, now=datetime.now(UTC))
         return claimed or await self._lost_race(task_id, user_id, "claim")
+
+    async def unclaim(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        """进行中 → 待认领，清空制作人与认领时间。已挂的对话、生成记录和改过的产品图都保留。"""
+
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "unclaim")
+        released = await self._repo.unclaim(task_id, producer=user_id, now=datetime.now(UTC))
+        return released or await self._lost_race(task_id, user_id, "unclaim")
 
     async def deliver(self, principal: Principal, task_id: uuid.UUID, delivery_url: str) -> Task:
         user_id = principal.user_id

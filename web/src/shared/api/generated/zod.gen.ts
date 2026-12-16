@@ -6240,6 +6240,15 @@ export const zSubmitTaskTasksTaskIdSubmitPostPath = z.object({
  */
 export const zSubmitTaskTasksTaskIdSubmitPostResponse = zTaskEnvelope
 
+export const zUnclaimTaskTasksTaskIdUnclaimPostPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zUnclaimTaskTasksTaskIdUnclaimPostResponse = zTaskEnvelope
+
 export const zWithdrawTaskTasksTaskIdWithdrawPostPath = z.object({
   task_id: z.uuid(),
 })

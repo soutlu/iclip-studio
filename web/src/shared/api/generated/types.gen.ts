@@ -14839,6 +14839,38 @@ export type SubmitTaskTasksTaskIdSubmitPostResponses = {
 export type SubmitTaskTasksTaskIdSubmitPostResponse =
   SubmitTaskTasksTaskIdSubmitPostResponses[keyof SubmitTaskTasksTaskIdSubmitPostResponses]
 
+export type UnclaimTaskTasksTaskIdUnclaimPostData = {
+  body?: never
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/unclaim'
+}
+
+export type UnclaimTaskTasksTaskIdUnclaimPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UnclaimTaskTasksTaskIdUnclaimPostError =
+  UnclaimTaskTasksTaskIdUnclaimPostErrors[keyof UnclaimTaskTasksTaskIdUnclaimPostErrors]
+
+export type UnclaimTaskTasksTaskIdUnclaimPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type UnclaimTaskTasksTaskIdUnclaimPostResponse =
+  UnclaimTaskTasksTaskIdUnclaimPostResponses[keyof UnclaimTaskTasksTaskIdUnclaimPostResponses]
+
 export type WithdrawTaskTasksTaskIdWithdrawPostData = {
   body?: never
   path: {
