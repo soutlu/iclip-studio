@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -39,6 +39,7 @@ from iclip.app.library_tagging import (
     build_library_tagger,
 )
 from iclip.app.logging import configure_logging
+from iclip.app.mcp_dispatch import McpEndpointDispatch
 from iclip.app.preview_host import PreviewHostSplit
 from iclip.app.prompt_attachments import PromptAttachmentImporter
 from iclip.app.reference_breakdown import ReferenceBreakdownsAdapter, build_reference_breakdown
@@ -135,6 +136,13 @@ from iclip.domains.inspirations.module import build_inspirations_module
 from iclip.domains.inspirations.service import NoStyleDirectory
 from iclip.domains.library.module import build_library_module
 from iclip.domains.library.reports_pg import PgLibraryReports
+from iclip.domains.mcp_endpoint.infra_sql import SqlMcpOAuthStore
+from iclip.domains.mcp_endpoint.module import (
+    ENDPOINT_PATHS,
+    METADATA_PREFIXES,
+    McpEndpointModule,
+    build_mcp_endpoint_module,
+)
 from iclip.domains.mcp_servers.module import build_mcp_servers_module
 from iclip.domains.model_providers.module import build_model_providers_module
 from iclip.domains.products.catalog_images import CatalogImageClient
@@ -217,6 +225,11 @@ def _never(url: str) -> bool:
 
 
 VIDEO_APP_ID: Final = "video"
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _require_ffmpeg(required: bool) -> None:
@@ -682,6 +695,17 @@ def build_app(
         return identity.service.principal_for_user(await identity.service.get_account(user_id))
 
     tasks = build_tasks_module(SqlTaskRepository(active_engine), act_as=identity.act_as)
+    mcp_endpoint: McpEndpointModule | None = None
+    if settings.sso is not None:
+        mcp_endpoint = build_mcp_endpoint_module(
+            SqlMcpOAuthStore(active_engine),
+            tasks.service,
+            principal_of=user_principal,
+            display_names=identity.users.display_names,
+            site_origin=_origin(settings.sso.redirect_url),
+        )
+    else:
+        _logger.warning("未配置 SSO，对外 MCP 入口未启用", requires="sso 配置段")
 
     async def task_exists(task_id: uuid.UUID) -> bool:
         try:
@@ -761,7 +785,10 @@ def build_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         try:
-            async with runtime_client:
+            async with (
+                runtime_client,
+                mcp_endpoint.run() if mcp_endpoint is not None else nullcontext(),
+            ):
                 runtime_events.start()
                 if connector is not None:
                     await connector.open_async()
@@ -843,6 +870,8 @@ def build_app(
         app.include_router(router)
     for router in agent_config.routers:
         app.include_router(router)
+    for router in mcp_endpoint.routers if mcp_endpoint is not None else ():
+        app.include_router(router)
     app.include_router(
         create_transcript_router(
             runtime_client,
@@ -910,6 +939,15 @@ def build_app(
     # 写请求来源校验位于 CORS 与登录态解析之外：非法来源直接返回 403，无需校验凭证；OPTIONS 预检请求
     # 不经此校验，仍由 CORS 直接响应。该中间件位于预览域名隔离之内，不影响预览域名除预览路由外一律 404 的约束。
     app.add_middleware(WriteOriginCheck, allowed_origins=settings.security.cors_allow_origins)
+    # 对外 MCP 入口与授权端点在来源检查与登录态解析之外：桌面客户端带自己的 Origin，Bearer 是 MCP
+    # 令牌而不是 API key；仍在预览域名隔离之内。
+    if mcp_endpoint is not None:
+        app.add_middleware(
+            McpEndpointDispatch,
+            endpoint=mcp_endpoint.app,
+            paths=ENDPOINT_PATHS,
+            prefixes=METADATA_PREFIXES,
+        )
     # 按主机名的划分是 final-cut 预览的安全边界，必须在 CORS、来源检查与登录态解析之外，最后注册。
     preview_origin = settings.final_cut_preview_origin
     app.add_middleware(

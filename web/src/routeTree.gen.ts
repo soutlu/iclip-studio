@@ -19,6 +19,7 @@ import { Route as ShellTasksRouteImport } from './routes/_shell/tasks'
 import { Route as McpCallbackRouteImport } from './routes/mcp.callback'
 import { Route as ShellCConversationIdRouteImport } from './routes/_shell/c.$conversationId'
 import { Route as AuthSsoLandingRouteImport } from './routes/auth.sso.landing'
+import { Route as OauthConsentRequestIdRouteImport } from './routes/oauth.consent.$requestId'
 
 const ShellRoute = ShellRouteImport.update({
   id: '/_shell',
@@ -69,6 +70,11 @@ const AuthSsoLandingRoute = AuthSsoLandingRouteImport.update({
   path: '/auth/sso/landing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthConsentRequestIdRoute = OauthConsentRequestIdRouteImport.update({
+  id: '/oauth/consent/$requestId',
+  path: '/oauth/consent/$requestId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
@@ -80,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/mcp/callback': typeof McpCallbackRoute
   '/c/$conversationId': typeof ShellCConversationIdRoute
   '/auth/sso/landing': typeof AuthSsoLandingRoute
+  '/oauth/consent/$requestId': typeof OauthConsentRequestIdRoute
 }
 export interface FileRoutesByTo {
   '/agents': typeof ShellAgentsRoute
@@ -91,6 +98,7 @@ export interface FileRoutesByTo {
   '/': typeof ShellIndexRoute
   '/c/$conversationId': typeof ShellCConversationIdRoute
   '/auth/sso/landing': typeof AuthSsoLandingRoute
+  '/oauth/consent/$requestId': typeof OauthConsentRequestIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -104,6 +112,7 @@ export interface FileRoutesById {
   '/_shell/': typeof ShellIndexRoute
   '/_shell/c/$conversationId': typeof ShellCConversationIdRoute
   '/auth/sso/landing': typeof AuthSsoLandingRoute
+  '/oauth/consent/$requestId': typeof OauthConsentRequestIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -117,6 +126,7 @@ export interface FileRouteTypes {
     | '/mcp/callback'
     | '/c/$conversationId'
     | '/auth/sso/landing'
+    | '/oauth/consent/$requestId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/agents'
@@ -128,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/c/$conversationId'
     | '/auth/sso/landing'
+    | '/oauth/consent/$requestId'
   id:
     | '__root__'
     | '/_shell'
@@ -140,12 +151,14 @@ export interface FileRouteTypes {
     | '/_shell/'
     | '/_shell/c/$conversationId'
     | '/auth/sso/landing'
+    | '/oauth/consent/$requestId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   ShellRoute: typeof ShellRouteWithChildren
   McpCallbackRoute: typeof McpCallbackRoute
   AuthSsoLandingRoute: typeof AuthSsoLandingRoute
+  OauthConsentRequestIdRoute: typeof OauthConsentRequestIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -220,6 +233,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthSsoLandingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/consent/$requestId': {
+      id: '/oauth/consent/$requestId'
+      path: '/oauth/consent/$requestId'
+      fullPath: '/oauth/consent/$requestId'
+      preLoaderRoute: typeof OauthConsentRequestIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -249,6 +269,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShellRoute: ShellRouteWithChildren,
   McpCallbackRoute: McpCallbackRoute,
   AuthSsoLandingRoute: AuthSsoLandingRoute,
+  OauthConsentRequestIdRoute: OauthConsentRequestIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

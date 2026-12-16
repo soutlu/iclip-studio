@@ -33,6 +33,9 @@ APP_TABLES = (
     "iclip.reference_audios",
     "iclip.library_entries",
     "iclip.library_entry_tags",
+    "iclip.mcp_oauth_clients",
+    "iclip.mcp_oauth_requests",
+    "iclip.mcp_oauth_tokens",
 )
 
 AGENT_RUNTIME_TABLES = (

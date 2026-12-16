@@ -19,6 +19,7 @@ class TaskRepository(Protocol):
         *,
         status: TaskStatus | None = None,
         assignee_user_id: uuid.UUID | None = None,
+        creator_user_id: uuid.UUID | None = None,
         ids: Sequence[uuid.UUID] | None = None,
         limit: int,
         after: TaskCursor | None = None,
@@ -29,6 +30,7 @@ class TaskRepository(Protocol):
         *,
         status: TaskStatus | None = None,
         assignee_user_id: uuid.UUID | None = None,
+        creator_user_id: uuid.UUID | None = None,
         ids: Sequence[uuid.UUID] | None = None,
     ) -> int: ...
 

@@ -17,6 +17,7 @@ from iclip.domains.identity.rbac import (
     ROLES,
     effective_permissions,
 )
+from iclip.domains.identity.service import hash_api_key_token
 from iclip.domains.identity.user_name import resolve_user_name
 from iclip.domains.identity.visibility import visible_owner, visible_owner_incl_act_as
 
@@ -32,6 +33,7 @@ __all__ = [
     "Principal",
     "UserAccount",
     "effective_permissions",
+    "hash_api_key_token",
     "origin_allowed",
     "require_authenticated",
     "require_permission",

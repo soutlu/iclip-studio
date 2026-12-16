@@ -2060,6 +2060,51 @@
         "title": "ComposeSegmentIn",
         "type": "object"
       },
+      "ConsentDecisionOut": {
+        "description": "处理授权请求后浏览器要去的地址：回到客户端，带上授权结果与 ``state``。",
+        "properties": {
+          "redirectUrl": {
+            "title": "Redirecturl",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirectUrl"
+        ],
+        "title": "ConsentDecisionOut",
+        "type": "object"
+      },
+      "ConsentRequestOut": {
+        "description": "待确认的授权请求。``clientName`` 为客户端注册时给的名称，没给时为空；``redirectHost`` 为授权后\n回到的主机；``returnsToThisDevice`` 为真表示授权结果发回本机回环地址，即装在这台电脑上的客户端。",
+        "properties": {
+          "clientName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clientname"
+          },
+          "redirectHost": {
+            "title": "Redirecthost",
+            "type": "string"
+          },
+          "returnsToThisDevice": {
+            "title": "Returnstothisdevice",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clientName",
+          "redirectHost",
+          "returnsToThisDevice"
+        ],
+        "title": "ConsentRequestOut",
+        "type": "object"
+      },
       "ConversationActivityOut": {
         "additionalProperties": false,
         "description": "这段对话此刻在忙什么。侧栏据此画角标。\n\n嵌套一层而不是把字段平铺到行上：这一组事实还会长，平铺的话每加一个都要在行上再开一个\n顶层字段。",
@@ -25145,6 +25190,151 @@
         "summary": "Update Provider Model",
         "tags": [
           "model-providers"
+        ]
+      }
+    },
+    "/oauth/requests/{request_id}": {
+      "get": {
+        "description": "读取一条待确认的授权请求，无需登录：登录页要先说明是哪个客户端在申请，请求 id 不可猜。\n不存在、已过期或已处理过的一律 404。",
+        "operationId": "read_consent_request_oauth_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Consent Request",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/oauth/requests/{request_id}:approve": {
+      "post": {
+        "description": "当前登录账号同意授权：签一次性授权码，答复带 ``code`` 与 ``state`` 的回跳地址。\n\n每条请求只能处理一次，之后读取与处理都是 404；API key 调用答 403。",
+        "operationId": "approve_consent_request_oauth_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Approve Consent Request",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/oauth/requests/{request_id}:deny": {
+      "post": {
+        "description": "当前登录账号拒绝授权，答复带 ``error=access_denied`` 与 ``state`` 的回跳地址。\n\n每条请求只能处理一次，之后读取与处理都是 404；API key 调用答 403。",
+        "operationId": "deny_consent_request_oauth_requests__request_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Deny Consent Request",
+        "tags": [
+          "oauth"
         ]
       }
     },

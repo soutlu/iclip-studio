@@ -80,11 +80,14 @@ _ORDER: Final = (_ROWS.created_at.desc(), _ROWS.id.desc())
 def _conditions(
     status: TaskStatus | None,
     assignee_user_id: uuid.UUID | None,
+    creator_user_id: uuid.UUID | None,
     ids: Sequence[uuid.UUID] | None,
 ) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = []
     if status is not None:
         conditions.append(_ROWS.status == status)
+    if creator_user_id is not None:
+        conditions.append(_ROWS.creator_user_id == creator_user_id)
     if assignee_user_id is not None:
         conditions.append(
             _ROWS.id.in_(
@@ -187,13 +190,14 @@ class SqlTaskRepository:
         *,
         status: TaskStatus | None = None,
         assignee_user_id: uuid.UUID | None = None,
+        creator_user_id: uuid.UUID | None = None,
         ids: Sequence[uuid.UUID] | None = None,
         limit: int,
         after: TaskCursor | None = None,
     ) -> tuple[Task, ...]:
         statement = (
             select(tasks_table)
-            .where(*_conditions(status, assignee_user_id, ids), *_after(after))
+            .where(*_conditions(status, assignee_user_id, creator_user_id, ids), *_after(after))
             .order_by(*_ORDER)
             .limit(limit)
         )
@@ -207,12 +211,13 @@ class SqlTaskRepository:
         *,
         status: TaskStatus | None = None,
         assignee_user_id: uuid.UUID | None = None,
+        creator_user_id: uuid.UUID | None = None,
         ids: Sequence[uuid.UUID] | None = None,
     ) -> int:
         statement = (
             select(func.count())
             .select_from(tasks_table)
-            .where(*_conditions(status, assignee_user_id, ids))
+            .where(*_conditions(status, assignee_user_id, creator_user_id, ids))
         )
         async with self._engine.connect() as conn:
             return int((await conn.execute(statement)).scalar_one())
