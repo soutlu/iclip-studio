@@ -66,6 +66,7 @@ def test_optional_features_are_off_when_their_sections_are_absent(
                 minimal.iclip_studio,
                 minimal.product_catalog,
                 minimal.catalog_images,
+                minimal.catalog_style,
                 minimal.final_cut_render,
                 minimal.final_cut_preview_origin,
             )

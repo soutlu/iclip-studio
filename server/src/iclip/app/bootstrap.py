@@ -147,8 +147,9 @@ from iclip.domains.mcp_servers.module import build_mcp_servers_module
 from iclip.domains.model_providers.module import build_model_providers_module
 from iclip.domains.products.catalog_images import CatalogImageClient
 from iclip.domains.products.catalog_pg import PgStyleDirectory
+from iclip.domains.products.catalog_style import CatalogStyleClient
 from iclip.domains.products.module import build_products_module
-from iclip.domains.products.service import CatalogImageService
+from iclip.domains.products.service import CatalogImageService, CatalogStyleService
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -383,6 +384,7 @@ def build_app(
     queue_connector: procrastinate.BaseConnector | None = None,
     product_catalog_engine: AsyncEngine | None = None,
     catalog_images_transport: httpx.AsyncBaseTransport | None = None,
+    catalog_style_transport: httpx.AsyncBaseTransport | None = None,
     reference_breakdowns: VideoBreakdowns | None = None,
     library_tagger: Tagger | None = None,
     final_cut_translator: FinalCutTranslator | None = None,
@@ -543,7 +545,16 @@ def build_app(
         catalog_images = CatalogImageService(catalog_image_client, uploads.service.import_image)
     else:
         _logger.warning("未配置商品图查询，按款号选商品图不可用")
-    products = build_products_module(catalog_images)
+    catalog_style_client: CatalogStyleClient | None = None
+    catalog_style: CatalogStyleService | None = None
+    if settings.catalog_style is not None:
+        catalog_style_client = CatalogStyleClient(
+            settings.catalog_style.url, transport=catalog_style_transport
+        )
+        catalog_style = CatalogStyleService(catalog_style_client)
+    else:
+        _logger.warning("未配置品牌与 CT 查询，按款号查品牌与 CT 不可用")
+    products = build_products_module(catalog_images, catalog_style)
     reference_store = SqlReferenceStore(active_engine)
     reference_lookup = SqlReferenceLookup(active_engine)
 
@@ -819,6 +830,8 @@ def build_app(
                 await render_client.aclose()
             if catalog_image_client is not None:
                 await catalog_image_client.aclose()
+            if catalog_style_client is not None:
+                await catalog_style_client.aclose()
             await public_fetcher.aclose()
             if owns_catalog_engine and catalog_engine is not None:
                 await catalog_engine.dispose()

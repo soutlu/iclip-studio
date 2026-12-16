@@ -1063,6 +1063,48 @@ export type CatalogImagesOut = {
 }
 
 /**
+ * CatalogStyleBrandOut
+ */
+export type CatalogStyleBrandOut = {
+  /**
+   * Id
+   */
+  id: number
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
+ * CatalogStyleCtOut
+ */
+export type CatalogStyleCtOut = {
+  /**
+   * Code
+   */
+  code: string
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
+ * CatalogStyleOut
+ *
+ * 款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；查不到时 ``brand`` 与 ``ct`` 都为 ``null``。
+ */
+export type CatalogStyleOut = {
+  brand: CatalogStyleBrandOut | null
+  ct: CatalogStyleCtOut | null
+  /**
+   * Styleno
+   */
+  styleNo: string
+}
+
+/**
  * ClipEditDurationOut
  *
  * 片段编辑接受的实际参考视频时长范围，单位秒。
@@ -9459,6 +9501,38 @@ export type ImportCatalogImageCatalogImagesImportPostResponses = {
 
 export type ImportCatalogImageCatalogImagesImportPostResponse =
   ImportCatalogImageCatalogImagesImportPostResponses[keyof ImportCatalogImageCatalogImagesImportPostResponses]
+
+export type FindCatalogStyleCatalogStylesGetData = {
+  body?: never
+  path?: never
+  query: {
+    /**
+     * Styleno
+     */
+    styleNo: string
+  }
+  url: '/catalog-styles'
+}
+
+export type FindCatalogStyleCatalogStylesGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type FindCatalogStyleCatalogStylesGetError =
+  FindCatalogStyleCatalogStylesGetErrors[keyof FindCatalogStyleCatalogStylesGetErrors]
+
+export type FindCatalogStyleCatalogStylesGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: CatalogStyleOut
+}
+
+export type FindCatalogStyleCatalogStylesGetResponse =
+  FindCatalogStyleCatalogStylesGetResponses[keyof FindCatalogStyleCatalogStylesGetResponses]
 
 export type ListCollectionsCollectionsGetData = {
   body?: never
