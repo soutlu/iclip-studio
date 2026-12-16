@@ -292,6 +292,20 @@ def test_loading_checks_only_the_structure() -> None:
         pytest.param(
             changed(FILM, "摄影：手机拍摄", "<!-- 备注 -->摄影：手机拍摄"), RUN, id="comment"
         ),
+        pytest.param(
+            changed(
+                FILM,
+                "软，还回弹。</answer>",
+                "这一双鞋底不仅特别柔软轻盈而且每一步落地都有明显的回弹支撑感一点都不累脚。</answer>",
+            ),
+            RUN,
+            id="speech-too-fast",
+        ),
+        pytest.param(
+            changed(FILM, "看着也挺百搭。</match>", "看着也挺百搭，</match>"),
+            RUN,
+            id="cross-group-mid-sentence",
+        ),
     ),
 )
 def test_the_page_opens_states_that_only_the_handoff_check_rejects(
@@ -622,3 +636,50 @@ async def test_a_reference_that_does_not_open_stops_the_generation_and_names_the
         and refs[1] not in str(err.value)
         and images.requests == []
     )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "anchor", "expected_msg"),
+    (
+        pytest.param(
+            "软，还回弹。</answer>",
+            "这一双鞋底不仅特别柔软轻盈而且每一步落地都有明显的回弹支撑感一点都不累脚。</answer>",
+            "view={view02.image}>参考@{view02.image}",
+            "video01 第 2 镜（6.0 秒）台词按语速上限至少需 7.2 秒",
+            id="chinese-over-5-chars-per-sec",
+        ),
+        pytest.param(
+            "软，还回弹。</answer>",
+            (
+                "These lightweight cushioned running shoes deliver effortless rebound "
+                "and breathable comfort across every single mile you run today on city streets.</answer>"
+            ),
+            "view={view02.image}>参考@{view02.image}",
+            "video01 第 2 镜（6.0 秒）台词按语速上限至少需 6.6 秒",
+            id="english-over-3.2-words-per-sec",
+        ),
+        pytest.param(
+            "看着也挺百搭。</match>",
+            "看着也挺百搭，</match>",
+            "view={view03.image}>参考@{view03.image}",
+            "video01 末尾台词未结束就在组界断开，请按完整句子划分镜头组",
+            id="cross-group-trailing-comma",
+        ),
+    ),
+)
+async def test_speech_pace_overflow_and_cross_group_mid_sentence_split_are_reported_at_shot(
+    files: FakeFileStore,
+    ctx: RunContext[object],
+    old: str,
+    new: str,
+    anchor: str,
+    expected_msg: str,
+) -> None:
+    project = changed(FILM, old, new)
+
+    res = await (await _ws(files, project=project)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert res.metadata == {"chip": "1 处问题"}
+    assert listed[0].startswith(f"film.icml 第 {line_of(project, anchor)} 行：")
+    assert expected_msg in listed[0]

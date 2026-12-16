@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from typing import Final
 
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
 from iclip_video.iclip_studio.film.markup import Node
@@ -11,6 +13,13 @@ from iclip_video.iclip_studio.film.prompts import (
     written_texts,
 )
 from iclip_video.iclip_studio.film.studio import CDATA_MARK, COMMENT_MARK
+
+_ASCII_WORD: Final = re.compile(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?")
+_CJK_CHAR: Final = re.compile(r"[\u4e00-\u9fff]")
+_MAX_WORDS_PER_SECOND: Final = 3.2
+_MAX_CHARS_PER_SECOND: Final = 5.0
+_SPEECH_SLACK_SECONDS: Final = 0.15
+_CONTINUATION_TAIL: Final = (",", "，", "、", "；", ";", "—", "-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +58,11 @@ def handoff_problems(film: Film, project_source: str) -> list[str]:
     videos = project.find("ReferenceVideo")
     if not videos:
         return [_at(FILM_PATH, project.root.line, "工程里还没有视频节点，至少写一个")]
-    return [*_view_problems(film), *_markup_problems(film, project_source, videos)]
+    return [
+        *_view_problems(film),
+        *_markup_problems(film, project_source, videos),
+        *_speech_problems(film, videos),
+    ]
 
 
 def _view_problems(film: Film) -> list[str]:
@@ -117,6 +130,59 @@ def _markup_problems(film: Film, source: str, videos: list[Node]) -> list[str]:
             problems.append(
                 _at(FILM_PATH, line.line, f"台词 {name} 里面不能写注释，挪到段与段之间")
             )
+    return problems
+
+
+def _min_speech_seconds(text: str) -> float:
+    words = len(_ASCII_WORD.findall(text))
+    chars = len(_CJK_CHAR.findall(text))
+    return (words / _MAX_WORDS_PER_SECOND) + (chars / _MAX_CHARS_PER_SECOND)
+
+
+def _speech_problems(film: Film, videos: list[Node]) -> list[str]:
+    if not film.lines:
+        return []
+    project = film.project
+    problems: list[str] = []
+    group_speech: list[tuple[Node, tuple[Node, str] | None]] = []
+
+    for video in videos:
+        vid_id = video.attrs["id"]
+        last_spoken: tuple[Node, str] | None = None
+        for number, shot in enumerate(project.kids(video_shots(project, video), "Shot"), start=1):
+            refs = LINE_REFERENCE.findall(shot.text)
+            texts = [film.lines[name].text.strip() for name in refs if name in film.lines]
+            non_empty = [t for t in texts if t]
+            if not non_empty:
+                continue
+            last_spoken = (shot, non_empty[-1])
+            spoken = " ".join(non_empty)
+            duration = float(shot.attrs["end"]) - float(shot.attrs["start"])
+            needed = _min_speech_seconds(spoken)
+            if needed > duration + _SPEECH_SLACK_SECONDS:
+                problems.append(
+                    _at(
+                        FILM_PATH,
+                        shot.line,
+                        f"{vid_id} 第 {number} 镜（{duration:.1f} 秒）台词按语速上限至少需 "
+                        f"{needed:.1f} 秒，请拉长该镜、匀到相邻镜头或精简台词",
+                    )
+                )
+        group_speech.append((video, last_spoken))
+
+    for idx in range(len(group_speech) - 1):
+        video, tail_item = group_speech[idx]
+        _, next_item = group_speech[idx + 1]
+        if tail_item is not None and next_item is not None:
+            tail_shot, tail_text = tail_item
+            if tail_text.rstrip().endswith(_CONTINUATION_TAIL):
+                problems.append(
+                    _at(
+                        FILM_PATH,
+                        tail_shot.line,
+                        f"{video.attrs['id']} 末尾台词未结束就在组界断开，请按完整句子划分镜头组",
+                    )
+                )
     return problems
 
 

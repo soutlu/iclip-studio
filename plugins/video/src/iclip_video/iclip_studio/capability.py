@@ -104,7 +104,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         self, ctx: RunContext[AgentDepsT], show: list[str] | None = None
     ) -> ToolReturn[str]:
         """检查工程文件 film.icml 和运行文件 film.icrun 是否符合工程规范，包括文件结构、引用关系、
-        参数，以及文件里的图片地址能否打开、是否为有效图片。
+        参数、单镜台词时长与跨镜头组断句，以及文件里的图片地址能否打开、是否为有效图片。
 
         - 检查分阶段进行，返回本次发现的问题及文件位置，单次最多列出 30 处；修正后需重新检查。
         - 设定图尚未选用不影响检查，机位图选用了图片才能在镜头开头引用；可用 `show` 查看指定节点的最终提示词、参考图和缺图情况，带 `show` 时会先完整检查，不用先单独调用一次。
