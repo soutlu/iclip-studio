@@ -67,6 +67,13 @@ const renderPage = (ssoErrorCode?: string) =>
 
 const heading = (name: string) => screen.findByRole('heading', { name })
 
+// 「已连接」出现时，开始计时的副作用可能还没执行（渲染慢时 React 会把它推到下一轮）。
+// 异步推进会先让出一轮再走表，计时器一定已经登记；同步推进会走空，之后要等满真实的 3 秒。
+const passRedirectTimeout = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(3_000)
+  })
+
 afterEach(() => {
   focusManager.setFocused(undefined)
   vi.useRealTimers()
@@ -123,9 +130,7 @@ describe('OAuthConsentPage', () => {
     expect(assign).toHaveBeenCalledWith(RETURN_URL)
     expect(decisions.approve).toBe(1)
 
-    act(() => {
-      vi.advanceTimersByTime(3_000)
-    })
+    await passRedirectTimeout()
     expect(await heading('登录已完成，但客户端尚未响应')).toBeVisible()
     expect(screen.getByText('请重试跳转，或切回 桌面客户端 查看连接状态')).toBeVisible()
 
@@ -134,9 +139,7 @@ describe('OAuthConsentPage', () => {
     expect(assign).toHaveBeenCalledTimes(2)
     expect(assign).toHaveBeenLastCalledWith(RETURN_URL)
 
-    act(() => {
-      vi.advanceTimersByTime(3_000)
-    })
+    await passRedirectTimeout()
     expect(await heading('登录已完成，但客户端尚未响应')).toBeVisible()
     expect(decisions.approve).toBe(1)
   })
