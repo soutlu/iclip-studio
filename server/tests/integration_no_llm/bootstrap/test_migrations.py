@@ -229,3 +229,100 @@ async def test_rebuilding_the_report_view_keeps_its_grants(migrated_pg: str) -> 
             await conn.execute(text("REVOKE ALL ON iclip.video_generation_report FROM PUBLIC"))
             await conn.execute(text(f"DROP OWNED BY {quoted}"))
             await conn.execute(text(f"DROP ROLE {quoted}"))
+
+
+_BEFORE_TASKS_CUTOVER = "e9baf7070575"
+
+
+async def _scalar(url: str, sql: str, **params: object) -> Any:
+    async with connected(url) as conn:
+        return (await conn.execute(text(sql), params)).scalar_one()
+
+
+async def test_tasks_cutover_drops_old_tasks_and_detaches_their_work(migrated_pg: str) -> None:
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    user_id, task_id, conversation_id, job_id = (uuid.uuid4() for _ in range(4))
+    command.downgrade(cfg, _BEFORE_TASKS_CUTOVER)
+    try:
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.users (id, username, email, hashed_password, is_active,"
+                    " is_superuser, is_verified, display_name, avatar_url, roles,"
+                    " direct_permissions, city, job_title, departments)"
+                    " VALUES (:id, 'cutover', 'cutover@example.test', 'x', true, false, true,"
+                    " 'cutover', '', '[]'::jsonb, '[]'::jsonb, '', '', '[]'::jsonb)"
+                ),
+                {"id": user_id},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.tasks (id, title, status, priority, creator_user_id,"
+                    " inputs, created_at, updated_at)"
+                    " VALUES (:id, '旧单', 'draft', 0, :user, '{}'::jsonb, now(), now())"
+                ),
+                {"id": task_id, "user": user_id},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.conversations (id, owner_user_id, agent_id, title, task_id,"
+                    " created_at, updated_at)"
+                    " VALUES (:id, :user, 'agent', '旧对话', :task, now(), now())"
+                ),
+                {"id": conversation_id, "user": user_id, "task": task_id},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id,"
+                    " task_id, kind, operation, status, created_at)"
+                    " VALUES (:id, :user, :conversation, :task, 'video', 'generate', 'failed',"
+                    " now())"
+                ),
+                {"id": job_id, "user": user_id, "conversation": conversation_id, "task": task_id},
+            )
+        conversations = await _scalar(migrated_pg, "SELECT count(*) FROM iclip.conversations")
+
+        command.upgrade(cfg, "head")
+
+        assert await _scalar(migrated_pg, "SELECT count(*) FROM iclip.conversations") == (
+            conversations
+        )
+        assert (
+            await _scalar(
+                migrated_pg,
+                "SELECT task_id FROM iclip.conversations WHERE id = :id",
+                id=conversation_id,
+            )
+            is None
+        )
+        assert (
+            await _scalar(
+                migrated_pg, "SELECT task_id FROM iclip.generation_jobs WHERE id = :id", id=job_id
+            )
+            is None
+        )
+        assert await _scalar(migrated_pg, "SELECT count(*) FROM iclip.tasks") == 0
+        assert await _scalar(migrated_pg, "SELECT count(*) FROM iclip.task_products") == 0
+        assert (
+            await _scalar(
+                migrated_pg,
+                "SELECT start_value FROM pg_sequences"
+                " WHERE schemaname = 'iclip' AND sequencename = 'task_number_seq'",
+            )
+            == 10001
+        )
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text("DELETE FROM iclip.generation_jobs WHERE id = :id"), {"id": job_id}
+            )
+            await conn.execute(
+                text("DELETE FROM iclip.conversations WHERE id = :id"), {"id": conversation_id}
+            )
+            await conn.execute(
+                text("DELETE FROM iclip.tasks WHERE creator_user_id = :id"), {"id": user_id}
+            )
+            await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": user_id})

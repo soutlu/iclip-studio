@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from iclip.config import CatalogImagesSection
 from iclip.domains.products.service import CATALOG_IMAGE_NAMESPACE
 from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_client, make_runtime_config
-from tests.helpers.auth import login_as_editor, register_and_login
+from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
 from tests.helpers.catalog import (
     CATALOG_IMAGES_URL,
     FakeCatalog,
@@ -65,6 +65,7 @@ async def test_find_trims_style_no_keeps_case_and_maps_upstream_failures(
 ) -> None:
     async with make_client(app) as viewer:
         await register_and_login(viewer, username="viewer", email="viewer@example.com")
+        await set_roles_in_db(pg_url, "viewer@example.com", [])
         assert (await viewer.get("/catalog-images", params={"styleNo": "A1001"})).status_code == 403
         denied = await viewer.post(
             "/catalog-images:import", json={"styleNo": "A1001", "path": BOOT}

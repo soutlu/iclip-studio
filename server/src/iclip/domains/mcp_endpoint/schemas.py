@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -28,9 +28,10 @@ class ConsentDecisionOut(CamelModel):
 
 class TaskSummary(BaseModel):
     id: uuid.UUID
-    title: str
+    number: int
+    title: str | None
     status: str
-    deadline: datetime | None
+    deadline: date | None
     created_at: datetime
 
 

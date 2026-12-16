@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -9,7 +10,7 @@ from sqlalchemy import text
 from tests.helpers.app import make_client
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
 from tests.helpers.pg import connected
-from tests.helpers.tasks import STYLE_NO
+from tests.helpers.tasks import submitted
 
 URL = "/collections"
 CONVERSATIONS = "/conversations"
@@ -38,17 +39,16 @@ async def open_conversation(client: httpx.AsyncClient, **body: object) -> dict[s
     return dict(created.json()["conversation"])
 
 
-async def open_task(client: httpx.AsyncClient) -> str:
-    created = await client.post(
-        TASKS,
-        json={
-            "title": "儿童运动凉鞋多场景卖点",
-            "inputs": {"products": [{"style_no": STYLE_NO}], "creative_requirement": "海边多视角"},
-            "deadline": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
-        },
-    )
-    assert created.status_code == 201, created.text
-    return str(created.json()["task"]["id"])
+async def open_task(app: FastAPI, client: httpx.AsyncClient) -> str:
+    """另一人提交一张单、由 ``client`` 认领：只有进行中需求单的制作人能把对话挂上去。"""
+
+    async with make_client(app) as requester:
+        name = f"req{uuid.uuid4().hex[:8]}"
+        await register_and_login(requester, username=name, email=f"{name}@example.com")
+        task = await submitted(requester)
+    claimed = await client.post(f"{TASKS}/{task['id']}/claim")
+    assert claimed.status_code == 200, claimed.text
+    return str(task["id"])
 
 
 async def plant_job(
@@ -139,7 +139,7 @@ async def test_conversation_collection_and_task_attachment_and_cleanup(
 ) -> None:
     await login_as_editor(client, pg_url)
     c1, c2 = await open_collection(client, "C1"), await open_collection(client, "C2")
-    t1, t2 = await open_task(client), await open_task(client)
+    t1, t2 = await open_task(app, client), await open_task(app, client)
 
     conv = await open_conversation(client, taskId=t1, collectionId=c1)
     assert (conv["taskId"], conv["collectionId"]) == (t1, c1)
@@ -169,14 +169,17 @@ async def test_conversation_collection_and_task_attachment_and_cleanup(
         await client.put(f"{CONVERSATIONS}/{pid}/task", json={"taskId": MISSING_ID})
     ).status_code == 422
 
-    # Deleting collection or draft task only clears the column
+    # Deleting a collection or a task row only clears the column. Only drafts can be deleted
+    # over HTTP and drafts never carry conversations, so the task row is removed directly.
     c3 = await open_collection(client, "C3")
     conv3 = await open_conversation(client, collectionId=c3, taskId=t2)
     conv3_id = str(conv3["id"])
     assert (await client.delete(f"{URL}/{c3}")).status_code == 204
     assert await column_of(pg_url, conv3_id, "collection_id") is None
-    assert (await client.delete(f"{TASKS}/{t2}")).status_code == 204
+    async with connected(pg_url) as conn:
+        await conn.execute(text("DELETE FROM iclip.tasks WHERE id = CAST(:id AS uuid)"), {"id": t2})
     assert await column_of(pg_url, conv3_id, "task_id") is None
+    assert await column_of(pg_url, str(conv["id"]), "task_id") == t1
 
 
 async def test_sidebar_grouping_creation_order_privacy_and_filters(
@@ -194,7 +197,7 @@ async def test_sidebar_grouping_creation_order_privacy_and_filters(
     assert (
         await client.patch(f"{CONVERSATIONS}/{early['id']}", json={"title": "改名"})
     ).status_code == 200
-    tid = await open_task(client)
+    tid = await open_task(app, client)
     assert (
         await client.put(f"{CONVERSATIONS}/{loose_early['id']}/task", json={"taskId": tid})
     ).status_code == 200
@@ -321,7 +324,7 @@ async def test_audit_filters_time_window_and_cursor_pagination(
     app: FastAPI, client: httpx.AsyncClient, pg_url: str
 ) -> None:
     owner = await login_as_editor(client, pg_url)
-    tid = await open_task(client)
+    tid = await open_task(app, client)
     on_task = await open_conversation(client, taskId=tid, title="挂单的")
     loose = await open_conversation(client, title="没挂单的")
     await plant_job(

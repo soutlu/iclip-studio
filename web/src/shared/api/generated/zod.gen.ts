@@ -729,6 +729,9 @@ export const zConversationRename = z.object({
  * ConversationTaskIn
  *
  * 把这段对话记在某张需求单下，或者摘掉（给 ``null``）。理由同上，单独一个端点。
+ *
+ * 只有进行中需求单的制作人可以挂：需求单不存在或看不到答 422，不是制作人答 403，已不在进行中答 409。
+ * 摘掉始终允许。
  */
 export const zConversationTaskIn = z.object({
   taskId: z.uuid().nullable(),
@@ -2978,157 +2981,175 @@ export const zLibraryVideosOut = z.object({
 })
 
 /**
- * TaskProduct
- *
- * 需求单里的一款商品，由调用方明确提供名称、属性和素材。
+ * TaskBrandOut
  */
-export const zTaskProductInput = z.object({
-  brand: z.string().max(200).optional().default(''),
-  category: z.string().max(200).optional().default(''),
-  color_name: z.string().max(200).optional().default(''),
-  image_oss_urls: z.array(z.string()).max(16).optional(),
-  name: z.string().max(200).optional().default(''),
-  style_no: z.string().min(1).max(64),
+export const zTaskBrandOut = z.object({
+  id: z.int(),
+  name: z.string(),
 })
 
 /**
- * TaskProduct
+ * TaskCountsOut
  *
- * 需求单里的一款商品，由调用方明确提供名称、属性和素材。
+ * 各范围的需求单数，不受筛选与搜索影响。
  */
-export const zTaskProductOutput = z.object({
-  brand: z.string().max(200).default(''),
-  category: z.string().max(200).default(''),
-  color_name: z.string().max(200).default(''),
-  image_oss_urls: z.array(z.string()).max(16),
-  name: z.string().max(200).default(''),
-  style_no: z.string().min(1).max(64),
+export const zTaskCountsOut = z.object({
+  all: z.int(),
+  claimed: z.int(),
+  deliveries: z.int(),
+  drafts: z.int(),
+  mine: z.int(),
+  queue: z.int(),
 })
 
 /**
- * TaskReferenceImages
- *
- * 按用途分类的参考图片，不推断素材所属类别。
+ * TaskCtOut
  */
-export const zTaskReferenceImagesInput = z.object({
-  model: z.array(z.string()).max(16).optional(),
-  outfit: z.array(z.string()).max(16).optional(),
-  prop: z.array(z.string()).max(16).optional(),
+export const zTaskCtOut = z.object({
+  code: z.string(),
+  name: z.string(),
 })
 
 /**
- * TaskReferenceImages
- *
- * 按用途分类的参考图片，不推断素材所属类别。
+ * TaskDeliverIn
  */
-export const zTaskReferenceImagesOutput = z.object({
-  model: z.array(z.string()).max(16),
-  outfit: z.array(z.string()).max(16),
-  prop: z.array(z.string()).max(16),
+export const zTaskDeliverIn = z.object({
+  deliveryUrl: z.string(),
 })
 
 /**
- * TaskVideoSpec
+ * TaskImagesIn
  *
- * 视频创作规格；草稿允许尚未确定的参数留空。
+ * 一款商品的全部产品图，整组替换；可以为空。
  */
-export const zTaskVideoSpecInput = z.object({
-  aspect_ratio: z.enum(['1:1', '3:4', '4:3', '9:16', '16:9', '21:9']).nullish(),
-  content_type: z.string().max(200).optional().default(''),
-  duration_seconds: z.int().gte(3).lte(50).nullish(),
-  platform: z.string().max(200).optional().default(''),
-  resolution: z.string().max(200).optional().default(''),
-  video_type: z.string().max(200).optional().default(''),
+export const zTaskImagesIn = z.object({
+  imageUrls: z.array(z.string()),
 })
 
 /**
- * TaskInputs
+ * TaskProductIn
  *
- * 唯一的创作需求结构，HTTP 与 JSONB 均使用 snake_case。
+ * 一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。
  */
-export const zTaskInputsInput = z.object({
-  creative_requirement: z.string().max(4000).optional().default(''),
-  products: z.array(zTaskProductInput).min(1).max(20),
-  reference_image_oss_urls: zTaskReferenceImagesInput.optional(),
-  reference_video_oss_url: z.string().nullish(),
-  video_spec: zTaskVideoSpecInput.optional(),
+export const zTaskProductIn = z.object({
+  color: z.string().max(50).optional().default(''),
+  imageUrls: z.array(z.string()).optional(),
+  styleNo: z.string(),
 })
 
 /**
  * TaskCreateIn
  *
- * 创建需求单；输入形状与整体更新一致，另可指定 id 与落单状态。
+ * 建一张需求单。
  *
- * ``id`` 由调用方铸：机器链路要在服务端答复之前就用这个 id 把自己的记录串起来，
- * 重发同一个 id 不会多出第二张单。``status`` 只在创建时可选，之后按状态机流转
- * （见 ``TaskService``）；两项都只属于创建，整体覆盖的 PUT 不接受它们。
+ * ``id`` 由调用方生成，重发同一个 id 不会多出第二张单。``submit`` 为真时建完直接提交；``userName``
+ * 只在持有代人权限的 API Key 下生效。
  */
 export const zTaskCreateIn = z.object({
-  deadline: z.iso.datetime().nullish(),
-  id: z.uuid().nullish(),
-  inputs: zTaskInputsInput,
-  priority: z.int().gte(0).lte(100).optional().default(0),
-  status: z.enum(['draft', 'published']).optional().default('draft'),
-  title: z.string().min(1).max(200),
+  country: z.string().optional().default('US'),
+  deadline: z.iso.date().nullish(),
+  deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
+  description: z.string().max(4000).optional().default(''),
+  durationSeconds: z.int().gte(3).lte(50).nullish(),
+  id: z.uuid(),
+  platform: z.string().max(60).nullish(),
+  productionMethod: z.enum(['ai', 'live']),
+  products: z.array(zTaskProductIn).min(1).max(20),
+  referenceUrls: z.array(z.string()).optional(),
+  submit: z.boolean().optional().default(false),
   userName: z.string().nullish(),
 })
 
 /**
- * TaskIn
+ * TaskDraftIn
  *
- * 建一张需求单，或整体覆盖一张已有的。
- *
- * 创建与更新用同一个形状：更新就是整体覆盖（PUT），不做字段级的局部合并——局部合并
- * 在「哪些字段发布后冻结」这种规则面前很难说清楚「没传」到底是不改还是清空。
+ * 需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。
  */
-export const zTaskIn = z.object({
-  deadline: z.iso.datetime().nullish(),
-  inputs: zTaskInputsInput,
-  priority: z.int().gte(0).lte(100).optional().default(0),
-  title: z.string().min(1).max(200),
+export const zTaskDraftIn = z.object({
+  country: z.string().optional().default('US'),
+  deadline: z.iso.date().nullish(),
+  deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
+  description: z.string().max(4000).optional().default(''),
+  durationSeconds: z.int().gte(3).lte(50).nullish(),
+  platform: z.string().max(60).nullish(),
+  productionMethod: z.enum(['ai', 'live']),
+  products: z.array(zTaskProductIn).min(1).max(20),
+  referenceUrls: z.array(z.string()).optional(),
 })
 
 /**
- * TaskVideoSpec
+ * TaskProductOut
  *
- * 视频创作规格；草稿允许尚未确定的参数留空。
+ * ``coverUrl``：第一张产品图；没有产品图时取提交时从商品图库转存的封面；都没有为空。
  */
-export const zTaskVideoSpecOutput = z.object({
-  aspect_ratio: z.enum(['1:1', '3:4', '4:3', '9:16', '16:9', '21:9']).nullable(),
-  content_type: z.string().max(200).default(''),
-  duration_seconds: z.int().gte(3).lte(50).nullable(),
-  platform: z.string().max(200).default(''),
-  resolution: z.string().max(200).default(''),
-  video_type: z.string().max(200).default(''),
+export const zTaskProductOut = z.object({
+  brand: zTaskBrandOut.nullable(),
+  color: z.string(),
+  coverUrl: z.string().nullable(),
+  ct: zTaskCtOut.nullable(),
+  imageUrls: z.array(z.string()),
+  styleNo: z.string(),
 })
 
 /**
- * TaskInputs
- *
- * 唯一的创作需求结构，HTTP 与 JSONB 均使用 snake_case。
+ * TaskUserOut
  */
-export const zTaskInputsOutput = z.object({
-  creative_requirement: z.string().max(4000).default(''),
-  products: z.array(zTaskProductOutput).min(1).max(20),
-  reference_image_oss_urls: zTaskReferenceImagesOutput,
-  reference_video_oss_url: z.string().nullable(),
-  video_spec: zTaskVideoSpecOutput,
+export const zTaskUserOut = z.object({
+  avatarUrl: z.string().nullable(),
+  departments: z.array(z.string()),
+  id: z.uuid(),
+  name: z.string(),
+})
+
+/**
+ * TaskEventOut
+ */
+export const zTaskEventOut = z.object({
+  at: z.iso.datetime(),
+  kind: z.enum(['saved', 'submitted', 'claimed', 'delivered', 'withdrawn']),
+  user: zTaskUserOut,
+})
+
+/**
+ * TaskFilterOptionsOut
+ *
+ * 某个范围内出现过的品牌、CT 与下单人。
+ */
+export const zTaskFilterOptionsOut = z.object({
+  brands: z.array(zTaskBrandOut),
+  cts: z.array(zTaskCtOut),
+  requesters: z.array(zTaskUserOut),
 })
 
 /**
  * TaskOut
+ *
+ * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
  */
 export const zTaskOut = z.object({
-  assigneeUserIds: z.array(z.uuid()).optional().default([]),
+  claimedAt: z.iso.datetime().nullable(),
+  country: z.string(),
   createdAt: z.iso.datetime(),
-  creatorUserId: z.uuid(),
-  deadline: z.iso.datetime().nullable(),
+  creator: zTaskUserOut,
+  deadline: z.iso.date().nullable(),
+  deliveredAt: z.iso.datetime().nullable(),
+  deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
+  deliveryUrl: z.string().nullable(),
+  description: z.string(),
+  durationSeconds: z.int().nullable(),
+  events: z.array(zTaskEventOut),
   id: z.uuid(),
-  inputs: zTaskInputsOutput,
-  priority: z.int(),
-  status: z.enum(['draft', 'published', 'confirmed', 'withdrawn']),
-  title: z.string(),
+  number: z.int(),
+  platform: z.string().nullable(),
+  producer: zTaskUserOut.nullable(),
+  productionMethod: z.enum(['ai', 'live']),
+  products: z.array(zTaskProductOut),
+  referenceUrls: z.array(z.string()),
+  status: z.enum(['draft', 'submitted', 'producing', 'delivered', 'withdrawn']),
+  submittedAt: z.iso.datetime().nullable(),
+  title: z.string().nullable(),
   updatedAt: z.iso.datetime(),
+  withdrawnAt: z.iso.datetime().nullable(),
 })
 
 /**
@@ -3139,14 +3160,13 @@ export const zTaskEnvelope = z.object({
 })
 
 /**
- * TasksPageOut
+ * TaskListOut
  *
- * 一页需求单。``nextCursor`` 为空即没有更多了；``total`` 是当前筛选下一共几张，不随翻页变。
+ * 一页需求单；``nextCursor`` 为空即没有更多。按 ``ids`` 取时不分页，``nextCursor`` 恒为空。
  */
-export const zTasksPageOut = z.object({
+export const zTaskListOut = z.object({
   items: z.array(zTaskOut),
   nextCursor: z.string().nullable(),
-  total: z.int(),
 })
 
 /**
@@ -6109,24 +6129,46 @@ export const zRestoreSkillVersionSkillsSkillIdVersionsVersionIdRestorePostPath =
 export const zRestoreSkillVersionSkillsSkillIdVersionsVersionIdRestorePostResponse = zSkillDetailOut
 
 export const zListTasksTasksGetQuery = z.object({
-  status: z.enum(['draft', 'published', 'confirmed', 'withdrawn']).nullish(),
+  scope: z.enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries']).nullish(),
+  brandId: z.int().gte(1).lte(9223372036854776000).nullish(),
+  ctCode: z.string().nullish(),
+  requester: z.uuid().nullish(),
+  status: z.enum(['submitted', 'producing', 'delivered', 'withdrawn']).nullish(),
+  q: z.string().nullish(),
+  sort: z.enum(['new', 'old', 'due']).nullish(),
   ids: z.array(z.uuid()).nullish(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   cursor: z.string().nullish(),
-  claimedBy: z.string().regex(/^me$/).nullish(),
 })
 
 /**
  * Successful Response
  */
-export const zListTasksTasksGetResponse = zTasksPageOut
+export const zListTasksTasksGetResponse = zTaskListOut
 
 export const zCreateTaskTasksPostBody = zTaskCreateIn
 
 /**
- * Successful Response
+ * 同一 id 重发，返回已有的需求单
  */
 export const zCreateTaskTasksPostResponse = zTaskEnvelope
+
+/**
+ * Successful Response
+ */
+export const zCountTasksTasksCountsGetResponse = zTaskCountsOut
+
+export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
+  scope: z
+    .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries'])
+    .optional()
+    .default('all'),
+})
+
+/**
+ * Successful Response
+ */
+export const zTaskFilterOptionsTasksFilterOptionsGetResponse = zTaskFilterOptionsOut
 
 export const zDeleteTaskTasksTaskIdDeletePath = z.object({
   task_id: z.uuid(),
@@ -6146,7 +6188,7 @@ export const zGetTaskTasksTaskIdGetPath = z.object({
  */
 export const zGetTaskTasksTaskIdGetResponse = zTaskEnvelope
 
-export const zSaveTaskTasksTaskIdPutBody = zTaskIn
+export const zSaveTaskTasksTaskIdPutBody = zTaskDraftIn
 
 export const zSaveTaskTasksTaskIdPutPath = z.object({
   task_id: z.uuid(),
@@ -6157,23 +6199,46 @@ export const zSaveTaskTasksTaskIdPutPath = z.object({
  */
 export const zSaveTaskTasksTaskIdPutResponse = zTaskEnvelope
 
-export const zConfirmTaskTasksTaskIdConfirmPostPath = z.object({
+export const zClaimTaskTasksTaskIdClaimPostPath = z.object({
   task_id: z.uuid(),
 })
 
 /**
  * Successful Response
  */
-export const zConfirmTaskTasksTaskIdConfirmPostResponse = zTaskEnvelope
+export const zClaimTaskTasksTaskIdClaimPostResponse = zTaskEnvelope
 
-export const zPublishTaskTasksTaskIdPublishPostPath = z.object({
+export const zDeliverTaskTasksTaskIdDeliverPostBody = zTaskDeliverIn
+
+export const zDeliverTaskTasksTaskIdDeliverPostPath = z.object({
   task_id: z.uuid(),
 })
 
 /**
  * Successful Response
  */
-export const zPublishTaskTasksTaskIdPublishPostResponse = zTaskEnvelope
+export const zDeliverTaskTasksTaskIdDeliverPostResponse = zTaskEnvelope
+
+export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutBody = zTaskImagesIn
+
+export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutPath = z.object({
+  task_id: z.uuid(),
+  position: z.int(),
+})
+
+/**
+ * Successful Response
+ */
+export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse = zTaskEnvelope
+
+export const zSubmitTaskTasksTaskIdSubmitPostPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zSubmitTaskTasksTaskIdSubmitPostResponse = zTaskEnvelope
 
 export const zWithdrawTaskTasksTaskIdWithdrawPostPath = z.object({
   task_id: z.uuid(),
@@ -6183,6 +6248,15 @@ export const zWithdrawTaskTasksTaskIdWithdrawPostPath = z.object({
  * Successful Response
  */
 export const zWithdrawTaskTasksTaskIdWithdrawPostResponse = zTaskEnvelope
+
+export const zWithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zWithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostResponse = zTaskEnvelope
 
 export const zRecordEventTrackingEventsPostBody = zTrackingEventIn
 

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import CatalogStyleSection
 from tests.helpers.app import make_client, make_runtime_config
-from tests.helpers.auth import login_as_editor, register_and_login
+from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
 from tests.helpers.catalog import CATALOG_STYLE_URL, FakeCatalogStyle, style_found
 from tests.helpers.runtime_backed import build_backed_app
 
@@ -41,14 +41,15 @@ async def app(
 
 
 async def test_requires_login_and_task_write_permission(
-    app: FastAPI, catalog: FakeCatalogStyle
+    app: FastAPI, catalog: FakeCatalogStyle, pg_url: str
 ) -> None:
     async with make_client(app) as anonymous:
         response = await anonymous.get("/catalog-styles", params={"styleNo": "A1001"})
         assert response.status_code == 401
-    async with make_client(app) as viewer:
-        await register_and_login(viewer, username="viewer", email="viewer@example.com")
-        response = await viewer.get("/catalog-styles", params={"styleNo": "A1001"})
+    async with make_client(app) as no_roles:
+        await register_and_login(no_roles, username="viewer", email="viewer@example.com")
+        await set_roles_in_db(pg_url, "viewer@example.com", [])
+        response = await no_roles.get("/catalog-styles", params={"styleNo": "A1001"})
         assert response.status_code == 403
     assert catalog.requests == []
 

@@ -35,6 +35,8 @@ _VIEWER = frozenset(
     {
         "collections:read",
         "tasks:read",
+        "tasks:write",
+        "uploads:write",
         "inspirations:read",
         "generation:read",
         "agent:read",

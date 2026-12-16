@@ -1,204 +1,426 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
+from typing import Final, Literal, Protocol
 
-from iclip.common.errors import Conflict, PermissionDenied, ValidationFailed
-from iclip.domains.identity.public import MANAGE_PERMISSION, Principal
+from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
+from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.tasks.models import (
-    ACTIVE_STATUSES,
+    BUSINESS_TIMEZONE,
+    STATUS_DELIVERED,
     STATUS_DRAFT,
-    STATUS_WITHDRAWN,
+    STATUS_PRODUCING,
+    STATUS_SUBMITTED,
+    ProductFacts,
     Task,
-    TaskCursor,
+    TaskBrand,
+    TaskCt,
+    TaskDraft,
     TaskStatus,
+    task_title,
 )
-from iclip.domains.tasks.repository import TaskRepository
-from iclip.domains.tasks.schemas import (
-    TaskCreateIn,
-    TaskIn,
-    TaskInputs,
+from iclip.domains.tasks.repository import (
+    ListScope,
+    TaskCounts,
+    TaskCursor,
+    TaskFilter,
+    TaskRepository,
 )
-from iclip.platform.paging import MAX_LIST_LIMIT, check_limit, decode_cursor, encode_cursor
+from iclip.domains.tasks.schemas import TaskSort
+from iclip.platform.paging import BAD_CURSOR, MAX_LIST_LIMIT, check_limit
 
-_CONFLICT_RACED = "该需求单已被他人修改，请刷新后重试"
+MISSING_TASK: Final = "需求单不存在"
+MISSING_PRODUCT: Final = "需求单里没有这一款商品"
+RACED: Final = "需求单已被他人修改，请刷新后重试"
+
+_CURSOR_SEPARATOR: Final = "|"
+_NO_DEADLINE: Final = "-"
+_SORTS: Final[frozenset[str]] = frozenset({"new", "old", "due"})
+_MAX_NUMBER: Final = 2**63 - 1
+
+AttachVerdict = Literal["ok", "missing", "forbidden", "closed"]
+
+
+class StyleFacts(Protocol):
+    """按款号带出品牌、CT 与封面；只为 ``cover_for`` 里的款号转存封面，返回的键是传入的款号。
+
+    款号资料或商品图来源不可用时对应字段为空；对象存储不可用等其他故障原样抛出。
+    """
+
+    async def __call__(
+        self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
+    ) -> Mapping[str, ProductFacts]: ...
+
+
+Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
+
+Action = Literal[
+    "read",
+    "edit",
+    "delete",
+    "submit",
+    "claim",
+    "deliver",
+    "withdraw",
+    "withdraw_delivery",
+    "images",
+]
+
+Role = Literal["anyone", "creator", "producer", "not_creator"]
+
+
+@dataclass(frozen=True, slots=True)
+class _Rule:
+    role: Role
+    status: TaskStatus | None
+    wrong_role: str
+    wrong_status: str
+
+
+_RULES: Final[Mapping[Action, _Rule]] = {
+    "read": _Rule("anyone", None, "", ""),
+    "edit": _Rule("creator", STATUS_DRAFT, "只有下单人可以修改需求单", "需求单提交后不能再修改"),
+    "delete": _Rule("creator", STATUS_DRAFT, "只有下单人可以删除草稿", "只有草稿可以删除"),
+    "submit": _Rule("creator", STATUS_DRAFT, "只有下单人可以提交需求单", "需求单已提交"),
+    "claim": _Rule(
+        "not_creator", STATUS_SUBMITTED, "不能认领自己提交的需求单", "需求单不在待认领状态"
+    ),
+    "deliver": _Rule(
+        "producer", STATUS_PRODUCING, "只有制作人可以交付", "只有进行中的需求单可以交付"
+    ),
+    "withdraw": _Rule(
+        "creator", STATUS_SUBMITTED, "只有下单人可以撤回需求单", "只有待认领的需求单可以撤回"
+    ),
+    "withdraw_delivery": _Rule(
+        "producer", STATUS_DELIVERED, "只有制作人可以撤回交付", "只有已交付的需求单可以撤回交付"
+    ),
+    "images": _Rule(
+        "producer",
+        STATUS_PRODUCING,
+        "只有制作人可以修改产品图",
+        "只有进行中的需求单可以修改产品图",
+    ),
+}
+
+
+def _guard(
+    task: Task | None, user_id: uuid.UUID, action: Action, *, position: int | None = None
+) -> Task:
+    """按固定顺序判定：看不到 404 → 不是该动作的角色 403 → 状态不允许 409。"""
+
+    if task is None or not task.visible_to(user_id):
+        raise NotFound(MISSING_TASK)
+    if position is not None and all(product.position != position for product in task.products):
+        raise NotFound(MISSING_PRODUCT)
+    rule = _RULES[action]
+    allowed = {
+        "anyone": True,
+        "creator": task.creator_user_id == user_id,
+        "producer": task.producer_user_id == user_id,
+        "not_creator": task.creator_user_id != user_id,
+    }[rule.role]
+    if not allowed:
+        raise PermissionDenied(rule.wrong_role)
+    if rule.status is not None and task.status != rule.status:
+        raise Conflict(rule.wrong_status)
+    return task
+
+
+def _today() -> date:
+    return datetime.now(UTC).astimezone(BUSINESS_TIMEZONE).date()
+
+
+def _require_complete(
+    colors: Iterable[str], description: str, deadline: date | None, *, today: date
+) -> None:
+    for index, color in enumerate(colors, start=1):
+        if not color:
+            raise ValidationFailed(f"提交前须为第 {index} 款商品选择颜色")
+    if not description:
+        raise ValidationFailed("提交前须填写需求描述")
+    if deadline is None:
+        raise ValidationFailed("提交前须填写期望交付日")
+    if deadline < today:
+        raise ValidationFailed("期望交付日不能早于今天")
+
+
+def encode_task_cursor(cursor: TaskCursor) -> str:
+    deadline = _NO_DEADLINE if cursor.deadline is None else cursor.deadline.isoformat()
+    return _CURSOR_SEPARATOR.join((cursor.sort, deadline, str(cursor.number)))
+
+
+def decode_task_cursor(raw: str, *, sort: TaskSort) -> TaskCursor:
+    """游标记着排序方式；与本次请求的 ``sort`` 不一致时按无效游标处理。"""
+
+    parts = raw.split(_CURSOR_SEPARATOR)
+    if len(parts) != 3 or parts[0] not in _SORTS or parts[0] != sort:
+        raise ValidationFailed(BAD_CURSOR)
+    _, deadline_text, number_text = parts
+    try:
+        deadline = None if deadline_text == _NO_DEADLINE else date.fromisoformat(deadline_text)
+        number = int(number_text)
+    except ValueError as exc:
+        raise ValidationFailed(BAD_CURSOR) from exc
+    # 编号存为 bigint，超出范围的值送进查询会让数据库报错。
+    if not 0 < number <= _MAX_NUMBER:
+        raise ValidationFailed(BAD_CURSOR)
+    return TaskCursor(sort=sort, deadline=deadline, number=number)
 
 
 @dataclass(frozen=True, slots=True)
 class TaskPage:
     items: tuple[Task, ...]
     next_cursor: str | None
-    total: int
 
 
-def _after(cursor: str | None) -> TaskCursor | None:
-    if cursor is None:
-        return None
-    parsed = decode_cursor(cursor)
-    return TaskCursor(created_at=parsed.at, task_id=parsed.uuid_key())
+@dataclass(frozen=True, slots=True)
+class TaskFilterOptions:
+    brands: tuple[TaskBrand, ...]
+    cts: tuple[TaskCt, ...]
+    requesters: tuple[UserProfile, ...]
 
 
 class TaskService:
-    def __init__(self, repo: TaskRepository) -> None:
+    """需求单的全部用例；调用者是每个方法的第一个参数，可见性与角色都在这里判定。"""
+
+    def __init__(self, repo: TaskRepository, *, styles: StyleFacts, profiles: Profiles) -> None:
         self._repo = repo
+        self._styles = styles
+        self._profiles = profiles
 
-    async def create(self, principal: Principal, body: TaskCreateIn) -> tuple[Task, bool]:
-        now = datetime.now(UTC)
-        return await self._repo.create_if_absent(
-            Task(
-                id=body.id or uuid.uuid4(),
-                title=body.title,
-                status=body.status,
-                priority=body.priority,
-                deadline=body.deadline,
-                creator_user_id=principal.user_id,
-                inputs=body.inputs,
-                created_at=now,
-                updated_at=now,
+    async def create(
+        self, principal: Principal, draft: TaskDraft, *, task_id: uuid.UUID, submit: bool
+    ) -> tuple[Task, bool]:
+        """建草稿，``submit`` 为真时接着提交。返回 ``(需求单, 是否新建)``。
+
+        同一 id 重发：属本人时原样返回已有的单，不改内容也不补提交；属他人时按不存在处理。
+        """
+
+        if submit:
+            _require_complete(
+                (product.color for product in draft.products),
+                draft.description,
+                draft.deadline,
+                today=_today(),
             )
+        task, created = await self._repo.create_if_absent(
+            task_id, creator=principal.user_id, draft=draft, now=datetime.now(UTC)
         )
+        if not created:
+            if task.creator_user_id != principal.user_id:
+                raise NotFound(MISSING_TASK)
+            return task, False
+        if submit:
+            task = await self._submit(principal, task)
+        return task, True
 
-    async def get(self, task_id: uuid.UUID) -> Task:
-        return await self._repo.get(task_id)
+    async def get(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        return _guard(await self._repo.get(task_id), principal.user_id, "read")
 
-    async def list_recent(
+    async def update(self, principal: Principal, task_id: uuid.UUID, draft: TaskDraft) -> Task:
+        """整体替换草稿内容。"""
+
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "edit")
+        saved = await self._repo.save_draft(
+            task_id, creator=user_id, draft=draft, now=datetime.now(UTC)
+        )
+        return saved or await self._lost_race(task_id, user_id, "edit")
+
+    async def delete(self, principal: Principal, task_id: uuid.UUID) -> None:
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "delete")
+        if not await self._repo.delete_draft(task_id, creator=user_id):
+            await self._lost_race(task_id, user_id, "delete")
+
+    async def submit(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        """提交草稿：带出各款品牌、CT 与封面并生成标题。
+
+        外部查询与转存在数据库事务之外进行；落库时要求草稿在这期间没被改过，否则 409。
+        """
+
+        task = _guard(await self._repo.get(task_id), principal.user_id, "submit")
+        return await self._submit(principal, task)
+
+    async def _submit(self, principal: Principal, task: Task) -> Task:
+        now = datetime.now(UTC)
+        _require_complete(
+            (product.color for product in task.products),
+            task.description,
+            task.deadline,
+            today=now.astimezone(BUSINESS_TIMEZONE).date(),
+        )
+        facts = await self._styles(
+            principal,
+            [product.style_no for product in task.products],
+            cover_for=[product.style_no for product in task.products if not product.image_urls],
+        )
+        products = tuple(
+            replace(
+                product,
+                brand=facts[product.style_no].brand,
+                ct=facts[product.style_no].ct,
+                cover_url=facts[product.style_no].cover_url,
+            )
+            for product in task.products
+        )
+        submitted = await self._repo.submit(
+            task.id,
+            creator=principal.user_id,
+            expect_updated_at=task.updated_at,
+            title=task_title(
+                submitted_at=now,
+                number=task.number,
+                first=products[0],
+                platform=task.platform,
+                country=task.country,
+            ),
+            products=products,
+            now=now,
+        )
+        return submitted or await self._lost_race(task.id, principal.user_id, "submit")
+
+    async def claim(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "claim")
+        claimed = await self._repo.claim(task_id, producer=user_id, now=datetime.now(UTC))
+        return claimed or await self._lost_race(task_id, user_id, "claim")
+
+    async def deliver(self, principal: Principal, task_id: uuid.UUID, delivery_url: str) -> Task:
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "deliver")
+        delivered = await self._repo.deliver(
+            task_id, producer=user_id, delivery_url=delivery_url, now=datetime.now(UTC)
+        )
+        return delivered or await self._lost_race(task_id, user_id, "deliver")
+
+    async def withdraw(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "withdraw")
+        withdrawn = await self._repo.withdraw(task_id, creator=user_id, now=datetime.now(UTC))
+        return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
+
+    async def withdraw_delivery(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        """已交付 → 进行中，清空交付链接与交付时间。"""
+
+        user_id = principal.user_id
+        _guard(await self._repo.get(task_id), user_id, "withdraw_delivery")
+        reopened = await self._repo.withdraw_delivery(
+            task_id, producer=user_id, now=datetime.now(UTC)
+        )
+        return reopened or await self._lost_race(task_id, user_id, "withdraw_delivery")
+
+    async def replace_images(
+        self, principal: Principal, task_id: uuid.UUID, position: int, image_urls: Sequence[str]
+    ) -> Task:
+        """制作人在进行中整组替换某一款的产品图。``position`` 不存在按看不到处理。"""
+
+        task, written = await self._repo.replace_images(
+            task_id,
+            position=position,
+            producer=principal.user_id,
+            image_urls=image_urls,
+            now=datetime.now(UTC),
+        )
+        if written and task is not None:
+            return task
+        _guard(task, principal.user_id, "images", position=position)
+        raise Conflict(RACED)
+
+    async def list(
         self,
+        principal: Principal,
+        where: TaskFilter,
         *,
-        status: TaskStatus | None = None,
-        assignee_user_id: uuid.UUID | None = None,
-        creator_user_id: uuid.UUID | None = None,
-        ids: Sequence[uuid.UUID] | None = None,
-        limit: int = 20,
+        sort: TaskSort = "new",
         cursor: str | None = None,
+        limit: int,
     ) -> TaskPage:
         check_limit(limit)
-        if ids is not None and len(ids) > MAX_LIST_LIMIT:
-            raise ValidationFailed(f"ids 一次最多 {MAX_LIST_LIMIT} 个")
-        found = await self._repo.list_recent(
-            status=status,
-            assignee_user_id=assignee_user_id,
-            creator_user_id=creator_user_id,
-            ids=ids,
-            limit=limit,
-            after=_after(cursor),
+        after = None if cursor is None else decode_task_cursor(cursor, sort=sort)
+        found = await self._repo.list(
+            principal.user_id, where, sort=sort, after=after, limit=limit + 1
         )
-        last = found[-1] if len(found) == limit else None
+        items = found[:limit]
+        if len(found) <= limit:
+            return TaskPage(items=items, next_cursor=None)
+        last = items[-1]
         return TaskPage(
-            items=found,
-            next_cursor=None if last is None else encode_cursor(last.created_at, last.id),
-            total=await self._repo.count(
-                status=status,
-                assignee_user_id=assignee_user_id,
-                creator_user_id=creator_user_id,
-                ids=ids,
+            items=items,
+            next_cursor=encode_task_cursor(
+                TaskCursor(sort=sort, deadline=last.deadline, number=last.number)
             ),
         )
 
-    async def update(self, principal: Principal, task_id: uuid.UUID, body: TaskIn) -> Task:
-        task = await self._repo.get(task_id)
-        if task.status == STATUS_WITHDRAWN:
-            raise Conflict("已撤回的需求单无法修改")
-        if task.status == STATUS_DRAFT:
-            _require_creator_or_manager(principal, task, action="修改该草稿")
-        else:
-            _require_frozen_input_unchanged(task.inputs, body.inputs)
+    async def by_ids(self, principal: Principal, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]:
+        """按 id 批量取调用者看得到的单，编号从大到小；看不到的直接略过。"""
 
-        if _style_nos(body.inputs) != _style_nos(task.inputs):
-            raise Conflict("需求单创建后无法增减或更换商品款号")
+        if len(task_ids) > MAX_LIST_LIMIT:
+            raise ValidationFailed(f"ids 一次最多 {MAX_LIST_LIMIT} 个")
+        found = await self._repo.get_many(task_ids)
+        return tuple(task for task in found if task.visible_to(principal.user_id))
 
-        saved = await self._repo.save(
-            task_id,
-            expect=task.status,
-            title=body.title,
-            priority=body.priority,
-            deadline=body.deadline,
-            inputs=body.inputs,
+    async def counts(self, principal: Principal) -> TaskCounts:
+        return await self._repo.counts(principal.user_id)
+
+    async def filter_options(self, principal: Principal, scope: ListScope) -> TaskFilterOptions:
+        values = await self._repo.filter_values(principal.user_id, scope)
+        profiles = await self._profiles(values.requester_ids)
+        return TaskFilterOptions(
+            brands=values.brands,
+            cts=values.cts,
+            requesters=tuple(
+                sorted(
+                    (profiles[user_id] for user_id in values.requester_ids),
+                    key=lambda profile: (profile.display_name, str(profile.id)),
+                )
+            ),
         )
-        if saved is None:
-            raise Conflict(_CONFLICT_RACED)
-        return saved
 
-    async def publish(self, principal: Principal, task_id: uuid.UUID) -> Task:
+    async def people(self, tasks: Iterable[Task]) -> Mapping[uuid.UUID, UserProfile]:
+        """需求单里出现的下单人与制作人的简介，供输出用。"""
+
+        user_ids = {
+            user_id
+            for task in tasks
+            for user_id in (task.creator_user_id, task.producer_user_id)
+            if user_id is not None
+        }
+        return await self._profiles(user_ids)
+
+    async def attach_verdict(self, user_id: uuid.UUID, task_id: uuid.UUID) -> AttachVerdict:
+        """对话能否挂到这张单：只有进行中需求单的制作人可以挂。
+
+        ``missing``：不存在或是别人的草稿；``forbidden``：看得到但不是制作人；``closed``：是制作人但需求单
+        已不在进行中。
+        """
+
         task = await self._repo.get(task_id)
-        _require_status(task, STATUS_DRAFT, action="发布")
-        _require_creator_or_manager(principal, task, action="发布该需求单")
-        if not _says_what_to_make(task.inputs):
-            raise ValidationFailed("发布前须至少填写一项创作信息（创作要求、商品图片或参考素材）")
+        if task is None or not task.visible_to(user_id):
+            return "missing"
+        if task.producer_user_id != user_id:
+            return "forbidden"
+        if task.status != STATUS_PRODUCING:
+            return "closed"
+        return "ok"
 
-        published = await self._repo.publish(task_id)
-        if published is None:
-            raise Conflict(f"发布失败：截止期限须晚于当前时间，或{_CONFLICT_RACED}")
-        return published
-
-    async def confirm(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        task = await self._repo.get(task_id)
-        if task.status not in ACTIVE_STATUSES:
-            raise Conflict(f"仅已下发或已确认的需求单支持认领，当前状态为 {task.status}")
-        confirmed = await self._repo.confirm(task_id, user_id=principal.user_id)
-        if confirmed is None:
-            raise Conflict(_CONFLICT_RACED)
-        return confirmed
-
-    async def claim(self, task_id: uuid.UUID, user_id: uuid.UUID) -> None:
-        await self._repo.confirm(task_id, user_id=user_id)
-
-    async def withdraw(self, task_id: uuid.UUID) -> Task:
-        task = await self._repo.get(task_id)
-        if task.status not in ACTIVE_STATUSES:
-            raise Conflict(f"仅已下发或已确认的需求单支持撤回，当前状态为 {task.status}")
-        withdrawn = await self._repo.set_status(
-            task_id, expect=task.status, status=STATUS_WITHDRAWN
-        )
-        if withdrawn is None:
-            raise Conflict(_CONFLICT_RACED)
-        return withdrawn
-
-    async def delete(self, principal: Principal, task_id: uuid.UUID) -> None:
-        task = await self._repo.get(task_id)
-        _require_status(task, STATUS_DRAFT, action="删除")
-        _require_creator_or_manager(principal, task, action="删除该草稿")
-        if not await self._repo.delete(task_id, expect=STATUS_DRAFT):
-            raise Conflict(_CONFLICT_RACED)
+    async def _lost_race(self, task_id: uuid.UUID, user_id: uuid.UUID, action: Action) -> Task:
+        # 条件更新落空：重读后按同样的顺序给出原因；仍然判定可做说明期间被改过。
+        _guard(await self._repo.get(task_id), user_id, action)
+        raise Conflict(RACED)
 
 
-def _require_status(task: Task, expected: TaskStatus, *, action: str) -> None:
-    if task.status != expected:
-        raise Conflict(f"仅 {expected} 状态的需求单支持{action}，当前状态为 {task.status}")
-
-
-def _require_creator_or_manager(principal: Principal, task: Task, *, action: str) -> None:
-    if principal.user_id == task.creator_user_id or principal.has(MANAGE_PERMISSION):
-        return
-    raise PermissionDenied(f"仅需求发起人可{action}")
-
-
-def _style_nos(inputs: TaskInputs) -> list[str]:
-    return [product.style_no for product in inputs.products]
-
-
-def _require_frozen_input_unchanged(stored: TaskInputs, incoming: TaskInputs) -> None:
-    changed = []
-    if stored.products != incoming.products:
-        changed.append("products")
-    for name in ("platform", "video_type", "content_type"):
-        if getattr(stored.video_spec, name) != getattr(incoming.video_spec, name):
-            changed.append(f"video_spec.{name}")
-    if changed:
-        raise Conflict(f"需求单已下发，以下创作输入无法修改：{'、'.join(changed)}")
-
-
-def _says_what_to_make(inputs: TaskInputs) -> bool:
-    references = inputs.reference_image_oss_urls
-    return bool(
-        inputs.creative_requirement.strip()
-        or any(product.image_oss_urls for product in inputs.products)
-        or references.model
-        or references.outfit
-        or references.prop
-        or inputs.reference_video_oss_url
-    )
-
-
-__all__ = ["TaskPage", "TaskService"]
+__all__ = [
+    "MISSING_TASK",
+    "AttachVerdict",
+    "Profiles",
+    "StyleFacts",
+    "TaskFilterOptions",
+    "TaskPage",
+    "TaskService",
+    "decode_task_cursor",
+    "encode_task_cursor",
+]

@@ -68,6 +68,8 @@ async def test_register_login_plain_cookie_logout_and_sso_disabled(
     assert set(user["permissions"]) == {
         "collections:read",
         "tasks:read",
+        "tasks:write",
+        "uploads:write",
         "inspirations:read",
         "generation:read",
         "agent:read",

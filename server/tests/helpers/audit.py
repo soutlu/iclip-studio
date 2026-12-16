@@ -37,6 +37,7 @@ from iclip.platform.runtime_api.app_wire import (
 from iclip.platform.runtime_api.client import RuntimeClient
 from tests.helpers.app import RUNTIME_SERVICE_URL, make_runtime_config
 from tests.helpers.runtime_backed import RUNTIME_APP_KEY, runtime_settings
+from tests.helpers.tasks import insert_task
 
 EVER: Final = datetime(2000, 1, 1, tzinfo=UTC)
 
@@ -134,16 +135,13 @@ class Plant:
     async def task(
         self, creator: uuid.UUID, *, at: datetime, title: str | None = None
     ) -> uuid.UUID:
-        task_id = uuid.uuid4()
-        await self._conn.execute(
-            text(
-                "INSERT INTO iclip.tasks (id, title, status, priority, creator_user_id, inputs,"
-                " created_at, updated_at)"
-                " VALUES (:id, :title, 'draft', 0, :creator, '{}'::jsonb, :at, :at)"
-            ),
-            {"id": task_id, "title": title or f"单 {task_id}", "creator": creator, "at": at},
+        return await insert_task(
+            self._conn,
+            creator=creator,
+            status="submitted",
+            title=title or f"单 {uuid.uuid4()}",
+            at=at,
         )
-        return task_id
 
     async def conversation(
         self,

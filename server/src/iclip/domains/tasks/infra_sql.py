@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import (
-    CheckConstraint,
+    BigInteger,
     Column,
     ColumnElement,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -20,100 +21,101 @@ from sqlalchemy import (
     Uuid,
     and_,
     delete,
+    exists,
     func,
+    insert,
     or_,
     select,
+    text,
     update,
 )
+from sqlalchemy import Sequence as DbSequence
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from iclip.common.errors import NotFound
 from iclip.domains.tasks.models import (
-    ACTIVE_STATUSES,
-    STATUS_CONFIRMED,
+    STATUS_DELIVERED,
     STATUS_DRAFT,
-    STATUS_PUBLISHED,
-    TASK_STATUSES,
+    STATUS_PRODUCING,
+    STATUS_SUBMITTED,
+    STATUS_WITHDRAWN,
     Task,
-    TaskCursor,
-    TaskStatus,
+    TaskBrand,
+    TaskCt,
+    TaskDraft,
+    TaskProduct,
 )
-from iclip.domains.tasks.schemas import TaskInputs, inputs_from_payload, inputs_to_payload
+from iclip.domains.tasks.repository import (
+    ListScope,
+    TaskCounts,
+    TaskCursor,
+    TaskFilter,
+    TaskFilterValues,
+)
+from iclip.domains.tasks.schemas import TaskSort
 
 DB_SCHEMA: Final = "iclip"
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
-_STATUS_LIST = ", ".join(f"'{status}'" for status in TASK_STATUSES)
+task_number_seq = DbSequence("task_number_seq", start=10001, metadata=metadata_obj)
 
 tasks_table = Table(
     "tasks",
     metadata_obj,
     Column("id", Uuid, primary_key=True),
-    Column("title", Text, nullable=False),
+    Column(
+        "number",
+        BigInteger,
+        server_default=task_number_seq.next_value(),
+        nullable=False,
+    ),
     Column("status", Text, nullable=False),
-    Column("priority", Integer, nullable=False),
-    Column("deadline", DateTime(timezone=True), nullable=True),
+    Column("title", Text, nullable=True),
     Column(
         "creator_user_id",
         Uuid,
         ForeignKey(f"{DB_SCHEMA}.users.id", ondelete="restrict"),
         nullable=False,
     ),
-    Column("inputs", JSONB, nullable=False),
+    Column(
+        "producer_user_id",
+        Uuid,
+        ForeignKey(f"{DB_SCHEMA}.users.id", ondelete="restrict"),
+        nullable=True,
+    ),
+    Column("delivery_type", Text, nullable=False),
+    Column("production_method", Text, nullable=False),
+    Column("deadline", Date, nullable=True),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("country", Text, nullable=False, server_default="US"),
+    Column("platform", Text, nullable=True),
+    Column("duration_seconds", Integer, nullable=True),
+    Column("reference_urls", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("delivery_url", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
-    CheckConstraint(f"status IN ({_STATUS_LIST})", name="tasks_status_check"),
-    CheckConstraint("jsonb_typeof(inputs) = 'object'", name="tasks_inputs_object_check"),
+    Column("submitted_at", DateTime(timezone=True), nullable=True),
+    Column("claimed_at", DateTime(timezone=True), nullable=True),
+    Column("delivered_at", DateTime(timezone=True), nullable=True),
+    Column("withdrawn_at", DateTime(timezone=True), nullable=True),
 )
 
-_ROWS = tasks_table.c
+_T = tasks_table.c
 
-Index("ix_tasks_created", _ROWS.created_at.desc(), _ROWS.id.desc())
+Index("ix_tasks_number", _T.number, unique=True)
+Index("ix_tasks_creator", _T.creator_user_id, _T.number)
+Index(
+    "ix_tasks_producer",
+    _T.producer_user_id,
+    _T.number,
+    postgresql_where=_T.producer_user_id.isnot(None),
+)
 
-_ORDER: Final = (_ROWS.created_at.desc(), _ROWS.id.desc())
-
-
-def _conditions(
-    status: TaskStatus | None,
-    assignee_user_id: uuid.UUID | None,
-    creator_user_id: uuid.UUID | None,
-    ids: Sequence[uuid.UUID] | None,
-) -> list[ColumnElement[bool]]:
-    conditions: list[ColumnElement[bool]] = []
-    if status is not None:
-        conditions.append(_ROWS.status == status)
-    if creator_user_id is not None:
-        conditions.append(_ROWS.creator_user_id == creator_user_id)
-    if assignee_user_id is not None:
-        conditions.append(
-            _ROWS.id.in_(
-                select(task_assignees_table.c.task_id).where(
-                    task_assignees_table.c.user_id == assignee_user_id
-                )
-            )
-        )
-    if ids is not None:
-        conditions.append(_ROWS.id.in_(list(ids)))
-    return conditions
-
-
-def _after(cursor: TaskCursor | None) -> list[ColumnElement[bool]]:
-    if cursor is None:
-        return []
-    return [
-        or_(
-            _ROWS.created_at < cursor.created_at,
-            and_(_ROWS.created_at == cursor.created_at, _ROWS.id < cursor.task_id),
-        )
-    ]
-
-
-task_assignees_table = Table(
-    "task_assignees",
+task_products_table = Table(
+    "task_products",
     metadata_obj,
     Column(
         "task_id",
@@ -121,237 +123,477 @@ task_assignees_table = Table(
         ForeignKey(f"{DB_SCHEMA}.tasks.id", ondelete="cascade"),
         nullable=False,
     ),
-    Column(
-        "user_id",
-        Uuid,
-        ForeignKey(f"{DB_SCHEMA}.users.id", ondelete="restrict"),
-        nullable=False,
-    ),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    PrimaryKeyConstraint("task_id", "user_id"),
+    Column("position", Integer, nullable=False),
+    Column("style_no", Text, nullable=False),
+    Column("color", Text, nullable=False, server_default=""),
+    Column("image_urls", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("brand_id", BigInteger, nullable=True),
+    Column("brand_name", Text, nullable=True),
+    Column("ct_code", Text, nullable=True),
+    Column("ct_name", Text, nullable=True),
+    Column("cover_url", Text, nullable=True),
+    PrimaryKeyConstraint("task_id", "position"),
 )
 
-Index("ix_task_assignees_user", task_assignees_table.c.user_id)
+_P = task_products_table.c
+
+Index("ix_task_products_style", _P.style_no)
+
+_LIKE_ESCAPE: Final = "\\"
 
 
-def _row(mapping: RowMapping, assignee_user_ids: tuple[uuid.UUID, ...] = ()) -> Task:
+def _product(mapping: RowMapping) -> TaskProduct:
+    brand_id, brand_name = mapping["brand_id"], mapping["brand_name"]
+    ct_code, ct_name = mapping["ct_code"], mapping["ct_name"]
+    return TaskProduct(
+        position=mapping["position"],
+        style_no=mapping["style_no"],
+        color=mapping["color"],
+        image_urls=tuple(mapping["image_urls"]),
+        brand=None if brand_id is None else TaskBrand(id=brand_id, name=brand_name or ""),
+        ct=None if ct_code is None else TaskCt(code=ct_code, name=ct_name or ""),
+        cover_url=mapping["cover_url"],
+    )
+
+
+def _task(mapping: RowMapping, products: Iterable[TaskProduct]) -> Task:
     return Task(
         id=mapping["id"],
-        title=mapping["title"],
+        number=mapping["number"],
         status=mapping["status"],
-        priority=mapping["priority"],
-        deadline=mapping["deadline"],
+        title=mapping["title"],
         creator_user_id=mapping["creator_user_id"],
-        inputs=inputs_from_payload(mapping["inputs"]),
+        producer_user_id=mapping["producer_user_id"],
+        products=tuple(products),
+        delivery_type=mapping["delivery_type"],
+        production_method=mapping["production_method"],
+        deadline=mapping["deadline"],
+        description=mapping["description"],
+        country=mapping["country"],
+        platform=mapping["platform"],
+        duration_seconds=mapping["duration_seconds"],
+        reference_urls=tuple(mapping["reference_urls"]),
+        delivery_url=mapping["delivery_url"],
         created_at=mapping["created_at"],
         updated_at=mapping["updated_at"],
-        assignee_user_ids=assignee_user_ids,
+        submitted_at=mapping["submitted_at"],
+        claimed_at=mapping["claimed_at"],
+        delivered_at=mapping["delivered_at"],
+        withdrawn_at=mapping["withdrawn_at"],
     )
+
+
+def _draft_values(draft: TaskDraft) -> dict[str, Any]:
+    return {
+        "delivery_type": draft.delivery_type,
+        "production_method": draft.production_method,
+        "deadline": draft.deadline,
+        "description": draft.description,
+        "country": draft.country,
+        "platform": draft.platform,
+        "duration_seconds": draft.duration_seconds,
+        "reference_urls": list(draft.reference_urls),
+    }
+
+
+def _product_rows(task_id: uuid.UUID, draft: TaskDraft) -> list[dict[str, Any]]:
+    return [
+        {
+            "task_id": task_id,
+            "position": position,
+            "style_no": product.style_no,
+            "color": product.color,
+            "image_urls": list(product.image_urls),
+        }
+        for position, product in enumerate(draft.products)
+    ]
+
+
+def _scope(viewer: uuid.UUID, scope: ListScope) -> ColumnElement[bool]:
+    mine = _T.creator_user_id == viewer
+    match scope:
+        case "all":
+            return _T.status != STATUS_DRAFT
+        case "mine":
+            return and_(mine, _T.status != STATUS_DRAFT)
+        case "claimed":
+            return _T.producer_user_id == viewer
+        case "queue":
+            return and_(_T.status == STATUS_SUBMITTED, _T.creator_user_id != viewer)
+        case "drafts":
+            return and_(mine, _T.status == STATUS_DRAFT)
+        case "deliveries":
+            return and_(mine, _T.status == STATUS_DELIVERED)
+        case "own":
+            return mine
+
+
+def _has_product(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
+    return exists(select(_P.task_id).where(_P.task_id == _T.id, *conditions))
+
+
+def _search(q: str) -> ColumnElement[bool]:
+    escaped = (
+        q.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+        .replace("%", f"{_LIKE_ESCAPE}%")
+        .replace("_", f"{_LIKE_ESCAPE}_")
+    )
+    by_style = _has_product(_P.style_no.ilike(f"%{escaped}%", escape=_LIKE_ESCAPE))
+    # 只认 ASCII 数字（「²」之类 isdigit 为真却转不成整数）；编号是 bigint，超长的数字串只按款号搜。
+    if q.isascii() and q.isdigit() and len(q) <= 18:
+        return or_(_T.number == int(q), by_style)
+    return by_style
+
+
+def _conditions(viewer: uuid.UUID, where: TaskFilter) -> list[ColumnElement[bool]]:
+    conditions = [_scope(viewer, where.scope)]
+    if where.brand_id is not None:
+        conditions.append(_has_product(_P.brand_id == where.brand_id))
+    if where.ct_code is not None:
+        conditions.append(_has_product(_P.ct_code == where.ct_code))
+    if where.requester is not None:
+        conditions.append(_T.creator_user_id == where.requester)
+    if where.status is not None:
+        conditions.append(_T.status == where.status)
+    if where.q:
+        conditions.append(_search(where.q))
+    return conditions
+
+
+def _order(sort: TaskSort) -> tuple[Any, ...]:
+    match sort:
+        case "new":
+            return (_T.number.desc(),)
+        case "old":
+            return (_T.number.asc(),)
+        case "due":
+            return (_T.deadline.asc().nulls_last(), _T.number.desc())
+
+
+def _after(after: TaskCursor) -> ColumnElement[bool]:
+    match after.sort:
+        case "new":
+            return _T.number < after.number
+        case "old":
+            return _T.number > after.number
+        case "due":
+            if after.deadline is None:
+                return and_(_T.deadline.is_(None), _T.number < after.number)
+            return or_(
+                _T.deadline > after.deadline,
+                and_(_T.deadline == after.deadline, _T.number < after.number),
+                _T.deadline.is_(None),
+            )
 
 
 class SqlTaskRepository:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def create_if_absent(self, task: Task) -> tuple[Task, bool]:
+    @staticmethod
+    async def _hydrate(conn: AsyncConnection, rows: Sequence[RowMapping]) -> tuple[Task, ...]:
+        if not rows:
+            return ()
+        products = (
+            (
+                await conn.execute(
+                    select(task_products_table)
+                    .where(_P.task_id.in_([row["id"] for row in rows]))
+                    .order_by(_P.task_id, _P.position)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        grouped: dict[uuid.UUID, list[TaskProduct]] = {}
+        for product in products:
+            grouped.setdefault(product["task_id"], []).append(_product(product))
+        return tuple(_task(row, grouped.get(row["id"], ())) for row in rows)
+
+    async def _one(self, conn: AsyncConnection, row: RowMapping | None) -> Task | None:
+        if row is None:
+            return None
+        return (await self._hydrate(conn, [row]))[0]
+
+    async def create_if_absent(
+        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
+    ) -> tuple[Task, bool]:
         statement = (
             pg_insert(tasks_table)
             .values(
-                id=task.id,
-                title=task.title,
-                status=task.status,
-                priority=task.priority,
-                deadline=task.deadline,
-                creator_user_id=task.creator_user_id,
-                inputs=inputs_to_payload(task.inputs),
-                created_at=func.now(),
-                updated_at=func.now(),
+                id=task_id,
+                status=STATUS_DRAFT,
+                creator_user_id=creator,
+                created_at=now,
+                updated_at=now,
+                **_draft_values(draft),
             )
-            .on_conflict_do_nothing(index_elements=[_ROWS.id])
+            .on_conflict_do_nothing(index_elements=[_T.id])
             .returning(*tasks_table.c)
         )
         async with self._engine.begin() as conn:
             row = (await conn.execute(statement)).mappings().one_or_none()
-        if row is None:
-            return await self.get(task.id), False
-        return _row(row), True
+            if row is not None:
+                await conn.execute(insert(task_products_table), _product_rows(task_id, draft))
+                return (await self._hydrate(conn, [row]))[0], True
+        existing = await self.get(task_id)
+        if existing is None:
+            raise RuntimeError("需求单 id 冲突后读不到已有记录")
+        return existing, False
 
-    async def get(self, task_id: uuid.UUID) -> Task:
-        statement = select(tasks_table).where(_ROWS.id == task_id)
+    async def get(self, task_id: uuid.UUID) -> Task | None:
         async with self._engine.connect() as conn:
-            row = (await conn.execute(statement)).mappings().one_or_none()
-            if row is None:
-                raise NotFound("需求单不存在")
-            assignees = await self._assignees_of(conn, [task_id])
-        return _row(row, assignees.get(task_id, ()))
-
-    async def list_recent(
-        self,
-        *,
-        status: TaskStatus | None = None,
-        assignee_user_id: uuid.UUID | None = None,
-        creator_user_id: uuid.UUID | None = None,
-        ids: Sequence[uuid.UUID] | None = None,
-        limit: int,
-        after: TaskCursor | None = None,
-    ) -> tuple[Task, ...]:
-        statement = (
-            select(tasks_table)
-            .where(*_conditions(status, assignee_user_id, creator_user_id, ids), *_after(after))
-            .order_by(*_ORDER)
-            .limit(limit)
-        )
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(statement)).mappings().all()
-            assignees = await self._assignees_of(conn, [row["id"] for row in rows])
-        return tuple(_row(row, assignees.get(row["id"], ())) for row in rows)
-
-    async def count(
-        self,
-        *,
-        status: TaskStatus | None = None,
-        assignee_user_id: uuid.UUID | None = None,
-        creator_user_id: uuid.UUID | None = None,
-        ids: Sequence[uuid.UUID] | None = None,
-    ) -> int:
-        statement = (
-            select(func.count())
-            .select_from(tasks_table)
-            .where(*_conditions(status, assignee_user_id, creator_user_id, ids))
-        )
-        async with self._engine.connect() as conn:
-            return int((await conn.execute(statement)).scalar_one())
-
-    @staticmethod
-    async def _assignees_of(
-        conn: AsyncConnection, task_ids: list[uuid.UUID]
-    ) -> dict[uuid.UUID, tuple[uuid.UUID, ...]]:
-        if not task_ids:
-            return {}
-        statement = (
-            select(task_assignees_table.c.task_id, task_assignees_table.c.user_id)
-            .where(task_assignees_table.c.task_id.in_(task_ids))
-            .order_by(task_assignees_table.c.created_at)
-        )
-        rows = (await conn.execute(statement)).all()
-        grouped: dict[uuid.UUID, list[uuid.UUID]] = {}
-        for row in rows:
-            grouped.setdefault(row.task_id, []).append(row.user_id)
-        return {task_id: tuple(ids) for task_id, ids in grouped.items()}
-
-    async def save(
-        self,
-        task_id: uuid.UUID,
-        *,
-        expect: TaskStatus,
-        title: str,
-        priority: int,
-        deadline: datetime | None,
-        inputs: TaskInputs,
-    ) -> Task | None:
-        statement = (
-            update(tasks_table)
-            .where(_ROWS.id == task_id, _ROWS.status == expect)
-            .values(
-                title=title,
-                priority=priority,
-                deadline=deadline,
-                inputs=inputs_to_payload(inputs),
-                updated_at=func.now(),
-            )
-            .returning(*tasks_table.c)
-        )
-        async with self._engine.begin() as conn:
-            row = (await conn.execute(statement)).mappings().one_or_none()
-            if row is None:
-                return None
-            assignees = await self._assignees_of(conn, [task_id])
-        return _row(row, assignees.get(task_id, ()))
-
-    async def publish(self, task_id: uuid.UUID) -> Task | None:
-        statement = (
-            update(tasks_table)
-            .where(
-                _ROWS.id == task_id,
-                _ROWS.status == STATUS_DRAFT,
-                or_(_ROWS.deadline.is_(None), _ROWS.deadline > func.now()),
-            )
-            .values(status=STATUS_PUBLISHED, updated_at=func.now())
-            .returning(*tasks_table.c)
-        )
-        async with self._engine.begin() as conn:
-            row = (await conn.execute(statement)).mappings().one_or_none()
-            if row is None:
-                return None
-            assignees = await self._assignees_of(conn, [task_id])
-        return _row(row, assignees.get(task_id, ()))
-
-    async def confirm(self, task_id: uuid.UUID, *, user_id: uuid.UUID) -> Task | None:
-        async with self._engine.begin() as conn:
-            current = (
-                await conn.execute(
-                    select(_ROWS.status).where(_ROWS.id == task_id).with_for_update()
-                )
-            ).scalar_one_or_none()
-            if current not in ACTIVE_STATUSES:
-                return None
-            await conn.execute(
-                pg_insert(task_assignees_table)
-                .values(task_id=task_id, user_id=user_id, created_at=func.now())
-                .on_conflict_do_nothing()
-            )
             row = (
-                (
-                    await conn.execute(
-                        update(tasks_table)
-                        .where(_ROWS.id == task_id, _ROWS.status == STATUS_PUBLISHED)
-                        .values(status=STATUS_CONFIRMED, updated_at=func.now())
-                        .returning(*tasks_table.c)
-                    )
-                )
+                (await conn.execute(select(tasks_table).where(_T.id == task_id)))
                 .mappings()
                 .one_or_none()
             )
-            if row is None:
-                row = (
-                    (await conn.execute(select(tasks_table).where(_ROWS.id == task_id)))
-                    .mappings()
-                    .one()
-                )
-            assignees = await self._assignees_of(conn, [task_id])
-        return _row(row, assignees.get(task_id, ()))
+            return await self._one(conn, row)
 
-    async def set_status(
-        self, task_id: uuid.UUID, *, expect: TaskStatus, status: TaskStatus
-    ) -> Task | None:
+    async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]:
+        if not task_ids:
+            return ()
+        statement = select(tasks_table).where(_T.id.in_(list(task_ids))).order_by(_T.number.desc())
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(statement)).mappings().all()
+            return await self._hydrate(conn, rows)
+
+    async def list(
+        self,
+        viewer: uuid.UUID,
+        where: TaskFilter,
+        *,
+        sort: TaskSort,
+        after: TaskCursor | None,
+        limit: int,
+    ) -> tuple[Task, ...]:
+        conditions = _conditions(viewer, where)
+        if after is not None:
+            conditions.append(_after(after))
+        statement = select(tasks_table).where(*conditions).order_by(*_order(sort)).limit(limit)
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(statement)).mappings().all()
+            return await self._hydrate(conn, rows)
+
+    async def counts(self, viewer: uuid.UUID) -> TaskCounts:
+        def counted(scope: ListScope) -> Any:
+            return func.count().filter(_scope(viewer, scope))
+
+        statement = select(
+            counted("all").label("all"),
+            counted("mine").label("mine"),
+            counted("claimed").label("claimed"),
+            counted("queue").label("queue"),
+            counted("drafts").label("drafts"),
+            counted("deliveries").label("deliveries"),
+        ).select_from(tasks_table)
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(statement)).mappings().one()
+        return TaskCounts(**{key: int(value) for key, value in row.items()})
+
+    async def filter_values(self, viewer: uuid.UUID, scope: ListScope) -> TaskFilterValues:
+        in_scope = select(_T.id).where(_scope(viewer, scope))
+        brands = (
+            select(_P.brand_id, func.min(_P.brand_name))
+            .where(_P.task_id.in_(in_scope), _P.brand_id.isnot(None))
+            .group_by(_P.brand_id)
+            .order_by(func.min(_P.brand_name), _P.brand_id)
+        )
+        cts = (
+            select(_P.ct_code, func.min(_P.ct_name))
+            .where(_P.task_id.in_(in_scope), _P.ct_code.isnot(None))
+            .group_by(_P.ct_code)
+            .order_by(_P.ct_code)
+        )
+        requesters = select(_T.creator_user_id).where(_scope(viewer, scope)).distinct()
+        async with self._engine.connect() as conn:
+            brand_rows = (await conn.execute(brands)).all()
+            ct_rows = (await conn.execute(cts)).all()
+            requester_ids = (await conn.execute(requesters)).scalars().all()
+        return TaskFilterValues(
+            brands=tuple(TaskBrand(id=row[0], name=row[1] or "") for row in brand_rows),
+            cts=tuple(TaskCt(code=row[0], name=row[1] or "") for row in ct_rows),
+            requester_ids=tuple(requester_ids),
+        )
+
+    async def _update(
+        self,
+        conn: AsyncConnection,
+        task_id: uuid.UUID,
+        conditions: Sequence[ColumnElement[bool]],
+        values: Mapping[str, Any],
+    ) -> RowMapping | None:
         statement = (
             update(tasks_table)
-            .where(_ROWS.id == task_id, _ROWS.status == expect)
-            .values(status=status, updated_at=func.now())
+            .where(_T.id == task_id, *conditions)
+            .values(**values)
             .returning(*tasks_table.c)
         )
+        return (await conn.execute(statement)).mappings().one_or_none()
+
+    async def _transition(
+        self,
+        task_id: uuid.UUID,
+        conditions: Sequence[ColumnElement[bool]],
+        values: Mapping[str, Any],
+    ) -> Task | None:
         async with self._engine.begin() as conn:
-            row = (await conn.execute(statement)).mappings().one_or_none()
+            row = await self._update(conn, task_id, conditions, values)
+            return await self._one(conn, row)
+
+    async def save_draft(
+        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
+    ) -> Task | None:
+        async with self._engine.begin() as conn:
+            row = await self._update(
+                conn,
+                task_id,
+                (_T.status == STATUS_DRAFT, _T.creator_user_id == creator),
+                {**_draft_values(draft), "updated_at": now},
+            )
             if row is None:
                 return None
-            assignees = await self._assignees_of(conn, [task_id])
-        return _row(row, assignees.get(task_id, ()))
+            await conn.execute(delete(task_products_table).where(_P.task_id == task_id))
+            await conn.execute(insert(task_products_table), _product_rows(task_id, draft))
+            return await self._one(conn, row)
 
-    async def delete(self, task_id: uuid.UUID, *, expect: TaskStatus) -> bool:
+    async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool:
         statement = (
             delete(tasks_table)
-            .where(_ROWS.id == task_id, _ROWS.status == expect)
-            .returning(_ROWS.id)
+            .where(_T.id == task_id, _T.status == STATUS_DRAFT, _T.creator_user_id == creator)
+            .returning(_T.id)
         )
         async with self._engine.begin() as conn:
-            row = (await conn.execute(statement)).first()
-        return row is not None
+            return (await conn.execute(statement)).first() is not None
+
+    async def submit(
+        self,
+        task_id: uuid.UUID,
+        *,
+        creator: uuid.UUID,
+        expect_updated_at: datetime,
+        title: str,
+        products: Sequence[TaskProduct],
+        now: datetime,
+    ) -> Task | None:
+        async with self._engine.begin() as conn:
+            row = await self._update(
+                conn,
+                task_id,
+                (
+                    _T.status == STATUS_DRAFT,
+                    _T.creator_user_id == creator,
+                    _T.updated_at == expect_updated_at,
+                ),
+                {
+                    "status": STATUS_SUBMITTED,
+                    "title": title,
+                    "submitted_at": now,
+                    "updated_at": now,
+                },
+            )
+            if row is None:
+                return None
+            for product in products:
+                await conn.execute(
+                    update(task_products_table)
+                    .where(_P.task_id == task_id, _P.position == product.position)
+                    .values(
+                        brand_id=None if product.brand is None else product.brand.id,
+                        brand_name=None if product.brand is None else product.brand.name,
+                        ct_code=None if product.ct is None else product.ct.code,
+                        ct_name=None if product.ct is None else product.ct.name,
+                        cover_url=product.cover_url,
+                    )
+                )
+            return await self._one(conn, row)
+
+    async def claim(self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime) -> Task | None:
+        return await self._transition(
+            task_id,
+            (_T.status == STATUS_SUBMITTED, _T.creator_user_id != producer),
+            {
+                "status": STATUS_PRODUCING,
+                "producer_user_id": producer,
+                "claimed_at": now,
+                "updated_at": now,
+            },
+        )
+
+    async def deliver(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, delivery_url: str, now: datetime
+    ) -> Task | None:
+        return await self._transition(
+            task_id,
+            (_T.status == STATUS_PRODUCING, _T.producer_user_id == producer),
+            {
+                "status": STATUS_DELIVERED,
+                "delivery_url": delivery_url,
+                "delivered_at": now,
+                "updated_at": now,
+            },
+        )
+
+    async def withdraw(
+        self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
+    ) -> Task | None:
+        return await self._transition(
+            task_id,
+            (_T.status == STATUS_SUBMITTED, _T.creator_user_id == creator),
+            {"status": STATUS_WITHDRAWN, "withdrawn_at": now, "updated_at": now},
+        )
+
+    async def withdraw_delivery(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
+    ) -> Task | None:
+        return await self._transition(
+            task_id,
+            (_T.status == STATUS_DELIVERED, _T.producer_user_id == producer),
+            {
+                "status": STATUS_PRODUCING,
+                "delivery_url": None,
+                "delivered_at": None,
+                "updated_at": now,
+            },
+        )
+
+    async def replace_images(
+        self,
+        task_id: uuid.UUID,
+        *,
+        position: int,
+        producer: uuid.UUID,
+        image_urls: Sequence[str],
+        now: datetime,
+    ) -> tuple[Task | None, bool]:
+        async with self._engine.begin() as conn:
+            row = (
+                (await conn.execute(select(tasks_table).where(_T.id == task_id).with_for_update()))
+                .mappings()
+                .one_or_none()
+            )
+            locked = await self._one(conn, row)
+            if (
+                locked is None
+                or locked.status != STATUS_PRODUCING
+                or locked.producer_user_id != producer
+                or all(product.position != position for product in locked.products)
+            ):
+                return locked, False
+            await conn.execute(
+                update(task_products_table)
+                .where(_P.task_id == task_id, _P.position == position)
+                .values(image_urls=list(image_urls))
+            )
+            updated = await self._update(conn, task_id, (), {"updated_at": now})
+            return await self._one(conn, updated), True
 
 
 __all__ = [
     "DB_SCHEMA",
     "SqlTaskRepository",
     "metadata_obj",
-    "task_assignees_table",
+    "task_number_seq",
+    "task_products_table",
     "tasks_table",
 ]

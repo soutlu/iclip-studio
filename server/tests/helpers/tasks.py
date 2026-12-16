@@ -1,114 +1,169 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
+from fastapi import FastAPI
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
-from iclip.domains.tasks.models import STATUS_DRAFT, Task, TaskStatus
-from iclip.domains.tasks.schemas import TaskInputs
+from iclip.domains.tasks.models import BUSINESS_TIMEZONE
+from tests.helpers.app import make_client
+from tests.helpers.auth import register_and_login
 
 STYLE_NO = "DEMO24001W"
 
-
-def make_inputs(**overrides: Any) -> TaskInputs:
-    fields: dict[str, Any] = {
-        "products": [{"style_no": STYLE_NO}],
-        "creative_requirement": "三十秒的上身效果",
-    }
-    fields.update(overrides)
-    return TaskInputs(**fields)
-
-
-def future(days: int = 7) -> datetime:
-    return datetime.now(UTC) + timedelta(days=days)
-
-
 URL = "/tasks"
 
-INPUTS = {
-    "products": [
-        {
-            "style_no": STYLE_NO,
-            "name": "秋冬长靴",
-            "brand": "品牌甲",
-            "category": "鞋靴",
-            "color_name": "黑色",
-            "image_oss_urls": ["https://example.com/product.jpg"],
-        },
-        {
-            "style_no": "DEMO24002W",
-            "name": "同系列短靴",
-            "brand": "品牌甲",
-            "category": "鞋靴",
-            "color_name": "棕色",
-            "image_oss_urls": [],
-        },
-    ],
-    "video_spec": {
-        "platform": "douyin",
-        "video_type": "product_showcase",
-        "content_type": "short_video",
-        "resolution": "1080p",
-        "aspect_ratio": "9:16",
-        "duration_seconds": 30,
-    },
-    "creative_requirement": "三十秒的上身效果",
-    "reference_image_oss_urls": {
-        "model": ["https://example.com/model.jpg"],
-        "outfit": [],
-        "prop": [],
-    },
-    "reference_video_oss_url": None,
-}
+
+def today() -> date:
+    return datetime.now(UTC).astimezone(BUSINESS_TIMEZONE).date()
 
 
-async def create(client: httpx.AsyncClient, **body: object) -> httpx.Response:
-    return await client.post(
-        URL,
-        json={
-            "title": "秋冬新品短视频",
-            "inputs": INPUTS,
-            "deadline": future().isoformat(),
-            **body,
-        },
-    )
+def future(days: int = 7) -> date:
+    return today() + timedelta(days=days)
 
 
-def make_task(
+def draft_body(**overrides: Any) -> dict[str, Any]:
+    """一份可以直接提交的完整内容（HTTP 形状）。"""
+
+    body: dict[str, Any] = {
+        "products": [{"styleNo": STYLE_NO, "color": "BLACK"}],
+        "deliveryType": "finished_video",
+        "productionMethod": "ai",
+        "deadline": future().isoformat(),
+        "description": "三十秒的上身效果",
+        "country": "US",
+        "platform": "TikTok",
+        "durationSeconds": 30,
+        "referenceUrls": [],
+    }
+    body.update(overrides)
+    return body
+
+
+async def create(
+    client: httpx.AsyncClient, *, task_id: uuid.UUID | None = None, **body: Any
+) -> httpx.Response:
+    return await client.post(URL, json={"id": str(task_id or uuid.uuid4()), **draft_body(**body)})
+
+
+async def drafted(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
+    response = await create(client, **body)
+    assert response.status_code == 201, response.text
+    return response.json()["task"]
+
+
+async def submitted(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
+    response = await create(client, submit=True, **body)
+    assert response.status_code == 201, response.text
+    task = response.json()["task"]
+    assert task["status"] == "submitted"
+    return task
+
+
+async def act(client: httpx.AsyncClient, task_id: str, action: str, **body: Any) -> dict[str, Any]:
+    response = await client.post(f"{URL}/{task_id}/{action}", json=body or None)
+    assert response.status_code == 200, response.text
+    return response.json()["task"]
+
+
+async def producing(
+    creator: httpx.AsyncClient, producer: httpx.AsyncClient, **body: Any
+) -> dict[str, Any]:
+    task = await submitted(creator, **body)
+    return await act(producer, task["id"], "claim")
+
+
+async def delivered(
+    creator: httpx.AsyncClient, producer: httpx.AsyncClient, **body: Any
+) -> dict[str, Any]:
+    task = await producing(creator, producer, **body)
+    return await act(producer, task["id"], "deliver", deliveryUrl="https://example.com/final.mp4")
+
+
+@dataclass(frozen=True)
+class People:
+    """下单人、制作人（认领后）与旁人三个已登录的普通账号（默认角色）。"""
+
+    creator: httpx.AsyncClient
+    producer: httpx.AsyncClient
+    stranger: httpx.AsyncClient
+    creator_id: str
+    producer_id: str
+    stranger_id: str
+
+
+@asynccontextmanager
+async def people_of(app: FastAPI) -> AsyncGenerator[People]:
+    async with (
+        make_client(app) as creator,
+        make_client(app) as producer,
+        make_client(app) as stranger,
+    ):
+        ids = [
+            await register_and_login(client, username=name, email=f"{name}@example.com")
+            for client, name in ((creator, "carol"), (producer, "peter"), (stranger, "sam"))
+        ]
+        yield People(creator, producer, stranger, *ids)
+
+
+async def insert_task(
+    conn: AsyncConnection,
     *,
-    status: TaskStatus = STATUS_DRAFT,
-    creator_user_id: uuid.UUID | None = None,
-    inputs: TaskInputs | None = None,
-    deadline: datetime | None = None,
-    title: str = "秋冬新品短视频",
-    priority: int = 0,
-    assignee_user_ids: tuple[uuid.UUID, ...] = (),
-) -> Task:
-    now = datetime.now(UTC)
-    return Task(
-        id=uuid.uuid4(),
-        title=title,
-        status=status,
-        priority=priority,
-        deadline=deadline
-        if deadline is not None
-        else (None if status == STATUS_DRAFT else future()),
-        creator_user_id=creator_user_id or uuid.uuid4(),
-        inputs=inputs or make_inputs(),
-        created_at=now,
-        updated_at=now,
-        assignee_user_ids=assignee_user_ids,
+    creator: uuid.UUID,
+    status: str = "draft",
+    producer: uuid.UUID | None = None,
+    title: str | None = None,
+    at: datetime | None = None,
+) -> uuid.UUID:
+    """直接写库造一张单（不经过状态机），给需求单之外的测试铺数据用。"""
+
+    task_id = uuid.uuid4()
+    moment = at or datetime.now(UTC)
+    await conn.execute(
+        text(
+            "INSERT INTO iclip.tasks (id, status, title, creator_user_id, producer_user_id,"
+            " delivery_type, production_method, created_at, updated_at)"
+            " VALUES (:id, :status, :title, :creator, :producer, 'finished_video', 'ai', :at, :at)"
+        ),
+        {
+            "id": task_id,
+            "status": status,
+            "title": title,
+            "creator": creator,
+            "producer": producer,
+            "at": moment,
+        },
     )
+    await conn.execute(
+        text(
+            "INSERT INTO iclip.task_products (task_id, position, style_no)"
+            " VALUES (:id, 0, :style_no)"
+        ),
+        {"id": task_id, "style_no": STYLE_NO},
+    )
+    return task_id
 
 
 __all__ = [
-    "INPUTS",
     "STYLE_NO",
     "URL",
+    "People",
+    "act",
     "create",
+    "delivered",
+    "draft_body",
+    "drafted",
     "future",
-    "make_inputs",
-    "make_task",
+    "insert_task",
+    "people_of",
+    "producing",
+    "submitted",
+    "today",
 ]

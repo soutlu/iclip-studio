@@ -39,12 +39,6 @@ _LEGACY_SNAKE_SCHEMAS = frozenset(
         "SsoAuthorizeOut",
         "SteerIn",
         "SubagentConfig",
-        "TaskInputs-Input",
-        "TaskInputs-Output",
-        "TaskProduct-Input",
-        "TaskProduct-Output",
-        "TaskVideoSpec-Input",
-        "TaskVideoSpec-Output",
         "TranscriptPage",
         "UserCreate",
         "UserRead",
@@ -222,7 +216,6 @@ _LEGACY_UNDECLARED_DYNAMIC_STATUS_ROUTES = frozenset(
     {
         "conversations/api.py:create_conversation",
         "references/api.py:create_reference_video",
-        "tasks/api.py:create_task",
     }
 )
 

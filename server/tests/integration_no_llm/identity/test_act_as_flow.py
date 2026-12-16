@@ -25,7 +25,7 @@ from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.pg import connected
 from tests.helpers.plugins import FixedPlugin
 from tests.helpers.runtime_backed import config_services_of
-from tests.helpers.tasks import INPUTS
+from tests.helpers.tasks import create as create_task
 
 
 @pytest.fixture
@@ -102,29 +102,26 @@ async def test_act_as_key_task_conversation_workspace_and_run_controls(
             reg_id = await register_and_login(reg, username="Reg.User", email="reg@example.com")
 
         async with machine(app, act_token) as gateway:
-            # 1) Task + conversation under placeholder Sara.Hong
-            task = await gateway.post(
-                "/tasks",
-                json={
-                    "title": "替 Sara.Hong 提的",
-                    "inputs": INPUTS,
-                    "status": "published",
-                    "userName": "Sara.Hong",
-                },
-            )
+            # 1) Task + conversation under placeholder Sara.Hong; the requester cannot attach
+            # a conversation to her own task, and opening one never claims it
+            task = await create_task(gateway, userName="Sara.Hong", submit=True)
             assert task.status_code == 201, task.text
             task_id = task.json()["task"]["id"]
-            creator = task.json()["task"]["creatorUserId"]
+            creator = task.json()["task"]["creator"]["id"]
             assert creator != logan_id
 
-            opened = await gateway.post(
+            refused = await gateway.post(
                 "/conversations",
                 json={"agentId": "storyboard", "taskId": task_id, "userName": "Sara.Hong"},
+            )
+            assert refused.status_code == 403, refused.text
+            opened = await gateway.post(
+                "/conversations", json={"agentId": "storyboard", "userName": "Sara.Hong"}
             )
             assert opened.status_code == 201, opened.text
             cid = opened.json()["conversation"]["id"]
             after_task = (await gateway.get(f"/tasks/{task_id}")).json()["task"]
-            assert (after_task["status"], after_task["assigneeUserIds"]) == ("confirmed", [creator])
+            assert (after_task["status"], after_task["producer"]) == ("submitted", None)
             assert (await gateway.get(f"/conversations/{cid}/workspace/files")).status_code == 200
 
             # 2) Workspace write requires naming conversation owner
