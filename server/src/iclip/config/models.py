@@ -315,6 +315,17 @@ class CatalogImagesSection(ConfigSection):
         return _http_address(value, "catalog_images.url")
 
 
+class CatalogStyleSection(ConfigSection):
+    """按款号查品牌与 CT 的接口地址（完整地址，不带查询参数）。"""
+
+    url: NonEmptyText
+
+    @field_validator("url")
+    @classmethod
+    def _url_is_http(cls, value: str) -> str:
+        return _http_address(value, "catalog_style.url")
+
+
 class FinalCutSection(ConfigSection):
     render_url: NonEmptyText | None = None
     preview_origin: NonEmptyText | None = None
@@ -362,6 +373,7 @@ class RuntimeConfig(BaseSettings):
     iclip_studio: IclipStudioSection | None = None
     product_catalog: ProductCatalogSection | None = None
     catalog_images: CatalogImagesSection | None = None
+    catalog_style: CatalogStyleSection | None = None
     final_cut: FinalCutSection = FinalCutSection()
     model_groups: dict[str, ModelGroupSection] | None = None
     runtime: RuntimeServiceSection
@@ -531,6 +543,11 @@ class ResolvedCatalogImages:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedCatalogStyle:
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedFinalCutRender:
     url: str
 
@@ -556,6 +573,7 @@ class ResolvedSettings:
     iclip_studio: ResolvedIclipStudio | None
     product_catalog: ResolvedProductCatalog | None
     catalog_images: ResolvedCatalogImages | None
+    catalog_style: ResolvedCatalogStyle | None
     final_cut_render: ResolvedFinalCutRender | None
     final_cut_preview_origin: str | None
     runtime_internal_token: str
@@ -846,6 +864,9 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
         catalog_images=_resolve_catalog_images(
             config.catalog_images, object_store_on=object_store is not None
         ),
+        catalog_style=None
+        if config.catalog_style is None
+        else ResolvedCatalogStyle(url=config.catalog_style.url),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,
             object_store_on=object_store is not None,

@@ -6,6 +6,7 @@ from typing import Final, Protocol
 from iclip.common.errors import Conflict, NotFound, ValidationFailed
 from iclip.domains.identity.public import Principal
 from iclip.domains.products.catalog_images import CatalogImage
+from iclip.domains.products.catalog_style import CatalogStyle
 
 # 商品图转存的上传编号按图片路径算：全局一份、不分用户，同一张图转存多少次都是同一条上传记录。
 CATALOG_IMAGE_NAMESPACE: Final = uuid.UUID("5b0f6d1e-8a43-4c1f-9d2e-7f3a61c0b9d4")
@@ -13,6 +14,10 @@ CATALOG_IMAGE_NAMESPACE: Final = uuid.UUID("5b0f6d1e-8a43-4c1f-9d2e-7f3a61c0b9d4
 
 class CatalogImagesUnconfigured(Conflict):
     code = "catalog_images_unconfigured"
+
+
+class CatalogStyleUnconfigured(Conflict):
+    code = "catalog_style_unconfigured"
 
 
 class CatalogImageSource(Protocol):
@@ -49,6 +54,24 @@ class CatalogImageService:
         )
 
 
+class CatalogStyleSource(Protocol):
+    async def style(self, style_no: str) -> CatalogStyle | None: ...
+
+
+class CatalogStyleService:
+    def __init__(self, source: CatalogStyleSource) -> None:
+        self._source = source
+
+    async def find(self, style_no: str) -> tuple[str, CatalogStyle | None]:
+        """按款号查品牌与 CT，返回实际查询的款号与查询结果，查不到时结果为 ``None``。
+
+        款号只去首尾空格、区分大小写，去空后为空 ``ValidationFailed``。
+        """
+
+        key = _style_no(style_no)
+        return key, await self._source.style(key)
+
+
 def _style_no(raw: str) -> str:
     style_no = raw.strip()
     if not style_no:
@@ -61,5 +84,8 @@ __all__ = [
     "CatalogImageService",
     "CatalogImageSource",
     "CatalogImagesUnconfigured",
+    "CatalogStyleService",
+    "CatalogStyleSource",
+    "CatalogStyleUnconfigured",
     "StoreImage",
 ]

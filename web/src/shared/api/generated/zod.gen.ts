@@ -427,6 +427,33 @@ export const zCatalogImagesOut = z.object({
 })
 
 /**
+ * CatalogStyleBrandOut
+ */
+export const zCatalogStyleBrandOut = z.object({
+  id: z.int(),
+  name: z.string(),
+})
+
+/**
+ * CatalogStyleCtOut
+ */
+export const zCatalogStyleCtOut = z.object({
+  code: z.string(),
+  name: z.string(),
+})
+
+/**
+ * CatalogStyleOut
+ *
+ * 款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；查不到时 ``brand`` 与 ``ct`` 都为 ``null``。
+ */
+export const zCatalogStyleOut = z.object({
+  brand: zCatalogStyleBrandOut.nullable(),
+  ct: zCatalogStyleCtOut.nullable(),
+  styleNo: z.string(),
+})
+
+/**
  * ClipEditDurationOut
  *
  * 片段编辑接受的实际参考视频时长范围，单位秒。
@@ -4548,6 +4575,15 @@ export const zImportCatalogImageCatalogImagesImportPostBody = zCatalogImageImpor
  * Successful Response
  */
 export const zImportCatalogImageCatalogImagesImportPostResponse = zCatalogImageImportOut
+
+export const zFindCatalogStyleCatalogStylesGetQuery = z.object({
+  styleNo: z.string().min(1).max(64),
+})
+
+/**
+ * Successful Response
+ */
+export const zFindCatalogStyleCatalogStylesGetResponse = zCatalogStyleOut
 
 export const zListCollectionsCollectionsGetQuery = z.object({
   scope: z.enum(['me', 'all']).optional().default('me'),

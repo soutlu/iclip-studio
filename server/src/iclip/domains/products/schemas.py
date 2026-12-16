@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from iclip.domains.products.catalog_images import CatalogImage
+from iclip.domains.products.catalog_style import CatalogStyle
 
 MAX_STYLE_NO_CHARS: Final = 64
 
@@ -41,6 +42,24 @@ class CatalogImageImportOut(CamelModel):
     url: str
 
 
+class CatalogStyleBrandOut(CamelModel):
+    id: int
+    name: str
+
+
+class CatalogStyleCtOut(CamelModel):
+    code: str
+    name: str
+
+
+class CatalogStyleOut(CamelModel):
+    """款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；查不到时 ``brand`` 与 ``ct`` 都为 ``null``。"""
+
+    style_no: str
+    brand: CatalogStyleBrandOut | None
+    ct: CatalogStyleCtOut | None
+
+
 def catalog_images_out(images: tuple[CatalogImage, ...]) -> CatalogImagesOut:
     return CatalogImagesOut(
         images=[
@@ -50,11 +69,25 @@ def catalog_images_out(images: tuple[CatalogImage, ...]) -> CatalogImagesOut:
     )
 
 
+def catalog_style_out(style_no: str, found: CatalogStyle | None) -> CatalogStyleOut:
+    brand = None if found is None else found.brand
+    ct = None if found is None else found.ct
+    return CatalogStyleOut(
+        style_no=style_no,
+        brand=None if brand is None else CatalogStyleBrandOut(id=brand.id, name=brand.name),
+        ct=None if ct is None else CatalogStyleCtOut(code=ct.code, name=ct.name),
+    )
+
+
 __all__ = [
     "CatalogImageImportIn",
     "CatalogImageImportOut",
     "CatalogImageOut",
     "CatalogImagesOut",
+    "CatalogStyleBrandOut",
+    "CatalogStyleCtOut",
+    "CatalogStyleOut",
     "StyleNo",
     "catalog_images_out",
+    "catalog_style_out",
 ]

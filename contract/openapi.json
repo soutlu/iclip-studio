@@ -1897,6 +1897,81 @@
         "title": "CatalogImagesOut",
         "type": "object"
       },
+      "CatalogStyleBrandOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CatalogStyleBrandOut",
+        "type": "object"
+      },
+      "CatalogStyleCtOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "CatalogStyleCtOut",
+        "type": "object"
+      },
+      "CatalogStyleOut": {
+        "additionalProperties": false,
+        "description": "款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；查不到时 ``brand`` 与 ``ct`` 都为 ``null``。",
+        "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogStyleBrandOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ct": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogStyleCtOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "styleNo": {
+            "title": "Styleno",
+            "type": "string"
+          }
+        },
+        "required": [
+          "styleNo",
+          "brand",
+          "ct"
+        ],
+        "title": "CatalogStyleOut",
+        "type": "object"
+      },
       "ClipEditDurationOut": {
         "additionalProperties": false,
         "description": "片段编辑接受的实际参考视频时长范围，单位秒。",
@@ -18008,6 +18083,63 @@
         "summary": "Import Catalog Image",
         "tags": [
           "catalog-images"
+        ]
+      }
+    },
+    "/catalog-styles": {
+      "get": {
+        "description": "按款号查品牌与 CT；查不到或对应项为空时 ``brand``、``ct`` 为 ``null``。\n\n款号去首尾空格后原样查（区分大小写），去空后为空 422。未配置品牌与 CT 查询 409，款号资料接口读不到 502。",
+        "operationId": "find_catalog_style_catalog_styles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "styleNo",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Styleno",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogStyleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Find Catalog Style",
+        "tags": [
+          "catalog-styles"
         ]
       }
     },
