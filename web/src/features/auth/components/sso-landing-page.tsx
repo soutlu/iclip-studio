@@ -8,6 +8,8 @@ type SsoLandingPageProps = {
   jwt?: string | undefined
 }
 
+const OAUTH_CONSENT_PATH = /^\/oauth\/consent\/[^/?#]+$/
+
 const ssoErrorCodeFromError = (error: unknown): SsoErrorCode => {
   if (error instanceof ApiError && error.status === 401) {
     return 'invalid'
@@ -32,8 +34,15 @@ export function SsoLandingPage({ jwt }: SsoLandingPageProps) {
 
     startedRef.current = true
 
+    const nextPath = sanitizeCueAuthNextPath(consumeSsoNextPath())
+
+    // 授权页自己能显示登录错误，回到原页才不丢这次授权请求；其他页面统一回首页显示。
     const fail = (code: SsoErrorCode) =>
-      void navigate({ replace: true, search: { ssoError: code }, to: '/' })
+      void navigate({
+        replace: true,
+        search: { ssoError: code },
+        to: OAUTH_CONSENT_PATH.test(nextPath) ? nextPath : '/',
+      })
 
     if (!jwt) {
       fail('missing')
@@ -42,7 +51,7 @@ export function SsoLandingPage({ jwt }: SsoLandingPageProps) {
 
     completeSsoLogin(jwt)
       .then(() => {
-        void navigate({ replace: true, to: sanitizeCueAuthNextPath(consumeSsoNextPath()) })
+        void navigate({ replace: true, to: nextPath })
       })
       .catch((error: unknown) => fail(ssoErrorCodeFromError(error)))
   }, [completeSsoLogin, jwt, navigate])

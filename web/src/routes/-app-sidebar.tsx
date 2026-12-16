@@ -457,7 +457,7 @@ function SidebarAction({
   )
 }
 
-function BrandMark({ className }: { className?: string }) {
+export function BrandMark({ className }: { className?: string }) {
   return (
     <span
       aria-hidden
