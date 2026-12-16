@@ -21,6 +21,8 @@ PUBLIC = {
     # final-cut 预览：只在预览域名上开放，不看登录态，凭地址里的令牌取。
     ("get", "/final-cut/preview/{token}/host"),
     ("get", "/final-cut/preview/{token}/files/{path}"),
+    # 对外 MCP 授权页：登录前要先说明是哪个客户端在申请，凭地址里不可猜的请求编号读取，只返回客户端名称与回跳主机。
+    ("get", "/oauth/requests/{request_id}"),
 }
 
 HTTP_METHODS = {"get", "put", "post", "delete", "patch", "options", "head", "trace"}
