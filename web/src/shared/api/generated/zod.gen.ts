@@ -494,6 +494,26 @@ export const zComposeSegmentIn = z.object({
 })
 
 /**
+ * ConsentDecisionOut
+ *
+ * 处理授权请求后浏览器要去的地址：回到客户端，带上授权结果与 ``state``。
+ */
+export const zConsentDecisionOut = z.object({
+  redirectUrl: z.string(),
+})
+
+/**
+ * ConsentRequestOut
+ *
+ * 待确认的授权请求。``clientName`` 为客户端注册时给的名称，没给时为空；``redirectHost`` 为授权后
+ * 回到的主机。
+ */
+export const zConsentRequestOut = z.object({
+  clientName: z.string().nullable(),
+  redirectHost: z.string(),
+})
+
+/**
  * ConversationActivityOut
  *
  * 这段对话此刻在忙什么。侧栏据此画角标。
@@ -5673,6 +5693,33 @@ export const zUpdateProviderModelModelProvidersProviderIdModelsModelTypeModelNam
  */
 export const zUpdateProviderModelModelProvidersProviderIdModelsModelTypeModelNamePatchResponse =
   zProviderModelOut
+
+export const zReadConsentRequestOauthRequestsRequestIdGetPath = z.object({
+  request_id: z.string(),
+})
+
+/**
+ * Successful Response
+ */
+export const zReadConsentRequestOauthRequestsRequestIdGetResponse = zConsentRequestOut
+
+export const zApproveConsentRequestOauthRequestsRequestIdApprovePostPath = z.object({
+  request_id: z.string(),
+})
+
+/**
+ * Successful Response
+ */
+export const zApproveConsentRequestOauthRequestsRequestIdApprovePostResponse = zConsentDecisionOut
+
+export const zDenyConsentRequestOauthRequestsRequestIdDenyPostPath = z.object({
+  request_id: z.string(),
+})
+
+/**
+ * Successful Response
+ */
+export const zDenyConsentRequestOauthRequestsRequestIdDenyPostResponse = zConsentDecisionOut
 
 export const zListReferenceAudiosReferencesAudiosGetQuery = z.object({
   audioKind: z.enum(['voice', 'bgm', 'sfx']).nullish(),

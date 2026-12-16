@@ -1175,6 +1175,35 @@ export type ComposeSegmentIn = {
 }
 
 /**
+ * ConsentDecisionOut
+ *
+ * 处理授权请求后浏览器要去的地址：回到客户端，带上授权结果与 ``state``。
+ */
+export type ConsentDecisionOut = {
+  /**
+   * Redirecturl
+   */
+  redirectUrl: string
+}
+
+/**
+ * ConsentRequestOut
+ *
+ * 待确认的授权请求。``clientName`` 为客户端注册时给的名称，没给时为空；``redirectHost`` 为授权后
+ * 回到的主机。
+ */
+export type ConsentRequestOut = {
+  /**
+   * Clientname
+   */
+  clientName: string | null
+  /**
+   * Redirecthost
+   */
+  redirectHost: string
+}
+
+/**
  * ConversationActivityOut
  *
  * 这段对话此刻在忙什么。侧栏据此画角标。
@@ -13070,6 +13099,102 @@ export type UpdateProviderModelModelProvidersProviderIdModelsModelTypeModelNameP
 
 export type UpdateProviderModelModelProvidersProviderIdModelsModelTypeModelNamePatchResponse =
   UpdateProviderModelModelProvidersProviderIdModelsModelTypeModelNamePatchResponses[keyof UpdateProviderModelModelProvidersProviderIdModelsModelTypeModelNamePatchResponses]
+
+export type ReadConsentRequestOauthRequestsRequestIdGetData = {
+  body?: never
+  path: {
+    /**
+     * Request Id
+     */
+    request_id: string
+  }
+  query?: never
+  url: '/oauth/requests/{request_id}'
+}
+
+export type ReadConsentRequestOauthRequestsRequestIdGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ReadConsentRequestOauthRequestsRequestIdGetError =
+  ReadConsentRequestOauthRequestsRequestIdGetErrors[keyof ReadConsentRequestOauthRequestsRequestIdGetErrors]
+
+export type ReadConsentRequestOauthRequestsRequestIdGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: ConsentRequestOut
+}
+
+export type ReadConsentRequestOauthRequestsRequestIdGetResponse =
+  ReadConsentRequestOauthRequestsRequestIdGetResponses[keyof ReadConsentRequestOauthRequestsRequestIdGetResponses]
+
+export type ApproveConsentRequestOauthRequestsRequestIdApprovePostData = {
+  body?: never
+  path: {
+    /**
+     * Request Id
+     */
+    request_id: string
+  }
+  query?: never
+  url: '/oauth/requests/{request_id}:approve'
+}
+
+export type ApproveConsentRequestOauthRequestsRequestIdApprovePostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ApproveConsentRequestOauthRequestsRequestIdApprovePostError =
+  ApproveConsentRequestOauthRequestsRequestIdApprovePostErrors[keyof ApproveConsentRequestOauthRequestsRequestIdApprovePostErrors]
+
+export type ApproveConsentRequestOauthRequestsRequestIdApprovePostResponses = {
+  /**
+   * Successful Response
+   */
+  200: ConsentDecisionOut
+}
+
+export type ApproveConsentRequestOauthRequestsRequestIdApprovePostResponse =
+  ApproveConsentRequestOauthRequestsRequestIdApprovePostResponses[keyof ApproveConsentRequestOauthRequestsRequestIdApprovePostResponses]
+
+export type DenyConsentRequestOauthRequestsRequestIdDenyPostData = {
+  body?: never
+  path: {
+    /**
+     * Request Id
+     */
+    request_id: string
+  }
+  query?: never
+  url: '/oauth/requests/{request_id}:deny'
+}
+
+export type DenyConsentRequestOauthRequestsRequestIdDenyPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type DenyConsentRequestOauthRequestsRequestIdDenyPostError =
+  DenyConsentRequestOauthRequestsRequestIdDenyPostErrors[keyof DenyConsentRequestOauthRequestsRequestIdDenyPostErrors]
+
+export type DenyConsentRequestOauthRequestsRequestIdDenyPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: ConsentDecisionOut
+}
+
+export type DenyConsentRequestOauthRequestsRequestIdDenyPostResponse =
+  DenyConsentRequestOauthRequestsRequestIdDenyPostResponses[keyof DenyConsentRequestOauthRequestsRequestIdDenyPostResponses]
 
 export type ListReferenceAudiosReferencesAudiosGetData = {
   body?: never

@@ -86,11 +86,13 @@ def test_middleware_onion_order() -> None:
             registered_with_lines.append((node.lineno, node.args[0].id))
     registered = [name for _, name in sorted(registered_with_lines)]
     # FastAPI/Starlette wraps each add_middleware outside the previous one, so
-    # registration order is inner -> outer: Principal -> CORS -> WriteOrigin -> PreviewHostSplit.
+    # registration order is inner -> outer:
+    # Principal -> CORS -> WriteOrigin -> McpEndpointDispatch -> PreviewHostSplit.
     assert registered == [
         "PrincipalMiddleware",
         "CORSMiddleware",
         "WriteOriginCheck",
+        "McpEndpointDispatch",
         "PreviewHostSplit",
     ], f"中间件注册顺序偏离约定（内→外）: {registered}"
 

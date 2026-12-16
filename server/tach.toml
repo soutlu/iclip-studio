@@ -159,6 +159,11 @@ depends_on = ["iclip.common", "iclip.domains.identity", "iclip.platform.runtime_
 path = "iclip.domains.mcp_servers"
 depends_on = ["iclip.common", "iclip.domains.identity", "iclip.platform.runtime_admin", "iclip.platform.runtime_api"]
 
+# 对外提供的 MCP 入口与它的授权端点；需求单经 tasks 的服务读，查用户由组合根注入。
+[[modules]]
+path = "iclip.domains.mcp_endpoint"
+depends_on = ["iclip.common", "iclip.domains.identity", "iclip.domains.tasks"]
+
 [[modules]]
 path = "iclip.domains.skills"
 depends_on = ["iclip.domains.identity", "iclip.platform.runtime_admin", "iclip.platform.runtime_api"]
@@ -208,5 +213,6 @@ depends_on = [
     "iclip.domains.skills",
     "iclip.domains.model_providers",
     "iclip.domains.mcp_servers",
+    "iclip.domains.mcp_endpoint",
     "iclip.domains.agent_config",
 ]

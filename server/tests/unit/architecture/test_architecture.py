@@ -31,6 +31,8 @@ FRAMEWORK_FENCES: dict[tuple[str, ...], tuple[str, ...]] = {
         "domains/uploads/api.py",
         "domains/model_providers/api.py",
         "domains/mcp_servers/api.py",
+        "domains/mcp_endpoint/api.py",
+        "domains/mcp_endpoint/module.py",
         "domains/agent_config/api.py",
         "platform/runtime_admin.py",
         "domains/identity/middleware.py",

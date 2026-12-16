@@ -68,6 +68,7 @@ class TaskService:
         *,
         status: TaskStatus | None = None,
         assignee_user_id: uuid.UUID | None = None,
+        creator_user_id: uuid.UUID | None = None,
         ids: Sequence[uuid.UUID] | None = None,
         limit: int = 20,
         cursor: str | None = None,
@@ -78,6 +79,7 @@ class TaskService:
         found = await self._repo.list_recent(
             status=status,
             assignee_user_id=assignee_user_id,
+            creator_user_id=creator_user_id,
             ids=ids,
             limit=limit,
             after=_after(cursor),
@@ -86,7 +88,12 @@ class TaskService:
         return TaskPage(
             items=found,
             next_cursor=None if last is None else encode_cursor(last.created_at, last.id),
-            total=await self._repo.count(status=status, assignee_user_id=assignee_user_id, ids=ids),
+            total=await self._repo.count(
+                status=status,
+                assignee_user_id=assignee_user_id,
+                creator_user_id=creator_user_id,
+                ids=ids,
+            ),
         )
 
     async def update(self, principal: Principal, task_id: uuid.UUID, body: TaskIn) -> Task:
