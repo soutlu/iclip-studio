@@ -43,6 +43,6 @@ function Consent({ requestId, LoginDialog }: OAuthConsentPageProps) {
       userName={userDisplayName(user.data)}
     />
   ) : (
-    <SignIn LoginDialog={LoginDialog} request={request.data} requestId={requestId} />
+    <SignIn LoginDialog={LoginDialog} request={request.data} />
   )
 }

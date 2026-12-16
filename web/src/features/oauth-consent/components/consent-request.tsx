@@ -7,7 +7,6 @@ import {
   decideConsent,
   isRequestGone,
 } from '../consent.api'
-import { forgetSignInHere, signedInHere } from '../signed-in-here'
 import { clientLabel } from './client-label'
 import { ConsentTitle } from './consent-title'
 
@@ -31,9 +30,9 @@ type ConsentRequestProps = {
 }
 
 export function ConsentRequest({ requestId, request, userName }: ConsentRequestProps) {
-  // 刚在本页为这条请求登录、且结果只发回本机客户端时，登录框已说明登录即允许，不再多问一次。
-  // 进页面时已登录的访问者没看过那句说明，必须自己点「允许」。
-  const [finishesOnArrival] = useState(() => request.returnsToThisDevice && signedInHere(requestId))
+  // 结果只发回本机客户端时登录即授权，不再多问一次。
+  // 发往别的主机时必须本人点「允许」：客户端可以自行注册，否则一条链接就能把已登录账号的授权送到别人的站点。
+  const finishesOnArrival = request.returnsToThisDevice
   const [progress, setProgress] = useState<Progress>(
     finishesOnArrival ? { kind: 'finishing' } : { kind: 'idle' },
   )
@@ -55,7 +54,6 @@ export function ConsentRequest({ requestId, request, userName }: ConsentRequestP
   useEffect(() => {
     if (!finishesOnArrival || finishedRef.current) return
     finishedRef.current = true
-    forgetSignInHere()
     void submit('approve')
   }, [finishesOnArrival, submit])
 

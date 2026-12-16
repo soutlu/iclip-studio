@@ -1,7 +1,6 @@
-import { type ComponentType, useEffect, useState } from 'react'
+import { type ComponentType, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import type { ConsentRequestData } from '../consent.api'
-import { rememberSignInHere } from '../signed-in-here'
 import { clientLabel } from './client-label'
 import { ConsentTitle } from './consent-title'
 
@@ -12,17 +11,12 @@ export type LoginDialogComponent = ComponentType<{
 }>
 
 type SignInProps = {
-  requestId: string
   request: ConsentRequestData
   LoginDialog: LoginDialogComponent
 }
 
-export function SignIn({ requestId, request, LoginDialog }: SignInProps) {
+export function SignIn({ request, LoginDialog }: SignInProps) {
   const [open, setOpen] = useState(true)
-
-  useEffect(() => {
-    rememberSignInHere(requestId)
-  }, [requestId])
 
   const client = clientLabel(request)
   const description = request.returnsToThisDevice
