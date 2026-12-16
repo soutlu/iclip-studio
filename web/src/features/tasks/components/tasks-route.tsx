@@ -1,215 +1,148 @@
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
-import { errorMessageOf } from '@/shared/api/client'
-import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
+import { useCallback, useRef } from 'react'
+import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
-import { Input } from '@/shared/ui/field'
-import { ListEmpty, ListError, LoadMoreFooter, NextPageFooter } from '@/shared/ui/list-state'
-import type { TaskCreationStarter } from '../task-creation'
-import { canEditTaskField } from '../task-permissions'
-import { useTasksPages, type Task } from '../tasks.api'
-import { RenameTaskDialog } from './rename-task-dialog'
-import { TaskCard } from './task-card'
-import { TaskCardSkeletons } from './task-card-skeletons'
-import { TaskDialog } from './task-dialog'
-import { TaskHero } from './task-hero'
+import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
+import { TASK_SCOPE_LABELS } from '../task-labels'
+import {
+  DEFAULT_TASK_LIST,
+  useTaskCounts,
+  useTaskList,
+  type TaskCounts,
+  type TaskListQuery,
+  type TaskScope,
+} from '../tasks.api'
+import { TaskList } from './task-list'
+import { TaskListToolbar } from './task-list-toolbar'
+import { TaskSearchBox } from './task-search-box'
+
+const TABS = ['all', 'mine', 'claimed', 'queue'] as const satisfies readonly TaskScope[]
+const VIEWS = ['drafts', 'deliveries'] as const satisfies readonly TaskScope[]
 
 type TasksRouteProps = {
-  creation?: TaskCreationStarter
-  relatedContent?: (taskId: string) => ReactNode
+  list: TaskListQuery
+  onListChange: (next: TaskListQuery) => void
+  onOpenTask: (taskId: string) => void
 }
 
-export function TasksRoute({ creation, relatedContent }: TasksRouteProps = {}) {
-  const { data: user } = useUser()
-  const mainRef = useRef<HTMLElement>(null)
-  const getScrollElement = useCallback(() => mainRef.current, [])
-  const myTasksId = useId()
-  const [keyword, setKeyword] = useState('')
-  const [myTasksExpanded, setMyTasksExpanded] = useState(false)
-  const [dialog, setDialog] = useState<{ open: boolean; taskId?: string }>({ open: false })
-  const [rename, setRename] = useState<{ open: boolean; task?: Task }>({ open: false })
-
-  const myTasks = useTasksPages('mine', Boolean(user))
-  const allTasks = useTasksPages('all', Boolean(user))
-  const loadedMine = myTasks.data?.pages.flatMap((page) => page.items) ?? []
-  const loadedAll = allTasks.data?.pages.flatMap((page) => page.items) ?? []
-
-  const filter = (items: Task[]): Task[] => {
-    const kw = keyword.trim().toLowerCase()
-    return kw ? items.filter((task) => task.title.toLowerCase().includes(kw)) : items
+export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) {
+  const scrollRef = useRef<HTMLElement>(null)
+  const getScrollElement = useCallback(() => scrollRef.current, [])
+  const counts = useTaskCounts()
+  const query = useTaskList(list)
+  const inView = VIEWS.some((view) => view === list.scope)
+  // 换页签或视图时筛选、搜索与排序都回到默认，上一个范围的筛选值在新范围里可能不存在
+  const goTo = (scope: TaskScope) => {
+    if (scrollRef.current !== null) scrollRef.current.scrollTop = 0
+    onListChange({ ...DEFAULT_TASK_LIST, scope })
   }
-
-  const mine = filter(loadedMine)
-  const all = filter(loadedAll)
-  const searching = keyword.trim().length > 0
-  const [myColumns, myGridRef] = useGridColumnCount()
-  const collapsible = !searching && myColumns > 0 && mine.length > myColumns
-  const collapsed = collapsible && !myTasksExpanded
-  const visibleMine = collapsed ? mine.slice(0, myColumns) : mine
-
-  const canWrite = hasPermission(user, PERMISSION.tasksWrite)
-  const renameProps = (task: Task) =>
-    canEditTaskField(user, task, 'title') ? { onRename: () => setRename({ open: true, task }) } : {}
+  const filtered =
+    list.q.trim() !== '' ||
+    list.brandId !== null ||
+    list.ctCode !== null ||
+    list.requester !== null ||
+    list.status !== null
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto" ref={mainRef}>
-      <div className="flex w-full flex-col gap-8 px-6 pt-12 pb-10">
-        <header className="flex items-center justify-between gap-6">
-          <div className="flex min-w-0 flex-1 flex-col gap-5">
-            <div>
-              <h1 className="text-headline font-semibold text-on-surface">需求单</h1>
-              <p className="mt-3 text-body text-on-surface-variant">多人协同，打造超级团队</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                disabled={!canWrite}
-                leadingIcon="add"
-                onClick={() => setDialog({ open: true })}
-                size="md"
-                variant="inverted"
-              >
-                新建需求单
-              </Button>
-              <div className="min-w-0 grow basis-40 sm:max-w-60">
-                <Input
-                  aria-label="搜索需求单"
-                  leadingIcon="search"
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="搜索需求单"
-                  value={keyword}
-                  wrapperClassName="h-(--control-height-md) rounded-sm"
-                />
-              </div>
-            </div>
+    <main className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
+      <div className="mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-4 pt-12 sm:px-(--layout-list-page-gutter)">
+        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pb-4">
+          <h1 className="text-headline-lg font-semibold text-on-surface">
+            {inView ? TASK_SCOPE_LABELS[list.scope] : '需求单'}
+          </h1>
+          <div className="w-full sm:w-72">
+            <TaskSearchBox onSearch={(q) => onListChange({ ...list, q })} value={list.q} />
           </div>
-          <TaskHero className="h-40 w-auto shrink-0 max-md:hidden" />
         </header>
 
-        <div className="flex flex-col gap-8">
-          <section aria-label="我的需求单" className="flex flex-col gap-4">
-            <h2 className="text-title-lg font-semibold text-on-surface">我的需求单</h2>
-            {myTasks.isPending ? (
-              <TaskCardSkeletons count={2} label="正在读取我的需求单" />
-            ) : myTasks.isError && !myTasks.isFetchNextPageError ? (
-              <ListError
-                message={errorMessageOf(myTasks.error, '读取我的需求单失败')}
-                onRetry={() => void myTasks.refetch()}
-              />
-            ) : mine.length === 0 ? (
-              <ListEmpty>{searching ? '暂无匹配的需求单' : '暂无已认领的需求单'}</ListEmpty>
-            ) : (
-              <div className="grid-task-cards" id={myTasksId} ref={myGridRef}>
-                {visibleMine.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    onClick={() => setDialog({ open: true, taskId: task.id })}
-                    task={task}
-                    {...renameProps(task)}
-                  />
+        {/* 宽时页签与筛选同一行、共用一条底线；窄时筛选折到页签下面，底线跟着页签 */}
+        <div
+          className={cn(
+            'flex flex-wrap items-end justify-between gap-x-6 border-hairline',
+            inView ? 'border-b' : 'sm:border-b',
+          )}
+        >
+          {inView ? (
+            <div className="flex h-10 items-center">
+              <Button leadingIcon="back" onClick={() => goTo('all')} size="compact" variant="ghost">
+                返回需求单
+              </Button>
+            </div>
+          ) : (
+            <TabsRoot
+              className="max-sm:w-full"
+              onValueChange={(value) => {
+                const scope = TABS.find((tab) => tab === value)
+                if (scope !== undefined) goTo(scope)
+              }}
+              value={list.scope}
+            >
+              <TabsList
+                aria-label="需求单范围"
+                className="h-10 gap-4 overflow-x-auto max-sm:border-b max-sm:border-hairline sm:gap-6"
+              >
+                {TABS.map((tab) => (
+                  <TabsTrigger
+                    className="shrink-0 px-0 after:inset-x-0"
+                    key={tab}
+                    trailing={<ScopeCount counts={counts.data} scope={tab} />}
+                    value={tab}
+                  >
+                    {TASK_SCOPE_LABELS[tab]}
+                  </TabsTrigger>
                 ))}
-              </div>
+              </TabsList>
+            </TabsRoot>
+          )}
+          <div
+            className={cn(
+              'flex min-h-10 min-w-0 items-center py-1',
+              inView ? 'ml-auto' : 'max-sm:w-full',
             )}
-            {collapsible && (
-              <div className="flex pt-2">
-                <Button
-                  aria-controls={myTasksId}
-                  aria-expanded={myTasksExpanded}
-                  className="rounded-full px-6"
-                  onClick={() => setMyTasksExpanded((expanded) => !expanded)}
-                  size="md"
-                  trailingIcon={myTasksExpanded ? 'collapse' : 'expand'}
-                  variant="outlined"
-                >
-                  {myTasksExpanded ? '收起' : '展开更多'}
-                </Button>
-              </div>
-            )}
-            {!collapsed && myTasks.hasNextPage ? (
-              myTasks.isFetchNextPageError && !myTasks.isFetchingNextPage ? (
-                <ListError
-                  message={errorMessageOf(myTasks.error, '读取我的需求单失败')}
-                  onRetry={() => void myTasks.fetchNextPage()}
-                />
-              ) : (
-                <LoadMoreFooter
-                  isFetching={myTasks.isFetchingNextPage}
-                  label="展开显示更多需求单"
-                  onMore={() => void myTasks.fetchNextPage()}
-                  shown={loadedMine.length}
-                  total={myTasks.data?.pages.at(-1)?.total}
-                />
-              )
-            ) : null}
-          </section>
-
-          <section aria-label="全部需求单" className="flex flex-col gap-4">
-            <h2 className="text-title-lg font-semibold text-on-surface">全部需求单</h2>
-            {allTasks.isPending ? (
-              <TaskCardSkeletons count={6} label="正在读取全部需求单" />
-            ) : allTasks.isError && !allTasks.isFetchNextPageError ? (
-              <ListError
-                message={errorMessageOf(allTasks.error, '读取需求单列表失败')}
-                onRetry={() => void allTasks.refetch()}
-              />
-            ) : all.length === 0 ? (
-              <ListEmpty>{searching ? '暂无匹配的需求单' : '暂无需求单'}</ListEmpty>
-            ) : (
-              <div className="grid-task-cards">
-                {all.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    onClick={() => setDialog({ open: true, taskId: task.id })}
-                    task={task}
-                  />
-                ))}
-              </div>
-            )}
-            {allTasks.hasNextPage ? (
-              allTasks.isFetchNextPageError && !allTasks.isFetchingNextPage ? (
-                <ListError
-                  message={errorMessageOf(allTasks.error, '读取需求单列表失败')}
-                  onRetry={() => void allTasks.fetchNextPage()}
-                />
-              ) : (
-                <NextPageFooter
-                  getScrollElement={getScrollElement}
-                  query={allTasks}
-                  shown={loadedAll.length}
-                  total={allTasks.data?.pages.at(-1)?.total}
-                />
-              )
-            ) : null}
-          </section>
+          >
+            <TaskListToolbar list={list} onChange={onListChange} />
+          </div>
         </div>
-      </div>
 
-      <TaskDialog
-        creation={creation}
-        relatedContent={relatedContent}
-        onOpenChange={(open) => setDialog((prev) => ({ ...prev, open }))}
-        open={dialog.open}
-        taskId={dialog.taskId}
-      />
-      <RenameTaskDialog
-        onOpenChange={(open) => setRename((prev) => ({ ...prev, open }))}
-        open={rename.open}
-        task={rename.task}
-      />
+        <section
+          aria-label={inView ? TASK_SCOPE_LABELS[list.scope] : '需求单列表'}
+          className="@container min-h-0 flex-1 overflow-y-auto pt-1"
+          ref={scrollRef}
+        >
+          <TaskList
+            filtered={filtered}
+            getScrollElement={getScrollElement}
+            onOpen={onOpenTask}
+            query={query}
+            scope={list.scope}
+          />
+        </section>
+
+        <footer className="flex items-center justify-end gap-1 border-t border-hairline py-2">
+          {VIEWS.map((view) => (
+            <Button
+              aria-current={list.scope === view ? 'page' : undefined}
+              className={cn(
+                'font-normal text-on-surface-muted',
+                list.scope === view && 'font-medium text-on-surface',
+              )}
+              key={view}
+              onClick={() => goTo(view)}
+              size="compact"
+              variant="ghost"
+            >
+              {TASK_SCOPE_LABELS[view]}
+              <ScopeCount counts={counts.data} scope={view} />
+            </Button>
+          ))}
+        </footer>
+      </div>
     </main>
   )
 }
 
-function useGridColumnCount() {
-  const [columns, setColumns] = useState(0)
-  const gridRef = useCallback((grid: HTMLElement | null) => {
-    if (!grid) return
-    const measure = () => {
-      const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ')
-      setColumns(tracks.every((track) => /^\d+(?:\.\d+)?px$/.test(track)) ? tracks.length : 0)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(grid)
-    return () => observer.disconnect()
-  }, [])
-  return [columns, gridRef] as const
+function ScopeCount({ counts, scope }: { counts: TaskCounts | undefined; scope: TaskScope }) {
+  if (counts === undefined) return null
+  return (
+    <span className="ml-1.5 text-label text-on-surface-faint tabular-nums">{counts[scope]}</span>
+  )
 }

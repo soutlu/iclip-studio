@@ -1,9 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useLiveConversations } from '@/features/conversations'
-import { TasksRoute } from '@/features/tasks'
+import { buildTaskCreationDraft, type Task } from '@/features/tasks'
+import { errorMessageOf } from '@/shared/api/client'
 import { mockConversations, mockVideoProgress } from '@/testing/mocks/conversations'
 import {
   addMockConversation,
@@ -23,31 +25,43 @@ function LiveFrames() {
   useLiveConversations()
   return null
 }
-function CreationTasks() {
-  return <TasksRoute creation={useStartTaskCreation()} />
+// 发起创作的界面在需求单详情里，这里只按详情的用法把整理好的需求单交给发起钩子
+function StartCreation({ task }: { task: Task }) {
+  const creation = useStartTaskCreation()
+  const [draft] = useState(() => buildTaskCreationDraft(task))
+  const [error, setError] = useState<string | null>(null)
+  const start = () =>
+    creation.start(draft, 'replica').then(
+      () => setError(null),
+      (cause: unknown) => setError(errorMessageOf(cause, '开始创作失败')),
+    )
+  return (
+    <>
+      <button
+        disabled={creation.agents.items === undefined}
+        onClick={() => void start()}
+        type="button"
+      >
+        开始创作
+      </button>
+      {error === null ? null : <p role="alert">{error}</p>}
+    </>
+  )
 }
-type User = ReturnType<typeof userEvent.setup>
 const live = () => mockConversations.filter((i) => i.deletedAt === null)
-const fbtn = (el: HTMLElement, name: string | RegExp) => within(el).findByRole('button', { name })
-const mitem = (name: string) => screen.findByRole('menuitem', { name })
 const failJson = (detail: string, status = 503) => HttpResponse.json({ detail }, { status })
-const renderRelated = async (who = mockAuthUser) => {
+const renderRelated = async (taskId: string, who = mockAuthUser) => {
   loginAs(who)
   server.use(http.get('*/api/generations', () => HttpResponse.json({ items: [] })))
   return {
     ...(await renderWithProviders(
       <>
         <LiveFrames />
-        <TasksRoute relatedContent={(id) => <TaskRelatedConversations taskId={id} />} />
+        <TaskRelatedConversations taskId={taskId} />
       </>,
     )),
     user: userEvent.setup({ delay: null }),
   }
-}
-const openTask = async (user: User, title: string) => {
-  const all = await screen.findByRole('region', { name: '全部需求单' })
-  await user.click(await fbtn(all, `查看需求：${title}`))
-  return screen.findByRole('dialog', { name: title })
 }
 const videoFrame = (id: string, kind: 'video' | 'image' = 'video') => ({
   ...sessionEnvelope(id),
@@ -64,7 +78,7 @@ const videoFrame = (id: string, kind: 'video' | 'image' = 'video') => ({
 afterEach(() => vi.useRealTimers())
 
 describe('需求单关联任务与实时同步', () => {
-  it('折叠保表单与重开恢复、失败重试、普通用户与治理者可见范围', async () => {
+  it('失败重试、普通用户与治理者可见范围', async () => {
     const task = addMockTask('夏季口播视频')
     const own = addMockConversation('我的创作')
     own.taskId = task.id
@@ -75,32 +89,20 @@ describe('需求单关联任务与实时同步', () => {
       http.get('*/api/conversations/by-task/:id', () => (fail ? failJson('失败') : undefined)),
     )
 
-    const plain = await renderRelated()
-    const dlg = await openTask(plain.user, task.title)
-    const panel = await within(dlg).findByRole('complementary', { name: '关联任务与视频' })
-    expect(await within(panel).findByRole('alert')).toHaveTextContent('关联任务加载失败')
+    const plain = await renderRelated(task.id)
+    expect(await screen.findByRole('alert')).toHaveTextContent('关联任务加载失败')
     fail = false
-    await plain.user.click(within(panel).getByRole('button', { name: '重试' }))
-    expect(await within(panel).findByRole('heading', { name: own.title })).toBeVisible()
+    await plain.user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('heading', { name: own.title })).toBeVisible()
     expect(
-      within(panel).getByRole('link', { name: `打开任务：${own.title}（新标签页）` }),
+      screen.getByRole('link', { name: `打开任务：${own.title}（新标签页）` }),
     ).toHaveAttribute('href', `/c/${own.id}`)
-    expect(within(panel).queryByRole('heading', { name: other.title })).toBeNull()
-
-    await plain.user.type(within(dlg).getByLabelText('创作要求'), '未保存要求')
-    await plain.user.click(within(panel).getByRole('button', { name: '收起关联任务与视频' }))
-    expect(within(dlg).queryByRole('complementary')).toBeNull()
-    expect(within(dlg).getByLabelText('创作要求')).toHaveValue('未保存要求')
-    await plain.user.click(within(dlg).getByRole('button', { name: '关闭' }))
-    expect(
-      await within(await openTask(plain.user, task.title)).findByRole('complementary'),
-    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: other.title })).toBeNull()
     plain.unmount()
 
-    const gov = await renderRelated(mockGovernor)
-    const govPanel = await within(await openTask(gov.user, task.title)).findByRole('complementary')
-    expect(await within(govPanel).findByRole('heading', { name: other.title })).toBeVisible()
-    expect(within(govPanel).queryByText('仅我的任务')).toBeNull()
+    await renderRelated(task.id, mockGovernor)
+    expect(await screen.findByRole('heading', { name: other.title })).toBeVisible()
+    expect(screen.queryByText('仅我的任务')).toBeNull()
   })
 
   it.each([
@@ -114,12 +116,11 @@ describe('需求单关联任务与实时同步', () => {
       const p = new URL(request.url).pathname
       if (p.startsWith('/api/conversations') || p === '/api/generations') paths.push(p)
     })
-    const { user } = await renderRelated({
+    await renderRelated(task.id, {
       ...mockAuthUser,
       permissions: mockAuthUser.permissions.filter((i) => i !== perm),
     })
-    const panel = await within(await openTask(user, task.title)).findByRole('complementary')
-    expect(await within(panel).findByText(msg)).toBeVisible()
+    expect(await screen.findByText(msg)).toBeVisible()
     if (perm === 'agent:read') expect(paths).toEqual([])
     else
       expect(new Set(paths)).toEqual(
@@ -138,10 +139,8 @@ describe('需求单关联任务与实时同步', () => {
       if (p === `/api/conversations/${conv.id}`) reads.row += 1
       if (p === '/api/conversations/video-progress') reads.progress += 1
     })
-    const own = await renderRelated()
-    const row = await within(await openTask(own.user, task.title)).findByRole('region', {
-      name: conv.title,
-    })
+    const own = await renderRelated(task.id)
+    const row = await screen.findByRole('region', { name: conv.title })
     const p0 = reads.progress
     act(() => own.socket.deliver(videoFrame(crypto.randomUUID())))
     act(() => own.socket.deliver(videoFrame(conv.id, 'image')))
@@ -178,15 +177,9 @@ describe('需求单关联任务与实时同步', () => {
 })
 
 describe('需求单发起创作', () => {
-  it('不预选 Agent，名册失败重试/空名册禁用，选定后发起；创建/回执丢/503 幂等复用，404 换新对话', async () => {
+  it('创建/回执丢/503 幂等复用，404 换新对话', async () => {
     loginAs(mockAuthUser)
-    const task = addMockTask('短靴创作需求')
-    Object.assign(task, {
-      assigneeUserIds: [mockAuthUser.id],
-      deadline: '2099-01-01T12:00:00Z',
-      inputs: { ...task.inputs, creative_requirement: '保留原文。' },
-      status: 'confirmed',
-    })
+    const task = addMockTask('短靴创作需求', { deadline: '2099-01-01', description: '保留原文。' })
 
     const createIds: string[] = []
     server.events.on('request:start', async ({ request }) => {
@@ -195,12 +188,6 @@ describe('需求单发起创作', () => {
     })
     const prompts: { id: string; body: { prompt_id: string; content: unknown[] } }[] = []
     server.use(
-      http.get('*/api/conversations/agents', () => failJson('目录失败'), { once: true }),
-      http.get(
-        '*/api/conversations/agents',
-        () => HttpResponse.json({ default: null, items: [] }),
-        { once: true },
-      ),
       http.post(
         '*/api/conversations',
         async ({ request }) => {
@@ -224,22 +211,11 @@ describe('需求单发起创作', () => {
       }),
     )
 
-    const { queryClient, router } = await renderWithProviders(<CreationTasks />)
+    const { router } = await renderWithProviders(<StartCreation task={task} />)
     const user = userEvent.setup({ delay: null })
-    const mine = await screen.findByRole('region', { name: '我的需求单' })
-    await user.click(await fbtn(mine, /短靴创作需求/))
-    await user.click(await screen.findByRole('button', { name: '开始创作' }))
-    const preview = await screen.findByRole('dialog', { name: '发起创作' })
-    const submit = () => screen.getByRole('button', { name: /确认并开始|重试发送/ })
+    const submit = () => screen.getByRole('button', { name: '开始创作' })
 
-    expect(submit()).toBeDisabled()
-    await user.click(await fbtn(preview, 'Agent 加载失败'))
-    await user.click(await mitem('重新加载 Agent'))
-    expect(await fbtn(preview, '暂无可用 Agent')).toBeVisible()
-    await queryClient.invalidateQueries()
-    await user.click(await fbtn(preview, '请选择 Agent'))
-    await user.click(await mitem('完全复刻'))
-
+    await waitFor(() => expect(submit()).toBeEnabled())
     await user.click(submit())
     await waitFor(() => expect(createIds).toHaveLength(1))
     expect(prompts).toHaveLength(0)
@@ -247,15 +223,14 @@ describe('需求单发起创作', () => {
     await user.click(submit())
     expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法发送')
     expect(createIds[1]).toBe(createIds[0])
+    expect(JSON.stringify(prompts[0]?.body)).toContain('保留原文。')
 
-    task.inputs = { ...task.inputs, creative_requirement: '后来改动' }
     const removed = mockConversations[0]
     if (!removed) throw new Error('missing conversation')
     await fetch(`/api/conversations/${removed.id}`, { method: 'DELETE' })
     await user.click(submit())
     expect(await screen.findByRole('alert')).toHaveTextContent('对话已不存在')
     expect(prompts[1]?.body).toEqual(prompts[0]?.body)
-    expect(JSON.stringify(prompts[1]?.body)).not.toContain('后来改动')
 
     await user.click(submit())
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/c\//))

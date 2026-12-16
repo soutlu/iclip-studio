@@ -1,8 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { TasksRoute } from '@/features/tasks'
 import { ensureSessionUser } from '@/shared/auth'
-import { useStartTaskCreation } from '../-use-start-task-creation'
-import { TaskRelatedConversations } from '../-task-related-conversations'
+import { listFromSearch, searchFromList, tasksSearchSchema } from '../-tasks-search'
 
 export const Route = createFileRoute('/_shell/tasks')({
   beforeLoad: async () => {
@@ -10,15 +9,18 @@ export const Route = createFileRoute('/_shell/tasks')({
       throw redirect({ to: '/' })
     }
   },
-  component: TasksIndexRoute,
+  component: TasksPage,
+  validateSearch: tasksSearchSchema,
 })
 
-function TasksIndexRoute() {
-  const creation = useStartTaskCreation()
+function TasksPage() {
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
   return (
     <TasksRoute
-      creation={creation}
-      relatedContent={(taskId) => <TaskRelatedConversations taskId={taskId} />}
+      list={listFromSearch(search)}
+      onListChange={(next) => void navigate({ replace: true, search: searchFromList(next) })}
+      onOpenTask={(task) => void navigate({ search: (prev) => ({ ...prev, task }) })}
     />
   )
 }

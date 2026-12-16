@@ -1,0 +1,419 @@
+import { http, HttpResponse } from 'msw'
+import type { z } from 'zod'
+import {
+  zTaskCreateIn,
+  zTaskDeliverIn,
+  zTaskDraftIn,
+  zTaskImagesIn,
+} from '@/shared/api/generated/zod.gen'
+import type { mockAuthUser } from './auth-user'
+import {
+  baseMockTask,
+  mockTaskOutput,
+  mockTaskProduct,
+  mockTasks,
+  mockTaskUser,
+  mockToday,
+  submitMockTask,
+  type MockTask,
+} from './tasks'
+
+/**
+ * 需求单接口的桩，规则照后端：草稿只有下单人看得到；动作按「看不到 404 → 角色不对 403 → 状态不对 409」判定，
+ * 入参不合格 422。
+ */
+type MockAccount = typeof mockAuthUser
+
+const fail = (detail: string, status: number) => HttpResponse.json({ detail }, { status })
+
+const MISSING_TASK = '需求单不存在'
+const visibleTo = (task: MockTask, userId: string) =>
+  task.status !== 'draft' || task.creator.id === userId
+
+type Rule = {
+  role: 'creator' | 'producer' | 'not_creator'
+  status: MockTask['status']
+  wrongRole: string
+  wrongStatus: string
+}
+
+const RULES = {
+  edit: {
+    role: 'creator',
+    status: 'draft',
+    wrongRole: '只有下单人可以修改需求单',
+    wrongStatus: '需求单提交后不能再修改',
+  },
+  delete: {
+    role: 'creator',
+    status: 'draft',
+    wrongRole: '只有下单人可以删除草稿',
+    wrongStatus: '只有草稿可以删除',
+  },
+  submit: {
+    role: 'creator',
+    status: 'draft',
+    wrongRole: '只有下单人可以提交需求单',
+    wrongStatus: '需求单已提交',
+  },
+  claim: {
+    role: 'not_creator',
+    status: 'submitted',
+    wrongRole: '不能认领自己提交的需求单',
+    wrongStatus: '需求单不在待认领状态',
+  },
+  deliver: {
+    role: 'producer',
+    status: 'producing',
+    wrongRole: '只有制作人可以交付',
+    wrongStatus: '只有进行中的需求单可以交付',
+  },
+  withdraw: {
+    role: 'creator',
+    status: 'submitted',
+    wrongRole: '只有下单人可以撤回需求单',
+    wrongStatus: '只有待认领的需求单可以撤回',
+  },
+  withdrawDelivery: {
+    role: 'producer',
+    status: 'delivered',
+    wrongRole: '只有制作人可以撤回交付',
+    wrongStatus: '只有已交付的需求单可以撤回交付',
+  },
+  images: {
+    role: 'producer',
+    status: 'producing',
+    wrongRole: '只有制作人可以修改产品图',
+    wrongStatus: '只有进行中的需求单可以修改产品图',
+  },
+} satisfies Record<string, Rule>
+
+/** 判定一个动作：通过时返回那张单，否则返回该答的错误。给了 `position` 时那一款不存在也按看不到处理。 */
+const guard = (
+  taskId: unknown,
+  userId: string,
+  rule: Rule,
+  position?: number,
+): { task: MockTask; error?: never } | { task?: never; error: Response } => {
+  const task = mockTasks.find((item) => item.id === taskId)
+  if (task === undefined || !visibleTo(task, userId)) return { error: fail(MISSING_TASK, 404) }
+  if (position !== undefined && task.products[position] === undefined) {
+    return { error: fail('需求单里没有这一款商品', 404) }
+  }
+  const allowed = {
+    creator: task.creator.id === userId,
+    producer: task.producer?.id === userId,
+    not_creator: task.creator.id !== userId,
+  }[rule.role]
+  if (!allowed) return { error: fail(rule.wrongRole, 403) }
+  if (task.status !== rule.status) return { error: fail(rule.wrongStatus, 409) }
+  return { task }
+}
+
+/** 对话能否挂到这张单：只有进行中需求单的制作人可以挂。 */
+export const mockAttachError = (taskId: string, userId: string): Response | null => {
+  const task = mockTasks.find((item) => item.id === taskId)
+  if (task === undefined || !visibleTo(task, userId)) return fail(MISSING_TASK, 422)
+  if (task.producer?.id !== userId) return fail('只有需求单的制作人可以挂对话', 403)
+  if (task.status !== 'producing') return fail('需求单已不在进行中，不能再挂对话', 409)
+  return null
+}
+
+const inScope = (task: MockTask, scope: string, userId: string) => {
+  const mine = task.creator.id === userId
+  switch (scope) {
+    case 'mine':
+      return mine && task.status !== 'draft'
+    case 'claimed':
+      return task.producer?.id === userId
+    case 'queue':
+      return task.status === 'submitted' && !mine
+    case 'drafts':
+      return mine && task.status === 'draft'
+    case 'deliveries':
+      return mine && task.status === 'delivered'
+    default:
+      return task.status !== 'draft'
+  }
+}
+
+const SCOPES = ['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries'] as const
+
+const matchesQuery = (task: MockTask, q: string) =>
+  (/^\d+$/.test(q) && task.number === Number(q)) ||
+  task.products.some((item) => item.styleNo.toLowerCase().includes(q.toLowerCase()))
+
+const sorted = (tasks: MockTask[], sort: string) =>
+  [...tasks].sort((a, b) => {
+    if (sort === 'old') return a.number - b.number
+    if (sort === 'due' && a.deadline !== b.deadline) {
+      if (a.deadline === null) return 1
+      if (b.deadline === null) return -1
+      return a.deadline < b.deadline ? -1 : 1
+    }
+    return b.number - a.number
+  })
+
+const BAD_CURSOR = 'cursor 不是一个有效的翻页位置'
+
+const urlListError = (urls: readonly string[]) => {
+  if (urls.length > 16) return '最多 16 个地址'
+  const bad = urls.findIndex((url) => !/^https?:\/\/\S+$/.test(url))
+  return bad < 0 ? null : `[${bad}] 必须是 http:// 或 https:// 地址`
+}
+
+const contentError = (draft: z.output<typeof zTaskDraftIn>) => {
+  const styles = draft.products.map((item) => item.styleNo.trim().toUpperCase())
+  if (styles.some((styleNo) => styleNo === '')) return '商品款号不能为空'
+  if (new Set(styles).size !== styles.length) return '同一张需求单里的商品款号不能重复'
+  return (
+    urlListError(draft.referenceUrls ?? []) ??
+    draft.products.map((item) => urlListError(item.imageUrls ?? [])).find((e) => e !== null) ??
+    null
+  )
+}
+
+const applyDraft = (task: MockTask, draft: z.output<typeof zTaskDraftIn>) => {
+  Object.assign(task, {
+    country: draft.country,
+    deadline: draft.deadline ?? null,
+    deliveryType: draft.deliveryType,
+    description: draft.description,
+    durationSeconds: draft.durationSeconds ?? null,
+    platform: draft.platform ?? null,
+    productionMethod: draft.productionMethod,
+    products: draft.products.map((item) =>
+      mockTaskProduct(item.styleNo.trim().toUpperCase(), item.color.trim(), [
+        ...new Set(item.imageUrls ?? []),
+      ]),
+    ),
+    referenceUrls: [...new Set(draft.referenceUrls ?? [])],
+    updatedAt: new Date().toISOString(),
+  })
+}
+
+const submitError = (task: {
+  products: readonly { color: string }[]
+  description: string
+  deadline?: string | null | undefined
+}) => {
+  const blank = task.products.findIndex((item) => item.color.trim() === '')
+  if (blank >= 0) return `提交前须为第 ${blank + 1} 款商品选择颜色`
+  if (task.description.trim() === '') return '提交前须填写需求描述'
+  if (task.deadline == null) return '提交前须填写期望交付日'
+  if (task.deadline < mockToday()) return '期望交付日不能早于今天'
+  return null
+}
+
+const envelope = (task: MockTask, status = 200) =>
+  HttpResponse.json({ task: mockTaskOutput(task) }, { status })
+
+export const taskHandlers = (activeUser: () => MockAccount) => {
+  const me = () => mockTaskUser(activeUser())
+  return [
+    http.get('*/api/tasks', ({ request }) => {
+      const params = new URL(request.url).searchParams
+      const userId = activeUser().id
+      const ids = params.getAll('ids')
+      if (ids.length > 0) {
+        const others = ['scope', 'brandId', 'ctCode', 'requester', 'status', 'q', 'sort', 'cursor']
+        if (others.some((key) => params.has(key))) {
+          return fail('ids 不能与其他筛选、排序或翻页参数同时使用', 422)
+        }
+        if (ids.length > 100) return fail('ids 一次最多 100 个', 422)
+        const found = mockTasks.filter((task) => ids.includes(task.id) && visibleTo(task, userId))
+        return HttpResponse.json({
+          items: sorted(found, 'new').map(mockTaskOutput),
+          nextCursor: null,
+        })
+      }
+      const scope = params.get('scope') ?? 'all'
+      const brandId = params.get('brandId')
+      const ctCode = params.get('ctCode')
+      const requester = params.get('requester')
+      const status = params.get('status')
+      const q = params.get('q')?.trim() ?? ''
+      const sort = params.get('sort') ?? 'new'
+      const limit = Number(params.get('limit') ?? 20)
+      const cursor = params.get('cursor')
+      const matched = mockTasks.filter(
+        (task) =>
+          inScope(task, scope, userId) &&
+          (brandId === null || task.products.some((item) => String(item.brand?.id) === brandId)) &&
+          (ctCode === null || task.products.some((item) => item.ct?.code === ctCode)) &&
+          (requester === null || task.creator.id === requester) &&
+          (status === null || task.status === status) &&
+          (q === '' || matchesQuery(task, q)),
+      )
+      let offset = 0
+      if (cursor !== null) {
+        const [cursorSort, at] = cursor.split(':')
+        if (cursorSort !== sort || !/^\d+$/.test(at ?? '')) return fail(BAD_CURSOR, 422)
+        offset = Number(at)
+      }
+      const rows = sorted(matched, sort)
+      const items = rows.slice(offset, offset + limit)
+      const end = offset + items.length
+      return HttpResponse.json({
+        items: items.map(mockTaskOutput),
+        nextCursor: end < rows.length ? `${sort}:${end}` : null,
+      })
+    }),
+
+    http.get('*/api/tasks/counts', () => {
+      const userId = activeUser().id
+      return HttpResponse.json(
+        Object.fromEntries(
+          SCOPES.map((scope) => [
+            scope,
+            mockTasks.filter((task) => inScope(task, scope, userId)).length,
+          ]),
+        ),
+      )
+    }),
+
+    http.get('*/api/tasks/filter-options', ({ request }) => {
+      const scope = new URL(request.url).searchParams.get('scope') ?? 'all'
+      const userId = activeUser().id
+      const scoped = mockTasks.filter((task) => inScope(task, scope, userId))
+      const products = scoped.flatMap((task) => task.products)
+      const brands = new Map(
+        products.flatMap((item) => (item.brand ? [[item.brand.id, item.brand]] : [])),
+      )
+      const cts = new Map(products.flatMap((item) => (item.ct ? [[item.ct.code, item.ct]] : [])))
+      const requesters = new Map(scoped.map((task) => [task.creator.id, task.creator]))
+      return HttpResponse.json({
+        brands: [...brands.values()].sort((a, b) => a.name.localeCompare(b.name)),
+        cts: [...cts.values()].sort((a, b) => a.code.localeCompare(b.code)),
+        requesters: [...requesters.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+      })
+    }),
+
+    http.post('*/api/tasks', async ({ request }) => {
+      const parsed = zTaskCreateIn.safeParse(await request.json())
+      if (!parsed.success) return fail('需求单内容不合格', 422)
+      const body = parsed.data
+      // 后端先查内容齐不齐再建单，被拒的「建并提交」不留草稿
+      const blocked = body.submit ? submitError(body) : null
+      if (blocked !== null) return fail(blocked, 422)
+      const existing = mockTasks.find((task) => task.id === body.id)
+      if (existing !== undefined) {
+        return existing.creator.id === activeUser().id
+          ? envelope(existing)
+          : fail(MISSING_TASK, 404)
+      }
+      const invalid = contentError(body)
+      if (invalid !== null) return fail(invalid, 422)
+      const now = new Date().toISOString()
+      const task: MockTask = {
+        ...baseMockTask(),
+        claimedAt: null,
+        createdAt: now,
+        creator: me(),
+        events: [{ at: now, kind: 'saved', user: me() }],
+        id: body.id,
+        producer: null,
+        status: 'draft',
+        submittedAt: null,
+        title: null,
+      }
+      applyDraft(task, body)
+      mockTasks.push(task)
+      if (body.submit) submitMockTask(task, me())
+      return envelope(task, 201)
+    }),
+
+    http.get('*/api/tasks/:taskId', ({ params }) => {
+      const task = mockTasks.find((item) => item.id === params['taskId'])
+      return task !== undefined && visibleTo(task, activeUser().id)
+        ? envelope(task)
+        : fail(MISSING_TASK, 404)
+    }),
+
+    http.put('*/api/tasks/:taskId', async ({ params, request }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.edit)
+      if (error) return error
+      const parsed = zTaskDraftIn.safeParse(await request.json())
+      if (!parsed.success) return fail('需求单内容不合格', 422)
+      const invalid = contentError(parsed.data)
+      if (invalid !== null) return fail(invalid, 422)
+      applyDraft(task, parsed.data)
+      task.events.unshift({ at: task.updatedAt, kind: 'saved', user: me() })
+      return envelope(task)
+    }),
+
+    http.delete('*/api/tasks/:taskId', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.delete)
+      if (error) return error
+      mockTasks.splice(mockTasks.indexOf(task), 1)
+      return new HttpResponse(null, { status: 204 })
+    }),
+
+    http.post('*/api/tasks/:taskId/submit', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.submit)
+      if (error) return error
+      const blocked = submitError(task)
+      if (blocked !== null) return fail(blocked, 422)
+      submitMockTask(task, me())
+      return envelope(task)
+    }),
+
+    http.post('*/api/tasks/:taskId/claim', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.claim)
+      if (error) return error
+      const at = new Date().toISOString()
+      Object.assign(task, { claimedAt: at, producer: me(), status: 'producing', updatedAt: at })
+      task.events.unshift({ at, kind: 'claimed', user: me() })
+      return envelope(task)
+    }),
+
+    http.post('*/api/tasks/:taskId/deliver', async ({ params, request }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.deliver)
+      if (error) return error
+      const parsed = zTaskDeliverIn.safeParse(await request.json())
+      const url = parsed.success ? parsed.data.deliveryUrl.trim() : ''
+      if (urlListError([url]) !== null) return fail('交付链接必须是 http:// 或 https:// 地址', 422)
+      const at = new Date().toISOString()
+      Object.assign(task, { deliveredAt: at, deliveryUrl: url, status: 'delivered', updatedAt: at })
+      task.events.unshift({ at, kind: 'delivered', user: me() })
+      return envelope(task)
+    }),
+
+    http.post('*/api/tasks/:taskId/withdraw', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdraw)
+      if (error) return error
+      const at = new Date().toISOString()
+      Object.assign(task, { status: 'withdrawn', updatedAt: at, withdrawnAt: at })
+      task.events.unshift({ at, kind: 'withdrawn', user: me() })
+      return envelope(task)
+    }),
+
+    http.post('*/api/tasks/:taskId/withdraw-delivery', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdrawDelivery)
+      if (error) return error
+      Object.assign(task, {
+        deliveredAt: null,
+        deliveryUrl: null,
+        status: 'producing',
+        updatedAt: new Date().toISOString(),
+      })
+      task.events = task.events.filter((event) => event.kind !== 'delivered')
+      return envelope(task)
+    }),
+
+    http.put('*/api/tasks/:taskId/products/:position/images', async ({ params, request }) => {
+      const position = Number(params['position'])
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.images, position)
+      if (error) return error
+      const parsed = zTaskImagesIn.safeParse(await request.json())
+      const urls = parsed.success ? [...new Set(parsed.data.imageUrls)] : null
+      const invalid = urls === null ? '产品图地址不合格' : urlListError(urls)
+      if (invalid !== null || urls === null) return fail(invalid ?? '产品图地址不合格', 422)
+      task.products = task.products.map((item, index) =>
+        index === position ? { ...item, imageUrls: urls } : item,
+      )
+      task.updatedAt = new Date().toISOString()
+      return envelope(task)
+    }),
+  ]
+}

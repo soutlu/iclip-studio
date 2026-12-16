@@ -100,11 +100,20 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
 
   it('全部对话：需求单批量去重重试、无 tasks:read 跳过请求、属主返回参数与替换历史', async () => {
     loginAs(mockGovernor)
-    const recent = addMockTask('夏季上新')
-    if (recent.inputs.products[0])
-      recent.inputs.products[0].image_oss_urls = ['https://example.com/shirt.jpg']
+    const shirt = 'https://example.com/shirt.jpg'
+    const recent = addMockTask('夏季上新', {
+      products: [
+        {
+          brand: null,
+          color: 'White',
+          coverUrl: shirt,
+          ct: null,
+          imageUrls: [shirt],
+          styleNo: 'SS01',
+        },
+      ],
+    })
     const hist = addMockTask('冬季上新')
-    hist.inputs.reference_image_oss_urls.outfit = ['https://example.com/outfit.jpg']
     const other = addMockUser('小王')
     addMockConversation('衬衫尝试').taskId = recent.id
     addMockConversation('外套一').taskId = hist.id
@@ -119,7 +128,7 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
         if (fail) return HttpResponse.json({ message: '失败' }, { status: 500 })
         const ids = new URL(request.url).searchParams.getAll('ids')
         if (ids.length > 0) batches.push(ids)
-        return HttpResponse.json({ items: [hist, recent], nextCursor: null, total: 2 })
+        return HttpResponse.json({ items: [hist, recent], nextCursor: null })
       }),
     )
     const user = userEvent.setup({ delay: null })
@@ -168,7 +177,7 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
     server.use(
       http.get('*/api/tasks', ({ request }) => {
         reqs.push(request.url)
-        return HttpResponse.json({ items: [], nextCursor: null, total: 0 })
+        return HttpResponse.json({ items: [], nextCursor: null })
       }),
     )
     await renderAt('/conversations')

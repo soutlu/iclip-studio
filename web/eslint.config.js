@@ -163,7 +163,6 @@ const OVERSIZED_FILES = {
   'src/features/storyboard/image-edit/annotation-canvas.tsx': 642,
   'src/features/storyboard/video-editor/editor-timeline.tsx': 1393,
   'src/features/storyboard/video-editor/video-editor.tsx': 1030,
-  'src/features/tasks/components/task-hero.tsx': 979,
   'src/routes/-sidebar-conversations.tsx': 798,
   'src/shared/transcript/connection.ts': 501,
 }

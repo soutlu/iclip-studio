@@ -1,13 +1,6 @@
 import { http, HttpResponse } from 'msw'
-import type { z } from 'zod'
 import type { UserModelGroupIn, UserPatchIn } from '@/shared/api/generated/types.gen'
-import {
-  zConversationIn,
-  zTaskCreateIn,
-  zTaskIn,
-  zTaskInputsOutput,
-  type zTaskOut,
-} from '@/shared/api/generated/zod.gen'
+import { zConversationIn } from '@/shared/api/generated/zod.gen'
 import { PERMISSION } from '@/shared/auth/permissions'
 import { agentConfigHandlers, mockMcpServerUsage, mockModelUsage } from './agent-config'
 import { agentPreviewHandlers, mockAgentPreview } from './agent-previews'
@@ -38,11 +31,13 @@ import {
   resetMockConversations,
   type MockConversation,
 } from './conversations'
-import { byCreatedDesc, mockCreatedAt, pageByCreated } from './paging'
+import { byCreatedDesc, pageByCreated } from './paging'
 import { libraryTagHandlers } from './library-tags'
 import { referenceAudioHandlers } from './reference-audios'
 import { forgetMockReferenceTags, mockReferenceTagSets, referenceHandlers } from './references'
 import { skillHandlers } from './skills'
+import { mockAttachError, taskHandlers } from './task-handlers'
+import { addMockTask, mockTasks, resetMockTasks } from './tasks'
 import { transcriptHandlers } from './transcript'
 import { resetMockUploads, uploadHandlers } from './uploads'
 import { videoModelGroupHandlers } from './video-model-groups'
@@ -52,13 +47,16 @@ import { workspaceHandlers } from './workspace'
 export {
   addMockCollection,
   addMockConversation,
+  addMockTask,
   liveMockConversation,
   mockAuthUser,
   mockCollections,
   mockConversations,
   mockGovernor,
+  mockTasks,
   mockVideoProgress,
   resetMockConversations,
+  resetMockTasks,
 }
 
 export type MockUser = typeof mockAuthUser
@@ -70,7 +68,8 @@ export const loginAs = (user: MockUser, overrides: Partial<MockUser> = {}): Mock
   return currentUser
 }
 
-const activeUserId = () => (currentUser ?? mockAuthUser).id
+const activeUser = () => currentUser ?? mockAuthUser
+const activeUserId = () => activeUser().id
 
 const SHARED_SESSION_KEY = 'cue.mock.session'
 let sharedSession: Storage | null = null
@@ -103,51 +102,6 @@ const inState = (item: MockConversation, state: string | null) => {
   if (state === 'done') return item.completedAt !== null
   if (state === 'open') return item.completedAt === null
   return true
-}
-
-type MockTask = z.output<typeof zTaskOut>
-
-const completeTaskInputs = (inputs: z.output<typeof zTaskCreateIn>['inputs']) =>
-  zTaskInputsOutput.parse({
-    ...inputs,
-    products: inputs.products.map((product) => ({ image_oss_urls: [], ...product })),
-    reference_image_oss_urls: {
-      model: [],
-      outfit: [],
-      prop: [],
-      ...inputs.reference_image_oss_urls,
-    },
-    reference_video_oss_url: inputs.reference_video_oss_url ?? null,
-    video_spec: { aspect_ratio: null, duration_seconds: null, ...inputs.video_spec },
-  })
-
-export const mockTasks: MockTask[] = []
-
-export const addMockTask = (title: string) => {
-  const now = mockCreatedAt()
-  const task: MockTask = {
-    assigneeUserIds: [],
-    inputs: zTaskInputsOutput.parse({
-      video_spec: { aspect_ratio: null, duration_seconds: null },
-      reference_video_oss_url: null,
-      products: [{ style_no: 'DEMO24001W', image_oss_urls: [] }],
-      reference_image_oss_urls: { model: [], outfit: [], prop: [] },
-    }),
-    createdAt: now,
-    creatorUserId: mockAuthUser.id,
-    deadline: null,
-    id: crypto.randomUUID(),
-    priority: 0,
-    status: 'draft',
-    title,
-    updatedAt: now,
-  }
-  mockTasks.push(task)
-  return task
-}
-
-export const resetMockTasks = () => {
-  mockTasks.length = 0
 }
 
 export const mockUsers: MockUser[] = []
@@ -351,6 +305,8 @@ export const handlers = [
       return HttpResponse.json({ detail: '没有这段对话' }, { status: 404 })
     }
     if (existing) return HttpResponse.json({ conversation: existing })
+    const refused = body.taskId ? mockAttachError(body.taskId, activeUserId()) : null
+    if (refused !== null) return refused
     const conversation = addMockConversation(body.title ?? '新对话', undefined, activeUserId())
     if (body.id) conversation.id = body.id
     conversation.agentId = body.agentId
@@ -390,6 +346,9 @@ export const handlers = [
     const conversation = liveMockConversation(String(params['conversationId']))
     if (!conversation) return HttpResponse.json({ detail: '没有这段对话' }, { status: 404 })
     const body = (await request.json()) as { taskId: string | null }
+    // 摘掉始终允许
+    const refused = body.taskId === null ? null : mockAttachError(body.taskId, activeUserId())
+    if (refused !== null) return refused
     Object.assign(conversation, { taskId: body.taskId, updatedAt: new Date().toISOString() })
     return HttpResponse.json({ conversation })
   }),
@@ -455,93 +414,7 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  http.get('*/api/tasks', ({ request }) => {
-    const url = new URL(request.url)
-    let items: MockTask[] = mockTasks
-    if (url.searchParams.get('claimedBy') === 'me') {
-      items = items.filter((task) => task.assigneeUserIds.includes(activeUserId()))
-    }
-    const status = url.searchParams.get('status')
-    if (status) items = items.filter((task) => task.status === status)
-    const ids = url.searchParams.getAll('ids')
-    if (ids.length > 0) items = items.filter((task) => ids.includes(task.id))
-    const limit = Number(url.searchParams.get('limit') ?? 20)
-    return HttpResponse.json({
-      ...pageByCreated(items, url.searchParams.get('cursor'), limit),
-      total: items.length,
-    })
-  }),
-
-  http.post('*/api/tasks', async ({ request }) => {
-    const parsed = zTaskCreateIn.safeParse(await request.json())
-    if (!parsed.success) return HttpResponse.json({ detail: '需求单参数不合法' }, { status: 422 })
-    const now = mockCreatedAt()
-    const task: MockTask = {
-      ...parsed.data,
-      deadline: parsed.data.deadline ?? null,
-      inputs: completeTaskInputs(parsed.data.inputs),
-      assigneeUserIds: [],
-      createdAt: now,
-      creatorUserId: mockAuthUser.id,
-      id: crypto.randomUUID(),
-      status: 'draft',
-      updatedAt: now,
-    }
-    mockTasks.unshift(task)
-    return HttpResponse.json({ task }, { status: 201 })
-  }),
-
-  http.get('*/api/tasks/:taskId', ({ params }) => {
-    const task = mockTasks.find((item) => item.id === params['taskId'])
-    return task
-      ? HttpResponse.json({ task })
-      : HttpResponse.json({ detail: '没有这张需求单' }, { status: 404 })
-  }),
-
-  http.put('*/api/tasks/:taskId', async ({ params, request }) => {
-    const task = mockTasks.find((item) => item.id === params['taskId'])
-    if (!task) return HttpResponse.json({ detail: '没有这张需求单' }, { status: 404 })
-    const parsed = zTaskIn.safeParse(await request.json())
-    if (!parsed.success) return HttpResponse.json({ detail: '需求单参数不合法' }, { status: 422 })
-    Object.assign(task, parsed.data, {
-      inputs: completeTaskInputs(parsed.data.inputs),
-      updatedAt: new Date().toISOString(),
-    })
-    return HttpResponse.json({ task })
-  }),
-
-  http.post('*/api/tasks/:taskId/publish', ({ params }) => {
-    const task = mockTasks.find((item) => item.id === params['taskId'])
-    if (!task) return HttpResponse.json({ detail: '没有这张需求单' }, { status: 404 })
-    if (task.status !== 'draft') {
-      return HttpResponse.json({ detail: '只有草稿能发布' }, { status: 409 })
-    }
-    Object.assign(task, { status: 'published', updatedAt: new Date().toISOString() })
-    return HttpResponse.json({ task })
-  }),
-
-  http.post('*/api/tasks/:taskId/confirm', ({ params }) => {
-    const task = mockTasks.find((item) => item.id === params['taskId'])
-    if (!task) return HttpResponse.json({ detail: '没有这张需求单' }, { status: 404 })
-    if (task.status !== 'published' && task.status !== 'confirmed') {
-      return HttpResponse.json({ detail: '这张单认领不了' }, { status: 409 })
-    }
-    if (!task.assigneeUserIds.includes(activeUserId())) {
-      task.assigneeUserIds.push(activeUserId())
-    }
-    Object.assign(task, { status: 'confirmed', updatedAt: new Date().toISOString() })
-    return HttpResponse.json({ task })
-  }),
-
-  http.post('*/api/tasks/:taskId/withdraw', ({ params }) => {
-    const task = mockTasks.find((item) => item.id === params['taskId'])
-    if (!task) return HttpResponse.json({ detail: '没有这张需求单' }, { status: 404 })
-    if (task.status !== 'published' && task.status !== 'confirmed') {
-      return HttpResponse.json({ detail: '这张单撤不了' }, { status: 409 })
-    }
-    Object.assign(task, { status: 'withdrawn', updatedAt: new Date().toISOString() })
-    return HttpResponse.json({ task })
-  }),
+  ...taskHandlers(activeUser),
 
   ...uploadHandlers,
   ...catalogImageHandlers,

@@ -1,0 +1,161 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it } from 'vitest'
+import { errorMessageOf } from '@/shared/api/client'
+import { loginAs, mockAuthUser, mockGovernor } from '@/testing/mocks/handlers'
+import { renderWithProviders } from '@/testing/render'
+import { TasksRoute } from './components/tasks-route'
+import { TASK_STATUS_LABELS } from './task-labels'
+import {
+  DEFAULT_TASK_LIST,
+  useClaimTask,
+  useCreateTask,
+  useDeleteTaskDraft,
+  useDeliverTask,
+  useReplaceTaskProductImages,
+  useSaveTaskDraft,
+  useSubmitTask,
+  useTask,
+  useWithdrawTask,
+  useWithdrawTaskDelivery,
+  type TaskCreateIn,
+} from './tasks.api'
+
+const A = crypto.randomUUID()
+const B = crypto.randomUUID()
+const C = crypto.randomUUID()
+
+const body = (overrides: Partial<TaskCreateIn> = {}) => ({
+  country: 'US',
+  deadline: '2099-01-01',
+  deliveryType: 'finished_video' as const,
+  description: '展示鞋面材质',
+  productionMethod: 'ai' as const,
+  products: [{ color: 'Black', imageUrls: ['https://example.com/a.jpg'], styleNo: 'sbls2407m' }],
+  ...overrides,
+})
+
+// 详情页还没做：列表照常挂出，动作先用按钮代替详情里的操作
+function Harness() {
+  const [list, setList] = useState(DEFAULT_TASK_LIST)
+  const [result, setResult] = useState('')
+  const detail = useTask(A)
+  const create = useCreateTask()
+  const save = useSaveTaskDraft()
+  const remove = useDeleteTaskDraft()
+  const submit = useSubmitTask()
+  const claim = useClaimTask()
+  const deliver = useDeliverTask()
+  const withdraw = useWithdrawTask()
+  const withdrawDelivery = useWithdrawTaskDelivery()
+  const images = useReplaceTaskProductImages()
+  const actions: Record<string, () => Promise<unknown>> = {
+    建草稿A: () => create.mutateAsync({ ...body({ products: [{ styleNo: 'x1' }] }), id: A }),
+    补全A: () => save.mutateAsync({ body: body(), taskId: A }),
+    提交A: () => submit.mutateAsync(A),
+    认领A: () => claim.mutateAsync(A),
+    换第4款图A: () => images.mutateAsync({ imageUrls: [], position: 3, taskId: A }),
+    换图A: () =>
+      images.mutateAsync({ imageUrls: ['https://example.com/b.jpg'], position: 0, taskId: A }),
+    交付A: () => deliver.mutateAsync({ deliveryUrl: 'https://drive.example.com/1', taskId: A }),
+    撤回交付A: () => withdrawDelivery.mutateAsync(A),
+    建并提交B: () => create.mutateAsync({ ...body(), id: B, submit: true }),
+    撤回B: () => withdraw.mutateAsync(B),
+    删除B: () => remove.mutateAsync(B),
+    建草稿C: () => create.mutateAsync({ ...body(), id: C }),
+    删除C: () => remove.mutateAsync(C),
+  }
+  return (
+    <>
+      <TasksRoute list={list} onListChange={setList} onOpenTask={() => {}} />
+      {Object.entries(actions).map(([label, run]) => (
+        <button
+          key={label}
+          onClick={() =>
+            void run().then(
+              () => setResult(`${label}完成`),
+              (cause: unknown) => setResult(errorMessageOf(cause, '')),
+            )
+          }
+          type="button"
+        >
+          {label}
+        </button>
+      ))}
+      <output aria-label="动作结果">{result}</output>
+      <output aria-label="A 的状态">
+        {detail.data ? TASK_STATUS_LABELS[detail.data.status] : ''}
+      </output>
+      <output aria-label="A 的产品图">{detail.data?.products[0]?.coverUrl ?? ''}</output>
+    </>
+  )
+}
+
+const tabCounts = () =>
+  within(screen.getByRole('tablist', { name: '需求单范围' }))
+    .getAllByRole('tab')
+    .map((tab) => tab.textContent)
+const footer = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
+
+describe('需求单动作', () => {
+  it('草稿到交付再撤回交付，每步刷新各范围单数、列表与详情；看不到 404，角色不对 403，状态不对 409', async () => {
+    loginAs(mockAuthUser)
+    await renderWithProviders(<Harness />)
+    const user = userEvent.setup({ delay: null })
+    const act = async (label: string, expected: string) => {
+      await user.click(screen.getByRole('button', { name: label }))
+      await waitFor(() =>
+        expect(screen.getByRole('status', { name: '动作结果' })).toHaveTextContent(expected),
+      )
+    }
+    const status = () => screen.getByRole('status', { name: 'A 的状态' })
+    await waitFor(() => expect(tabCounts()).toEqual(['全部0', '我提交的0', '我认领的0', '待认领0']))
+
+    await act('建草稿A', '建草稿A完成')
+    await waitFor(() => expect(footer('草稿箱')).toHaveTextContent('草稿箱1'))
+    expect(status()).toHaveTextContent('草稿')
+    await act('提交A', '提交需求单失败：提交前须为第 1 款商品选择颜色')
+    await act('补全A', '补全A完成')
+    await act('提交A', '提交A完成')
+    await waitFor(() => expect(tabCounts()).toEqual(['全部1', '我提交的1', '我认领的0', '待认领0']))
+    expect(footer('草稿箱')).toHaveTextContent('草稿箱0')
+    expect(status()).toHaveTextContent('待认领')
+    const list = screen.getByRole('list', { name: '需求单' })
+    expect(await within(list).findByText('SBLS2407M')).toBeVisible()
+    expect(within(list).getByText('待认领')).toBeVisible()
+    await act('认领A', '认领失败：不能认领自己提交的需求单')
+
+    loginAs(mockGovernor)
+    await act('认领A', '认领A完成')
+    await waitFor(() => expect(tabCounts()).toEqual(['全部1', '我提交的0', '我认领的1', '待认领0']))
+    expect(status()).toHaveTextContent('进行中')
+    expect(await within(list).findByText('进行中')).toBeVisible()
+    await act('换第4款图A', '保存产品图失败：需求单里没有这一款商品')
+    await act('换图A', '换图A完成')
+    expect(screen.getByRole('status', { name: 'A 的产品图' })).toHaveTextContent(
+      'https://example.com/b.jpg',
+    )
+    await act('交付A', '交付A完成')
+    await waitFor(() => expect(status()).toHaveTextContent('已交付'))
+    await act('换图A', '保存产品图失败：只有进行中的需求单可以修改产品图')
+    await act('撤回交付A', '撤回交付A完成')
+    expect(status()).toHaveTextContent('进行中')
+
+    loginAs(mockAuthUser)
+    await act('交付A', '交付失败：只有制作人可以交付')
+    await act('建并提交B', '建并提交B完成')
+    await act('撤回B', '撤回B完成')
+    await waitFor(() => expect(tabCounts()).toEqual(['全部2', '我提交的2', '我认领的0', '待认领0']))
+    await act('撤回B', '撤回需求单失败：只有待认领的需求单可以撤回')
+    await act('删除B', '删除草稿失败：只有草稿可以删除')
+    await act('建草稿C', '建草稿C完成')
+    await waitFor(() => expect(footer('草稿箱')).toHaveTextContent('草稿箱1'))
+
+    loginAs(mockGovernor)
+    await act('删除C', '删除草稿失败：需求单不存在')
+    loginAs(mockAuthUser)
+    await act('删除C', '删除C完成')
+    await waitFor(() => expect(footer('草稿箱')).toHaveTextContent('草稿箱0'))
+  })
+})

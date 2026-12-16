@@ -2,97 +2,277 @@ import apparelImage from './assets/apparel.webp'
 import backpackImage from './assets/backpack.webp'
 import loafersImage from './assets/loafers.webp'
 import type { MockConversation } from './conversations'
-import { addMockTask, mockGovernor } from './handlers'
+import { mockAuthUser, mockGovernor, mockUsers } from './handlers'
+import {
+  addMockTask,
+  mockTaskUser,
+  setMockStyleCover,
+  submitMockTask,
+  type MockTask,
+} from './tasks'
+
+type Person = 'me' | 'governor' | '小王' | '周宁' | '孙悦'
 
 type DemoTask = {
-  title: string
-  product: string
-  image: string
-  requirement: string
-  conversations: readonly string[]
+  status: MockTask['status']
+  creator: Person
+  producer?: Person
+  products: readonly { styleNo: string; color: string; image?: string }[]
+  /** 相对今天的天数；不写就是没定期望交付日。 */
+  due?: number
+  description?: string
+  fields?: Partial<
+    Pick<MockTask, 'country' | 'deliveryType' | 'durationSeconds' | 'platform' | 'productionMethod'>
+  >
+  /** 挂到这张单上的已有对话，主人须是制作人。 */
+  conversations?: readonly string[]
 }
 
 const DEMO_TASKS: readonly DemoTask[] = [
   {
-    title: '通勤鞋履 · 产品展示',
-    product: '黑色乐福鞋',
-    image: loafersImage,
-    requirement: '复刻参考片的运镜和光线，以开箱、皮革细节与上脚展示突出乐福鞋的轻便和质感。',
-    conversations: ['乐福鞋 · 完全复刻', '小王 · 通勤鞋开箱'],
+    status: 'producing',
+    creator: 'governor',
+    producer: 'me',
+    products: [{ styleNo: 'SBLS2407M', color: 'Black', image: loafersImage }],
+    due: 3,
+    description: '复刻参考片的运镜和光线，以开箱、皮革细节与上脚展示突出乐福鞋的轻便和质感。',
+    fields: { platform: 'TikTok', durationSeconds: 15 },
+    conversations: ['乐福鞋 · 完全复刻'],
   },
   {
-    title: '夏季亚麻系列 · 面料短片',
-    product: '亚麻衬衫',
-    image: apparelImage,
-    requirement:
-      '制作 15 秒亚麻衬衫短片，采用自然光与面料特写，缩短开场，保留衣物纹理和松弛的穿搭氛围。',
+    status: 'producing',
+    creator: '小王',
+    producer: 'me',
+    products: [
+      { styleNo: 'SDLS26012W', color: 'Beige', image: apparelImage },
+      { styleNo: 'SDFA24014W', color: 'White' },
+    ],
+    due: -2,
+    description: '制作亚麻衬衫面料短片，采用自然光与面料特写，缩短开场，保留松弛的穿搭氛围。',
+    fields: {
+      country: 'GB',
+      deliveryType: 'raw_footage',
+      platform: 'Instagram',
+      productionMethod: 'live',
+    },
     conversations: ['夏季亚麻系列广告', '亚麻衬衫二剪'],
   },
   {
-    title: '秋季新品 · 穿搭企划',
-    product: '奶油色针织衫',
-    image: apparelImage,
-    requirement: '为秋季针织新品制作上新短片，展示柔软面料、日常穿搭与门店陈列，整体色调温暖自然。',
-    conversations: ['小王 · 秋季新品短片', '治理者 · 秋冬企划样片', '治理者 · 门店陈列参考'],
+    status: 'producing',
+    creator: 'me',
+    producer: '小王',
+    products: [{ styleNo: 'SDKB2307W', color: 'Brown', image: apparelImage }],
+    due: 7,
+    description: '为秋季新品制作上新短片，展示柔软面料、日常穿搭与门店陈列，整体色调温暖自然。',
+    fields: { country: 'DE', deliveryType: 'remix', platform: 'Amazon', durationSeconds: 30 },
+    conversations: ['小王 · 秋季新品短片', '小王 · 通勤鞋开箱'],
   },
   {
-    title: '新品服装 · 分镜方案',
-    product: '针织与亚麻服装',
-    image: apparelImage,
-    requirement:
-      '根据商品参考图先整理 8 个镜头的文字分镜，明确景别、运镜和面料细节，确认方案后再生成镜头图片。',
+    status: 'delivered',
+    creator: 'me',
+    producer: 'governor',
+    products: [{ styleNo: 'NMUMHB2505', color: 'Grey', image: backpackImage }],
+    due: 1,
+    description: '秋冬企划样片，先出门店陈列参考，再出 20 秒竖屏成片。',
+    fields: { platform: 'TikTok', durationSeconds: 20 },
+    conversations: ['治理者 · 秋冬企划样片', '治理者 · 门店陈列参考'],
+  },
+  {
+    status: 'producing',
+    creator: 'governor',
+    producer: 'me',
+    products: [{ styleNo: 'SBWS2510M', color: 'Navy' }],
+    due: 12,
+    description: '根据商品参考图先整理 8 个镜头的文字分镜，明确景别、运镜和面料细节。',
+    fields: { deliveryType: 're_edit', platform: 'YouTube' },
     conversations: ['无图分镜草稿'],
   },
   {
-    title: '通勤背包 · 城市宣传片',
-    product: '黑色通勤背包',
-    image: backpackImage,
-    requirement:
-      '用白天通勤与城市夜景展示背包的大容量和防泼水细节，先确认分镜节奏，再制作 15 秒竖屏短片。',
+    status: 'delivered',
+    creator: '周宁',
+    producer: 'me',
+    products: [{ styleNo: 'DWUMSB2520', color: 'Black', image: backpackImage }],
+    due: -1,
+    description: '用白天通勤与城市夜景展示背包的大容量和防泼水细节，制作 15 秒竖屏短片。',
+    fields: { platform: 'TikTok', durationSeconds: 15 },
     conversations: ['夜景延时素材生成', '通勤背包短视频', '产品宣传片 · 分镜生成中'],
   },
+  {
+    status: 'submitted',
+    creator: 'governor',
+    products: [{ styleNo: 'SDPU26016W', color: 'Pink' }],
+    due: 10,
+    description: '春季粉色系上新，突出鞋面材质与上脚效果。',
+    fields: { platform: '抖音', country: 'CN' },
+  },
+  {
+    status: 'submitted',
+    creator: '小王',
+    products: [
+      { styleNo: 'SDLS26012W', color: 'Black', image: apparelImage },
+      { styleNo: 'SDFA24014W', color: 'Beige', image: apparelImage },
+      { styleNo: 'NMUMHB2505', color: 'Olive' },
+    ],
+    due: 5,
+    description: '三款合拍一条穿搭合集，每款各占一段，结尾放全家福。',
+    fields: { deliveryType: 'remix', platform: 'Facebook', durationSeconds: 45 },
+  },
+  {
+    status: 'submitted',
+    creator: 'me',
+    products: [{ styleNo: 'SBLS2407M', color: 'Tan', image: loafersImage }],
+    due: 4,
+    description: '浅棕色乐福鞋的通勤穿搭短片。',
+    fields: { platform: 'TikTok', country: 'CA', durationSeconds: 15 },
+  },
+  {
+    status: 'withdrawn',
+    creator: 'me',
+    products: [{ styleNo: 'SDKB2307W', color: 'Black' }],
+    due: 2,
+    description: '靴款雪地实拍，因档期取消。',
+    fields: { productionMethod: 'live', country: 'JP' },
+  },
+  {
+    status: 'withdrawn',
+    creator: '孙悦',
+    products: [{ styleNo: 'SDPU26016W', color: 'White', image: loafersImage }],
+    due: 6,
+    description: '大促预热素材，活动取消后撤回。',
+    fields: { deliveryType: 'raw_footage', platform: '官网' },
+  },
+  {
+    status: 'delivered',
+    creator: 'me',
+    producer: '周宁',
+    products: [{ styleNo: 'DWUMSB2520', color: 'Grey' }],
+    due: -5,
+    description: '背包开箱素材，三条 10 秒。',
+    fields: { deliveryType: 'raw_footage', durationSeconds: 10 },
+  },
+  {
+    status: 'producing',
+    creator: '孙悦',
+    producer: '周宁',
+    products: [{ styleNo: 'SBWS2510M', color: 'Grey', image: loafersImage }],
+    due: 8,
+    description: '商务鞋款的场景短片，办公室与通勤两个场景。',
+    fields: { platform: 'Amazon', country: 'FR' },
+  },
+  { status: 'draft', creator: 'me', products: [{ styleNo: 'SDLS26012W', color: '' }] },
+  {
+    status: 'draft',
+    creator: 'me',
+    products: [
+      { styleNo: 'NMUMHB2505', color: 'Black', image: backpackImage },
+      { styleNo: 'DWUMSB2520', color: '' },
+    ],
+    due: 9,
+    description: '户外系列的组合短片，还在整理参考。',
+    fields: { platform: 'TikTok' },
+  },
+  { status: 'draft', creator: 'governor', products: [{ styleNo: 'SBLS2407M', color: 'Black' }] },
 ]
 
+const DAY = 86_400_000
+
+const dateAfter = (days: number) => {
+  const day = new Date(Date.now() + days * DAY)
+  return [
+    day.getFullYear(),
+    String(day.getMonth() + 1).padStart(2, '0'),
+    String(day.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+const accountOf = (person: Person) => {
+  if (person === 'me') return mockAuthUser
+  if (person === 'governor') return mockGovernor
+  const user = mockUsers.find((one) => one.displayName === person)
+  if (user === undefined) throw new Error(`演示需求单找不到用户「${person}」`)
+  return user
+}
+
+/** 演示需求单：五种状态、有图没图、多款商品、不同下单人和制作人都有；进行中和已交付的单挂上制作人的已有对话。 */
 export function seedDemoTasks(conversations: readonly MockConversation[]) {
+  const absolute = (image: string) => new URL(image, window.location.origin).href
+  setMockStyleCover('SDFA24014W', absolute(apparelImage))
+  setMockStyleCover('SDPU26016W', absolute(loafersImage))
+  setMockStyleCover('DWUMSB2520', absolute(backpackImage))
+
   for (const [index, demo] of DEMO_TASKS.entries()) {
-    const attempts = demo.conversations.map((title) => {
-      const conversation = conversations.find((one) => one.title === title)
-      if (!conversation) {
-        throw new Error(`演示需求单「${demo.title}」找不到要关联的对话「${title}」`)
-      }
-      return conversation
+    const creator = mockTaskUser(accountOf(demo.creator))
+    const createdAt = new Date(Date.now() - (DEMO_TASKS.length - index) * DAY)
+    const task: MockTask = addMockTask('', {
+      claimedAt: null,
+      createdAt: createdAt.toISOString(),
+      creator,
+      deadline: demo.due === undefined ? null : dateAfter(demo.due),
+      description: demo.description ?? '',
+      events: [{ at: createdAt.toISOString(), kind: 'saved', user: creator }],
+      producer: null,
+      products: demo.products.map((item) => ({
+        brand: null,
+        color: item.color,
+        coverUrl: null,
+        ct: null,
+        imageUrls: item.image === undefined ? [] : [absolute(item.image)],
+        styleNo: item.styleNo,
+      })),
+      status: 'draft',
+      submittedAt: null,
+      updatedAt: createdAt.toISOString(),
+      ...demo.fields,
     })
-    const task = addMockTask(demo.title)
-    task.creatorUserId = mockGovernor.id
-    task.status = 'confirmed'
-    task.assigneeUserIds = [...new Set(attempts.map((conversation) => conversation.ownerUserId))]
-    task.createdAt = new Date(Date.now() - 7 * 86400_000 - index * 60_000).toISOString()
-    task.updatedAt = task.createdAt
-    task.inputs.creative_requirement = demo.requirement
-    task.inputs.video_spec = {
-      platform: 'douyin',
-      video_type: 'product_showcase',
-      content_type: 'short_video',
-      resolution: '1080p',
-      aspect_ratio: '9:16',
-      duration_seconds: 15,
+    task.title = null
+    if (demo.status === 'draft') continue
+
+    submitMockTask(task, creator, createdAt)
+    const later = (hours: number) => new Date(createdAt.getTime() + hours * 3600_000).toISOString()
+    if (demo.status === 'withdrawn') {
+      Object.assign(task, { status: 'withdrawn', updatedAt: later(2), withdrawnAt: later(2) })
+      task.events.unshift({ at: later(2), kind: 'withdrawn', user: creator })
     }
-    task.inputs.products = [
-      {
-        style_no: `DEMO-${index + 1}`,
-        name: demo.product,
-        brand: '',
-        category: '',
-        color_name: '',
-        image_oss_urls: [new URL(demo.image, window.location.origin).href],
-      },
-    ]
-    for (const conversation of attempts) {
-      conversation.taskId = task.id
-      conversation.lastRunId ??= `demo-run-${conversation.id}`
-      if (!conversation.activity.busy && conversation.activity.lastTurnReason === null) {
-        conversation.activity.lastTurnReason = 'completed'
+    if (demo.producer !== undefined) {
+      const producer = mockTaskUser(accountOf(demo.producer))
+      Object.assign(task, {
+        claimedAt: later(3),
+        producer,
+        status: 'producing',
+        updatedAt: later(3),
+      })
+      task.events.unshift({ at: later(3), kind: 'claimed', user: producer })
+      if (demo.status === 'delivered') {
+        Object.assign(task, {
+          deliveredAt: later(20),
+          deliveryUrl: `https://drive.example.com/deliveries/${task.number}`,
+          status: 'delivered',
+          updatedAt: later(20),
+        })
+        task.events.unshift({ at: later(20), kind: 'delivered', user: producer })
       }
+    }
+    attach(task, demo.conversations ?? [], conversations)
+  }
+}
+
+function attach(
+  task: MockTask,
+  titles: readonly string[],
+  conversations: readonly MockConversation[],
+) {
+  for (const title of titles) {
+    const conversation = conversations.find((one) => one.title === title)
+    if (conversation === undefined) {
+      throw new Error(`演示需求单 #${task.number} 找不到要关联的对话「${title}」`)
+    }
+    if (conversation.ownerUserId !== task.producer?.id) {
+      throw new Error(`对话「${title}」的主人不是需求单 #${task.number} 的制作人`)
+    }
+    conversation.taskId = task.id
+    conversation.lastRunId ??= `demo-run-${conversation.id}`
+    if (!conversation.activity.busy && conversation.activity.lastTurnReason === null) {
+      conversation.activity.lastTurnReason = 'completed'
     }
   }
 }
