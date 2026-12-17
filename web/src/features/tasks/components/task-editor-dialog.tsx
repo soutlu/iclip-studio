@@ -14,6 +14,7 @@ import { InlineAlert } from '@/shared/ui/inline-alert'
 import { toast } from '@/shared/ui/toast'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import {
+  copiedTaskFormOf,
   emptyProduct,
   emptyTaskForm,
   MAX_PRODUCTS,
@@ -37,26 +38,40 @@ type TaskEditorDialogProps = {
   onOpenChange: (open: boolean) => void
   /** 继续编辑的草稿；不给就是新建。 */
   draft?: Task | undefined
+  /** 复制为新单：以这张单的下单字段为底新建，期望交付日不带；与 `draft` 不同时给。 */
+  source?: Task | undefined
 }
 
 /** 新建需求单或继续编辑草稿：存草稿，或存好后提交。 */
-export function TaskEditorDialog({ draft, onOpenChange, open }: TaskEditorDialogProps) {
+export function TaskEditorDialog({ draft, onOpenChange, open, source }: TaskEditorDialogProps) {
   const title = draft === undefined ? '新建需求单' : '编辑草稿'
   return (
     <DialogRoot onOpenChange={onOpenChange} open={open}>
       <DialogSurface aria-describedby={undefined} className="max-w-3xl">
         <DialogHeader className="border-b-0 pt-5 pb-2" closeLabel="关闭" title={title} />
         {/* 每次打开都是新的一份：新的客户端 id、没存过 */}
-        {open ? <TaskEditorForm draft={draft} onDone={() => onOpenChange(false)} /> : null}
+        {open ? (
+          <TaskEditorForm draft={draft} onDone={() => onOpenChange(false)} source={source} />
+        ) : null}
       </DialogSurface>
     </DialogRoot>
   )
 }
 
-function TaskEditorForm({ draft, onDone }: { draft: Task | undefined; onDone: () => void }) {
+type TaskEditorFormProps = {
+  draft: Task | undefined
+  source: Task | undefined
+  onDone: () => void
+}
+
+function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   const user = useUser().data
   const [form, setForm] = useState<TaskForm>(() =>
-    draft === undefined ? emptyTaskForm() : taskFormOf(draft),
+    draft !== undefined
+      ? taskFormOf(draft)
+      : source !== undefined
+        ? copiedTaskFormOf(source)
+        : emptyTaskForm(),
   )
   const [taskId] = useState(() => draft?.id ?? mintUuid())
   // 存过一次（建单成功或本来就是草稿）之后一律整体替换：同一个 id 再建单只会拿回原草稿，不会更新内容

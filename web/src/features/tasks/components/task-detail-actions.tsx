@@ -1,0 +1,297 @@
+import { useState } from 'react'
+import { errorMessageOf } from '@/shared/api/client'
+import type { IconName } from '@/shared/icons'
+import { Button } from '@/shared/ui/button'
+import { InlineAlert } from '@/shared/ui/inline-alert'
+import { MenuItem, MenuLabel, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
+import { toast } from '@/shared/ui/toast'
+import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
+import { taskActionsOf, type TaskAction } from '../task-actions'
+import { buildTaskCreationDraft, type TaskCreationStarter } from '../task-creation'
+import {
+  useClaimTask,
+  useDeleteTaskDraft,
+  useUnclaimTask,
+  useWithdrawTask,
+  useWithdrawTaskDelivery,
+  type Task,
+} from '../tasks.api'
+import { TaskConfirmDialog } from './task-confirm-dialog'
+import { TaskDeliverDialog } from './task-deliver-dialog'
+import { TaskEditorDialog } from './task-editor-dialog'
+
+type ButtonVariant = 'inverted' | 'outlined' | 'ghost'
+
+const ACTION_LOOKS = {
+  deleteDraft: { icon: 'delete', label: '删除草稿' },
+  withdraw: { icon: 'undo', label: '撤回需求' },
+  unclaim: { icon: 'undo', label: '放弃认领' },
+  withdrawDelivery: { icon: 'undo', label: '撤回交付' },
+  edit: { icon: 'edit', label: '继续编辑' },
+  duplicate: { icon: 'copy', label: '复制为新单' },
+  claim: { icon: 'user', label: '认领需求' },
+  startCreation: { icon: 'sparkles', label: '开始创作' },
+  deliver: { icon: 'check', label: '提交交付物' },
+  openDelivery: { icon: 'external', label: '打开交付链接' },
+} satisfies Record<TaskAction, { icon: IconName; label: string }>
+
+type ConfirmKind = 'withdraw' | 'deleteDraft' | 'unclaim' | 'withdrawDelivery'
+
+const CONFIRMS = {
+  withdraw: {
+    title: (number: number) => `撤回需求 #${number}？`,
+    message: '撤回后，该需求会停止处理。需要重新提交时可以复制为新单。',
+    confirmLabel: '确认撤回',
+    danger: true,
+    done: '已撤回需求',
+    failed: '撤回需求单失败',
+  },
+  deleteDraft: {
+    title: () => '删除草稿？',
+    message: '删除后无法恢复这份草稿。',
+    confirmLabel: '删除',
+    danger: true,
+    done: '已删除草稿',
+    failed: '删除草稿失败',
+  },
+  unclaim: {
+    title: (number: number) => `放弃认领 #${number}？`,
+    message: '放弃后，需求单将回到待认领，已关联的对话会保留。',
+    confirmLabel: '确认放弃',
+    danger: false,
+    done: '已放弃认领',
+    failed: '放弃认领失败',
+  },
+  withdrawDelivery: {
+    title: (number: number) => `撤回交付 #${number}？`,
+    message: '撤回后，需求单回到进行中，交付链接会清空。',
+    confirmLabel: '确认撤回',
+    danger: false,
+    done: '已撤回交付',
+    failed: '撤回交付失败',
+  },
+} satisfies Record<ConfirmKind, unknown>
+
+const isConfirmKind = (action: TaskAction): action is ConfirmKind => action in CONFIRMS
+
+type TaskDetailActionsProps = {
+  task: Task
+  userId: string | null
+  canWrite: boolean
+  /** 有 `agent:run` 才能开始创作。 */
+  canRun: boolean
+  creation: TaskCreationStarter
+  /** 草稿删掉之后回到列表。 */
+  onDeleted: () => void
+}
+
+/** 详情底部的动作条，按角色和状态给按钮；没有按钮时整条不显示。 */
+export function TaskDetailActions({
+  canRun,
+  canWrite,
+  creation,
+  onDeleted,
+  task,
+  userId,
+}: TaskDetailActionsProps) {
+  const actions = taskActionsOf(task, userId, canWrite)
+  const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
+  const [delivering, setDelivering] = useState(false)
+  const [editor, setEditor] = useState<{ mode: 'edit' | 'duplicate'; open: boolean } | null>(null)
+  const claim = useClaimTask()
+  const withdraw = useWithdrawTask()
+  const remove = useDeleteTaskDraft()
+  const unclaim = useUnclaimTask()
+  const withdrawDelivery = useWithdrawTaskDelivery()
+  const confirming = {
+    deleteDraft: remove.isPending,
+    unclaim: unclaim.isPending,
+    withdraw: withdraw.isPending,
+    withdrawDelivery: withdrawDelivery.isPending,
+  }
+
+  if (actions.secondary.length === 0 && actions.primary.length === 0) return null
+
+  const runConfirmed = (kind: ConfirmKind) => {
+    const { done, failed } = CONFIRMS[kind]
+    const options = {
+      onError: (cause: Error) => {
+        setConfirm(null)
+        toast.error(errorMessageOf(cause, failed))
+      },
+      onSuccess: () => {
+        setConfirm(null)
+        toast.success(done)
+        if (kind === 'deleteDraft') onDeleted()
+      },
+    }
+    if (kind === 'withdraw') withdraw.mutate(task.id, options)
+    else if (kind === 'deleteDraft') remove.mutate(task.id, options)
+    else if (kind === 'unclaim') unclaim.mutate(task.id, options)
+    else withdrawDelivery.mutate(task.id, options)
+  }
+
+  const trigger = (action: TaskAction) => {
+    if (isConfirmKind(action)) setConfirm(action)
+    else if (action === 'edit' || action === 'duplicate') setEditor({ mode: action, open: true })
+    else if (action === 'deliver') setDelivering(true)
+    else if (action === 'openDelivery' && task.deliveryUrl !== null) {
+      window.open(task.deliveryUrl, '_blank', 'noopener,noreferrer')
+    } else if (action === 'claim') {
+      claim.mutate(task.id, {
+        onError: (cause) => toast.error(errorMessageOf(cause, '认领失败')),
+        onSuccess: () => toast.success('已认领'),
+      })
+    }
+  }
+
+  const render = (action: TaskAction, variant: ButtonVariant) => {
+    if (action === 'startCreation') {
+      return (
+        <StartCreation
+          canRun={canRun}
+          creation={creation}
+          key={action}
+          task={task}
+          variant={variant}
+        />
+      )
+    }
+    const look = ACTION_LOOKS[action]
+    return (
+      <Button
+        key={action}
+        leadingIcon={look.icon}
+        loading={action === 'claim' && claim.isPending}
+        onClick={() => trigger(action)}
+        size="md"
+        variant={variant}
+      >
+        {look.label}
+      </Button>
+    )
+  }
+
+  const confirmLook = confirm === null ? null : CONFIRMS[confirm]
+  return (
+    <footer aria-label="需求单操作" className="shrink-0 border-t border-hairline">
+      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-4 py-3 sm:px-6">
+        {actions.secondary.length > 0 ? (
+          <div className="-ml-4 flex items-center gap-1">
+            {actions.secondary.map((action) => render(action, 'ghost'))}
+          </div>
+        ) : null}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {actions.primary.map((action, index) =>
+            render(action, index === actions.primary.length - 1 ? 'inverted' : 'outlined'),
+          )}
+        </div>
+      </div>
+
+      {confirm === null || confirmLook === null ? null : (
+        <TaskConfirmDialog
+          confirmLabel={confirmLook.confirmLabel}
+          danger={confirmLook.danger}
+          message={confirmLook.message}
+          onConfirm={() => runConfirmed(confirm)}
+          onOpenChange={(open) => {
+            if (!open) setConfirm(null)
+          }}
+          open
+          pending={confirming[confirm]}
+          title={confirmLook.title(task.number)}
+        />
+      )}
+      {actions.primary.includes('deliver') ? (
+        <TaskDeliverDialog onOpenChange={setDelivering} open={delivering} task={task} />
+      ) : null}
+      {editor === null ? null : (
+        <TaskEditorDialog
+          draft={editor.mode === 'edit' ? task : undefined}
+          onOpenChange={(open) => setEditor({ ...editor, open })}
+          open={editor.open}
+          source={editor.mode === 'duplicate' ? task : undefined}
+        />
+      )}
+    </footer>
+  )
+}
+
+type StartCreationProps = {
+  task: Task
+  canRun: boolean
+  creation: TaskCreationStarter
+  variant: ButtonVariant
+}
+
+/** 开始创作：选一个 Agent，用这张单的文字和全部产品图新开一段对话。 */
+function StartCreation({ canRun, creation, task, variant }: StartCreationProps) {
+  const [starting, setStarting] = useState(false)
+  const { agents } = creation
+  if (!canRun) {
+    // 原生 disabled 的按钮收不到指针事件，提示出不来；用 aria-disabled 并吞掉点击
+    return (
+      <TooltipRoot>
+        <TooltipTrigger asChild>
+          <Button
+            aria-disabled
+            leadingIcon="sparkles"
+            onClick={(event) => event.preventDefault()}
+            size="md"
+            variant={variant}
+          >
+            开始创作
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>当前账号没有运行任务的权限</TooltipContent>
+      </TooltipRoot>
+    )
+  }
+
+  const start = async (agentId: string) => {
+    setStarting(true)
+    try {
+      await creation.start(buildTaskCreationDraft(task), agentId)
+    } catch (cause) {
+      toast.error(errorMessageOf(cause, '开始创作失败'))
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return (
+    <MenuRoot>
+      <MenuTrigger asChild>
+        <Button leadingIcon="sparkles" loading={starting} size="md" variant={variant}>
+          开始创作
+        </Button>
+      </MenuTrigger>
+      <MenuSurface align="end" className="max-w-72" side="top">
+        <MenuLabel>选择 Agent</MenuLabel>
+        {agents.pending ? (
+          <p className="px-2 py-1.5 text-body-sm text-on-surface-variant" role="status">
+            正在读取 Agent…
+          </p>
+        ) : agents.error !== null ? (
+          <>
+            <InlineAlert
+              className="px-2 py-1.5"
+              message={errorMessageOf(agents.error, '读取 Agent 列表失败')}
+            />
+            <MenuItem onSelect={agents.retry}>重新读取</MenuItem>
+          </>
+        ) : agents.items !== undefined && agents.items.length > 0 ? (
+          agents.items.map((agent) => (
+            <MenuItem icon="agent" key={agent.id} onSelect={() => void start(agent.id)}>
+              {agent.name}
+            </MenuItem>
+          ))
+        ) : (
+          <p className="px-2 py-1.5 text-body-sm text-on-surface-variant" role="status">
+            暂无可用 Agent
+          </p>
+        )}
+      </MenuSurface>
+    </MenuRoot>
+  )
+}

@@ -62,6 +62,12 @@ const RULES = {
     wrongRole: '不能认领自己提交的需求单',
     wrongStatus: '需求单不在待认领状态',
   },
+  unclaim: {
+    role: 'producer',
+    status: 'producing',
+    wrongRole: '只有制作人可以放弃认领',
+    wrongStatus: '只有进行中的需求单可以放弃认领',
+  },
   deliver: {
     role: 'producer',
     status: 'producing',
@@ -364,6 +370,20 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       const at = new Date().toISOString()
       Object.assign(task, { claimedAt: at, producer: me(), status: 'producing', updatedAt: at })
       task.events.unshift({ at, kind: 'claimed', user: me() })
+      return envelope(task)
+    }),
+
+    // 回到待认领；已挂的对话不动，处理记录里不再有认领那条
+    http.post('*/api/tasks/:taskId/unclaim', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.unclaim)
+      if (error) return error
+      Object.assign(task, {
+        claimedAt: null,
+        producer: null,
+        status: 'submitted',
+        updatedAt: new Date().toISOString(),
+      })
+      task.events = task.events.filter((event) => event.kind !== 'claimed')
       return envelope(task)
     }),
 

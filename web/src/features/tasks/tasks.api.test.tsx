@@ -6,6 +6,7 @@ import { errorMessageOf } from '@/shared/api/client'
 import { loginAs, mockAuthUser, mockGovernor } from '@/testing/mocks/handlers'
 import { renderWithProviders } from '@/testing/render'
 import { TasksRoute } from './components/tasks-route'
+import type { TaskCreationStarter } from './task-creation'
 import { TASK_STATUS_LABELS } from './task-labels'
 import {
   DEFAULT_TASK_LIST,
@@ -36,7 +37,12 @@ const body = (overrides: Partial<TaskCreateIn> = {}) => ({
   ...overrides,
 })
 
-// 详情页还没做：列表照常挂出，动作先用按钮代替详情里的操作
+const noCreation: TaskCreationStarter = {
+  agents: { error: null, items: [], pending: false, retry: () => {} },
+  start: () => Promise.resolve(),
+}
+
+// 列表照常挂出，各动作直接用按钮调，看列表、单数与缓存跟着变；详情里的按钮另有测试
 function Harness() {
   const [list, setList] = useState(DEFAULT_TASK_LIST)
   const [result, setResult] = useState('')
@@ -68,7 +74,15 @@ function Harness() {
   }
   return (
     <>
-      <TasksRoute list={list} onListChange={setList} onOpenTask={() => {}} />
+      <TasksRoute
+        creation={noCreation}
+        detail={null}
+        list={list}
+        onDetailChange={() => {}}
+        onListChange={setList}
+        onOpenTask={() => {}}
+        relatedContent={() => null}
+      />
       {Object.entries(actions).map(([label, run]) => (
         <button
           key={label}

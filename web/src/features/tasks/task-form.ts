@@ -94,6 +94,9 @@ export const taskFormOf = (task: Task): TaskForm => ({
   referenceUrls: task.referenceUrls.map((url) => emptyLink(url)),
 })
 
+/** 复制为新单的初值：下单字段照抄，期望交付日由下单人重新选。 */
+export const copiedTaskFormOf = (task: Task): TaskForm => ({ ...taskFormOf(task), deadline: null })
+
 const filledLinks = (rows: readonly LinkForm[]) =>
   [...new Set(rows.map((row) => row.url.trim()))].filter((url) => url !== '')
 
@@ -113,8 +116,10 @@ export const taskBodyOf = (form: TaskForm): TaskDraftIn => ({
   referenceUrls: filledLinks(form.referenceUrls),
 })
 
+export const HTTP_URL_ERROR = '请填写 http 或 https 开头的链接'
+
 // 同后端 is_http_url：不含空白、http 或 https、有主机名
-const isHttpUrl = (value: string) => {
+export const isHttpUrl = (value: string) => {
   if (/\s/.test(value)) return false
   try {
     const url = new URL(value)
@@ -161,7 +166,7 @@ export const validateTaskForm = (
     }),
     referenceUrls: form.referenceUrls.map((row) => {
       const url = row.url.trim()
-      return url === '' || isHttpUrl(url) ? undefined : '请填写 http 或 https 开头的链接'
+      return url === '' || isHttpUrl(url) ? undefined : HTTP_URL_ERROR
     }),
   }
   const duration = durationError(form.duration)

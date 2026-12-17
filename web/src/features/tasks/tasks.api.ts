@@ -7,7 +7,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import type { z } from 'zod'
-import { apiFetch } from '@/shared/api/client'
+import { ApiError, apiFetch } from '@/shared/api/client'
 import {
   zCatalogStyleOut,
   zDeleteTaskTasksTaskIdDeleteResponse,
@@ -135,9 +135,15 @@ export const useTaskFilterOptions = (scope: TaskScope, enabled: boolean) =>
     queryKey: tasksQueryKeys.filterOptions(scope),
   })
 
-export const useTask = (taskId: string | null) =>
+/** 不存在或是别人的草稿时后端答 404，前端统一当「看不到」处理。 */
+export const isTaskMissing = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 404
+
+/** 读一张单；`placeholder`（列表里已有的同一张）在读回来之前先顶上。 */
+export const useTask = (taskId: string | null, placeholder?: Task) =>
   useQuery({
     enabled: taskId !== null,
+    ...(placeholder === undefined ? {} : { placeholderData: placeholder }),
     queryFn: ({ signal }) =>
       apiFetch(taskPath(taskId ?? ''), taskSchema, {
         cache: 'no-store',
@@ -145,6 +151,8 @@ export const useTask = (taskId: string | null) =>
         signal,
       }),
     queryKey: tasksQueryKeys.detail(taskId ?? ''),
+    // 看不到的单重试也还是看不到
+    retry: (failures, error) => !isTaskMissing(error) && failures < 1,
   })
 
 /** 按 id 取看得到的单，不分页；看不到的直接不在结果里。 */
@@ -206,6 +214,8 @@ const useTaskMutation = <TVariables>(mutationFn: (variables: TVariables) => Prom
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
+    // 失败多半是单已被别人改过（先被认领、已撤回……），同样刷新，界面跟上后端
+    onError: () => refreshTasks(queryClient),
     onSuccess: (task) => {
       queryClient.setQueryData(tasksQueryKeys.detail(task.id), task)
       refreshTasks(queryClient)
@@ -261,6 +271,10 @@ export const useWithdrawTask = () =>
 /** 制作人撤回交付：已交付 → 进行中，交付链接清空。 */
 export const useWithdrawTaskDelivery = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败'))
+
+/** 制作人放弃认领：进行中 → 待认领，制作人清空，已挂的对话保留。 */
+export const useUnclaimTask = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/unclaim`, '放弃认领失败'))
 
 /** 制作人在进行中整组替换第 `position` 款（从 0 数）的产品图，可以清空。 */
 export const useReplaceTaskProductImages = () =>

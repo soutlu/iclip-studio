@@ -20,6 +20,24 @@ export const PRODUCTION_METHOD_LABELS = {
   live: '实拍',
 } satisfies Record<Task['productionMethod'], string>
 
+/** 处理记录里每种动态的说法。 */
+export const TASK_EVENT_LABELS = {
+  saved: '保存草稿',
+  submitted: '提交需求',
+  claimed: '认领需求',
+  delivered: '完成交付',
+  withdrawn: '需求已撤回',
+} satisfies Record<Task['events'][number]['kind'], string>
+
+/** 详情的三个页签；「关联对话」只在有制作人时出现。 */
+export const TASK_DETAIL_TAB_LABELS = {
+  progress: '处理进度',
+  info: '需求信息',
+  conversations: '关联对话',
+} as const
+
+export type TaskDetailTab = keyof typeof TASK_DETAIL_TAB_LABELS
+
 /** 页签与两个独立视图的名字。 */
 export const TASK_SCOPE_LABELS = {
   all: '全部',

@@ -1,9 +1,10 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
-import { TASK_SCOPE_LABELS } from '../task-labels'
+import type { TaskCreationStarter } from '../task-creation'
+import { TASK_SCOPE_LABELS, type TaskDetailTab } from '../task-labels'
 import {
   DEFAULT_TASK_LIST,
   useTaskCounts,
@@ -12,6 +13,7 @@ import {
   type TaskListQuery,
   type TaskScope,
 } from '../tasks.api'
+import { TaskDetail } from './task-detail'
 import { TaskEditorDialog } from './task-editor-dialog'
 import { TaskList } from './task-list'
 import { TaskListToolbar } from './task-list-toolbar'
@@ -20,17 +22,39 @@ import { TaskSearchBox } from './task-search-box'
 const TABS = ['all', 'mine', 'claimed', 'queue'] as const satisfies readonly TaskScope[]
 const VIEWS = ['drafts', 'deliveries'] as const satisfies readonly TaskScope[]
 
+/** 打开着的那张单和它的页签。 */
+export type TaskDetailState = { taskId: string; tab: TaskDetailTab }
+
 type TasksRouteProps = {
   list: TaskListQuery
   onListChange: (next: TaskListQuery) => void
+  /** 从列表打开一张单。 */
   onOpenTask: (taskId: string) => void
+  detail: TaskDetailState | null
+  /** 详情里换单、换页签或关掉（null）。 */
+  onDetailChange: (next: TaskDetailState | null) => void
+  creation: TaskCreationStarter
+  /** 「关联对话」页签的内容，由路由层给。 */
+  relatedContent: (taskId: string) => ReactNode
 }
 
-export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) {
+export function TasksRoute({
+  creation,
+  detail,
+  list,
+  onDetailChange,
+  onListChange,
+  onOpenTask,
+  relatedContent,
+}: TasksRouteProps) {
   const scrollRef = useRef<HTMLElement>(null)
   const getScrollElement = useCallback(() => scrollRef.current, [])
   const counts = useTaskCounts()
   const query = useTaskList(list)
+  // 上一条 / 下一条按列表已加载的顺序走；单不在已加载的列表里时两头都不能走
+  const loaded = query.data?.pages.flatMap((page) => page.items) ?? []
+  const at = detail === null ? -1 : loaded.findIndex((task) => task.id === detail.taskId)
+  const neighbor = (offset: number) => (at < 0 ? null : (loaded[at + offset]?.id ?? null))
   // 查看者只读：不建单，也没有草稿和交付物
   const canWrite = hasPermission(useUser().data, PERMISSION.tasksWrite)
   const [creating, setCreating] = useState(false)
@@ -48,8 +72,16 @@ export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) 
     list.status !== null
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
-      <div className="mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-4 pt-12 sm:px-(--layout-list-page-gutter)">
+    <main className="relative flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
+      {/* 详情盖在列表上面，列表不卸载：返回时页签、筛选与滚动位置都还在 */}
+      <div
+        aria-hidden={detail === null ? undefined : true}
+        className={cn(
+          'mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-4 pt-12 sm:px-(--layout-list-page-gutter)',
+          detail !== null && 'invisible',
+        )}
+        inert={detail !== null}
+      >
         <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pb-4">
           <h1 className="text-headline-lg font-semibold text-on-surface">
             {inView ? TASK_SCOPE_LABELS[list.scope] : '需求单'}
@@ -155,6 +187,20 @@ export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) 
           </footer>
         ) : null}
       </div>
+      {detail === null ? null : (
+        <TaskDetail
+          creation={creation}
+          listed={at < 0 ? undefined : loaded[at]}
+          nextId={neighbor(1)}
+          onClose={() => onDetailChange(null)}
+          onStep={(taskId) => onDetailChange({ ...detail, taskId })}
+          onTabChange={(tab) => onDetailChange({ ...detail, tab })}
+          previousId={neighbor(-1)}
+          relatedContent={relatedContent}
+          tab={detail.tab}
+          taskId={detail.taskId}
+        />
+      )}
       {canWrite ? <TaskEditorDialog onOpenChange={setCreating} open={creating} /> : null}
     </main>
   )

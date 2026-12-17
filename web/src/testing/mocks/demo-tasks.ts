@@ -172,6 +172,16 @@ const DEMO_TASKS: readonly DemoTask[] = [
     fields: { platform: 'TikTok' },
   },
   { status: 'draft', creator: 'governor', products: [{ styleNo: 'SBLS2407M', color: 'Black' }] },
+  // 测试用户既不是下单人也不是制作人的已交付单；排在最后，不改前面各单的编号
+  {
+    status: 'delivered',
+    creator: '孙悦',
+    producer: '小王',
+    products: [{ styleNo: 'SDFA24014W', color: 'Olive', image: loafersImage }],
+    due: -3,
+    description: '平底鞋的街拍穿搭混剪，节奏轻快，结尾给出价格信息。',
+    fields: { deliveryType: 'remix', platform: 'TikTok', country: 'GB', durationSeconds: 20 },
+  },
 ]
 
 const DAY = 86_400_000
