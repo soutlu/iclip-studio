@@ -81,7 +81,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     status: 'producing',
     creator: 'governor',
     producer: 'me',
-    products: [{ styleNo: 'SBWS2510M', color: 'Navy' }],
+    products: [{ styleNo: 'SBWS2510M', color: 'Navy', image: apparelImage }],
     due: 12,
     description: '根据商品参考图先整理 8 个镜头的文字分镜，明确景别、运镜和面料细节。',
     fields: { deliveryType: 're_edit', platform: 'YouTube' },

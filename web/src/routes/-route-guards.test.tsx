@@ -21,6 +21,7 @@ import {
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
+import { mockTaskOutput } from '@/testing/mocks/tasks'
 import { renderWithTooltip } from '@/testing/render'
 import { FakeSocket } from '@/testing/ws'
 import { conversationsReturnSearch } from './-conversations-return'
@@ -128,7 +129,7 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
         if (fail) return HttpResponse.json({ message: '失败' }, { status: 500 })
         const ids = new URL(request.url).searchParams.getAll('ids')
         if (ids.length > 0) batches.push(ids)
-        return HttpResponse.json({ items: [hist, recent], nextCursor: null })
+        return HttpResponse.json({ items: [hist, recent].map(mockTaskOutput), nextCursor: null })
       }),
     )
     const user = userEvent.setup({ delay: null })
