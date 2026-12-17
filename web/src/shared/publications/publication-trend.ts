@@ -3,6 +3,9 @@ import { niceTicks, type ChartModel, type ChartPoint } from '@/shared/ui/chart'
 import { METRICS, addedText, countText, dayParts, nextDay } from './publication-format'
 import type { MetricKey, PublicationDaily } from './publications.api'
 
+/** 趋势图看什么：`added` 每日新增（柱状），`total` 每天的累计值（折线）。 */
+export type TrendMode = 'added' | 'total'
+
 const dayLabel = (day: string) => {
   const { date, month } = dayParts(day)
   return `${month}月${date}日`
@@ -12,10 +15,15 @@ const dayLabel = (day: string) => {
 const localDay = (iso: string) => formatLocalDate(new Date(iso))
 
 /**
- * 按日新增柱状图的数据：第一份到最后一份快照之间按本机日期逐日排开，没有快照的日子留空；每格是较上一份快照的新增。
+ * 趋势图的数据：第一份到最后一份快照之间按本机日期逐日排开，没有快照的日子留空；给了 `days` 只留最后这么多天。
+ * 新增是较上一份快照的增量，累计是那一天的累计值；两种的悬停卡片都写出这一天的新增与累计。
  * 日期取每份快照读取时刻的本机日期（接口的 `day` 是按北京时间归日用的）；同一本机日期有两份时只画后一份。
  */
-export const trendModel = (daily: readonly PublicationDaily[], metric: MetricKey): ChartModel => {
+export const trendModel = (
+  daily: readonly PublicationDaily[],
+  metric: MetricKey,
+  { days, mode }: { mode: TrendMode; days?: number | undefined },
+): ChartModel => {
   const look = METRICS[metric]
   const byDay = new Map<string, { item: PublicationDaily; since: string | null }>()
   daily.forEach((item, index) => {
@@ -25,7 +33,7 @@ export const trendModel = (daily: readonly PublicationDaily[], metric: MetricKey
       since: previous === undefined ? null : localDay(previous.capturedAt),
     })
   })
-  const points: ChartPoint[] = []
+  const all: ChartPoint[] = []
   const firstItem = daily[0]
   const lastItem = daily.at(-1)
   const first = firstItem === undefined ? undefined : localDay(firstItem.capturedAt)
@@ -41,7 +49,7 @@ export const trendModel = (daily: readonly PublicationDaily[], metric: MetricKey
     const total = item?.values[metric]
     const since = found?.since ?? null
     const { date, month } = dayParts(day)
-    points.push({
+    all.push({
       inactive: false,
       key: day,
       line: null,
@@ -65,9 +73,11 @@ export const trendModel = (daily: readonly PublicationDaily[], metric: MetricKey
           : since === null
             ? `${dayLabel(day)}（发布以来）`
             : `${dayLabel(day)}（自 ${dayLabel(since)} 起）`,
-      value: added ?? null,
+      value: (mode === 'added' ? added : total) ?? null,
     })
   }
+  // 先按整段算好每格的标题再截取，截掉的日子仍能写进「自某天起」
+  const points = days === undefined ? all : all.slice(-days)
   const values = points.flatMap((point) => (point.value === null ? [] : [point.value]))
   const low = Math.min(0, ...values)
   const high = Math.max(0, ...values)
@@ -81,7 +91,7 @@ export const trendModel = (daily: readonly PublicationDaily[], metric: MetricKey
     hasLine: false,
     hasSlow: false,
     hourly: false,
-    kind: 'bar',
+    kind: mode === 'added' ? 'bar' : 'line',
     partColors: [],
     points,
     yTicks,

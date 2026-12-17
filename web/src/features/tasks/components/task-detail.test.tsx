@@ -740,7 +740,7 @@ describe('交付物的发布情况', () => {
 
   const rows = () => within(screen.getByRole('region', { name: '交付物' })).getAllByRole('listitem')
 
-  it('已发布有数据：时间与账号、打开链接、四项数据与较上一份的新增、数据截至；点一格切换趋势', async () => {
+  it('已发布有数据：时间与账号、打开链接、四项数据、更新时间；点一格换趋势，可切到累计', async () => {
     const task = deliveredWith('published', [
       {
         capturedAt: '2026-12-16T23:00:00Z',
@@ -765,37 +765,37 @@ describe('交付物的发布情况', () => {
     expect(link).toHaveAttribute('target', '_blank')
 
     const data = within(row).getByRole('group', { name: '发布数据' })
-    const cells = within(data)
-      .getAllByRole('button')
-      .map((cell) => cell.textContent)
-    expect(cells).toEqual(['播放160+60', '点赞12+2', '评论4', '分享暂无'])
-    expect(within(row).getByText(`数据截至 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
+    expect(Array.from(data.children, (cell) => cell.textContent)).toEqual([
+      '播放160',
+      '点赞12',
+      '评论4',
+      '分享暂无',
+    ])
+    // 没有值的不能点
+    expect(
+      within(data)
+        .getAllByRole('button')
+        .map((cell) => cell.textContent),
+    ).toEqual(['播放160', '点赞12', '评论4'])
+    expect(within(row).getByText(`更新于 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
 
-    expect(within(row).getByText('每日新增播放')).toBeVisible()
+    expect(within(row).getByText('播放趋势')).toBeVisible()
+    expect(within(row).getByRole('radio', { name: '新增' })).toBeChecked()
     await user.click(within(data).getByRole('button', { name: /^点赞/ }))
     expect(within(data).getByRole('button', { name: /^点赞/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(within(row).getByText('每日新增点赞')).toBeVisible()
+    expect(within(row).getByText('点赞趋势')).toBeVisible()
+    await user.click(within(row).getByRole('radio', { name: '累计' }))
+    expect(within(row).getByRole('img', { name: '累计点赞趋势' })).toBeInTheDocument()
 
     // 没有发布记录的版本保持原样
     expect(within(other).queryByText(/发布|打开/)).toBeNull()
   })
 
-  it('只有一份快照时不写新增', async () => {
-    const task = deliveredWith('published', [
-      { capturedAt: CAPTURED_AT, day: '2026-12-18', values: { views: 100 } },
-    ])
-    await openDetail(task)
-    const [row] = rows()
-    if (row === undefined) throw new Error('缺交付物行')
-    const data = await within(row).findByRole('group', { name: '发布数据' })
-    expect(within(data).getByRole('button', { name: /^播放/ })).toHaveTextContent(/^播放100$/)
-  })
-
   it.each([
-    ['已发布暂无数据', 'published', '已发布，暂无数据'],
+    ['已发布暂无数据', 'published', '暂无平台数据'],
     ['发布中', 'publishing', '正在发布到 TikTok…'],
     ['已排期', 'scheduled', `已排期 · ${momentLabel(SCHEDULED_AT)} · iris_1017_`],
     ['发布失败', 'failed', '发布失败：账号连接已断开'],
@@ -805,7 +805,7 @@ describe('交付物的发布情况', () => {
     if (row === undefined) throw new Error('缺交付物行')
     expect(await within(row).findByText(text)).toBeVisible()
     expect(within(row).queryByRole('group', { name: '发布数据' })).toBeNull()
-    expect(within(row).queryByText(/数据截至/)).toBeNull()
+    expect(within(row).queryByText(/更新于/)).toBeNull()
   })
 
   it.each([

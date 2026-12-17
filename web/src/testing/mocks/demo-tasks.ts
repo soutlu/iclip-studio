@@ -4,7 +4,7 @@ import backpackImage from './assets/backpack.webp'
 import loafersImage from './assets/loafers.webp'
 import type { MockConversation } from './conversations'
 import { mockAuthUser, mockGovernor, mockUsers } from './handlers'
-import { seedDemoPublication } from './publications'
+import { seedDemoPublication, type DemoPublication } from './publications'
 import {
   addMockTask,
   mockDelivery,
@@ -42,8 +42,8 @@ type DemoTask = {
   conversations?: readonly string[]
   /** 各版交付，按版本号升序；需求单的状态与最后一版的结论对得上。 */
   versions?: readonly DemoVersion[]
-  /** 验收通过的那一版已发布到 TikTok，带 7 天数据。 */
-  published?: boolean
+  /** 验收通过的那一版发布到 TikTok 的情况，见 `seedDemoPublication`。 */
+  publication?: DemoPublication
 }
 
 const DEMO_TASKS: readonly DemoTask[] = [
@@ -124,7 +124,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
       },
       { video: { ext: '.mp4', seconds: 15, mb: 41.2 }, outcome: 'accepted' },
     ],
-    published: true,
+    publication: 'data',
   },
   {
     status: 'submitted',
@@ -229,6 +229,40 @@ const DEMO_TASKS: readonly DemoTask[] = [
     fields: { deliveryType: 'remix', platform: 'TikTok', country: 'GB', durationSeconds: 20 },
     versions: [{ link: true }],
   },
+  // 以下三张已验收、投放 TikTok，演示发布的其余情况；接在最后，不改前面各单的编号
+  {
+    status: 'accepted',
+    creator: 'governor',
+    producer: 'me',
+    products: [{ styleNo: 'DWUMSB2520', color: 'Ivory', image: backpackImage }],
+    due: -6,
+    description: '雪地实拍的背包户外短片，保留自然光。',
+    fields: { platform: 'TikTok', country: 'CA', productionMethod: 'live', durationSeconds: 15 },
+    versions: [{ video: { ext: '.mp4', seconds: 14, mb: 33.1 }, outcome: 'accepted' }],
+    publication: 'partial',
+  },
+  {
+    status: 'accepted',
+    creator: 'me',
+    producer: '周宁',
+    products: [{ styleNo: 'SDFA24014W', color: 'Beige', image: loafersImage }],
+    due: -1,
+    description: '芭蕾平底鞋的斑马线街拍，保留自然步态。',
+    fields: { platform: 'TikTok', productionMethod: 'live', durationSeconds: 15 },
+    versions: [{ video: { ext: '.mp4', seconds: 14, mb: 29.7 }, outcome: 'accepted' }],
+    publication: 'pending',
+  },
+  {
+    status: 'accepted',
+    creator: 'me',
+    producer: 'governor',
+    products: [{ styleNo: 'SBWS2510M', color: 'Black', image: apparelImage }],
+    due: -2,
+    description: '商务鞋款的通勤穿搭短片，突出鞋面光泽。',
+    fields: { platform: 'TikTok', durationSeconds: 15 },
+    versions: [{ video: { ext: '.mp4', seconds: 15, mb: 35.2 }, outcome: 'accepted' }],
+    publication: 'failed',
+  },
 ]
 
 const DAY = 86_400_000
@@ -252,7 +286,7 @@ const accountOf = (person: Person) => {
 
 /**
  * 演示需求单：各种状态、有图没图、多款商品、不同下单人和制作人都有；交付过的单带各版交付与结论，标了
- * `published` 的单验收通过的那一版已发布；进行中和交付过的单挂上制作人的已有对话。
+ * `publication` 的单验收通过的那一版按它记一条发布；进行中和交付过的单挂上制作人的已有对话。
  */
 export function seedDemoTasks(conversations: readonly MockConversation[]) {
   const absolute = (image: string) => new URL(image, window.location.origin).href
@@ -337,7 +371,17 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
           status: demo.status,
           updatedAt: last.resolvedAt ?? last.deliveredAt,
         })
-        if (demo.published === true) seedDemoPublication({ deliveryId: last.id, taskId: task.id })
+        if (demo.publication !== undefined) {
+          if (last.outcome !== 'accepted' || last.resolvedAt === null) {
+            throw new Error(`演示需求单 #${task.number} 的发布要挂在验收通过的版本上`)
+          }
+          seedDemoPublication({
+            acceptedAt: last.resolvedAt,
+            deliveryId: last.id,
+            kind: demo.publication,
+            taskId: task.id,
+          })
+        }
       }
     }
     attach(task, demo.conversations ?? [], conversations)

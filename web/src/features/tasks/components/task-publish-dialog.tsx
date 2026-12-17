@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import { Icon } from '@/shared/icons'
+import { Icon, type IconName } from '@/shared/icons'
 import { formatLocalDate, parseLocalDate } from '@/shared/lib/date-range'
 import { cn } from '@/shared/lib/utils'
 import {
@@ -20,23 +20,25 @@ import {
 } from '@/shared/ui/dialog'
 import { Input, Textarea } from '@/shared/ui/field'
 import { InlineAlert } from '@/shared/ui/inline-alert'
-import { videoMetaText } from '@/shared/ui/media-preview'
 import { MenuRadioGroup, MenuRadioItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { Switch } from '@/shared/ui/switch'
 import { toast } from '@/shared/ui/toast'
 import { UserAvatar } from '@/shared/ui/user-avatar'
-import type { Task, TaskDelivery } from '../tasks.api'
-import { DeliveryThumb } from './task-delivery-videos'
+import { taskNameOf, type Task, type TaskDelivery } from '../tasks.api'
+import { PlayableDeliveryThumb } from './task-delivery-videos'
 import { DateField, FIELD_BUTTON, FieldError, FieldLabel } from './task-field-controls'
 
 // 与后端的上限一致
 const MAX_CAPTION_CHARS = 2200
 const MINUTE = 60_000
 const MIN_LEAD = 15 * MINUTE
-const TOO_SOON = `定时发布时间须晚于当前至少 ${MIN_LEAD / MINUTE} 分钟`
+const TOO_SOON = `请选择至少 ${MIN_LEAD / MINUTE} 分钟后的时间`
 
 type Timing = 'now' | 'later'
-const TIMINGS = { now: '立即发布', later: '定时发布' } satisfies Record<Timing, string>
+const TIMINGS = {
+  now: { icon: 'send', label: '立即发布' },
+  later: { icon: 'calendar', label: '定时发布' },
+} as const satisfies Record<Timing, { icon: IconName; label: string }>
 const isTiming = (value: string): value is Timing => value in TIMINGS
 
 type DeliveryVideo = NonNullable<TaskDelivery['video']>
@@ -76,7 +78,7 @@ export function TaskPublishDialog({
         />
         {open ? (
           <PublishForm
-            deliveryId={delivery.id}
+            delivery={delivery}
             failed={failed}
             onClose={() => onOpenChange(false)}
             publish={publish}
@@ -109,16 +111,14 @@ const scheduleOf = (date: string, time: string): Date | null => {
 
 type PublishFormProps = {
   task: Task
-  deliveryId: string
+  delivery: TaskDelivery
   video: DeliveryVideo
   failed: Publication | undefined
   publish: ReturnType<typeof usePublish>
   onClose: () => void
 }
 
-function PublishForm({ deliveryId, failed, onClose, publish, task, video }: PublishFormProps) {
-  const channelId = useId()
-  const captionId = useId()
+function PublishForm({ delivery, failed, onClose, publish, task, video }: PublishFormProps) {
   const aiId = useId()
   const dateId = useId()
   const channels = usePublishingChannels(true)
@@ -149,6 +149,7 @@ function PublishForm({ deliveryId, failed, onClose, publish, task, video }: Publ
           ? TOO_SOON
           : undefined
   const ready = channel !== undefined && scheduleError === undefined
+  const name = `${taskNameOf(task)}_V${delivery.version}`
 
   const changeSchedule = (patch: Partial<typeof schedule>) => {
     setSchedule((current) => ({ ...current, ...patch }))
@@ -171,7 +172,7 @@ function PublishForm({ deliveryId, failed, onClose, publish, task, video }: Publ
             aiGenerated,
             caption: caption.trim(),
             channelId: channel.id,
-            deliveryId,
+            deliveryId: delivery.id,
             ...(due === null ? {} : { scheduledAt: due.toISOString() }),
           },
           {
@@ -184,68 +185,60 @@ function PublishForm({ deliveryId, failed, onClose, publish, task, video }: Publ
         )
       }}
     >
-      <DialogBody className="flex flex-col gap-5">
+      <DialogBody className="flex flex-col gap-4">
         {failed === undefined ? null : (
           <InlineAlert
             message={failed.error === null ? '上次发布失败' : `上次发布失败：${failed.error}`}
           />
         )}
-        <div
-          aria-label="要发布的视频"
-          className="flex min-w-0 items-center gap-3 rounded-lg border border-hairline p-2"
-          role="group"
-        >
-          <DeliveryThumb className="w-9" url={video.url} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            {/* 文件名是需求单标题用下划线连成的一长串，没有可折行的位置，按字符折 */}
-            <p className="text-body-sm font-medium break-all text-on-surface">{video.fileName}</p>
-            <p className="text-label text-on-surface-muted tabular-nums">
-              {videoMetaText(video.durationMs, video.sizeBytes)}
+        <div aria-label="要发布的视频" className="flex min-w-0 items-start gap-4" role="group">
+          <PlayableDeliveryThumb className="w-32" name={name} video={video} />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <p className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-body font-semibold text-on-surface" title={name}>
+                {name}
+              </span>
+              <span className="shrink-0 text-label text-on-surface-muted tabular-nums">
+                #{task.number}
+              </span>
             </p>
+            {channels.isPending ? (
+              <p className="text-body-sm text-on-surface-muted" role="status">
+                正在读取 TikTok 账号…
+              </p>
+            ) : channels.isError ? (
+              <InlineAlert
+                action={{ label: '重试', onClick: () => void channels.refetch() }}
+                message={errorMessageOf(channels.error, '读取 TikTok 账号失败')}
+              />
+            ) : items === undefined || items.length === 0 ? (
+              <p className="text-body-sm text-on-surface-muted" role="status">
+                没有可用的 TikTok 账号
+              </p>
+            ) : (
+              <ChannelField channel={channel} channels={items} onChange={setPicked} />
+            )}
           </div>
         </div>
-        <div className="flex flex-col gap-2">
-          <FieldLabel htmlFor={channelId}>账号</FieldLabel>
-          {channels.isPending ? (
-            <p className="text-body-sm text-on-surface-muted" role="status">
-              正在读取 TikTok 账号…
-            </p>
-          ) : channels.isError ? (
-            <InlineAlert
-              action={{ label: '重试', onClick: () => void channels.refetch() }}
-              message={errorMessageOf(channels.error, '读取 TikTok 账号失败')}
-            />
-          ) : items === undefined || items.length === 0 ? (
-            <p className="text-body-sm text-on-surface-muted" role="status">
-              没有可用的 TikTok 账号
-            </p>
-          ) : (
-            <ChannelField channel={channel} channels={items} id={channelId} onChange={setPicked} />
-          )}
-        </div>
-        <div className="flex flex-col gap-2">
-          <FieldLabel htmlFor={captionId}>文案</FieldLabel>
-          <div className="relative">
-            <Textarea
-              className="block min-h-28 pb-8"
-              id={captionId}
-              maxLength={MAX_CAPTION_CHARS}
-              onChange={(event) => setCaption(event.target.value)}
-              placeholder="选填，发布时作为帖子文案"
-              rows={4}
-              value={caption}
-            />
-            <span className="pointer-events-none absolute right-3.5 bottom-2.5 text-caption text-on-surface-faint tabular-nums">
-              {caption.length} / {MAX_CAPTION_CHARS}
-            </span>
-          </div>
+        <div className="relative">
+          <Textarea
+            aria-label="文案"
+            className="block min-h-28 pb-8"
+            maxLength={MAX_CAPTION_CHARS}
+            onChange={(event) => setCaption(event.target.value)}
+            placeholder="发布文案（选填）"
+            rows={4}
+            value={caption}
+          />
+          <span className="pointer-events-none absolute right-3.5 bottom-2.5 text-caption text-on-surface-faint tabular-nums">
+            {caption.length} / {MAX_CAPTION_CHARS}
+          </span>
         </div>
         <div className="flex items-center justify-between gap-3">
           <FieldLabel htmlFor={aiId}>标记为 AI 生成内容</FieldLabel>
           <Switch checked={aiGenerated} id={aiId} onCheckedChange={setAiGenerated} />
         </div>
         <div className="flex flex-col gap-2">
-          <FieldLabel>发布时间</FieldLabel>
           <ChipGroup
             aria-label="发布时间"
             onValueChange={(value) => {
@@ -257,8 +250,8 @@ function PublishForm({ deliveryId, failed, onClose, publish, task, video }: Publ
             value={timing}
             variant="segmented"
           >
-            {Object.entries(TIMINGS).map(([value, label]) => (
-              <FilterChip key={value} value={value} variant="segmented">
+            {Object.entries(TIMINGS).map(([value, { icon, label }]) => (
+              <FilterChip key={value} leadingIcon={icon} value={value} variant="segmented">
                 {label}
               </FilterChip>
             ))}
@@ -298,7 +291,7 @@ function PublishForm({ deliveryId, failed, onClose, publish, task, video }: Publ
             取消
           </Button>
           <Button disabled={!ready} loading={publish.isPending} type="submit" variant="inverted">
-            {timing === 'later' ? '定时发布' : '发布'}
+            {timing === 'later' ? '定时发布' : failed === undefined ? '发布' : '重新发布'}
           </Button>
         </span>
       </DialogFooter>
@@ -307,7 +300,6 @@ function PublishForm({ deliveryId, failed, onClose, publish, task, video }: Publ
 }
 
 type ChannelFieldProps = {
-  id: string
   channels: readonly PublishingChannel[]
   /** 选中的账号，还没选为 undefined。 */
   channel: PublishingChannel | undefined
@@ -315,11 +307,11 @@ type ChannelFieldProps = {
 }
 
 /** 发布账号：输入槽样子的按钮，点开菜单选，每项是头像加名称。 */
-function ChannelField({ channel, channels, id, onChange }: ChannelFieldProps) {
+function ChannelField({ channel, channels, onChange }: ChannelFieldProps) {
   return (
     <MenuRoot modal={false}>
       <MenuTrigger asChild>
-        <button className={FIELD_BUTTON} id={id} type="button">
+        <button aria-label="账号" className={FIELD_BUTTON} type="button">
           {channel === undefined ? null : (
             <UserAvatar
               avatarUrl={channel.avatarUrl ?? ''}
@@ -333,7 +325,7 @@ function ChannelField({ channel, channels, id, onChange }: ChannelFieldProps) {
               channel === undefined && 'text-on-surface-faint',
             )}
           >
-            {channel?.name ?? '选择账号'}
+            {channel?.name ?? '选择 TikTok 账号'}
           </span>
           <Icon className="shrink-0 text-on-surface-variant" decorative name="dropdown" />
         </button>

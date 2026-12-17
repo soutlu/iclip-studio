@@ -174,7 +174,7 @@ describe('详情动作条里的发布', () => {
 
   it.each([
     ['发布中', 'publishing', '正在发布到 TikTok…'],
-    ['已发布', 'published', '已发布，暂无数据'],
+    ['已发布', 'published', '暂无平台数据'],
   ] as const)('%s：没有发布动作', async (_, status, text) => {
     const task = acceptedTask()
     recordFor(task, { status })
@@ -246,13 +246,17 @@ describe('发布弹窗', () => {
     const user = await openDetail(task)
     const dialog = await openPublishDialog(user)
 
+    // 视频名是需求单标题加版本号，后面是编号；封面上写时长
     const video = within(dialog).getByRole('group', { name: '要发布的视频' })
-    expect(video).toHaveTextContent(FILE_NAME)
-    expect(video).toHaveTextContent('0:15 · 40.0 MB')
+    expect(within(video).getByTitle(`${task.title}_V1`)).toBeVisible()
+    expect(video).toHaveTextContent(`#${task.number}`)
+    expect(within(video).getByRole('button', { name: `播放 ${task.title}_V1` })).toHaveTextContent(
+      '0:15',
+    )
     // 两个账号时要自己选
     const submit = within(dialog).getByRole('button', { name: '发布' })
     expect(await within(dialog).findByRole('button', { name: '账号' })).toHaveTextContent(
-      '选择账号',
+      '选择 TikTok 账号',
     )
     expect(submit).toBeDisabled()
     await chooseChannel(user, dialog, 'urban.pack.daily')
@@ -328,7 +332,7 @@ describe('发布弹窗', () => {
     fireEvent.change(within(dialog).getByLabelText('定时发布时刻'), {
       target: { value: '12:15' },
     })
-    expect(within(dialog).getByText('定时发布时间须晚于当前至少 15 分钟')).toBeVisible()
+    expect(within(dialog).getByText('请选择至少 15 分钟后的时间')).toBeVisible()
     const submit = within(dialog).getByRole('button', { name: '定时发布' })
     expect(submit).toBeDisabled()
     await user.click(submit)
@@ -337,7 +341,7 @@ describe('发布弹窗', () => {
     fireEvent.change(within(dialog).getByLabelText('定时发布时刻'), {
       target: { value: '12:20' },
     })
-    expect(within(dialog).queryByText('定时发布时间须晚于当前至少 15 分钟')).toBeNull()
+    expect(within(dialog).queryByText('请选择至少 15 分钟后的时间')).toBeNull()
     expect(submit).toBeEnabled()
   })
 
@@ -433,7 +437,7 @@ describe('重新发布与取消排期', () => {
     expect(await within(dialog).findByRole('button', { name: '账号' })).toHaveTextContent(
       'urban.pack.daily',
     )
-    await user.click(within(dialog).getByRole('button', { name: '发布' }))
+    await user.click(within(dialog).getByRole('button', { name: '重新发布' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(sent[0]?.body).toMatchObject({
       aiGenerated: false,

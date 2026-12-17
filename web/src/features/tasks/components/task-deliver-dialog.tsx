@@ -223,7 +223,7 @@ function UploadRow({ item, onRemove }: { item: DeliveryUpload; onRemove: () => v
     >
       <DeliveryThumb
         busy={item.state === 'uploading'}
-        className="w-9"
+        className="w-16"
         url={item.state === 'done' ? item.url : null}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1">

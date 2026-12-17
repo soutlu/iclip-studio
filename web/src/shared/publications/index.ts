@@ -1,4 +1,10 @@
-export { PublicationPanel, PublicationRowDetails } from './publication-details'
+export {
+  PublicationDataBrief,
+  PublicationDataFull,
+  PublicationPanel,
+  PublicationRowDetails,
+  PublicationStatusLine,
+} from './publication-details'
 export { compactCount, countText, momentLabel, platformLabel } from './publication-format'
 export {
   WITHDRAW_BLOCKED,
