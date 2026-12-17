@@ -218,7 +218,8 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         task_id: uuid.UUID,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。"""
+        """制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。
+        有交付视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。"""
 
         return await envelope(await service.withdraw_delivery(principal, task_id))
 

@@ -16,6 +16,7 @@ from sqlalchemy import (
     Table,
     Text,
     Uuid,
+    exists,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -23,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.domains.publishing.models import MetricSnapshot, Publication
+from iclip.domains.publishing.models import LIVE_STATUSES, MetricSnapshot, Publication
 
 DB_SCHEMA: Final = "iclip"
 
@@ -148,6 +149,18 @@ class SqlPublicationRepository:
         if not delivery_video_ids:
             return ()
         return await self._list(_P.delivery_video_id.in_(list(delivery_video_ids)))
+
+    async def any_live(self, delivery_video_ids: Sequence[uuid.UUID]) -> bool:
+        if not delivery_video_ids:
+            return False
+        statement = select(
+            exists().where(
+                _P.delivery_video_id.in_(list(delivery_video_ids)),
+                _P.status.in_(sorted(LIVE_STATUSES)),
+            )
+        )
+        async with self._engine.connect() as conn:
+            return bool((await conn.execute(statement)).scalar_one())
 
     async def snapshots(
         self, publication_ids: Sequence[uuid.UUID]

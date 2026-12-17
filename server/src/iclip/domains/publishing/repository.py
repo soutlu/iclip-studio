@@ -24,6 +24,10 @@ class PublicationRepository(Protocol):
         """按创建时间排。"""
         ...
 
+    async def any_live(self, delivery_video_ids: Sequence[uuid.UUID]) -> bool:
+        """这些交付视频里有没有状态为正在发布或已发布的记录。"""
+        ...
+
     async def snapshots(
         self, publication_ids: Sequence[uuid.UUID]
     ) -> Mapping[uuid.UUID, tuple[MetricSnapshot, ...]]:

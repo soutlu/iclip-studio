@@ -29398,7 +29398,7 @@
     },
     "/tasks/{task_id}/withdraw-delivery": {
       "post": {
-        "description": "制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。",
+        "description": "制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。\n有交付视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。",
         "operationId": "withdraw_task_delivery_tasks__task_id__withdraw_delivery_post",
         "parameters": [
           {

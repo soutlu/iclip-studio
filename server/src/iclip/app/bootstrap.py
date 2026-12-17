@@ -57,6 +57,7 @@ from iclip.app.runtime_ports import RuntimeServicePorts
 from iclip.app.runtime_workspace import RuntimeFiles
 from iclip.app.shot_media import CutRecordsAdapter, FrameBoardsAdapter, GridCutsAdapter
 from iclip.app.task_delivery_uploads import TaskDeliveryUploads
+from iclip.app.task_publications import TaskPublishedDeliveries
 from iclip.app.whole_film_exports import WholeFilmExportAdapter, final_cut_reader
 from iclip.common.errors import NotFound
 from iclip.config import (
@@ -732,16 +733,18 @@ def build_app(
             for style_no, found in snapshots.items()
         }
 
+    # 发布记录的仓储先建：需求单撤回交付要查它，发布服务又要用需求单服务按交付视频取单
+    publication_repo = SqlPublicationRepository(active_engine)
     tasks = build_tasks_module(
         SqlTaskRepository(active_engine),
         act_as=identity.act_as,
         styles=style_facts,
         profiles=identity.users.profiles,
         uploads=None if uploads is None else TaskDeliveryUploads(uploads.service),
+        published=TaskPublishedDeliveries(publication_repo),
     )
     publishing = build_publishing_module(
-        SqlPublicationRepository(active_engine),
-        delivery_task_of=tasks.service.delivery_video_task,
+        publication_repo, delivery_task_of=tasks.service.delivery_video_task
     )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:

@@ -12,6 +12,9 @@ PublicationStatus = Literal["publishing", "published", "failed"]
 
 PUBLICATION_STATUSES: Final[frozenset[str]] = frozenset(get_args(PublicationStatus))
 
+LIVE_STATUSES: Final[frozenset[str]] = frozenset({"publishing", "published"})
+"""正在发布或已发布：这样的视频所在的交付不能撤回。"""
+
 MetricKey = Literal[
     "views",
     "reactions",
@@ -123,6 +126,7 @@ def daily_series(snapshots: Sequence[MetricSnapshot]) -> tuple[DailyMetrics, ...
 __all__ = [
     "ADDITIVE_METRICS",
     "COUNT_METRICS",
+    "LIVE_STATUSES",
     "METRICS_TIMEZONE",
     "METRIC_KEYS",
     "PUBLICATION_STATUSES",
