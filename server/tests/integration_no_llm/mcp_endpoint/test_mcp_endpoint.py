@@ -515,6 +515,12 @@ async def test_create_task_reports_the_backend_sentence_and_leaves_nothing_behin
             refused = _refused(await _call_tool(site, token, "create_task", arguments))
             assert refused == f"Error executing tool create_task: {sentence}"
 
+        # 第一版不收产品图：商品里多传的字段要报错，不能丢掉后照常建单。
+        with_images = [
+            {"style_no": "A1001", "color": "BLACK", "image_urls": ["https://example.com/a.png"]}
+        ]
+        _refused(await _call_tool(site, token, "create_task", _order(products=with_images)))
+
         assert http_duplicate.json()["detail"] == "products: 同一张需求单里的商品款号不能重复"
         assert await _tasks_created_by(migrated_pg, alice_id) == 0
 
