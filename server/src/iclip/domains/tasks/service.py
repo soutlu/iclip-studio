@@ -250,6 +250,15 @@ class TaskService:
     async def get(self, principal: Principal, task_id: uuid.UUID) -> Task:
         return _guard(await self._repo.get(task_id), principal.user_id, "read")
 
+    async def own_by_number(self, principal: Principal, number: int) -> Task:
+        """按编号取调用者自己创建的单（含草稿）；编号不存在或单属于他人都抛 ``NotFound``。"""
+
+        # 编号存为 bigint，超出范围的值送进查询会让数据库报错。
+        task = await self._repo.get_by_number(number) if 0 < number <= _MAX_NUMBER else None
+        if task is None or task.creator_user_id != principal.user_id:
+            raise NotFound(MISSING_TASK)
+        return task
+
     async def update(self, principal: Principal, task_id: uuid.UUID, draft: TaskDraft) -> Task:
         """整体替换草稿内容。"""
 
