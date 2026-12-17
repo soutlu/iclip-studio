@@ -82,17 +82,32 @@ const titleOf = (task: MockTask, at: Date) => {
     .join('_')
 }
 
-/** 原文件名的扩展名，照后端：取最后一个点之后的部分、转小写、带点；没有扩展名时为空串。 */
-export const fileExtension = (name: string) => {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : ''
+/**
+ * 一版交付视频的文件名，照后端：`{标题}_V{版本号}` 加原文件的扩展名（取最后一个点之后的部分、转小写）；
+ * 原名没有扩展名时不加。
+ */
+export const mockDeliveryFileName = (title: string, version: number, original: string) => {
+  const dot = original.lastIndexOf('.')
+  const ext = dot > 0 && dot < original.length - 1 ? original.slice(dot).toLowerCase() : ''
+  return `${title}_V${version}${ext}`
 }
 
-/** 交付视频的文件名，照后端：需求单标题加扩展名，多个视频时在扩展名前按顺序加 `_1`、`_2`…。 */
-export const mockDeliveryFileNames = (title: string, extensions: readonly string[]) =>
-  extensions.map((ext, index) =>
-    extensions.length > 1 ? `${title}_${index + 1}${ext}` : `${title}${ext}`,
-  )
+type MockDelivery = MockTask['deliveries'][number]
+
+/** 造一版交付：缺省是测试用户刚交的第 1 版，没有视频和链接，还没有结论；要别的样子用 `fields` 改。 */
+export const mockDelivery = (fields: Partial<MockDelivery> = {}): MockDelivery => ({
+  deliveredAt: new Date().toISOString(),
+  feedback: null,
+  id: crypto.randomUUID(),
+  outcome: null,
+  producer: mockTaskUser(mockAuthUser),
+  resolvedAt: null,
+  resolvedBy: null,
+  url: null,
+  version: 1,
+  video: null,
+  ...fields,
+})
 
 export const mockTaskProduct = (
   styleNo: string,
@@ -131,10 +146,8 @@ export const baseMockTask = (): Omit<MockTask, 'title'> => {
     createdAt: at,
     creator,
     deadline: null,
-    deliveredAt: null,
+    deliveries: [],
     deliveryType: 'finished_video',
-    deliveryUrl: null,
-    deliveryVideos: [],
     description: '',
     durationSeconds: null,
     id: crypto.randomUUID(),
@@ -161,21 +174,38 @@ export const addMockTask = (title: string, overrides: Partial<Omit<MockTask, 'ti
   return task
 }
 
+const OUTCOME_EVENTS = {
+  accepted: 'accepted',
+  changes_requested: 'changes_requested',
+  withdrawn: 'delivery_withdrawn',
+} as const
+
 /**
- * 处理记录，照后端由时间列现算：草稿只有一条「保存」（最近一次保存、下单人）；其余按撤回、交付、认领、
- * 提交的顺序列出有时间且有对应人的那几条。
+ * 处理记录，照后端现算，最新的在前：草稿只有一条「保存」（最近一次保存、下单人）；其余取撤回、认领、提交
+ * 的时间列，每一版交付出一条「交付」，有结论的再出一条结论；时间相同时保持这个先后。
  */
 const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
-  if (task.status === 'draft') return [{ at: task.updatedAt, kind: 'saved', user: task.creator }]
-  const candidates = [
-    ['withdrawn', task.withdrawnAt, task.creator],
-    ['delivered', task.deliveredAt, task.producer],
-    ['claimed', task.claimedAt, task.producer],
-    ['submitted', task.submittedAt, task.creator],
-  ] as const
-  return candidates.flatMap(([kind, at, user]) =>
-    at === null || user === null ? [] : [{ at, kind, user }],
-  )
+  if (task.status === 'draft') {
+    return [{ at: task.updatedAt, kind: 'saved', user: task.creator, version: null }]
+  }
+  const events: MockTaskOut['events'] = []
+  if (task.withdrawnAt !== null) {
+    events.push({ at: task.withdrawnAt, kind: 'withdrawn', user: task.creator, version: null })
+  }
+  for (const delivery of [...task.deliveries].reverse()) {
+    const { outcome, resolvedAt, resolvedBy, version } = delivery
+    if (outcome !== null && resolvedAt !== null && resolvedBy !== null) {
+      events.push({ at: resolvedAt, kind: OUTCOME_EVENTS[outcome], user: resolvedBy, version })
+    }
+    events.push({ at: delivery.deliveredAt, kind: 'delivered', user: delivery.producer, version })
+  }
+  if (task.claimedAt !== null && task.producer !== null) {
+    events.push({ at: task.claimedAt, kind: 'claimed', user: task.producer, version: null })
+  }
+  if (task.submittedAt !== null) {
+    events.push({ at: task.submittedAt, kind: 'submitted', user: task.creator, version: null })
+  }
+  return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
 
 /** 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录。 */

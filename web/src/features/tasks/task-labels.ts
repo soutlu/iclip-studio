@@ -5,6 +5,7 @@ export const TASK_STATUS_LABELS = {
   submitted: '待认领',
   producing: '进行中',
   delivered: '已交付',
+  accepted: '已验收',
   withdrawn: '已撤回',
 } satisfies Record<Task['status'], string>
 
@@ -20,14 +21,24 @@ export const PRODUCTION_METHOD_LABELS = {
   live: '实拍',
 } satisfies Record<Task['productionMethod'], string>
 
-/** 处理记录里每种动态的说法。 */
-export const TASK_EVENT_LABELS = {
+type TaskEvent = Task['events'][number]
+
+const TASK_EVENT_LABELS = {
   saved: '保存草稿',
   submitted: '提交需求',
   claimed: '认领需求',
   delivered: '完成交付',
+  accepted: '验收通过',
+  changes_requested: '提出修改意见',
+  delivery_withdrawn: '撤回交付',
   withdrawn: '需求已撤回',
-} satisfies Record<Task['events'][number]['kind'], string>
+} satisfies Record<TaskEvent['kind'], string>
+
+/** 处理记录里一条动态的说法；属于某一版的在后面带版本号，如「完成交付 V1」。 */
+export const taskEventLabel = (event: Pick<TaskEvent, 'kind' | 'version'>): string =>
+  event.version === null
+    ? TASK_EVENT_LABELS[event.kind]
+    : `${TASK_EVENT_LABELS[event.kind]} V${event.version}`
 
 /** 详情的三个页签；「关联对话」只在有制作人时出现。 */
 export const TASK_DETAIL_TAB_LABELS = {

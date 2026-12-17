@@ -20,10 +20,11 @@ from iclip.domains.tasks.models import (
     Task,
     TaskBrand,
     TaskCt,
+    TaskDelivery,
     TaskDraft,
     TaskStatus,
     UploadedVideo,
-    delivery_file_names,
+    delivery_file_name,
     task_title,
 )
 from iclip.domains.tasks.repository import (
@@ -71,12 +72,14 @@ class DeliveryUploads(Protocol):
 
 
 class PublishedDeliveries(Protocol):
-    """这些交付视频里有没有正在发布或已发布的；发布失败或没有发布记录的不算。"""
+    """这些交付版本里有没有正在发布或已发布的；发布失败或没有发布记录的不算。"""
 
-    async def __call__(self, delivery_video_ids: Sequence[uuid.UUID]) -> bool: ...
+    async def __call__(self, delivery_ids: Sequence[uuid.UUID]) -> bool: ...
 
 
-VIDEOS_PUBLISHED: Final = "有视频已发布，不能撤回交付"
+VIDEO_PUBLISHED: Final = "视频已发布，不能撤回交付"
+MISSING_FEEDBACK: Final = "请填写修改意见"
+MAX_FEEDBACK_CHARS: Final = 2000
 
 
 class DeliveryUploadsUnconfigured(Conflict):
@@ -93,6 +96,8 @@ Action = Literal[
     "claim",
     "unclaim",
     "deliver",
+    "accept",
+    "request_changes",
     "withdraw",
     "withdraw_delivery",
     "images",
@@ -122,6 +127,15 @@ _RULES: Final[Mapping[Action, _Rule]] = {
     ),
     "deliver": _Rule(
         "producer", STATUS_PRODUCING, "只有制作人可以交付", "只有进行中的需求单可以交付"
+    ),
+    "accept": _Rule(
+        "creator", STATUS_DELIVERED, "只有下单人可以验收", "只有已交付的需求单可以验收"
+    ),
+    "request_changes": _Rule(
+        "creator",
+        STATUS_DELIVERED,
+        "只有下单人可以提修改意见",
+        "只有已交付的需求单可以提修改意见",
     ),
     "withdraw": _Rule(
         "creator", STATUS_SUBMITTED, "只有下单人可以撤回需求单", "只有待认领的需求单可以撤回"
@@ -159,6 +173,15 @@ def _guard(
     if rule.status is not None and task.status != rule.status:
         raise Conflict(rule.wrong_status)
     return task
+
+
+def _pending(task: Task) -> TaskDelivery:
+    """已通过「已交付」判定的单上待验收的那一版。"""
+
+    pending = task.pending_delivery
+    # 已交付的单至少有一版
+    assert pending is not None
+    return pending
 
 
 def _today() -> date:
@@ -352,54 +375,89 @@ class TaskService:
         self,
         principal: Principal,
         task_id: uuid.UUID,
-        videos: Sequence[DeliveryVideoChoice],
+        video: DeliveryVideoChoice | None,
         delivery_url: str | None,
     ) -> Task:
-        """进行中 → 已交付。视频与链接至少一项已在入参层查过。
+        """进行中 → 已交付，记为新的一版，版本号是该单已有的最大版本号加 1。
 
-        每个视频须是调用者本人上传的视频，地址与大小取上传台账里的；有一个不合格整单 ``ValidationFailed``。
-        文件名按需求单标题生成（见 ``delivery_file_names``）。没有配置对象存储时带视频的交付答
+        视频与链接至少一项已在入参层查过。视频须是调用者本人上传的视频，地址与大小取上传台账里的，不合格
+        ``ValidationFailed``；文件名见 ``delivery_file_name``。没有配置对象存储时带视频的交付答
         ``DeliveryUploadsUnconfigured``。
         """
 
         user_id = principal.user_id
         task = _guard(await self._repo.get(task_id), user_id, "deliver")
+        version = (task.deliveries[-1].version if task.deliveries else 0) + 1
         delivered = await self._repo.deliver(
             task_id,
-            producer=user_id,
-            videos=await self._delivery_videos(principal, task.title, videos),
-            delivery_url=delivery_url,
-            now=datetime.now(UTC),
+            delivery=TaskDelivery(
+                id=uuid.uuid4(),
+                version=version,
+                producer_user_id=user_id,
+                delivered_at=datetime.now(UTC),
+                url=delivery_url,
+                video=await self._delivery_video(principal, task.title, version, video),
+                outcome=None,
+                feedback=None,
+                resolved_by=None,
+                resolved_at=None,
+            ),
         )
         return delivered or await self._lost_race(task_id, user_id, "deliver")
 
-    async def _delivery_videos(
-        self, principal: Principal, title: str | None, videos: Sequence[DeliveryVideoChoice]
-    ) -> tuple[DeliveryVideo, ...]:
-        if not videos:
-            return ()
+    async def _delivery_video(
+        self,
+        principal: Principal,
+        title: str | None,
+        version: int,
+        video: DeliveryVideoChoice | None,
+    ) -> DeliveryVideo | None:
+        if video is None:
+            return None
         # 进行中的单都已提交过，提交时生成了标题
         assert title is not None
         if self._uploads is None:
             raise DeliveryUploadsUnconfigured("未配置对象存储，无法交付视频；请改为填写交付链接")
-        found = await self._uploads(principal, [video.upload_id for video in videos])
-        names = delivery_file_names(title, [video.file_name for video in videos])
-        resolved: list[DeliveryVideo] = []
-        for index, (video, name) in enumerate(zip(videos, names, strict=True), start=1):
-            uploaded = found.get(video.upload_id)
-            if uploaded is None:
-                raise ValidationFailed(f"第 {index} 个视频须为本人上传的视频")
-            resolved.append(
-                DeliveryVideo(
-                    id=uuid.uuid4(),
-                    upload_id=video.upload_id,
-                    url=uploaded.url,
-                    file_name=name,
-                    size_bytes=uploaded.size_bytes,
-                    duration_ms=video.duration_ms,
-                )
-            )
-        return tuple(resolved)
+        uploaded = (await self._uploads(principal, [video.upload_id])).get(video.upload_id)
+        if uploaded is None:
+            raise ValidationFailed("视频须为本人上传的视频")
+        return DeliveryVideo(
+            upload_id=video.upload_id,
+            url=uploaded.url,
+            file_name=delivery_file_name(title, version, video.file_name),
+            size_bytes=uploaded.size_bytes,
+            duration_ms=video.duration_ms,
+        )
+
+    async def accept(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        """已交付 → 已验收，待验收的那一版记为验收通过。已验收是终态。"""
+
+        user_id = principal.user_id
+        pending = _pending(_guard(await self._repo.get(task_id), user_id, "accept"))
+        accepted = await self._repo.accept(
+            task_id, delivery_id=pending.id, creator=user_id, now=datetime.now(UTC)
+        )
+        return accepted or await self._lost_race(task_id, user_id, "accept")
+
+    async def request_changes(
+        self, principal: Principal, task_id: uuid.UUID, feedback: str
+    ) -> Task:
+        """已交付 → 进行中，待验收的那一版记下修改意见；制作人再交付即下一版。
+
+        意见去掉首尾空白后为空或超过 ``MAX_FEEDBACK_CHARS`` 个字答 ``ValidationFailed``。
+        """
+
+        user_id = principal.user_id
+        pending = _pending(_guard(await self._repo.get(task_id), user_id, "request_changes"))
+        text = feedback.strip()
+        if not text:
+            raise ValidationFailed(MISSING_FEEDBACK)
+        if len(text) > MAX_FEEDBACK_CHARS:
+            raise ValidationFailed(f"修改意见最长 {MAX_FEEDBACK_CHARS} 个字")
+        reopened = await self._repo.request_changes(
+            task_id, delivery_id=pending.id, creator=user_id, feedback=text, now=datetime.now(UTC)
+        )
+        return reopened or await self._lost_race(task_id, user_id, "request_changes")
 
     async def withdraw(self, principal: Principal, task_id: uuid.UUID) -> Task:
         user_id = principal.user_id
@@ -408,16 +466,14 @@ class TaskService:
         return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
 
     async def withdraw_delivery(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """已交付 → 进行中，清空交付视频、交付链接与交付时间。有视频正在发布或已发布时答 409。"""
+        """已交付 → 进行中，待验收的那一版记为已撤回，留在记录里。这一版的视频正在发布或已发布时答 409。"""
 
         user_id = principal.user_id
-        task = _guard(await self._repo.get(task_id), user_id, "withdraw_delivery")
-        if task.delivery_videos and await self._published(
-            [video.id for video in task.delivery_videos]
-        ):
-            raise Conflict(VIDEOS_PUBLISHED)
+        pending = _pending(_guard(await self._repo.get(task_id), user_id, "withdraw_delivery"))
+        if pending.video is not None and await self._published([pending.id]):
+            raise Conflict(VIDEO_PUBLISHED)
         reopened = await self._repo.withdraw_delivery(
-            task_id, producer=user_id, now=datetime.now(UTC)
+            task_id, delivery_id=pending.id, producer=user_id, now=datetime.now(UTC)
         )
         return reopened or await self._lost_race(task_id, user_id, "withdraw_delivery")
 
@@ -471,10 +527,10 @@ class TaskService:
         found = await self._repo.get_many(task_ids)
         return tuple(task for task in found if task.visible_to(principal.user_id))
 
-    async def delivery_video_task(self, video_id: uuid.UUID) -> Task | None:
-        """交付视频所属的需求单，供发布记录核对；不判定可见性，没有这个交付视频为 ``None``。"""
+    async def delivery_task(self, delivery_id: uuid.UUID) -> Task | None:
+        """这一版交付所属的需求单，供发布记录核对；不判定可见性，没有这一版为 ``None``。"""
 
-        return await self._repo.get_by_delivery_video(video_id)
+        return await self._repo.get_by_delivery(delivery_id)
 
     async def counts(self, principal: Principal) -> TaskCounts:
         return await self._repo.counts(principal.user_id)
@@ -494,14 +550,17 @@ class TaskService:
         )
 
     async def people(self, tasks: Iterable[Task]) -> Mapping[uuid.UUID, UserProfile]:
-        """需求单里出现的下单人与制作人的简介，供输出用。"""
+        """需求单里出现的人的简介，供输出用：下单人、制作人，以及各版的交付人与结论人。"""
 
-        user_ids = {
-            user_id
-            for task in tasks
-            for user_id in (task.creator_user_id, task.producer_user_id)
-            if user_id is not None
-        }
+        user_ids: set[uuid.UUID] = set()
+        for task in tasks:
+            user_ids.add(task.creator_user_id)
+            if task.producer_user_id is not None:
+                user_ids.add(task.producer_user_id)
+            for delivery in task.deliveries:
+                user_ids.add(delivery.producer_user_id)
+                if delivery.resolved_by is not None:
+                    user_ids.add(delivery.resolved_by)
         return await self._profiles(user_ids)
 
     async def attach_verdict(self, user_id: uuid.UUID, task_id: uuid.UUID) -> AttachVerdict:
@@ -527,8 +586,10 @@ class TaskService:
 
 
 __all__ = [
+    "MAX_FEEDBACK_CHARS",
+    "MISSING_FEEDBACK",
     "MISSING_TASK",
-    "VIDEOS_PUBLISHED",
+    "VIDEO_PUBLISHED",
     "AttachVerdict",
     "DeliveryUploads",
     "DeliveryUploadsUnconfigured",

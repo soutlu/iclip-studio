@@ -30,12 +30,12 @@ DB_SCHEMA: Final = "iclip"
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
-# 交付视频与需求单属另一个模块，不设外键。
+# 交付版本与需求单属另一个模块，不设外键。
 publications_table = Table(
     "publications",
     metadata_obj,
     Column("id", Uuid, primary_key=True),
-    Column("delivery_video_id", Uuid, nullable=False, unique=True),
+    Column("delivery_id", Uuid, nullable=False, unique=True),
     Column("task_id", Uuid, nullable=False),
     Column("platform", Text, nullable=False),
     Column("account", Text, nullable=False),
@@ -76,7 +76,7 @@ _M = publication_daily_metrics_table.c
 def _publication(row: RowMapping) -> Publication:
     return Publication(
         id=row["id"],
-        delivery_video_id=row["delivery_video_id"],
+        delivery_id=row["delivery_id"],
         task_id=row["task_id"],
         platform=row["platform"],
         account=row["account"],
@@ -102,7 +102,7 @@ class SqlPublicationRepository:
             pg_insert(publications_table)
             .values(
                 id=publication.id,
-                delivery_video_id=publication.delivery_video_id,
+                delivery_id=publication.delivery_id,
                 task_id=publication.task_id,
                 platform=publication.platform,
                 account=publication.account,
@@ -117,7 +117,7 @@ class SqlPublicationRepository:
                 created_at=publication.created_at,
                 updated_at=publication.updated_at,
             )
-            .on_conflict_do_nothing(index_elements=[_P.delivery_video_id])
+            .on_conflict_do_nothing(index_elements=[_P.delivery_id])
             .returning(_P.id)
         )
         async with self._engine.begin() as conn:
@@ -143,19 +143,19 @@ class SqlPublicationRepository:
     async def list_by_task(self, task_id: uuid.UUID) -> tuple[Publication, ...]:
         return await self._list(_P.task_id == task_id)
 
-    async def list_by_delivery_videos(
-        self, delivery_video_ids: Sequence[uuid.UUID]
+    async def list_by_deliveries(
+        self, delivery_ids: Sequence[uuid.UUID]
     ) -> tuple[Publication, ...]:
-        if not delivery_video_ids:
+        if not delivery_ids:
             return ()
-        return await self._list(_P.delivery_video_id.in_(list(delivery_video_ids)))
+        return await self._list(_P.delivery_id.in_(list(delivery_ids)))
 
-    async def any_live(self, delivery_video_ids: Sequence[uuid.UUID]) -> bool:
-        if not delivery_video_ids:
+    async def any_live(self, delivery_ids: Sequence[uuid.UUID]) -> bool:
+        if not delivery_ids:
             return False
         statement = select(
             exists().where(
-                _P.delivery_video_id.in_(list(delivery_video_ids)),
+                _P.delivery_id.in_(list(delivery_ids)),
                 _P.status.in_(sorted(LIVE_STATUSES)),
             )
         )

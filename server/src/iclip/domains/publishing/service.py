@@ -22,10 +22,10 @@ from iclip.domains.publishing.models import (
 from iclip.domains.publishing.repository import PublicationRepository
 from iclip.domains.tasks.public import Task
 
-MAX_DELIVERY_VIDEO_IDS: Final = 100
+MAX_DELIVERY_IDS: Final = 100
 
 DeliveryTaskOf = Callable[[uuid.UUID], Awaitable[Task | None]]
-"""按交付视频 id 取它所属的需求单，没有这个交付视频为 None。"""
+"""按交付版本 id 取它所属的需求单，没有这一版为 None。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +56,7 @@ def _checked_metrics(values: Mapping[str, object]) -> dict[str, int | float]:
 
 
 class PublicationService:
-    """交付视频的发布记录与每日数据。写入方法不经 HTTP，由发帖流程或运维脚本调用。"""
+    """交付版本的发布记录与每日数据。写入方法不经 HTTP，由发帖流程或运维脚本调用。"""
 
     def __init__(self, repo: PublicationRepository, *, delivery_task_of: DeliveryTaskOf) -> None:
         self._repo = repo
@@ -65,7 +65,7 @@ class PublicationService:
     async def record_publication(
         self,
         *,
-        delivery_video_id: uuid.UUID,
+        delivery_id: uuid.UUID,
         platform: str,
         account: str,
         caption: str,
@@ -77,19 +77,29 @@ class PublicationService:
         published_at: datetime | None = None,
         error: str | None = None,
     ) -> Publication:
-        """记一条发布。交付视频须存在且所属需求单已交付；该视频已有记录时抛 ``Conflict``。"""
+        """给一版交付记一条发布。
+
+        这一版不存在抛 ``NotFound``；没带视频、不是验收通过的版本、或这一版已有记录时抛 ``Conflict``。
+        """
 
         if status not in PUBLICATION_STATUSES:
             raise ValidationFailed(f"未知的发布状态：{status}")
-        task = await self._delivery_task_of(delivery_video_id)
-        if task is None:
-            raise NotFound("交付视频不存在")
-        if task.status != "delivered":
-            raise Conflict("需求单未交付，不能记录发布")
+        task = await self._delivery_task_of(delivery_id)
+        delivery = (
+            None
+            if task is None
+            else next((item for item in task.deliveries if item.id == delivery_id), None)
+        )
+        if task is None or delivery is None:
+            raise NotFound("交付版本不存在")
+        if delivery.video is None:
+            raise Conflict("该版本没有视频，不能发布")
+        if delivery.outcome != "accepted":
+            raise Conflict("只有验收通过的版本可以发布")
         now = datetime.now(UTC)
         publication = Publication(
             id=uuid.uuid4(),
-            delivery_video_id=delivery_video_id,
+            delivery_id=delivery_id,
             task_id=task.id,
             platform=platform,
             account=account,
@@ -134,12 +144,12 @@ class PublicationService:
     async def for_task(self, task_id: uuid.UUID) -> tuple[PublicationView, ...]:
         return await self._views(await self._repo.list_by_task(task_id))
 
-    async def for_delivery_videos(
-        self, delivery_video_ids: Sequence[uuid.UUID]
+    async def for_deliveries(
+        self, delivery_ids: Sequence[uuid.UUID]
     ) -> tuple[PublicationView, ...]:
-        if len(delivery_video_ids) > MAX_DELIVERY_VIDEO_IDS:
-            raise ValidationFailed(f"deliveryVideoId 一次最多 {MAX_DELIVERY_VIDEO_IDS} 个")
-        return await self._views(await self._repo.list_by_delivery_videos(delivery_video_ids))
+        if len(delivery_ids) > MAX_DELIVERY_IDS:
+            raise ValidationFailed(f"deliveryId 一次最多 {MAX_DELIVERY_IDS} 个")
+        return await self._views(await self._repo.list_by_deliveries(delivery_ids))
 
     async def _views(self, publications: Sequence[Publication]) -> tuple[PublicationView, ...]:
         snapshots = await self._repo.snapshots([publication.id for publication in publications])
@@ -156,4 +166,4 @@ class PublicationService:
         return tuple(views)
 
 
-__all__ = ["MAX_DELIVERY_VIDEO_IDS", "DeliveryTaskOf", "PublicationService", "PublicationView"]
+__all__ = ["MAX_DELIVERY_IDS", "DeliveryTaskOf", "PublicationService", "PublicationView"]

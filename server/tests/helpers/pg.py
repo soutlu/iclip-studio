@@ -23,7 +23,7 @@ APP_TABLES = (
     "iclip.collections",
     "iclip.tasks",
     "iclip.task_products",
-    "iclip.task_delivery_videos",
+    "iclip.task_deliveries",
     "iclip.publications",
     "iclip.publication_daily_metrics",
     "iclip.generation_jobs",

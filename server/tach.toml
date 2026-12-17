@@ -88,7 +88,7 @@ depends_on = [
 path = "iclip.domains.tasks"
 depends_on = ["iclip.common", "iclip.platform.paging", "iclip.domains.identity"]
 
-# 交付视频的发布记录与每日数据；记发布时按交付视频取所属需求单，由组合根接到 tasks 的服务上。
+# 交付版本的发布记录与每日数据；记发布时按交付版本取所属需求单，由组合根接到 tasks 的服务上。
 [[modules]]
 path = "iclip.domains.publishing"
 depends_on = ["iclip.common", "iclip.domains.identity", "iclip.domains.tasks"]

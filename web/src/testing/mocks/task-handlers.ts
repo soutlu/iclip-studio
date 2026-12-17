@@ -5,13 +5,13 @@ import {
   zTaskDeliverIn,
   zTaskDraftIn,
   zTaskImagesIn,
+  zTaskRequestChangesIn,
 } from '@/shared/api/generated/zod.gen'
 import type { mockAuthUser } from './auth-user'
 import { mockHasLivePublication } from './publications'
 import {
   baseMockTask,
-  fileExtension,
-  mockDeliveryFileNames,
+  mockDeliveryFileName,
   mockTaskOutput,
   mockTaskProduct,
   mockTasks,
@@ -78,6 +78,18 @@ const RULES = {
     wrongRole: '只有制作人可以交付',
     wrongStatus: '只有进行中的需求单可以交付',
   },
+  accept: {
+    role: 'creator',
+    status: 'delivered',
+    wrongRole: '只有下单人可以验收',
+    wrongStatus: '只有已交付的需求单可以验收',
+  },
+  requestChanges: {
+    role: 'creator',
+    status: 'delivered',
+    wrongRole: '只有下单人可以提修改意见',
+    wrongStatus: '只有已交付的需求单可以提修改意见',
+  },
   withdraw: {
     role: 'creator',
     status: 'submitted',
@@ -141,7 +153,7 @@ const inScope = (task: MockTask, scope: string, userId: string) => {
     case 'drafts':
       return mine && task.status === 'draft'
     case 'deliveries':
-      return mine && task.status === 'delivered'
+      return mine && (task.status === 'delivered' || task.status === 'accepted')
     default:
       return task.status !== 'draft'
   }
@@ -213,6 +225,17 @@ const submitError = (task: {
   if (task.deadline == null) return '提交前须填写期望交付日'
   if (task.deadline < mockToday()) return '期望交付日不能早于今天'
   return null
+}
+
+/** 给待验收的那一版（已交付单的最新一版）记下结论；版本只增不删。 */
+const resolvePending = (
+  task: MockTask,
+  resolution: Partial<Pick<MockTask['deliveries'][number], 'feedback'>> &
+    Pick<MockTask['deliveries'][number], 'outcome' | 'resolvedAt' | 'resolvedBy'>,
+) => {
+  task.deliveries = task.deliveries.map((delivery, index) =>
+    index === task.deliveries.length - 1 ? { ...delivery, ...resolution } : delivery,
+  )
 }
 
 const envelope = (task: MockTask, status = 200) =>
@@ -393,36 +416,69 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       const parsed = zTaskDeliverIn.safeParse(await request.json())
       if (!parsed.success) return fail('交付物不合格', 422)
       const url = parsed.data.deliveryUrl?.trim() || null
-      const videos = parsed.data.videos ?? []
-      if (url === null && videos.length === 0) return fail('请上传视频或填写交付链接', 422)
+      const chosen = parsed.data.video ?? null
+      if (url === null && chosen === null) return fail('请上传视频或填写交付链接', 422)
       if (url !== null && urlListError([url]) !== null) {
         return fail('交付链接必须是 http:// 或 https:// 地址', 422)
       }
-      // 照后端：地址与大小取上传台账里的，只认视频；文件名由标题生成，原名只取扩展名
-      const names = mockDeliveryFileNames(
-        task.title ?? '',
-        videos.map((video) => fileExtension(video.fileName.trim())),
-      )
-      const deliveryVideos: MockTask['deliveryVideos'] = []
-      for (const [index, video] of videos.entries()) {
-        const upload = mockUploadOf(video.uploadId)
-        if (upload?.kind !== 'video') return fail(`第 ${index + 1} 个视频须为本人上传的视频`, 422)
-        deliveryVideos.push({
-          durationMs: video.durationMs ?? null,
-          fileName: names[index] ?? '',
-          id: crypto.randomUUID(),
+      // 照后端：版本号接着已有的最大版本号往后排；地址与大小取上传台账里的，只认视频；
+      // 文件名由标题与版本号生成，原名只取扩展名
+      const version = (task.deliveries.at(-1)?.version ?? 0) + 1
+      let video: MockTask['deliveries'][number]['video'] = null
+      if (chosen !== null) {
+        const upload = mockUploadOf(chosen.uploadId)
+        if (upload?.kind !== 'video') return fail('视频须为本人上传的视频', 422)
+        video = {
+          durationMs: chosen.durationMs ?? null,
+          fileName: mockDeliveryFileName(task.title ?? '', version, chosen.fileName.trim()),
           sizeBytes: upload.sizeBytes ?? 0,
           url: upload.url,
-        })
+        }
       }
       const at = new Date().toISOString()
-      Object.assign(task, {
-        deliveredAt: at,
-        deliveryUrl: url,
-        deliveryVideos,
-        status: 'delivered',
-        updatedAt: at,
+      task.deliveries = [
+        ...task.deliveries,
+        {
+          deliveredAt: at,
+          feedback: null,
+          id: crypto.randomUUID(),
+          outcome: null,
+          producer: me(),
+          resolvedAt: null,
+          resolvedBy: null,
+          url,
+          version,
+          video,
+        },
+      ]
+      Object.assign(task, { status: 'delivered', updatedAt: at })
+      return envelope(task)
+    }),
+
+    http.post('*/api/tasks/:taskId/accept', ({ params }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.accept)
+      if (error) return error
+      const at = new Date().toISOString()
+      resolvePending(task, { outcome: 'accepted', resolvedAt: at, resolvedBy: me() })
+      Object.assign(task, { status: 'accepted', updatedAt: at })
+      return envelope(task)
+    }),
+
+    http.post('*/api/tasks/:taskId/request-changes', async ({ params, request }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.requestChanges)
+      if (error) return error
+      const parsed = zTaskRequestChangesIn.safeParse(await request.json())
+      const feedback = parsed.success ? parsed.data.feedback.trim() : ''
+      if (feedback === '') return fail('请填写修改意见', 422)
+      if (feedback.length > 2000) return fail('修改意见最长 2000 个字', 422)
+      const at = new Date().toISOString()
+      resolvePending(task, {
+        feedback,
+        outcome: 'changes_requested',
+        resolvedAt: at,
+        resolvedBy: me(),
       })
+      Object.assign(task, { status: 'producing', updatedAt: at })
       return envelope(task)
     }),
 
@@ -437,16 +493,13 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
     http.post('*/api/tasks/:taskId/withdraw-delivery', ({ params }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdrawDelivery)
       if (error) return error
-      if (mockHasLivePublication(task.deliveryVideos.map((video) => video.id))) {
-        return fail('有视频已发布，不能撤回交付', 409)
+      const pending = task.deliveries.at(-1)
+      if (pending !== undefined && mockHasLivePublication(pending.id)) {
+        return fail('视频已发布，不能撤回交付', 409)
       }
-      Object.assign(task, {
-        deliveredAt: null,
-        deliveryUrl: null,
-        deliveryVideos: [],
-        status: 'producing',
-        updatedAt: new Date().toISOString(),
-      })
+      const at = new Date().toISOString()
+      resolvePending(task, { outcome: 'withdrawn', resolvedAt: at, resolvedBy: me() })
+      Object.assign(task, { status: 'producing', updatedAt: at })
       return envelope(task)
     }),
 

@@ -41,7 +41,7 @@ async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
 Status = str
 Actor = str
 
-# 每个动作在五个状态下，下单人 / 制作人 / 旁人得到的状态码。草稿、待认领、已撤回没有制作人，
+# 每个动作在六个状态下，下单人 / 制作人 / 旁人得到的状态码。草稿、待认领、已撤回没有制作人，
 # 「制作人」一列在这些状态下只是另一个普通账号（待认领时就是将要认领的人）。
 EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
     "read": {
@@ -49,6 +49,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (200, 200, 200),
         "producing": (200, 200, 200),
         "delivered": (200, 200, 200),
+        "accepted": (200, 200, 200),
         "withdrawn": (200, 200, 200),
     },
     "edit": {
@@ -56,6 +57,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (409, 403, 403),
         "producing": (409, 403, 403),
         "delivered": (409, 403, 403),
+        "accepted": (409, 403, 403),
         "withdrawn": (409, 403, 403),
     },
     "delete": {
@@ -63,6 +65,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (409, 403, 403),
         "producing": (409, 403, 403),
         "delivered": (409, 403, 403),
+        "accepted": (409, 403, 403),
         "withdrawn": (409, 403, 403),
     },
     "submit": {
@@ -70,6 +73,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (409, 403, 403),
         "producing": (409, 403, 403),
         "delivered": (409, 403, 403),
+        "accepted": (409, 403, 403),
         "withdrawn": (409, 403, 403),
     },
     "claim": {
@@ -77,6 +81,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (403, 200, 200),
         "producing": (403, 409, 409),
         "delivered": (403, 409, 409),
+        "accepted": (403, 409, 409),
         "withdrawn": (403, 409, 409),
     },
     "unclaim": {
@@ -84,6 +89,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (403, 403, 403),
         "producing": (403, 200, 403),
         "delivered": (403, 409, 403),
+        "accepted": (403, 409, 403),
         "withdrawn": (403, 403, 403),
     },
     "deliver": {
@@ -91,13 +97,31 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (403, 403, 403),
         "producing": (403, 200, 403),
         "delivered": (403, 409, 403),
+        "accepted": (403, 409, 403),
         "withdrawn": (403, 403, 403),
+    },
+    "accept": {
+        "draft": (409, 404, 404),
+        "submitted": (409, 403, 403),
+        "producing": (409, 403, 403),
+        "delivered": (200, 403, 403),
+        "accepted": (409, 403, 403),
+        "withdrawn": (409, 403, 403),
+    },
+    "request-changes": {
+        "draft": (409, 404, 404),
+        "submitted": (409, 403, 403),
+        "producing": (409, 403, 403),
+        "delivered": (200, 403, 403),
+        "accepted": (409, 403, 403),
+        "withdrawn": (409, 403, 403),
     },
     "withdraw": {
         "draft": (409, 404, 404),
         "submitted": (200, 403, 403),
         "producing": (409, 403, 403),
         "delivered": (409, 403, 403),
+        "accepted": (409, 403, 403),
         "withdrawn": (409, 403, 403),
     },
     "withdraw-delivery": {
@@ -105,6 +129,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (403, 403, 403),
         "producing": (403, 409, 403),
         "delivered": (403, 200, 403),
+        "accepted": (403, 409, 403),
         "withdrawn": (403, 403, 403),
     },
     "images": {
@@ -112,6 +137,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "submitted": (403, 403, 403),
         "producing": (403, 200, 403),
         "delivered": (403, 409, 403),
+        "accepted": (403, 409, 403),
         "withdrawn": (403, 403, 403),
     },
 }
@@ -122,6 +148,8 @@ AFTER_SUCCESS: dict[str, str | None] = {
     "claim": "producing",
     "unclaim": "submitted",
     "deliver": "delivered",
+    "accept": "accepted",
+    "request-changes": "producing",
     "withdraw": "withdrawn",
     "withdraw-delivery": "producing",
     "images": "producing",
@@ -141,6 +169,8 @@ async def _perform(client: httpx.AsyncClient, action: str, task_id: str) -> http
             return await client.post(
                 f"{path}/deliver", json={"deliveryUrl": "https://example.com/v.mp4"}
             )
+        case "request-changes":
+            return await client.post(f"{path}/request-changes", json={"feedback": "换个背景"})
         case "images":
             return await client.put(
                 f"{path}/products/0/images", json={"imageUrls": ["https://example.com/p.png"]}
@@ -155,6 +185,7 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
         "submitted": lambda: submitted(people.creator),
         "producing": lambda: producing(people.creator, people.producer),
         "delivered": lambda: delivered(people.creator, people.producer),
+        "accepted": lambda: _accepted(people),
         "withdrawn": lambda: _withdrawn(people.creator),
     }
     actors: dict[Actor, httpx.AsyncClient] = {
@@ -192,6 +223,11 @@ async def _withdrawn(creator: httpx.AsyncClient) -> dict[str, Any]:
     return await act(creator, task["id"], "withdraw")
 
 
+async def _accepted(people: People) -> dict[str, Any]:
+    task = await delivered(people.creator, people.producer)
+    return await act(people.creator, task["id"], "accept")
+
+
 async def test_full_lifecycle_records_events_and_shows_people(people: People, pg_url: str) -> None:
     async with connected(pg_url) as conn:
         await conn.execute(
@@ -223,25 +259,33 @@ async def test_full_lifecycle_records_events_and_shows_people(people: People, pg
         "departments": ["视频组", "市场部"],
     }
     task = await act(people.producer, task["id"], "deliver", deliveryUrl="https://example.com/1")
-    assert (task["status"], task["deliveryUrl"]) == ("delivered", "https://example.com/1")
-    assert [(event["kind"], event["user"]["id"]) for event in task["events"]] == [
-        ("delivered", people.producer_id),
-        ("claimed", people.producer_id),
-        ("submitted", people.creator_id),
+    assert (task["status"], task["deliveries"][0]["url"]) == ("delivered", "https://example.com/1")
+    assert task["deliveries"][0]["producer"] == task["producer"]
+    assert [(event["kind"], event["user"]["id"], event["version"]) for event in task["events"]] == [
+        ("delivered", people.producer_id, 1),
+        ("claimed", people.producer_id, None),
+        ("submitted", people.creator_id, None),
     ]
 
     reopened = await act(people.producer, task["id"], "withdraw-delivery")
-    assert (reopened["status"], reopened["deliveryUrl"], reopened["deliveredAt"]) == (
+    assert (reopened["status"], [item["outcome"] for item in reopened["deliveries"]]) == (
         "producing",
-        None,
-        None,
+        ["withdrawn"],
     )
-    assert [event["kind"] for event in reopened["events"]] == ["claimed", "submitted"]
+    assert [event["kind"] for event in reopened["events"]] == [
+        "delivery_withdrawn",
+        "delivered",
+        "claimed",
+        "submitted",
+    ]
 
     again = await act(people.producer, task["id"], "deliver", deliveryUrl="https://example.com/2")
-    assert (again["status"], again["deliveryUrl"]) == ("delivered", "https://example.com/2")
-    assert [event["kind"] for event in again["events"]] == ["delivered", "claimed", "submitted"]
-    assert again["deliveredAt"] > task["deliveredAt"]
+    assert again["status"] == "delivered"
+    assert [(item["version"], item["url"]) for item in again["deliveries"]] == [
+        (1, "https://example.com/1"),
+        (2, "https://example.com/2"),
+    ]
+    assert again["deliveries"][1]["deliveredAt"] > task["deliveries"][0]["deliveredAt"]
 
     withdrawn = await _withdrawn(people.creator)
     assert [event["kind"] for event in withdrawn["events"]] == ["withdrawn", "submitted"]
@@ -325,6 +369,8 @@ async def test_viewer_reads_tasks_but_every_write_is_refused(app: FastAPI, peopl
             "claim",
             "unclaim",
             "deliver",
+            "accept",
+            "request-changes",
             "withdraw",
             "withdraw-delivery",
             "images",

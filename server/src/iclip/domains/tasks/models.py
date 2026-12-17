@@ -1,25 +1,41 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
-TaskStatus = Literal["draft", "submitted", "producing", "delivered", "withdrawn"]
+TaskStatus = Literal["draft", "submitted", "producing", "delivered", "accepted", "withdrawn"]
 
 DeliveryType = Literal["finished_video", "raw_footage", "remix", "re_edit"]
 
 ProductionMethod = Literal["ai", "live"]
 
-TaskEventKind = Literal["saved", "submitted", "claimed", "delivered", "withdrawn"]
+DeliveryOutcome = Literal["accepted", "changes_requested", "withdrawn"]
+"""一版交付的结论：验收通过、提了修改意见、制作人撤回；还没有结论时为空。"""
+
+TaskEventKind = Literal[
+    "saved",
+    "submitted",
+    "claimed",
+    "delivered",
+    "accepted",
+    "changes_requested",
+    "delivery_withdrawn",
+    "withdrawn",
+]
 
 STATUS_DRAFT: Final = "draft"
 STATUS_SUBMITTED: Final = "submitted"
 STATUS_PRODUCING: Final = "producing"
 STATUS_DELIVERED: Final = "delivered"
+STATUS_ACCEPTED: Final = "accepted"
 STATUS_WITHDRAWN: Final = "withdrawn"
+
+OUTCOME_ACCEPTED: Final = "accepted"
+OUTCOME_CHANGES_REQUESTED: Final = "changes_requested"
+OUTCOME_WITHDRAWN: Final = "withdrawn"
 
 BUSINESS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
 """标题里的日期与「期望交付日不早于今天」都按这个时区算。"""
@@ -88,7 +104,7 @@ class ProductFacts:
 
 @dataclass(frozen=True, slots=True)
 class DeliveryVideoChoice:
-    """交付时报上来的一个视频。``file_name`` 是所选文件的原名，只取扩展名；时长由前端报，量不出来为空。"""
+    """交付时报上来的视频。``file_name`` 是所选文件的原名，只取扩展名；时长由前端报，量不出来为空。"""
 
     upload_id: uuid.UUID
     file_name: str
@@ -105,14 +121,33 @@ class UploadedVideo:
 
 @dataclass(frozen=True, slots=True)
 class DeliveryVideo:
-    """交付的一个视频，发布与成片都按 ``id`` 认它。"""
+    """一版交付里的视频。"""
 
-    id: uuid.UUID
     upload_id: uuid.UUID
     url: str
     file_name: str
     size_bytes: int
     duration_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskDelivery:
+    """一次交付即一版，只增不删；发布与成片都按 ``id`` 认它。
+
+    ``version`` 从 1 起逐次加 1，撤回的版本也占号。``producer_user_id`` 是交这一版的人。``url`` 是交付链接，
+    ``video`` 没带视频时为空。``outcome`` 为空表示还没有结论；``feedback`` 只在提修改意见时有。
+    """
+
+    id: uuid.UUID
+    version: int
+    producer_user_id: uuid.UUID
+    delivered_at: datetime
+    url: str | None
+    video: DeliveryVideo | None
+    outcome: DeliveryOutcome | None
+    feedback: str | None
+    resolved_by: uuid.UUID | None
+    resolved_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,13 +167,12 @@ class Task:
     platform: str | None
     duration_seconds: int | None
     reference_urls: tuple[str, ...]
-    delivery_url: str | None
-    delivery_videos: tuple[DeliveryVideo, ...]
+    deliveries: tuple[TaskDelivery, ...]
+    """各版交付，按版本号升序。"""
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None
     claimed_at: datetime | None
-    delivered_at: datetime | None
     withdrawn_at: datetime | None
 
     def visible_to(self, user_id: uuid.UUID) -> bool:
@@ -146,30 +180,67 @@ class Task:
 
         return self.status != STATUS_DRAFT or self.creator_user_id == user_id
 
+    @property
+    def pending_delivery(self) -> TaskDelivery | None:
+        """待验收的那一版：需求单已交付时版本号最大的一版，其余状态为空。"""
+
+        if self.status != STATUS_DELIVERED or not self.deliveries:
+            return None
+        return self.deliveries[-1]
+
+
+_OUTCOME_EVENTS: Final[dict[DeliveryOutcome, TaskEventKind]] = {
+    "accepted": "accepted",
+    "changes_requested": "changes_requested",
+    "withdrawn": "delivery_withdrawn",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class TaskEvent:
     kind: TaskEventKind
     at: datetime
     user_id: uuid.UUID
+    version: int | None = None
+    """交付、验收、提修改意见、撤回交付这几类事件所属的版本号，其余为空。"""
 
 
 def task_events(task: Task) -> tuple[TaskEvent, ...]:
-    """由时间列现算的处理记录，最新的在前。草稿只有一条「保存」，时间取最近一次保存。"""
+    """现算的处理记录，按时间最新的在前。草稿只有一条「保存」，时间取最近一次保存。
+
+    提交、认领、撤回需求单取需求单上的时间列；每一版交付出一条「交付」，有结论的再出一条结论事件。
+    """
 
     if task.status == STATUS_DRAFT:
         return (TaskEvent("saved", task.updated_at, task.creator_user_id),)
-    candidates: list[tuple[TaskEventKind, datetime | None, uuid.UUID | None]] = [
-        ("withdrawn", task.withdrawn_at, task.creator_user_id),
-        ("delivered", task.delivered_at, task.producer_user_id),
-        ("claimed", task.claimed_at, task.producer_user_id),
-        ("submitted", task.submitted_at, task.creator_user_id),
-    ]
-    return tuple(
-        TaskEvent(kind, at, user_id)
-        for kind, at, user_id in candidates
-        if at is not None and user_id is not None
-    )
+    # 先按大致的时间倒序排好，时间相同时保持这个先后（排序是稳定的）。
+    events: list[TaskEvent] = []
+    if task.withdrawn_at is not None:
+        events.append(TaskEvent("withdrawn", task.withdrawn_at, task.creator_user_id))
+    for delivery in reversed(task.deliveries):
+        if (
+            delivery.outcome is not None
+            and delivery.resolved_at is not None
+            and delivery.resolved_by is not None
+        ):
+            events.append(
+                TaskEvent(
+                    _OUTCOME_EVENTS[delivery.outcome],
+                    delivery.resolved_at,
+                    delivery.resolved_by,
+                    delivery.version,
+                )
+            )
+        events.append(
+            TaskEvent(
+                "delivered", delivery.delivered_at, delivery.producer_user_id, delivery.version
+            )
+        )
+    if task.claimed_at is not None and task.producer_user_id is not None:
+        events.append(TaskEvent("claimed", task.claimed_at, task.producer_user_id))
+    if task.submitted_at is not None:
+        events.append(TaskEvent("submitted", task.submitted_at, task.creator_user_id))
+    return tuple(sorted(events, key=lambda event: event.at, reverse=True))
 
 
 def task_title(
@@ -191,29 +262,29 @@ def task_title(
     return "_".join(part for part in parts if part)
 
 
-def delivery_file_names(title: str, originals: Sequence[str]) -> tuple[str, ...]:
-    """交付视频的文件名：需求单标题加原文件的扩展名（转小写），按 ``originals`` 的顺序返回。
+def delivery_file_name(title: str, version: int, original: str) -> str:
+    """一版交付视频的文件名：``{标题}_V{版本号}`` 加原文件的扩展名（转小写）。
 
-    一次交付多个视频时在扩展名前按顺序加 ``_1``、``_2``…；只有一个不加。扩展名取最后一个点之后的部分，
-    原名没有点、只以点开头或以点结尾时没有扩展名，名字就是标题（多个时仍加序号）。
+    扩展名取最后一个点之后的部分；原名没有点、只以点开头或以点结尾时没有扩展名。
     """
 
-    numbered = len(originals) > 1
-    names: list[str] = []
-    for index, original in enumerate(originals, start=1):
-        stem, _, ext = original.rpartition(".")
-        suffix = f".{ext.lower()}" if stem and ext else ""
-        names.append(f"{title}_{index}{suffix}" if numbered else f"{title}{suffix}")
-    return tuple(names)
+    stem, _, ext = original.rpartition(".")
+    suffix = f".{ext.lower()}" if stem and ext else ""
+    return f"{title}_V{version}{suffix}"
 
 
 __all__ = [
     "BUSINESS_TIMEZONE",
+    "OUTCOME_ACCEPTED",
+    "OUTCOME_CHANGES_REQUESTED",
+    "OUTCOME_WITHDRAWN",
+    "STATUS_ACCEPTED",
     "STATUS_DELIVERED",
     "STATUS_DRAFT",
     "STATUS_PRODUCING",
     "STATUS_SUBMITTED",
     "STATUS_WITHDRAWN",
+    "DeliveryOutcome",
     "DeliveryType",
     "DeliveryVideo",
     "DeliveryVideoChoice",
@@ -223,13 +294,14 @@ __all__ = [
     "Task",
     "TaskBrand",
     "TaskCt",
+    "TaskDelivery",
     "TaskDraft",
     "TaskEvent",
     "TaskEventKind",
     "TaskProduct",
     "TaskStatus",
     "UploadedVideo",
-    "delivery_file_names",
+    "delivery_file_name",
     "task_events",
     "task_title",
 ]

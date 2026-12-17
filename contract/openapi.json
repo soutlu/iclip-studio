@@ -3519,36 +3519,15 @@
       },
       "DeliveryFilmCardOut": {
         "additionalProperties": false,
-        "description": "资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。\n``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，\n同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。",
+        "description": "资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。\n\n``versions`` 是这张单带视频且没被撤回的各版，按版本号从旧到新；``face`` 是最后一版，卡的时刻取它的\n``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。",
         "properties": {
-          "deliveredAt": {
-            "format": "date-time",
-            "title": "Deliveredat",
-            "type": "string"
-          },
-          "durationMs": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Durationms"
-          },
-          "fileName": {
-            "title": "Filename",
-            "type": "string"
+          "face": {
+            "$ref": "#/components/schemas/DeliveryFilmVersionOut"
           },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
-          },
-          "sizeBytes": {
-            "title": "Sizebytes",
-            "type": "integer"
           },
           "source": {
             "const": "delivery",
@@ -3576,6 +3555,85 @@
             ],
             "title": "Title"
           },
+          "userName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryFilmVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "taskId",
+          "taskNumber",
+          "title",
+          "userName",
+          "face",
+          "versions"
+        ],
+        "title": "DeliveryFilmCardOut",
+        "type": "object"
+      },
+      "DeliveryFilmVersionOut": {
+        "additionalProperties": false,
+        "description": "交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；\n``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或\n``changes_requested``），还没有结论时为空。",
+        "properties": {
+          "deliveredAt": {
+            "format": "date-time",
+            "title": "Deliveredat",
+            "type": "string"
+          },
+          "deliveryId": {
+            "format": "uuid",
+            "title": "Deliveryid",
+            "type": "string"
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "fileName": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "changes_requested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -3590,21 +3648,24 @@
               }
             ],
             "title": "Username"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
-          "id",
-          "title",
-          "userName",
-          "taskId",
-          "taskNumber",
+          "deliveryId",
+          "version",
           "url",
           "fileName",
           "sizeBytes",
           "durationMs",
-          "deliveredAt"
+          "deliveredAt",
+          "userName",
+          "outcome"
         ],
-        "title": "DeliveryFilmCardOut",
+        "title": "DeliveryFilmVersionOut",
         "type": "object"
       },
       "DepartmentOut": {
@@ -9632,9 +9693,9 @@
             "title": "Daily",
             "type": "array"
           },
-          "deliveryVideoId": {
+          "deliveryId": {
             "format": "uuid",
-            "title": "Deliveryvideoid",
+            "title": "Deliveryid",
             "type": "string"
           },
           "error": {
@@ -9707,7 +9768,7 @@
         },
         "required": [
           "id",
-          "deliveryVideoId",
+          "deliveryId",
           "taskId",
           "platform",
           "account",
@@ -12639,7 +12700,7 @@
       },
       "TaskDeliverIn": {
         "additionalProperties": false,
-        "description": "交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。",
+        "description": "一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。\n``deliveryUrl`` 为空串按没填处理。",
         "properties": {
           "deliveryUrl": {
             "anyOf": [
@@ -12652,21 +12713,130 @@
             ],
             "title": "Deliveryurl"
           },
-          "videos": {
-            "items": {
-              "$ref": "#/components/schemas/TaskDeliveryVideoIn"
-            },
-            "maxItems": 10,
-            "title": "Videos",
-            "type": "array"
+          "video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDeliveryVideoIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "TaskDeliverIn",
         "type": "object"
       },
+      "TaskDeliveryOut": {
+        "additionalProperties": false,
+        "description": "一版交付，只增不删；发布记录与成片都按 ``id`` 认它。\n\n``version`` 从 1 起逐次加 1，撤回的版本也占号；``producer`` 是交这一版的人；``url`` 是交付链接，\n``video`` 没带视频时为空。``outcome``：``accepted`` 验收通过，``changes_requested`` 提了修改意见\n（``feedback`` 是意见），``withdrawn`` 制作人撤回；还没有结论时为空。``resolvedBy`` 与 ``resolvedAt``\n是下结论的人与时间，没有结论时为空。",
+        "properties": {
+          "deliveredAt": {
+            "format": "date-time",
+            "title": "Deliveredat",
+            "type": "string"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "changes_requested",
+                  "withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "producer": {
+            "$ref": "#/components/schemas/TaskUserOut"
+          },
+          "resolvedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolvedat"
+          },
+          "resolvedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskUserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDeliveryVideoOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "producer",
+          "deliveredAt",
+          "url",
+          "video",
+          "outcome",
+          "feedback",
+          "resolvedBy",
+          "resolvedAt"
+        ],
+        "title": "TaskDeliveryOut",
+        "type": "object"
+      },
       "TaskDeliveryVideoIn": {
         "additionalProperties": false,
-        "description": "交付的一个视频：``uploadId`` 须是调用者本人上传的视频。\n\n``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题生成；时长只用于展示，量不出来就不给。",
+        "description": "这一版的视频：``uploadId`` 须是调用者本人上传的视频。\n\n``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题与版本号生成；时长只用于展示，\n量不出来就不给。",
         "properties": {
           "durationMs": {
             "anyOf": [
@@ -12700,7 +12870,7 @@
       },
       "TaskDeliveryVideoOut": {
         "additionalProperties": false,
-        "description": "交付的一个视频。``fileName`` 是需求单标题加原文件的扩展名（转小写），一次交付多个视频时在扩展名前\n按顺序加 ``_1``、``_2``…；``durationMs`` 是交付时前端报的，没报为空。",
+        "description": "一版交付里的视频。``fileName`` 是 ``{需求单标题}_V{版本号}`` 加原文件的扩展名（转小写）；\n``durationMs`` 是交付时前端报的，没报为空。",
         "properties": {
           "durationMs": {
             "anyOf": [
@@ -12717,11 +12887,6 @@
             "title": "Filename",
             "type": "string"
           },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
           "sizeBytes": {
             "title": "Sizebytes",
             "type": "integer"
@@ -12732,7 +12897,6 @@
           }
         },
         "required": [
-          "id",
           "url",
           "fileName",
           "sizeBytes",
@@ -12851,6 +13015,7 @@
       },
       "TaskEventOut": {
         "additionalProperties": false,
+        "description": "一条处理记录。``version`` 是交付、验收、提修改意见、撤回交付所属的版本号，其余为空。",
         "properties": {
           "at": {
             "format": "date-time",
@@ -12863,6 +13028,9 @@
               "submitted",
               "claimed",
               "delivered",
+              "accepted",
+              "changes_requested",
+              "delivery_withdrawn",
               "withdrawn"
             ],
             "title": "Kind",
@@ -12870,12 +13038,24 @@
           },
           "user": {
             "$ref": "#/components/schemas/TaskUserOut"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
           "kind",
           "at",
-          "user"
+          "user",
+          "version"
         ],
         "title": "TaskEventOut",
         "type": "object"
@@ -12964,7 +13144,7 @@
       },
       "TaskOut": {
         "additionalProperties": false,
-        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveryVideos`` 按交付时的先后排，文件名由需求单标题生成，未交付时为空。",
+        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。",
         "properties": {
           "claimedAt": {
             "anyOf": [
@@ -13002,17 +13182,12 @@
             ],
             "title": "Deadline"
           },
-          "deliveredAt": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deliveredat"
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDeliveryOut"
+            },
+            "title": "Deliveries",
+            "type": "array"
           },
           "deliveryType": {
             "enum": [
@@ -13023,24 +13198,6 @@
             ],
             "title": "Deliverytype",
             "type": "string"
-          },
-          "deliveryUrl": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deliveryurl"
-          },
-          "deliveryVideos": {
-            "items": {
-              "$ref": "#/components/schemas/TaskDeliveryVideoOut"
-            },
-            "title": "Deliveryvideos",
-            "type": "array"
           },
           "description": {
             "title": "Description",
@@ -13122,6 +13279,7 @@
               "submitted",
               "producing",
               "delivered",
+              "accepted",
               "withdrawn"
             ],
             "title": "Status",
@@ -13184,13 +13342,11 @@
           "platform",
           "durationSeconds",
           "referenceUrls",
-          "deliveryUrl",
-          "deliveryVideos",
+          "deliveries",
           "createdAt",
           "updatedAt",
           "submittedAt",
           "claimedAt",
-          "deliveredAt",
           "withdrawnAt",
           "events"
         ],
@@ -13285,6 +13441,21 @@
           "coverUrl"
         ],
         "title": "TaskProductOut",
+        "type": "object"
+      },
+      "TaskRequestChangesIn": {
+        "additionalProperties": false,
+        "description": "修改意见：去掉首尾空白后不能为空，最长 2000 个字。",
+        "properties": {
+          "feedback": {
+            "title": "Feedback",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feedback"
+        ],
+        "title": "TaskRequestChangesIn",
         "type": "object"
       },
       "TaskUpsertOp": {
@@ -24233,7 +24404,7 @@
     },
     "/library/whole-films": {
       "get": {
-        "description": "全站的成片，两种卡按 ``source`` 区分、按时刻混排，晚的排前面。\n\n``export`` 是导出的成片，一段对话一张卡，只算这段对话自己的导出，带齐全部版本，时刻取最新\n一版的完成时刻；``delivery`` 是已交付需求单上传的视频，一个视频一张卡，时刻取交付时刻。\n卡一律以 ``id`` 为键，没有详情口。``userName`` 筛卡的作者（对话属主或需求单制作人）；时间窗\n``[since, until)`` 作用在卡的时刻上；``q`` 按字面包含匹配标题，交付卡还匹配文件名。\n``total`` 只在第一页给。",
+        "description": "全站的成片，两种卡按 ``source`` 区分、按时刻混排，晚的排前面。\n\n``export`` 是导出的成片，一段对话一张卡，只算这段对话自己的导出，带齐全部版本，时刻取最新\n一版的完成时刻；``delivery`` 是需求单交付的视频，一张需求单一张卡（``id`` 即需求单 id），不论需求单\n状态，只要有带视频且没被撤回的版本就出卡，``versions`` 带齐这些版本、新的在前，``face`` 与卡的时刻\n取其中最新的一版。卡一律以 ``id`` 为键，没有详情口。``userName`` 筛卡的作者（对话属主或最新一版的\n交付人）；时间窗 ``[since, until)`` 作用在卡的时刻上；``q`` 按字面包含匹配标题，交付卡还匹配最新一版\n的文件名。\n``total`` 只在第一页给。",
         "operationId": "whole_films_library_whole_films_get",
         "parameters": [
           {
@@ -26067,7 +26238,7 @@
     },
     "/publications": {
       "get": {
-        "description": "交付视频的发布记录，按创建时间排。``taskId`` 取一张单的全部；``deliveryVideoId`` 可重复给，最多\n100 个；两项须给且只给一项，否则答 422。\n\n``metrics`` 是最新一份快照，没有快照为 null；``daily`` 按日期升序，每天的累计值与较上一份快照的新增。",
+        "description": "交付版本的发布记录，按创建时间排；一版最多一条，只有验收通过的版本可以发布。``taskId`` 取一张单\n的全部；``deliveryId`` 是交付版本的 id，可重复给，最多 100 个；两项须给且只给一项，否则答 422。\n\n``metrics`` 是最新一份快照，没有快照为 null；``daily`` 按日期升序，每天的累计值与较上一份快照的新增。",
         "operationId": "list_publications_publications_get",
         "parameters": [
           {
@@ -26089,7 +26260,7 @@
           },
           {
             "in": "query",
-            "name": "deliveryVideoId",
+            "name": "deliveryId",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26104,7 +26275,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Deliveryvideoid"
+              "title": "Deliveryid"
             }
           }
         ],
@@ -28485,7 +28656,7 @@
     },
     "/tasks": {
       "get": {
-        "description": "按范围、筛选与搜索翻页。``scope`` 默认 ``all``；``sort`` 默认 ``new``（编号从大到小），``old`` 编号\n从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或包含于任一款\n的款号。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与其他参数同时用。",
+        "description": "按范围、筛选与搜索翻页。``scope`` 默认 ``all``，``deliveries`` 是调用者提交的、已交付或已验收的单；\n``sort`` 默认 ``new``（编号从大到小），``old`` 编号\n从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或包含于任一款\n的款号。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与其他参数同时用。",
         "operationId": "list_tasks_tasks_get",
         "parameters": [
           {
@@ -28574,6 +28745,7 @@
                     "submitted",
                     "producing",
                     "delivered",
+                    "accepted",
                     "withdrawn"
                   ],
                   "type": "string"
@@ -29037,6 +29209,62 @@
         ]
       }
     },
+    "/tasks/{task_id}/accept": {
+      "post": {
+        "description": "下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。\n\n待验收的那一版是已交付时版本号最大的一版。已验收是终态，之后不能再交付、撤回交付、验收或提修改\n意见；只有验收通过的版本可以发布。",
+        "operationId": "accept_task_tasks__task_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Accept Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/tasks/{task_id}/claim": {
       "post": {
         "description": "认领待认领的需求单，成为唯一的制作人；不能认领自己提交的单。",
@@ -29095,7 +29323,7 @@
     },
     "/tasks/{task_id}/deliver": {
       "post": {
-        "description": "制作人提交交付物，需求单变为已交付。视频与交付链接至少给一项，都没有答 422。\n\n视频最多 10 个，``uploadId`` 不能重复，须是调用者本人上传的视频（先经 ``/uploads`` 直传并确认），\n有一个不合格整单答 422 并指出第几个；地址与大小取上传台账里的。没有配置对象存储时带视频的交付答 409。",
+        "description": "制作人交付进行中的需求单，需求单变为已交付，这次交付记为新的一版。\n\n一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大\n版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是\n调用者本人上传的视频（先经 ``/uploads`` 直传并确认），否则答 422；地址与大小取上传台账里的。没有\n配置对象存储时带视频的交付答 409。已验收的需求单不能再交付。",
         "operationId": "deliver_task_tasks__task_id__deliver_post",
         "parameters": [
           {
@@ -29229,6 +29457,72 @@
           }
         ],
         "summary": "Replace Task Product Images",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/tasks/{task_id}/request-changes": {
+      "post": {
+        "description": "下单人对待验收的那一版提修改意见：需求单回到进行中，这一版记下意见，制作人再交付即下一版。\n\n意见去掉首尾空白后为空或超过 2000 个字答 422。版本与意见只增不删。",
+        "operationId": "request_task_changes_tasks__task_id__request_changes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRequestChangesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Request Task Changes",
         "tags": [
           "tasks"
         ]
@@ -29404,7 +29698,7 @@
     },
     "/tasks/{task_id}/withdraw-delivery": {
       "post": {
-        "description": "制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。\n有交付视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。",
+        "description": "制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号\n接着往后排。这一版的视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。",
         "operationId": "withdraw_task_delivery_tasks__task_id__withdraw_delivery_post",
         "parameters": [
           {

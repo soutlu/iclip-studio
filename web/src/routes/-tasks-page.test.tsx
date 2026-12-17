@@ -176,7 +176,7 @@ describe('需求单列表页', () => {
       within(statuses)
         .getAllByRole('radio')
         .map((one) => one.textContent),
-    ).toEqual(['进行中', '已交付'])
+    ).toEqual(['进行中', '已交付', '已验收'])
   })
 
   it('按品牌、CT、下单人、状态筛选并写进地址，筛空时提示', async () => {

@@ -20,11 +20,7 @@ import { HTTP_URL_ERROR, isHttpUrl } from '../task-form'
 import { useDeliverTask, type Task } from '../tasks.api'
 import { DeliveryThumb } from './task-delivery-videos'
 import { FieldError, FieldLabel } from './task-field-controls'
-import {
-  MAX_DELIVERY_VIDEOS,
-  useDeliveryUploads,
-  type DeliveryUpload,
-} from './use-delivery-uploads'
+import { useDeliveryUpload, type DeliveryUpload } from './use-delivery-uploads'
 
 const DASHED =
   'border border-dashed border-outline-variant text-on-surface-muted ui-state cursor-pointer ui-focus hover:border-outline hover:text-on-surface'
@@ -35,7 +31,7 @@ type TaskDeliverDialogProps = {
   onOpenChange: (open: boolean) => void
 }
 
-/** 制作人提交交付物：上传视频、填交付链接，至少一项；进行中 → 已交付。 */
+/** 制作人提交交付物：一个视频、交付链接，至少一项，记为新的一版；进行中 → 已交付。 */
 export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialogProps) {
   const deliver = useDeliverTask()
   return (
@@ -45,7 +41,7 @@ export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialo
       }}
       open={open}
     >
-      <DialogSurface aria-describedby={undefined} className="max-w-md">
+      <DialogSurface aria-describedby={undefined} className="max-w-md" returnFocus>
         <DialogHeader closeLabel="关闭" title="提交交付物" />
         {open ? (
           <DeliverForm deliver={deliver} onDone={() => onOpenChange(false)} task={task} />
@@ -65,21 +61,23 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
   const linkId = useId()
   const hintId = useId()
   const fileRef = useRef<HTMLInputElement>(null)
-  const uploads = useDeliveryUploads()
+  const upload = useDeliveryUpload()
   const [url, setUrl] = useState('')
   const [checked, setChecked] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const trimmed = url.trim()
   const invalid = checked && trimmed !== '' && !isHttpUrl(trimmed)
-  const uploading = uploads.items.some((item) => item.state === 'uploading')
-  const failed = uploads.items.some((item) => item.state === 'failed')
-  const ready = uploads.items.flatMap((item) => (item.state === 'done' ? [item] : []))
-  const blocked = uploading || failed || (ready.length === 0 && trimmed === '')
+  const { item } = upload
+  const uploading = item?.state === 'uploading'
+  const failed = item?.state === 'failed'
+  const ready = item?.state === 'done' ? item : null
+  const blocked = uploading || failed || (ready === null && trimmed === '')
+  const version = (task.deliveries.at(-1)?.version ?? 0) + 1
   const choose = () => fileRef.current?.click()
   const drop = useFileDropTarget({
-    blocked: uploads.full,
-    onDirectory: uploads.add,
-    onFiles: uploads.add,
+    blocked: item !== null,
+    onDirectory: upload.choose,
+    onFiles: upload.choose,
   })
 
   return (
@@ -95,12 +93,15 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
         deliver.mutate(
           {
             body: {
-              ...(trimmed === '' ? {} : { deliveryUrl: trimmed }),
-              videos: ready.map((item) => ({
-                ...(item.durationMs === null ? {} : { durationMs: item.durationMs }),
-                fileName: item.name,
-                uploadId: item.uploadId,
-              })),
+              deliveryUrl: trimmed === '' ? null : trimmed,
+              video:
+                ready === null
+                  ? null
+                  : {
+                      ...(ready.durationMs === null ? {} : { durationMs: ready.durationMs }),
+                      fileName: ready.name,
+                      uploadId: ready.uploadId,
+                    },
             },
             taskId: task.id,
           },
@@ -115,27 +116,29 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
       }}
     >
       <DialogBody className="flex flex-col gap-5">
-        <p className="text-body-sm wrap-break-word text-on-surface-variant">
-          <span className="mr-3 tabular-nums">#{task.number}</span>
-          {task.title}
-        </p>
+        <div className="flex flex-col gap-1">
+          <p className="text-body-sm wrap-break-word text-on-surface-variant">
+            <span className="mr-3 tabular-nums">#{task.number}</span>
+            {task.title}
+          </p>
+          <p className="text-body-sm font-medium text-on-surface">本次交付为 V{version}</p>
+        </div>
         <div className="flex flex-col gap-2" {...drop.dragHandlers}>
           <FieldLabel>视频</FieldLabel>
           <input
             accept={MEDIA_VIDEO_ACCEPT}
             aria-label="选择交付视频"
             className="hidden"
-            multiple
             onChange={(event) => {
               const files = [...(event.currentTarget.files ?? [])]
               event.currentTarget.value = ''
-              uploads.add(files)
+              upload.choose(files)
             }}
             ref={fileRef}
             tabIndex={-1}
             type="file"
           />
-          {uploads.items.length === 0 ? (
+          {item === null ? (
             <button
               className={cn(
                 DASHED,
@@ -150,37 +153,13 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
                 {drop.dragOver ? '松开添加视频' : '选择视频，或拖到这里'}
               </span>
               <span className="text-caption text-on-surface-muted">
-                mp4、mov，单个不超过 512 MB
+                mp4、mov，一个视频，不超过 512 MB
               </span>
             </button>
           ) : (
-            <>
-              <ul
-                aria-label="交付视频"
-                className={cn(
-                  'flex flex-col gap-2 rounded-lg ui-motion-s',
-                  drop.dragOver && 'bg-state-hover',
-                )}
-              >
-                {uploads.items.map((item) => (
-                  <UploadRow item={item} key={item.key} onRemove={() => uploads.remove(item.key)} />
-                ))}
-              </ul>
-              <Button
-                className="-ml-4 self-start"
-                disabled={uploads.full}
-                leadingIcon="add"
-                onClick={choose}
-                size="md"
-                variant="ghost"
-              >
-                继续添加
-              </Button>
-            </>
+            <UploadRow item={item} onRemove={upload.remove} />
           )}
-          {uploads.overflow ? (
-            <FieldError message={`最多交付 ${MAX_DELIVERY_VIDEOS} 个视频，超出的文件未添加`} />
-          ) : null}
+          {upload.tooMany ? <FieldError message="一次只能交付一个视频，请只选一个" /> : null}
         </div>
         <div className="flex flex-col gap-2">
           <FieldLabel htmlFor={linkId}>交付链接</FieldLabel>
@@ -225,7 +204,11 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
 function UploadRow({ item, onRemove }: { item: DeliveryUpload; onRemove: () => void }) {
   const percent = Math.round(item.progress * 100)
   return (
-    <li className="flex min-w-0 items-center gap-3 rounded-lg border border-hairline p-2">
+    <div
+      aria-label="交付视频"
+      className="flex min-w-0 items-center gap-3 rounded-lg border border-hairline p-2"
+      role="group"
+    >
       <DeliveryThumb
         busy={item.state === 'uploading'}
         className="w-9"
@@ -260,6 +243,6 @@ function UploadRow({ item, onRemove }: { item: DeliveryUpload; onRemove: () => v
         )}
       </div>
       <IconButton label={`移除 ${item.name}`} name="close" onClick={onRemove} size="sm" />
-    </li>
+    </div>
   )
 }

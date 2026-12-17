@@ -52,7 +52,7 @@ class PublicationDailyOut(CamelModel):
 
 class PublicationOut(CamelModel):
     id: uuid.UUID
-    delivery_video_id: uuid.UUID
+    delivery_id: uuid.UUID
     task_id: uuid.UUID
     platform: str
     account: str
@@ -78,7 +78,7 @@ def publication_out(view: PublicationView) -> PublicationOut:
     publication = view.publication
     return PublicationOut(
         id=publication.id,
-        delivery_video_id=publication.delivery_video_id,
+        delivery_id=publication.delivery_id,
         task_id=publication.task_id,
         platform=publication.platform,
         account=publication.account,

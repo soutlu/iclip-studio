@@ -5,7 +5,7 @@ import {
   compactCount,
   countText,
   platformLabel,
-  usePublicationsByVideos,
+  usePublicationsByDeliveries,
   type Publication,
 } from '@/shared/publications'
 import { Button } from '@/shared/ui/button'
@@ -53,10 +53,11 @@ export function WholeFilmsRoute({
   const query = useLibraryWholeFilms(scope)
   const authors = useWholeFilmAuthorSource()
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? []
-  // 每页的交付卡一次取齐发布记录，页数增加时只补新的一页
-  const publications = usePublicationsByVideos(
+  // 每页的交付卡一次取齐发布记录，页数增加时只补新的一页。只有验收通过的版本能发布，而验收通过的
+  // 一定是最新一版，所以每张卡只取 face 那一版的
+  const publications = usePublicationsByDeliveries(
     query.data?.pages.map((page) =>
-      page.items.flatMap((film) => (film.source === 'delivery' ? [film.id] : [])),
+      page.items.flatMap((film) => (film.source === 'delivery' ? [film.face.deliveryId] : [])),
     ) ?? [],
   )
   const total = query.data?.pages[0]?.total ?? undefined
@@ -118,7 +119,7 @@ export function WholeFilmsRoute({
               <WholeFilmViewer
                 key={selected.id}
                 film={selected}
-                publication={publications.get(selected.id)}
+                publications={publications}
                 onClose={close}
                 previous={loaded[index - 1]?.id}
                 next={loaded[index + 1]?.id}
@@ -147,7 +148,9 @@ export function WholeFilmsRoute({
         renderItem={(film, width) => (
           <FilmCard
             film={film}
-            publication={publications.get(film.id)}
+            publication={
+              film.source === 'delivery' ? publications.get(film.face.deliveryId) : undefined
+            }
             width={width}
             onOpen={() => onFilmChange(film.id, false)}
             onAuthor={(userName) => onScopeChange({ ...scope, userName })}
@@ -160,7 +163,7 @@ export function WholeFilmsRoute({
   )
 }
 
-/** 导出卡角标是版本数，交付卡是需求单编号，标题下加一行文件名区分同一张单的几个视频。 */
+/** 导出卡角标是版本数，交付卡是需求单编号与最新版本号，标题下加一行最新一版的文件名。 */
 function FilmCard({
   film,
   publication,
@@ -181,24 +184,27 @@ function FilmCard({
     <PlaceholderRatioCard
       badges={
         <span className="library-card-badge pointer-events-none absolute top-2 left-2">
-          {exported ? `V${film.versions.length}` : `#${film.taskNumber}`}
+          {exported ? `V${film.versions.length}` : `#${film.taskNumber} · V${film.face.version}`}
         </span>
       }
       cardId={film.id}
       label={title}
       onOpen={onOpen}
       openLabel={`查看成片：${title}`}
-      videoUrl={exported ? film.face.outputUrl : film.url}
+      videoUrl={exported ? film.face.outputUrl : film.face.url}
       width={width}
     >
       <h3 className="line-clamp-2 text-body font-medium">{title}</h3>
       {exported ? null : (
-        <p className="mt-0.5 truncate text-body-sm text-on-surface-variant" title={film.fileName}>
-          {film.fileName}
+        <p
+          className="mt-0.5 truncate text-body-sm text-on-surface-variant"
+          title={film.face.fileName}
+        >
+          {film.face.fileName}
         </p>
       )}
       <CardByline
-        at={exported ? film.face.finishedAt : film.deliveredAt}
+        at={exported ? film.face.finishedAt : film.face.deliveredAt}
         author={film.userName}
         itemNoun="成片"
         onAuthor={onAuthor}

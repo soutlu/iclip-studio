@@ -7,7 +7,7 @@ import { useUser } from '@/shared/auth'
 import { Toaster } from '@/shared/ui/toast'
 import { addMockTask, loginAs, mockAuthUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { type MockTask } from '@/testing/mocks/tasks'
+import { mockDelivery, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
 import type { TaskCreationStarter } from '../task-creation'
 import type { TaskDetailTab } from '../task-labels'
@@ -179,8 +179,7 @@ describe('制作人改产品图', () => {
     const user = await openInfo(task)
     await user.click(button('移除第 1 款商品的产品图 1'))
     Object.assign(task, {
-      deliveredAt: '2026-12-10T08:00:00Z',
-      deliveryUrl: 'https://drive.example.com/d',
+      deliveries: [mockDelivery({ url: 'https://drive.example.com/d' })],
       status: 'delivered',
     })
     await user.click(button('保存产品图'))

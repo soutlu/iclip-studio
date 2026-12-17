@@ -332,7 +332,7 @@ export const libraryHandlers = (usernameOf: (userId: string) => string | null) =
         (until === null || at < Date.parse(until)) &&
         (q === undefined ||
           (film.title ?? '').toLowerCase().includes(q) ||
-          (film.source === 'delivery' && film.fileName.toLowerCase().includes(q)))
+          (film.source === 'delivery' && film.face.fileName.toLowerCase().includes(q)))
       )
     })
     const page = pageBy(
@@ -386,29 +386,46 @@ type DeliveryFilmCard = z.output<typeof zDeliveryFilmCardOut>
 type WholeFilmCard = ExportFilmCard | DeliveryFilmCard
 
 const filmAt = (film: WholeFilmCard) =>
-  film.source === 'export' ? film.face.finishedAt : film.deliveredAt
+  film.source === 'export' ? film.face.finishedAt : film.face.deliveredAt
 
 /**
- * 照后端：已交付需求单的每个交付视频一张卡，只填链接的交付没有卡，撤回交付后视频清空、卡随之消失。
- * 同一次交付的后几个视频时刻依次早一点，倒序排出来就是上传的先后。
+ * 照后端：一张需求单一张卡，不论需求单状态；`versions` 是带视频且没被撤回的各版，旧的在前，`face` 是最后
+ * 一版，卡的作者与时刻都取它。没有这样的版本（只交了链接、交了又撤回）就没有卡。
  */
 const mockDeliveryFilms = (usernameOf: (userId: string) => string | null): DeliveryFilmCard[] =>
   mockTasks.flatMap((task) => {
-    const { deliveredAt, producer } = task
-    if (task.status !== 'delivered' || deliveredAt === null) return []
-    return task.deliveryVideos.map((video, position) => ({
-      deliveredAt: new Date(Date.parse(deliveredAt) - position).toISOString(),
-      durationMs: video.durationMs,
-      fileName: video.fileName,
-      id: video.id,
-      sizeBytes: video.sizeBytes,
-      source: 'delivery' as const,
-      taskId: task.id,
-      taskNumber: task.number,
-      title: task.title,
-      url: video.url,
-      userName: producer === null ? null : usernameOf(producer.id),
-    }))
+    const versions = task.deliveries.flatMap(
+      ({ id, outcome, producer, version, video, ...rest }) =>
+        video === null || outcome === 'withdrawn'
+          ? []
+          : [
+              {
+                deliveredAt: rest.deliveredAt,
+                deliveryId: id,
+                durationMs: video.durationMs,
+                fileName: video.fileName,
+                outcome,
+                sizeBytes: video.sizeBytes,
+                url: video.url,
+                userName: usernameOf(producer.id),
+                version,
+              },
+            ],
+    )
+    const face = versions.at(-1)
+    if (face === undefined) return []
+    return [
+      {
+        face,
+        id: task.id,
+        source: 'delivery' as const,
+        taskId: task.id,
+        taskNumber: task.number,
+        title: task.title,
+        userName: face.userName,
+        versions,
+      },
+    ]
   })
 
 const mockWholeFilmCards = (usernameOf: (userId: string) => string | null): WholeFilmCard[] => [

@@ -459,10 +459,9 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
             "platform": "TikTok",
             "duration_seconds": 30,
             "reference_urls": ["https://example.com/ref.mp4"],
-            "delivery_videos": [],
-            "delivery_url": None,
+            "deliveries": [],
         }
-        assert (detail["claimed_at"], detail["delivered_at"]) == (None, None)
+        assert detail["claimed_at"] is None
 
         # 封面以缩小权限后的调用者名义转存；get_task 不返回图片地址，经 HTTP 核对。
         stored = (await alice.get(f"{task_api.URL}/{created['id']}")).json()["task"]
@@ -562,7 +561,7 @@ async def test_get_task_shows_only_own_tasks_including_drafts(
         ]
 
 
-async def test_get_task_lists_the_delivered_videos(
+async def test_get_task_lists_each_delivered_version(
     mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
@@ -588,20 +587,40 @@ async def test_get_task_lists_the_delivered_videos(
             bob,
             task["id"],
             "deliver",
-            videos=[{"uploadId": upload_id, "fileName": "成片-A.mp4", "durationMs": 15000}],
+            video={"uploadId": upload_id, "fileName": "成片-A.mp4", "durationMs": 15000},
         )
+        await task_api.act(alice, task["id"], "request-changes", feedback="背景换成白色")
+        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://drive.example.com/v2")
         token = (await _grant(site, alice))["access_token"]
 
-        detail = _listed(await _call_tool(site, token, "get_task", {"number": task["number"]}))
-        assert (detail["status"], detail["delivery_url"]) == ("已交付", None)
-        assert detail["delivery_videos"] == [
-            {
-                "file_name": f"{task['title']}.mp4",
+        async def deliveries() -> tuple[str, list[dict[str, Any]]]:
+            detail = _listed(await _call_tool(site, token, "get_task", {"number": task["number"]}))
+            for item in detail["deliveries"]:
+                assert item.pop("delivered_at")
+            return detail["status"], detail["deliveries"]
+
+        first = {
+            "version": 1,
+            "delivery_url": None,
+            "video": {
+                "file_name": f"{task['title']}_V1.mp4",
                 "url": upload["url"],
                 "size_bytes": 9,
                 "duration_ms": 15000,
-            }
-        ]
+            },
+            "outcome": "有修改意见",
+            "feedback": "背景换成白色",
+        }
+        second = {
+            "version": 2,
+            "delivery_url": "https://drive.example.com/v2",
+            "video": None,
+            "feedback": None,
+        }
+        assert await deliveries() == ("已交付", [first, {**second, "outcome": "待验收"}])
+
+        await task_api.act(alice, task["id"], "accept")
+        assert await deliveries() == ("已验收", [first, {**second, "outcome": "已验收"}])
 
 
 async def test_request_bound_for_another_host_is_not_marked_as_returning_to_this_device(

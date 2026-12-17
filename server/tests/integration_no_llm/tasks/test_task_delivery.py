@@ -7,7 +7,6 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.helpers.generation import MemoryObjectStore
@@ -15,6 +14,7 @@ from tests.helpers.task_deliveries import build_uploads_app, upload_file
 from tests.helpers.tasks import URL, People, act, people_of, producing
 
 NOTHING = "请上传视频或填写交付链接"
+FEEDBACK = "背景换成白色，结尾加上品牌标志"
 
 
 @pytest.fixture
@@ -35,163 +35,250 @@ async def people(uploads_app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
         yield found
 
 
-async def _deliver(client: httpx.AsyncClient, task_id: str, body: dict[str, Any]) -> httpx.Response:
-    return await client.post(f"{URL}/{task_id}/deliver", json=body)
+async def _post(client: httpx.AsyncClient, task_id: str, action: str, body: Any = None) -> Any:
+    return await client.post(f"{URL}/{task_id}/{action}", json=body)
 
 
-async def _video_rows(engine: AsyncEngine, task_id: str) -> int:
-    async with engine.connect() as conn:
-        return int(
-            (
-                await conn.execute(
-                    text("SELECT count(*) FROM iclip.task_delivery_videos WHERE task_id = :id"),
-                    {"id": task_id},
-                )
-            ).scalar_one()
-        )
+async def _video(
+    people: People, bucket: MemoryObjectStore, name: str = "成片-A.mp4", **extra: Any
+) -> dict[str, Any]:
+    upload = await upload_file(people.producer, bucket, f"cut-{uuid.uuid4()}".encode())
+    return {"uploadId": upload["id"], "fileName": name, **extra}
 
 
-async def test_delivered_videos_are_read_back_in_detail_and_lists(
+def _user(people: People, who: str) -> dict[str, Any]:
+    ids = {"carol": people.creator_id, "peter": people.producer_id}
+    return {"id": ids[who], "name": who, "avatarUrl": None, "departments": []}
+
+
+async def test_a_delivery_is_one_version_with_a_video_a_link_or_both(
     people: People, bucket: MemoryObjectStore
 ) -> None:
-    task = await producing(people.creator, people.producer)
-    first = await upload_file(people.producer, bucket, b"first-cut" * 10)
-    second = await upload_file(
-        people.producer, bucket, b"second-cut", content_type="video/quicktime"
-    )
-
-    response = await _deliver(
-        people.producer,
-        task["id"],
-        {
-            "videos": [
-                {"uploadId": first["id"], "fileName": "  成片-A.mp4 ", "durationMs": 15000},
-                {"uploadId": second["id"], "fileName": "成片-B.MOV"},
-            ],
-            "deliveryUrl": "https://drive.example.com/final",
-        },
-    )
-    assert response.status_code == 200, response.text
-    delivered = response.json()["task"]
-    assert (delivered["status"], delivered["deliveryUrl"]) == (
-        "delivered",
-        "https://drive.example.com/final",
-    )
-    videos = delivered["deliveryVideos"]
-    # 文件名由标题生成：多个视频按顺序加序号，扩展名各取各的并转小写
-    title = delivered["title"]
-    assert [
-        (video["url"], video["fileName"], video["sizeBytes"], video["durationMs"])
-        for video in videos
-    ] == [
-        (first["url"], f"{title}_1.mp4", 90, 15000),
-        (second["url"], f"{title}_2.mov", 10, None),
-    ]
-    assert len({video["id"] for video in videos}) == 2
-
-    detail = await people.creator.get(f"{URL}/{task['id']}")
-    assert detail.json()["task"]["deliveryVideos"] == videos
-    listed = await people.creator.get(URL, params={"scope": "deliveries"})
-    assert [item["deliveryVideos"] for item in listed.json()["items"]] == [videos]
-    by_ids = await people.stranger.get(URL, params={"ids": [task["id"]]})
-    assert by_ids.json()["items"][0]["deliveryVideos"] == videos
-
-
-async def test_link_only_delivery_has_no_videos(people: People) -> None:
-    task = await producing(people.creator, people.producer)
+    video_only = await producing(people.creator, people.producer)
+    upload = await upload_file(people.producer, bucket, b"first-cut" * 10)
     delivered = await act(
-        people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/only"
+        people.producer,
+        video_only["id"],
+        "deliver",
+        video={"uploadId": upload["id"], "fileName": "  成片-A.MP4 ", "durationMs": 15000},
     )
-    assert (delivered["status"], delivered["deliveryVideos"]) == ("delivered", [])
+    assert delivered["status"] == "delivered"
+    [only] = delivered["deliveries"]
+    assert {key: only[key] for key in only if key not in ("id", "deliveredAt")} == {
+        "version": 1,
+        "producer": _user(people, "peter"),
+        "url": None,
+        "video": {
+            "url": upload["url"],
+            "fileName": f"{delivered['title']}_V1.mp4",
+            "sizeBytes": 90,
+            "durationMs": 15000,
+        },
+        "outcome": None,
+        "feedback": None,
+        "resolvedBy": None,
+        "resolvedAt": None,
+    }
+    detail = (await people.creator.get(f"{URL}/{video_only['id']}")).json()["task"]
+    assert detail["deliveries"] == delivered["deliveries"]
+    by_ids = await people.stranger.get(URL, params={"ids": [video_only["id"]]})
+    assert by_ids.json()["items"][0]["deliveries"] == delivered["deliveries"]
+
+    link_only = await producing(people.creator, people.producer)
+    linked = await act(
+        people.producer, link_only["id"], "deliver", deliveryUrl="https://drive.example.com/a"
+    )
+    assert [(item["version"], item["url"], item["video"]) for item in linked["deliveries"]] == [
+        (1, "https://drive.example.com/a", None)
+    ]
+
+    both = await producing(people.creator, people.producer)
+    together = await act(
+        people.producer,
+        both["id"],
+        "deliver",
+        video=await _video(people, bucket, "cut.mov"),
+        deliveryUrl="https://drive.example.com/b",
+    )
+    [version] = together["deliveries"]
+    assert (version["url"], version["video"]["fileName"]) == (
+        "https://drive.example.com/b",
+        f"{together['title']}_V1.mov",
+    )
 
 
 @pytest.mark.parametrize(
     "body",
     [
         pytest.param({}, id="empty"),
-        pytest.param({"videos": [], "deliveryUrl": "   "}, id="blank-link"),
+        pytest.param({"video": None, "deliveryUrl": "   "}, id="blank-link"),
     ],
 )
 async def test_nothing_to_deliver_is_rejected(people: People, body: dict[str, Any]) -> None:
     task = await producing(people.creator, people.producer)
-    response = await _deliver(people.producer, task["id"], body)
+    response = await _post(people.producer, task["id"], "deliver", body)
     assert (response.status_code, response.json()["detail"]) == (422, NOTHING)
-    detail = await people.producer.get(f"{URL}/{task['id']}")
-    assert detail.json()["task"]["status"] == "producing"
+    detail = (await people.producer.get(f"{URL}/{task['id']}")).json()["task"]
+    assert (detail["status"], detail["deliveries"]) == ("producing", [])
 
 
 async def test_only_own_video_uploads_can_be_delivered(
-    people: People, bucket: MemoryObjectStore, engine: AsyncEngine
+    people: People, bucket: MemoryObjectStore
 ) -> None:
     task = await producing(people.creator, people.producer)
-    mine = await upload_file(people.producer, bucket, b"mine")
     theirs = await upload_file(people.stranger, bucket, b"theirs")
     image = await upload_file(
         people.producer, bucket, b"image", content_type="image/png", ext="png"
     )
     for unusable in (theirs["id"], image["id"], str(uuid.uuid4())):
-        response = await _deliver(
+        response = await _post(
             people.producer,
             task["id"],
+            "deliver",
             {
-                "videos": [
-                    {"uploadId": mine["id"], "fileName": "a.mp4"},
-                    {"uploadId": unusable, "fileName": "b.mp4"},
-                ],
+                "video": {"uploadId": unusable, "fileName": "b.mp4"},
                 "deliveryUrl": "https://drive.example.com/x",
             },
         )
         assert (response.status_code, response.json()["detail"]) == (
             422,
-            "第 2 个视频须为本人上传的视频",
+            "视频须为本人上传的视频",
         )
     detail = (await people.producer.get(f"{URL}/{task['id']}")).json()["task"]
-    assert (detail["status"], detail["deliveryUrl"]) == ("producing", None)
-    assert await _video_rows(engine, task["id"]) == 0
+    assert (detail["status"], detail["deliveries"]) == ("producing", [])
 
 
-async def test_withdrawing_a_delivery_clears_videos_and_link(
-    people: People, bucket: MemoryObjectStore, engine: AsyncEngine
+async def test_changes_requested_reopen_the_task_and_the_next_delivery_is_v2(
+    people: People, bucket: MemoryObjectStore
 ) -> None:
     task = await producing(people.creator, people.producer)
-    upload = await upload_file(people.producer, bucket, b"cut")
-    delivered = await act(
-        people.producer,
-        task["id"],
-        "deliver",
-        videos=[{"uploadId": upload["id"], "fileName": "cut.mp4"}],
-        deliveryUrl="https://drive.example.com/cut",
+    await act(people.producer, task["id"], "deliver", video=await _video(people, bucket))
+
+    for outsider in (people.producer, people.stranger):
+        refused = await _post(outsider, task["id"], "request-changes", {"feedback": FEEDBACK})
+        assert (refused.status_code, refused.json()["detail"]) == (
+            403,
+            "只有下单人可以提修改意见",
+        )
+    for blank in ("", "  \n "):
+        refused = await _post(people.creator, task["id"], "request-changes", {"feedback": blank})
+        assert (refused.status_code, refused.json()["detail"]) == (422, "请填写修改意见")
+    too_long = await _post(people.creator, task["id"], "request-changes", {"feedback": "改" * 2001})
+    assert too_long.status_code == 422
+
+    reopened = await act(people.creator, task["id"], "request-changes", feedback=f"  {FEEDBACK} ")
+    assert reopened["status"] == "producing"
+    [first] = reopened["deliveries"]
+    assert (first["outcome"], first["feedback"], first["resolvedBy"]) == (
+        "changes_requested",
+        FEEDBACK,
+        _user(people, "carol"),
     )
-    assert len(delivered["deliveryVideos"]) == 1
+    assert first["resolvedAt"] is not None
+
+    again = await _post(people.creator, task["id"], "request-changes", {"feedback": FEEDBACK})
+    assert (again.status_code, again.json()["detail"]) == (
+        409,
+        "只有已交付的需求单可以提修改意见",
+    )
+
+    second = await act(
+        people.producer, task["id"], "deliver", video=await _video(people, bucket, "v2.mp4")
+    )
+    assert second["status"] == "delivered"
+    assert [
+        (item["version"], item["video"]["fileName"], item["outcome"])
+        for item in second["deliveries"]
+    ] == [
+        (1, f"{task['title']}_V1.mp4", "changes_requested"),
+        (2, f"{task['title']}_V2.mp4", None),
+    ]
+    assert second["deliveries"][0] == first
+
+
+async def test_an_accepted_task_is_final(people: People, bucket: MemoryObjectStore) -> None:
+    task = await producing(people.creator, people.producer)
+    await act(people.producer, task["id"], "deliver", video=await _video(people, bucket))
+    for outsider in (people.producer, people.stranger):
+        refused = await _post(outsider, task["id"], "accept")
+        assert (refused.status_code, refused.json()["detail"]) == (403, "只有下单人可以验收")
+
+    accepted = await act(people.creator, task["id"], "accept")
+    assert accepted["status"] == "accepted"
+    [version] = accepted["deliveries"]
+    assert (version["outcome"], version["feedback"], version["resolvedBy"]) == (
+        "accepted",
+        None,
+        _user(people, "carol"),
+    )
+
+    attempts = [
+        await _post(people.producer, task["id"], "deliver", {"deliveryUrl": "https://e.com/2"}),
+        await _post(people.producer, task["id"], "withdraw-delivery"),
+        await _post(people.creator, task["id"], "accept"),
+        await _post(people.creator, task["id"], "request-changes", {"feedback": FEEDBACK}),
+    ]
+    assert [response.status_code for response in attempts] == [409, 409, 409, 409]
+    assert (await people.creator.get(f"{URL}/{task['id']}")).json()["task"] == accepted
+
+
+async def test_withdrawn_versions_stay_and_keep_their_number(
+    people: People, bucket: MemoryObjectStore
+) -> None:
+    task = await producing(people.creator, people.producer)
+    upload = await _video(people, bucket)
+    first = await act(people.producer, task["id"], "deliver", video=upload)
 
     reopened = await act(people.producer, task["id"], "withdraw-delivery")
-    assert (reopened["status"], reopened["deliveryUrl"], reopened["deliveryVideos"]) == (
-        "producing",
-        None,
-        [],
-    )
-    assert await _video_rows(engine, task["id"]) == 0
+    assert reopened["status"] == "producing"
+    [withdrawn] = reopened["deliveries"]
+    assert withdrawn["id"] == first["deliveries"][0]["id"]
+    assert (withdrawn["outcome"], withdrawn["resolvedBy"]) == ("withdrawn", _user(people, "peter"))
+    assert withdrawn["video"] == first["deliveries"][0]["video"]
 
-    # 撤回后只交视频、不填链接：同一个上传可以再交付，记成一条新的交付视频
-    again = await act(
-        people.producer,
-        task["id"],
-        "deliver",
-        videos=[{"uploadId": upload["id"], "fileName": "cut-2.mp4"}],
-    )
-    assert (again["status"], again["deliveryUrl"]) == ("delivered", None)
-    # 只有一个视频时不加序号
-    assert [video["fileName"] for video in again["deliveryVideos"]] == [f"{again['title']}.mp4"]
-    assert again["deliveryVideos"][0]["id"] != delivered["deliveryVideos"][0]["id"]
+    # 同一个上传可以再交付，记成下一版，版本号不复用
+    again = await act(people.producer, task["id"], "deliver", video=upload)
+    assert [(item["version"], item["outcome"]) for item in again["deliveries"]] == [
+        (1, "withdrawn"),
+        (2, None),
+    ]
+    assert again["deliveries"][1]["video"]["fileName"] == f"{task['title']}_V2.mp4"
+
+
+async def test_events_show_each_version_and_its_outcome_newest_first(
+    people: People, bucket: MemoryObjectStore
+) -> None:
+    task = await producing(people.creator, people.producer)
+    await act(people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/1")
+    await act(people.producer, task["id"], "withdraw-delivery")
+    await act(people.producer, task["id"], "deliver", video=await _video(people, bucket))
+    await act(people.creator, task["id"], "request-changes", feedback=FEEDBACK)
+    await act(people.producer, task["id"], "deliver", video=await _video(people, bucket))
+    done = await act(people.creator, task["id"], "accept")
+
+    events = [(event["kind"], event["user"]["name"], event["version"]) for event in done["events"]]
+    assert events == [
+        ("accepted", "carol", 3),
+        ("delivered", "peter", 3),
+        ("changes_requested", "carol", 2),
+        ("delivered", "peter", 2),
+        ("delivery_withdrawn", "peter", 1),
+        ("delivered", "peter", 1),
+        ("claimed", "peter", None),
+        ("submitted", "carol", None),
+    ]
+    moments = [event["at"] for event in done["events"]]
+    assert moments == sorted(moments, reverse=True)
 
 
 async def test_without_object_store_only_links_are_delivered(app: FastAPI, pg_url: str) -> None:
     async with people_of(app, pg_url) as people:
         task = await producing(people.creator, people.producer)
-        refused = await _deliver(
+        refused = await _post(
             people.producer,
             task["id"],
-            {"videos": [{"uploadId": str(uuid.uuid4()), "fileName": "a.mp4"}]},
+            "deliver",
+            {"video": {"uploadId": str(uuid.uuid4()), "fileName": "a.mp4"}},
         )
         assert (refused.status_code, refused.json()["code"]) == (
             409,

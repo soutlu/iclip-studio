@@ -18,9 +18,15 @@ const TRIGGER_CLASS = 'h-8 rounded-sm px-2.5'
 const FILTERS_OF_SCOPE: Partial<
   Record<TaskScope, { requester: boolean; statuses: readonly TaskListedStatus[] }>
 > = {
-  all: { requester: true, statuses: ['submitted', 'producing', 'delivered', 'withdrawn'] },
-  mine: { requester: false, statuses: ['submitted', 'producing', 'delivered', 'withdrawn'] },
-  claimed: { requester: true, statuses: ['producing', 'delivered'] },
+  all: {
+    requester: true,
+    statuses: ['submitted', 'producing', 'delivered', 'accepted', 'withdrawn'],
+  },
+  mine: {
+    requester: false,
+    statuses: ['submitted', 'producing', 'delivered', 'accepted', 'withdrawn'],
+  },
+  claimed: { requester: true, statuses: ['producing', 'delivered', 'accepted'] },
   queue: { requester: true, statuses: [] },
 }
 

@@ -3,6 +3,11 @@ import { login } from './login'
 
 const STYLE_NO = 'SDLS26012W'
 const DELIVERY_URL = 'https://drive.example.com/e2e-delivery'
+const REVISED_URL = 'https://drive.example.com/e2e-delivery-v2'
+const FEEDBACK = '片头 3 秒节奏偏慢，鞋的特写再靠前一点；字幕换成品牌字体。'
+// 演示数据里的 #10004：测试用户下单、治理者制作，已交付一版只有链接的 V1
+const DEMO_NUMBER = '10004'
+const DEMO_V1_URL = 'https://drive.example.com/deliveries/10004/v1'
 
 const detailOf = (page: Page) => page.getByRole('region', { name: '需求详情' })
 
@@ -16,6 +21,10 @@ const producerOf = (page: Page) =>
 /** 处理记录逐条的文字以头像里的字开头，后面是人、动作和日期。 */
 const eventsOf = (page: Page) =>
   detailOf(page).getByRole('list', { name: '处理记录' }).getByRole('listitem')
+
+/** 交付物里逐版的行，新的在上。 */
+const versionsOf = (page: Page) =>
+  detailOf(page).getByRole('region', { name: '交付物' }).getByRole('listitem')
 
 const rowOf = (page: Page, number: string) =>
   page
@@ -171,7 +180,7 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await expect(statusOf(page, number)).toHaveText(/已交付$/)
     await expect(detailOf(page).getByRole('link', { name: DELIVERY_URL })).toBeVisible()
     await expect(eventsOf(page)).toHaveText([
-      /治理者完成交付/,
+      /治理者完成交付 V1/,
       /治理者认领需求/,
       /测试用户提交需求/,
     ])
@@ -183,7 +192,92 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await expect(rowOf(page, number)).toHaveAccessibleName(/ 已交付$/)
     await rowOf(page, number).click()
     await expect(statusOf(page, number)).toHaveText(/已交付$/)
-    await expect(detailOf(page).getByRole('link', { name: DELIVERY_URL })).toBeVisible()
+    await expect(versionsOf(page)).toHaveCount(1)
+    await expect(versionsOf(page).first()).toContainText('V1待验收')
+    await expect(versionsOf(page).first().getByRole('link', { name: DELIVERY_URL })).toBeVisible()
     await expect(detailOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
+    await expect(detailOf(page).getByRole('button', { name: '提修改意见' })).toBeVisible()
+    await expect(detailOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
+  })
+})
+
+test('验收往返：下单人提修改意见，制作人看到意见交付第二版，下单人验收', async ({ page }) => {
+  const number = DEMO_NUMBER
+  await page.goto('/')
+  await login(page, 'tester')
+  await page.getByRole('button', { name: '需求单', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks/)
+
+  await test.step('下单人打开已交付的单，提修改意见', async () => {
+    await openScope(page, '我提交的')
+    await expect(rowOf(page, number)).toHaveAccessibleName(/ 已交付$/)
+    await rowOf(page, number).click()
+    await expect(statusOf(page, number)).toHaveText(/已交付$/)
+    await expect(versionsOf(page)).toHaveCount(1)
+    await expect(versionsOf(page).first()).toContainText('V1待验收')
+    await expect(versionsOf(page).first().getByRole('link', { name: DEMO_V1_URL })).toBeVisible()
+    await expect(detailOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
+    await expect(detailOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
+
+    await detailOf(page).getByRole('button', { name: '提修改意见' }).click()
+    const dialog = page.getByRole('dialog', { name: '提修改意见' })
+    await expect(dialog).toContainText(`#${number} · V1`)
+    await dialog.getByRole('button', { name: '提交意见' }).click()
+    await expect(dialog.getByText('请填写修改意见')).toBeVisible()
+    await dialog.getByRole('textbox', { name: '修改意见' }).fill(FEEDBACK)
+    await dialog.getByRole('button', { name: '提交意见' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('已提交修改意见')).toBeVisible()
+    await expect(statusOf(page, number)).toHaveText(/进行中$/)
+    await expect(detailOf(page).getByRole('button', { name: '验收通过' })).toBeHidden()
+  })
+
+  await test.step('制作人看到修改意见，交付第二版', async () => {
+    await switchAccount(page, 'governor')
+    await openScope(page, '我认领的')
+    await rowOf(page, number).click()
+    await expect(statusOf(page, number)).toHaveText(/进行中$/)
+    const versions = versionsOf(page)
+    await expect(versions).toHaveCount(1)
+    await expect(versions.first()).toContainText('V1有修改意见')
+    await expect(versions.first()).toContainText(FEEDBACK)
+
+    await detailOf(page).getByRole('button', { name: '提交交付物' }).click()
+    const deliver = page.getByRole('dialog', { name: '提交交付物' })
+    await expect(deliver.getByText('本次交付为 V2')).toBeVisible()
+    await deliver.getByRole('textbox', { name: '交付链接' }).fill(REVISED_URL)
+    await deliver.getByRole('button', { name: '确认交付' }).click()
+    await expect(deliver).toBeHidden()
+    await expect(statusOf(page, number)).toHaveText(/已交付$/)
+    // 新的版本在上，旧版本和意见都留着
+    await expect(versions).toHaveCount(2)
+    await expect(versions.first()).toContainText('V2待验收')
+    await expect(versions.first().getByRole('link', { name: REVISED_URL })).toBeVisible()
+    await expect(versions.last()).toContainText('V1有修改意见')
+  })
+
+  await test.step('下单人验收第二版，需求单为已验收', async () => {
+    await switchAccount(page, 'tester')
+    await openScope(page, '我提交的')
+    await rowOf(page, number).click()
+    await detailOf(page).getByRole('button', { name: '验收通过' }).click()
+    const confirm = page.getByRole('dialog', { name: `验收通过 #${number} V2？` })
+    await confirm.getByRole('button', { name: '确认验收' }).click()
+    await expect(confirm).toBeHidden()
+    await expect(statusOf(page, number)).toHaveText(/已验收$/)
+    await expect(detailOf(page).getByRole('button', { name: '验收通过' })).toBeHidden()
+    await expect(detailOf(page).getByRole('button', { name: '提修改意见' })).toBeHidden()
+    await expect(detailOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
+    await expect(eventsOf(page)).toHaveText([
+      /测试用户验收通过 V2/,
+      /治理者完成交付 V2/,
+      /测试用户提出修改意见 V1/,
+      /治理者完成交付 V1/,
+      /治理者认领需求/,
+      /测试用户提交需求/,
+    ])
+
+    await detailOf(page).getByRole('button', { name: '返回需求单' }).click()
+    await expect(rowOf(page, number)).toHaveAccessibleName(/ 已验收$/)
   })
 })

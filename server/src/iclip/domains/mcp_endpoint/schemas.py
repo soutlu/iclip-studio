@@ -70,6 +70,15 @@ class TaskDeliveryVideoDetail(BaseModel):
     duration_ms: int | None
 
 
+class TaskDeliveryDetail(BaseModel):
+    version: int
+    delivered_at: datetime
+    delivery_url: str | None
+    video: TaskDeliveryVideoDetail | None
+    outcome: str | None
+    feedback: str | None
+
+
 class TaskDetail(BaseModel):
     id: uuid.UUID
     number: int
@@ -86,12 +95,10 @@ class TaskDetail(BaseModel):
     platform: str | None
     duration_seconds: int | None
     reference_urls: list[str]
-    delivery_videos: list[TaskDeliveryVideoDetail]
-    delivery_url: str | None
+    deliveries: list[TaskDeliveryDetail]
     created_at: datetime
     submitted_at: datetime | None
     claimed_at: datetime | None
-    delivered_at: datetime | None
 
 
 __all__ = [
@@ -100,6 +107,7 @@ __all__ = [
     "CreatedTask",
     "NewProduct",
     "OwnTasks",
+    "TaskDeliveryDetail",
     "TaskDeliveryVideoDetail",
     "TaskDetail",
     "TaskProductDetail",

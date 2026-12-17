@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from iclip.domains.tasks.models import (
+    DeliveryOutcome,
     DeliveryType,
     ProductFacts,
     ProductionMethod,
     Task,
     TaskBrand,
     TaskCt,
+    TaskDelivery,
     TaskStatus,
     UploadedVideo,
 )
@@ -21,6 +23,7 @@ from iclip.domains.tasks.service import (
 
 __all__ = [
     "AttachVerdict",
+    "DeliveryOutcome",
     "DeliveryType",
     "DeliveryUploads",
     "ProductFacts",
@@ -29,6 +32,7 @@ __all__ = [
     "Task",
     "TaskBrand",
     "TaskCt",
+    "TaskDelivery",
     "TaskDraftIn",
     "TaskFilter",
     "TaskService",
