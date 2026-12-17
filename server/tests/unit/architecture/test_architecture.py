@@ -22,6 +22,7 @@ FRAMEWORK_FENCES: dict[tuple[str, ...], tuple[str, ...]] = {
         "domains/products/api.py",
         "domains/collections/api.py",
         "domains/tasks/api.py",
+        "domains/publishing/api.py",
         "domains/audit/api.py",
         "domains/library/api.py",
         "domains/references/api.py",
