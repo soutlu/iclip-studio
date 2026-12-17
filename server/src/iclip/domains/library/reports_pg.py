@@ -342,7 +342,7 @@ WHERE (CAST(:user_name AS text) IS NULL OR f.user_name = CAST(:user_name AS text
        OR f.title ILIKE CAST(:pattern AS text) ESCAPE '\'
        OR f.file_name ILIKE CAST(:pattern AS text) ESCAPE '\')"""
 
-# 一页一次查完：导出卡每一版一行（旧的在前），交付卡每个进成片的版本一行（新的在前）。
+# 一页一次查完：导出卡每一版一行，交付卡每个进成片的版本一行，都是旧的在前。
 _WHOLE_FILMS: Final = text(
     _FILM_CARDS
     + f""",
@@ -366,7 +366,7 @@ LEFT JOIN iclip.users vu ON vu.id = g.owner_user_id
 LEFT JOIN iclip.tasks t ON p.source = '{_DELIVERY}' AND t.id = p.id
 LEFT JOIN iclip.task_deliveries d ON d.task_id = t.id AND {_shown_delivery("d")}
 LEFT JOIN iclip.users du ON du.id = d.producer_user_id
-ORDER BY p.at DESC, p.id DESC, g.finished_at, g.id, d.version DESC"""
+ORDER BY p.at DESC, p.id DESC, g.finished_at, g.id, d.version"""
 )
 
 _COUNT_WHOLE_FILMS: Final = text(
@@ -622,7 +622,7 @@ def _film_card_of(
             task_number=head["task_number"],
             title=head["title"],
             user_name=head["user_name"],
-            face=deliveries[0],
+            face=deliveries[-1],
             versions=deliveries,
         )
     return ExportFilmCardRow(

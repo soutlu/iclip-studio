@@ -1,6 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useRef, useState, type ReactNode } from 'react'
 import { useMediaDownload } from '@/shared/api/media-download'
+import { DeliveryStatusTag, deliveryStatusOf } from '@/shared/deliveries'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { cn } from '@/shared/lib/utils'
@@ -30,17 +31,53 @@ type Navigation = {
 }
 
 /**
- * 成片查看层：导出卡可切版本、可打开来源任务；交付卡标出文件与来源需求单，有发布记录的再显示发布情况。
+ * 成片查看层：两种卡都可以切版本，默认是最新一版。导出卡可打开来源任务；交付卡标出这一版的文件、状态与
+ * 来源需求单，有发布记录的再显示发布情况。
  */
 export function WholeFilmViewer({
   film,
-  publication,
+  publications,
   ...navigation
-}: Navigation & { film: WholeFilmCard; publication: Publication | undefined }) {
+}: Navigation & {
+  film: WholeFilmCard
+  /** 以交付版本 id 为键的发布记录。 */
+  publications: ReadonlyMap<string, Publication>
+}) {
   return film.source === 'export' ? (
     <ExportFilmViewer film={film} {...navigation} />
   ) : (
-    <DeliveryFilmViewer film={film} publication={publication} {...navigation} />
+    <DeliveryFilmViewer film={film} publications={publications} {...navigation} />
+  )
+}
+
+/** 播放器下方的版本切换，一版一个按钮。 */
+function VersionSegments({
+  items,
+  selected,
+  onSelect,
+}: {
+  items: readonly { id: string; label: string }[]
+  selected: string
+  onSelect: (id: string) => void
+}) {
+  return (
+    <div
+      aria-label="成片版本"
+      role="group"
+      className="flex flex-wrap justify-center gap-2 px-4 py-4"
+    >
+      {items.map((item) => (
+        <button
+          className="library-viewer-segment ui-focus-row ui-focus"
+          aria-pressed={item.id === selected}
+          key={item.id}
+          type="button"
+          onClick={() => onSelect(item.id)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -56,23 +93,11 @@ function ExportFilmViewer({ film, ...navigation }: Navigation & { film: ExportFi
       title={filmTitleOf(film)}
       url={version.outputUrl}
       stageFooter={
-        <div
-          aria-label="成片版本"
-          role="group"
-          className="flex flex-wrap justify-center gap-2 px-4 py-4"
-        >
-          {film.versions.map((item, index) => (
-            <button
-              className="library-viewer-segment ui-focus-row ui-focus"
-              aria-pressed={item.jobId === version.jobId}
-              key={item.jobId}
-              type="button"
-              onClick={() => setSelected(item.jobId)}
-            >
-              V{index + 1}
-            </button>
-          ))}
-        </div>
+        <VersionSegments
+          items={film.versions.map((item, index) => ({ id: item.jobId, label: `V${index + 1}` }))}
+          onSelect={setSelected}
+          selected={version.jobId}
+        />
       }
       footer={
         <>
@@ -109,23 +134,38 @@ function ExportFilmViewer({ film, ...navigation }: Navigation & { film: ExportFi
 
 function DeliveryFilmViewer({
   film,
-  publication,
+  publications,
   ...navigation
-}: Navigation & { film: DeliveryFilmCard; publication: Publication | undefined }) {
+}: Navigation & { film: DeliveryFilmCard; publications: ReadonlyMap<string, Publication> }) {
   // 共用的 VideoDownload 绑着生成记录（下载埋点、超分菜单），交付视频不是生成记录，这里只直接下载
   const { download, downloading } = useMediaDownload()
+  const [selected, setSelected] = useState(film.face.deliveryId)
+  const version = film.versions.find((item) => item.deliveryId === selected) ?? film.face
+  // 卡里没有结论的只会是最新一版，即需求单待验收的那一版
+  const status = deliveryStatusOf(version.outcome, version.deliveryId === film.face.deliveryId)
+  const publication = publications.get(version.deliveryId)
   const postUrl = publication?.status === 'published' ? publication.externalUrl : null
   return (
     <FilmViewerShell
       {...navigation}
-      at={film.deliveredAt}
-      author={film.userName}
+      at={version.deliveredAt}
+      author={version.userName}
       title={filmTitleOf(film)}
-      url={film.url}
+      url={version.url}
+      stageFooter={
+        <VersionSegments
+          items={film.versions.map((item) => ({ id: item.deliveryId, label: `V${item.version}` }))}
+          onSelect={setSelected}
+          selected={version.deliveryId}
+        />
+      }
       details={
         <>
-          <p className="mt-1 text-body-sm break-all text-on-surface-variant tabular-nums">
-            {film.fileName} · {videoMetaText(film.durationMs, film.sizeBytes)}
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-on-surface-variant">
+            <span className="min-w-0 break-all tabular-nums">
+              {version.fileName} · {videoMetaText(version.durationMs, version.sizeBytes)}
+            </span>
+            {status === null ? null : <DeliveryStatusTag status={status} />}
           </p>
           <p className="mt-3 flex gap-3 text-body-sm">
             <span className="text-on-surface-variant">来源</span>
@@ -163,7 +203,7 @@ function DeliveryFilmViewer({
             label={downloading ? '正在准备下载…' : '下载视频'}
             name={downloading ? 'loading' : 'download'}
             // 存成交付时的文件名，不用地址里的上传编号
-            onClick={() => void download(film.url, film.fileName, film.fileName)}
+            onClick={() => void download(version.url, version.fileName, version.fileName)}
             size="lg"
             variant="outlined"
           />

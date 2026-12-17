@@ -8,7 +8,10 @@ import { librarySearchParams, useAuthorSource, type LibraryBaseScope } from './l
 
 export type WholeFilmScope = LibraryBaseScope
 export type WholeFilmsPage = z.output<typeof zWholeFilmCardsOut>
-/** 成片的一张卡：`source` 为 `export` 是导出的成片，`delivery` 是需求单交付的视频；一律以 `id` 为键。 */
+/**
+ * 成片的一张卡：`source` 为 `export` 是一段对话导出的成片，`delivery` 是一张需求单交付的各版视频；
+ * 两种卡的 `versions` 都是旧的在前，`face` 是最新一版；一律以 `id` 为键。
+ */
 export type WholeFilmCard = WholeFilmsPage['items'][number]
 export type ExportFilmCard = Extract<WholeFilmCard, { source: 'export' }>
 export type DeliveryFilmCard = Extract<WholeFilmCard, { source: 'delivery' }>

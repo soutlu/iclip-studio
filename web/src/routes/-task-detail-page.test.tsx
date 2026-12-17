@@ -22,7 +22,7 @@ import {
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { mockTaskProduct, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
+import { mockDelivery, mockTaskProduct, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithTooltip } from '@/testing/render'
 import { FakeSocket } from '@/testing/ws'
 
@@ -80,8 +80,13 @@ const seed = () => {
   const b = addMockTask('单 B', { products: [mockTaskProduct('SBLS2407M', 'Tan')] })
   const c = addMockTask('单 C', {
     creator: mockTaskUser(mockAuthUser),
-    deliveredAt: at(6),
-    deliveryUrl: 'https://drive.example.com/c',
+    deliveries: [
+      mockDelivery({
+        deliveredAt: at(6),
+        producer: mockTaskUser(mockGovernor),
+        url: 'https://drive.example.com/c',
+      }),
+    ],
     producer: mockTaskUser(mockGovernor),
     status: 'delivered',
   })
@@ -104,10 +109,15 @@ describe('需求单详情页', () => {
     const steps = within(within(detail()).getByRole('list', { name: '进度' })).getAllByRole(
       'listitem',
     )
-    expect(steps.map((step) => step.textContent)).toEqual(['已提交12/04', '进行中', '已交付'])
+    expect(steps.map((step) => step.textContent)).toEqual([
+      '已提交12/04',
+      '进行中',
+      '已交付',
+      '已验收',
+    ])
     expect(
       steps.map((step) => within(step).queryByRole('img', { name: '已完成' }) !== null),
-    ).toEqual([true, false, false])
+    ).toEqual([true, false, false, false])
     const events = within(within(detail()).getByRole('list', { name: '处理记录' })).getAllByRole(
       'listitem',
     )

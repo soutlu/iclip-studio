@@ -24,7 +24,7 @@ import {
 export type Task = z.output<typeof zTaskEnvelope>['task']
 export type TaskStatus = Task['status']
 export type TaskUser = Task['creator']
-export type TaskDeliveryVideo = Task['deliveryVideos'][number]
+export type TaskDelivery = Task['deliveries'][number]
 export type TaskDeliverIn = z.input<typeof zTaskDeliverIn>
 export type TaskPage = z.output<typeof zTaskListOut>
 export type TaskCounts = z.output<typeof zTaskCountsOut>
@@ -77,6 +77,11 @@ export const tasksQueryKeys = {
 /** 没有标题的单（草稿）用编号代替，凡是要给单起个名字的地方都用它。 */
 export const taskNameOf = (task: Pick<Task, 'number' | 'title'>): string =>
   task.title ?? `#${task.number}`
+
+/** 待验收的那一版：需求单已交付时最新的一版（`deliveries` 按版本号升序），其余状态为 null。 */
+export const pendingDeliveryOf = (
+  task: Pick<Task, 'deliveries' | 'status'>,
+): TaskDelivery | null => (task.status === 'delivered' ? (task.deliveries.at(-1) ?? null) : null)
 
 const taskSchema = zTaskEnvelope.transform((payload) => payload.task)
 const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`
@@ -262,17 +267,27 @@ export const useSubmitTask = () =>
 export const useClaimTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/claim`, '认领失败'))
 
-/** 进行中 → 已交付：视频（已直传并确认的上传）与交付链接至少一项。 */
+/** 进行中 → 已交付，记为新的一版：一个视频（已直传并确认的上传）与交付链接至少一项。 */
 export const useDeliverTask = () =>
   useTaskMutation(({ taskId, body }: { taskId: string; body: TaskDeliverIn }) =>
     post(`${taskPath(taskId)}/deliver`, '交付失败', body),
+  )
+
+/** 下单人验收待验收的那一版：已交付 → 已验收（终态）。 */
+export const useAcceptTask = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/accept`, '验收失败'))
+
+/** 下单人对待验收的那一版提修改意见：已交付 → 进行中，制作人再交付即下一版。 */
+export const useRequestTaskChanges = () =>
+  useTaskMutation(({ taskId, feedback }: { taskId: string; feedback: string }) =>
+    post(`${taskPath(taskId)}/request-changes`, '提交修改意见失败', { feedback }),
   )
 
 /** 下单人撤回待认领的单。 */
 export const useWithdrawTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
 
-/** 制作人撤回交付：已交付 → 进行中，交付视频与链接清空。 */
+/** 制作人撤回交付：已交付 → 进行中，待验收的那一版标为已撤回。 */
 export const useWithdrawTaskDelivery = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败'))
 

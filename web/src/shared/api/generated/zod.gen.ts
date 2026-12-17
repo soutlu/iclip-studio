@@ -954,7 +954,7 @@ export const zDeliveryFilmVersionOut = z.object({
  *
  * 资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
  *
- * ``versions`` 是这张单带视频且没被撤回的各版，新的在前；``face`` 是其中最新的一版，卡的时刻取它的
+ * ``versions`` 是这张单带视频且没被撤回的各版，按版本号从旧到新；``face`` 是最后一版，卡的时刻取它的
  * ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。
  */
 export const zDeliveryFilmCardOut = z.object({

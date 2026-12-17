@@ -153,11 +153,11 @@ async def test_one_card_per_task_follows_its_versions(
     ]
     assert third["status"] == "delivered"
 
-    # 验收后卡还在；撤回的 V2 不出现；新的在前，face 是最新一版
+    # 验收后卡还在；撤回的 V2 不出现；旧的在前，face 是最新一版
     card = await _only_card(people.stranger)
     v3 = _version_of(accepted["deliveries"][2])
     assert v3["outcome"] == "accepted"
-    assert (card["face"], card["versions"]) == (v3, [v3, v1])
+    assert (card["face"], card["versions"]) == (v3, [v1, v3])
     assert (await people.stranger.get(WHOLE_FILM_AUTHORS)).json() == {
         "items": [{"userName": "peter", "count": 1}]
     }

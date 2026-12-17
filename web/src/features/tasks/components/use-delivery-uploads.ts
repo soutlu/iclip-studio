@@ -2,11 +2,8 @@ import { useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { uploadMediaFile } from '@/shared/api/media-upload'
 
-export const MAX_DELIVERY_VIDEOS = 10
-
-/** 交付弹窗里的一个视频：上传中带进度（0–1），传完带上传 id 与地址，失败带原因。 */
+/** 交付弹窗里的视频：上传中带进度（0–1），传完带上传 id 与地址，失败带原因。 */
 export type DeliveryUpload = {
-  key: number
   name: string
   sizeBytes: number
   /** 浏览器读到的时长；读不到为 null。 */
@@ -47,70 +44,62 @@ const readVideoDurationMs = (file: File): Promise<number | null> =>
   })
 
 /**
- * 交付弹窗的视频上传：选进来立即直传，各自显示进度；最多 `MAX_DELIVERY_VIDEOS` 个，多出的不加并给出提示。
- * 直传不能中途取消，移除上传中的视频只是不再显示它，传完的结果直接丢掉。
+ * 交付弹窗的视频上传：一次交付一个视频，选进来立即直传并显示进度。一次给了多个文件（拖进来的）时一个都不加，
+ * `tooMany` 为真，由弹窗提示。直传不能中途取消，移除上传中的视频只是不再显示它，传完的结果直接丢掉。
  */
-export function useDeliveryUploads() {
-  const [items, setItems] = useState<readonly DeliveryUpload[]>([])
-  const [overflow, setOverflow] = useState(false)
-  const nextKeyRef = useRef(0)
+export function useDeliveryUpload() {
+  const [item, setItem] = useState<DeliveryUpload | null>(null)
+  const [tooMany, setTooMany] = useState(false)
+  // 每选一次换一个序号，移除或重选之后，上一个文件迟到的结果不再写回来
+  const currentRef = useRef(0)
 
-  const patch = (key: number, change: (item: DeliveryUpload) => DeliveryUpload) =>
-    setItems((prev) => prev.map((item) => (item.key === key ? change(item) : item)))
+  const patch = (turn: number, change: (current: DeliveryUpload) => DeliveryUpload) =>
+    setItem((current) =>
+      current === null || turn !== currentRef.current ? current : change(current),
+    )
 
-  const start = (key: number, file: File) => {
+  const choose = (files: readonly File[]) => {
+    if (files.length === 0) return
+    const [file] = files
+    if (files.length > 1 || file === undefined) {
+      setTooMany(true)
+      return
+    }
+    setTooMany(false)
+    currentRef.current += 1
+    const turn = currentRef.current
+    setItem({
+      durationMs: null,
+      name: file.name,
+      progress: 0,
+      sizeBytes: file.size,
+      state: 'uploading',
+    })
     void uploadMediaFile(file, 'video', {
       onProgress: (progress) =>
-        patch(key, (item) => (item.state === 'uploading' ? { ...item, progress } : item)),
+        patch(turn, (current) =>
+          current.state === 'uploading' ? { ...current, progress } : current,
+        ),
     }).then(
       ({ uploadId, url }) =>
-        patch(key, (item) => ({ ...item, progress: 1, state: 'done', uploadId, url })),
+        patch(turn, (current) => ({ ...current, progress: 1, state: 'done', uploadId, url })),
       (cause: unknown) =>
-        patch(key, (item) => ({
-          ...item,
+        patch(turn, (current) => ({
+          ...current,
           error: errorMessageOf(cause, '上传失败'),
           state: 'failed',
         })),
     )
     void readVideoDurationMs(file).then((durationMs) => {
-      if (durationMs !== null) patch(key, (item) => ({ ...item, durationMs }))
+      if (durationMs !== null) patch(turn, (current) => ({ ...current, durationMs }))
     })
   }
 
-  const add = (files: readonly File[]) => {
-    if (files.length === 0) return
-    const taken = files.slice(0, Math.max(MAX_DELIVERY_VIDEOS - items.length, 0))
-    setOverflow(taken.length < files.length)
-    const added = taken.map((file): [DeliveryUpload, File] => {
-      nextKeyRef.current += 1
-      return [
-        {
-          durationMs: null,
-          key: nextKeyRef.current,
-          name: file.name,
-          progress: 0,
-          sizeBytes: file.size,
-          state: 'uploading',
-        },
-        file,
-      ]
-    })
-    setItems((prev) => [...prev, ...added.map(([item]) => item)])
-    for (const [item, file] of added) start(item.key, file)
+  const remove = () => {
+    currentRef.current += 1
+    setTooMany(false)
+    setItem(null)
   }
 
-  const remove = (key: number) => {
-    setOverflow(false)
-    setItems((prev) => prev.filter((item) => item.key !== key))
-  }
-
-  return {
-    add,
-    /** 已满，不能再加。 */
-    full: items.length >= MAX_DELIVERY_VIDEOS,
-    items,
-    /** 上一次选的文件超出上限，多出的没加进来。 */
-    overflow,
-    remove,
-  }
+  return { choose, item, remove, tooMany }
 }

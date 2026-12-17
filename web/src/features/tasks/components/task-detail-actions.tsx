@@ -10,6 +10,8 @@ import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip
 import { taskActionsOf, type TaskAction } from '../task-actions'
 import { buildTaskCreationDraft, type TaskCreationStarter } from '../task-creation'
 import {
+  pendingDeliveryOf,
+  useAcceptTask,
   useClaimTask,
   useDeleteTaskDraft,
   useUnclaimTask,
@@ -20,6 +22,7 @@ import {
 import { TaskConfirmDialog } from './task-confirm-dialog'
 import { TaskDeliverDialog } from './task-deliver-dialog'
 import { TaskEditorDialog } from './task-editor-dialog'
+import { TaskRequestChangesDialog } from './task-request-changes-dialog'
 import type { ProductImageSaving } from './use-product-image-drafts'
 
 type ButtonVariant = 'inverted' | 'outlined' | 'ghost'
@@ -35,13 +38,18 @@ const ACTION_LOOKS = {
   startCreation: { icon: 'sparkles', label: '开始创作' },
   deliver: { icon: 'check', label: '提交交付物' },
   saveImages: { icon: 'check', label: '保存产品图' },
+  requestChanges: { icon: 'message', label: '提修改意见' },
+  accept: { icon: 'success', label: '验收通过' },
 } satisfies Record<TaskAction, { icon: IconName; label: string }>
 
-type ConfirmKind = 'withdraw' | 'deleteDraft' | 'unclaim' | 'withdrawDelivery'
+type ConfirmKind = 'withdraw' | 'deleteDraft' | 'unclaim' | 'withdrawDelivery' | 'accept'
+
+/** 确认弹窗标题用到的：需求单编号与待验收那一版的版本号（没有为 null）。 */
+type ConfirmSubject = { number: number; version: number | null }
 
 const CONFIRMS = {
   withdraw: {
-    title: (number: number) => `撤回需求 #${number}？`,
+    title: ({ number }: ConfirmSubject) => `撤回需求 #${number}？`,
     message: '撤回后，该需求会停止处理。需要重新提交时可以复制为新单。',
     confirmLabel: '确认撤回',
     danger: true,
@@ -57,7 +65,7 @@ const CONFIRMS = {
     failed: '删除草稿失败',
   },
   unclaim: {
-    title: (number: number) => `放弃认领 #${number}？`,
+    title: ({ number }: ConfirmSubject) => `放弃认领 #${number}？`,
     message: '放弃后，需求单将回到待认领，已关联的对话会保留。',
     confirmLabel: '确认放弃',
     danger: false,
@@ -65,12 +73,20 @@ const CONFIRMS = {
     failed: '放弃认领失败',
   },
   withdrawDelivery: {
-    title: (number: number) => `撤回交付 #${number}？`,
-    message: '撤回后，需求单回到进行中，交付的视频和链接会清空。',
+    title: ({ number }: ConfirmSubject) => `撤回交付 #${number}？`,
+    message: '撤回后，需求单回到进行中，这一版会标为已撤回。',
     confirmLabel: '确认撤回',
     danger: false,
     done: '已撤回交付',
     failed: '撤回交付失败',
+  },
+  accept: {
+    title: ({ number, version }: ConfirmSubject) => `验收通过 #${number} V${version}？`,
+    message: '验收后需求单完成，这一版可以发布，之后不能再提修改意见。',
+    confirmLabel: '确认验收',
+    danger: false,
+    done: '已验收',
+    failed: '验收失败',
   },
 } satisfies Record<ConfirmKind, unknown>
 
@@ -102,18 +118,20 @@ export function TaskDetailActions({
   const actions = taskActionsOf(task, userId, canWrite, images.pending)
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
   const [delivering, setDelivering] = useState(false)
+  const [requestingChanges, setRequestingChanges] = useState(false)
   const [editor, setEditor] = useState<{ mode: 'edit' | 'duplicate'; open: boolean } | null>(null)
   const claim = useClaimTask()
   const withdraw = useWithdrawTask()
   const remove = useDeleteTaskDraft()
   const unclaim = useUnclaimTask()
   const withdrawDelivery = useWithdrawTaskDelivery()
-  const videoIds = task.deliveryVideos.map((video) => video.id)
-  const publications = useTaskPublications(
-    task.status === 'delivered' && videoIds.length > 0 ? task.id : null,
-  )
-  const withdrawBlocked = blocksWithdrawal(publications.data ?? [], videoIds)
+  const accept = useAcceptTask()
+  const pending = pendingDeliveryOf(task)
+  // 只有带视频的版本才可能被发布
+  const publications = useTaskPublications(pending?.video ? task.id : null)
+  const withdrawBlocked = pending !== null && blocksWithdrawal(publications.data ?? [], pending.id)
   const confirming = {
+    accept: accept.isPending,
     deleteDraft: remove.isPending,
     unclaim: unclaim.isPending,
     withdraw: withdraw.isPending,
@@ -138,6 +156,7 @@ export function TaskDetailActions({
     if (kind === 'withdraw') withdraw.mutate(task.id, options)
     else if (kind === 'deleteDraft') remove.mutate(task.id, options)
     else if (kind === 'unclaim') unclaim.mutate(task.id, options)
+    else if (kind === 'accept') accept.mutate(task.id, options)
     else withdrawDelivery.mutate(task.id, options)
   }
 
@@ -145,6 +164,7 @@ export function TaskDetailActions({
     if (isConfirmKind(action)) setConfirm(action)
     else if (action === 'edit' || action === 'duplicate') setEditor({ mode: action, open: true })
     else if (action === 'deliver') setDelivering(true)
+    else if (action === 'requestChanges') setRequestingChanges(true)
     else if (action === 'claim') {
       claim.mutate(task.id, {
         onError: (cause) => toast.error(errorMessageOf(cause, '认领失败')),
@@ -241,11 +261,19 @@ export function TaskDetailActions({
           }}
           open
           pending={confirming[confirm]}
-          title={confirmLook.title(task.number)}
+          title={confirmLook.title({ number: task.number, version: pending?.version ?? null })}
         />
       )}
       {actions.primary.includes('deliver') ? (
         <TaskDeliverDialog onOpenChange={setDelivering} open={delivering} task={task} />
+      ) : null}
+      {actions.primary.includes('requestChanges') && pending !== null ? (
+        <TaskRequestChangesDialog
+          onOpenChange={setRequestingChanges}
+          open={requestingChanges}
+          task={task}
+          version={pending.version}
+        />
       ) : null}
       {editor === null ? null : (
         <TaskEditorDialog

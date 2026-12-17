@@ -19,7 +19,7 @@ type TaskConfirmDialogProps = {
   onConfirm: () => void
 }
 
-/** 需求单动作的二次确认：撤回需求、删除草稿、放弃认领、撤回交付。请求进行中不能关。 */
+/** 需求单动作的二次确认：撤回需求、删除草稿、放弃认领、撤回交付、验收通过。请求进行中不能关。 */
 export function TaskConfirmDialog({
   confirmLabel,
   danger = false,
@@ -37,7 +37,7 @@ export function TaskConfirmDialog({
       }}
       open={open}
     >
-      <DialogSurface aria-describedby={undefined} className="max-w-md">
+      <DialogSurface aria-describedby={undefined} className="max-w-md" returnFocus>
         <DialogHeader
           className="h-(--layout-dialog-header-height) items-center border-b-0 px-6 py-0"
           closeLabel="关闭"

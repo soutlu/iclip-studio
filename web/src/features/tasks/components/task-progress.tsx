@@ -4,8 +4,8 @@ import { formatLocalDate } from '@/shared/lib/date-range'
 import { cn } from '@/shared/lib/utils'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import { monthDayLabel, shortDateLabel } from '../task-dates'
-import { PRODUCTION_METHOD_LABELS, TASK_EVENT_LABELS } from '../task-labels'
-import type { Task, TaskUser } from '../tasks.api'
+import { PRODUCTION_METHOD_LABELS, taskEventLabel } from '../task-labels'
+import { pendingDeliveryOf, type Task, type TaskUser } from '../tasks.api'
 import { TaskDeliveryVideos } from './task-delivery-videos'
 
 type StepState = 'done' | 'current' | 'todo'
@@ -13,7 +13,7 @@ type StepState = 'done' | 'current' | 'todo'
 // 期望交付日已过而单还没交付，提示逾期（与列表一致）
 const OPEN_STATUSES: ReadonlySet<Task['status']> = new Set(['submitted', 'producing'])
 
-/** 「处理进度」页签：三步进度（草稿、已撤回只有一句说明）、制作人等三项、交付物、交付链接、处理记录。 */
+/** 「处理进度」页签：四步进度（草稿、已撤回只有一句说明）、制作人等三项、各版交付物、处理记录。 */
 export function TaskProgress({ task }: { task: Task }) {
   const [today] = useState(() => formatLocalDate(new Date()))
   const overdue = task.deadline !== null && task.deadline < today && OPEN_STATUSES.has(task.status)
@@ -52,35 +52,20 @@ export function TaskProgress({ task }: { task: Task }) {
         </Fact>
       </dl>
 
-      {task.status === 'delivered' && task.deliveryVideos.length > 0 ? (
-        <TaskDeliveryVideos taskId={task.id} videos={task.deliveryVideos} />
-      ) : null}
-
-      {task.status === 'delivered' && task.deliveryUrl !== null ? (
-        <p className="flex min-w-0 items-center gap-3 text-body">
-          <span className="shrink-0 text-on-surface-muted">交付链接</span>
-          <a
-            className="inline-flex min-w-0 items-center gap-1 rounded-xs text-on-surface underline decoration-hairline underline-offset-4 ui-focus hover:decoration-on-surface"
-            href={task.deliveryUrl}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <span className="truncate">{task.deliveryUrl}</span>
-            <Icon
-              className="shrink-0 text-on-surface-variant"
-              decorative
-              name="external"
-              size="sm"
-            />
-          </a>
-        </p>
+      {task.deliveries.length > 0 ? (
+        <TaskDeliveryVideos
+          deliveries={task.deliveries}
+          pendingId={pendingDeliveryOf(task)?.id ?? null}
+          taskId={task.id}
+        />
       ) : null}
 
       <ul aria-label="处理记录" className="flex flex-col border-t border-hairline pt-3">
         {task.events.map((event) => (
           <li
             className="grid grid-cols-[auto_minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-3 py-2 text-body"
-            key={event.kind}
+            // 同一种动态每一版各有一条
+            key={`${event.kind}-${event.version ?? ''}`}
           >
             <UserAvatar
               avatarUrl={event.user.avatarUrl ?? ''}
@@ -90,9 +75,7 @@ export function TaskProgress({ task }: { task: Task }) {
             <span className="truncate font-medium" title={event.user.name}>
               {event.user.name}
             </span>
-            <span className="truncate text-on-surface-variant">
-              {TASK_EVENT_LABELS[event.kind]}
-            </span>
+            <span className="truncate text-on-surface-variant">{taskEventLabel(event)}</span>
             <time className="text-label text-on-surface-muted tabular-nums" dateTime={event.at}>
               {monthDayLabel(event.at)}
             </time>
@@ -104,18 +87,22 @@ export function TaskProgress({ task }: { task: Task }) {
 }
 
 function TaskSteps({ task }: { task: Task }) {
+  const accepted = task.status === 'accepted'
+  const delivered = task.status === 'delivered' || accepted
+  // 已交付、已验收时最新一版就是当前这一版；被提意见或撤回交付后回到进行中，后两步都还没到
+  const current = delivered ? (task.deliveries.at(-1) ?? null) : null
   const steps: { label: string; at: string | null; state: StepState }[] = [
     { at: task.submittedAt, label: '已提交', state: task.submittedAt === null ? 'todo' : 'done' },
     {
       at: task.claimedAt,
       label: '进行中',
-      state:
-        task.status === 'producing' ? 'current' : task.status === 'delivered' ? 'done' : 'todo',
+      state: task.status === 'producing' ? 'current' : delivered ? 'done' : 'todo',
     },
-    { at: task.deliveredAt, label: '已交付', state: task.status === 'delivered' ? 'done' : 'todo' },
+    { at: current?.deliveredAt ?? null, label: '已交付', state: delivered ? 'done' : 'todo' },
+    { at: current?.resolvedAt ?? null, label: '已验收', state: accepted ? 'done' : 'todo' },
   ]
   return (
-    <ol aria-label="进度" className="grid grid-cols-3">
+    <ol aria-label="进度" className="grid grid-cols-4">
       {steps.map((step, index) => {
         const next = steps[index + 1]
         return (

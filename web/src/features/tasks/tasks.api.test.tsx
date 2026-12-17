@@ -10,11 +10,13 @@ import type { TaskCreationStarter } from './task-creation'
 import { TASK_STATUS_LABELS } from './task-labels'
 import {
   DEFAULT_TASK_LIST,
+  useAcceptTask,
   useClaimTask,
   useCreateTask,
   useDeleteTaskDraft,
   useDeliverTask,
   useReplaceTaskProductImages,
+  useRequestTaskChanges,
   useSaveTaskDraft,
   useSubmitTask,
   useTask,
@@ -55,6 +57,8 @@ function Harness() {
   const deliver = useDeliverTask()
   const withdraw = useWithdrawTask()
   const withdrawDelivery = useWithdrawTaskDelivery()
+  const requestChanges = useRequestTaskChanges()
+  const accept = useAcceptTask()
   const images = useReplaceTaskProductImages()
   const actions: Record<string, () => Promise<unknown>> = {
     建草稿A: () => create.mutateAsync({ ...body({ products: [{ styleNo: 'x1' }] }), id: A }),
@@ -66,10 +70,12 @@ function Harness() {
       images.mutateAsync({ imageUrls: ['https://example.com/b.jpg'], position: 0, taskId: A }),
     交付A: () =>
       deliver.mutateAsync({
-        body: { deliveryUrl: 'https://drive.example.com/1', videos: [] },
+        body: { deliveryUrl: 'https://drive.example.com/1', video: null },
         taskId: A,
       }),
     撤回交付A: () => withdrawDelivery.mutateAsync(A),
+    提意见A: () => requestChanges.mutateAsync({ feedback: '换个背景', taskId: A }),
+    验收A: () => accept.mutateAsync(A),
     建并提交B: () => create.mutateAsync({ ...body(), id: B, submit: true }),
     撤回B: () => withdraw.mutateAsync(B),
     删除B: () => remove.mutateAsync(B),
@@ -117,7 +123,7 @@ const tabCounts = () =>
 const footer = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 
 describe('需求单动作', () => {
-  it('草稿到交付再撤回交付，每步刷新各范围单数、列表与详情；看不到 404，角色不对 403，状态不对 409', async () => {
+  it('草稿到交付、撤回交付、提修改意见再到验收，每步刷新各范围单数、列表与详情；看不到 404，角色不对 403，状态不对 409', async () => {
     loginAs(mockAuthUser)
     await renderWithProviders(<Harness />)
     const user = userEvent.setup({ delay: null })
@@ -159,9 +165,22 @@ describe('需求单动作', () => {
     await act('换图A', '保存产品图失败：只有进行中的需求单可以修改产品图')
     await act('撤回交付A', '撤回交付A完成')
     expect(status()).toHaveTextContent('进行中')
+    await act('交付A', '交付A完成')
+    await act('验收A', '验收失败：只有下单人可以验收')
 
     loginAs(mockAuthUser)
     await act('交付A', '交付失败：只有制作人可以交付')
+    await act('提意见A', '提意见A完成')
+    await waitFor(() => expect(status()).toHaveTextContent('进行中'))
+    loginAs(mockGovernor)
+    await act('交付A', '交付A完成')
+    loginAs(mockAuthUser)
+    await act('验收A', '验收A完成')
+    await waitFor(() => expect(status()).toHaveTextContent('已验收'))
+    // 「我的交付物」含已交付与已验收
+    await waitFor(() => expect(footer('我的交付物')).toHaveTextContent('我的交付物1'))
+    await act('提意见A', '提交修改意见失败：只有已交付的需求单可以提修改意见')
+
     await act('建并提交B', '建并提交B完成')
     await act('撤回B', '撤回B完成')
     await waitFor(() => expect(tabCounts()).toEqual(['全部2', '我提交的2', '我认领的0', '待认领0']))

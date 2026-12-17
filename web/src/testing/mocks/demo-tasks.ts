@@ -4,10 +4,11 @@ import backpackImage from './assets/backpack.webp'
 import loafersImage from './assets/loafers.webp'
 import type { MockConversation } from './conversations'
 import { mockAuthUser, mockGovernor, mockUsers } from './handlers'
-import { seedDemoPublications } from './publications'
+import { seedDemoPublication } from './publications'
 import {
   addMockTask,
-  mockDeliveryFileNames,
+  mockDelivery,
+  mockDeliveryFileName,
   mockTaskUser,
   setMockStyleCover,
   submitMockTask,
@@ -15,6 +16,16 @@ import {
 } from './tasks'
 
 type Person = 'me' | 'governor' | '小王' | '周宁' | '孙悦'
+
+/** 一版交付：视频（扩展名、时长秒数、大小 MB），文件名按交付规则由标题与版本号生成；没有视频就只有交付链接。 */
+type DemoVersion = {
+  video?: { ext: '.mp4' | '.mov'; seconds: number; mb: number }
+  /** 有没有交付链接；没有视频时一定有。 */
+  link?: boolean
+  /** 下单人给这一版的结论；不写就是还没有结论（只能是最新一版）。 */
+  outcome?: 'accepted' | 'changes_requested'
+  feedback?: string
+}
 
 type DemoTask = {
   status: MockTask['status']
@@ -29,10 +40,8 @@ type DemoTask = {
   >
   /** 挂到这张单上的已有对话，主人须是制作人。 */
   conversations?: readonly string[]
-  /** 已交付单交付的视频（扩展名、时长秒数、大小 MB），文件名按交付规则由标题生成；不写就只有交付链接。 */
-  videos?: readonly { ext: '.mp4' | '.mov'; seconds: number; mb: number }[]
-  /** 已交付单有没有交付链接，缺省有。 */
-  link?: boolean
+  /** 各版交付，按版本号升序；需求单的状态与最后一版的结论对得上。 */
+  versions?: readonly DemoVersion[]
 }
 
 const DEMO_TASKS: readonly DemoTask[] = [
@@ -83,6 +92,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '秋冬企划样片，先出门店陈列参考，再出 20 秒竖屏成片。',
     fields: { platform: 'TikTok', durationSeconds: 20 },
     conversations: ['治理者 · 秋冬企划样片', '治理者 · 门店陈列参考'],
+    versions: [{ link: true }],
   },
   {
     status: 'producing',
@@ -95,7 +105,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     conversations: ['无图分镜草稿'],
   },
   {
-    status: 'delivered',
+    status: 'accepted',
     creator: '周宁',
     producer: 'me',
     products: [{ styleNo: 'DWUMSB2520', color: 'Black', image: backpackImage }],
@@ -103,9 +113,14 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '用白天通勤与城市夜景展示背包的大容量和防泼水细节，制作 15 秒竖屏短片。',
     fields: { platform: 'TikTok', durationSeconds: 15 },
     conversations: ['夜景延时素材生成', '通勤背包短视频', '产品宣传片 · 分镜生成中'],
-    videos: [
-      { ext: '.mp4', seconds: 15, mb: 38.6 },
-      { ext: '.mp4', seconds: 15, mb: 41.2 },
+    versions: [
+      {
+        video: { ext: '.mp4', seconds: 15, mb: 38.6 },
+        outcome: 'changes_requested',
+        feedback:
+          '片头 3 秒节奏偏慢，夜景那段再靠前一点；侧袋的特写不够清楚，补一个近景。\n字幕换成品牌字体。',
+      },
+      { video: { ext: '.mp4', seconds: 15, mb: 41.2 }, outcome: 'accepted' },
     ],
   },
   {
@@ -158,14 +173,22 @@ const DEMO_TASKS: readonly DemoTask[] = [
     producer: '周宁',
     products: [{ styleNo: 'DWUMSB2520', color: 'Grey' }],
     due: -5,
-    description: '背包开箱素材，三条 10 秒。',
+    description: '背包开箱素材，10 秒竖屏，突出拉链顺滑和内部分层。',
     fields: { deliveryType: 'raw_footage', durationSeconds: 10 },
-    videos: [
-      { ext: '.mp4', seconds: 10, mb: 24.3 },
-      { ext: '.mp4', seconds: 10, mb: 22.8 },
-      { ext: '.mov', seconds: 11, mb: 31.5 },
+    versions: [
+      {
+        video: { ext: '.mp4', seconds: 10, mb: 24.3 },
+        outcome: 'changes_requested',
+        feedback: '开箱前 3 秒太拖，直接从拉开拉链开始；内部分层的镜头再多给两秒。',
+      },
+      {
+        video: { ext: '.mp4', seconds: 10, mb: 22.8 },
+        outcome: 'changes_requested',
+        feedback:
+          '节奏好多了。结尾全景停留太短，延长到 2 秒；字幕换成品牌字体，颜色别用纯白。\n另外第 6 秒有一帧跳色，麻烦检查一下。',
+      },
+      { video: { ext: '.mov', seconds: 11, mb: 31.5 } },
     ],
-    link: false,
   },
   {
     status: 'producing',
@@ -198,6 +221,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     due: -3,
     description: '平底鞋的街拍穿搭混剪，节奏轻快，结尾给出价格信息。',
     fields: { deliveryType: 'remix', platform: 'TikTok', country: 'GB', durationSeconds: 20 },
+    versions: [{ link: true }],
   },
 ]
 
@@ -220,14 +244,16 @@ const accountOf = (person: Person) => {
   return user
 }
 
-/** 演示需求单：五种状态、有图没图、多款商品、不同下单人和制作人都有；进行中和已交付的单挂上制作人的已有对话。 */
+/**
+ * 演示需求单：各种状态、有图没图、多款商品、不同下单人和制作人都有；交付过的单带各版交付与结论，验收通过的
+ * 那一版已发布；进行中和交付过的单挂上制作人的已有对话。
+ */
 export function seedDemoTasks(conversations: readonly MockConversation[]) {
   const absolute = (image: string) => new URL(image, window.location.origin).href
   setMockStyleCover('SDFA24014W', absolute(apparelImage))
   setMockStyleCover('SDPU26016W', absolute(loafersImage))
   setMockStyleCover('DWUMSB2520', absolute(backpackImage))
 
-  const delivered: { taskId: string; videoId: string }[] = []
   for (const [index, demo] of DEMO_TASKS.entries()) {
     const creator = mockTaskUser(accountOf(demo.creator))
     const createdAt = new Date(Date.now() - (DEMO_TASKS.length - index) * DAY)
@@ -267,34 +293,50 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
         status: 'producing',
         updatedAt: later(3),
       })
-      if (demo.status === 'delivered') {
-        const videos = demo.videos ?? []
-        const names = mockDeliveryFileNames(
-          task.title ?? '',
-          videos.map((video) => video.ext),
-        )
-        Object.assign(task, {
-          deliveredAt: later(20),
-          deliveryUrl:
-            demo.link === false ? null : `https://drive.example.com/deliveries/${task.number}`,
-          deliveryVideos: videos.map((video, index) => ({
-            durationMs: video.seconds * 1000,
-            fileName: names[index] ?? '',
-            id: crypto.randomUUID(),
-            sizeBytes: Math.round(video.mb * 1024 * 1024),
-            url: absolute(sampleVideoUrl),
-          })),
-          status: 'delivered',
-          updatedAt: later(20),
+      // 每一版交付后过 4 小时下单人给结论，下一版在结论之后一天内交
+      task.deliveries = (demo.versions ?? []).map((version, order) => {
+        const deliveredAt = later(20 + order * 24)
+        const resolvedAt = later(24 + order * 24)
+        const number = order + 1
+        return mockDelivery({
+          deliveredAt,
+          feedback: version.feedback ?? null,
+          outcome: version.outcome ?? null,
+          producer,
+          resolvedAt: version.outcome === undefined ? null : resolvedAt,
+          resolvedBy: version.outcome === undefined ? null : creator,
+          url:
+            version.link === true
+              ? `https://drive.example.com/deliveries/${task.number}/v${number}`
+              : null,
+          version: number,
+          video:
+            version.video === undefined
+              ? null
+              : {
+                  durationMs: version.video.seconds * 1000,
+                  fileName: mockDeliveryFileName(
+                    task.title ?? '',
+                    number,
+                    `成片${version.video.ext}`,
+                  ),
+                  sizeBytes: Math.round(version.video.mb * 1024 * 1024),
+                  url: absolute(sampleVideoUrl),
+                },
         })
-        for (const video of task.deliveryVideos) {
-          delivered.push({ taskId: task.id, videoId: video.id })
-        }
+      })
+      const last = task.deliveries.at(-1)
+      if (demo.status !== 'producing' && last !== undefined) {
+        Object.assign(task, {
+          status: demo.status,
+          updatedAt: last.resolvedAt ?? last.deliveredAt,
+        })
+        if (demo.status === 'accepted')
+          seedDemoPublication({ deliveryId: last.id, taskId: task.id })
       }
     }
     attach(task, demo.conversations ?? [], conversations)
   }
-  seedDemoPublications(delivered)
 }
 
 function attach(

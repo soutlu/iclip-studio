@@ -3,7 +3,7 @@ export { compactCount, countText, platformLabel } from './publication-format'
 export {
   WITHDRAW_BLOCKED,
   blocksWithdrawal,
-  usePublicationsByVideos,
+  usePublicationsByDeliveries,
   useTaskPublications,
   type Publication,
 } from './publications.api'

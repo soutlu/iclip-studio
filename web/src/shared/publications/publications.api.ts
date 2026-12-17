@@ -26,32 +26,32 @@ export const useTaskPublications = (taskId: string | null) =>
   })
 
 /**
- * 按交付视频 id 批量取发布记录，每组一个请求（一组不超过 100 个，比如列表的一页），空组不发请求。
- * 返回以交付视频 id 为键的发布记录；还没读回来的组不在里面。
+ * 按交付版本 id 批量取发布记录，每组一个请求（一组不超过 100 个，比如列表的一页），空组不发请求。
+ * 返回以交付版本 id 为键的发布记录；还没读回来的组不在里面。
  */
-export const usePublicationsByVideos = (
+export const usePublicationsByDeliveries = (
   groups: readonly (readonly string[])[],
 ): ReadonlyMap<string, Publication> =>
   useQueries({
     combine: (results) =>
       new Map(
         results.flatMap((result) =>
-          (result.data?.items ?? []).map((item) => [item.deliveryVideoId, item] as const),
+          (result.data?.items ?? []).map((item) => [item.deliveryId, item] as const),
         ),
       ),
     queries: groups.map((ids) => ({
       enabled: ids.length > 0,
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        fetchPublications(new URLSearchParams(ids.map((id) => ['deliveryVideoId', id])), signal),
-      queryKey: ['publications', 'videos', ids],
+        fetchPublications(new URLSearchParams(ids.map((id) => ['deliveryId', id])), signal),
+      queryKey: ['publications', 'deliveries', ids],
     })),
   })
 
-/** 当前交付的视频里有正在发布或已发布的，这张单就不能撤回交付；和后端的判定一致。 */
+/** 待验收的那一版正在发布或已发布时，这张单就不能撤回交付；和后端的判定一致。 */
 export const blocksWithdrawal = (
   publications: readonly Publication[],
-  videoIds: readonly string[],
+  deliveryId: string,
 ): boolean =>
-  publications.some((item) => item.status !== 'failed' && videoIds.includes(item.deliveryVideoId))
+  publications.some((item) => item.status !== 'failed' && item.deliveryId === deliveryId)
 
-export const WITHDRAW_BLOCKED = '有视频已发布，不能撤回交付'
+export const WITHDRAW_BLOCKED = '视频已发布，不能撤回交付'

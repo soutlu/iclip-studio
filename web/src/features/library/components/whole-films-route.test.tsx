@@ -38,18 +38,33 @@ const second: ExportFilmCard = {
   title: '第二条成片',
   userName: 'Paged.Owner',
 }
-const delivery: DeliveryFilmCard = {
-  deliveredAt: '2026-10-14T09:00:00Z',
+const TASK_TITLE = '20261129_SBLS2407M_TikTok_10001_US'
+type DeliveryVersion = DeliveryFilmCard['versions'][number]
+/** 需求单的第 `n` 版；被撤回的版本不进卡，所以版本号可能不连续。 */
+const take = (n: number, extra: Partial<DeliveryVersion> = {}): DeliveryVersion => ({
+  deliveredAt: `2026-10-1${n}T09:00:00Z`,
+  deliveryId: `fa010003-0000-4000-8000-00000000000${n}`,
   durationMs: 15_000,
-  fileName: 'SBLS2407M-TikTok-15s-A.mp4',
-  id: 'fa010003-0000-4000-8000-000000000001',
+  fileName: `${TASK_TITLE}_V${n}.mp4`,
+  outcome: null,
   sizeBytes: Math.round(38.6 * 1024 * 1024),
+  url: `https://media.test/delivery-v${n}.mp4`,
+  userName: 'producer',
+  version: n,
+  ...extra,
+})
+const delivery: DeliveryFilmCard = {
+  face: take(3),
+  id: 'fa010004-0000-4000-8000-000000000001',
   source: 'delivery',
   taskId: 'fa010004-0000-4000-8000-000000000001',
   taskNumber: 10001,
-  title: '20261129_SBLS2407M_TikTok_10001_US',
-  url: 'https://media.test/delivery-a.mp4',
+  title: TASK_TITLE,
   userName: 'producer',
+  versions: [
+    take(1, { durationMs: null, outcome: 'changes_requested', sizeBytes: 2048, userName: 'early' }),
+    take(3),
+  ],
 }
 const btn = (name: string | RegExp, s?: HTMLElement) =>
   (s ? within(s) : screen).getByRole('button', { name })
@@ -164,16 +179,18 @@ describe('WholeFilmsRoute', () => {
     expect(await screen.findByRole('alert')).toBeVisible()
   })
 
-  it('交付卡：#编号与文件名、来源需求单、无版本与打开对话、按文件名下载，与导出卡互相翻看', async () => {
+  it('交付卡：#编号与最新版本、最新文件名；查看层默认最新一版，切到较早一版后视频、文件名、状态、作者与下载跟着换；来源需求单，与导出卡互相翻看', async () => {
     stubIntersectionObserver()
+    const [v1, v3] = delivery.versions
+    if (v1 === undefined || v3 === undefined) throw new Error('缺版本')
+    const media = () =>
+      new HttpResponse(new Uint8Array([1]), { headers: { 'Content-Type': 'video/mp4' } })
     server.use(
       http.get('*/api/library/whole-films', () =>
         HttpResponse.json({ items: [film, delivery], nextCursor: null, total: 2 }),
       ),
-      http.get(
-        delivery.url,
-        () => new HttpResponse(new Uint8Array([1]), { headers: { 'Content-Type': 'video/mp4' } }),
-      ),
+      http.get(v1.url, media),
+      http.get(v3.url, media),
     )
     vi.stubGlobal(
       'URL',
@@ -192,24 +209,41 @@ describe('WholeFilmsRoute', () => {
     const user = userEvent.setup()
     await renderWithProviders(<Harness onFilm={(id) => opened.push(id)} />)
 
-    const card = await screen.findByRole('article', { name: delivery.title ?? '' })
-    expect(within(card).getByText('#10001')).toBeVisible()
-    expect(within(card).getByText(delivery.fileName)).toHaveAttribute('title', delivery.fileName)
-    expect(within(card).queryByText(/^V\d+$/)).toBeNull()
-    await user.click(btn(`查看成片：${delivery.title}`, card))
+    const card = await screen.findByRole('article', { name: TASK_TITLE })
+    expect(within(card).getByText('#10001 · V3')).toBeVisible()
+    expect(within(card).getByText(v3.fileName)).toHaveAttribute('title', v3.fileName)
+    await user.click(btn(`查看成片：${TASK_TITLE}`, card))
     expect(opened).toEqual([delivery.id])
 
-    const dlg = screen.getByRole('dialog', { name: delivery.title ?? '' })
-    expect(within(dlg).getByText(`${delivery.fileName} · 0:15 · 38.6 MB`)).toBeVisible()
+    const dlg = screen.getByRole('dialog', { name: TASK_TITLE })
+    const player = () => within(dlg).getByLabelText(TASK_TITLE, { selector: 'video' })
+    const versions = within(dlg).getByRole('group', { name: '成片版本' })
+    // 版本按钮写真实版本号，被撤回的 V2 不在其中
+    expect(
+      within(versions)
+        .getAllByRole('button')
+        .map((one) => one.textContent),
+    ).toEqual(['V1', 'V3'])
+    expect(btn('V3', versions)).toHaveAttribute('aria-pressed', 'true')
+    expect(player()).toHaveAttribute('src', v3.url)
+    expect(within(dlg).getByText(`${v3.fileName} · 0:15 · 38.6 MB`)).toBeVisible()
+    expect(within(dlg).getByText('待验收')).toBeVisible()
     expect(within(dlg).getByRole('link', { name: '需求单 #10001' })).toHaveAttribute(
       'href',
       `/tasks?task=${delivery.taskId}`,
     )
-    expect(within(dlg).queryByRole('group', { name: '成片版本' })).toBeNull()
     expect(within(dlg).queryByRole('button', { name: '打开来源任务' })).toBeNull()
     expect(btn('下一条', dlg)).toBeDisabled()
+
+    await user.click(btn('V1', versions))
+    expect(btn('V1', versions)).toHaveAttribute('aria-pressed', 'true')
+    expect(player()).toHaveAttribute('src', v1.url)
+    expect(within(dlg).getByText(`${v1.fileName} · 2 KB`)).toBeVisible()
+    expect(within(dlg).getByText('有修改意见')).toBeVisible()
+    expect(within(dlg).queryByText('待验收')).toBeNull()
+    expect(within(dlg).getByText('early')).toBeVisible()
     await user.click(btn('下载视频', dlg))
-    await waitFor(() => expect(saved).toEqual([delivery.fileName]))
+    await waitFor(() => expect(saved).toEqual([v1.fileName]))
 
     await user.click(btn('上一条', dlg))
     expect(opened).toEqual([delivery.id, film.id])
@@ -218,24 +252,33 @@ describe('WholeFilmsRoute', () => {
     expect(btn('打开来源任务', exported)).toBeVisible()
     expect(within(exported).queryByRole('link', { name: /需求单/ })).toBeNull()
     await user.click(btn('下一条', exported))
-    expect(screen.getByRole('dialog', { name: delivery.title ?? '' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: TASK_TITLE })).toBeVisible()
   })
 
   it('已发布的交付卡：一页的交付卡一次取发布记录，卡上写播放数，查看层显示账号、文案、八项数据与打开链接', async () => {
     stubIntersectionObserver()
+    // 验收通过的一定是最新一版，只有它能发布
+    const face = take(3, { outcome: 'accepted' })
+    const accepted: DeliveryFilmCard = {
+      ...delivery,
+      face,
+      versions: [...delivery.versions.slice(0, 1), face],
+    }
     const unpublished: DeliveryFilmCard = {
       ...delivery,
-      fileName: 'SBLS2407M-TikTok-15s-B.mp4',
-      id: 'fa010003-0000-4000-8000-000000000002',
+      face: take(5),
+      id: 'fa010004-0000-4000-8000-000000000002',
+      taskId: 'fa010004-0000-4000-8000-000000000002',
+      versions: [take(5)],
     }
     const publication = addMockPublication(
       {
         caption: 'Easy on, sharp all day. #loafers',
-        deliveryVideoId: delivery.id,
+        deliveryId: face.deliveryId,
         externalUrl: 'https://social.example.test/p/1',
         publishedAt: '2026-12-16T09:27:32Z',
         status: 'published',
-        taskId: delivery.taskId,
+        taskId: accepted.taskId,
       },
       [
         {
@@ -256,27 +299,28 @@ describe('WholeFilmsRoute', () => {
     server.events.on('request:start', ({ request }) => {
       const url = new URL(request.url)
       if (url.pathname.endsWith('/publications')) {
-        asked.push(url.searchParams.getAll('deliveryVideoId'))
+        asked.push(url.searchParams.getAll('deliveryId'))
       }
     })
     server.use(
       http.get('*/api/library/whole-films', () =>
-        HttpResponse.json({ items: [film, delivery, unpublished], nextCursor: null, total: 3 }),
+        HttpResponse.json({ items: [film, accepted, unpublished], nextCursor: null, total: 3 }),
       ),
     )
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
     const user = userEvent.setup()
     await renderWithProviders(<Harness />)
 
-    const cards = await screen.findAllByRole('article', { name: delivery.title ?? '' })
+    const cards = await screen.findAllByRole('article', { name: TASK_TITLE })
     const [published, other] = cards
     if (published === undefined || other === undefined) throw new Error('缺交付卡')
     expect(await within(published).findByLabelText('TikTok 播放 12,480')).toHaveTextContent('1.2万')
     expect(within(other).queryByLabelText(/播放/)).toBeNull()
-    expect(asked).toEqual([[delivery.id, unpublished.id]])
+    expect(asked).toEqual([[face.deliveryId, unpublished.face.deliveryId]])
 
-    await user.click(btn(`查看成片：${delivery.title}`, published))
-    const dlg = screen.getByRole('dialog', { name: delivery.title ?? '' })
+    await user.click(btn(`查看成片：${TASK_TITLE}`, published))
+    const dlg = screen.getByRole('dialog', { name: TASK_TITLE })
+    expect(within(dlg).getByText('已验收')).toBeVisible()
     const panel = within(dlg).getByRole('group', { name: '发布情况' })
     expect(within(panel).getByText(publication.account)).toBeVisible()
     expect(within(panel).getByText(/^已发布 · /)).toBeVisible()
@@ -301,5 +345,10 @@ describe('WholeFilmsRoute', () => {
       '_blank',
       'noopener,noreferrer',
     )
+
+    // 发布情况跟着版本走：较早一版没有发布
+    await user.click(btn('V1', within(dlg).getByRole('group', { name: '成片版本' })))
+    expect(within(dlg).queryByRole('group', { name: '发布情况' })).toBeNull()
+    expect(within(dlg).queryByRole('button', { name: '在 TikTok 打开' })).toBeNull()
   })
 })
