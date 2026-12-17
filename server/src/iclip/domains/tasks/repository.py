@@ -7,10 +7,10 @@ from datetime import date, datetime
 from typing import Literal, Protocol
 
 from iclip.domains.tasks.models import (
-    DeliveryVideo,
     Task,
     TaskBrand,
     TaskCt,
+    TaskDelivery,
     TaskDraft,
     TaskProduct,
     TaskStatus,
@@ -68,8 +68,8 @@ class TaskRepository(Protocol):
 
     async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]: ...
 
-    async def get_by_delivery_video(self, video_id: uuid.UUID) -> Task | None:
-        """交付视频所属的需求单；没有这个交付视频为 ``None``。"""
+    async def get_by_delivery(self, delivery_id: uuid.UUID) -> Task | None:
+        """这一版交付所属的需求单；没有这一版为 ``None``。"""
         ...
 
     async def list(
@@ -113,26 +113,40 @@ class TaskRepository(Protocol):
         self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
     ) -> Task | None: ...
 
-    async def deliver(
-        self,
-        task_id: uuid.UUID,
-        *,
-        producer: uuid.UUID,
-        videos: Sequence[DeliveryVideo],
-        delivery_url: str | None,
-        now: datetime,
-    ) -> Task | None:
-        """状态变更与交付视频在同一个事务里写入，视频按给出的先后排。"""
+    async def deliver(self, task_id: uuid.UUID, *, delivery: TaskDelivery) -> Task | None:
+        """进行中 → 已交付，同一个事务里插入这一版。
+
+        仅当需求单在进行中、``delivery.producer_user_id`` 是制作人、且还没有不小于 ``delivery.version``
+        的版本时写入。
+        """
         ...
 
     async def withdraw(
         self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
     ) -> Task | None: ...
 
-    async def withdraw_delivery(
-        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
+    async def accept(
+        self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, creator: uuid.UUID, now: datetime
     ) -> Task | None:
-        """回到进行中，同一个事务里删掉交付视频、清空交付链接。"""
+        """已交付 → 已验收，``delivery_id`` 那一版记为验收通过。"""
+        ...
+
+    async def request_changes(
+        self,
+        task_id: uuid.UUID,
+        *,
+        delivery_id: uuid.UUID,
+        creator: uuid.UUID,
+        feedback: str,
+        now: datetime,
+    ) -> Task | None:
+        """已交付 → 进行中，``delivery_id`` 那一版记为提了修改意见。"""
+        ...
+
+    async def withdraw_delivery(
+        self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, producer: uuid.UUID, now: datetime
+    ) -> Task | None:
+        """已交付 → 进行中，``delivery_id`` 那一版记为已撤回，不删除。"""
         ...
 
     async def replace_images(

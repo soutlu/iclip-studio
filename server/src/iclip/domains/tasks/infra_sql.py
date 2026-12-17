@@ -36,6 +36,10 @@ from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from iclip.domains.tasks.models import (
+    OUTCOME_ACCEPTED,
+    OUTCOME_CHANGES_REQUESTED,
+    OUTCOME_WITHDRAWN,
+    STATUS_ACCEPTED,
     STATUS_DELIVERED,
     STATUS_DRAFT,
     STATUS_PRODUCING,
@@ -45,6 +49,7 @@ from iclip.domains.tasks.models import (
     Task,
     TaskBrand,
     TaskCt,
+    TaskDelivery,
     TaskDraft,
     TaskProduct,
 )
@@ -95,12 +100,10 @@ tasks_table = Table(
     Column("platform", Text, nullable=True),
     Column("duration_seconds", Integer, nullable=True),
     Column("reference_urls", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
-    Column("delivery_url", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("submitted_at", DateTime(timezone=True), nullable=True),
     Column("claimed_at", DateTime(timezone=True), nullable=True),
-    Column("delivered_at", DateTime(timezone=True), nullable=True),
     Column("withdrawn_at", DateTime(timezone=True), nullable=True),
 )
 
@@ -140,9 +143,10 @@ _P = task_products_table.c
 
 Index("ix_task_products_style", _P.style_no)
 
-# 上传台账属另一个模块，``upload_id`` 不设外键；地址与大小在交付时从台账抄过来。
-task_delivery_videos_table = Table(
-    "task_delivery_videos",
+# 一次交付一行。上传台账属另一个模块，``upload_id`` 不设外键；视频地址与大小在交付时从台账抄过来，
+# 没带视频时视频的前四列为空。
+task_deliveries_table = Table(
+    "task_deliveries",
     metadata_obj,
     Column("id", Uuid, primary_key=True),
     Column(
@@ -151,18 +155,34 @@ task_delivery_videos_table = Table(
         ForeignKey(f"{DB_SCHEMA}.tasks.id", ondelete="cascade"),
         nullable=False,
     ),
-    Column("position", Integer, nullable=False),
-    Column("upload_id", Uuid, nullable=False),
-    Column("url", Text, nullable=False),
-    Column("file_name", Text, nullable=False),
-    Column("size_bytes", BigInteger, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column(
+        "producer_user_id",
+        Uuid,
+        ForeignKey(f"{DB_SCHEMA}.users.id", ondelete="restrict"),
+        nullable=False,
+    ),
+    Column("delivered_at", DateTime(timezone=True), nullable=False),
+    Column("delivery_url", Text, nullable=True),
+    Column("upload_id", Uuid, nullable=True),
+    Column("video_url", Text, nullable=True),
+    Column("file_name", Text, nullable=True),
+    Column("size_bytes", BigInteger, nullable=True),
     Column("duration_ms", Integer, nullable=True),
-    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("outcome", Text, nullable=True),
+    Column("feedback", Text, nullable=True),
+    Column(
+        "resolved_by",
+        Uuid,
+        ForeignKey(f"{DB_SCHEMA}.users.id", ondelete="restrict"),
+        nullable=True,
+    ),
+    Column("resolved_at", DateTime(timezone=True), nullable=True),
 )
 
-_V = task_delivery_videos_table.c
+_D = task_deliveries_table.c
 
-Index("ix_task_delivery_videos_task", _V.task_id, _V.position, unique=True)
+Index("ix_task_deliveries_task", _D.task_id, _D.version, unique=True)
 
 _LIKE_ESCAPE: Final = "\\"
 
@@ -181,19 +201,57 @@ def _product(mapping: RowMapping) -> TaskProduct:
     )
 
 
-def _delivery_video(mapping: RowMapping) -> DeliveryVideo:
-    return DeliveryVideo(
+def _delivery(mapping: RowMapping) -> TaskDelivery:
+    upload_id = mapping["upload_id"]
+    return TaskDelivery(
         id=mapping["id"],
-        upload_id=mapping["upload_id"],
-        url=mapping["url"],
-        file_name=mapping["file_name"],
-        size_bytes=mapping["size_bytes"],
-        duration_ms=mapping["duration_ms"],
+        version=mapping["version"],
+        producer_user_id=mapping["producer_user_id"],
+        delivered_at=mapping["delivered_at"],
+        url=mapping["delivery_url"],
+        video=None
+        if upload_id is None
+        else DeliveryVideo(
+            upload_id=upload_id,
+            url=mapping["video_url"],
+            file_name=mapping["file_name"],
+            size_bytes=mapping["size_bytes"],
+            duration_ms=mapping["duration_ms"],
+        ),
+        outcome=mapping["outcome"],
+        feedback=mapping["feedback"],
+        resolved_by=mapping["resolved_by"],
+        resolved_at=mapping["resolved_at"],
     )
 
 
+def _delivery_row(task_id: uuid.UUID, delivery: TaskDelivery) -> dict[str, Any]:
+    video = delivery.video
+    return {
+        "id": delivery.id,
+        "task_id": task_id,
+        "version": delivery.version,
+        "producer_user_id": delivery.producer_user_id,
+        "delivered_at": delivery.delivered_at,
+        "delivery_url": delivery.url,
+        "upload_id": None if video is None else video.upload_id,
+        "video_url": None if video is None else video.url,
+        "file_name": None if video is None else video.file_name,
+        "size_bytes": None if video is None else video.size_bytes,
+        "duration_ms": None if video is None else video.duration_ms,
+        "outcome": delivery.outcome,
+        "feedback": delivery.feedback,
+        "resolved_by": delivery.resolved_by,
+        "resolved_at": delivery.resolved_at,
+    }
+
+
+class _Stale(Exception):
+    """要下结论的那一版在事务里已不是待处理状态，回滚整个事务。"""
+
+
 def _task(
-    mapping: RowMapping, products: Iterable[TaskProduct], videos: Iterable[DeliveryVideo]
+    mapping: RowMapping, products: Iterable[TaskProduct], deliveries: Iterable[TaskDelivery]
 ) -> Task:
     return Task(
         id=mapping["id"],
@@ -211,13 +269,11 @@ def _task(
         platform=mapping["platform"],
         duration_seconds=mapping["duration_seconds"],
         reference_urls=tuple(mapping["reference_urls"]),
-        delivery_url=mapping["delivery_url"],
-        delivery_videos=tuple(videos),
+        deliveries=tuple(deliveries),
         created_at=mapping["created_at"],
         updated_at=mapping["updated_at"],
         submitted_at=mapping["submitted_at"],
         claimed_at=mapping["claimed_at"],
-        delivered_at=mapping["delivered_at"],
         withdrawn_at=mapping["withdrawn_at"],
     )
 
@@ -262,7 +318,7 @@ def _scope(viewer: uuid.UUID, scope: ListScope) -> ColumnElement[bool]:
         case "drafts":
             return and_(mine, _T.status == STATUS_DRAFT)
         case "deliveries":
-            return and_(mine, _T.status == STATUS_DELIVERED)
+            return and_(mine, _T.status.in_((STATUS_DELIVERED, STATUS_ACCEPTED)))
         case "own":
             return mine
 
@@ -345,12 +401,12 @@ class SqlTaskRepository:
             .mappings()
             .all()
         )
-        videos = (
+        deliveries = (
             (
                 await conn.execute(
-                    select(task_delivery_videos_table)
-                    .where(_V.task_id.in_(task_ids))
-                    .order_by(_V.task_id, _V.position)
+                    select(task_deliveries_table)
+                    .where(_D.task_id.in_(task_ids))
+                    .order_by(_D.task_id, _D.version)
                 )
             )
             .mappings()
@@ -359,9 +415,9 @@ class SqlTaskRepository:
         grouped: dict[uuid.UUID, list[TaskProduct]] = {}
         for product in products:
             grouped.setdefault(product["task_id"], []).append(_product(product))
-        delivered: dict[uuid.UUID, list[DeliveryVideo]] = {}
-        for video in videos:
-            delivered.setdefault(video["task_id"], []).append(_delivery_video(video))
+        delivered: dict[uuid.UUID, list[TaskDelivery]] = {}
+        for delivery in deliveries:
+            delivered.setdefault(delivery["task_id"], []).append(_delivery(delivery))
         return tuple(
             _task(row, grouped.get(row["id"], ()), delivered.get(row["id"], ())) for row in rows
         )
@@ -423,9 +479,9 @@ class SqlTaskRepository:
             rows = (await conn.execute(statement)).mappings().all()
             return await self._hydrate(conn, rows)
 
-    async def get_by_delivery_video(self, video_id: uuid.UUID) -> Task | None:
+    async def get_by_delivery(self, delivery_id: uuid.UUID) -> Task | None:
         statement = select(tasks_table).where(
-            _T.id == select(_V.task_id).where(_V.id == video_id).scalar_subquery()
+            _T.id == select(_D.task_id).where(_D.id == delivery_id).scalar_subquery()
         )
         async with self._engine.connect() as conn:
             row = (await conn.execute(statement)).mappings().one_or_none()
@@ -607,48 +663,94 @@ class SqlTaskRepository:
             },
         )
 
-    async def deliver(
-        self,
-        task_id: uuid.UUID,
-        *,
-        producer: uuid.UUID,
-        videos: Sequence[DeliveryVideo],
-        delivery_url: str | None,
-        now: datetime,
-    ) -> Task | None:
+    async def deliver(self, task_id: uuid.UUID, *, delivery: TaskDelivery) -> Task | None:
+        # 版本号由服务按读到的最大版本号算出；期间若已有同号或更新的版本（被别人抢先交付过），条件落空。
+        newer = exists(select(_D.id).where(_D.task_id == _T.id, _D.version >= delivery.version))
         async with self._engine.begin() as conn:
             row = await self._update(
                 conn,
                 task_id,
-                (_T.status == STATUS_PRODUCING, _T.producer_user_id == producer),
-                {
-                    "status": STATUS_DELIVERED,
-                    "delivery_url": delivery_url,
-                    "delivered_at": now,
-                    "updated_at": now,
-                },
+                (
+                    _T.status == STATUS_PRODUCING,
+                    _T.producer_user_id == delivery.producer_user_id,
+                    ~newer,
+                ),
+                {"status": STATUS_DELIVERED, "updated_at": delivery.delivered_at},
             )
             if row is None:
                 return None
-            if videos:
-                await conn.execute(
-                    insert(task_delivery_videos_table),
-                    [
-                        {
-                            "id": video.id,
-                            "task_id": task_id,
-                            "position": position,
-                            "upload_id": video.upload_id,
-                            "url": video.url,
-                            "file_name": video.file_name,
-                            "size_bytes": video.size_bytes,
-                            "duration_ms": video.duration_ms,
-                            "created_at": now,
-                        }
-                        for position, video in enumerate(videos)
-                    ],
-                )
+            await conn.execute(insert(task_deliveries_table), [_delivery_row(task_id, delivery)])
             return await self._one(conn, row)
+
+    async def _resolve(
+        self,
+        task_id: uuid.UUID,
+        conditions: Sequence[ColumnElement[bool]],
+        *,
+        status: str,
+        delivery_id: uuid.UUID,
+        outcome: str,
+        feedback: str | None,
+        by: uuid.UUID,
+        now: datetime,
+    ) -> Task | None:
+        """先条件更新需求单（同时锁住这一行），再给那一版写结论；那一版已有结论时整个事务回滚。"""
+
+        try:
+            async with self._engine.begin() as conn:
+                row = await self._update(
+                    conn,
+                    task_id,
+                    (_T.status == STATUS_DELIVERED, *conditions),
+                    {"status": status, "updated_at": now},
+                )
+                if row is None:
+                    return None
+                resolved = await conn.execute(
+                    update(task_deliveries_table)
+                    .where(_D.id == delivery_id, _D.task_id == task_id, _D.outcome.is_(None))
+                    .values(outcome=outcome, feedback=feedback, resolved_by=by, resolved_at=now)
+                    .returning(_D.id)
+                )
+                if resolved.first() is None:
+                    raise _Stale
+                return await self._one(conn, row)
+        except _Stale:
+            return None
+
+    async def accept(
+        self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, creator: uuid.UUID, now: datetime
+    ) -> Task | None:
+        return await self._resolve(
+            task_id,
+            (_T.creator_user_id == creator,),
+            status=STATUS_ACCEPTED,
+            delivery_id=delivery_id,
+            outcome=OUTCOME_ACCEPTED,
+            feedback=None,
+            by=creator,
+            now=now,
+        )
+
+    async def request_changes(
+        self,
+        task_id: uuid.UUID,
+        *,
+        delivery_id: uuid.UUID,
+        creator: uuid.UUID,
+        feedback: str,
+        now: datetime,
+    ) -> Task | None:
+        return await self._resolve(
+            task_id,
+            (_T.creator_user_id == creator,),
+            status=STATUS_PRODUCING,
+            delivery_id=delivery_id,
+            outcome=OUTCOME_CHANGES_REQUESTED,
+            feedback=feedback,
+            by=creator,
+            now=now,
+        )
 
     async def withdraw(
         self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
@@ -660,24 +762,18 @@ class SqlTaskRepository:
         )
 
     async def withdraw_delivery(
-        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
+        self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, producer: uuid.UUID, now: datetime
     ) -> Task | None:
-        async with self._engine.begin() as conn:
-            row = await self._update(
-                conn,
-                task_id,
-                (_T.status == STATUS_DELIVERED, _T.producer_user_id == producer),
-                {
-                    "status": STATUS_PRODUCING,
-                    "delivery_url": None,
-                    "delivered_at": None,
-                    "updated_at": now,
-                },
-            )
-            if row is None:
-                return None
-            await conn.execute(delete(task_delivery_videos_table).where(_V.task_id == task_id))
-            return await self._one(conn, row)
+        return await self._resolve(
+            task_id,
+            (_T.producer_user_id == producer,),
+            status=STATUS_PRODUCING,
+            delivery_id=delivery_id,
+            outcome=OUTCOME_WITHDRAWN,
+            feedback=None,
+            by=producer,
+            now=now,
+        )
 
     async def replace_images(
         self,
@@ -715,7 +811,7 @@ __all__ = [
     "DB_SCHEMA",
     "SqlTaskRepository",
     "metadata_obj",
-    "task_delivery_videos_table",
+    "task_deliveries_table",
     "task_number_seq",
     "task_products_table",
     "tasks_table",

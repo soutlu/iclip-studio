@@ -19,6 +19,7 @@ from iclip.domains.mcp_endpoint.schemas import (
     CreatedTask,
     NewProduct,
     OwnTasks,
+    TaskDeliveryDetail,
     TaskDeliveryVideoDetail,
     TaskDetail,
     TaskProductDetail,
@@ -26,8 +27,11 @@ from iclip.domains.mcp_endpoint.schemas import (
 )
 from iclip.domains.mcp_endpoint.service import AuthorizationServer, PrincipalOf
 from iclip.domains.tasks.public import (
+    DeliveryOutcome,
     DeliveryType,
     ProductionMethod,
+    Task,
+    TaskDelivery,
     TaskDraftIn,
     TaskFilter,
     TaskService,
@@ -46,6 +50,14 @@ _STATUS_LABELS: Final[Mapping[TaskStatus, str]] = {
     "submitted": "待认领",
     "producing": "进行中",
     "delivered": "已交付",
+    "accepted": "已验收",
+    "withdrawn": "已撤回",
+}
+
+_PENDING_LABEL: Final = "待验收"
+_OUTCOME_LABELS: Final[Mapping[DeliveryOutcome, str]] = {
+    "accepted": "已验收",
+    "changes_requested": "有修改意见",
     "withdrawn": "已撤回",
 }
 
@@ -71,6 +83,32 @@ _PRODUCTION_METHODS: Final[Mapping[MethodLabel, ProductionMethod]] = {
 }
 
 DisplayNames = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, str]]]
+
+
+def _delivery_detail(task: Task, delivery: TaskDelivery) -> TaskDeliveryDetail:
+    pending = task.pending_delivery
+    video = delivery.video
+    if delivery.outcome is not None:
+        outcome: str | None = _OUTCOME_LABELS[delivery.outcome]
+    elif pending is not None and pending.id == delivery.id:
+        outcome = _PENDING_LABEL
+    else:
+        outcome = None
+    return TaskDeliveryDetail(
+        version=delivery.version,
+        delivered_at=delivery.delivered_at,
+        delivery_url=delivery.url,
+        video=None
+        if video is None
+        else TaskDeliveryVideoDetail(
+            file_name=video.file_name,
+            url=video.url,
+            size_bytes=video.size_bytes,
+            duration_ms=video.duration_ms,
+        ),
+        outcome=outcome,
+        feedback=delivery.feedback,
+    )
 
 
 @contextmanager
@@ -104,7 +142,7 @@ def build_mcp_server(
         """列出当前账号创建的需求单（含草稿），按编号从新到旧，最多 50 条。
 
         返回当前账号的显示名（account），以及每张需求单的 id、编号（number）、标题（提交时生成，草稿为空）、
-        状态（草稿、待认领、进行中、已交付、已撤回）、期望交付日（deadline，没填为空）和创建时间。"""
+        状态（草稿、待认领、进行中、已交付、已验收、已撤回）、期望交付日（deadline，没填为空）和创建时间。"""
 
         with _domain_errors():
             principal = await caller()
@@ -192,12 +230,14 @@ def build_mcp_server(
         number 是需求单编号，不带 # 的整数，例如 10023。
 
         返回 id、编号（number）、标题（title，提交时生成，草稿为空）、状态（草稿、待认领、进行中、已交付、
-        已撤回）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的款号、
-        颜色、品牌名（brand）与 CT 名（ct），这两项提交时带出，查不到或草稿为空；交付类型（成片、素材、混剪、
-        二次剪辑）、制作方式（AI、实拍）、期望交付日（deadline）、需求描述、国家、平台、时长（秒）、参考链接；
-        交付的视频（delivery_videos，未交付或交付时没传视频为空列表），每个有文件名（file_name，
-        由需求单标题生成）、地址（url）、大小（size_bytes，字节）与时长（duration_ms，毫秒，没有记录为空）；
-        交付链接（delivery_url，未交付或交付时没填链接为空），以及创建、提交、认领、交付的时间（未发生为空）。"""
+        已验收、已撤回）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的
+        款号、颜色、品牌名（brand）与 CT 名（ct），这两项提交时带出，查不到或草稿为空；交付类型（成片、素材、
+        混剪、二次剪辑）、制作方式（AI、实拍）、期望交付日（deadline）、需求描述、国家、平台、时长（秒）、
+        参考链接；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号（version）、交付
+        时间（delivered_at）、交付链接（delivery_url，没填为空）、视频（video，没传视频为空）的文件名
+        （file_name，由需求单标题加版本号生成）、地址（url）、大小（size_bytes，字节）与时长（duration_ms，
+        毫秒，没有记录为空）、结论（outcome：待验收、已验收、有修改意见、已撤回，没有结论为空）与修改意见
+        （feedback，只在有修改意见时有）；以及创建、提交、认领的时间（未发生为空）。"""
 
         with _domain_errors():
             principal = await caller()
@@ -232,20 +272,10 @@ def build_mcp_server(
             platform=task.platform,
             duration_seconds=task.duration_seconds,
             reference_urls=list(task.reference_urls),
-            delivery_videos=[
-                TaskDeliveryVideoDetail(
-                    file_name=video.file_name,
-                    url=video.url,
-                    size_bytes=video.size_bytes,
-                    duration_ms=video.duration_ms,
-                )
-                for video in task.delivery_videos
-            ],
-            delivery_url=task.delivery_url,
+            deliveries=[_delivery_detail(task, delivery) for delivery in task.deliveries],
             created_at=task.created_at,
             submitted_at=task.submitted_at,
             claimed_at=task.claimed_at,
-            delivered_at=task.delivered_at,
         )
 
     return server

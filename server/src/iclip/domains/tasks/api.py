@@ -21,6 +21,7 @@ from iclip.domains.tasks.schemas import (
     TaskFilterOptionsOut,
     TaskImagesIn,
     TaskListOut,
+    TaskRequestChangesIn,
     TaskScope,
     TaskSort,
     task_out,
@@ -74,7 +75,8 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         cursor: str | None = None,
     ) -> TaskListOut:
-        """按范围、筛选与搜索翻页。``scope`` 默认 ``all``；``sort`` 默认 ``new``（编号从大到小），``old`` 编号
+        """按范围、筛选与搜索翻页。``scope`` 默认 ``all``，``deliveries`` 是调用者提交的、已交付或已验收的单；
+        ``sort`` 默认 ``new``（编号从大到小），``old`` 编号
         从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或包含于任一款
         的款号。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与其他参数同时用。"""
 
@@ -196,13 +198,39 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         body: TaskDeliverIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人提交交付物，需求单变为已交付。视频与交付链接至少给一项，都没有答 422。
+        """制作人交付进行中的需求单，需求单变为已交付，这次交付记为新的一版。
 
-        视频最多 10 个，``uploadId`` 不能重复，须是调用者本人上传的视频（先经 ``/uploads`` 直传并确认），
-        有一个不合格整单答 422 并指出第几个；地址与大小取上传台账里的。没有配置对象存储时带视频的交付答 409。"""
+        一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大
+        版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是
+        调用者本人上传的视频（先经 ``/uploads`` 直传并确认），否则答 422；地址与大小取上传台账里的。没有
+        配置对象存储时带视频的交付答 409。已验收的需求单不能再交付。"""
 
-        task = await service.deliver(principal, task_id, body.choices(), body.delivery_url)
+        task = await service.deliver(principal, task_id, body.choice(), body.delivery_url)
         return await envelope(task)
+
+    @router.post("/{task_id}/accept", response_model=TaskEnvelope)
+    async def accept_task(
+        task_id: uuid.UUID,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> TaskEnvelope:
+        """下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。
+
+        待验收的那一版是已交付时版本号最大的一版。已验收是终态，之后不能再交付、撤回交付、验收或提修改
+        意见；只有验收通过的版本可以发布。"""
+
+        return await envelope(await service.accept(principal, task_id))
+
+    @router.post("/{task_id}/request-changes", response_model=TaskEnvelope)
+    async def request_task_changes(
+        task_id: uuid.UUID,
+        body: TaskRequestChangesIn,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> TaskEnvelope:
+        """下单人对待验收的那一版提修改意见：需求单回到进行中，这一版记下意见，制作人再交付即下一版。
+
+        意见去掉首尾空白后为空或超过 2000 个字答 422。版本与意见只增不删。"""
+
+        return await envelope(await service.request_changes(principal, task_id, body.feedback))
 
     @router.post("/{task_id}/withdraw", response_model=TaskEnvelope)
     async def withdraw_task(
@@ -218,8 +246,8 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         task_id: uuid.UUID,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。
-        有交付视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。"""
+        """制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号
+        接着往后排。这一版的视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。"""
 
         return await envelope(await service.withdraw_delivery(principal, task_id))
 

@@ -1998,31 +1998,17 @@ export type DefaultModelsOut = {
 /**
  * DeliveryFilmCardOut
  *
- * 资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
- * ``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，
- * 同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。
+ * 资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
+ *
+ * ``versions`` 是这张单带视频且没被撤回的各版，新的在前；``face`` 是其中最新的一版，卡的时刻取它的
+ * ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。
  */
 export type DeliveryFilmCardOut = {
-  /**
-   * Deliveredat
-   */
-  deliveredAt: string
-  /**
-   * Durationms
-   */
-  durationMs: number | null
-  /**
-   * Filename
-   */
-  fileName: string
+  face: DeliveryFilmVersionOut
   /**
    * Id
    */
   id: string
-  /**
-   * Sizebytes
-   */
-  sizeBytes: number
   /**
    * Source
    */
@@ -2040,6 +2026,48 @@ export type DeliveryFilmCardOut = {
    */
   title: string | null
   /**
+   * Username
+   */
+  userName: string | null
+  /**
+   * Versions
+   */
+  versions: Array<DeliveryFilmVersionOut>
+}
+
+/**
+ * DeliveryFilmVersionOut
+ *
+ * 交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；
+ * ``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或
+ * ``changes_requested``），还没有结论时为空。
+ */
+export type DeliveryFilmVersionOut = {
+  /**
+   * Deliveredat
+   */
+  deliveredAt: string
+  /**
+   * Deliveryid
+   */
+  deliveryId: string
+  /**
+   * Durationms
+   */
+  durationMs: number | null
+  /**
+   * Filename
+   */
+  fileName: string
+  /**
+   * Outcome
+   */
+  outcome: 'accepted' | 'changes_requested' | null
+  /**
+   * Sizebytes
+   */
+  sizeBytes: number
+  /**
    * Url
    */
   url: string
@@ -2047,6 +2075,10 @@ export type DeliveryFilmCardOut = {
    * Username
    */
   userName: string | null
+  /**
+   * Version
+   */
+  version: number
 }
 
 /**
@@ -5302,9 +5334,9 @@ export type PublicationOut = {
    */
   daily: Array<PublicationDailyOut>
   /**
-   * Deliveryvideoid
+   * Deliveryid
    */
-  deliveryVideoId: string
+  deliveryId: string
   /**
    * Error
    */
@@ -6795,25 +6827,68 @@ export type TaskCtOut = {
 /**
  * TaskDeliverIn
  *
- * 交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。
+ * 一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。
+ * ``deliveryUrl`` 为空串按没填处理。
  */
 export type TaskDeliverIn = {
   /**
    * Deliveryurl
    */
   deliveryUrl?: string | null
+  video?: TaskDeliveryVideoIn | null
+}
+
+/**
+ * TaskDeliveryOut
+ *
+ * 一版交付，只增不删；发布记录与成片都按 ``id`` 认它。
+ *
+ * ``version`` 从 1 起逐次加 1，撤回的版本也占号；``producer`` 是交这一版的人；``url`` 是交付链接，
+ * ``video`` 没带视频时为空。``outcome``：``accepted`` 验收通过，``changes_requested`` 提了修改意见
+ * （``feedback`` 是意见），``withdrawn`` 制作人撤回；还没有结论时为空。``resolvedBy`` 与 ``resolvedAt``
+ * 是下结论的人与时间，没有结论时为空。
+ */
+export type TaskDeliveryOut = {
   /**
-   * Videos
+   * Deliveredat
    */
-  videos?: Array<TaskDeliveryVideoIn>
+  deliveredAt: string
+  /**
+   * Feedback
+   */
+  feedback: string | null
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Outcome
+   */
+  outcome: 'accepted' | 'changes_requested' | 'withdrawn' | null
+  producer: TaskUserOut
+  /**
+   * Resolvedat
+   */
+  resolvedAt: string | null
+  resolvedBy: TaskUserOut | null
+  /**
+   * Url
+   */
+  url: string | null
+  /**
+   * Version
+   */
+  version: number
+  video: TaskDeliveryVideoOut | null
 }
 
 /**
  * TaskDeliveryVideoIn
  *
- * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。
+ * 这一版的视频：``uploadId`` 须是调用者本人上传的视频。
  *
- * ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题生成；时长只用于展示，量不出来就不给。
+ * ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题与版本号生成；时长只用于展示，
+ * 量不出来就不给。
  */
 export type TaskDeliveryVideoIn = {
   /**
@@ -6833,8 +6908,8 @@ export type TaskDeliveryVideoIn = {
 /**
  * TaskDeliveryVideoOut
  *
- * 交付的一个视频。``fileName`` 是需求单标题加原文件的扩展名（转小写），一次交付多个视频时在扩展名前
- * 按顺序加 ``_1``、``_2``…；``durationMs`` 是交付时前端报的，没报为空。
+ * 一版交付里的视频。``fileName`` 是 ``{需求单标题}_V{版本号}`` 加原文件的扩展名（转小写）；
+ * ``durationMs`` 是交付时前端报的，没报为空。
  */
 export type TaskDeliveryVideoOut = {
   /**
@@ -6845,10 +6920,6 @@ export type TaskDeliveryVideoOut = {
    * Filename
    */
   fileName: string
-  /**
-   * Id
-   */
-  id: string
   /**
    * Sizebytes
    */
@@ -6912,6 +6983,8 @@ export type TaskEnvelope = {
 
 /**
  * TaskEventOut
+ *
+ * 一条处理记录。``version`` 是交付、验收、提修改意见、撤回交付所属的版本号，其余为空。
  */
 export type TaskEventOut = {
   /**
@@ -6921,8 +6994,20 @@ export type TaskEventOut = {
   /**
    * Kind
    */
-  kind: 'saved' | 'submitted' | 'claimed' | 'delivered' | 'withdrawn'
+  kind:
+    | 'saved'
+    | 'submitted'
+    | 'claimed'
+    | 'delivered'
+    | 'accepted'
+    | 'changes_requested'
+    | 'delivery_withdrawn'
+    | 'withdrawn'
   user: TaskUserOut
+  /**
+   * Version
+   */
+  version: number | null
 }
 
 /**
@@ -6977,7 +7062,8 @@ export type TaskListOut = {
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
- * ``deliveryVideos`` 按交付时的先后排，文件名由需求单标题生成，未交付时为空。
+ * ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
+ * 是待验收的。
  */
 export type TaskOut = {
   /**
@@ -6998,21 +7084,13 @@ export type TaskOut = {
    */
   deadline: string | null
   /**
-   * Deliveredat
+   * Deliveries
    */
-  deliveredAt: string | null
+  deliveries: Array<TaskDeliveryOut>
   /**
    * Deliverytype
    */
   deliveryType: 'finished_video' | 'raw_footage' | 'remix' | 're_edit'
-  /**
-   * Deliveryurl
-   */
-  deliveryUrl: string | null
-  /**
-   * Deliveryvideos
-   */
-  deliveryVideos: Array<TaskDeliveryVideoOut>
   /**
    * Description
    */
@@ -7053,7 +7131,7 @@ export type TaskOut = {
   /**
    * Status
    */
-  status: 'draft' | 'submitted' | 'producing' | 'delivered' | 'withdrawn'
+  status: 'draft' | 'submitted' | 'producing' | 'delivered' | 'accepted' | 'withdrawn'
   /**
    * Submittedat
    */
@@ -7116,6 +7194,18 @@ export type TaskProductOut = {
    * Styleno
    */
   styleNo: string
+}
+
+/**
+ * TaskRequestChangesIn
+ *
+ * 修改意见：去掉首尾空白后不能为空，最长 2000 个字。
+ */
+export type TaskRequestChangesIn = {
+  /**
+   * Feedback
+   */
+  feedback: string
 }
 
 /**
@@ -13615,9 +13705,9 @@ export type ListPublicationsPublicationsGetData = {
      */
     taskId?: string | null
     /**
-     * Deliveryvideoid
+     * Deliveryid
      */
-    deliveryVideoId?: Array<string> | null
+    deliveryId?: Array<string> | null
   }
   url: '/publications'
 }
@@ -14792,7 +14882,7 @@ export type ListTasksTasksGetData = {
     /**
      * Status
      */
-    status?: 'submitted' | 'producing' | 'delivered' | 'withdrawn' | null
+    status?: 'submitted' | 'producing' | 'delivered' | 'accepted' | 'withdrawn' | null
     /**
      * Q
      */
@@ -15010,6 +15100,38 @@ export type SaveTaskTasksTaskIdPutResponses = {
 export type SaveTaskTasksTaskIdPutResponse =
   SaveTaskTasksTaskIdPutResponses[keyof SaveTaskTasksTaskIdPutResponses]
 
+export type AcceptTaskTasksTaskIdAcceptPostData = {
+  body?: never
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/accept'
+}
+
+export type AcceptTaskTasksTaskIdAcceptPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type AcceptTaskTasksTaskIdAcceptPostError =
+  AcceptTaskTasksTaskIdAcceptPostErrors[keyof AcceptTaskTasksTaskIdAcceptPostErrors]
+
+export type AcceptTaskTasksTaskIdAcceptPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type AcceptTaskTasksTaskIdAcceptPostResponse =
+  AcceptTaskTasksTaskIdAcceptPostResponses[keyof AcceptTaskTasksTaskIdAcceptPostResponses]
+
 export type ClaimTaskTasksTaskIdClaimPostData = {
   body?: never
   path: {
@@ -15109,6 +15231,38 @@ export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse
 
 export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse =
   ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses[keyof ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses]
+
+export type RequestTaskChangesTasksTaskIdRequestChangesPostData = {
+  body: TaskRequestChangesIn
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/request-changes'
+}
+
+export type RequestTaskChangesTasksTaskIdRequestChangesPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type RequestTaskChangesTasksTaskIdRequestChangesPostError =
+  RequestTaskChangesTasksTaskIdRequestChangesPostErrors[keyof RequestTaskChangesTasksTaskIdRequestChangesPostErrors]
+
+export type RequestTaskChangesTasksTaskIdRequestChangesPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type RequestTaskChangesTasksTaskIdRequestChangesPostResponse =
+  RequestTaskChangesTasksTaskIdRequestChangesPostResponses[keyof RequestTaskChangesTasksTaskIdRequestChangesPostResponses]
 
 export type SubmitTaskTasksTaskIdSubmitPostData = {
   body?: never

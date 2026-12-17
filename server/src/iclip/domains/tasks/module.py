@@ -32,7 +32,7 @@ def build_tasks_module(
     published: PublishedDeliveries,
 ) -> TasksModule:
     """``styles`` 在提交时按款号带出品牌、CT 与封面；``profiles`` 按 id 批量取用户简介；``uploads`` 交付时
-    按上传 id 取本人的视频，没有对象存储时为 None，交付只收链接；``published`` 判定交付视频有没有正在发布或
+    按上传 id 取本人的视频，没有对象存储时为 None，交付只收链接；``published`` 判定交付版本有没有正在发布或
     已发布的，有就不能撤回交付。"""
 
     service = TaskService(

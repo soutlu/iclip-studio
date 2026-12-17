@@ -11,12 +11,13 @@ from pydantic.alias_generators import to_camel
 from iclip.common.urls import is_http_url
 from iclip.domains.identity.public import UserProfile
 from iclip.domains.tasks.models import (
+    DeliveryOutcome,
     DeliveryType,
-    DeliveryVideo,
     DeliveryVideoChoice,
     ProductDraft,
     ProductionMethod,
     Task,
+    TaskDelivery,
     TaskDraft,
     TaskEventKind,
     TaskProduct,
@@ -34,7 +35,6 @@ MAX_URL_CHARS: Final = 2000
 MIN_DURATION_SECONDS: Final = 3
 MAX_DURATION_SECONDS: Final = 50
 DEFAULT_COUNTRY: Final = "US"
-MAX_DELIVERY_VIDEOS: Final = 10
 MAX_FILE_NAME_CHARS: Final = 255
 # 时长列是 integer
 MAX_DURATION_MS: Final = 2**31 - 1
@@ -44,7 +44,7 @@ TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries"]
 
 TaskSort = Literal["new", "old", "due"]
 
-ListedStatus = Literal["submitted", "producing", "delivered", "withdrawn"]
+ListedStatus = Literal["submitted", "producing", "delivered", "accepted", "withdrawn"]
 """列表按状态筛选时可选的状态；草稿只在「草稿箱」范围里出现。"""
 
 
@@ -170,9 +170,10 @@ class TaskCreateIn(TaskDraftIn):
 
 
 class TaskDeliveryVideoIn(CamelModel):
-    """交付的一个视频：``uploadId`` 须是调用者本人上传的视频。
+    """这一版的视频：``uploadId`` 须是调用者本人上传的视频。
 
-    ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题生成；时长只用于展示，量不出来就不给。
+    ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题与版本号生成；时长只用于展示，
+    量不出来就不给。
     """
 
     upload_id: uuid.UUID
@@ -191,20 +192,11 @@ class TaskDeliveryVideoIn(CamelModel):
 
 
 class TaskDeliverIn(CamelModel):
-    """交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。"""
+    """一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。
+    ``deliveryUrl`` 为空串按没填处理。"""
 
-    videos: Annotated[list[TaskDeliveryVideoIn], Field(max_length=MAX_DELIVERY_VIDEOS)] = Field(
-        default_factory=list
-    )
+    video: TaskDeliveryVideoIn | None = None
     delivery_url: str | None = None
-
-    @field_validator("videos")
-    @classmethod
-    def unique_uploads(cls, videos: list[TaskDeliveryVideoIn]) -> list[TaskDeliveryVideoIn]:
-        upload_ids = [video.upload_id for video in videos]
-        if len(set(upload_ids)) != len(upload_ids):
-            raise ValueError("同一个视频不能重复交付")
-        return videos
 
     @field_validator("delivery_url")
     @classmethod
@@ -215,17 +207,23 @@ class TaskDeliverIn(CamelModel):
 
     @model_validator(mode="after")
     def something_delivered(self) -> TaskDeliverIn:
-        if not self.videos and self.delivery_url is None:
+        if self.video is None and self.delivery_url is None:
             raise ValueError(NOTHING_DELIVERED)
         return self
 
-    def choices(self) -> tuple[DeliveryVideoChoice, ...]:
-        return tuple(
-            DeliveryVideoChoice(
-                upload_id=video.upload_id, file_name=video.file_name, duration_ms=video.duration_ms
-            )
-            for video in self.videos
+    def choice(self) -> DeliveryVideoChoice | None:
+        video = self.video
+        if video is None:
+            return None
+        return DeliveryVideoChoice(
+            upload_id=video.upload_id, file_name=video.file_name, duration_ms=video.duration_ms
         )
+
+
+class TaskRequestChangesIn(CamelModel):
+    """修改意见：去掉首尾空白后不能为空，最长 2000 个字。"""
+
+    feedback: str
 
 
 class TaskImagesIn(CamelModel):
@@ -265,25 +263,48 @@ class TaskProductOut(CamelModel):
 
 
 class TaskEventOut(CamelModel):
+    """一条处理记录。``version`` 是交付、验收、提修改意见、撤回交付所属的版本号，其余为空。"""
+
     kind: TaskEventKind
     at: datetime
     user: TaskUserOut
+    version: int | None
 
 
 class TaskDeliveryVideoOut(CamelModel):
-    """交付的一个视频。``fileName`` 是需求单标题加原文件的扩展名（转小写），一次交付多个视频时在扩展名前
-    按顺序加 ``_1``、``_2``…；``durationMs`` 是交付时前端报的，没报为空。"""
+    """一版交付里的视频。``fileName`` 是 ``{需求单标题}_V{版本号}`` 加原文件的扩展名（转小写）；
+    ``durationMs`` 是交付时前端报的，没报为空。"""
 
-    id: uuid.UUID
     url: str
     file_name: str
     size_bytes: int
     duration_ms: int | None
 
 
+class TaskDeliveryOut(CamelModel):
+    """一版交付，只增不删；发布记录与成片都按 ``id`` 认它。
+
+    ``version`` 从 1 起逐次加 1，撤回的版本也占号；``producer`` 是交这一版的人；``url`` 是交付链接，
+    ``video`` 没带视频时为空。``outcome``：``accepted`` 验收通过，``changes_requested`` 提了修改意见
+    （``feedback`` 是意见），``withdrawn`` 制作人撤回；还没有结论时为空。``resolvedBy`` 与 ``resolvedAt``
+    是下结论的人与时间，没有结论时为空。"""
+
+    id: uuid.UUID
+    version: int
+    producer: TaskUserOut
+    delivered_at: datetime
+    url: str | None
+    video: TaskDeliveryVideoOut | None
+    outcome: DeliveryOutcome | None
+    feedback: str | None
+    resolved_by: TaskUserOut | None
+    resolved_at: datetime | None
+
+
 class TaskOut(CamelModel):
     """一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
-    ``deliveryVideos`` 按交付时的先后排，文件名由需求单标题生成，未交付时为空。"""
+    ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
+    是待验收的。"""
 
     id: uuid.UUID
     number: int
@@ -300,13 +321,11 @@ class TaskOut(CamelModel):
     platform: str | None
     duration_seconds: int | None
     reference_urls: list[str]
-    delivery_url: str | None
-    delivery_videos: list[TaskDeliveryVideoOut]
+    deliveries: list[TaskDeliveryOut]
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None
     claimed_at: datetime | None
-    delivered_at: datetime | None
     withdrawn_at: datetime | None
     events: list[TaskEventOut]
 
@@ -363,18 +382,35 @@ def _product_out(product: TaskProduct) -> TaskProductOut:
     )
 
 
-def _delivery_video_out(video: DeliveryVideo) -> TaskDeliveryVideoOut:
-    return TaskDeliveryVideoOut(
-        id=video.id,
-        url=video.url,
-        file_name=video.file_name,
-        size_bytes=video.size_bytes,
-        duration_ms=video.duration_ms,
+def _delivery_out(
+    delivery: TaskDelivery, people: Mapping[uuid.UUID, UserProfile]
+) -> TaskDeliveryOut:
+    video = delivery.video
+    return TaskDeliveryOut(
+        id=delivery.id,
+        version=delivery.version,
+        producer=user_out(people[delivery.producer_user_id]),
+        delivered_at=delivery.delivered_at,
+        url=delivery.url,
+        video=None
+        if video is None
+        else TaskDeliveryVideoOut(
+            url=video.url,
+            file_name=video.file_name,
+            size_bytes=video.size_bytes,
+            duration_ms=video.duration_ms,
+        ),
+        outcome=delivery.outcome,
+        feedback=delivery.feedback,
+        resolved_by=None
+        if delivery.resolved_by is None
+        else user_out(people[delivery.resolved_by]),
+        resolved_at=delivery.resolved_at,
     )
 
 
 def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
-    """``people`` 须含下单人与制作人（见 ``TaskService.people``）。"""
+    """``people`` 须含需求单里出现的所有人（见 ``TaskService.people``）。"""
 
     return TaskOut(
         id=task.id,
@@ -392,16 +428,19 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
         platform=task.platform,
         duration_seconds=task.duration_seconds,
         reference_urls=list(task.reference_urls),
-        delivery_url=task.delivery_url,
-        delivery_videos=[_delivery_video_out(video) for video in task.delivery_videos],
+        deliveries=[_delivery_out(delivery, people) for delivery in task.deliveries],
         created_at=task.created_at,
         updated_at=task.updated_at,
         submitted_at=task.submitted_at,
         claimed_at=task.claimed_at,
-        delivered_at=task.delivered_at,
         withdrawn_at=task.withdrawn_at,
         events=[
-            TaskEventOut(kind=event.kind, at=event.at, user=user_out(people[event.user_id]))
+            TaskEventOut(
+                kind=event.kind,
+                at=event.at,
+                user=user_out(people[event.user_id]),
+                version=event.version,
+            )
             for event in task_events(task)
         ],
     )
@@ -410,7 +449,6 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
 __all__ = [
     "DEFAULT_COUNTRY",
     "MAX_COLOR_CHARS",
-    "MAX_DELIVERY_VIDEOS",
     "MAX_DESCRIPTION_CHARS",
     "MAX_DURATION_MS",
     "MAX_DURATION_SECONDS",
@@ -427,6 +465,7 @@ __all__ = [
     "TaskCreateIn",
     "TaskCtOut",
     "TaskDeliverIn",
+    "TaskDeliveryOut",
     "TaskDeliveryVideoIn",
     "TaskDeliveryVideoOut",
     "TaskDraftIn",
@@ -438,6 +477,7 @@ __all__ = [
     "TaskOut",
     "TaskProductIn",
     "TaskProductOut",
+    "TaskRequestChangesIn",
     "TaskScope",
     "TaskSort",
     "TaskUserOut",

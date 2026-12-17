@@ -17,6 +17,10 @@ class CamelModel(BaseModel):
     )
 
 
+DeliveryFilmOutcome = Literal["accepted", "changes_requested"]
+"""成片里交付版本的结论；撤回的版本不进成片。"""
+
+
 class ScriptCutOut(CamelModel):
     """一镜：起止秒、正文、正文里引用的参考图编号（``@ImageN`` 的 N，按首次出现顺序）。"""
 
@@ -124,22 +128,36 @@ class ExportFilmCardOut(CamelModel):
     versions: list[WholeFilmVersionOut]
 
 
-class DeliveryFilmCardOut(CamelModel):
-    """资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
-    ``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，
-    同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。"""
+class DeliveryFilmVersionOut(CamelModel):
+    """交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；
+    ``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或
+    ``changes_requested``），还没有结论时为空。"""
 
-    source: Literal["delivery"] = "delivery"
-    id: uuid.UUID
-    title: str | None
-    user_name: str | None
-    task_id: uuid.UUID
-    task_number: int
+    delivery_id: uuid.UUID
+    version: int
     url: str
     file_name: str
     size_bytes: int
     duration_ms: int | None
     delivered_at: datetime
+    user_name: str | None
+    outcome: DeliveryFilmOutcome | None
+
+
+class DeliveryFilmCardOut(CamelModel):
+    """资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
+
+    ``versions`` 是这张单带视频且没被撤回的各版，新的在前；``face`` 是其中最新的一版，卡的时刻取它的
+    ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。"""
+
+    source: Literal["delivery"] = "delivery"
+    id: uuid.UUID
+    task_id: uuid.UUID
+    task_number: int
+    title: str | None
+    user_name: str | None
+    face: DeliveryFilmVersionOut
+    versions: list[DeliveryFilmVersionOut]
 
 
 WholeFilmCardOut = Annotated[ExportFilmCardOut | DeliveryFilmCardOut, Field(discriminator="source")]
@@ -213,6 +231,8 @@ class HitCaseTagsIn(CamelModel):
 
 __all__ = [
     "DeliveryFilmCardOut",
+    "DeliveryFilmOutcome",
+    "DeliveryFilmVersionOut",
     "ExportFilmCardOut",
     "FaceOut",
     "HitCaseEntryOut",

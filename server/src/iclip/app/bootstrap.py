@@ -733,7 +733,7 @@ def build_app(
             for style_no, found in snapshots.items()
         }
 
-    # 发布记录的仓储先建：需求单撤回交付要查它，发布服务又要用需求单服务按交付视频取单
+    # 发布记录的仓储先建：需求单撤回交付要查它，发布服务又要用需求单服务按交付版本取单
     publication_repo = SqlPublicationRepository(active_engine)
     tasks = build_tasks_module(
         SqlTaskRepository(active_engine),
@@ -744,7 +744,7 @@ def build_app(
         published=TaskPublishedDeliveries(publication_repo),
     )
     publishing = build_publishing_module(
-        publication_repo, delivery_task_of=tasks.service.delivery_video_task
+        publication_repo, delivery_task_of=tasks.service.delivery_task
     )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:

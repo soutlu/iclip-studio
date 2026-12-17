@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -328,3 +329,146 @@ async def test_tasks_cutover_drops_old_tasks_and_detaches_their_work(migrated_pg
                 text("DELETE FROM iclip.tasks WHERE creator_user_id = :id"), {"id": user_id}
             )
             await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": user_id})
+
+
+_BEFORE_TASK_DELIVERIES = "8c4e2b7d1a53"
+_DELIVERED_AT = datetime(2026, 12, 16, 8, 0, tzinfo=UTC)
+
+
+async def _rows(url: str, sql: str, **params: object) -> list[tuple[Any, ...]]:
+    async with connected(url) as conn:
+        return [tuple(row) for row in await conn.execute(text(sql), params)]
+
+
+async def test_task_delivery_videos_become_versions_and_keep_their_ids(migrated_pg: str) -> None:
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    creator, producer = uuid.uuid4(), uuid.uuid4()
+    single, double, link_only = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    single_video, first_video, second_video = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    publication = uuid.uuid4()
+    command.downgrade(cfg, _BEFORE_TASK_DELIVERIES)
+    try:
+        async with connected(migrated_pg) as conn:
+            for user_id, name in ((creator, "deliveries-c"), (producer, "deliveries-p")):
+                await conn.execute(
+                    text(
+                        "INSERT INTO iclip.users (id, username, email, hashed_password, is_active,"
+                        " is_superuser, is_verified, display_name, avatar_url, roles,"
+                        " direct_permissions, city, job_title, departments)"
+                        " VALUES (:id, :name, :email, 'x', true, false, true, :name, '',"
+                        " '[]'::jsonb, '[]'::jsonb, '', '', '[]'::jsonb)"
+                    ),
+                    {"id": user_id, "name": name, "email": f"{name}@example.test"},
+                )
+            for task_id, link in (
+                (single, None),
+                (double, "https://drive.example.com/two"),
+                (link_only, "https://drive.example.com/link"),
+            ):
+                await conn.execute(
+                    text(
+                        "INSERT INTO iclip.tasks (id, status, title, creator_user_id,"
+                        " producer_user_id, delivery_type, production_method, delivery_url,"
+                        " created_at, updated_at, delivered_at)"
+                        " VALUES (:id, 'delivered', '旧单', :creator, :producer,"
+                        " 'finished_video', 'ai', :link, :at, :at, :at)"
+                    ),
+                    {
+                        "id": task_id,
+                        "creator": creator,
+                        "producer": producer,
+                        "link": link,
+                        "at": _DELIVERED_AT,
+                    },
+                )
+            # 后一个视频先插，版本号按 position 而不是插入先后排
+            for video_id, task_id, position in (
+                (single_video, single, 0),
+                (second_video, double, 1),
+                (first_video, double, 0),
+            ):
+                await conn.execute(
+                    text(
+                        "INSERT INTO iclip.task_delivery_videos (id, task_id, position, upload_id,"
+                        " url, file_name, size_bytes, duration_ms, created_at)"
+                        " VALUES (:id, :task_id, :position, :upload_id, :url, '旧单.mp4', 9, NULL,"
+                        " :at)"
+                    ),
+                    {
+                        "id": video_id,
+                        "task_id": task_id,
+                        "position": position,
+                        "upload_id": uuid.uuid4(),
+                        "url": f"https://oss.example.test/{video_id}.mp4",
+                        "at": _DELIVERED_AT,
+                    },
+                )
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.publications (id, delivery_video_id, task_id, platform,"
+                    " account, caption, ai_generated, status, created_by, created_at, updated_at)"
+                    " VALUES (:id, :video, :task, 'tiktok', 'acct', '', true, 'published',"
+                    " :user, now(), now())"
+                ),
+                {"id": publication, "video": single_video, "task": single, "user": producer},
+            )
+
+        command.upgrade(cfg, "head")
+
+        versions = (
+            "SELECT id, version, producer_user_id, delivered_at, delivery_url,"
+            " video_url IS NOT NULL, outcome FROM iclip.task_deliveries"
+            " WHERE task_id = :task ORDER BY version"
+        )
+        assert await _rows(migrated_pg, versions, task=single) == [
+            (single_video, 1, producer, _DELIVERED_AT, None, True, None)
+        ]
+        assert await _rows(
+            migrated_pg,
+            "SELECT d.version FROM iclip.publications p"
+            " JOIN iclip.task_deliveries d ON d.id = p.delivery_id WHERE p.id = :id",
+            id=publication,
+        ) == [(1,)]
+        assert await _rows(migrated_pg, versions, task=double) == [
+            (first_video, 1, producer, _DELIVERED_AT, None, True, None),
+            (second_video, 2, producer, _DELIVERED_AT, "https://drive.example.com/two", True, None),
+        ]
+        [(link_version, *rest)] = await _rows(migrated_pg, versions, task=link_only)
+        assert rest == [1, producer, _DELIVERED_AT, "https://drive.example.com/link", False, None]
+        assert link_version not in (single_video, first_video, second_video)
+
+        # 降级只留每张单最新的一版
+        command.downgrade(cfg, _BEFORE_TASK_DELIVERIES)
+        restored = await _rows(
+            migrated_pg,
+            "SELECT id, task_id, position FROM iclip.task_delivery_videos"
+            " WHERE task_id IN (:a, :b, :c)",
+            a=single,
+            b=double,
+            c=link_only,
+        )
+        assert set(restored) == {(single_video, single, 0), (second_video, double, 0)}
+        assert await _rows(
+            migrated_pg,
+            "SELECT status, delivery_url, delivered_at FROM iclip.tasks WHERE id = :id",
+            id=double,
+        ) == [("delivered", "https://drive.example.com/two", _DELIVERED_AT)]
+        assert await _rows(
+            migrated_pg,
+            "SELECT delivery_video_id FROM iclip.publications WHERE id = :id",
+            id=publication,
+        ) == [(single_video,)]
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text("DELETE FROM iclip.publications WHERE id = :id"), {"id": publication}
+            )
+            await conn.execute(
+                text("DELETE FROM iclip.tasks WHERE creator_user_id = :id"), {"id": creator}
+            )
+            await conn.execute(
+                text("DELETE FROM iclip.users WHERE id = ANY(:ids)"), {"ids": [creator, producer]}
+            )

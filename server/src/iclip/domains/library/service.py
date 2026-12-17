@@ -103,7 +103,9 @@ def _film_for_reader(principal: Principal, row: WholeFilmCardRow) -> WholeFilmCa
 def _film_at(card: WholeFilmCardOut) -> datetime:
     """成片卡排序与翻页用的时刻，同 ``reports_pg`` 里 ``film_cards.at``。"""
 
-    return card.delivered_at if isinstance(card, DeliveryFilmCardOut) else card.face.finished_at
+    return (
+        card.face.delivered_at if isinstance(card, DeliveryFilmCardOut) else card.face.finished_at
+    )
 
 
 HasProductionFiles = Callable[[uuid.UUID, uuid.UUID], Awaitable[bool]]

@@ -141,6 +141,31 @@ async def test_scopes_and_counts(board: Board) -> None:
     }
 
 
+async def test_my_deliveries_hold_delivered_and_accepted_tasks(app: FastAPI, pg_url: str) -> None:
+    async with people_of(app, pg_url) as people:
+        carol, peter = people.creator, people.producer
+        names: dict[str, str] = {}
+        for name in ("waiting", "accepted", "sent_back"):
+            task = await submitted(carol)
+            await act(peter, task["id"], "claim")
+            await act(peter, task["id"], "deliver", deliveryUrl="https://example.com/v")
+            names[task["id"]] = name
+        by_name = {name: task_id for task_id, name in names.items()}
+        await act(carol, by_name["accepted"], "accept")
+        await act(carol, by_name["sent_back"], "request-changes", feedback="换个背景")
+
+        async def listed(**params: Any) -> list[str]:
+            response = await carol.get(URL, params=params)
+            assert response.status_code == 200, response.text
+            return [names[item["id"]] for item in response.json()["items"]]
+
+        assert await listed(status="accepted") == ["accepted"]
+        assert await listed(scope="deliveries") == ["accepted", "waiting"]
+        assert await listed(scope="deliveries", status="delivered") == ["waiting"]
+        assert (await carol.get(f"{URL}/counts")).json()["deliveries"] == 2
+        assert await listed(scope="mine", status="producing") == ["sent_back"]
+
+
 async def test_filters_and_search(board: Board) -> None:
     carol = board.people.creator
     assert await _names(board, carol, brandId=2) == ["boots"]

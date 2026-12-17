@@ -13,7 +13,7 @@ PublicationStatus = Literal["publishing", "published", "failed"]
 PUBLICATION_STATUSES: Final[frozenset[str]] = frozenset(get_args(PublicationStatus))
 
 LIVE_STATUSES: Final[frozenset[str]] = frozenset({"publishing", "published"})
-"""正在发布或已发布：这样的视频所在的交付不能撤回。"""
+"""正在发布或已发布：这样的交付版本不能撤回。"""
 
 MetricKey = Literal[
     "views",
@@ -52,7 +52,7 @@ MetricValues = Mapping[str, int | float]
 @dataclass(frozen=True, slots=True)
 class Publication:
     id: uuid.UUID
-    delivery_video_id: uuid.UUID
+    delivery_id: uuid.UUID
     task_id: uuid.UUID
     platform: str
     account: str

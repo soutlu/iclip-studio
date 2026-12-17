@@ -9,7 +9,7 @@ from iclip.domains.publishing.models import MetricSnapshot, Publication
 
 class PublicationRepository(Protocol):
     async def insert(self, publication: Publication) -> bool:
-        """写入一条发布记录；该交付视频已有记录时不写，返回 False。"""
+        """写入一条发布记录；该交付版本已有记录时不写，返回 False。"""
         ...
 
     async def get(self, publication_id: uuid.UUID) -> Publication | None: ...
@@ -18,14 +18,14 @@ class PublicationRepository(Protocol):
         """按创建时间排。"""
         ...
 
-    async def list_by_delivery_videos(
-        self, delivery_video_ids: Sequence[uuid.UUID]
+    async def list_by_deliveries(
+        self, delivery_ids: Sequence[uuid.UUID]
     ) -> tuple[Publication, ...]:
         """按创建时间排。"""
         ...
 
-    async def any_live(self, delivery_video_ids: Sequence[uuid.UUID]) -> bool:
-        """这些交付视频里有没有状态为正在发布或已发布的记录。"""
+    async def any_live(self, delivery_ids: Sequence[uuid.UUID]) -> bool:
+        """这些交付版本里有没有状态为正在发布或已发布的记录。"""
         ...
 
     async def snapshots(

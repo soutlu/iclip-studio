@@ -20,6 +20,7 @@ from iclip.domains.library.models import (
 from iclip.domains.library.repository import CardRow, ExportFilmCardRow, WholeFilmCardRow
 from iclip.domains.library.schemas import (
     DeliveryFilmCardOut,
+    DeliveryFilmVersionOut,
     ExportFilmCardOut,
     FaceOut,
     HitCaseEntryOut,
@@ -301,8 +302,15 @@ _WHOLE_FILM: Final = """g.kind = 'whole_film' AND g.status = 'completed'
 _EXPORT: Final = "export"
 _DELIVERY: Final = "delivery"
 
-# 成片卡两种来源混排：导出一段对话一张，时刻取最新一版的完成时刻；交付一个视频一张，时刻取交付时刻。
-# 同一次交付的几个视频时刻相同，各减去「位置」微秒，倒序排出来就是上传时的先后，翻页游标仍是 (时刻, id)。
+
+def _shown_delivery(alias: str) -> str:
+    """进成片的交付版本：带视频、没被撤回（还没有结论的也算）。"""
+
+    return f"{alias}.video_url IS NOT NULL AND {alias}.outcome IS DISTINCT FROM 'withdrawn'"
+
+
+# 成片卡两种来源混排，翻页游标是 (时刻, id)：导出一段对话一张，时刻取最新一版的完成时刻；交付一张需求单
+# 一张，不论需求单状态，只要有进成片的版本就出卡，作者、文件名与时刻都取其中最新的一版。
 # file_name 只有交付卡有，给 q 匹配用。
 _FILM_CARDS: Final = f"""
 WITH film_cards AS (
@@ -314,12 +322,16 @@ WITH film_cards AS (
     WHERE {_WHOLE_FILM}
     GROUP BY c.id, u.id
     UNION ALL
-    SELECT '{_DELIVERY}', v.id, t.title, u.username, v.file_name,
-           v.created_at - v.position * interval '1 microsecond'
-    FROM iclip.task_delivery_videos v
-    JOIN iclip.tasks t ON t.id = v.task_id
-    LEFT JOIN iclip.users u ON u.id = t.producer_user_id
-    WHERE t.status = 'delivered'
+    SELECT '{_DELIVERY}', t.id, t.title, u.username, d.file_name, d.delivered_at
+    FROM iclip.tasks t
+    CROSS JOIN LATERAL (
+        SELECT d.file_name, d.delivered_at, d.producer_user_id
+        FROM iclip.task_deliveries d
+        WHERE d.task_id = t.id AND {_shown_delivery("d")}
+        ORDER BY d.version DESC
+        LIMIT 1
+    ) d
+    JOIN iclip.users u ON u.id = d.producer_user_id
 )"""
 
 _FILM_FILTER: Final = r"""
@@ -330,7 +342,7 @@ WHERE (CAST(:user_name AS text) IS NULL OR f.user_name = CAST(:user_name AS text
        OR f.title ILIKE CAST(:pattern AS text) ESCAPE '\'
        OR f.file_name ILIKE CAST(:pattern AS text) ESCAPE '\')"""
 
-# 一页一次查完：导出卡每一版一行，交付卡一行。
+# 一页一次查完：导出卡每一版一行（旧的在前），交付卡每个进成片的版本一行（新的在前）。
 _WHOLE_FILMS: Final = text(
     _FILM_CARDS
     + f""",
@@ -345,14 +357,16 @@ SELECT p.source, p.id, p.title, p.user_name, p.at,
        c.owner_user_id AS conversation_owner, c.deleted_at IS NOT NULL AS conversation_deleted,
        g.id AS job_id, (g.output ->> 'url') AS output_url, g.finished_at,
        vu.username AS version_user_name,
-       v.task_id, t.number AS task_number, v.url, v.file_name, v.size_bytes, v.duration_ms
+       t.number AS task_number, d.id AS delivery_id, d.version, d.video_url, d.file_name,
+       d.size_bytes, d.duration_ms, d.delivered_at, du.username AS delivery_user_name, d.outcome
 FROM page p
 LEFT JOIN iclip.conversations c ON p.source = '{_EXPORT}' AND c.id = p.id
 LEFT JOIN iclip.generation_jobs g ON g.conversation_id = c.id AND {_WHOLE_FILM}
 LEFT JOIN iclip.users vu ON vu.id = g.owner_user_id
-LEFT JOIN iclip.task_delivery_videos v ON p.source = '{_DELIVERY}' AND v.id = p.id
-LEFT JOIN iclip.tasks t ON t.id = v.task_id
-ORDER BY p.at DESC, p.id DESC, g.finished_at, g.id"""
+LEFT JOIN iclip.tasks t ON p.source = '{_DELIVERY}' AND t.id = p.id
+LEFT JOIN iclip.task_deliveries d ON d.task_id = t.id AND {_shown_delivery("d")}
+LEFT JOIN iclip.users du ON du.id = d.producer_user_id
+ORDER BY p.at DESC, p.id DESC, g.finished_at, g.id, d.version DESC"""
 )
 
 _COUNT_WHOLE_FILMS: Final = text(
@@ -582,19 +596,34 @@ def _film_scope_params(scope: WholeFilmScope) -> dict[str, Any]:
     }
 
 
-def _film_card_of(head: RowMapping, versions: list[WholeFilmVersionOut]) -> WholeFilmCardRow:
+def _delivery_version_of(row: RowMapping) -> DeliveryFilmVersionOut:
+    return DeliveryFilmVersionOut(
+        delivery_id=row["delivery_id"],
+        version=row["version"],
+        url=row["video_url"],
+        file_name=row["file_name"],
+        size_bytes=row["size_bytes"],
+        duration_ms=row["duration_ms"],
+        delivered_at=row["delivered_at"],
+        user_name=row["delivery_user_name"],
+        outcome=row["outcome"],
+    )
+
+
+def _film_card_of(
+    head: RowMapping,
+    versions: list[WholeFilmVersionOut],
+    deliveries: list[DeliveryFilmVersionOut],
+) -> WholeFilmCardRow:
     if head["source"] == _DELIVERY:
         return DeliveryFilmCardOut(
             id=head["id"],
+            task_id=head["id"],
+            task_number=head["task_number"],
             title=head["title"],
             user_name=head["user_name"],
-            task_id=head["task_id"],
-            task_number=head["task_number"],
-            url=head["url"],
-            file_name=head["file_name"],
-            size_bytes=head["size_bytes"],
-            duration_ms=head["duration_ms"],
-            delivered_at=head["at"],
+            face=deliveries[0],
+            versions=deliveries,
         )
     return ExportFilmCardRow(
         card=ExportFilmCardOut(
@@ -612,9 +641,12 @@ def _film_card_of(head: RowMapping, versions: list[WholeFilmVersionOut]) -> Whol
 
 
 def _film_cards_of(rows: Sequence[RowMapping]) -> list[WholeFilmCardRow]:
-    cards: dict[uuid.UUID, tuple[RowMapping, list[WholeFilmVersionOut]]] = {}
+    cards: dict[
+        tuple[str, uuid.UUID],
+        tuple[RowMapping, list[WholeFilmVersionOut], list[DeliveryFilmVersionOut]],
+    ] = {}
     for row in rows:
-        versions = cards.setdefault(row["id"], (row, []))[1]
+        _, versions, deliveries = cards.setdefault((row["source"], row["id"]), (row, [], []))
         if row["job_id"] is not None:
             versions.append(
                 WholeFilmVersionOut(
@@ -624,7 +656,9 @@ def _film_cards_of(rows: Sequence[RowMapping]) -> list[WholeFilmCardRow]:
                     user_name=row["version_user_name"],
                 )
             )
-    return [_film_card_of(head, versions) for head, versions in cards.values()]
+        if row["delivery_id"] is not None:
+            deliveries.append(_delivery_version_of(row))
+    return [_film_card_of(*card) for card in cards.values()]
 
 
 def _hit_case_of(row: RowMapping) -> HitCaseOut:

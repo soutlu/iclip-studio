@@ -931,24 +931,41 @@ export const zDefaultModelsOut = z.object({
 })
 
 /**
- * DeliveryFilmCardOut
+ * DeliveryFilmVersionOut
  *
- * 资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
- * ``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，
- * 同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。
+ * 交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；
+ * ``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或
+ * ``changes_requested``），还没有结论时为空。
  */
-export const zDeliveryFilmCardOut = z.object({
+export const zDeliveryFilmVersionOut = z.object({
   deliveredAt: z.iso.datetime(),
+  deliveryId: z.uuid(),
   durationMs: z.int().nullable(),
   fileName: z.string(),
-  id: z.uuid(),
+  outcome: z.enum(['accepted', 'changes_requested']).nullable(),
   sizeBytes: z.int(),
+  url: z.string(),
+  userName: z.string().nullable(),
+  version: z.int(),
+})
+
+/**
+ * DeliveryFilmCardOut
+ *
+ * 资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
+ *
+ * ``versions`` 是这张单带视频且没被撤回的各版，新的在前；``face`` 是其中最新的一版，卡的时刻取它的
+ * ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。
+ */
+export const zDeliveryFilmCardOut = z.object({
+  face: zDeliveryFilmVersionOut,
+  id: z.uuid(),
   source: z.literal('delivery').optional().default('delivery'),
   taskId: z.uuid(),
   taskNumber: z.int(),
   title: z.string().nullable(),
-  url: z.string(),
   userName: z.string().nullable(),
+  versions: z.array(zDeliveryFilmVersionOut),
 })
 
 /**
@@ -2269,7 +2286,7 @@ export const zPublicationOut = z.object({
   aiGenerated: z.boolean(),
   caption: z.string(),
   daily: z.array(zPublicationDailyOut),
-  deliveryVideoId: z.uuid(),
+  deliveryId: z.uuid(),
   error: z.string().nullable(),
   externalUrl: z.string().nullable(),
   id: z.uuid(),
@@ -3101,9 +3118,10 @@ export const zTaskCtOut = z.object({
 /**
  * TaskDeliveryVideoIn
  *
- * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。
+ * 这一版的视频：``uploadId`` 须是调用者本人上传的视频。
  *
- * ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题生成；时长只用于展示，量不出来就不给。
+ * ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题与版本号生成；时长只用于展示，
+ * 量不出来就不给。
  */
 export const zTaskDeliveryVideoIn = z.object({
   durationMs: z.int().gte(0).lte(2147483647).nullish(),
@@ -3114,23 +3132,23 @@ export const zTaskDeliveryVideoIn = z.object({
 /**
  * TaskDeliverIn
  *
- * 交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。
+ * 一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。
+ * ``deliveryUrl`` 为空串按没填处理。
  */
 export const zTaskDeliverIn = z.object({
   deliveryUrl: z.string().nullish(),
-  videos: z.array(zTaskDeliveryVideoIn).max(10).optional(),
+  video: zTaskDeliveryVideoIn.nullish(),
 })
 
 /**
  * TaskDeliveryVideoOut
  *
- * 交付的一个视频。``fileName`` 是需求单标题加原文件的扩展名（转小写），一次交付多个视频时在扩展名前
- * 按顺序加 ``_1``、``_2``…；``durationMs`` 是交付时前端报的，没报为空。
+ * 一版交付里的视频。``fileName`` 是 ``{需求单标题}_V{版本号}`` 加原文件的扩展名（转小写）；
+ * ``durationMs`` 是交付时前端报的，没报为空。
  */
 export const zTaskDeliveryVideoOut = z.object({
   durationMs: z.int().nullable(),
   fileName: z.string(),
-  id: z.uuid(),
   sizeBytes: z.int(),
   url: z.string(),
 })
@@ -3210,6 +3228,15 @@ export const zTaskProductOut = z.object({
 })
 
 /**
+ * TaskRequestChangesIn
+ *
+ * 修改意见：去掉首尾空白后不能为空，最长 2000 个字。
+ */
+export const zTaskRequestChangesIn = z.object({
+  feedback: z.string(),
+})
+
+/**
  * TaskUserOut
  */
 export const zTaskUserOut = z.object({
@@ -3220,12 +3247,47 @@ export const zTaskUserOut = z.object({
 })
 
 /**
+ * TaskDeliveryOut
+ *
+ * 一版交付，只增不删；发布记录与成片都按 ``id`` 认它。
+ *
+ * ``version`` 从 1 起逐次加 1，撤回的版本也占号；``producer`` 是交这一版的人；``url`` 是交付链接，
+ * ``video`` 没带视频时为空。``outcome``：``accepted`` 验收通过，``changes_requested`` 提了修改意见
+ * （``feedback`` 是意见），``withdrawn`` 制作人撤回；还没有结论时为空。``resolvedBy`` 与 ``resolvedAt``
+ * 是下结论的人与时间，没有结论时为空。
+ */
+export const zTaskDeliveryOut = z.object({
+  deliveredAt: z.iso.datetime(),
+  feedback: z.string().nullable(),
+  id: z.uuid(),
+  outcome: z.enum(['accepted', 'changes_requested', 'withdrawn']).nullable(),
+  producer: zTaskUserOut,
+  resolvedAt: z.iso.datetime().nullable(),
+  resolvedBy: zTaskUserOut.nullable(),
+  url: z.string().nullable(),
+  version: z.int(),
+  video: zTaskDeliveryVideoOut.nullable(),
+})
+
+/**
  * TaskEventOut
+ *
+ * 一条处理记录。``version`` 是交付、验收、提修改意见、撤回交付所属的版本号，其余为空。
  */
 export const zTaskEventOut = z.object({
   at: z.iso.datetime(),
-  kind: z.enum(['saved', 'submitted', 'claimed', 'delivered', 'withdrawn']),
+  kind: z.enum([
+    'saved',
+    'submitted',
+    'claimed',
+    'delivered',
+    'accepted',
+    'changes_requested',
+    'delivery_withdrawn',
+    'withdrawn',
+  ]),
   user: zTaskUserOut,
+  version: z.int().nullable(),
 })
 
 /**
@@ -3243,7 +3305,8 @@ export const zTaskFilterOptionsOut = z.object({
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
- * ``deliveryVideos`` 按交付时的先后排，文件名由需求单标题生成，未交付时为空。
+ * ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
+ * 是待验收的。
  */
 export const zTaskOut = z.object({
   claimedAt: z.iso.datetime().nullable(),
@@ -3251,10 +3314,8 @@ export const zTaskOut = z.object({
   createdAt: z.iso.datetime(),
   creator: zTaskUserOut,
   deadline: z.iso.date().nullable(),
-  deliveredAt: z.iso.datetime().nullable(),
+  deliveries: z.array(zTaskDeliveryOut),
   deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
-  deliveryUrl: z.string().nullable(),
-  deliveryVideos: z.array(zTaskDeliveryVideoOut),
   description: z.string(),
   durationSeconds: z.int().nullable(),
   events: z.array(zTaskEventOut),
@@ -3265,7 +3326,7 @@ export const zTaskOut = z.object({
   productionMethod: z.enum(['ai', 'live']),
   products: z.array(zTaskProductOut),
   referenceUrls: z.array(z.string()),
-  status: z.enum(['draft', 'submitted', 'producing', 'delivered', 'withdrawn']),
+  status: z.enum(['draft', 'submitted', 'producing', 'delivered', 'accepted', 'withdrawn']),
   submittedAt: z.iso.datetime().nullable(),
   title: z.string().nullable(),
   updatedAt: z.iso.datetime(),
@@ -5903,7 +5964,7 @@ export const zDenyConsentRequestOauthRequestsRequestIdDenyPostResponse = zConsen
 
 export const zListPublicationsPublicationsGetQuery = z.object({
   taskId: z.uuid().nullish(),
-  deliveryVideoId: z.array(z.uuid()).nullish(),
+  deliveryId: z.array(z.uuid()).nullish(),
 })
 
 /**
@@ -6266,7 +6327,7 @@ export const zListTasksTasksGetQuery = z.object({
   brandId: z.int().gte(1).lte(9223372036854776000).nullish(),
   ctCode: z.string().nullish(),
   requester: z.uuid().nullish(),
-  status: z.enum(['submitted', 'producing', 'delivered', 'withdrawn']).nullish(),
+  status: z.enum(['submitted', 'producing', 'delivered', 'accepted', 'withdrawn']).nullish(),
   q: z.string().nullish(),
   sort: z.enum(['new', 'old', 'due']).nullish(),
   ids: z.array(z.uuid()).nullish(),
@@ -6332,6 +6393,15 @@ export const zSaveTaskTasksTaskIdPutPath = z.object({
  */
 export const zSaveTaskTasksTaskIdPutResponse = zTaskEnvelope
 
+export const zAcceptTaskTasksTaskIdAcceptPostPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zAcceptTaskTasksTaskIdAcceptPostResponse = zTaskEnvelope
+
 export const zClaimTaskTasksTaskIdClaimPostPath = z.object({
   task_id: z.uuid(),
 })
@@ -6363,6 +6433,17 @@ export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutPath =
  * Successful Response
  */
 export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse = zTaskEnvelope
+
+export const zRequestTaskChangesTasksTaskIdRequestChangesPostBody = zTaskRequestChangesIn
+
+export const zRequestTaskChangesTasksTaskIdRequestChangesPostPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zRequestTaskChangesTasksTaskIdRequestChangesPostResponse = zTaskEnvelope
 
 export const zSubmitTaskTasksTaskIdSubmitPostPath = z.object({
   task_id: z.uuid(),

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
-from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -39,26 +38,37 @@ async def people(uploads_app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
         yield found
 
 
-async def plant_delivery_video(
-    conn: AsyncConnection, task_id: uuid.UUID, *, file_name: str, delivered: float
+async def plant_delivery(
+    conn: AsyncConnection,
+    task_id: uuid.UUID,
+    *,
+    version: int,
+    producer: uuid.UUID,
+    file_name: str,
+    delivered: float,
+    outcome: str | None = None,
 ) -> uuid.UUID:
-    video_id = uuid.uuid4()
+    delivery_id = uuid.uuid4()
     await conn.execute(
         text(
-            "INSERT INTO iclip.task_delivery_videos (id, task_id, position, upload_id, url,"
-            " file_name, size_bytes, duration_ms, created_at)"
-            " VALUES (:id, :task_id, 0, :upload_id, :url, :file_name, 1024, NULL, :at)"
+            "INSERT INTO iclip.task_deliveries (id, task_id, version, producer_user_id,"
+            " delivered_at, upload_id, video_url, file_name, size_bytes, outcome)"
+            " VALUES (:id, :task_id, :version, :producer, :at, :upload_id, :url, :file_name,"
+            " 1024, :outcome)"
         ),
         {
-            "id": video_id,
+            "id": delivery_id,
             "task_id": task_id,
-            "upload_id": uuid.uuid4(),
-            "url": f"https://oss.example.test/{video_id}.mp4",
-            "file_name": file_name,
+            "version": version,
+            "producer": producer,
             "at": at(delivered),
+            "upload_id": uuid.uuid4(),
+            "url": f"https://oss.example.test/{delivery_id}.mp4",
+            "file_name": file_name,
+            "outcome": outcome,
         },
     )
-    return video_id
+    return delivery_id
 
 
 async def listed(client: httpx.AsyncClient, **params: Any) -> tuple[list[str], int | None]:
@@ -68,60 +78,89 @@ async def listed(client: httpx.AsyncClient, **params: Any) -> tuple[list[str], i
     return [item["id"] for item in body["items"]], body["total"]
 
 
-async def test_delivered_videos_are_film_cards_until_the_delivery_is_withdrawn(
+async def _deliver_video(
+    people: People, bucket: MemoryObjectStore, task_id: str, name: str, **extra: Any
+) -> dict[str, Any]:
+    upload = await upload_file(people.producer, bucket, f"cut-{uuid.uuid4()}".encode())
+    return await act(
+        people.producer,
+        task_id,
+        "deliver",
+        video={"uploadId": upload["id"], "fileName": name, **extra},
+    )
+
+
+def _version_of(delivery: dict[str, Any]) -> dict[str, Any]:
+    """需求单里的一版在成片卡里的样子。"""
+
+    video = delivery["video"]
+    return {
+        "deliveryId": delivery["id"],
+        "version": delivery["version"],
+        "url": video["url"],
+        "fileName": video["fileName"],
+        "sizeBytes": video["sizeBytes"],
+        "durationMs": video["durationMs"],
+        "deliveredAt": delivery["deliveredAt"],
+        "userName": delivery["producer"]["name"],
+        "outcome": delivery["outcome"],
+    }
+
+
+async def _only_card(client: httpx.AsyncClient) -> dict[str, Any]:
+    body = (await client.get(WHOLE_FILMS)).json()
+    assert (body["total"], body["nextCursor"], len(body["items"])) == (1, None, 1)
+    return body["items"][0]
+
+
+async def test_one_card_per_task_follows_its_versions(
     people: People, bucket: MemoryObjectStore
 ) -> None:
     link_only = await producing(people.creator, people.producer)
     await act(
         people.producer, link_only["id"], "deliver", deliveryUrl="https://drive.example.com/a"
     )
-    task = await producing(people.creator, people.producer)
-    first = await upload_file(people.producer, bucket, b"first-cut" * 10)
-    second = await upload_file(
-        people.producer, bucket, b"second-cut", content_type="video/quicktime"
-    )
-    delivered = await act(
-        people.producer,
-        task["id"],
-        "deliver",
-        videos=[
-            {"uploadId": first["id"], "fileName": "成片-A.mp4", "durationMs": 15000},
-            {"uploadId": second["id"], "fileName": "成片-B.mov"},
-        ],
-    )
-    videos = delivered["deliveryVideos"]
-    assert [video["durationMs"] for video in videos] == [15000, None]
+    withdrawn_only = await producing(people.creator, people.producer)
+    await _deliver_video(people, bucket, withdrawn_only["id"], "撤回.mp4")
+    await act(people.producer, withdrawn_only["id"], "withdraw-delivery")
+    # 只有链接或只有撤回的版本，都不出卡
+    assert (await people.stranger.get(WHOLE_FILMS)).json() == EMPTY
 
-    # 同一次交付的视频按上传先后排：后一个的时刻比前一个早 1 微秒
-    body = (await people.stranger.get(WHOLE_FILMS)).json()
-    assert (body["total"], body["nextCursor"]) == (2, None)
-    moments = [datetime.fromisoformat(card.pop("deliveredAt")) for card in body["items"]]
-    assert moments == [
-        datetime.fromisoformat(delivered["deliveredAt"]) - timedelta(microseconds=position)
-        for position in range(2)
-    ]
-    assert body["items"] == [
-        {
-            "source": "delivery",
-            "id": video["id"],
-            "title": delivered["title"],
-            "userName": "peter",
-            "taskId": task["id"],
-            "taskNumber": delivered["number"],
-            "url": video["url"],
-            "fileName": video["fileName"],
-            "sizeBytes": video["sizeBytes"],
-            "durationMs": video["durationMs"],
-        }
-        for video in videos
-    ]
-    assert (await people.stranger.get(WHOLE_FILM_AUTHORS)).json() == {
-        "items": [{"userName": "peter", "count": 2}]
+    task = await producing(people.creator, people.producer)
+    await _deliver_video(people, bucket, task["id"], "成片-A.mp4", durationMs=15000)
+    sent_back = await act(people.creator, task["id"], "request-changes", feedback="换个背景")
+    # 被提意见回到进行中，卡还在
+    card = await _only_card(people.stranger)
+    v1 = _version_of(sent_back["deliveries"][0])
+    assert card == {
+        "source": "delivery",
+        "id": task["id"],
+        "taskId": task["id"],
+        "taskNumber": task["number"],
+        "title": task["title"],
+        "userName": "peter",
+        "face": v1,
+        "versions": [v1],
     }
 
-    await act(people.producer, task["id"], "withdraw-delivery")
-    assert (await people.stranger.get(WHOLE_FILMS)).json() == EMPTY
-    assert (await people.stranger.get(WHOLE_FILM_AUTHORS)).json() == {"items": []}
+    await _deliver_video(people, bucket, task["id"], "成片-B.mov")
+    reopened = await act(people.producer, task["id"], "withdraw-delivery")
+    third = await _deliver_video(people, bucket, task["id"], "成片-C.mp4")
+    accepted = await act(people.creator, task["id"], "accept")
+    assert [item["outcome"] for item in reopened["deliveries"]] == [
+        "changes_requested",
+        "withdrawn",
+    ]
+    assert third["status"] == "delivered"
+
+    # 验收后卡还在；撤回的 V2 不出现；新的在前，face 是最新一版
+    card = await _only_card(people.stranger)
+    v3 = _version_of(accepted["deliveries"][2])
+    assert v3["outcome"] == "accepted"
+    assert (card["face"], card["versions"]) == (v3, [v3, v1])
+    assert (await people.stranger.get(WHOLE_FILM_AUTHORS)).json() == {
+        "items": [{"userName": "peter", "count": 1}]
+    }
 
 
 async def test_export_and_delivery_cards_interleave_page_and_filter_together(
@@ -135,19 +174,47 @@ async def test_export_and_delivery_cards_interleave_page_and_filter_together(
         await plant_whole_film(conn, uuid.uuid4(), spring, owner=carol, finished=10)
         await plant_whole_film(conn, uuid.uuid4(), spring, owner=carol, finished=40)
         await plant_whole_film(conn, uuid.uuid4(), skate, owner=peter, finished=30)
-        bag, tote, unfinished = [
+        bag, tote, withdrawn = [
             await insert_task(conn, creator=carol, producer=peter, status=status, title=title)
             for status, title in (
-                ("delivered", "通勤包需求单"),
+                ("accepted", "通勤包需求单"),
                 ("delivered", "托特包需求单"),
                 ("producing", "凉鞋需求单"),
             )
         ]
-        loafer = await plant_delivery_video(conn, bag, file_name="凉鞋-A.mp4", delivered=50)
-        commute = await plant_delivery_video(conn, tote, file_name="通勤-B.mp4", delivered=20)
-        await plant_delivery_video(conn, unfinished, file_name="凉鞋-C.mp4", delivered=60)
+        await plant_delivery(
+            conn,
+            bag,
+            version=1,
+            producer=peter,
+            file_name="凉鞋-A.mp4",
+            delivered=50,
+            outcome="accepted",
+        )
+        # 托特包两版：卡的时刻、作者与文件名都取最新一版
+        await plant_delivery(
+            conn,
+            tote,
+            version=1,
+            producer=carol,
+            file_name="旧版-B.mp4",
+            delivered=5,
+            outcome="changes_requested",
+        )
+        await plant_delivery(
+            conn, tote, version=2, producer=peter, file_name="通勤-B.mp4", delivered=20
+        )
+        await plant_delivery(
+            conn,
+            withdrawn,
+            version=1,
+            producer=peter,
+            file_name="凉鞋-C.mp4",
+            delivered=60,
+            outcome="withdrawn",
+        )
 
-    newest_first = [str(card) for card in (loafer, spring, skate, commute)]
+    newest_first = [str(card) for card in (bag, spring, skate, tote)]
     client = people.stranger
     assert await listed(client) == (newest_first, 4)
 
@@ -165,19 +232,17 @@ async def test_export_and_delivery_cards_interleave_page_and_filter_together(
     assert seen == newest_first
     assert totals == [4, None, None, None, None]
 
-    assert await listed(client, userName="peter") == (
-        [str(loafer), str(skate), str(commute)],
-        3,
-    )
+    assert await listed(client, userName="peter") == ([str(bag), str(skate), str(tote)], 3)
     assert await listed(client, userName="carol") == ([str(spring)], 1)
-    assert await listed(client, since=at(25).isoformat(), until=at(55).isoformat()) == (
-        [str(loafer), str(spring), str(skate)],
+    assert await listed(client, since=at(15).isoformat(), until=at(45).isoformat()) == (
+        [str(spring), str(skate), str(tote)],
         3,
     )
-    # 交付卡按需求单标题或文件名命中，导出卡只按标题
-    assert await listed(client, q="凉鞋") == ([str(loafer), str(spring)], 2)
-    assert await listed(client, q="通勤") == ([str(loafer), str(commute)], 2)
-    assert await listed(client, q="托特") == ([str(commute)], 1)
+    # 交付卡按需求单标题或最新一版的文件名命中，导出卡只按标题
+    assert await listed(client, q="凉鞋") == ([str(bag), str(spring)], 2)
+    assert await listed(client, q="通勤") == ([str(bag), str(tote)], 2)
+    assert await listed(client, q="托特") == ([str(tote)], 1)
+    assert await listed(client, q="旧版") == ([], 0)
     assert (await client.get(WHOLE_FILM_AUTHORS)).json() == {
         "items": [{"userName": "peter", "count": 3}, {"userName": "carol", "count": 1}]
     }
