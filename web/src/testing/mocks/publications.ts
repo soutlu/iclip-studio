@@ -56,7 +56,8 @@ export const addMockPublication = (
     {
       account: 'iris_1017_',
       aiGenerated: true,
-      caption: 'Easy on, sharp all day. Classic penny loafers for work and weekends. #loafers',
+      caption:
+        'Commute by day, city lights by night. Room for everything, rain or shine. #backpack',
       error: null,
       externalUrl: null,
       id: crypto.randomUUID(),
@@ -105,7 +106,7 @@ const dayOffset = (base: Date, days: number) =>
 export const seedDemoPublications = (videos: readonly { taskId: string; videoId: string }[]) => {
   const [data, pending, publishing, failed] = videos
   if (data !== undefined) {
-    // 一周前发布，之后每天取一次，最后一份是今天早上的
+    // 一周前发布，之后每天取一次，最后一份在三小时前
     const published = new Date(Date.now() - 7 * 86_400_000 - 3 * 3600_000)
     const views = [1820, 4310, 6120, 7480, 9050, 10_960, 12_480]
     addMockPublication(
