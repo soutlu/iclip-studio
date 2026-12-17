@@ -228,8 +228,8 @@ describe('新建需求单弹窗', () => {
     await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
 
     expect(await within(dialog()).findByText('DREAM PAIRS · Dream Pairs Comfort')).toBeVisible()
-    const title = within(dialog()).getByText(/-DREAM PAIRS-SDLS26012W-US$/)
-    expect(title.textContent).toMatch(/^\d{8}-Q[1-4]-DREAM PAIRS-SDLS26012W-US$/)
+    const title = within(dialog()).getByText(/_DREAM PAIRS_SDLS26012W_US$/)
+    expect(title.textContent).toMatch(/^\d{8}_DREAM PAIRS_SDLS26012W_US$/)
   })
 
   it('款号资料读不到时不显示品牌与 CT、不报错，照样能存', async () => {
@@ -245,7 +245,7 @@ describe('新建需求单弹窗', () => {
     await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
 
     await waitFor(() => expect(looked).toBe(true))
-    expect(await within(dialog()).findByText(/-SDLS26012W-US$/)).toBeVisible()
+    expect(await within(dialog()).findByText(/^\d{8}_SDLS26012W_US$/)).toBeVisible()
     expect(within(dialog()).queryByText(/DREAM PAIRS/)).toBeNull()
     expect(within(dialog()).queryByText(/Dream Pairs Comfort/)).toBeNull()
     expect(within(dialog()).queryByRole('alert')).toBeNull()
@@ -284,7 +284,7 @@ describe('继续编辑草稿', () => {
     expect(within(editor).getByRole('radio', { name: '实拍' })).toBeChecked()
     expect(within(editor).getByRole('button', { name: '查看第 1 款商品的产品图 1' })).toBeVisible()
     expect(
-      await within(editor).findByText(`-TikTok-${draft.number}-GB`, { exact: false }),
+      await within(editor).findByText(`_TikTok_${draft.number}_GB`, { exact: false }),
     ).toBeVisible()
 
     await user.clear(within(editor).getByRole('textbox', { name: '视频时长' }))
