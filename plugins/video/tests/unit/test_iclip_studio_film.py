@@ -683,3 +683,28 @@ async def test_speech_pace_overflow_and_cross_group_mid_sentence_split_are_repor
     assert res.metadata == {"chip": "1 处问题"}
     assert listed[0].startswith(f"film.icml 第 {line_of(project, anchor)} 行：")
     assert expected_msg in listed[0]
+
+
+@pytest.mark.parametrize(
+    "spoken",
+    (
+        pytest.param(
+            "It’s softer than you’d think, and it doesn’t lose its bounce "
+            "when you’re out walking all day long.",
+            id="curly-apostrophes",
+        ),
+        pytest.param(
+            "Además de cómodo, este diseño acompaña cada paso con una suavidad única "
+            "en los días más difíciles del año.",
+            id="accented-letters",
+        ),
+    ),
+)
+async def test_a_word_with_a_curly_apostrophe_or_accented_letters_counts_as_one_word(
+    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object], spoken: str
+) -> None:
+    project = changed(FILM, "软，还回弹。</answer>", f"{spoken}</answer>")
+
+    res = await (await _ws(files, project=project)).check_film(ctx)
+
+    assert res.metadata == {"chip": "通过"}
