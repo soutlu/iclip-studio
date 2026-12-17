@@ -13,12 +13,13 @@ from iclip.domains.library.models import (
     WholeFilmScope,
 )
 from iclip.domains.library.schemas import (
+    DeliveryFilmCardOut,
+    ExportFilmCardOut,
     HitCaseEntryOut,
     HitCaseOut,
     LibraryAuthorOut,
     LibraryVideoOut,
     ShotGroupOut,
-    WholeFilmCardOut,
 )
 
 
@@ -30,10 +31,14 @@ class CardRow:
 
 
 @dataclass(frozen=True, slots=True)
-class WholeFilmCardRow:
-    card: WholeFilmCardOut
+class ExportFilmCardRow:
+    card: ExportFilmCardOut
     conversation_owner: uuid.UUID
     conversation_deleted: bool
+
+
+# 交付卡不挂对话，没有按读者改的字段，原样就是接口里的卡
+WholeFilmCardRow = ExportFilmCardRow | DeliveryFilmCardOut
 
 
 class LibraryReports(Protocol):
@@ -74,4 +79,4 @@ class LibraryReports(Protocol):
     async def hit_case_authors(self) -> Sequence[LibraryAuthorOut]: ...
 
 
-__all__ = ["CardRow", "LibraryReports", "WholeFilmCardRow"]
+__all__ = ["CardRow", "ExportFilmCardRow", "LibraryReports", "WholeFilmCardRow"]

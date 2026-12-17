@@ -1996,6 +1996,59 @@ export type DefaultModelsOut = {
 }
 
 /**
+ * DeliveryFilmCardOut
+ *
+ * 资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
+ * ``title`` 是需求单标题，``userName`` 是制作人，``deliveredAt`` 是这个视频交付的时刻。
+ */
+export type DeliveryFilmCardOut = {
+  /**
+   * Deliveredat
+   */
+  deliveredAt: string
+  /**
+   * Durationms
+   */
+  durationMs: number | null
+  /**
+   * Filename
+   */
+  fileName: string
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Sizebytes
+   */
+  sizeBytes: number
+  /**
+   * Source
+   */
+  source?: 'delivery'
+  /**
+   * Taskid
+   */
+  taskId: string
+  /**
+   * Tasknumber
+   */
+  taskNumber: number
+  /**
+   * Title
+   */
+  title: string | null
+  /**
+   * Url
+   */
+  url: string
+  /**
+   * Username
+   */
+  userName: string | null
+}
+
+/**
  * DepartmentOut
  */
 export type DepartmentOut = {
@@ -2409,6 +2462,44 @@ export type ExecutionThresholdsOut = {
    * Taskconversations
    */
   taskConversations: number
+}
+
+/**
+ * ExportFilmCardOut
+ *
+ * 资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。
+ * 成片没有脚本，不能做同款。
+ */
+export type ExportFilmCardOut = {
+  /**
+   * Canopenconversation
+   */
+  canOpenConversation: boolean
+  /**
+   * Conversationid
+   */
+  conversationId: string
+  face: WholeFilmVersionOut
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Source
+   */
+  source?: 'export'
+  /**
+   * Title
+   */
+  title: string | null
+  /**
+   * Username
+   */
+  userName: string | null
+  /**
+   * Versions
+   */
+  versions: Array<WholeFilmVersionOut>
 }
 
 /**
@@ -8560,42 +8651,13 @@ export type VideoTransitionIn = {
 }
 
 /**
- * WholeFilmCardOut
- *
- * 资料库「成片」的一张卡：一段对话自己的全部导出，不含继承来的。成片没有脚本，不能做同款。
- */
-export type WholeFilmCardOut = {
-  /**
-   * Canopenconversation
-   */
-  canOpenConversation: boolean
-  /**
-   * Conversationid
-   */
-  conversationId: string
-  face: WholeFilmVersionOut
-  /**
-   * Title
-   */
-  title: string | null
-  /**
-   * Username
-   */
-  userName: string | null
-  /**
-   * Versions
-   */
-  versions: Array<WholeFilmVersionOut>
-}
-
-/**
  * WholeFilmCardsOut
  */
 export type WholeFilmCardsOut = {
   /**
    * Items
    */
-  items: Array<WholeFilmCardOut>
+  items: Array<ExportFilmCardOut | DeliveryFilmCardOut>
   /**
    * Nextcursor
    */

@@ -931,6 +931,26 @@ export const zDefaultModelsOut = z.object({
 })
 
 /**
+ * DeliveryFilmCardOut
+ *
+ * 资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
+ * ``title`` 是需求单标题，``userName`` 是制作人，``deliveredAt`` 是这个视频交付的时刻。
+ */
+export const zDeliveryFilmCardOut = z.object({
+  deliveredAt: z.iso.datetime(),
+  durationMs: z.int().nullable(),
+  fileName: z.string(),
+  id: z.uuid(),
+  sizeBytes: z.int(),
+  source: z.literal('delivery').optional().default('delivery'),
+  taskId: z.uuid(),
+  taskNumber: z.int(),
+  title: z.string().nullable(),
+  url: z.string(),
+  userName: z.string().nullable(),
+})
+
+/**
  * DepartmentOut
  */
 export const zDepartmentOut = z.object({
@@ -4358,14 +4378,17 @@ export const zWholeFilmVersionOut = z.object({
 })
 
 /**
- * WholeFilmCardOut
+ * ExportFilmCardOut
  *
- * 资料库「成片」的一张卡：一段对话自己的全部导出，不含继承来的。成片没有脚本，不能做同款。
+ * 资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。
+ * 成片没有脚本，不能做同款。
  */
-export const zWholeFilmCardOut = z.object({
+export const zExportFilmCardOut = z.object({
   canOpenConversation: z.boolean(),
   conversationId: z.uuid(),
   face: zWholeFilmVersionOut,
+  id: z.uuid(),
+  source: z.literal('export').optional().default('export'),
   title: z.string().nullable(),
   userName: z.string().nullable(),
   versions: z.array(zWholeFilmVersionOut),
@@ -4375,7 +4398,7 @@ export const zWholeFilmCardOut = z.object({
  * WholeFilmCardsOut
  */
 export const zWholeFilmCardsOut = z.object({
-  items: z.array(zWholeFilmCardOut),
+  items: z.array(z.union([zExportFilmCardOut, zDeliveryFilmCardOut])),
   nextCursor: z.string().nullable(),
   total: z.int().nullable(),
 })

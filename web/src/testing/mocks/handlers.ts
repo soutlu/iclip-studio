@@ -434,7 +434,9 @@ export const handlers = [
 
   ...auditHandlers((taskId) => mockTasks.find((task) => task.id === taskId)?.title ?? null),
 
-  ...libraryHandlers,
+  ...libraryHandlers(
+    (userId) => listedUsers().find((user) => user.id === userId)?.username ?? null,
+  ),
 
   ...referenceHandlers(() => (currentUser ?? mockAuthUser).username),
   ...referenceAudioHandlers(() => (currentUser ?? mockAuthUser).username),

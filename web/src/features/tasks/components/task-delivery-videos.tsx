@@ -5,7 +5,7 @@ import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
-import { videoClock, videoMetaText } from '../task-delivery'
+import { videoClock, videoMetaText } from '@/shared/ui/media-preview'
 import type { TaskDeliveryVideo } from '../tasks.api'
 
 const SNAPSHOT_WIDTH = 128

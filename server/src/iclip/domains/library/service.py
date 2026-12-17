@@ -18,6 +18,7 @@ from iclip.domains.library.models import (
 )
 from iclip.domains.library.repository import CardRow, LibraryReports, WholeFilmCardRow
 from iclip.domains.library.schemas import (
+    DeliveryFilmCardOut,
     HitCasesOut,
     HitCaseStateOut,
     LibraryAuthorsOut,
@@ -93,8 +94,16 @@ def _for_reader(principal: Principal, row: CardRow) -> LibraryVideoOut:
 
 
 def _film_for_reader(principal: Principal, row: WholeFilmCardRow) -> WholeFilmCardOut:
+    if isinstance(row, DeliveryFilmCardOut):
+        return row
     can_open = _can_open(principal, row.conversation_owner, row.conversation_deleted)
     return row.card.model_copy(update={"can_open_conversation": can_open})
+
+
+def _film_at(card: WholeFilmCardOut) -> datetime:
+    """成片卡排序与翻页用的时刻，同 ``reports_pg`` 里 ``film_cards.at``。"""
+
+    return card.delivered_at if isinstance(card, DeliveryFilmCardOut) else card.face.finished_at
 
 
 HasProductionFiles = Callable[[uuid.UUID, uuid.UUID], Awaitable[bool]]
@@ -174,16 +183,13 @@ class LibraryService:
         scope = WholeFilmScope(user_name=user_name, since=since, until=until, q=_keyword(q))
         after = _after(cursor)
         rows = await self._reports.whole_films(scope, limit=limit, after=after)
+        items = [_film_for_reader(principal, row) for row in rows]
         next_cursor = None
-        if len(rows) == limit:
-            last = rows[-1].card
-            next_cursor = encode_cursor(last.face.finished_at, last.conversation_id)
+        if len(items) == limit:
+            last = items[-1]
+            next_cursor = encode_cursor(_film_at(last), last.id)
         total = await self._reports.count_whole_films(scope) if after is None else None
-        return WholeFilmCardsOut(
-            items=[_film_for_reader(principal, row) for row in rows],
-            next_cursor=next_cursor,
-            total=total,
-        )
+        return WholeFilmCardsOut(items=items, next_cursor=next_cursor, total=total)
 
 
 HasTreatment = Callable[[uuid.UUID, uuid.UUID], Awaitable[bool]]
