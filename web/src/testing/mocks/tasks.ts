@@ -72,7 +72,6 @@ const titleOf = (task: MockTask, at: Date) => {
   const first = task.products[0]
   return [
     dateParts(at).join(''),
-    `Q${Math.floor(at.getMonth() / 3) + 1}`,
     first?.brand?.name ?? '',
     first?.styleNo ?? '',
     task.platform ?? '',
@@ -80,8 +79,20 @@ const titleOf = (task: MockTask, at: Date) => {
     task.country,
   ]
     .filter((part) => part !== '')
-    .join('-')
+    .join('_')
 }
+
+/** 原文件名的扩展名，照后端：取最后一个点之后的部分、转小写、带点；没有扩展名时为空串。 */
+export const fileExtension = (name: string) => {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : ''
+}
+
+/** 交付视频的文件名，照后端：需求单标题加扩展名，多个视频时在扩展名前按顺序加 `_1`、`_2`…。 */
+export const mockDeliveryFileNames = (title: string, extensions: readonly string[]) =>
+  extensions.map((ext, index) =>
+    extensions.length > 1 ? `${title}_${index + 1}${ext}` : `${title}${ext}`,
+  )
 
 export const mockTaskProduct = (
   styleNo: string,
