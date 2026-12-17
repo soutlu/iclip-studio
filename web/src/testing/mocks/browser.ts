@@ -136,7 +136,10 @@ const department = (id: number, name: string) => ({
   uid: `od-${id}`,
 })
 
-const wang = addMockUser('小王', undefined, { departments: [department(1, '内容中心')] })
+const wang = addMockUser('小王', undefined, {
+  departments: [department(1, '内容中心')],
+  username: 'Wang.Xiao',
+})
 
 // 「设置 → 用户」的样例：不同角色和配置组，一个长名字看折行，人数够列表滚动
 const sampleUsers: [string, Partial<MockUser>][] = [
@@ -153,7 +156,10 @@ const sampleUsers: [string, Partial<MockUser>][] = [
       modelGroup: 'mkt',
     },
   ],
-  ['周宁', { departments: [department(2, '市场部')], roles: ['viewer', 'editor'] }],
+  [
+    '周宁',
+    { departments: [department(2, '市场部')], roles: ['viewer', 'editor'], username: 'Zhou.Ning' },
+  ],
   ['孙悦', { departments: [department(3, '电商运营部')], modelGroup: 'ecom', roles: ['viewer'] }],
   ['吴桐', { departments: [department(1, '内容中心')] }],
   ['郑佳', { roles: ['viewer'] }],

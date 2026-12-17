@@ -302,6 +302,7 @@ _EXPORT: Final = "export"
 _DELIVERY: Final = "delivery"
 
 # 成片卡两种来源混排：导出一段对话一张，时刻取最新一版的完成时刻；交付一个视频一张，时刻取交付时刻。
+# 同一次交付的几个视频时刻相同，各减去「位置」微秒，倒序排出来就是上传时的先后，翻页游标仍是 (时刻, id)。
 # file_name 只有交付卡有，给 q 匹配用。
 _FILM_CARDS: Final = f"""
 WITH film_cards AS (
@@ -313,7 +314,8 @@ WITH film_cards AS (
     WHERE {_WHOLE_FILM}
     GROUP BY c.id, u.id
     UNION ALL
-    SELECT '{_DELIVERY}', v.id, t.title, u.username, v.file_name, v.created_at
+    SELECT '{_DELIVERY}', v.id, t.title, u.username, v.file_name,
+           v.created_at - v.position * interval '1 microsecond'
     FROM iclip.task_delivery_videos v
     JOIN iclip.tasks t ON t.id = v.task_id
     LEFT JOIN iclip.users u ON u.id = t.producer_user_id

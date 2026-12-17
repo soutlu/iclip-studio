@@ -148,7 +148,7 @@ describe('WholeFilmsRoute', () => {
       }),
     )
     expect(await screen.findByRole('article', { name: '未加载作者成片' })).toBeVisible()
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索成片标题' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索成片' }), {
       target: { value: '秋日' },
     })
     await waitFor(() => expect(queries.at(-1)?.get('q')).toBe('秋日'))

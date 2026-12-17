@@ -23,6 +23,8 @@ export const DEFAULT_WHOLE_FILM_SCOPE: WholeFilmScope = {
 export const useLibraryWholeFilms = (scope: WholeFilmScope) =>
   useInfiniteQuery({
     gcTime: 30 * 60_000,
+    // 导出、交付、撤回交付都发生在别的页面，回到这一页就重新取，不等缓存过期
+    refetchOnMount: 'always',
     queryKey: ['library', 'whole-films', scope],
     queryFn: ({ pageParam, signal }) =>
       apiFetch(

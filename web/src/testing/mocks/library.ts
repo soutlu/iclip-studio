@@ -388,13 +388,16 @@ type WholeFilmCard = ExportFilmCard | DeliveryFilmCard
 const filmAt = (film: WholeFilmCard) =>
   film.source === 'export' ? film.face.finishedAt : film.deliveredAt
 
-/** 照后端：已交付需求单的每个交付视频一张卡，只填链接的交付没有卡，撤回交付后视频清空、卡随之消失。 */
+/**
+ * 照后端：已交付需求单的每个交付视频一张卡，只填链接的交付没有卡，撤回交付后视频清空、卡随之消失。
+ * 同一次交付的后几个视频时刻依次早一点，倒序排出来就是上传的先后。
+ */
 const mockDeliveryFilms = (usernameOf: (userId: string) => string | null): DeliveryFilmCard[] =>
   mockTasks.flatMap((task) => {
     const { deliveredAt, producer } = task
     if (task.status !== 'delivered' || deliveredAt === null) return []
-    return task.deliveryVideos.map((video) => ({
-      deliveredAt,
+    return task.deliveryVideos.map((video, position) => ({
+      deliveredAt: new Date(Date.parse(deliveredAt) - position).toISOString(),
       durationMs: video.durationMs,
       fileName: video.fileName,
       id: video.id,

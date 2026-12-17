@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -91,11 +92,16 @@ async def test_delivered_videos_are_film_cards_until_the_delivery_is_withdrawn(
     videos = delivered["deliveryVideos"]
     assert [video["durationMs"] for video in videos] == [15000, None]
 
-    # 同一次交付的视频交付时刻相同，彼此按 id 排，这里不比先后
+    # 同一次交付的视频按上传先后排：后一个的时刻比前一个早 1 微秒
     body = (await people.stranger.get(WHOLE_FILMS)).json()
     assert (body["total"], body["nextCursor"]) == (2, None)
-    assert {card["id"]: card for card in body["items"]} == {
-        video["id"]: {
+    moments = [datetime.fromisoformat(card.pop("deliveredAt")) for card in body["items"]]
+    assert moments == [
+        datetime.fromisoformat(delivered["deliveredAt"]) - timedelta(microseconds=position)
+        for position in range(2)
+    ]
+    assert body["items"] == [
+        {
             "source": "delivery",
             "id": video["id"],
             "title": delivered["title"],
@@ -106,10 +112,9 @@ async def test_delivered_videos_are_film_cards_until_the_delivery_is_withdrawn(
             "fileName": video["fileName"],
             "sizeBytes": video["sizeBytes"],
             "durationMs": video["durationMs"],
-            "deliveredAt": delivered["deliveredAt"],
         }
         for video in videos
-    }
+    ]
     assert (await people.stranger.get(WHOLE_FILM_AUTHORS)).json() == {
         "items": [{"userName": "peter", "count": 2}]
     }

@@ -60,8 +60,8 @@ export function WholeFilmsRoute({
       header={
         <LibraryPageHeader
           search={{
-            label: '搜索成片标题',
-            placeholder: '搜索任务标题…',
+            label: '搜索成片',
+            placeholder: '搜索标题或文件名…',
             value: scope.q,
             onSearch: (q) => onScopeChange({ ...scope, q }),
           }}
@@ -123,7 +123,7 @@ export function WholeFilmsRoute({
           <ListEmpty>
             {filtered
               ? '暂无匹配的成片，请更换关键词或清除筛选'
-              : '暂无导出的成片，请在任务的 final-cut 编辑器中导出'}
+              : '暂无成片。在任务的 final-cut 编辑器中导出，或在需求单交付视频后，会显示在这里'}
           </ListEmpty>
         }
         items={loaded}

@@ -1999,7 +1999,8 @@ export type DefaultModelsOut = {
  * DeliveryFilmCardOut
  *
  * 资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
- * ``title`` 是需求单标题，``userName`` 是制作人，``deliveredAt`` 是这个视频交付的时刻。
+ * ``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，
+ * 同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。
  */
 export type DeliveryFilmCardOut = {
   /**
