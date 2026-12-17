@@ -196,9 +196,13 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         body: TaskDeliverIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人提交交付链接，需求单变为已交付。"""
+        """制作人提交交付物，需求单变为已交付。视频与交付链接至少给一项，都没有答 422。
 
-        return await envelope(await service.deliver(principal, task_id, body.delivery_url))
+        视频最多 10 个，``uploadId`` 不能重复，须是调用者本人上传的视频（先经 ``/uploads`` 直传并确认），
+        有一个不合格整单答 422 并指出第几个；地址与大小取上传台账里的。没有配置对象存储时带视频的交付答 409。"""
+
+        task = await service.deliver(principal, task_id, body.choices(), body.delivery_url)
+        return await envelope(task)
 
     @router.post("/{task_id}/withdraw", response_model=TaskEnvelope)
     async def withdraw_task(
@@ -214,7 +218,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         task_id: uuid.UUID,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人撤回交付：已交付的需求单回到进行中，交付链接与交付时间清空。"""
+        """制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。"""
 
         return await envelope(await service.withdraw_delivery(principal, task_id))
 

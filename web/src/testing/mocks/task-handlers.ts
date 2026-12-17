@@ -17,6 +17,7 @@ import {
   submitMockTask,
   type MockTask,
 } from './tasks'
+import { mockUploadOf } from './uploads'
 
 /**
  * 需求单接口的桩，规则照后端：草稿只有下单人看得到；动作按「看不到 404 → 角色不对 403 → 状态不对 409」判定，
@@ -387,10 +388,34 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.deliver)
       if (error) return error
       const parsed = zTaskDeliverIn.safeParse(await request.json())
-      const url = parsed.success ? parsed.data.deliveryUrl.trim() : ''
-      if (urlListError([url]) !== null) return fail('交付链接必须是 http:// 或 https:// 地址', 422)
+      if (!parsed.success) return fail('交付物不合格', 422)
+      const url = parsed.data.deliveryUrl?.trim() || null
+      const videos = parsed.data.videos ?? []
+      if (url === null && videos.length === 0) return fail('请上传视频或填写交付链接', 422)
+      if (url !== null && urlListError([url]) !== null) {
+        return fail('交付链接必须是 http:// 或 https:// 地址', 422)
+      }
+      // 照后端：地址与大小取上传台账里的，只认视频
+      const deliveryVideos: MockTask['deliveryVideos'] = []
+      for (const [index, video] of videos.entries()) {
+        const upload = mockUploadOf(video.uploadId)
+        if (upload?.kind !== 'video') return fail(`第 ${index + 1} 个视频须为本人上传的视频`, 422)
+        deliveryVideos.push({
+          durationMs: video.durationMs ?? null,
+          fileName: video.fileName.trim(),
+          id: crypto.randomUUID(),
+          sizeBytes: upload.sizeBytes ?? 0,
+          url: upload.url,
+        })
+      }
       const at = new Date().toISOString()
-      Object.assign(task, { deliveredAt: at, deliveryUrl: url, status: 'delivered', updatedAt: at })
+      Object.assign(task, {
+        deliveredAt: at,
+        deliveryUrl: url,
+        deliveryVideos,
+        status: 'delivered',
+        updatedAt: at,
+      })
       return envelope(task)
     }),
 
@@ -408,6 +433,7 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       Object.assign(task, {
         deliveredAt: null,
         deliveryUrl: null,
+        deliveryVideos: [],
         status: 'producing',
         updatedAt: new Date().toISOString(),
       })

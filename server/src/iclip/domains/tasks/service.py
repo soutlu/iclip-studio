@@ -14,12 +14,15 @@ from iclip.domains.tasks.models import (
     STATUS_DRAFT,
     STATUS_PRODUCING,
     STATUS_SUBMITTED,
+    DeliveryVideo,
+    DeliveryVideoChoice,
     ProductFacts,
     Task,
     TaskBrand,
     TaskCt,
     TaskDraft,
     TaskStatus,
+    UploadedVideo,
     task_title,
 )
 from iclip.domains.tasks.repository import (
@@ -56,6 +59,21 @@ class StyleFacts(Protocol):
 
 
 Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
+
+
+class DeliveryUploads(Protocol):
+    """按上传 id 取调用者本人上传的视频；不是本人的、不是视频或没有这条的不在答复里。"""
+
+    async def __call__(
+        self, principal: Principal, upload_ids: Sequence[uuid.UUID]
+    ) -> Mapping[uuid.UUID, UploadedVideo]: ...
+
+
+class DeliveryUploadsUnconfigured(Conflict):
+    """没有配置对象存储，交付不收视频；只填交付链接不受影响。"""
+
+    code = "delivery_uploads_unconfigured"
+
 
 Action = Literal[
     "read",
@@ -190,10 +208,18 @@ class TaskFilterOptions:
 class TaskService:
     """需求单的全部用例；调用者是每个方法的第一个参数，可见性与角色都在这里判定。"""
 
-    def __init__(self, repo: TaskRepository, *, styles: StyleFacts, profiles: Profiles) -> None:
+    def __init__(
+        self,
+        repo: TaskRepository,
+        *,
+        styles: StyleFacts,
+        profiles: Profiles,
+        uploads: DeliveryUploads | None,
+    ) -> None:
         self._repo = repo
         self._styles = styles
         self._profiles = profiles
+        self._uploads = uploads
 
     async def create(
         self, principal: Principal, draft: TaskDraft, *, task_id: uuid.UUID, submit: bool
@@ -310,13 +336,54 @@ class TaskService:
         released = await self._repo.unclaim(task_id, producer=user_id, now=datetime.now(UTC))
         return released or await self._lost_race(task_id, user_id, "unclaim")
 
-    async def deliver(self, principal: Principal, task_id: uuid.UUID, delivery_url: str) -> Task:
+    async def deliver(
+        self,
+        principal: Principal,
+        task_id: uuid.UUID,
+        videos: Sequence[DeliveryVideoChoice],
+        delivery_url: str | None,
+    ) -> Task:
+        """进行中 → 已交付。视频与链接至少一项已在入参层查过。
+
+        每个视频须是调用者本人上传的视频，地址与大小取上传台账里的；有一个不合格整单 ``ValidationFailed``。
+        没有配置对象存储时带视频的交付答 ``DeliveryUploadsUnconfigured``。
+        """
+
         user_id = principal.user_id
         _guard(await self._repo.get(task_id), user_id, "deliver")
         delivered = await self._repo.deliver(
-            task_id, producer=user_id, delivery_url=delivery_url, now=datetime.now(UTC)
+            task_id,
+            producer=user_id,
+            videos=await self._delivery_videos(principal, videos),
+            delivery_url=delivery_url,
+            now=datetime.now(UTC),
         )
         return delivered or await self._lost_race(task_id, user_id, "deliver")
+
+    async def _delivery_videos(
+        self, principal: Principal, videos: Sequence[DeliveryVideoChoice]
+    ) -> tuple[DeliveryVideo, ...]:
+        if not videos:
+            return ()
+        if self._uploads is None:
+            raise DeliveryUploadsUnconfigured("未配置对象存储，无法交付视频；请改为填写交付链接")
+        found = await self._uploads(principal, [video.upload_id for video in videos])
+        resolved: list[DeliveryVideo] = []
+        for index, video in enumerate(videos, start=1):
+            uploaded = found.get(video.upload_id)
+            if uploaded is None:
+                raise ValidationFailed(f"第 {index} 个视频须为本人上传的视频")
+            resolved.append(
+                DeliveryVideo(
+                    id=uuid.uuid4(),
+                    upload_id=video.upload_id,
+                    url=uploaded.url,
+                    file_name=video.file_name,
+                    size_bytes=uploaded.size_bytes,
+                    duration_ms=video.duration_ms,
+                )
+            )
+        return tuple(resolved)
 
     async def withdraw(self, principal: Principal, task_id: uuid.UUID) -> Task:
         user_id = principal.user_id
@@ -325,7 +392,7 @@ class TaskService:
         return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
 
     async def withdraw_delivery(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """已交付 → 进行中，清空交付链接与交付时间。"""
+        """已交付 → 进行中，清空交付视频、交付链接与交付时间。"""
 
         user_id = principal.user_id
         _guard(await self._repo.get(task_id), user_id, "withdraw_delivery")
@@ -437,6 +504,8 @@ class TaskService:
 __all__ = [
     "MISSING_TASK",
     "AttachVerdict",
+    "DeliveryUploads",
+    "DeliveryUploadsUnconfigured",
     "Profiles",
     "StyleFacts",
     "TaskFilterOptions",

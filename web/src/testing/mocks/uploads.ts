@@ -27,6 +27,9 @@ export const mockConfirmedUpload = (
 const kindOf = (contentType: string): MediaUpload['kind'] =>
   contentType.startsWith('video/') ? 'video' : contentType.startsWith('audio/') ? 'audio' : 'image'
 
+/** 台账里的一条；没有为 undefined。 */
+export const mockUploadOf = (uploadId: string): MediaUpload | undefined => ledger.get(uploadId)
+
 /** 往上传台账里放一条，列上传时会列出来。 */
 export const addMockUpload = (upload: MediaUpload) => {
   ledger.set(upload.id, upload)

@@ -6560,12 +6560,66 @@ export type TaskCtOut = {
 
 /**
  * TaskDeliverIn
+ *
+ * 交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。
  */
 export type TaskDeliverIn = {
   /**
    * Deliveryurl
    */
-  deliveryUrl: string
+  deliveryUrl?: string | null
+  /**
+   * Videos
+   */
+  videos?: Array<TaskDeliveryVideoIn>
+}
+
+/**
+ * TaskDeliveryVideoIn
+ *
+ * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。文件名与时长只用于展示，时长量不出来就不给。
+ */
+export type TaskDeliveryVideoIn = {
+  /**
+   * Durationms
+   */
+  durationMs?: number | null
+  /**
+   * Filename
+   */
+  fileName: string
+  /**
+   * Uploadid
+   */
+  uploadId: string
+}
+
+/**
+ * TaskDeliveryVideoOut
+ *
+ * 交付的一个视频。``fileName`` 与 ``durationMs`` 是交付时前端报的，时长没报为空。
+ */
+export type TaskDeliveryVideoOut = {
+  /**
+   * Durationms
+   */
+  durationMs: number | null
+  /**
+   * Filename
+   */
+  fileName: string
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Sizebytes
+   */
+  sizeBytes: number
+  /**
+   * Url
+   */
+  url: string
 }
 
 /**
@@ -6686,6 +6740,7 @@ export type TaskListOut = {
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
+ * ``deliveryVideos`` 按交付时的先后排，未交付时为空。
  */
 export type TaskOut = {
   /**
@@ -6717,6 +6772,10 @@ export type TaskOut = {
    * Deliveryurl
    */
   deliveryUrl: string | null
+  /**
+   * Deliveryvideos
+   */
+  deliveryVideos: Array<TaskDeliveryVideoOut>
   /**
    * Description
    */

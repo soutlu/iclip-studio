@@ -5,13 +5,15 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 from iclip.common.urls import is_http_url
 from iclip.domains.identity.public import UserProfile
 from iclip.domains.tasks.models import (
     DeliveryType,
+    DeliveryVideo,
+    DeliveryVideoChoice,
     ProductDraft,
     ProductionMethod,
     Task,
@@ -32,6 +34,11 @@ MAX_URL_CHARS: Final = 2000
 MIN_DURATION_SECONDS: Final = 3
 MAX_DURATION_SECONDS: Final = 50
 DEFAULT_COUNTRY: Final = "US"
+MAX_DELIVERY_VIDEOS: Final = 10
+MAX_FILE_NAME_CHARS: Final = 255
+# 时长列是 integer
+MAX_DURATION_MS: Final = 2**31 - 1
+NOTHING_DELIVERED: Final = "请上传视频或填写交付链接"
 
 TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries"]
 
@@ -162,13 +169,60 @@ class TaskCreateIn(TaskDraftIn):
     user_name: str | None = None
 
 
+class TaskDeliveryVideoIn(CamelModel):
+    """交付的一个视频：``uploadId`` 须是调用者本人上传的视频。文件名与时长只用于展示，时长量不出来就不给。"""
+
+    upload_id: uuid.UUID
+    file_name: str
+    duration_ms: Annotated[int | None, Field(ge=0, le=MAX_DURATION_MS)] = None
+
+    @field_validator("file_name")
+    @classmethod
+    def strip_file_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("文件名不能为空")
+        if len(name) > MAX_FILE_NAME_CHARS:
+            raise ValueError(f"文件名最长 {MAX_FILE_NAME_CHARS} 个字符")
+        return name
+
+
 class TaskDeliverIn(CamelModel):
-    delivery_url: str
+    """交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。"""
+
+    videos: Annotated[list[TaskDeliveryVideoIn], Field(max_length=MAX_DELIVERY_VIDEOS)] = Field(
+        default_factory=list
+    )
+    delivery_url: str | None = None
+
+    @field_validator("videos")
+    @classmethod
+    def unique_uploads(cls, videos: list[TaskDeliveryVideoIn]) -> list[TaskDeliveryVideoIn]:
+        upload_ids = [video.upload_id for video in videos]
+        if len(set(upload_ids)) != len(upload_ids):
+            raise ValueError("同一个视频不能重复交付")
+        return videos
 
     @field_validator("delivery_url")
     @classmethod
-    def http_only(cls, value: str) -> str:
+    def http_only(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
         return _http_urls([value])[0]
+
+    @model_validator(mode="after")
+    def something_delivered(self) -> TaskDeliverIn:
+        if not self.videos and self.delivery_url is None:
+            raise ValueError(NOTHING_DELIVERED)
+        return self
+
+    def choices(self) -> tuple[DeliveryVideoChoice, ...]:
+        return tuple(
+            DeliveryVideoChoice(
+                upload_id=video.upload_id, file_name=video.file_name, duration_ms=video.duration_ms
+            )
+            for video in self.videos
+        )
 
 
 class TaskImagesIn(CamelModel):
@@ -213,8 +267,19 @@ class TaskEventOut(CamelModel):
     user: TaskUserOut
 
 
+class TaskDeliveryVideoOut(CamelModel):
+    """交付的一个视频。``fileName`` 与 ``durationMs`` 是交付时前端报的，时长没报为空。"""
+
+    id: uuid.UUID
+    url: str
+    file_name: str
+    size_bytes: int
+    duration_ms: int | None
+
+
 class TaskOut(CamelModel):
-    """一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。"""
+    """一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
+    ``deliveryVideos`` 按交付时的先后排，未交付时为空。"""
 
     id: uuid.UUID
     number: int
@@ -232,6 +297,7 @@ class TaskOut(CamelModel):
     duration_seconds: int | None
     reference_urls: list[str]
     delivery_url: str | None
+    delivery_videos: list[TaskDeliveryVideoOut]
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None
@@ -293,6 +359,16 @@ def _product_out(product: TaskProduct) -> TaskProductOut:
     )
 
 
+def _delivery_video_out(video: DeliveryVideo) -> TaskDeliveryVideoOut:
+    return TaskDeliveryVideoOut(
+        id=video.id,
+        url=video.url,
+        file_name=video.file_name,
+        size_bytes=video.size_bytes,
+        duration_ms=video.duration_ms,
+    )
+
+
 def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
     """``people`` 须含下单人与制作人（见 ``TaskService.people``）。"""
 
@@ -313,6 +389,7 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
         duration_seconds=task.duration_seconds,
         reference_urls=list(task.reference_urls),
         delivery_url=task.delivery_url,
+        delivery_videos=[_delivery_video_out(video) for video in task.delivery_videos],
         created_at=task.created_at,
         updated_at=task.updated_at,
         submitted_at=task.submitted_at,
@@ -329,19 +406,25 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
 __all__ = [
     "DEFAULT_COUNTRY",
     "MAX_COLOR_CHARS",
+    "MAX_DELIVERY_VIDEOS",
     "MAX_DESCRIPTION_CHARS",
+    "MAX_DURATION_MS",
     "MAX_DURATION_SECONDS",
+    "MAX_FILE_NAME_CHARS",
     "MAX_PLATFORM_CHARS",
     "MAX_PRODUCTS",
     "MAX_STYLE_NO_CHARS",
     "MAX_URLS",
     "MIN_DURATION_SECONDS",
+    "NOTHING_DELIVERED",
     "ListedStatus",
     "TaskBrandOut",
     "TaskCountsOut",
     "TaskCreateIn",
     "TaskCtOut",
     "TaskDeliverIn",
+    "TaskDeliveryVideoIn",
+    "TaskDeliveryVideoOut",
     "TaskDraftIn",
     "TaskEnvelope",
     "TaskEventOut",

@@ -17,12 +17,15 @@ import {
   zTaskFilterOptionsOut,
   zTaskListOut,
   type zTaskCreateIn,
+  type zTaskDeliverIn,
   type zTaskDraftIn,
 } from '@/shared/api/generated/zod.gen'
 
 export type Task = z.output<typeof zTaskEnvelope>['task']
 export type TaskStatus = Task['status']
 export type TaskUser = Task['creator']
+export type TaskDeliveryVideo = Task['deliveryVideos'][number]
+export type TaskDeliverIn = z.input<typeof zTaskDeliverIn>
 export type TaskPage = z.output<typeof zTaskListOut>
 export type TaskCounts = z.output<typeof zTaskCountsOut>
 export type TaskCreateIn = z.input<typeof zTaskCreateIn>
@@ -259,16 +262,17 @@ export const useSubmitTask = () =>
 export const useClaimTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/claim`, '认领失败'))
 
+/** 进行中 → 已交付：视频（已直传并确认的上传）与交付链接至少一项。 */
 export const useDeliverTask = () =>
-  useTaskMutation(({ taskId, deliveryUrl }: { taskId: string; deliveryUrl: string }) =>
-    post(`${taskPath(taskId)}/deliver`, '交付失败', { deliveryUrl }),
+  useTaskMutation(({ taskId, body }: { taskId: string; body: TaskDeliverIn }) =>
+    post(`${taskPath(taskId)}/deliver`, '交付失败', body),
   )
 
 /** 下单人撤回待认领的单。 */
 export const useWithdrawTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
 
-/** 制作人撤回交付：已交付 → 进行中，交付链接清空。 */
+/** 制作人撤回交付：已交付 → 进行中，交付视频与链接清空。 */
 export const useWithdrawTaskDelivery = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败'))
 

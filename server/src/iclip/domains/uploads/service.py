@@ -241,9 +241,17 @@ class UploadService:
         """调用者本人这条 ``kind`` 上传的地址；不是本人的、种类不对或没有这条时为 None。"""
 
         upload = await self._repo.get(upload_id)
-        if upload is None or upload.kind != kind or upload.owner_user_id != principal.user_id:
+        if upload is None or not _owned(upload, principal, kind):
             return None
         return upload.url
+
+    async def own_uploads(
+        self, principal: Principal, upload_ids: Collection[uuid.UUID], *, kind: MediaKind
+    ) -> Mapping[uuid.UUID, MediaUpload]:
+        """调用者本人的 ``kind`` 上传，按 id 给；不是本人的、种类不对或没有这条的不在答复里。"""
+
+        found = await self._repo.get_many(upload_ids)
+        return {upload.id: upload for upload in found if _owned(upload, principal, kind)}
 
     async def _discard_duplicate(self, object_key: str, *, upload_id: uuid.UUID) -> None:
         try:
@@ -252,6 +260,10 @@ class UploadService:
             _logger.warning(
                 "重复上传的对象删除失败", upload_id=upload_id, object_key=object_key, error=str(exc)
             )
+
+
+def _owned(upload: MediaUpload, principal: Principal, kind: MediaKind) -> bool:
+    return upload.kind == kind and upload.owner_user_id == principal.user_id
 
 
 def _checked_kind(found: StoredObject) -> MediaKind:

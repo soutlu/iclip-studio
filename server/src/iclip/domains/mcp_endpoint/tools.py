@@ -194,7 +194,7 @@ def build_mcp_server(
         已撤回）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的款号、
         颜色、品牌名（brand）与 CT 名（ct），这两项提交时带出，查不到或草稿为空；交付类型（成片、素材、混剪、
         二次剪辑）、制作方式（AI、实拍）、期望交付日（deadline）、需求描述、国家、平台、时长（秒）、参考链接、
-        交付链接（delivery_url，未交付为空），以及创建、提交、认领、交付的时间（未发生为空）。"""
+        交付链接（delivery_url，未交付或交付时没填链接为空），以及创建、提交、认领、交付的时间（未发生为空）。"""
 
         with _domain_errors():
             principal = await caller()

@@ -56,6 +56,7 @@ from iclip.app.runtime_internal import (
 from iclip.app.runtime_ports import RuntimeServicePorts
 from iclip.app.runtime_workspace import RuntimeFiles
 from iclip.app.shot_media import CutRecordsAdapter, FrameBoardsAdapter, GridCutsAdapter
+from iclip.app.task_delivery_uploads import TaskDeliveryUploads
 from iclip.app.whole_film_exports import WholeFilmExportAdapter, final_cut_reader
 from iclip.common.errors import NotFound
 from iclip.config import (
@@ -734,6 +735,7 @@ def build_app(
         act_as=identity.act_as,
         styles=style_facts,
         profiles=identity.users.profiles,
+        uploads=None if uploads is None else TaskDeliveryUploads(uploads.service),
     )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:

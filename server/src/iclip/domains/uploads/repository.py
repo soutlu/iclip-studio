@@ -14,6 +14,10 @@ class UploadRepository(Protocol):
 
     async def get(self, upload_id: uuid.UUID) -> MediaUpload | None: ...
 
+    async def get_many(self, upload_ids: Collection[uuid.UUID]) -> tuple[MediaUpload, ...]:
+        """按 id 批量取，没有的不在答复里，先后不定。"""
+        ...
+
     async def earliest_video_with_md5(self, content_md5: str) -> MediaUpload | None: ...
 
     async def list_in_conversation(

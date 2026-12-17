@@ -64,7 +64,11 @@ function Harness() {
     换第4款图A: () => images.mutateAsync({ imageUrls: [], position: 3, taskId: A }),
     换图A: () =>
       images.mutateAsync({ imageUrls: ['https://example.com/b.jpg'], position: 0, taskId: A }),
-    交付A: () => deliver.mutateAsync({ deliveryUrl: 'https://drive.example.com/1', taskId: A }),
+    交付A: () =>
+      deliver.mutateAsync({
+        body: { deliveryUrl: 'https://drive.example.com/1', videos: [] },
+        taskId: A,
+      }),
     撤回交付A: () => withdrawDelivery.mutateAsync(A),
     建并提交B: () => create.mutateAsync({ ...body(), id: B, submit: true }),
     撤回B: () => withdraw.mutateAsync(B),

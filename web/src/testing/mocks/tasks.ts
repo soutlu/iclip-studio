@@ -123,6 +123,7 @@ export const baseMockTask = (): Omit<MockTask, 'title'> => {
     deliveredAt: null,
     deliveryType: 'finished_video',
     deliveryUrl: null,
+    deliveryVideos: [],
     description: '',
     durationSeconds: null,
     id: crypto.randomUUID(),

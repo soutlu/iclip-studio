@@ -12248,16 +12248,106 @@
       },
       "TaskDeliverIn": {
         "additionalProperties": false,
+        "description": "交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。",
         "properties": {
           "deliveryUrl": {
-            "title": "Deliveryurl",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliveryurl"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDeliveryVideoIn"
+            },
+            "maxItems": 10,
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "title": "TaskDeliverIn",
+        "type": "object"
+      },
+      "TaskDeliveryVideoIn": {
+        "additionalProperties": false,
+        "description": "交付的一个视频：``uploadId`` 须是调用者本人上传的视频。文件名与时长只用于展示，时长量不出来就不给。",
+        "properties": {
+          "durationMs": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "fileName": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "uploadId": {
+            "format": "uuid",
+            "title": "Uploadid",
             "type": "string"
           }
         },
         "required": [
-          "deliveryUrl"
+          "uploadId",
+          "fileName"
         ],
-        "title": "TaskDeliverIn",
+        "title": "TaskDeliveryVideoIn",
+        "type": "object"
+      },
+      "TaskDeliveryVideoOut": {
+        "additionalProperties": false,
+        "description": "交付的一个视频。``fileName`` 与 ``durationMs`` 是交付时前端报的，时长没报为空。",
+        "properties": {
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "fileName": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "fileName",
+          "sizeBytes",
+          "durationMs"
+        ],
+        "title": "TaskDeliveryVideoOut",
         "type": "object"
       },
       "TaskDraftIn": {
@@ -12483,7 +12573,7 @@
       },
       "TaskOut": {
         "additionalProperties": false,
-        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。",
+        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveryVideos`` 按交付时的先后排，未交付时为空。",
         "properties": {
           "claimedAt": {
             "anyOf": [
@@ -12553,6 +12643,13 @@
               }
             ],
             "title": "Deliveryurl"
+          },
+          "deliveryVideos": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDeliveryVideoOut"
+            },
+            "title": "Deliveryvideos",
+            "type": "array"
           },
           "description": {
             "title": "Description",
@@ -12697,6 +12794,7 @@
           "durationSeconds",
           "referenceUrls",
           "deliveryUrl",
+          "deliveryVideos",
           "createdAt",
           "updatedAt",
           "submittedAt",
@@ -28566,7 +28664,7 @@
     },
     "/tasks/{task_id}/deliver": {
       "post": {
-        "description": "制作人提交交付链接，需求单变为已交付。",
+        "description": "制作人提交交付物，需求单变为已交付。视频与交付链接至少给一项，都没有答 422。\n\n视频最多 10 个，``uploadId`` 不能重复，须是调用者本人上传的视频（先经 ``/uploads`` 直传并确认），\n有一个不合格整单答 422 并指出第几个；地址与大小取上传台账里的。没有配置对象存储时带视频的交付答 409。",
         "operationId": "deliver_task_tasks__task_id__deliver_post",
         "parameters": [
           {
@@ -28875,7 +28973,7 @@
     },
     "/tasks/{task_id}/withdraw-delivery": {
       "post": {
-        "description": "制作人撤回交付：已交付的需求单回到进行中，交付链接与交付时间清空。",
+        "description": "制作人撤回交付：已交付的需求单回到进行中，交付视频、交付链接与交付时间清空。",
         "operationId": "withdraw_task_delivery_tasks__task_id__withdraw_delivery_post",
         "parameters": [
           {

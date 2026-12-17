@@ -8,7 +8,15 @@ import pytest
 from pydantic import ValidationError
 
 from iclip.domains.tasks.models import TaskBrand, TaskProduct, task_title
-from iclip.domains.tasks.schemas import MAX_URLS, TaskCreateIn, TaskDraftIn, TaskImagesIn
+from iclip.domains.tasks.schemas import (
+    MAX_DELIVERY_VIDEOS,
+    MAX_FILE_NAME_CHARS,
+    MAX_URLS,
+    TaskCreateIn,
+    TaskDeliverIn,
+    TaskDraftIn,
+    TaskImagesIn,
+)
 from tests.helpers.tasks import STYLE_NO, draft_body
 
 
@@ -97,6 +105,51 @@ def test_create_requires_client_id_and_forbids_unknown_fields() -> None:
     assert (created.submit, created.user_name) == (False, None)
     with pytest.raises(ValidationError):
         TaskCreateIn.model_validate({"id": str(uuid.uuid4()), "title": "x", **draft_body()})
+
+
+def _video(**overrides: Any) -> dict[str, Any]:
+    return {"uploadId": str(uuid.uuid4()), "fileName": "成片.mp4", **overrides}
+
+
+def test_delivery_takes_videos_a_link_or_both() -> None:
+    both = TaskDeliverIn.model_validate(
+        {"videos": [_video(fileName="  成片.mp4 ")], "deliveryUrl": " https://example.com/v "}
+    )
+    assert (both.videos[0].file_name, both.delivery_url) == ("成片.mp4", "https://example.com/v")
+    blank_link = TaskDeliverIn.model_validate({"videos": [_video()], "deliveryUrl": "  "})
+    assert blank_link.delivery_url is None
+    link_only = TaskDeliverIn.model_validate({"deliveryUrl": "https://example.com/v"})
+    assert link_only.videos == []
+    with pytest.raises(ValidationError, match="请上传视频或填写交付链接"):
+        TaskDeliverIn.model_validate({"videos": [], "deliveryUrl": ""})
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            {"videos": [_video() for _ in range(MAX_DELIVERY_VIDEOS + 1)]}, id="too-many-videos"
+        ),
+        pytest.param({"videos": [_video(fileName="   ")]}, id="blank-file-name"),
+        pytest.param(
+            {"videos": [_video(fileName="a" * (MAX_FILE_NAME_CHARS + 1))]}, id="long-file-name"
+        ),
+        pytest.param({"videos": [_video(durationMs=-1)]}, id="negative-duration"),
+        pytest.param({"videos": [_video(durationMs=2**31)]}, id="duration-overflow"),
+        pytest.param({"deliveryUrl": "ftp://example.com/v"}, id="link-scheme"),
+    ],
+)
+def test_delivery_rejects_out_of_range_fields(body: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        TaskDeliverIn.model_validate(body)
+
+
+def test_delivery_rejects_the_same_upload_twice() -> None:
+    upload_id = str(uuid.uuid4())
+    with pytest.raises(ValidationError, match="不能重复"):
+        TaskDeliverIn.model_validate(
+            {"videos": [_video(uploadId=upload_id), _video(uploadId=upload_id)]}
+        )
 
 
 def _product(style_no: str = "SDFA24014W-2", brand: str | None = "DREAM PAIRS") -> TaskProduct:
