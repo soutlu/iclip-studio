@@ -66,7 +66,7 @@ async def test_delivered_videos_are_read_back_in_detail_and_lists(
         {
             "videos": [
                 {"uploadId": first["id"], "fileName": "  成片-A.mp4 ", "durationMs": 15000},
-                {"uploadId": second["id"], "fileName": "成片-B.mov"},
+                {"uploadId": second["id"], "fileName": "成片-B.MOV"},
             ],
             "deliveryUrl": "https://drive.example.com/final",
         },
@@ -78,12 +78,14 @@ async def test_delivered_videos_are_read_back_in_detail_and_lists(
         "https://drive.example.com/final",
     )
     videos = delivered["deliveryVideos"]
+    # 文件名由标题生成：多个视频按顺序加序号，扩展名各取各的并转小写
+    title = delivered["title"]
     assert [
         (video["url"], video["fileName"], video["sizeBytes"], video["durationMs"])
         for video in videos
     ] == [
-        (first["url"], "成片-A.mp4", 90, 15000),
-        (second["url"], "成片-B.mov", 10, None),
+        (first["url"], f"{title}_1.mp4", 90, 15000),
+        (second["url"], f"{title}_2.mov", 10, None),
     ]
     assert len({video["id"] for video in videos}) == 2
 
@@ -178,7 +180,8 @@ async def test_withdrawing_a_delivery_clears_videos_and_link(
         videos=[{"uploadId": upload["id"], "fileName": "cut-2.mp4"}],
     )
     assert (again["status"], again["deliveryUrl"]) == ("delivered", None)
-    assert [video["fileName"] for video in again["deliveryVideos"]] == ["cut-2.mp4"]
+    # 只有一个视频时不加序号
+    assert [video["fileName"] for video in again["deliveryVideos"]] == [f"{again['title']}.mp4"]
     assert again["deliveryVideos"][0]["id"] != delivered["deliveryVideos"][0]["id"]
 
 

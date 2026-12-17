@@ -9,6 +9,8 @@ import {
 import type { mockAuthUser } from './auth-user'
 import {
   baseMockTask,
+  fileExtension,
+  mockDeliveryFileNames,
   mockTaskOutput,
   mockTaskProduct,
   mockTasks,
@@ -395,14 +397,18 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (url !== null && urlListError([url]) !== null) {
         return fail('交付链接必须是 http:// 或 https:// 地址', 422)
       }
-      // 照后端：地址与大小取上传台账里的，只认视频
+      // 照后端：地址与大小取上传台账里的，只认视频；文件名由标题生成，原名只取扩展名
+      const names = mockDeliveryFileNames(
+        task.title ?? '',
+        videos.map((video) => fileExtension(video.fileName.trim())),
+      )
       const deliveryVideos: MockTask['deliveryVideos'] = []
       for (const [index, video] of videos.entries()) {
         const upload = mockUploadOf(video.uploadId)
         if (upload?.kind !== 'video') return fail(`第 ${index + 1} 个视频须为本人上传的视频`, 422)
         deliveryVideos.push({
           durationMs: video.durationMs ?? null,
-          fileName: video.fileName.trim(),
+          fileName: names[index] ?? '',
           id: crypto.randomUUID(),
           sizeBytes: upload.sizeBytes ?? 0,
           url: upload.url,

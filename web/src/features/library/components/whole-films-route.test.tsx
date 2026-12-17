@@ -46,7 +46,7 @@ const delivery: DeliveryFilmCard = {
   source: 'delivery',
   taskId: 'fa010004-0000-4000-8000-000000000001',
   taskNumber: 10001,
-  title: '20261129-Q4-SBLS2407M-TikTok-10001-US',
+  title: '20261129_SBLS2407M_TikTok_10001_US',
   url: 'https://media.test/delivery-a.mp4',
   userName: 'producer',
 }
