@@ -200,10 +200,16 @@ async def test_withdrawing_a_delivery_clears_videos_and_link(
     )
     assert await _video_rows(engine, task["id"]) == 0
 
+    # 撤回后只交视频、不填链接：同一个上传可以再交付，记成一条新的交付视频
     again = await act(
-        people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/2"
+        people.producer,
+        task["id"],
+        "deliver",
+        videos=[{"uploadId": upload["id"], "fileName": "cut-2.mp4"}],
     )
-    assert again["deliveryVideos"] == []
+    assert (again["status"], again["deliveryUrl"]) == ("delivered", None)
+    assert [video["fileName"] for video in again["deliveryVideos"]] == ["cut-2.mp4"]
+    assert again["deliveryVideos"][0]["id"] != delivered["deliveryVideos"][0]["id"]
 
 
 async def test_without_object_store_only_links_are_delivered(app: FastAPI, pg_url: str) -> None:
