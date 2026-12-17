@@ -156,17 +156,13 @@ const MATRIX: Row[] = [
   ['进行中 · 制作人', () => ({}), ['放弃认领', '开始创作', '提交交付物']],
   ['进行中 · 下单人', () => ({ creator: me(), producer: governor() }), ['复制为新单']],
   ['进行中 · 旁人', () => ({ producer: wang() }), []],
-  ['已交付 · 制作人', () => ({ ...delivered, status: 'delivered' }), ['撤回交付', '打开交付链接']],
+  ['已交付 · 制作人', () => ({ ...delivered, status: 'delivered' }), ['撤回交付']],
   [
     '已交付 · 下单人',
     () => ({ ...delivered, creator: me(), producer: governor(), status: 'delivered' }),
-    ['复制为新单', '打开交付链接'],
+    ['复制为新单'],
   ],
-  [
-    '已交付 · 旁人',
-    () => ({ ...delivered, producer: wang(), status: 'delivered' }),
-    ['打开交付链接'],
-  ],
+  ['已交付 · 旁人', () => ({ ...delivered, producer: wang(), status: 'delivered' }), []],
   [
     '已撤回 · 下单人',
     () => ({ creator: me(), producer: null, status: 'withdrawn' }),
@@ -192,11 +188,7 @@ describe('需求单详情的动作条', () => {
   it.each([
     ['待认领', { producer: null, status: 'submitted' } as const, []],
     ['进行中 · 制作人', {}, []],
-    [
-      '已交付 · 下单人',
-      { ...delivered, creator: me(), status: 'delivered' } as const,
-      ['打开交付链接'],
-    ],
+    ['已交付 · 下单人', { ...delivered, creator: me(), status: 'delivered' } as const, []],
   ])('只能查看的用户（%s）没有写按钮，也不能改产品图', async (_, overrides, shown) => {
     const task = addMockTask('只读需求单', {
       ...overrides,

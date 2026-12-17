@@ -34,7 +34,6 @@ const ACTION_LOOKS = {
   startCreation: { icon: 'sparkles', label: '开始创作' },
   deliver: { icon: 'check', label: '提交交付物' },
   saveImages: { icon: 'check', label: '保存产品图' },
-  openDelivery: { icon: 'external', label: '打开交付链接' },
 } satisfies Record<TaskAction, { icon: IconName; label: string }>
 
 type ConfirmKind = 'withdraw' | 'deleteDraft' | 'unclaim' | 'withdrawDelivery'
@@ -140,9 +139,7 @@ export function TaskDetailActions({
     if (isConfirmKind(action)) setConfirm(action)
     else if (action === 'edit' || action === 'duplicate') setEditor({ mode: action, open: true })
     else if (action === 'deliver') setDelivering(true)
-    else if (action === 'openDelivery' && task.deliveryUrl !== null) {
-      window.open(task.deliveryUrl, '_blank', 'noopener,noreferrer')
-    } else if (action === 'claim') {
+    else if (action === 'claim') {
       claim.mutate(task.id, {
         onError: (cause) => toast.error(errorMessageOf(cause, '认领失败')),
         onSuccess: () => toast.success('已认领'),

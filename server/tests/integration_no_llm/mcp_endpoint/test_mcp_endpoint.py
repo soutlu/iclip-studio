@@ -49,7 +49,14 @@ BOOT: Final = "/catalog-images/ERP/2304/boot-front.webp"
 
 
 @pytest.fixture
-def mcp_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+def bucket() -> MemoryObjectStore:
+    return MemoryObjectStore(base=BUCKET_BASE)
+
+
+@pytest.fixture
+def mcp_app(
+    base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, bucket: MemoryObjectStore
+) -> FastAPI:
     """商品图库替身里只有 ``A1001``：款号资料带品牌与 CT，商品图有一张可转存为封面。"""
 
     for name, value in OBJECT_STORE_KEYS.items():
@@ -78,7 +85,7 @@ def mcp_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
     return build_backed_app(
         config,
         engine=engine,
-        object_store=MemoryObjectStore(base=BUCKET_BASE),
+        object_store=bucket,
         image_fetcher=RecordingFetch(),
         catalog_images_transport=httpx.MockTransport(
             FakeCatalog(styles={"A1001": [(BOOT, "BLACK")]})
@@ -455,6 +462,7 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
             "platform": "TikTok",
             "duration_seconds": 30,
             "reference_urls": ["https://example.com/ref.mp4"],
+            "delivery_videos": [],
             "delivery_url": None,
         }
         assert (detail["claimed_at"], detail["delivered_at"]) == (None, None)
@@ -554,6 +562,43 @@ async def test_get_task_shows_only_own_tasks_including_drafts(
         )
         assert draft["products"] == [
             {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
+        ]
+
+
+async def test_get_task_lists_the_delivered_videos(
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as alice,
+        _site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        task = await task_api.producing(alice, bob)
+        signed = await bob.post(
+            "/uploads/sign", json={"contentType": "video/mp4", "width": 1080, "height": 1920}
+        )
+        upload_id = signed.json()["uploadId"]
+        await bucket.put_public_object(
+            object_key=f"iclip/agent/uploads/{upload_id}.mp4",
+            content=b"final-cut",
+            content_type="video/mp4",
+        )
+        upload = (await bob.post(f"/uploads/{upload_id}/confirm")).json()
+        await task_api.act(
+            bob,
+            task["id"],
+            "deliver",
+            videos=[{"uploadId": upload_id, "fileName": "成片-A.mp4", "durationMs": 15000}],
+        )
+        token = (await _grant(site, alice))["access_token"]
+
+        detail = _listed(await _call_tool(site, token, "get_task", {"number": task["number"]}))
+        assert (detail["status"], detail["delivery_url"]) == ("已交付", None)
+        assert detail["delivery_videos"] == [
+            {"file_name": "成片-A.mp4", "url": upload["url"], "size_bytes": 9, "duration_ms": 15000}
         ]
 
 
