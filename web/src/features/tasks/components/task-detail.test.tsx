@@ -712,10 +712,11 @@ describe('详情页签', () => {
 describe('交付物的发布情况', () => {
   const PUBLISHED_AT = '2026-12-16T09:27:32Z'
   const CAPTURED_AT = '2026-12-18T06:31:32Z'
+  const SCHEDULED_AT = '2026-12-24T10:40:18Z'
 
   /** 我是制作人的已交付单，两版；待验收的 V2 按 `status` 记一条发布，V1 不发布。 */
   const deliveredWith = (
-    status: 'published' | 'publishing' | 'failed' | null,
+    status: 'published' | 'publishing' | 'scheduled' | 'failed' | null,
     snapshots: Parameters<typeof addMockPublication>[1] = [],
   ) => {
     const task = addMockTask('发布情况', { ...delivered(), creator: governor(), producer: me() })
@@ -727,6 +728,7 @@ describe('交付物的发布情况', () => {
           error: status === 'failed' ? '账号连接已断开' : null,
           externalUrl: status === 'published' ? 'https://social.example.test/p/1' : null,
           publishedAt: status === 'published' ? PUBLISHED_AT : null,
+          scheduledAt: status === 'scheduled' ? SCHEDULED_AT : null,
           status,
           taskId: task.id,
         },
@@ -795,6 +797,7 @@ describe('交付物的发布情况', () => {
   it.each([
     ['已发布暂无数据', 'published', '已发布，暂无数据'],
     ['发布中', 'publishing', '正在发布到 TikTok…'],
+    ['已排期', 'scheduled', `已排期 · ${momentLabel(SCHEDULED_AT)} · iris_1017_`],
     ['发布失败', 'failed', '发布失败：账号连接已断开'],
   ] as const)('%s：照实写状态，不显示数据', async (_, status, text) => {
     await openDetail(deliveredWith(status))
@@ -808,6 +811,7 @@ describe('交付物的发布情况', () => {
   it.each([
     ['已发布', 'published', true],
     ['发布中', 'publishing', true],
+    ['已排期', 'scheduled', true],
     ['发布失败', 'failed', false],
     ['没有发布记录', null, false],
   ] as const)('撤回交付（%s）', async (_, status, blocked) => {

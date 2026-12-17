@@ -63,6 +63,7 @@ export const addMockPublication = (
       id: crypto.randomUUID(),
       platform: 'tiktok',
       publishedAt: null,
+      scheduledAt: null,
       ...fields,
     },
     snapshots,

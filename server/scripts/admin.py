@@ -17,7 +17,7 @@ from iclip.app.runtime_workspace import RuntimeFiles
 from iclip.common.errors import ValidationFailed
 from iclip.config import load_runtime_config, resolve_settings
 from iclip.domains.identity.infra_sql import ApiKeyRow, User
-from iclip.domains.identity.rbac import PERMISSIONS, ROLES
+from iclip.domains.identity.rbac import PERMISSIONS, ROLES, USER_ONLY_PERMISSIONS
 from iclip.domains.identity.service import (
     api_key_token_prefix,
     generate_api_key_token,
@@ -90,6 +90,9 @@ async def _issue_key(identifier: str, name: str, permissions_csv: str) -> None:
     unknown = permissions - set(PERMISSIONS)
     if not permissions or unknown:
         sys.exit(f"权限列表非法（未知: {', '.join(sorted(unknown)) or '空'}）")
+    user_only = permissions & USER_ONLY_PERMISSIONS
+    if user_only:
+        sys.exit(f"key 不能授予这些权限：{', '.join(sorted(user_only))}")
     engine = build_engine(_database_url())
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     try:

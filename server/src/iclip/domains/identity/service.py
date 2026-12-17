@@ -14,7 +14,12 @@ from iclip.common.errors import (
 )
 from iclip.domains.identity.commands import CreateApiKey, UpdateUser
 from iclip.domains.identity.models import ApiKeyRecord, Principal, UserAccount
-from iclip.domains.identity.rbac import MANAGE_PERMISSION, effective_permissions, is_known_role
+from iclip.domains.identity.rbac import (
+    MANAGE_PERMISSION,
+    USER_ONLY_PERMISSIONS,
+    effective_permissions,
+    is_known_role,
+)
 from iclip.domains.identity.repository import ApiKeyRepository, UserRepository
 from iclip.domains.identity.visibility import visible_owner
 
@@ -108,6 +113,9 @@ class IdentityService:
             raise ValidationFailed("key 至少须授予一项权限")
         if not command.permissions <= principal.permissions:
             raise PermissionDenied("key 权限不可超出属主当前权限")
+        user_only = command.permissions & USER_ONLY_PERMISSIONS
+        if user_only:
+            raise PermissionDenied(f"key 不能授予这些权限：{', '.join(sorted(user_only))}")
         if command.expires_at is not None and command.expires_at <= _now():
             raise ValidationFailed("过期时间须晚于当前时间")
 

@@ -233,7 +233,8 @@ async def test_without_media_generation_nothing_is_probed_and_the_media_routes_a
         }
 
 
-BUFFER_OFF = "未配置 Buffer，已发布帖子的数据不会自动更新"
+BUFFER_OFF = "未配置 Buffer，不能发布交付视频，已发布帖子的数据也不会自动更新"
+PUBLISH_OFF = "未配置对象存储，不能发布交付视频到 TikTok"
 
 
 def test_without_buffer_the_app_starts_without_a_metrics_queue(
@@ -242,23 +243,25 @@ def test_without_buffer_the_app_starts_without_a_metrics_queue(
     monkeypatch.setattr("iclip.app.bootstrap.configure_logging", _keep_logging)
     with capture_logs() as logs:
         app = build_app(_minimal(), engine=_engine())
-    assert app.state.publishing.queue is None
+    assert (app.state.publishing.queue, app.state.publishing.publisher) == (None, None)
     assert BUFFER_OFF in {log["event"] for log in logs}
 
 
-def test_with_buffer_and_its_key_the_metrics_queue_is_set_up(
+def test_with_buffer_but_no_object_store_metrics_run_and_publishing_is_off(
     base_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("BUFFER_API_KEY", "buffer-test-key")
     monkeypatch.setattr("iclip.app.bootstrap.configure_logging", _keep_logging)
     with capture_logs() as logs:
         app = build_app(
-            _minimal().model_copy(update={"buffer": BufferSection()}),
+            _minimal().model_copy(update={"buffer": BufferSection(organization_id="org-fake")}),
             engine=_engine(),
             queue_connector=InMemoryConnector(),
         )
     assert app.state.publishing.queue is not None
-    assert BUFFER_OFF not in {log["event"] for log in logs}
+    assert app.state.publishing.publisher is None
+    events = {log["event"] for log in logs}
+    assert BUFFER_OFF not in events and PUBLISH_OFF in events
 
 
 def test_media_generation_without_ffmpeg_fails_at_startup(

@@ -482,3 +482,77 @@ async def test_task_delivery_videos_become_versions_and_keep_their_ids(migrated_
             await conn.execute(
                 text("DELETE FROM iclip.users WHERE id = ANY(:ids)"), {"ids": [creator, producer]}
             )
+
+
+_BEFORE_BUFFER_POSTS = "6d2f8a4c9e17"
+_BUFFER_POST_COLUMNS = ("channel_id", "post_requested_at", "scheduled_at")
+
+
+async def _publication_columns(url: str) -> tuple[str, ...]:
+    rows = await _rows(
+        url,
+        "SELECT column_name FROM information_schema.columns"
+        " WHERE table_schema = 'iclip' AND table_name = 'publications'"
+        " AND column_name = ANY(:names) ORDER BY column_name",
+        names=list(_BUFFER_POST_COLUMNS),
+    )
+    return tuple(name for (name,) in rows)
+
+
+async def test_buffer_post_columns_come_and_go_and_schedules_fall_back_on_downgrade(
+    migrated_pg: str,
+) -> None:
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    scheduled, manual = uuid.uuid4(), uuid.uuid4()
+    insert = (
+        "INSERT INTO iclip.publications (id, delivery_id, task_id, platform, account, caption,"
+        " ai_generated, status, created_by, created_at, updated_at)"
+        " VALUES (:id, :delivery, :task, 'tiktok', 'acct', '', true, :status, :user, now(), now())"
+    )
+    try:
+        async with connected(migrated_pg) as conn:
+            for publication_id, status in ((scheduled, "scheduled"), (manual, "published")):
+                await conn.execute(
+                    text(insert),
+                    {
+                        "id": publication_id,
+                        "delivery": uuid.uuid4(),
+                        "task": uuid.uuid4(),
+                        "status": status,
+                        "user": uuid.uuid4(),
+                    },
+                )
+            await conn.execute(
+                text(
+                    "UPDATE iclip.publications SET channel_id = 'chan-fake',"
+                    " scheduled_at = now(), post_requested_at = now() WHERE id = :id"
+                ),
+                {"id": scheduled},
+            )
+
+        command.downgrade(cfg, _BEFORE_BUFFER_POSTS)
+        assert await _publication_columns(migrated_pg) == ()
+        statuses = "SELECT id, status FROM iclip.publications WHERE id = ANY(:ids) ORDER BY status"
+        # 旧版本不认识已排期，降级改回发布中
+        assert set(await _rows(migrated_pg, statuses, ids=[scheduled, manual])) == {
+            (scheduled, "publishing"),
+            (manual, "published"),
+        }
+
+        command.upgrade(cfg, "head")
+        assert await _publication_columns(migrated_pg) == _BUFFER_POST_COLUMNS
+        assert await _rows(
+            migrated_pg,
+            "SELECT channel_id, scheduled_at, post_requested_at FROM iclip.publications"
+            " WHERE id = ANY(:ids)",
+            ids=[scheduled, manual],
+        ) == [(None, None, None), (None, None, None)]
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text("DELETE FROM iclip.publications WHERE id = ANY(:ids)"),
+                {"ids": [scheduled, manual]},
+            )

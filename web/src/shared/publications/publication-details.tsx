@@ -88,6 +88,7 @@ function PublicationLink({
 
 const STATUS_LOOKS = {
   publishing: { icon: 'loading', tone: 'text-on-surface-variant' },
+  scheduled: { icon: 'calendar', tone: 'text-on-surface-variant' },
   published: { icon: 'check', tone: 'text-on-surface-variant' },
   failed: { icon: 'alert', tone: 'text-error' },
 } as const
@@ -96,6 +97,12 @@ const statusText = (publication: Publication, withAccount: boolean): string => {
   switch (publication.status) {
     case 'publishing':
       return `正在发布到 ${platformLabel(publication)}…`
+    case 'scheduled': {
+      const parts = ['已排期']
+      if (publication.scheduledAt !== null) parts.push(momentLabel(publication.scheduledAt))
+      if (withAccount) parts.push(publication.account)
+      return parts.join(' · ')
+    }
     case 'failed':
       return publication.error === null ? '发布失败' : `发布失败：${publication.error}`
     case 'published': {

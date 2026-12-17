@@ -17,10 +17,15 @@ from structlog.testing import capture_logs
 from iclip.config import BufferSection
 from iclip.domains.publishing.infra_sql import SqlPublicationRepository
 from iclip.domains.publishing.models import METRICS_TIMEZONE, Publication, PublicationStatus
-from iclip.domains.publishing.queue import MetricsQueue
+from iclip.domains.publishing.queue import PublishingQueue
 from tests.helpers.app import make_client, make_runtime_config
 from tests.helpers.auth import login_as_editor
-from tests.helpers.buffer import BUFFER_API_KEY, FakeBuffer, buffer_post
+from tests.helpers.buffer import (
+    BUFFER_API_KEY,
+    BUFFER_ORGANIZATION_ID,
+    FakeBuffer,
+    buffer_post,
+)
 from tests.helpers.pg import connected, truncate_clean
 from tests.helpers.runtime_backed import build_backed_app
 
@@ -51,7 +56,9 @@ def buffer_app(
 ) -> FastAPI:
     monkeypatch.setenv("BUFFER_API_KEY", BUFFER_API_KEY)
     return build_backed_app(
-        make_runtime_config().model_copy(update={"buffer": BufferSection()}),
+        make_runtime_config().model_copy(
+            update={"buffer": BufferSection(organization_id=BUFFER_ORGANIZATION_ID)}
+        ),
         engine=engine,
         buffer_transport=httpx.MockTransport(buffer),
         queue_connector=InMemoryConnector(),
@@ -59,7 +66,7 @@ def buffer_app(
 
 
 @pytest.fixture
-def queue(buffer_app: FastAPI) -> MetricsQueue:
+def queue(buffer_app: FastAPI) -> PublishingQueue:
     found = buffer_app.state.publishing.queue
     assert found is not None
     return found
@@ -99,9 +106,12 @@ async def plant(
             caption="",
             ai_generated=True,
             status=status,
+            channel_id=None,
             provider_post_id=post_id,
             external_url=None,
             published_at=published_at,
+            scheduled_at=None,
+            post_requested_at=None,
             error=None,
             created_by=uuid.uuid4(),
             created_at=moment,
@@ -133,7 +143,9 @@ async def test_with_only_buffer_configured_the_metrics_worker_runs_in_the_app_li
     async with connected(migrated_pg) as conn:
         await truncate_clean(conn, ("procrastinate_jobs", "procrastinate_workers"), cascade=True)
     app = build_backed_app(
-        make_runtime_config().model_copy(update={"buffer": BufferSection()}),
+        make_runtime_config().model_copy(
+            update={"buffer": BufferSection(organization_id=BUFFER_ORGANIZATION_ID)}
+        ),
         engine=engine,
         buffer_transport=httpx.MockTransport(FakeBuffer()),
     )
@@ -150,7 +162,7 @@ async def test_with_only_buffer_configured_the_metrics_worker_runs_in_the_app_li
 async def test_new_buffer_data_becomes_a_snapshot_taken_at_its_refresh_time(
     engine: AsyncEngine,
     buffer: FakeBuffer,
-    queue: MetricsQueue,
+    queue: PublishingQueue,
     reader: httpx.AsyncClient,
     now: datetime,
 ) -> None:
@@ -183,7 +195,7 @@ async def test_new_buffer_data_becomes_a_snapshot_taken_at_its_refresh_time(
 async def test_the_same_refresh_time_is_not_stored_again_and_a_later_one_is(
     engine: AsyncEngine,
     buffer: FakeBuffer,
-    queue: MetricsQueue,
+    queue: PublishingQueue,
     reader: httpx.AsyncClient,
     now: datetime,
 ) -> None:
@@ -210,7 +222,7 @@ async def test_the_same_refresh_time_is_not_stored_again_and_a_later_one_is(
 async def test_a_post_buffer_has_not_refreshed_yet_is_not_stored(
     engine: AsyncEngine,
     buffer: FakeBuffer,
-    queue: MetricsQueue,
+    queue: PublishingQueue,
     reader: httpx.AsyncClient,
     now: datetime,
 ) -> None:
@@ -231,7 +243,7 @@ async def test_a_post_buffer_has_not_refreshed_yet_is_not_stored(
 async def test_zero_reach_beside_views_is_left_out_but_a_real_reach_is_kept(
     engine: AsyncEngine,
     buffer: FakeBuffer,
-    queue: MetricsQueue,
+    queue: PublishingQueue,
     reader: httpx.AsyncClient,
     now: datetime,
 ) -> None:
@@ -248,7 +260,7 @@ async def test_zero_reach_beside_views_is_left_out_but_a_real_reach_is_kept(
 
 
 async def test_only_recent_published_posts_with_an_id_are_asked_for(
-    engine: AsyncEngine, buffer: FakeBuffer, queue: MetricsQueue, now: datetime
+    engine: AsyncEngine, buffer: FakeBuffer, queue: PublishingQueue, now: datetime
 ) -> None:
     recent = now - timedelta(days=29)
     await plant(engine, post_id="post-recent", published_at=recent)
@@ -266,14 +278,14 @@ async def test_only_recent_published_posts_with_an_id_are_asked_for(
 async def test_one_failing_post_is_logged_and_the_others_are_still_stored(
     engine: AsyncEngine,
     buffer: FakeBuffer,
-    queue: MetricsQueue,
+    queue: PublishingQueue,
     reader: httpx.AsyncClient,
     now: datetime,
 ) -> None:
     sent, updated = now - timedelta(days=2), now - timedelta(days=1)
     broken = {
         post_id: await plant(engine, post_id=post_id, published_at=sent)
-        for post_id in ("post-timeout", "post-graphql", "post-half-view")
+        for post_id in ("post-timeout", "post-graphql", "post-half-view", "post-deleted")
     }
     fine = await plant(engine, post_id="post-fine", published_at=sent)
     buffer.failures.update({"post-timeout": "timeout", "post-graphql": "graphql"})
@@ -286,11 +298,13 @@ async def test_one_failing_post_is_logged_and_the_others_are_still_stored(
     assert sorted(buffer.asked) == sorted([*broken, "post-fine"])
     assert (await read(reader, fine))["metrics"]["values"] == {"views": 62}
     for delivery in broken.values():
-        assert (await read(reader, delivery))["metrics"] is None
+        item = await read(reader, delivery)
+        assert (item["status"], item["metrics"]) == ("published", None)
     warnings = [log for log in logs if log["log_level"] == "warning"]
     assert sorted((log["event"], log.get("error")) for log in warnings) == [
         ("帖子数据不合要求，未记快照", "指标 views 须为整数"),
         ("读取帖子数据失败", "GraphQLError"),
+        ("读取帖子数据失败", "NOT_FOUND"),
         ("读取帖子数据失败", "ReadTimeout"),
     ]
     assert BUFFER_API_KEY not in repr(logs) and "not found" not in repr(logs)

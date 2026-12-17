@@ -9143,6 +9143,7 @@
           "collections:write",
           "tasks:read",
           "tasks:write",
+          "publications:publish",
           "inspirations:read",
           "library_tags:manage",
           "uploads:write",
@@ -9595,6 +9596,20 @@
         "title": "PublicationDailyOut",
         "type": "object"
       },
+      "PublicationEnvelope": {
+        "additionalProperties": false,
+        "description": "发起发布的答复：刚记下的发布记录，此时还没有数据。",
+        "properties": {
+          "publication": {
+            "$ref": "#/components/schemas/PublicationOut"
+          }
+        },
+        "required": [
+          "publication"
+        ],
+        "title": "PublicationEnvelope",
+        "type": "object"
+      },
       "PublicationListOut": {
         "additionalProperties": false,
         "properties": {
@@ -9673,6 +9688,7 @@
       },
       "PublicationOut": {
         "additionalProperties": false,
+        "description": "``scheduledAt`` 是定时发布的时间，立即发布与人工录入的记录为 null；``error`` 是失败原因，可原样显示。",
         "properties": {
           "account": {
             "title": "Account",
@@ -9751,9 +9767,22 @@
             ],
             "title": "Publishedat"
           },
+          "scheduledAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduledat"
+          },
           "status": {
             "enum": [
               "publishing",
+              "scheduled",
               "published",
               "failed"
             ],
@@ -9777,11 +9806,104 @@
           "status",
           "externalUrl",
           "publishedAt",
+          "scheduledAt",
           "error",
           "metrics",
           "daily"
         ],
         "title": "PublicationOut",
+        "type": "object"
+      },
+      "PublishIn": {
+        "additionalProperties": false,
+        "description": "``scheduledAt`` 不给即立即发布；给了须带时区，取到秒。``caption`` 可为空。",
+        "properties": {
+          "aiGenerated": {
+            "title": "Aigenerated",
+            "type": "boolean"
+          },
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "channelId": {
+            "title": "Channelid",
+            "type": "string"
+          },
+          "deliveryId": {
+            "format": "uuid",
+            "title": "Deliveryid",
+            "type": "string"
+          },
+          "scheduledAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduledat"
+          }
+        },
+        "required": [
+          "deliveryId",
+          "channelId",
+          "caption",
+          "aiGenerated"
+        ],
+        "title": "PublishIn",
+        "type": "object"
+      },
+      "PublishingChannelListOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublishingChannelOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PublishingChannelListOut",
+        "type": "object"
+      },
+      "PublishingChannelOut": {
+        "additionalProperties": false,
+        "description": "一个可以发布的 TikTok 账号；``avatarUrl`` 没有头像时为 null。",
+        "properties": {
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "avatarUrl"
+        ],
+        "title": "PublishingChannelOut",
         "type": "object"
       },
       "ReferenceAudioCreateIn": {
@@ -26314,6 +26436,141 @@
           }
         ],
         "summary": "List Publications",
+        "tags": [
+          "publications"
+        ]
+      },
+      "post": {
+        "description": "经 Buffer 把一版交付发布到 TikTok，答记为发布中的发布记录；上传与建帖在后台进行。\n\n``scheduledAt`` 不给即立即发布，给了则由 Buffer 到点发布，须晚于当前至少 15 分钟。这一版发布失败过时\n复用那条记录重新发布。交付版本不存在 404；需求单投放平台不是 TikTok、版本没有视频、没验收通过、视频\n超过 100 MB，或这一版正在发布、已排期、已发布 409；文案超过 2200 个字、定时时间太近或不带时区、账号不\n在可选列表里 422；未配置发布 409（``code`` 为 ``publishing_unconfigured``）；Buffer 读不到账号列表 502。",
+        "operationId": "publish_publications_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "publications:publish"
+            ]
+          },
+          {
+            "BearerToken": [
+              "publications:publish"
+            ]
+          }
+        ],
+        "summary": "Publish",
+        "tags": [
+          "publications"
+        ]
+      }
+    },
+    "/publications/{publication_id}/cancel": {
+      "post": {
+        "description": "取消一条已排期的发布：在 Buffer 删掉帖子，并删掉这条发布记录，这一版可以再发。\n\n记录不存在 404；不是已排期，或帖子在 Buffer 已开始发送或已发出 409；未配置发布 409（``code`` 为\n``publishing_unconfigured``）；Buffer 查不到帖子状态或删帖没有成功 502。帖子在 Buffer 已不存在时直接\n删掉记录。",
+        "operationId": "cancel_publication_publications__publication_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publication_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Publication Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "publications:publish"
+            ]
+          },
+          {
+            "BearerToken": [
+              "publications:publish"
+            ]
+          }
+        ],
+        "summary": "Cancel Publication",
+        "tags": [
+          "publications"
+        ]
+      }
+    },
+    "/publishing/channels": {
+      "get": {
+        "description": "可以发布到的 TikTok 账号：Buffer 组织下没有断开连接的 TikTok 频道，顺序同 Buffer。\n\n未配置发布 409（``code`` 为 ``publishing_unconfigured``）；Buffer 读不到 502。",
+        "operationId": "list_publishing_channels_publishing_channels_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishingChannelListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "publications:publish"
+            ]
+          },
+          {
+            "BearerToken": [
+              "publications:publish"
+            ]
+          }
+        ],
+        "summary": "List Publishing Channels",
         "tags": [
           "publications"
         ]

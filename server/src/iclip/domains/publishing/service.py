@@ -56,7 +56,8 @@ def _checked_metrics(values: Mapping[str, object]) -> dict[str, int | float]:
 
 
 class PublicationService:
-    """交付版本的发布记录与每日数据。写入方法不经 HTTP，由发帖流程或运维脚本调用。"""
+    """交付版本的发布记录与每日数据。写入方法不经 HTTP：人工录入由运维脚本调用，快照由取数任务调用；经 Buffer
+    发起发布见 ``PublishService``。"""
 
     def __init__(self, repo: PublicationRepository, *, delivery_task_of: DeliveryTaskOf) -> None:
         self._repo = repo
@@ -106,9 +107,12 @@ class PublicationService:
             caption=caption,
             ai_generated=ai_generated,
             status=status,
+            channel_id=None,
             provider_post_id=provider_post_id,
             external_url=external_url,
             published_at=published_at,
+            scheduled_at=None,
+            post_requested_at=None,
             error=error,
             created_by=created_by,
             created_at=now,

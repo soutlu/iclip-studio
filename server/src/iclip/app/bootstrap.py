@@ -42,6 +42,7 @@ from iclip.app.logging import configure_logging
 from iclip.app.mcp_dispatch import McpEndpointDispatch
 from iclip.app.preview_host import PreviewHostSplit
 from iclip.app.prompt_attachments import PromptAttachmentImporter
+from iclip.app.publication_videos import PublicationVideoFiles
 from iclip.app.reference_breakdown import ReferenceBreakdownsAdapter, build_reference_breakdown
 from iclip.app.reference_sources import ProbedAudio, ReferenceMediaSources
 from iclip.app.reference_test_video import GenerationTestVideos
@@ -159,6 +160,7 @@ from iclip.domains.products.service import (
 from iclip.domains.publishing.buffer import BufferClient
 from iclip.domains.publishing.infra_sql import SqlPublicationRepository
 from iclip.domains.publishing.module import PublishingSetup, build_publishing_module
+from iclip.domains.publishing.videos import DeliveryVideoFiles
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -396,6 +398,7 @@ def build_app(
     catalog_images_transport: httpx.AsyncBaseTransport | None = None,
     catalog_style_transport: httpx.AsyncBaseTransport | None = None,
     buffer_transport: httpx.AsyncBaseTransport | None = None,
+    publication_videos: DeliveryVideoFiles | None = None,
     reference_breakdowns: VideoBreakdowns | None = None,
     library_tagger: Tagger | None = None,
     final_cut_translator: FinalCutTranslator | None = None,
@@ -755,9 +758,26 @@ def build_app(
         if connector is None:
             raise RuntimeError("Buffer 取数已启用但队列连接器未初始化")
         buffer_client = BufferClient(settings.buffer.api_key, transport=buffer_transport)
-        publishing_setup = PublishingSetup(buffer=buffer_client, connector=connector)
+        delivery_videos = (
+            None
+            if public_objects is None
+            else publication_videos or PublicationVideoFiles(model_url_downloads)
+        )
+        if delivery_videos is None:
+            _logger.warning(
+                "未配置对象存储，不能发布交付视频到 TikTok", requires="object_store 配置段"
+            )
+        publishing_setup = PublishingSetup(
+            buffer=buffer_client,
+            organization_id=settings.buffer.organization_id,
+            connector=connector,
+            videos=delivery_videos,
+        )
     else:
-        _logger.warning("未配置 Buffer，已发布帖子的数据不会自动更新", requires="buffer 配置段")
+        _logger.warning(
+            "未配置 Buffer，不能发布交付视频，已发布帖子的数据也不会自动更新",
+            requires="buffer 配置段",
+        )
     publishing = build_publishing_module(
         publication_repo, delivery_task_of=tasks.service.delivery_task, setup=publishing_setup
     )

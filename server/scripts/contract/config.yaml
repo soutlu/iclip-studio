@@ -121,7 +121,9 @@ catalog_style:
   url: https://placeholder.invalid/catalog-style
 
 # 配置此段即每小时从 Buffer 读取近 30 天已发布帖子的数据并存为每日快照；须在 .env 中设置 BUFFER_API_KEY。
-buffer: {}
+# 同时配置了 object_store 时，管理员可把验收通过的交付视频经 Buffer 发布到 TikTok。
+buffer:
+  organization_id: placeholder-organization # Buffer 的组织 id
 
 final_cut:
   # 配置后即启用成片导出（转发至该地址的渲染服务）；须同时配置 object_store 与 media_generation。

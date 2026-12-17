@@ -40,6 +40,9 @@ OUTCOME_WITHDRAWN: Final = "withdrawn"
 BUSINESS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
 """标题里的日期与「期望交付日不早于今天」都按这个时区算。"""
 
+TIKTOK_MAX_VIDEO_BYTES: Final = 100 * 1024 * 1024
+"""投放平台为 TikTok 的需求单，交付视频的大小上限；发布到 TikTok 也按这个上限。"""
+
 
 @dataclass(frozen=True, slots=True)
 class TaskBrand:
@@ -181,6 +184,12 @@ class Task:
         return self.status != STATUS_DRAFT or self.creator_user_id == user_id
 
     @property
+    def targets_tiktok(self) -> bool:
+        """投放平台是不是 TikTok；平台是自由填写的，去掉首尾空白后不区分大小写比较。"""
+
+        return self.platform is not None and self.platform.strip().casefold() == "tiktok"
+
+    @property
     def pending_delivery(self) -> TaskDelivery | None:
         """待验收的那一版：需求单已交付时版本号最大的一版，其余状态为空。"""
 
@@ -284,6 +293,7 @@ __all__ = [
     "STATUS_PRODUCING",
     "STATUS_SUBMITTED",
     "STATUS_WITHDRAWN",
+    "TIKTOK_MAX_VIDEO_BYTES",
     "DeliveryOutcome",
     "DeliveryType",
     "DeliveryVideo",

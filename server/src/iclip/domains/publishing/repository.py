@@ -13,7 +13,20 @@ class PublicationRepository(Protocol):
         """写入一条发布记录；该交付版本已有记录时不写，返回 False。"""
         ...
 
+    async def swap(self, seen: Publication, new: Publication) -> bool:
+        """记录还是读到 ``seen`` 时的样子（状态与 ``updated_at`` 都没变）才把它整条换成 ``new``，返回是否写了。
+
+        ``id``、交付版本、需求单与创建时间不随 ``new`` 改。
+        """
+        ...
+
+    async def delete_scheduled(self, publication_id: uuid.UUID) -> bool:
+        """记录仍是已排期时删掉它（每日数据一并删掉），返回是否删了。"""
+        ...
+
     async def get(self, publication_id: uuid.UUID) -> Publication | None: ...
+
+    async def get_by_delivery(self, delivery_id: uuid.UUID) -> Publication | None: ...
 
     async def list_by_task(self, task_id: uuid.UUID) -> tuple[Publication, ...]:
         """按创建时间排。"""
@@ -29,8 +42,16 @@ class PublicationRepository(Protocol):
         """已发布、有帖子 id、发布时刻不早于 ``since`` 的记录，按创建时间排。"""
         ...
 
+    async def list_unsettled(self, now: datetime) -> tuple[Publication, ...]:
+        """要跟踪结果的记录，按创建时间排：经 Buffer 发起、还在发布中的，与排期时间不晚于 ``now`` 的已排期。"""
+        ...
+
+    async def list_scheduled_after(self, now: datetime) -> tuple[Publication, ...]:
+        """排期时间晚于 ``now`` 的已排期记录，按创建时间排。"""
+        ...
+
     async def any_live(self, delivery_ids: Sequence[uuid.UUID]) -> bool:
-        """这些交付版本里有没有状态为正在发布或已发布的记录。"""
+        """这些交付版本里有没有状态为发布中、已排期或已发布的记录。"""
         ...
 
     async def snapshots(
