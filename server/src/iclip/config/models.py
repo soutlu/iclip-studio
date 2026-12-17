@@ -331,7 +331,10 @@ class CatalogStyleSection(ConfigSection):
 
 
 class BufferSection(ConfigSection):
-    """配置此段即每小时向 Buffer 读取已发布帖子的数据；密钥取自环境变量 ``BUFFER_API_KEY``。"""
+    """配置此段即经 Buffer 把交付视频发布到 TikTok（另须配置对象存储）并每小时读取已发布帖子的数据；
+    密钥取自环境变量 ``BUFFER_API_KEY``，``organization_id`` 是 Buffer 的组织 id。"""
+
+    organization_id: NonEmptyText
 
 
 class FinalCutSection(ConfigSection):
@@ -559,6 +562,7 @@ class ResolvedCatalogStyle:
 @dataclass(frozen=True, slots=True)
 class ResolvedBuffer:
     api_key: str
+    organization_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -884,7 +888,9 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
         else ResolvedCatalogStyle(url=config.catalog_style.url),
         buffer=None
         if config.buffer is None
-        else ResolvedBuffer(api_key=_from_env(BufferEnv).api_key),
+        else ResolvedBuffer(
+            api_key=_from_env(BufferEnv).api_key, organization_id=config.buffer.organization_id
+        ),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,
             object_store_on=object_store is not None,

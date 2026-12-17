@@ -83,6 +83,11 @@ export const pendingDeliveryOf = (
   task: Pick<Task, 'deliveries' | 'status'>,
 ): TaskDelivery | null => (task.status === 'delivered' ? (task.deliveries.at(-1) ?? null) : null)
 
+/** 验收通过的那一版：需求单已验收时最新的一版，其余状态为 null。 */
+export const acceptedDeliveryOf = (
+  task: Pick<Task, 'deliveries' | 'status'>,
+): TaskDelivery | null => (task.status === 'accepted' ? (task.deliveries.at(-1) ?? null) : null)
+
 const taskSchema = zTaskEnvelope.transform((payload) => payload.task)
 const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`
 

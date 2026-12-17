@@ -14,6 +14,7 @@ from iclip.domains.identity.rbac import (
     AGENT_MANAGE_PERMISSION,
     MANAGE_PERMISSION,
     PERMISSIONS,
+    PUBLISH_PERMISSION,
     ROLES,
     effective_permissions,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "AGENT_MANAGE_PERMISSION",
     "MANAGE_PERMISSION",
     "PERMISSIONS",
+    "PUBLISH_PERMISSION",
     "ROLES",
     "ActAs",
     "ModelGroupAssignments",

@@ -14,6 +14,7 @@ from iclip.domains.tasks.models import (
     STATUS_DRAFT,
     STATUS_PRODUCING,
     STATUS_SUBMITTED,
+    TIKTOK_MAX_VIDEO_BYTES,
     DeliveryVideo,
     DeliveryVideoChoice,
     ProductFacts,
@@ -45,6 +46,7 @@ _CURSOR_SEPARATOR: Final = "|"
 _NO_DEADLINE: Final = "-"
 _SORTS: Final[frozenset[str]] = frozenset({"new", "old", "due"})
 _MAX_NUMBER: Final = 2**63 - 1
+_MIB: Final = 1024 * 1024
 
 AttachVerdict = Literal["ok", "missing", "forbidden", "closed"]
 
@@ -381,6 +383,7 @@ class TaskService:
         """进行中 → 已交付，记为新的一版，版本号是该单已有的最大版本号加 1。
 
         视频与链接至少一项已在入参层查过。视频须是调用者本人上传的视频，地址与大小取上传台账里的，不合格
+        ``ValidationFailed``；投放平台为 TikTok 的单，视频超过 ``TIKTOK_MAX_VIDEO_BYTES`` 同样
         ``ValidationFailed``；文件名见 ``delivery_file_name``。没有配置对象存储时带视频的交付答
         ``DeliveryUploadsUnconfigured``。
         """
@@ -396,7 +399,7 @@ class TaskService:
                 producer_user_id=user_id,
                 delivered_at=datetime.now(UTC),
                 url=delivery_url,
-                video=await self._delivery_video(principal, task.title, version, video),
+                video=await self._delivery_video(principal, task, version, video),
                 outcome=None,
                 feedback=None,
                 resolved_by=None,
@@ -408,19 +411,24 @@ class TaskService:
     async def _delivery_video(
         self,
         principal: Principal,
-        title: str | None,
+        task: Task,
         version: int,
         video: DeliveryVideoChoice | None,
     ) -> DeliveryVideo | None:
         if video is None:
             return None
         # 进行中的单都已提交过，提交时生成了标题
+        title = task.title
         assert title is not None
         if self._uploads is None:
             raise DeliveryUploadsUnconfigured("未配置对象存储，无法交付视频；请改为填写交付链接")
         uploaded = (await self._uploads(principal, [video.upload_id])).get(video.upload_id)
         if uploaded is None:
             raise ValidationFailed("视频须为本人上传的视频")
+        if task.targets_tiktok and uploaded.size_bytes > TIKTOK_MAX_VIDEO_BYTES:
+            raise ValidationFailed(
+                f"投放平台为 TikTok 的需求单，交付视频不能超过 {TIKTOK_MAX_VIDEO_BYTES // _MIB} MB"
+            )
         return DeliveryVideo(
             upload_id=video.upload_id,
             url=uploaded.url,

@@ -191,6 +191,7 @@ function TaskSheet({
         </div>
       </div>
       <TaskDetailActions
+        canPublish={hasPermission(user, PERMISSION.publicationsPublish)}
         canRun={hasPermission(user, PERMISSION.agentRun)}
         canWrite={canWrite}
         creation={creation}

@@ -6,6 +6,7 @@ import {
   DialogRoot,
   DialogSurface,
 } from '@/shared/ui/dialog'
+import { InlineAlert } from '@/shared/ui/inline-alert'
 
 type TaskConfirmDialogProps = {
   open: boolean
@@ -13,16 +14,24 @@ type TaskConfirmDialogProps = {
   title: string
   message: string
   confirmLabel: string
+  /** 关掉弹窗的按钮，缺省「取消」；确认按钮本身叫「取消…」时换个说法，免得两个「取消」。 */
+  cancelLabel?: string
   /** 删掉或停掉东西的动作用红色确认，其余用普通的深色确认。 */
   danger?: boolean
   pending: boolean
+  /** 请求失败的原因，显示在弹窗里；没有为 null。 */
+  error?: string | null
   onConfirm: () => void
 }
 
-/** 需求单动作的二次确认：撤回需求、删除草稿、放弃认领、撤回交付、验收通过。请求进行中不能关。 */
+/**
+ * 需求单动作的二次确认：撤回需求、删除草稿、放弃认领、撤回交付、验收通过、取消排期。请求进行中不能关。
+ */
 export function TaskConfirmDialog({
+  cancelLabel = '取消',
   confirmLabel,
   danger = false,
+  error = null,
   message,
   onConfirm,
   onOpenChange,
@@ -43,8 +52,9 @@ export function TaskConfirmDialog({
           closeLabel="关闭"
           title={title}
         />
-        <DialogBody className="px-6 pt-1 pb-6">
+        <DialogBody className="flex flex-col gap-3 px-6 pt-1 pb-6">
           <p className="text-body-sm text-on-surface-variant">{message}</p>
+          {error === null ? null : <InlineAlert message={error} />}
         </DialogBody>
         <DialogFooter>
           <span />
@@ -55,7 +65,7 @@ export function TaskConfirmDialog({
               onClick={() => onOpenChange(false)}
               variant="outlined"
             >
-              取消
+              {cancelLabel}
             </Button>
             <Button
               className="min-w-[74px]"

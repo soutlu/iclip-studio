@@ -7,6 +7,7 @@ from typing import TypedDict
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from iclip.domains.publishing.buffer import BufferChannel
 from iclip.domains.publishing.models import MetricValues, PublicationStatus
 from iclip.domains.publishing.service import PublicationView
 
@@ -51,6 +52,8 @@ class PublicationDailyOut(CamelModel):
 
 
 class PublicationOut(CamelModel):
+    """``scheduledAt`` 是定时发布的时间，立即发布与人工录入的记录为 null；``error`` 是失败原因，可原样显示。"""
+
     id: uuid.UUID
     delivery_id: uuid.UUID
     task_id: uuid.UUID
@@ -61,6 +64,7 @@ class PublicationOut(CamelModel):
     status: PublicationStatus
     external_url: str | None
     published_at: datetime | None
+    scheduled_at: datetime | None
     error: str | None
     metrics: PublicationMetricsOut | None
     daily: list[PublicationDailyOut]
@@ -68,6 +72,34 @@ class PublicationOut(CamelModel):
 
 class PublicationListOut(CamelModel):
     items: list[PublicationOut]
+
+
+class PublishIn(CamelModel):
+    """``scheduledAt`` 不给即立即发布；给了须带时区，取到秒。``caption`` 可为空。"""
+
+    delivery_id: uuid.UUID
+    channel_id: str
+    caption: str
+    ai_generated: bool
+    scheduled_at: datetime | None = None
+
+
+class PublicationEnvelope(CamelModel):
+    """发起发布的答复：刚记下的发布记录，此时还没有数据。"""
+
+    publication: PublicationOut
+
+
+class PublishingChannelOut(CamelModel):
+    """一个可以发布的 TikTok 账号；``avatarUrl`` 没有头像时为 null。"""
+
+    id: str
+    name: str
+    avatar_url: str | None
+
+
+class PublishingChannelListOut(CamelModel):
+    items: list[PublishingChannelOut]
 
 
 def _values(values: MetricValues) -> PublicationMetricValues:
@@ -87,6 +119,7 @@ def publication_out(view: PublicationView) -> PublicationOut:
         status=publication.status,
         external_url=publication.external_url,
         published_at=publication.published_at,
+        scheduled_at=publication.scheduled_at,
         error=publication.error,
         metrics=None
         if view.latest is None
@@ -106,11 +139,22 @@ def publication_out(view: PublicationView) -> PublicationOut:
     )
 
 
+def channel_out(channel: BufferChannel) -> PublishingChannelOut:
+    return PublishingChannelOut(
+        id=channel.id, name=channel.shown_name, avatar_url=channel.avatar or None
+    )
+
+
 __all__ = [
     "PublicationDailyOut",
+    "PublicationEnvelope",
     "PublicationListOut",
     "PublicationMetricValues",
     "PublicationMetricsOut",
     "PublicationOut",
+    "PublishIn",
+    "PublishingChannelListOut",
+    "PublishingChannelOut",
+    "channel_out",
     "publication_out",
 ]

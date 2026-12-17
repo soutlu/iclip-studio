@@ -293,9 +293,12 @@ async def plant_publication(
             caption="",
             ai_generated=True,
             status=status,
+            channel_id=None,
             provider_post_id=None,
             external_url=None,
             published_at=None,
+            scheduled_at=None,
+            post_requested_at=None,
             error=None,
             created_by=uuid.UUID(people.producer_id),
             created_at=now,
@@ -307,7 +310,13 @@ async def plant_publication(
 
 @pytest.mark.parametrize(
     ("status", "blocked"),
-    [("publishing", True), ("published", True), ("failed", False), (None, False)],
+    [
+        ("publishing", True),
+        ("scheduled", True),
+        ("published", True),
+        ("failed", False),
+        (None, False),
+    ],
 )
 async def test_withdrawing_a_delivery_is_blocked_while_its_video_is_publishing_or_published(
     people: People,

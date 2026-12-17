@@ -2143,6 +2143,7 @@ export const zPermission = z.enum([
   'collections:write',
   'tasks:read',
   'tasks:write',
+  'publications:publish',
   'inspirations:read',
   'library_tags:manage',
   'uploads:write',
@@ -2280,6 +2281,8 @@ export const zPublicationMetricsOut = z.object({
 
 /**
  * PublicationOut
+ *
+ * ``scheduledAt`` 是定时发布的时间，立即发布与人工录入的记录为 null；``error`` 是失败原因，可原样显示。
  */
 export const zPublicationOut = z.object({
   account: z.string(),
@@ -2293,8 +2296,18 @@ export const zPublicationOut = z.object({
   metrics: zPublicationMetricsOut.nullable(),
   platform: z.string(),
   publishedAt: z.iso.datetime().nullable(),
-  status: z.enum(['publishing', 'published', 'failed']),
+  scheduledAt: z.iso.datetime().nullable(),
+  status: z.enum(['publishing', 'scheduled', 'published', 'failed']),
   taskId: z.uuid(),
+})
+
+/**
+ * PublicationEnvelope
+ *
+ * 发起发布的答复：刚记下的发布记录，此时还没有数据。
+ */
+export const zPublicationEnvelope = z.object({
+  publication: zPublicationOut,
 })
 
 /**
@@ -2302,6 +2315,37 @@ export const zPublicationOut = z.object({
  */
 export const zPublicationListOut = z.object({
   items: z.array(zPublicationOut),
+})
+
+/**
+ * PublishIn
+ *
+ * ``scheduledAt`` 不给即立即发布；给了须带时区，取到秒。``caption`` 可为空。
+ */
+export const zPublishIn = z.object({
+  aiGenerated: z.boolean(),
+  caption: z.string(),
+  channelId: z.string(),
+  deliveryId: z.uuid(),
+  scheduledAt: z.iso.datetime().nullish(),
+})
+
+/**
+ * PublishingChannelOut
+ *
+ * 一个可以发布的 TikTok 账号；``avatarUrl`` 没有头像时为 null。
+ */
+export const zPublishingChannelOut = z.object({
+  avatarUrl: z.string().nullable(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * PublishingChannelListOut
+ */
+export const zPublishingChannelListOut = z.object({
+  items: z.array(zPublishingChannelOut),
 })
 
 /**
@@ -5971,6 +6015,27 @@ export const zListPublicationsPublicationsGetQuery = z.object({
  * Successful Response
  */
 export const zListPublicationsPublicationsGetResponse = zPublicationListOut
+
+export const zPublishPublicationsPostBody = zPublishIn
+
+/**
+ * Successful Response
+ */
+export const zPublishPublicationsPostResponse = zPublicationEnvelope
+
+export const zCancelPublicationPublicationsPublicationIdCancelPostPath = z.object({
+  publication_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zCancelPublicationPublicationsPublicationIdCancelPostResponse = z.void()
+
+/**
+ * Successful Response
+ */
+export const zListPublishingChannelsPublishingChannelsGetResponse = zPublishingChannelListOut
 
 export const zListReferenceAudiosReferencesAudiosGetQuery = z.object({
   audioKind: z.enum(['voice', 'bgm', 'sfx']).nullish(),

@@ -7,6 +7,11 @@ import {
   zTaskImagesIn,
   zTaskRequestChangesIn,
 } from '@/shared/api/generated/zod.gen'
+import {
+  TIKTOK_MAX_VIDEO_BYTES,
+  TIKTOK_MAX_VIDEO_SIZE,
+  targetsTikTok,
+} from '@/shared/publications/tiktok'
 import type { mockAuthUser } from './auth-user'
 import { mockHasLivePublication } from './publications'
 import {
@@ -428,6 +433,9 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (chosen !== null) {
         const upload = mockUploadOf(chosen.uploadId)
         if (upload?.kind !== 'video') return fail('视频须为本人上传的视频', 422)
+        if (targetsTikTok(task.platform) && (upload.sizeBytes ?? 0) > TIKTOK_MAX_VIDEO_BYTES) {
+          return fail(`投放平台为 TikTok 的需求单，交付视频不能超过 ${TIKTOK_MAX_VIDEO_SIZE}`, 422)
+        }
         video = {
           durationMs: chosen.durationMs ?? null,
           fileName: mockDeliveryFileName(task.title ?? '', version, chosen.fileName.trim()),

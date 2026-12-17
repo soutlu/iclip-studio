@@ -417,7 +417,7 @@ export const handlers = [
   }),
 
   ...taskHandlers(activeUser),
-  ...publicationHandlers,
+  ...publicationHandlers(activeUser),
 
   ...uploadHandlers,
   ...catalogImageHandlers,

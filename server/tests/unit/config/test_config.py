@@ -409,12 +409,24 @@ def test_the_buffer_section_turns_it_on_and_needs_its_api_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     core_env(monkeypatch)
-    buffer_cfg = load_runtime_config(write(tmp_path, VALID + "\nbuffer: {}\n"))
+    buffer_cfg = load_runtime_config(
+        write(tmp_path, VALID + "\nbuffer: {organization_id: ' org-fake-1 '}\n")
+    )
     with pytest.raises(ValidationError, match="BUFFER_API_KEY"):
         resolve_settings(buffer_cfg)
     monkeypatch.setenv("BUFFER_API_KEY", " buffer-test-key ")
     settings = resolve_settings(buffer_cfg)
-    assert settings.buffer is not None and settings.buffer.api_key == "buffer-test-key"
+    assert settings.buffer is not None
+    assert (settings.buffer.api_key, settings.buffer.organization_id) == (
+        "buffer-test-key",
+        "org-fake-1",
+    )
+
+
+def test_the_buffer_section_needs_its_organization(tmp_path: Path) -> None:
+    for section in ("buffer: {}", "buffer: {organization_id: '  '}"):
+        with pytest.raises(ValidationError, match="organization_id"):
+            load_runtime_config(write(tmp_path, f"{VALID}\n{section}\n"))
 
 
 def test_without_the_buffer_section_its_api_key_is_not_read(

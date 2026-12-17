@@ -16,8 +16,8 @@ import {
 } from '@/shared/ui/search-list'
 import { TASK_COUNTRIES } from '../task-labels'
 
-// 不是文字框的槽（日期、国家）照共用 Select 的写法挂输入槽材质
-const FIELD_BUTTON =
+// 不是文字框的槽（日期、国家、发布账号）照共用 Select 的写法挂输入槽材质
+export const FIELD_BUTTON =
   'field-well ui-state ui-focus ui-focus-inline flex h-(--control-height-xl) w-full cursor-pointer items-center gap-2 rounded-lg px-3.5 text-left text-body text-on-surface'
 
 /** 字段上方的名称，必填的带红色星号。 */
@@ -115,7 +115,7 @@ type DateFieldProps = {
   label: string
   value: string | null
   onChange: (value: string) => void
-  /** 北京时间的今天，`YYYY-MM-DD`；更早的日期不可选。 */
+  /** 今天，`YYYY-MM-DD`，按哪个时区算由调用方定；更早的日期不可选。 */
   today: string
   invalid: boolean
 }

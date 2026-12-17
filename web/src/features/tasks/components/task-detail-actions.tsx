@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
-import { WITHDRAW_BLOCKED, blocksWithdrawal, useTaskPublications } from '@/shared/publications'
+import {
+  momentLabel,
+  useCancelPublication,
+  useTaskPublications,
+  type Publication,
+} from '@/shared/publications'
 import { Button } from '@/shared/ui/button'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { MenuItem, MenuLabel, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
@@ -10,6 +15,7 @@ import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip
 import { taskActionsOf, type TaskAction } from '../task-actions'
 import { buildTaskCreationDraft, type TaskCreationStarter } from '../task-creation'
 import {
+  acceptedDeliveryOf,
   pendingDeliveryOf,
   useAcceptTask,
   useClaimTask,
@@ -22,6 +28,7 @@ import {
 import { TaskConfirmDialog } from './task-confirm-dialog'
 import { TaskDeliverDialog } from './task-deliver-dialog'
 import { TaskEditorDialog } from './task-editor-dialog'
+import { TaskPublishDialog } from './task-publish-dialog'
 import { TaskRequestChangesDialog } from './task-request-changes-dialog'
 import type { ProductImageSaving } from './use-product-image-drafts'
 
@@ -32,6 +39,7 @@ const ACTION_LOOKS = {
   withdraw: { icon: 'undo', label: '撤回需求' },
   unclaim: { icon: 'undo', label: '放弃认领' },
   withdrawDelivery: { icon: 'undo', label: '撤回交付' },
+  cancelSchedule: { icon: 'close', label: '取消排期' },
   edit: { icon: 'edit', label: '继续编辑' },
   duplicate: { icon: 'copy', label: '复制为新单' },
   claim: { icon: 'user', label: '认领需求' },
@@ -40,6 +48,8 @@ const ACTION_LOOKS = {
   saveImages: { icon: 'check', label: '保存产品图' },
   requestChanges: { icon: 'message', label: '提修改意见' },
   accept: { icon: 'success', label: '验收通过' },
+  publish: { icon: 'send', label: '发布到 TikTok' },
+  republish: { icon: 'refresh', label: '重新发布' },
 } satisfies Record<TaskAction, { icon: IconName; label: string }>
 
 type ConfirmKind = 'withdraw' | 'deleteDraft' | 'unclaim' | 'withdrawDelivery' | 'accept'
@@ -98,6 +108,8 @@ type TaskDetailActionsProps = {
   canWrite: boolean
   /** 有 `agent:run` 才能开始创作。 */
   canRun: boolean
+  /** 有 `publications:publish` 才能发布到 TikTok。 */
+  canPublish: boolean
   creation: TaskCreationStarter
   /** 制作人改产品图的保存状态。 */
   images: ProductImageSaving
@@ -107,6 +119,7 @@ type TaskDetailActionsProps = {
 
 /** 详情底部的动作条，按角色和状态给按钮；没有按钮时整条不显示。 */
 export function TaskDetailActions({
+  canPublish,
   canRun,
   canWrite,
   creation,
@@ -115,21 +128,35 @@ export function TaskDetailActions({
   task,
   userId,
 }: TaskDetailActionsProps) {
-  const actions = taskActionsOf(task, userId, canWrite, images.pending)
+  const pending = pendingDeliveryOf(task)
+  const accepted = acceptedDeliveryOf(task)
+  // 只有带视频的版本才可能被发布
+  const publications = useTaskPublications((pending ?? accepted)?.video ? task.id : null)
+  const actions = taskActionsOf(task, userId, canWrite, images.pending, {
+    canPublish,
+    publications: publications.data,
+  })
+  const record =
+    accepted === null
+      ? undefined
+      : publications.data?.find((item) => item.deliveryId === accepted.id)
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
   const [delivering, setDelivering] = useState(false)
   const [requestingChanges, setRequestingChanges] = useState(false)
   const [editor, setEditor] = useState<{ mode: 'edit' | 'duplicate'; open: boolean } | null>(null)
+  // 打开时记下当时的发布记录：提交后记录会变，弹窗要留到自己关掉
+  const [publishing, setPublishing] = useState<{ open: boolean; failed?: Publication } | null>(null)
+  const [cancelling, setCancelling] = useState<{ open: boolean; scheduled: Publication } | null>(
+    null,
+  )
+  const [cancelError, setCancelError] = useState<string | null>(null)
   const claim = useClaimTask()
   const withdraw = useWithdrawTask()
   const remove = useDeleteTaskDraft()
   const unclaim = useUnclaimTask()
   const withdrawDelivery = useWithdrawTaskDelivery()
   const accept = useAcceptTask()
-  const pending = pendingDeliveryOf(task)
-  // 只有带视频的版本才可能被发布
-  const publications = useTaskPublications(pending?.video ? task.id : null)
-  const withdrawBlocked = pending !== null && blocksWithdrawal(publications.data ?? [], pending.id)
+  const cancel = useCancelPublication()
   const confirming = {
     accept: accept.isPending,
     deleteDraft: remove.isPending,
@@ -137,8 +164,6 @@ export function TaskDetailActions({
     withdraw: withdraw.isPending,
     withdrawDelivery: withdrawDelivery.isPending,
   }
-
-  if (actions.secondary.length === 0 && actions.primary.length === 0) return null
 
   const runConfirmed = (kind: ConfirmKind) => {
     const { done, failed } = CONFIRMS[kind]
@@ -165,7 +190,11 @@ export function TaskDetailActions({
     else if (action === 'edit' || action === 'duplicate') setEditor({ mode: action, open: true })
     else if (action === 'deliver') setDelivering(true)
     else if (action === 'requestChanges') setRequestingChanges(true)
-    else if (action === 'claim') {
+    else if (action === 'publish' || action === 'republish') {
+      setPublishing({ open: true, ...(record?.status === 'failed' ? { failed: record } : {}) })
+    } else if (action === 'cancelSchedule') {
+      if (record?.status === 'scheduled') setCancelling({ open: true, scheduled: record })
+    } else if (action === 'claim') {
       claim.mutate(task.id, {
         onError: (cause) => toast.error(errorMessageOf(cause, '认领失败')),
         onSuccess: () => toast.success('已认领'),
@@ -209,13 +238,14 @@ export function TaskDetailActions({
       )
     }
     const look = ACTION_LOOKS[action]
-    if (action === 'withdrawDelivery' && withdrawBlocked) {
+    const blocked = actions.blocked[action]
+    if (blocked !== undefined) {
       return (
         <BlockedButton
           icon={look.icon}
           key={action}
           label={look.label}
-          reason={WITHDRAW_BLOCKED}
+          reason={blocked}
           variant={variant}
         />
       )
@@ -235,21 +265,65 @@ export function TaskDetailActions({
   }
 
   const confirmLook = confirm === null ? null : CONFIRMS[confirm]
+  const scheduled = cancelling?.scheduled
   return (
-    <footer aria-label="需求单操作" className="shrink-0 border-t border-hairline">
-      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-4 py-3 sm:px-6">
-        {actions.secondary.length > 0 ? (
-          <div className="-ml-4 flex items-center gap-1">
-            {actions.secondary.map((action) => render(action, 'ghost'))}
+    <>
+      {actions.secondary.length === 0 && actions.primary.length === 0 ? null : (
+        <footer aria-label="需求单操作" className="shrink-0 border-t border-hairline">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-4 py-3 sm:px-6">
+            {actions.secondary.length > 0 ? (
+              <div className="-ml-4 flex items-center gap-1">
+                {actions.secondary.map((action) => render(action, 'ghost'))}
+              </div>
+            ) : null}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {actions.primary.map((action, index) =>
+                render(action, index === actions.primary.length - 1 ? 'inverted' : 'outlined'),
+              )}
+            </div>
           </div>
-        ) : null}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {actions.primary.map((action, index) =>
-            render(action, index === actions.primary.length - 1 ? 'inverted' : 'outlined'),
-          )}
-        </div>
-      </div>
+        </footer>
+      )}
 
+      {/* 发布与取消排期成功后按钮随即消失，弹窗不跟着按钮挂载，留到自己关掉 */}
+      {publishing === null || accepted?.video == null ? null : (
+        <TaskPublishDialog
+          delivery={accepted}
+          failed={publishing.failed}
+          onOpenChange={(open) => setPublishing({ ...publishing, open })}
+          open={publishing.open}
+          task={task}
+          video={accepted.video}
+        />
+      )}
+      {cancelling === null || scheduled === undefined ? null : (
+        <TaskConfirmDialog
+          cancelLabel="暂不取消"
+          confirmLabel="取消排期"
+          danger
+          error={cancelError}
+          message={`取消后，这条视频将不会在 ${
+            scheduled.scheduledAt === null ? '排期时间' : momentLabel(scheduled.scheduledAt)
+          } 发布到 TikTok。`}
+          onConfirm={() => {
+            setCancelError(null)
+            cancel.mutate(scheduled.id, {
+              onError: (cause) => setCancelError(errorMessageOf(cause, '取消排期失败')),
+              onSuccess: () => {
+                setCancelling({ ...cancelling, open: false })
+                toast.success('已取消排期')
+              },
+            })
+          }}
+          onOpenChange={(open) => {
+            setCancelling({ ...cancelling, open })
+            if (!open) setCancelError(null)
+          }}
+          open={cancelling.open}
+          pending={cancel.isPending}
+          title="取消排期"
+        />
+      )}
       {confirm === null || confirmLook === null ? null : (
         <TaskConfirmDialog
           confirmLabel={confirmLook.confirmLabel}
@@ -283,7 +357,7 @@ export function TaskDetailActions({
           source={editor.mode === 'duplicate' ? task : undefined}
         />
       )}
-    </footer>
+    </>
   )
 }
 

@@ -9,6 +9,7 @@ type Permission = Literal[
     "collections:write",
     "tasks:read",
     "tasks:write",
+    "publications:publish",
     "inspirations:read",
     "library_tags:manage",
     "uploads:write",
@@ -31,6 +32,11 @@ ACT_AS_PERMISSION: Permission = "users:act_as"
 
 AGENT_MANAGE_PERMISSION: Permission = "agent:manage"
 
+PUBLISH_PERMISSION: Permission = "publications:publish"
+
+USER_ONLY_PERMISSIONS: frozenset[str] = frozenset({PUBLISH_PERMISSION})
+"""只给登录用户、不能授予 API key 的权限。"""
+
 _VIEWER = frozenset(
     {
         "collections:read",
@@ -47,6 +53,7 @@ _EDITOR = frozenset(PERMISSIONS) - {
     "library_tags:manage",
     "agent:manage",
     "model:manage",
+    PUBLISH_PERMISSION,
 }
 _ROOT = frozenset(PERMISSIONS)
 _ADMIN = _ROOT - {AGENT_MANAGE_PERMISSION, "model:manage"}
@@ -81,9 +88,11 @@ __all__ = [
     "AGENT_MANAGE_PERMISSION",
     "MANAGE_PERMISSION",
     "PERMISSIONS",
+    "PUBLISH_PERMISSION",
     "ROLES",
     "ROLE_PERMISSIONS",
     "ROOT_ROLE",
+    "USER_ONLY_PERMISSIONS",
     "Permission",
     "effective_permissions",
     "is_known_role",

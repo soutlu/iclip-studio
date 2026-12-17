@@ -11,6 +11,7 @@ export const PERMISSION = {
   inspirationsRead: 'inspirations:read',
   libraryTagsManage: 'library_tags:manage',
   modelManage: 'model:manage',
+  publicationsPublish: 'publications:publish',
   tasksRead: 'tasks:read',
   tasksWrite: 'tasks:write',
   uploadsWrite: 'uploads:write',

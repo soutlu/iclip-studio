@@ -5024,6 +5024,7 @@ export type Permission =
   | 'collections:write'
   | 'tasks:read'
   | 'tasks:write'
+  | 'publications:publish'
   | 'inspirations:read'
   | 'library_tags:manage'
   | 'uploads:write'
@@ -5253,6 +5254,15 @@ export type PublicationDailyOut = {
 }
 
 /**
+ * PublicationEnvelope
+ *
+ * 发起发布的答复：刚记下的发布记录，此时还没有数据。
+ */
+export type PublicationEnvelope = {
+  publication: PublicationOut
+}
+
+/**
  * PublicationListOut
  */
 export type PublicationListOut = {
@@ -5315,6 +5325,8 @@ export type PublicationMetricsOut = {
 
 /**
  * PublicationOut
+ *
+ * ``scheduledAt`` 是定时发布的时间，立即发布与人工录入的记录为 null；``error`` 是失败原因，可原样显示。
  */
 export type PublicationOut = {
   /**
@@ -5359,13 +5371,75 @@ export type PublicationOut = {
    */
   publishedAt: string | null
   /**
+   * Scheduledat
+   */
+  scheduledAt: string | null
+  /**
    * Status
    */
-  status: 'publishing' | 'published' | 'failed'
+  status: 'publishing' | 'scheduled' | 'published' | 'failed'
   /**
    * Taskid
    */
   taskId: string
+}
+
+/**
+ * PublishIn
+ *
+ * ``scheduledAt`` 不给即立即发布；给了须带时区，取到秒。``caption`` 可为空。
+ */
+export type PublishIn = {
+  /**
+   * Aigenerated
+   */
+  aiGenerated: boolean
+  /**
+   * Caption
+   */
+  caption: string
+  /**
+   * Channelid
+   */
+  channelId: string
+  /**
+   * Deliveryid
+   */
+  deliveryId: string
+  /**
+   * Scheduledat
+   */
+  scheduledAt?: string | null
+}
+
+/**
+ * PublishingChannelListOut
+ */
+export type PublishingChannelListOut = {
+  /**
+   * Items
+   */
+  items: Array<PublishingChannelOut>
+}
+
+/**
+ * PublishingChannelOut
+ *
+ * 一个可以发布的 TikTok 账号；``avatarUrl`` 没有头像时为 null。
+ */
+export type PublishingChannelOut = {
+  /**
+   * Avatarurl
+   */
+  avatarUrl: string | null
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Name
+   */
+  name: string
 }
 
 /**
@@ -13731,6 +13805,82 @@ export type ListPublicationsPublicationsGetResponses = {
 
 export type ListPublicationsPublicationsGetResponse =
   ListPublicationsPublicationsGetResponses[keyof ListPublicationsPublicationsGetResponses]
+
+export type PublishPublicationsPostData = {
+  body: PublishIn
+  path?: never
+  query?: never
+  url: '/publications'
+}
+
+export type PublishPublicationsPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type PublishPublicationsPostError =
+  PublishPublicationsPostErrors[keyof PublishPublicationsPostErrors]
+
+export type PublishPublicationsPostResponses = {
+  /**
+   * Successful Response
+   */
+  201: PublicationEnvelope
+}
+
+export type PublishPublicationsPostResponse =
+  PublishPublicationsPostResponses[keyof PublishPublicationsPostResponses]
+
+export type CancelPublicationPublicationsPublicationIdCancelPostData = {
+  body?: never
+  path: {
+    /**
+     * Publication Id
+     */
+    publication_id: string
+  }
+  query?: never
+  url: '/publications/{publication_id}/cancel'
+}
+
+export type CancelPublicationPublicationsPublicationIdCancelPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type CancelPublicationPublicationsPublicationIdCancelPostError =
+  CancelPublicationPublicationsPublicationIdCancelPostErrors[keyof CancelPublicationPublicationsPublicationIdCancelPostErrors]
+
+export type CancelPublicationPublicationsPublicationIdCancelPostResponses = {
+  /**
+   * Successful Response
+   */
+  204: void
+}
+
+export type CancelPublicationPublicationsPublicationIdCancelPostResponse =
+  CancelPublicationPublicationsPublicationIdCancelPostResponses[keyof CancelPublicationPublicationsPublicationIdCancelPostResponses]
+
+export type ListPublishingChannelsPublishingChannelsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/publishing/channels'
+}
+
+export type ListPublishingChannelsPublishingChannelsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: PublishingChannelListOut
+}
+
+export type ListPublishingChannelsPublishingChannelsGetResponse =
+  ListPublishingChannelsPublishingChannelsGetResponses[keyof ListPublishingChannelsPublishingChannelsGetResponses]
 
 export type ListReferenceAudiosReferencesAudiosGetData = {
   body?: never

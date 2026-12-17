@@ -7,9 +7,12 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.domains.tasks.public import TIKTOK_MAX_VIDEO_BYTES
 from tests.helpers.generation import MemoryObjectStore
+from tests.helpers.pg import connected
 from tests.helpers.task_deliveries import build_uploads_app, upload_file
 from tests.helpers.tasks import URL, People, act, people_of, producing
 
@@ -118,6 +121,51 @@ async def test_nothing_to_deliver_is_rejected(people: People, body: dict[str, An
     task = await producing(people.creator, people.producer)
     response = await _post(people.producer, task["id"], "deliver", body)
     assert (response.status_code, response.json()["detail"]) == (422, NOTHING)
+    detail = (await people.producer.get(f"{URL}/{task['id']}")).json()["task"]
+    assert (detail["status"], detail["deliveries"]) == ("producing", [])
+
+
+@pytest.mark.parametrize(
+    ("platform", "size_bytes", "taken"),
+    [
+        pytest.param("TikTok", TIKTOK_MAX_VIDEO_BYTES + 1, False, id="tiktok-over"),
+        pytest.param(" tiktok ", TIKTOK_MAX_VIDEO_BYTES + 1, False, id="tiktok-any-case"),
+        pytest.param("TikTok", TIKTOK_MAX_VIDEO_BYTES, True, id="tiktok-exactly-100-mb"),
+        pytest.param("Instagram", TIKTOK_MAX_VIDEO_BYTES + 1, True, id="other-platform"),
+    ],
+)
+async def test_a_tiktok_task_takes_videos_up_to_100_mb(
+    people: People,
+    bucket: MemoryObjectStore,
+    pg_url: str,
+    platform: str,
+    size_bytes: int,
+    taken: bool,
+) -> None:
+    task = await producing(people.creator, people.producer, platform=platform)
+    upload = await upload_file(people.producer, bucket, b"large-cut")
+    # 台账记的大小才是交付时核对的大小，改它就不用真传 100 MB
+    async with connected(pg_url) as conn:
+        await conn.execute(
+            text("UPDATE iclip.media_uploads SET size_bytes = :size WHERE id = :id"),
+            {"size": size_bytes, "id": uuid.UUID(upload["id"])},
+        )
+
+    response = await _post(
+        people.producer,
+        task["id"],
+        "deliver",
+        {"video": {"uploadId": upload["id"], "fileName": "cut.mp4"}},
+    )
+
+    if taken:
+        assert response.status_code == 200, response.text
+        assert response.json()["task"]["deliveries"][0]["video"]["sizeBytes"] == size_bytes
+        return
+    assert (response.status_code, response.json()["detail"]) == (
+        422,
+        "投放平台为 TikTok 的需求单，交付视频不能超过 100 MB",
+    )
     detail = (await people.producer.get(f"{URL}/{task['id']}")).json()["task"]
     assert (detail["status"], detail["deliveries"]) == ("producing", [])
 

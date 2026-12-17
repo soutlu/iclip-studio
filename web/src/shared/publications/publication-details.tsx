@@ -88,14 +88,26 @@ function PublicationLink({
 
 const STATUS_LOOKS = {
   publishing: { icon: 'loading', tone: 'text-on-surface-variant' },
+  scheduled: { icon: 'calendar', tone: 'text-on-surface-variant' },
   published: { icon: 'check', tone: 'text-on-surface-variant' },
   failed: { icon: 'alert', tone: 'text-error' },
 } as const
 
 const statusText = (publication: Publication, withAccount: boolean): string => {
   switch (publication.status) {
-    case 'publishing':
-      return `正在发布到 ${platformLabel(publication)}…`
+    case 'publishing': {
+      if (publication.scheduledAt === null) return `正在发布到 ${platformLabel(publication)}…`
+      // 定时发布在视频传完、帖子建好之前也是发布中，写成正在排期，免得看成马上就发
+      const parts = ['正在排期', momentLabel(publication.scheduledAt)]
+      if (withAccount) parts.push(publication.account)
+      return parts.join(' · ')
+    }
+    case 'scheduled': {
+      const parts = ['已排期']
+      if (publication.scheduledAt !== null) parts.push(momentLabel(publication.scheduledAt))
+      if (withAccount) parts.push(publication.account)
+      return parts.join(' · ')
+    }
     case 'failed':
       return publication.error === null ? '发布失败' : `发布失败：${publication.error}`
     case 'published': {
