@@ -63,6 +63,13 @@ class TaskProductDetail(BaseModel):
     ct: str | None
 
 
+class TaskDeliveryVideoDetail(BaseModel):
+    file_name: str
+    url: str
+    size_bytes: int
+    duration_ms: int | None
+
+
 class TaskDetail(BaseModel):
     id: uuid.UUID
     number: int
@@ -79,6 +86,7 @@ class TaskDetail(BaseModel):
     platform: str | None
     duration_seconds: int | None
     reference_urls: list[str]
+    delivery_videos: list[TaskDeliveryVideoDetail]
     delivery_url: str | None
     created_at: datetime
     submitted_at: datetime | None
@@ -92,6 +100,7 @@ __all__ = [
     "CreatedTask",
     "NewProduct",
     "OwnTasks",
+    "TaskDeliveryVideoDetail",
     "TaskDetail",
     "TaskProductDetail",
     "TaskSummary",
