@@ -55,6 +55,9 @@ export type TaskFormErrors = {
 
 export const normalizeStyleNo = (raw: string): string => raw.trim().toUpperCase()
 
+/** 颜色名只差大小写或首尾空格时算同一个颜色（存的是 Beige，商品图库给的是 BEIGE）。 */
+export const sameColor = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
 export const emptyLink = (url = ''): LinkForm => ({ key: mintUuid(), url })
 
 export const emptyProduct = (): ProductForm => ({

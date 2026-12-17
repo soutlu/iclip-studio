@@ -51,15 +51,46 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
   const number = await test.step('测试用户新建并提交需求', async () => {
     await page.getByRole('button', { name: '新建需求' }).click()
     const editor = page.getByRole('dialog', { name: '新建需求单' })
+    // 款号在胶囊里输入，回车确认
     await editor.getByRole('textbox', { name: '第 1 款商品的款号' }).fill(STYLE_NO)
-    await expect(editor.getByText('DREAM PAIRS', { exact: true })).toBeVisible()
-    await editor.getByRole('textbox', { name: '第 1 款商品的颜色' }).fill('Beige')
+    await editor.getByRole('textbox', { name: '第 1 款商品的款号' }).press('Enter')
+    await expect(
+      editor.getByRole('button', { name: new RegExp(`^${STYLE_NO}，第 1 款商品`) }),
+    ).toHaveAttribute('aria-current', 'true')
+    await expect(editor.getByText('DREAM PAIRS · Dream Pairs Comfort')).toBeVisible()
+    await editor
+      .getByRole('radiogroup', { name: '第 1 款商品的颜色' })
+      .getByRole('radio', { name: 'Beige' })
+      .click()
 
-    await editor.getByRole('button', { name: '添加第 1 款商品的产品图' }).click()
+    const add = editor.getByRole('button', { name: '添加第 1 款商品的产品图' })
+    const addBox = await add.boundingBox()
+    await add.click()
     const picker = page.getByRole('dialog', { name: '添加第 1 款商品的产品图' })
+    await expect(picker.getByRole('textbox', { name: '款号' })).toHaveValue(STYLE_NO)
+    // 弹层贴着「+」：左边对齐，在它正下方或正上方（等打开动画结束再量）
+    await picker.evaluate((el) =>
+      Promise.all(el.getAnimations({ subtree: true }).map((each) => each.finished)),
+    )
+    const pickerBox = await picker.boundingBox()
+    expect(addBox).not.toBeNull()
+    expect(pickerBox).not.toBeNull()
+    if (addBox !== null && pickerBox !== null) {
+      expect(Math.abs(pickerBox.x - addBox.x)).toBeLessThan(2)
+      const below = pickerBox.y >= addBox.y + addBox.height - 1
+      const above = pickerBox.y + pickerBox.height <= addBox.y + 1
+      expect(below || above).toBe(true)
+    }
     await picker.getByRole('button', { name: `${STYLE_NO}-1` }).click()
     const images = editor.getByRole('group', { name: '第 1 款商品的产品图' })
     await expect(images.getByRole('button', { name: '查看第 1 款商品的产品图 1' })).toBeVisible()
+    // 第一张进来后「+」挪到了右侧，弹层还开着，可以接着选
+    await picker.getByRole('button', { name: `${STYLE_NO}-2` }).click()
+    await expect(images.getByRole('button', { name: '查看第 1 款商品的产品图 2' })).toBeVisible()
+    await expect(picker.getByRole('button', { name: `${STYLE_NO}-2` })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     await page.keyboard.press('Escape')
     await expect(picker).toBeHidden()
     await expect(editor).toBeVisible()
@@ -115,6 +146,20 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await detailOf(page).getByRole('button', { name: '认领需求' }).click()
     await expect(statusOf(page, number)).toHaveText(/进行中$/)
     await expect(producerOf(page)).toContainText('治理者')
+  })
+
+  await test.step('制作人在需求信息里改产品图，显式保存', async () => {
+    await detailOf(page).getByRole('tab', { name: '需求信息' }).click()
+    const images = detailOf(page).getByRole('group', { name: '第 1 款商品的产品图' })
+    await images.getByRole('button', { name: '将第 1 款商品的产品图 2 设为首图' }).click()
+    const start = detailOf(page).getByRole('button', { name: '开始创作' })
+    await expect(start).toHaveAttribute('aria-disabled', 'true')
+    await expect(detailOf(page).getByRole('button', { name: '提交交付物' })).toBeHidden()
+    await detailOf(page).getByRole('button', { name: '保存产品图' }).click()
+    await expect(page.getByText('已保存产品图')).toBeVisible()
+    await expect(detailOf(page).getByRole('button', { name: '提交交付物' })).toBeVisible()
+    await expect(start).not.toHaveAttribute('aria-disabled', 'true')
+    await detailOf(page).getByRole('tab', { name: '处理进度' }).click()
   })
 
   await test.step('治理者提交交付物', async () => {

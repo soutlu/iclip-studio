@@ -15,9 +15,8 @@ import { toast } from '@/shared/ui/toast'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import {
   copiedTaskFormOf,
-  emptyProduct,
   emptyTaskForm,
-  MAX_PRODUCTS,
+  MAX_PRODUCT_IMAGES,
   normalizeStyleNo,
   taskBodyOf,
   taskFormOf,
@@ -29,8 +28,8 @@ import {
 import { businessToday, taskTitlePreview } from '../task-title'
 import { useCreateTask, useSaveTaskDraft, useSubmitTask, type Task } from '../tasks.api'
 import { TaskEditorFields } from './task-editor-fields'
-import { FieldLabel } from './task-field-controls'
-import { TaskProductRow } from './task-product-row'
+import { TaskProductsEditor } from './task-products-editor'
+import { useProductImageQueue } from './use-product-image-queue'
 import { useStyleLookup } from './use-style-lookup'
 
 type TaskEditorDialogProps = {
@@ -79,7 +78,11 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   const [attempt, setAttempt] = useState<SaveMode | null>(null)
   const [pending, setPending] = useState<SaveMode | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [busyRows, setBusyRows] = useState<ReadonlySet<string>>(() => new Set())
+  const [current, setCurrent] = useState(() => form.products[0]?.key ?? '')
+  // 新建时唯一的一款还没有款号，直接进入输入
+  const [renaming, setRenaming] = useState<string | null>(() =>
+    form.products[0]?.styleNo === '' ? (form.products[0]?.key ?? null) : null,
+  )
   const bodyRef = useRef<HTMLDivElement>(null)
   const create = useCreateTask()
   const update = useSaveTaskDraft()
@@ -96,30 +99,41 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
     platform: form.platform,
     styleNos: form.products.map((item) => normalizeStyleNo(item.styleNo)),
   })
-  const uploading = busyRows.size > 0
 
   const change = (patch: Partial<TaskForm>) => setForm((prev) => ({ ...prev, ...patch }))
-  const changeProduct = (key: string, patch: Partial<ProductForm>) =>
-    setForm((prev) => ({
-      ...prev,
-      products: prev.products.map((item) => (item.key === key ? { ...item, ...patch } : item)),
-    }))
-  const markBusy = (key: string, busy: boolean) =>
-    setBusyRows((prev) => {
-      if (busy === prev.has(key)) return prev
-      const next = new Set(prev)
-      if (busy) next.add(key)
-      else next.delete(key)
-      return next
-    })
+  const changeProducts = (update: (products: ProductForm[]) => ProductForm[]) =>
+    setForm((prev) => ({ ...prev, products: update(prev.products) }))
+  const changeImages = (key: string, update: (urls: string[]) => string[]) =>
+    changeProducts((products) =>
+      products.map((item) =>
+        item.key === key ? { ...item, imageUrls: update(item.imageUrls) } : item,
+      ),
+    )
+  const queue = useProductImageQueue<string>({
+    append: (key, url) =>
+      changeImages(key, (urls) =>
+        urls.includes(url) || urls.length >= MAX_PRODUCT_IMAGES ? urls : [...urls, url],
+      ),
+    imagesOf: (key) => form.products.find((item) => item.key === key)?.imageUrls ?? [],
+    remove: (key, url) => changeImages(key, (urls) => urls.filter((each) => each !== url)),
+  })
+  const uploading = queue.busy
 
   const save = async (mode: SaveMode) => {
     if (pending !== null || uploading) return
     setAttempt(mode)
-    if (validateTaskForm(form, mode, today) !== null) {
-      requestAnimationFrame(() =>
-        bodyRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+    const invalid = validateTaskForm(form, mode, today)
+    if (invalid !== null) {
+      // 出错的款可能不是当前款：先切过去，它的字段渲染出来后再挪焦点
+      const at = invalid.products.findIndex(
+        (item) => item.styleNo !== undefined || item.color !== undefined,
       )
+      const product = form.products[at]
+      if (product !== undefined) {
+        setCurrent(product.key)
+        if (invalid.products[at]?.styleNo !== undefined) setRenaming(product.key)
+      }
+      focusFirstInvalid(bodyRef.current, product === undefined ? null : '[data-products]')
       return
     }
     setPending(mode)
@@ -145,38 +159,16 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
     <>
       <DialogBody className="flex flex-col gap-6 pt-3">
         <div className="flex flex-col gap-6" ref={bodyRef}>
-          <section className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <FieldLabel required>商品信息</FieldLabel>
-              <Button
-                className="-mr-2.5"
-                disabled={form.products.length >= MAX_PRODUCTS}
-                leadingIcon="add"
-                onClick={() => change({ products: [...form.products, emptyProduct()] })}
-                size="compact"
-                variant="ghost"
-              >
-                添加商品
-              </Button>
-            </div>
-            <ul aria-label="商品信息" className="flex flex-col gap-4">
-              {form.products.map((product, index) => (
-                <TaskProductRow
-                  errors={errors?.products[index]}
-                  index={index}
-                  key={product.key}
-                  onBusyChange={(busy) => markBusy(product.key, busy)}
-                  onChange={(patch) => changeProduct(product.key, patch)}
-                  onRemove={() => {
-                    markBusy(product.key, false)
-                    change({ products: form.products.filter((item) => item.key !== product.key) })
-                  }}
-                  product={product}
-                  removable={form.products.length > 1}
-                />
-              ))}
-            </ul>
-          </section>
+          <TaskProductsEditor
+            current={current}
+            errors={errors?.products}
+            onCurrentChange={setCurrent}
+            onProductsChange={changeProducts}
+            onRenamingChange={setRenaming}
+            products={form.products}
+            renaming={renaming}
+            slotOf={queue.slot}
+          />
           <TaskEditorFields errors={errors} form={form} onChange={change} today={today} />
         </div>
       </DialogBody>
@@ -226,6 +218,36 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
       </DialogFooter>
     </>
   )
+}
+
+const FOCUS_WAIT_FRAMES = 30
+
+/**
+ * 把焦点移到第一个出错的字段。`scope` 给了就先等这一块里出现出错的字段（刚切过去的款，颜色可能还在查），
+ * 等不到再退回整张表单的第一个。出错的是一组单选小标签时，聚焦组里可停靠的那一项。
+ */
+function focusFirstInvalid(root: HTMLElement | null, scope: string | null) {
+  let frames = 0
+  const attempt = () => {
+    if (root === null) return
+    const scoped = scope === null ? null : root.querySelector(scope)
+    const invalid =
+      scoped?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      (scope === null || frames >= FOCUS_WAIT_FRAMES
+        ? root.querySelector<HTMLElement>('[aria-invalid="true"]')
+        : null)
+    if (invalid === null) {
+      frames += 1
+      if (frames <= FOCUS_WAIT_FRAMES) requestAnimationFrame(attempt)
+      return
+    }
+    const target = invalid.matches('input, textarea, button, [tabindex]')
+      ? invalid
+      : (invalid.querySelector<HTMLElement>('[tabindex="0"], button:not([disabled]), input') ??
+        invalid)
+    target.focus()
+  }
+  requestAnimationFrame(attempt)
 }
 
 function Requester({

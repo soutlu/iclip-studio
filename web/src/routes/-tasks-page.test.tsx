@@ -205,6 +205,22 @@ describe('需求单列表页', () => {
     expect(router.state.location.search).toEqual({ requester: t.wang.id, status: 'withdrawn' })
   })
 
+  it('款号下的小字依次是编号、第一款的 CT、多款时的款数；没有 CT 就没有这一项', async () => {
+    const t = seed()
+    const bare = addMockTask('没有 CT 的单', {
+      products: [{ ...product('SDFA24014W', DREAM, 'DPC'), brand: null, ct: null }],
+    })
+    await renderAt('/tasks')
+    await expectRows([bare, t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    const minorOf = (task: MockTask) =>
+      [...(screen.getByText(`#${task.number}`).parentElement?.children ?? [])].map(
+        (part) => part.textContent,
+      )
+    expect(minorOf(t.claimed)).toEqual([`#${t.claimed.number}`, 'Bruno Marc', '共 2 款'])
+    expect(minorOf(t.queued)).toEqual([`#${t.queued.number}`, 'Boots'])
+    expect(minorOf(bare)).toEqual([`#${bare.number}`])
+  })
+
   it('按编号或款号搜索，三种排序', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')

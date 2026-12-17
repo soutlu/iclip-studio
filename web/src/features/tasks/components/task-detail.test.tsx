@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http } from 'msw'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { PERMISSION, useUser } from '@/shared/auth'
@@ -209,7 +208,11 @@ describe('需求单详情的动作条', () => {
 
 const expectImageEditing = (editable: boolean) => {
   expect(button('查看第 1 款商品的产品图 1')).toBeVisible()
-  for (const name of ['添加第 1 款商品的产品图', '移除第 1 款商品的产品图 1']) {
+  for (const name of [
+    '添加第 1 款商品的产品图',
+    '移除第 1 款商品的产品图 1',
+    '清空第 1 款商品的产品图',
+  ]) {
     if (editable) expect(button(name), name).toBeVisible()
     else expect(screen.queryByRole('button', { name }), name).toBeNull()
   }
@@ -349,9 +352,7 @@ describe('需求单详情的动作', () => {
     const { user } = await openDetail(draft)
     await user.click(button('继续编辑'))
     const dialog = await screen.findByRole('dialog', { name: '编辑草稿' })
-    expect(within(dialog).getByRole('textbox', { name: '第 1 款商品的款号' })).toHaveValue(
-      'SDLS26012W',
-    )
+    expect(within(dialog).getByRole('button', { name: /^SDLS26012W，第 1 款商品/ })).toBeVisible()
     const description = within(dialog).getByRole('textbox', { name: '需求描述' })
     expect(description).toHaveValue('还在整理参考')
     await user.type(description, '，补充开场')
@@ -376,9 +377,7 @@ describe('需求单详情的动作', () => {
     const { user } = await openDetail(task)
     await user.click(button('复制为新单'))
     const dialog = await screen.findByRole('dialog', { name: '新建需求单' })
-    expect(within(dialog).getByRole('textbox', { name: '第 1 款商品的款号' })).toHaveValue(
-      'SBLS2407M',
-    )
+    expect(within(dialog).getByRole('button', { name: /^SBLS2407M，第 1 款商品/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue(
       '复刻参考片的运镜',
     )
@@ -400,68 +399,6 @@ describe('需求单详情的动作', () => {
       ],
       referenceUrls: ['https://example.com/ref'],
     })
-  })
-})
-
-describe('制作人改产品图', () => {
-  const imagesOf = (urls: string[]): Partial<MockTask> => ({
-    products: [mockTaskProduct('SBLS2407M', 'Black', urls)],
-  })
-  const A = 'https://example.com/a.jpg'
-  const B = 'https://example.com/b.jpg'
-  const C = 'https://example.com/c.jpg'
-
-  it('每次改动整组 PUT；上一次没回来时排队，按顺序发，以最后一次为准', async () => {
-    const task = addMockTask('改图需求单', imagesOf([A, B, C]))
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    server.use(
-      http.put(
-        '*/api/tasks/:taskId/products/:position/images',
-        async () => {
-          await held
-          return undefined
-        },
-        { once: true },
-      ),
-    )
-    const sent = recordWrites()
-    const { user } = await openDetail(task)
-    await user.click(screen.getByRole('tab', { name: '需求信息' }))
-    await user.click(button('移除第 1 款商品的产品图 1'))
-    await waitFor(() => expect(writesOf(sent)).toHaveLength(1))
-    // 第一次还卡着：界面先按本地值走，第二次改动只排队不发
-    expect(screen.queryByRole('button', { name: '查看第 1 款商品的产品图 3' })).toBeNull()
-    await user.click(button('移除第 1 款商品的产品图 1'))
-    expect(writesOf(sent)).toHaveLength(1)
-    release()
-
-    await waitFor(() => expect(writesOf(sent)).toHaveLength(2))
-    const path = `PUT /api/tasks/${task.id}/products/0/images`
-    expect(writesOf(sent)).toEqual([path, path])
-    const puts = sent.filter((each) => each.method === 'PUT')
-    expect(await Promise.all(puts.map((each) => each.body))).toEqual([
-      { imageUrls: [B, C] },
-      { imageUrls: [C] },
-    ])
-    await waitFor(() => expect(task.products[0]?.imageUrls).toEqual([C]))
-    expect(button('查看第 1 款商品的产品图 1')).toBeVisible()
-    expect(screen.queryByRole('button', { name: '查看第 1 款商品的产品图 2' })).toBeNull()
-  })
-
-  it('保存失败时提示，回到服务器上的那组图', async () => {
-    const task = addMockTask('改图失败', imagesOf([A, B]))
-    const { user } = await openDetail(task)
-    await user.click(screen.getByRole('tab', { name: '需求信息' }))
-    // 别人在这期间把单交付了：再改图是 409
-    Object.assign(task, { ...delivered, status: 'delivered' })
-    await user.click(button('移除第 1 款商品的产品图 1'))
-    expect(await screen.findByText(/只有进行中的需求单可以修改产品图/)).toBeVisible()
-    await waitFor(() => expect(statusLine(task)).toHaveTextContent(/已交付$/))
-    expect(button('查看第 1 款商品的产品图 2')).toBeVisible()
-    expect(screen.queryByRole('button', { name: '移除第 1 款商品的产品图 1' })).toBeNull()
   })
 })
 

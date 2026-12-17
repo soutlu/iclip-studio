@@ -1,9 +1,10 @@
 export { StyleImagePicker } from './style-image-picker'
-export { StyleColorSwatches } from './style-color-swatches'
-export { StyleImageGrid, type StyleImageTileItem } from './style-image-grid'
+export { StyleImagePanel, type StyleImagePanelMemory } from './style-image-panel'
 export {
-  catalogReadError,
+  colorDisplayName,
   colorOptionsOf,
   importCatalogImage,
   useCatalogImages,
+  type CatalogImage,
+  type StyleColorOption,
 } from './style-images.api'

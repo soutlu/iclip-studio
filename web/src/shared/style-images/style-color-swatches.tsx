@@ -1,17 +1,13 @@
 import { useState } from 'react'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import type { StyleColorOption } from './style-images.api'
+import { colorDisplayName, type StyleColorOption } from './style-images.api'
 
 type StyleColorSwatchesProps = {
   options: readonly StyleColorOption[]
   value: string
   onValueChange: (color: string) => void
 }
-
-// 接口给的颜色名多是全大写，显示时按空格或连字符分词、首字母大写：DARK BROWN → Dark Brown
-const displayName = (color: string) =>
-  color.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (head) => head.toUpperCase())
 
 /**
  * 按颜色单选的一排色卡：每个颜色一张代表图，颜色名只在提示和读屏里出现。
@@ -31,7 +27,7 @@ export function StyleColorSwatches({ onValueChange, options, value }: StyleColor
       variant="swatch"
     >
       {options.map(({ color, url }) => {
-        const name = displayName(color)
+        const name = colorDisplayName(color)
         return (
           <TooltipRoot key={color}>
             <TooltipTrigger asChild>

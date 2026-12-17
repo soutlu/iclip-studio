@@ -15,6 +15,10 @@ export type StyleColorOption = {
   readonly url: string
 }
 
+// 接口给的颜色名多是全大写，显示时按空格或连字符分词、首字母大写：DARK BROWN → Dark Brown
+export const colorDisplayName = (color: string) =>
+  color.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (head) => head.toUpperCase())
+
 /** 结果里出现的颜色，按接口顺序；每种颜色取它的第一张图作代表图。 */
 export const colorOptionsOf = (images: readonly CatalogImage[]): StyleColorOption[] => {
   const firstUrls = new Map<string, string>()

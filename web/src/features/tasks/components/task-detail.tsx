@@ -18,6 +18,7 @@ import { TaskDetailActions } from './task-detail-actions'
 import { TaskInfo } from './task-info'
 import { TaskProgress } from './task-progress'
 import { TaskStatusTag } from './task-status-tag'
+import { useProductImageDrafts } from './use-product-image-drafts'
 
 const CONTENT_CLASS = 'mx-auto w-full max-w-3xl px-4 sm:px-6'
 
@@ -146,6 +147,8 @@ function TaskSheet({
   const user = useUser().data
   const userId = user?.id ?? null
   const canWrite = hasPermission(user, PERMISSION.tasksWrite)
+  // 未保存的产品图放在这一层：底部动作条要用，切页签也不能丢；换单时整张重来，改动直接丢弃
+  const images = useProductImageDrafts(task, canEditProductImages(task, userId, canWrite))
   // 关联对话挂在制作人名下，没有制作人就没有这一页
   const tabs: TaskDetailTab[] =
     task.producer === null ? ['progress', 'info'] : ['progress', 'info', 'conversations']
@@ -177,7 +180,7 @@ function TaskSheet({
               <TaskProgress task={task} />
             </TabsContent>
             <TabsContent value="info">
-              <TaskInfo editImages={canEditProductImages(task, userId, canWrite)} task={task} />
+              <TaskInfo editing={images.editing} task={task} />
             </TabsContent>
             {task.producer === null ? null : (
               <TabsContent className="pt-3" value="conversations">
@@ -191,6 +194,7 @@ function TaskSheet({
         canRun={hasPermission(user, PERMISSION.agentRun)}
         canWrite={canWrite}
         creation={creation}
+        images={images.saveState}
         onDeleted={onDeleted}
         task={task}
         userId={userId}

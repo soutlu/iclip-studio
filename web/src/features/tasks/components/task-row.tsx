@@ -23,8 +23,9 @@ const ROW_CLASS = cn(
   'grid w-full grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 text-left @3xl:py-3.5',
   TASK_COLUMNS_CLASS,
 )
-// 平台与国家、交付类型与规格各占一行：主项正文色，次项淡色
-const CELL_CLASS = 'hidden min-w-0 items-baseline gap-3 @3xl:flex'
+const CELL_CLASS = 'hidden min-w-0 items-center gap-2 @3xl:flex'
+// 平台与国家、交付类型与规格各占一格：主项定宽、超出截断，次项从同一条竖线起排，各行上下对齐
+const PAIR_CLASS = 'hidden min-w-0 items-baseline gap-x-3 @3xl:grid'
 const MINOR_CLASS = 'truncate text-label text-on-surface-muted tabular-nums'
 
 // 期望交付日已过而单还没交付，提示逾期
@@ -43,6 +44,7 @@ type TaskRowProps = {
 
 export function TaskRow({ task, person, today, onOpen }: TaskRowProps) {
   const [first] = task.products
+  const ctName = first?.ct?.name
   const name = rowNameOf(task)
   const overdue = task.deadline !== null && task.deadline < today && OPEN_STATUSES.has(task.status)
   const spec = [
@@ -67,29 +69,42 @@ export function TaskRow({ task, person, today, onOpen }: TaskRowProps) {
           <span className="row-span-2 flex min-w-0 flex-col gap-0.5">
             <span className="truncate text-title font-semibold">{first?.styleNo}</span>
             <span className={cn(MINOR_CLASS, 'flex gap-2')}>
-              <span>#{task.number}</span>
-              {task.products.length > 1 ? <span>共 {task.products.length} 款</span> : null}
+              <span className="shrink-0">#{task.number}</span>
+              {ctName === undefined ? null : (
+                <span className="min-w-0 truncate" title={ctName}>
+                  {ctName}
+                </span>
+              )}
+              {task.products.length > 1 ? (
+                <span className="shrink-0">共 {task.products.length} 款</span>
+              ) : null}
             </span>
           </span>
         </span>
 
-        <span className={CELL_CLASS}>
-          <span className="truncate text-body">{task.platform ?? '—'}</span>
+        <span className={cn(PAIR_CLASS, 'grid-cols-[72px_minmax(0,1fr)]')}>
+          <span className="truncate text-body" title={task.platform ?? undefined}>
+            {task.platform ?? '—'}
+          </span>
           <span className={MINOR_CLASS} title={TASK_COUNTRIES[task.country]}>
             {task.country}
           </span>
         </span>
 
-        <span className={CELL_CLASS}>
-          <span className="truncate text-body">{DELIVERY_TYPE_LABELS[task.deliveryType]}</span>
-          <span className={MINOR_CLASS}>{spec.join(' · ')}</span>
+        <span className={cn(PAIR_CLASS, 'grid-cols-[64px_minmax(0,1fr)]')}>
+          <span className="truncate text-body" title={DELIVERY_TYPE_LABELS[task.deliveryType]}>
+            {DELIVERY_TYPE_LABELS[task.deliveryType]}
+          </span>
+          <span className={MINOR_CLASS} title={spec.join(' · ')}>
+            {spec.join(' · ')}
+          </span>
         </span>
 
         <span className="justify-self-end @3xl:justify-self-start">
           <TaskStatusTag status={task.status} />
         </span>
 
-        <span className={cn(CELL_CLASS, 'items-center gap-2')}>
+        <span className={CELL_CLASS}>
           <PersonCell user={person === 'creator' ? task.creator : task.producer} />
         </span>
 

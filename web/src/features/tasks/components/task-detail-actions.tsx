@@ -19,6 +19,7 @@ import {
 import { TaskConfirmDialog } from './task-confirm-dialog'
 import { TaskDeliverDialog } from './task-deliver-dialog'
 import { TaskEditorDialog } from './task-editor-dialog'
+import type { ProductImageSaving } from './use-product-image-drafts'
 
 type ButtonVariant = 'inverted' | 'outlined' | 'ghost'
 
@@ -32,6 +33,7 @@ const ACTION_LOOKS = {
   claim: { icon: 'user', label: '认领需求' },
   startCreation: { icon: 'sparkles', label: '开始创作' },
   deliver: { icon: 'check', label: '提交交付物' },
+  saveImages: { icon: 'check', label: '保存产品图' },
   openDelivery: { icon: 'external', label: '打开交付链接' },
 } satisfies Record<TaskAction, { icon: IconName; label: string }>
 
@@ -81,6 +83,8 @@ type TaskDetailActionsProps = {
   /** 有 `agent:run` 才能开始创作。 */
   canRun: boolean
   creation: TaskCreationStarter
+  /** 制作人改产品图的保存状态。 */
+  images: ProductImageSaving
   /** 草稿删掉之后回到列表。 */
   onDeleted: () => void
 }
@@ -90,11 +94,12 @@ export function TaskDetailActions({
   canRun,
   canWrite,
   creation,
+  images,
   onDeleted,
   task,
   userId,
 }: TaskDetailActionsProps) {
-  const actions = taskActionsOf(task, userId, canWrite)
+  const actions = taskActionsOf(task, userId, canWrite, images.pending)
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
   const [delivering, setDelivering] = useState(false)
   const [editor, setEditor] = useState<{ mode: 'edit' | 'duplicate'; open: boolean } | null>(null)
@@ -149,12 +154,35 @@ export function TaskDetailActions({
     if (action === 'startCreation') {
       return (
         <StartCreation
-          canRun={canRun}
+          blocked={
+            !canRun ? '当前账号没有运行任务的权限' : images.pending ? '请先保存产品图' : null
+          }
           creation={creation}
           key={action}
           task={task}
           variant={variant}
         />
+      )
+    }
+    if (action === 'saveImages') {
+      return (
+        <span className="flex items-center gap-2" key={action}>
+          {images.busy ? (
+            <span className="text-caption text-on-surface-muted" role="status">
+              产品图添加中
+            </span>
+          ) : null}
+          <Button
+            disabled={images.busy}
+            leadingIcon={ACTION_LOOKS.saveImages.icon}
+            loading={images.saving}
+            onClick={() => void images.save()}
+            size="md"
+            variant="primary"
+          >
+            {ACTION_LOOKS.saveImages.label}
+          </Button>
+        </span>
       )
     }
     const look = ACTION_LOOKS[action]
@@ -219,16 +247,17 @@ export function TaskDetailActions({
 
 type StartCreationProps = {
   task: Task
-  canRun: boolean
+  /** 不能用时的原因（没有权限、产品图没保存），能用为 null。 */
+  blocked: string | null
   creation: TaskCreationStarter
   variant: ButtonVariant
 }
 
 /** 开始创作：选一个 Agent，用这张单的文字和全部产品图新开一段对话。 */
-function StartCreation({ canRun, creation, task, variant }: StartCreationProps) {
+function StartCreation({ blocked, creation, task, variant }: StartCreationProps) {
   const [starting, setStarting] = useState(false)
   const { agents } = creation
-  if (!canRun) {
+  if (blocked !== null) {
     // 原生 disabled 的按钮收不到指针事件，提示出不来；用 aria-disabled 并吞掉点击
     return (
       <TooltipRoot>
@@ -243,7 +272,7 @@ function StartCreation({ canRun, creation, task, variant }: StartCreationProps) 
             开始创作
           </Button>
         </TooltipTrigger>
-        <TooltipContent>当前账号没有运行任务的权限</TooltipContent>
+        <TooltipContent>{blocked}</TooltipContent>
       </TooltipRoot>
     )
   }
