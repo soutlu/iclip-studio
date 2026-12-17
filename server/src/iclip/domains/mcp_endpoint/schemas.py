@@ -40,4 +40,59 @@ class OwnTasks(BaseModel):
     tasks: list[TaskSummary]
 
 
-__all__ = ["ConsentDecisionOut", "ConsentRequestOut", "OwnTasks", "TaskSummary"]
+class NewProduct(BaseModel):
+    # 多传的字段（如产品图）直接拒绝，和 HTTP 建单一致；默认会丢掉它们并照常建单。
+    model_config = ConfigDict(extra="forbid")
+
+    # 颜色在入参层不设必填：漏传时由提交校验给出「须为第几款商品选择颜色」，而不是库的通用报错。
+    style_no: str
+    color: str = ""
+
+
+class CreatedTask(BaseModel):
+    id: uuid.UUID
+    number: int
+    title: str | None
+    status: str
+
+
+class TaskProductDetail(BaseModel):
+    style_no: str
+    color: str
+    brand: str | None
+    ct: str | None
+
+
+class TaskDetail(BaseModel):
+    id: uuid.UUID
+    number: int
+    title: str | None
+    status: str
+    creator: str
+    producer: str | None
+    products: list[TaskProductDetail]
+    delivery_type: str
+    production_method: str
+    deadline: date | None
+    description: str
+    country: str
+    platform: str | None
+    duration_seconds: int | None
+    reference_urls: list[str]
+    delivery_url: str | None
+    created_at: datetime
+    submitted_at: datetime | None
+    claimed_at: datetime | None
+    delivered_at: datetime | None
+
+
+__all__ = [
+    "ConsentDecisionOut",
+    "ConsentRequestOut",
+    "CreatedTask",
+    "NewProduct",
+    "OwnTasks",
+    "TaskDetail",
+    "TaskProductDetail",
+    "TaskSummary",
+]

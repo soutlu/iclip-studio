@@ -350,6 +350,15 @@ class SqlTaskRepository:
             )
             return await self._one(conn, row)
 
+    async def get_by_number(self, number: int) -> Task | None:
+        async with self._engine.connect() as conn:
+            row = (
+                (await conn.execute(select(tasks_table).where(_T.number == number)))
+                .mappings()
+                .one_or_none()
+            )
+            return await self._one(conn, row)
+
     async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]:
         if not task_ids:
             return ()

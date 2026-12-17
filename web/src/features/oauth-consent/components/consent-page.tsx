@@ -143,7 +143,7 @@ function Consent({ requestId, ssoErrorCode, LoginPanel, BrandMark }: OAuthConsen
     return (
       <ConsentScreen
         BrandMark={BrandMark}
-        description="查看本账号创建的需求单"
+        description="查看和创建本账号的需求单"
         remote
         status="warning"
         title="允许外部站点连接 iClip？"
