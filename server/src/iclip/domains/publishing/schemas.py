@@ -39,12 +39,15 @@ class PublicationMetricsOut(CamelModel):
 class PublicationDailyOut(CamelModel):
     """一天的累计值，与较上一份快照（``since`` 那天）的新增；第一份的新增就是它的累计值。
 
-    ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。"""
+    ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
+
+    ``day`` 与 ``since`` 是存储归日用的日期（按北京时间，一天一份）；显示日期以 ``capturedAt`` 为准。"""
 
     day: date
     values: PublicationMetricValues
     added: PublicationMetricValues
     since: date | None
+    captured_at: datetime
 
 
 class PublicationOut(CamelModel):
@@ -96,6 +99,7 @@ def publication_out(view: PublicationView) -> PublicationOut:
                 values=_values(item.values),
                 added=_values(item.added),
                 since=item.since,
+                captured_at=item.captured_at,
             )
             for item in view.daily
         ],

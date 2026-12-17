@@ -1,5 +1,13 @@
 import type { ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { Icon } from '@/shared/icons'
+import {
+  compactCount,
+  countText,
+  platformLabel,
+  usePublicationsByVideos,
+  type Publication,
+} from '@/shared/publications'
 import { Button } from '@/shared/ui/button'
 import { DialogTitle } from '@/shared/ui/dialog'
 import { ListEmpty, ListError, ListPending } from '@/shared/ui/list-state'
@@ -45,6 +53,12 @@ export function WholeFilmsRoute({
   const query = useLibraryWholeFilms(scope)
   const authors = useWholeFilmAuthorSource()
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? []
+  // 每页的交付卡一次取齐发布记录，页数增加时只补新的一页
+  const publications = usePublicationsByVideos(
+    query.data?.pages.map((page) =>
+      page.items.flatMap((film) => (film.source === 'delivery' ? [film.id] : [])),
+    ) ?? [],
+  )
   const total = query.data?.pages[0]?.total ?? undefined
   const selected = loaded.find((film) => film.id === filmId)
   const filtered = !isDefaultScope(scope)
@@ -104,6 +118,7 @@ export function WholeFilmsRoute({
               <WholeFilmViewer
                 key={selected.id}
                 film={selected}
+                publication={publications.get(selected.id)}
                 onClose={close}
                 previous={loaded[index - 1]?.id}
                 next={loaded[index + 1]?.id}
@@ -132,6 +147,7 @@ export function WholeFilmsRoute({
         renderItem={(film, width) => (
           <FilmCard
             film={film}
+            publication={publications.get(film.id)}
             width={width}
             onOpen={() => onFilmChange(film.id, false)}
             onAuthor={(userName) => onScopeChange({ ...scope, userName })}
@@ -147,17 +163,20 @@ export function WholeFilmsRoute({
 /** 导出卡角标是版本数，交付卡是需求单编号，标题下加一行文件名区分同一张单的几个视频。 */
 function FilmCard({
   film,
+  publication,
   width,
   onOpen,
   onAuthor,
 }: {
   film: WholeFilmCard
+  publication: Publication | undefined
   width: number
   onOpen: () => void
   onAuthor: (name: string) => void
 }) {
   const title = filmTitleOf(film)
   const exported = film.source === 'export'
+  const views = publication?.status === 'published' ? publication.metrics?.values.views : undefined
   return (
     <PlaceholderRatioCard
       badges={
@@ -183,6 +202,18 @@ function FilmCard({
         author={film.userName}
         itemNoun="成片"
         onAuthor={onAuthor}
+        trailing={
+          views === undefined || publication === undefined ? undefined : (
+            <span
+              aria-label={`${platformLabel(publication)} 播放 ${countText(views)}`}
+              className="ml-auto inline-flex shrink-0 items-center gap-1 tabular-nums"
+              title={`${platformLabel(publication)} 播放 ${countText(views)}`}
+            >
+              <Icon decorative name="play" size="xs" />
+              {compactCount(views)}
+            </span>
+          )
+        }
       />
     </PlaceholderRatioCard>
   )

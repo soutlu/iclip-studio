@@ -1,4 +1,11 @@
-import type { Metrics, MovingAverages, Overview, OverviewBucket } from './audit.api'
+import {
+  niceTicks,
+  type ChartKind,
+  type ChartModel,
+  type ChartPoint,
+  type TipRow,
+} from '@/shared/ui/chart'
+import type { Metrics, MovingAverages, Overview } from './audit.api'
 import {
   durationTicks,
   durationTickText,
@@ -10,7 +17,6 @@ import {
   fmtTokens,
   lengthTicks,
   lengthTickText,
-  niceTicks,
   percentTickText,
   periodLabel,
   rateTicks,
@@ -47,8 +53,6 @@ export const SAMPLES = {
 type SampleKey = keyof typeof SAMPLES
 
 const THIN_DELIVERIES = 5
-
-export type ChartKind = 'bar' | 'line' | 'stack' | 'stackbar'
 
 type PartSpec = {
   name: string
@@ -375,39 +379,6 @@ export function cardHead(key: CardKey, overview: Overview, previousRange: string
   }
 }
 
-export type TipRow = {
-  value: string
-  name: string
-  mark?: 'box' | 'dot' | 'line' | 'dash'
-  color?: string
-  total?: boolean
-}
-
-export type ChartPoint = {
-  key: string
-  tick: string
-  inactive: boolean
-  value: number | null
-  line: number | null
-  slow: number | null
-  parts: (number | null)[] | null
-  rows: TipRow[]
-}
-
-export type ChartModel = {
-  kind: ChartKind
-  bucket: OverviewBucket
-  points: ChartPoint[]
-  partColors: string[]
-  yTicks: number[]
-  axis: (value: number) => string
-  baseline: { value: number; label: string } | null
-  dayMarks: boolean
-  area: boolean
-  hasLine: boolean
-  hasSlow: boolean
-}
-
 const nonNull = (values: readonly (number | null)[]) =>
   values.filter((value): value is number => value !== null)
 
@@ -569,7 +540,7 @@ export function chartModel(overview: Overview, key: MetricKey): ChartModel {
     area: bucket !== 'hour',
     axis: (value) => spec.axis(value, yTicks),
     baseline: spec.baseline ?? null,
-    bucket,
+    hourly: bucket === 'hour',
     dayMarks: (spec.kind === 'line' || spec.kind === 'stack') && hasLine,
     hasLine,
     hasSlow,

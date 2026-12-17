@@ -12,7 +12,7 @@ import {
 } from 'recharts'
 import { fmtRate } from '../overview-format'
 import { ATTEMPT_BINS, type AttemptSummary } from '../attempt-model'
-import { ChartTooltipCard } from './chart-tooltip'
+import { ChartTooltipCard } from '@/shared/ui/chart'
 import { useElementSize } from '@/shared/lib/use-element-size'
 
 const HEIGHT = 210

@@ -17,11 +17,10 @@ import {
   type BarShapeProps,
   type TooltipContentProps,
 } from 'recharts'
-import { cn } from '@/shared/lib/utils'
-import { tickEvery } from '../overview-format'
-import type { ChartModel, ChartPoint } from '../overview-model'
-import { ChartTooltipCard } from './chart-tooltip'
 import { useElementSize } from '@/shared/lib/use-element-size'
+import { cn } from '@/shared/lib/utils'
+import { tickEvery, type ChartModel, type ChartPoint } from './chart-model'
+import { ChartTooltipCard } from './chart-tooltip'
 
 const MARGIN = { top: 10, right: 8, bottom: 0, left: 0 }
 const Y_AXIS_WIDTH = 46
@@ -30,21 +29,22 @@ const CARD = 'var(--color-dashboard-card)'
 
 const Z = { inactive: -150, hover: -120, marks: 600, crosshair: 1100 } as const
 
-type OverviewChartProps = {
+type TrendChartProps = {
   model: ChartModel
   label: string
   height?: number
   className?: string
 }
 
-export function OverviewChart({ model, label, height, className }: OverviewChartProps) {
+/** 按时间排开的单指标图：柱、线、堆叠面积或堆叠柱，悬停整格高亮并弹出该格的悬停卡片。 */
+export function TrendChart({ model, label, height, className }: TrendChartProps) {
   const [ref, size] = useElementSize<HTMLDivElement>()
   const gradientId = `overview-area-${useId().replace(/[^\w-]/g, '')}`
   const chartHeight = height ?? size.height
   const count = Math.max(model.points.length, 1)
   const band = (size.width - Y_AXIS_WIDTH - MARGIN.right) / count
   const barSize = Math.max(2, Math.min(24, band - 2, band * 0.64))
-  const every = tickEvery(band, model.bucket)
+  const every = tickEvery(band, model.hourly)
   const ticks = model.points.filter((_, index) => index % every === 0).map((point) => point.key)
   const tickText = new Map(model.points.map((point) => [point.key, point.tick]))
   const yMin = model.yTicks[0] ?? 0
@@ -435,5 +435,5 @@ function StackSegment({
 function PointTooltip({ active, payload }: TooltipContentProps) {
   const point = payload[0]?.payload as ChartPoint | undefined
   if (!active || point === undefined) return null
-  return <ChartTooltipCard rows={point.rows} />
+  return <ChartTooltipCard rows={point.rows} title={point.title} />
 }

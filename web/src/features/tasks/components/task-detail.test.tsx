@@ -13,6 +13,8 @@ import {
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
+import { momentLabel } from '@/shared/publications/publication-format'
+import { addMockPublication } from '@/testing/mocks/publications'
 import { mockTaskProduct, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
 import type { TaskCreationStarter } from '../task-creation'
@@ -624,5 +626,128 @@ describe('详情页签', () => {
     if (!related) return
     await user.click(screen.getByRole('tab', { name: '关联对话' }))
     expect(screen.getByText('关联对话内容')).toBeVisible()
+  })
+})
+
+describe('交付物的发布情况', () => {
+  const PUBLISHED_AT = '2026-12-16T09:27:32Z'
+  const CAPTURED_AT = '2026-12-18T06:31:32Z'
+
+  /** 我是制作人的已交付单，两个交付视频；第一个按 `status` 记一条发布，第二个不发布。 */
+  const deliveredWith = (
+    status: 'published' | 'publishing' | 'failed' | null,
+    snapshots: Parameters<typeof addMockPublication>[1] = [],
+  ) => {
+    const task = addMockTask('发布情况', {
+      ...delivered,
+      creator: governor(),
+      producer: me(),
+      status: 'delivered',
+    })
+    const [first] = task.deliveryVideos
+    if (status !== null && first !== undefined) {
+      addMockPublication(
+        {
+          deliveryVideoId: first.id,
+          error: status === 'failed' ? '账号连接已断开' : null,
+          externalUrl: status === 'published' ? 'https://social.example.test/p/1' : null,
+          publishedAt: status === 'published' ? PUBLISHED_AT : null,
+          status,
+          taskId: task.id,
+        },
+        snapshots,
+      )
+    }
+    return task
+  }
+
+  const rows = () => within(screen.getByRole('region', { name: '交付物' })).getAllByRole('listitem')
+
+  it('已发布有数据：时间与账号、打开链接、四项数据与较上一份的新增、数据截至；点一格切换趋势', async () => {
+    const task = deliveredWith('published', [
+      {
+        capturedAt: '2026-12-16T23:00:00Z',
+        day: '2026-12-17',
+        values: { reactions: 10, views: 100 },
+      },
+      {
+        capturedAt: CAPTURED_AT,
+        day: '2026-12-18',
+        values: { comments: 4, reactions: 12, views: 160 },
+      },
+    ])
+    const { user } = await openDetail(task)
+    const [row, other] = rows()
+    if (row === undefined || other === undefined) throw new Error('缺交付物行')
+
+    expect(
+      await within(row).findByText(`已发布 · ${momentLabel(PUBLISHED_AT)} · iris_1017_`),
+    ).toBeVisible()
+    const link = within(row).getByRole('link', { name: '在 TikTok 打开' })
+    expect(link).toHaveAttribute('href', 'https://social.example.test/p/1')
+    expect(link).toHaveAttribute('target', '_blank')
+
+    const data = within(row).getByRole('group', { name: '发布数据' })
+    const cells = within(data)
+      .getAllByRole('button')
+      .map((cell) => cell.textContent)
+    expect(cells).toEqual(['播放160+60', '点赞12+2', '评论4', '分享暂无'])
+    expect(within(row).getByText(`数据截至 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
+
+    expect(within(row).getByText('每日新增播放')).toBeVisible()
+    await user.click(within(data).getByRole('button', { name: /^点赞/ }))
+    expect(within(data).getByRole('button', { name: /^点赞/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(row).getByText('每日新增点赞')).toBeVisible()
+
+    // 没有发布记录的视频保持原样
+    expect(within(other).queryByText(/发布|打开/)).toBeNull()
+  })
+
+  it('只有一份快照时不写新增', async () => {
+    const task = deliveredWith('published', [
+      { capturedAt: CAPTURED_AT, day: '2026-12-18', values: { views: 100 } },
+    ])
+    await openDetail(task)
+    const [row] = rows()
+    if (row === undefined) throw new Error('缺交付物行')
+    const data = await within(row).findByRole('group', { name: '发布数据' })
+    expect(within(data).getByRole('button', { name: /^播放/ })).toHaveTextContent(/^播放100$/)
+  })
+
+  it.each([
+    ['已发布暂无数据', 'published', '已发布，暂无数据'],
+    ['发布中', 'publishing', '正在发布到 TikTok…'],
+    ['发布失败', 'failed', '发布失败：账号连接已断开'],
+  ] as const)('%s：照实写状态，不显示数据', async (_, status, text) => {
+    await openDetail(deliveredWith(status))
+    const [row] = rows()
+    if (row === undefined) throw new Error('缺交付物行')
+    expect(await within(row).findByText(text)).toBeVisible()
+    expect(within(row).queryByRole('group', { name: '发布数据' })).toBeNull()
+    expect(within(row).queryByText(/数据截至/)).toBeNull()
+  })
+
+  it.each([
+    ['已发布', 'published', true],
+    ['发布中', 'publishing', true],
+    ['发布失败', 'failed', false],
+    ['没有发布记录', null, false],
+  ] as const)('撤回交付（%s）', async (_, status, blocked) => {
+    const { user } = await openDetail(deliveredWith(status))
+    const withdraw = button('撤回交付')
+    if (!blocked) {
+      expect(withdraw).not.toHaveAttribute('aria-disabled')
+      await user.click(withdraw)
+      expect(await screen.findByRole('dialog', { name: /撤回交付/ })).toBeVisible()
+      return
+    }
+    await waitFor(() => expect(button('撤回交付')).toHaveAttribute('aria-disabled', 'true'))
+    await user.hover(button('撤回交付'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('有视频已发布，不能撤回交付')
+    await user.click(button('撤回交付'))
+    expect(screen.queryByRole('dialog', { name: /撤回交付/ })).toBeNull()
   })
 })

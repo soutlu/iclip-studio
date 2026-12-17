@@ -1,3 +1,4 @@
+import { niceTicks } from '@/shared/ui/chart'
 import type { Metrics, Overview, OverviewBucket } from './audit.api'
 import { addDays, zonedParts } from './audit-time'
 
@@ -108,27 +109,6 @@ export const tickLabel = (start: Date, bucket: OverviewBucket, first: boolean): 
   const date = `${month}/${day}`
   if (bucket !== 'hour') return date
   return hour === 0 || first ? date : `${hour}时`
-}
-
-export const tickEvery = (bandWidth: number, bucket: OverviewBucket): number => {
-  const every = Math.max(1, Math.ceil(56 / Math.max(bandWidth, 1)))
-  if (bucket !== 'hour') return every
-  return [1, 2, 3, 4, 6, 8, 12, 24].find((step) => step >= every) ?? 24 * Math.ceil(every / 24)
-}
-
-export const niceTicks = (low: number, high: number, count: number, integer: boolean): number[] => {
-  const top = high <= low ? low + (integer ? 4 : 1) : high
-  const raw = (top - low) / count
-  const magnitude = 10 ** Math.floor(Math.log10(raw))
-  let step = [1, 2, 2.5, 5, 10].map((f) => f * magnitude).find((s) => s >= raw) ?? magnitude * 10
-  if (integer) step = Math.max(1, Math.ceil(step))
-  const start = Math.floor(low / step) * step
-  const end = Math.ceil(top / step) * step
-  const ticks: number[] = []
-  for (let value = start; value <= end + step / 1e6; value += step) {
-    ticks.push(Number(value.toFixed(6)))
-  }
-  return ticks
 }
 
 export const rateTicks = (): number[] => [0, 0.25, 0.5, 0.75, 1]

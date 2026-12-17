@@ -7,6 +7,7 @@ import {
   zTaskImagesIn,
 } from '@/shared/api/generated/zod.gen'
 import type { mockAuthUser } from './auth-user'
+import { mockHasLivePublication } from './publications'
 import {
   baseMockTask,
   fileExtension,
@@ -436,6 +437,9 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
     http.post('*/api/tasks/:taskId/withdraw-delivery', ({ params }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdrawDelivery)
       if (error) return error
+      if (mockHasLivePublication(task.deliveryVideos.map((video) => video.id))) {
+        return fail('有视频已发布，不能撤回交付', 409)
+      }
       Object.assign(task, {
         deliveredAt: null,
         deliveryUrl: null,

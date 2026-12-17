@@ -79,12 +79,14 @@ class MetricSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class DailyMetrics:
-    """一天的累计值与较上一份快照的新增；``since`` 是上一份快照的日期，第一份为 None。"""
+    """一天的累计值与较上一份快照的新增。``day`` 与 ``since``（上一份快照的日期，第一份为 None）是按北京时间
+    归日的日期；``captured_at`` 是这份快照的读取时刻。"""
 
     day: date
     values: MetricValues
     added: MetricValues
     since: date | None
+    captured_at: datetime
 
 
 def _minus(current: int | float, previous: int | float) -> int | float:
@@ -117,6 +119,7 @@ def daily_series(snapshots: Sequence[MetricSnapshot]) -> tuple[DailyMetrics, ...
                 values=current,
                 added=added,
                 since=None if previous is None else previous.day,
+                captured_at=snapshot.captured_at,
             )
         )
         previous = snapshot

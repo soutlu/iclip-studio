@@ -6,9 +6,8 @@ import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { videoClock, videoMetaText } from '@/shared/ui/media-preview'
-import { useTaskPublications, type Publication } from '../publications.api'
+import { PublicationRowDetails, useTaskPublications, type Publication } from '@/shared/publications'
 import type { TaskDeliveryVideo } from '../tasks.api'
-import { DeliveryPublication } from './task-delivery-publication'
 
 const SNAPSHOT_WIDTH = 128
 const POSTER_WIDTH = 720
@@ -143,7 +142,7 @@ function DeliveryRow({
             size="md"
           />
         </div>
-        {publication === undefined ? null : <DeliveryPublication publication={publication} />}
+        {publication === undefined ? null : <PublicationRowDetails publication={publication} />}
       </div>
     </li>
   )

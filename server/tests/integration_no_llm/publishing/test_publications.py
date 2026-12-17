@@ -146,7 +146,14 @@ async def test_published_video_reads_back_with_latest_metrics_and_daily_incremen
         "comments": 4,
         "totalTimeWatched": 28.3,
     }
-    assert published["daily"] == [
+    # 读取时刻随每天那份返回，覆盖后是后一次的时刻
+    captured = [datetime.fromisoformat(item["capturedAt"]) for item in published["daily"]]
+    assert captured == [at(17, 1), latest_at]
+    daily = [
+        {key: value for key, value in item.items() if key != "capturedAt"}
+        for item in published["daily"]
+    ]
+    assert daily == [
         {
             "day": "2026-12-17",
             "values": {

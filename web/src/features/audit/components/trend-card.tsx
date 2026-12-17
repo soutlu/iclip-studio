@@ -1,9 +1,10 @@
 import { useId, type ReactNode } from 'react'
 import { cn } from '@/shared/lib/utils'
 import { EMPTY } from '../overview-format'
-import type { CardHead, ChartModel } from '../overview-model'
+import type { ChartModel } from '@/shared/ui/chart'
+import type { CardHead } from '../overview-model'
 import { Card, DeltaText, InfoTip } from './overview-bits'
-import { OverviewChart } from './overview-chart'
+import { TrendChart } from '@/shared/ui/chart'
 
 type TrendCardProps = {
   title: string
@@ -81,7 +82,7 @@ export function TrendCard({
           </span>
         )}
       </p>
-      <OverviewChart className="mt-1 flex-1" label={title} model={model} />
+      <TrendChart className="mt-1 flex-1" label={title} model={model} />
     </Card>
   )
 }

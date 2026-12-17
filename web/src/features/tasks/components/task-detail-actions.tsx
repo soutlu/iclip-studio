@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
+import { WITHDRAW_BLOCKED, blocksWithdrawal, useTaskPublications } from '@/shared/publications'
 import { Button } from '@/shared/ui/button'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { MenuItem, MenuLabel, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
@@ -107,6 +108,11 @@ export function TaskDetailActions({
   const remove = useDeleteTaskDraft()
   const unclaim = useUnclaimTask()
   const withdrawDelivery = useWithdrawTaskDelivery()
+  const videoIds = task.deliveryVideos.map((video) => video.id)
+  const publications = useTaskPublications(
+    task.status === 'delivered' && videoIds.length > 0 ? task.id : null,
+  )
+  const withdrawBlocked = blocksWithdrawal(publications.data ?? [], videoIds)
   const confirming = {
     deleteDraft: remove.isPending,
     unclaim: unclaim.isPending,
@@ -183,6 +189,17 @@ export function TaskDetailActions({
       )
     }
     const look = ACTION_LOOKS[action]
+    if (action === 'withdrawDelivery' && withdrawBlocked) {
+      return (
+        <BlockedButton
+          icon={look.icon}
+          key={action}
+          label={look.label}
+          reason={WITHDRAW_BLOCKED}
+          variant={variant}
+        />
+      )
+    }
     return (
       <Button
         key={action}
@@ -242,6 +259,37 @@ export function TaskDetailActions({
   )
 }
 
+/** 不可用的按钮，悬停或聚焦时说明原因。 */
+function BlockedButton({
+  icon,
+  label,
+  reason,
+  variant,
+}: {
+  icon: IconName
+  label: string
+  reason: string
+  variant: ButtonVariant
+}) {
+  // 原生 disabled 的按钮收不到指针事件，提示出不来；用 aria-disabled 并吞掉点击
+  return (
+    <TooltipRoot>
+      <TooltipTrigger asChild>
+        <Button
+          aria-disabled
+          leadingIcon={icon}
+          onClick={(event) => event.preventDefault()}
+          size="md"
+          variant={variant}
+        >
+          {label}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{reason}</TooltipContent>
+    </TooltipRoot>
+  )
+}
+
 type StartCreationProps = {
   task: Task
   /** 不能用时的原因（没有权限、产品图没保存），能用为 null。 */
@@ -255,23 +303,7 @@ function StartCreation({ blocked, creation, task, variant }: StartCreationProps)
   const [starting, setStarting] = useState(false)
   const { agents } = creation
   if (blocked !== null) {
-    // 原生 disabled 的按钮收不到指针事件，提示出不来；用 aria-disabled 并吞掉点击
-    return (
-      <TooltipRoot>
-        <TooltipTrigger asChild>
-          <Button
-            aria-disabled
-            leadingIcon="sparkles"
-            onClick={(event) => event.preventDefault()}
-            size="md"
-            variant={variant}
-          >
-            开始创作
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{blocked}</TooltipContent>
-      </TooltipRoot>
-    )
+    return <BlockedButton icon="sparkles" label="开始创作" reason={blocked} variant={variant} />
   }
 
   const start = async (agentId: string) => {
