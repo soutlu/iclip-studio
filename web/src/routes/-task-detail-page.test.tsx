@@ -72,10 +72,6 @@ const seed = () => {
   const a = addMockTask('单 A', {
     createdAt: at(3),
     creator: wang,
-    events: [
-      { at: at(4), kind: 'submitted', user: wang },
-      { at: at(3), kind: 'saved', user: wang },
-    ],
     producer: null,
     products: [mockTaskProduct('SDKB2307W', 'Black')],
     status: 'submitted',
@@ -115,10 +111,7 @@ describe('需求单详情页', () => {
     const events = within(within(detail()).getByRole('list', { name: '处理记录' })).getAllByRole(
       'listitem',
     )
-    expect(events.map((event) => event.textContent)).toEqual([
-      '小小王提交需求12 月 4 日',
-      '小小王保存草稿12 月 3 日',
-    ])
+    expect(events.map((event) => event.textContent)).toEqual(['小小王提交需求12 月 4 日'])
     // 列表还在下面，只是看不到
     expect(screen.queryByRole('list', { name: '需求单' })).toBeNull()
 

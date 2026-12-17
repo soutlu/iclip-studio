@@ -219,7 +219,6 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
       creator,
       deadline: demo.due === undefined ? null : dateAfter(demo.due),
       description: demo.description ?? '',
-      events: [{ at: createdAt.toISOString(), kind: 'saved', user: creator }],
       producer: null,
       products: demo.products.map((item) => ({
         brand: null,
@@ -237,11 +236,10 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
     task.title = null
     if (demo.status === 'draft') continue
 
-    submitMockTask(task, creator, createdAt)
+    submitMockTask(task, createdAt)
     const later = (hours: number) => new Date(createdAt.getTime() + hours * 3600_000).toISOString()
     if (demo.status === 'withdrawn') {
       Object.assign(task, { status: 'withdrawn', updatedAt: later(2), withdrawnAt: later(2) })
-      task.events.unshift({ at: later(2), kind: 'withdrawn', user: creator })
     }
     if (demo.producer !== undefined) {
       const producer = mockTaskUser(accountOf(demo.producer))
@@ -251,7 +249,6 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
         status: 'producing',
         updatedAt: later(3),
       })
-      task.events.unshift({ at: later(3), kind: 'claimed', user: producer })
       if (demo.status === 'delivered') {
         Object.assign(task, {
           deliveredAt: later(20),
@@ -259,7 +256,6 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
           status: 'delivered',
           updatedAt: later(20),
         })
-        task.events.unshift({ at: later(20), kind: 'delivered', user: producer })
       }
     }
     attach(task, demo.conversations ?? [], conversations)

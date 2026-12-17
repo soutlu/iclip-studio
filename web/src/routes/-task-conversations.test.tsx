@@ -16,6 +16,7 @@ import {
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
+import { mockTaskOutput } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
 import { SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
 import { TaskRelatedConversations } from './-task-related-conversations'
@@ -211,7 +212,7 @@ describe('需求单发起创作', () => {
       }),
     )
 
-    const { router } = await renderWithProviders(<StartCreation task={task} />)
+    const { router } = await renderWithProviders(<StartCreation task={mockTaskOutput(task)} />)
     const user = userEvent.setup({ delay: null })
     const submit = () => screen.getByRole('button', { name: '开始创作' })
 

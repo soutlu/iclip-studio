@@ -2,10 +2,13 @@ import type { z } from 'zod'
 import type { zTaskOut } from '@/shared/api/generated/zod.gen'
 import { mockAuthUser, mockGovernor } from './auth-user'
 
+type MockTaskOut = z.output<typeof zTaskOut>
+
 /**
- * 需求单的桩数据。存的 `products[].coverUrl` 是提交时从商品图库转存的封面，输出时第一张产品图优先。
+ * 需求单的桩数据。存的 `products[].coverUrl` 是提交时从商品图库转存的封面，输出时第一张产品图优先；
+ * 处理记录不存，输出时按时间列现算。
  */
-export type MockTask = z.output<typeof zTaskOut>
+export type MockTask = Omit<MockTaskOut, 'events'>
 type MockTaskUser = MockTask['creator']
 type MockTaskProduct = MockTask['products'][number]
 
@@ -94,7 +97,7 @@ export const mockTaskProduct = (
 })
 
 /** 按后端提交时的做法带出品牌、CT、封面并生成标题，直接改传入的单。 */
-export const submitMockTask = (task: MockTask, by: MockTaskUser, at = new Date()) => {
+export const submitMockTask = (task: MockTask, at = new Date()) => {
   task.products = task.products.map((item) => ({
     ...item,
     ...mockStyleFacts(item.styleNo),
@@ -104,7 +107,6 @@ export const submitMockTask = (task: MockTask, by: MockTaskUser, at = new Date()
   task.submittedAt = at.toISOString()
   task.updatedAt = task.submittedAt
   task.title = titleOf(task, at)
-  task.events.unshift({ at: task.submittedAt, kind: 'submitted', user: by })
 }
 
 /** 治理者提交、测试用户认领的进行中单，一款没图的商品；每次取一个新编号。 */
@@ -123,10 +125,6 @@ export const baseMockTask = (): Omit<MockTask, 'title'> => {
     deliveryUrl: null,
     description: '',
     durationSeconds: null,
-    events: [
-      { at, kind: 'claimed', user: producer },
-      { at, kind: 'submitted', user: creator },
-    ],
     id: crypto.randomUUID(),
     number: nextNumber++,
     platform: null,
@@ -151,9 +149,27 @@ export const addMockTask = (title: string, overrides: Partial<Omit<MockTask, 'ti
   return task
 }
 
-/** 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面。 */
-export const mockTaskOutput = (task: MockTask): MockTask => ({
+/**
+ * 处理记录，照后端由时间列现算：草稿只有一条「保存」（最近一次保存、下单人）；其余按撤回、交付、认领、
+ * 提交的顺序列出有时间且有对应人的那几条。
+ */
+const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
+  if (task.status === 'draft') return [{ at: task.updatedAt, kind: 'saved', user: task.creator }]
+  const candidates = [
+    ['withdrawn', task.withdrawnAt, task.creator],
+    ['delivered', task.deliveredAt, task.producer],
+    ['claimed', task.claimedAt, task.producer],
+    ['submitted', task.submittedAt, task.creator],
+  ] as const
+  return candidates.flatMap(([kind, at, user]) =>
+    at === null || user === null ? [] : [{ at, kind, user }],
+  )
+}
+
+/** 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录。 */
+export const mockTaskOutput = (task: MockTask): MockTaskOut => ({
   ...task,
+  events: mockTaskEvents(task),
   products: task.products.map((item) => ({
     ...item,
     coverUrl: item.imageUrls[0] ?? item.coverUrl,

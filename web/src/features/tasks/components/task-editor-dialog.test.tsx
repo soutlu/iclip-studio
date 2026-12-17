@@ -89,7 +89,6 @@ const draftOf = (overrides: Partial<MockTask> = {}): Task => {
     deliveryType: 'remix',
     description: '复刻参考片的运镜',
     durationSeconds: 15,
-    events: [],
     platform: 'TikTok',
     producer: null,
     productionMethod: 'live',

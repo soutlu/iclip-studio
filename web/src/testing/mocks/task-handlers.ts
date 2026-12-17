@@ -316,7 +316,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
         claimedAt: null,
         createdAt: now,
         creator: me(),
-        events: [{ at: now, kind: 'saved', user: me() }],
         id: body.id,
         producer: null,
         status: 'draft',
@@ -325,7 +324,7 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       }
       applyDraft(task, body)
       mockTasks.push(task)
-      if (body.submit) submitMockTask(task, me())
+      if (body.submit) submitMockTask(task)
       return envelope(task, 201)
     }),
 
@@ -344,7 +343,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       const invalid = contentError(parsed.data)
       if (invalid !== null) return fail(invalid, 422)
       applyDraft(task, parsed.data)
-      task.events.unshift({ at: task.updatedAt, kind: 'saved', user: me() })
       return envelope(task)
     }),
 
@@ -360,7 +358,7 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (error) return error
       const blocked = submitError(task)
       if (blocked !== null) return fail(blocked, 422)
-      submitMockTask(task, me())
+      submitMockTask(task)
       return envelope(task)
     }),
 
@@ -369,11 +367,10 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (error) return error
       const at = new Date().toISOString()
       Object.assign(task, { claimedAt: at, producer: me(), status: 'producing', updatedAt: at })
-      task.events.unshift({ at, kind: 'claimed', user: me() })
       return envelope(task)
     }),
 
-    // 回到待认领；已挂的对话不动，处理记录里不再有认领那条
+    // 回到待认领；已挂的对话不动，认领时间清空后处理记录里不再有认领那条
     http.post('*/api/tasks/:taskId/unclaim', ({ params }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.unclaim)
       if (error) return error
@@ -383,7 +380,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
         status: 'submitted',
         updatedAt: new Date().toISOString(),
       })
-      task.events = task.events.filter((event) => event.kind !== 'claimed')
       return envelope(task)
     }),
 
@@ -395,7 +391,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (urlListError([url]) !== null) return fail('交付链接必须是 http:// 或 https:// 地址', 422)
       const at = new Date().toISOString()
       Object.assign(task, { deliveredAt: at, deliveryUrl: url, status: 'delivered', updatedAt: at })
-      task.events.unshift({ at, kind: 'delivered', user: me() })
       return envelope(task)
     }),
 
@@ -404,7 +399,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (error) return error
       const at = new Date().toISOString()
       Object.assign(task, { status: 'withdrawn', updatedAt: at, withdrawnAt: at })
-      task.events.unshift({ at, kind: 'withdrawn', user: me() })
       return envelope(task)
     }),
 
@@ -417,7 +411,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
         status: 'producing',
         updatedAt: new Date().toISOString(),
       })
-      task.events = task.events.filter((event) => event.kind !== 'delivered')
       return envelope(task)
     }),
 
