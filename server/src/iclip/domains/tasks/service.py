@@ -70,6 +70,15 @@ class DeliveryUploads(Protocol):
     ) -> Mapping[uuid.UUID, UploadedVideo]: ...
 
 
+class PublishedDeliveries(Protocol):
+    """这些交付视频里有没有正在发布或已发布的；发布失败或没有发布记录的不算。"""
+
+    async def __call__(self, delivery_video_ids: Sequence[uuid.UUID]) -> bool: ...
+
+
+VIDEOS_PUBLISHED: Final = "有视频已发布，不能撤回交付"
+
+
 class DeliveryUploadsUnconfigured(Conflict):
     """没有配置对象存储，交付不收视频；只填交付链接不受影响。"""
 
@@ -216,11 +225,13 @@ class TaskService:
         styles: StyleFacts,
         profiles: Profiles,
         uploads: DeliveryUploads | None,
+        published: PublishedDeliveries,
     ) -> None:
         self._repo = repo
         self._styles = styles
         self._profiles = profiles
         self._uploads = uploads
+        self._published = published
 
     async def create(
         self, principal: Principal, draft: TaskDraft, *, task_id: uuid.UUID, submit: bool
@@ -397,10 +408,14 @@ class TaskService:
         return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
 
     async def withdraw_delivery(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """已交付 → 进行中，清空交付视频、交付链接与交付时间。"""
+        """已交付 → 进行中，清空交付视频、交付链接与交付时间。有视频正在发布或已发布时答 409。"""
 
         user_id = principal.user_id
-        _guard(await self._repo.get(task_id), user_id, "withdraw_delivery")
+        task = _guard(await self._repo.get(task_id), user_id, "withdraw_delivery")
+        if task.delivery_videos and await self._published(
+            [video.id for video in task.delivery_videos]
+        ):
+            raise Conflict(VIDEOS_PUBLISHED)
         reopened = await self._repo.withdraw_delivery(
             task_id, producer=user_id, now=datetime.now(UTC)
         )
@@ -456,6 +471,11 @@ class TaskService:
         found = await self._repo.get_many(task_ids)
         return tuple(task for task in found if task.visible_to(principal.user_id))
 
+    async def delivery_video_task(self, video_id: uuid.UUID) -> Task | None:
+        """交付视频所属的需求单，供发布记录核对；不判定可见性，没有这个交付视频为 ``None``。"""
+
+        return await self._repo.get_by_delivery_video(video_id)
+
     async def counts(self, principal: Principal) -> TaskCounts:
         return await self._repo.counts(principal.user_id)
 
@@ -508,10 +528,12 @@ class TaskService:
 
 __all__ = [
     "MISSING_TASK",
+    "VIDEOS_PUBLISHED",
     "AttachVerdict",
     "DeliveryUploads",
     "DeliveryUploadsUnconfigured",
     "Profiles",
+    "PublishedDeliveries",
     "StyleFacts",
     "TaskFilterOptions",
     "TaskPage",

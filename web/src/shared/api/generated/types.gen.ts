@@ -5195,6 +5195,148 @@ export type ProviderOptionOut = {
 }
 
 /**
+ * PublicationDailyOut
+ *
+ * 一天的累计值，与较上一份快照（``since`` 那天）的新增；第一份的新增就是它的累计值。
+ *
+ * ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
+ *
+ * ``day`` 与 ``since`` 是存储归日用的日期（按北京时间，一天一份）；显示日期以 ``capturedAt`` 为准。
+ */
+export type PublicationDailyOut = {
+  added: PublicationMetricValues
+  /**
+   * Capturedat
+   */
+  capturedAt: string
+  /**
+   * Day
+   */
+  day: string
+  /**
+   * Since
+   */
+  since: string | null
+  values: PublicationMetricValues
+}
+
+/**
+ * PublicationListOut
+ */
+export type PublicationListOut = {
+  /**
+   * Items
+   */
+  items: Array<PublicationOut>
+}
+
+/**
+ * PublicationMetricValues
+ */
+export type PublicationMetricValues = {
+  /**
+   * Averagetimewatched
+   */
+  averageTimeWatched?: number
+  /**
+   * Comments
+   */
+  comments?: number
+  /**
+   * Engagementrate
+   */
+  engagementRate?: number
+  /**
+   * Reach
+   */
+  reach?: number
+  /**
+   * Reactions
+   */
+  reactions?: number
+  /**
+   * Shares
+   */
+  shares?: number
+  /**
+   * Totaltimewatched
+   */
+  totalTimeWatched?: number
+  /**
+   * Views
+   */
+  views?: number
+}
+
+/**
+ * PublicationMetricsOut
+ *
+ * 最新一份快照：读取时刻与累计值。
+ */
+export type PublicationMetricsOut = {
+  /**
+   * Capturedat
+   */
+  capturedAt: string
+  values: PublicationMetricValues
+}
+
+/**
+ * PublicationOut
+ */
+export type PublicationOut = {
+  /**
+   * Account
+   */
+  account: string
+  /**
+   * Aigenerated
+   */
+  aiGenerated: boolean
+  /**
+   * Caption
+   */
+  caption: string
+  /**
+   * Daily
+   */
+  daily: Array<PublicationDailyOut>
+  /**
+   * Deliveryvideoid
+   */
+  deliveryVideoId: string
+  /**
+   * Error
+   */
+  error: string | null
+  /**
+   * Externalurl
+   */
+  externalUrl: string | null
+  /**
+   * Id
+   */
+  id: string
+  metrics: PublicationMetricsOut | null
+  /**
+   * Platform
+   */
+  platform: string
+  /**
+   * Publishedat
+   */
+  publishedAt: string | null
+  /**
+   * Status
+   */
+  status: 'publishing' | 'published' | 'failed'
+  /**
+   * Taskid
+   */
+  taskId: string
+}
+
+/**
  * ReferenceAudioCreateIn
  *
  * 把一段音频放进参考音频库：调用者本人的一条音频上传（``uploadId``），或调用者看得到的一条已完成
@@ -13463,6 +13605,42 @@ export type DenyConsentRequestOauthRequestsRequestIdDenyPostResponses = {
 
 export type DenyConsentRequestOauthRequestsRequestIdDenyPostResponse =
   DenyConsentRequestOauthRequestsRequestIdDenyPostResponses[keyof DenyConsentRequestOauthRequestsRequestIdDenyPostResponses]
+
+export type ListPublicationsPublicationsGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Taskid
+     */
+    taskId?: string | null
+    /**
+     * Deliveryvideoid
+     */
+    deliveryVideoId?: Array<string> | null
+  }
+  url: '/publications'
+}
+
+export type ListPublicationsPublicationsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ListPublicationsPublicationsGetError =
+  ListPublicationsPublicationsGetErrors[keyof ListPublicationsPublicationsGetErrors]
+
+export type ListPublicationsPublicationsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: PublicationListOut
+}
+
+export type ListPublicationsPublicationsGetResponse =
+  ListPublicationsPublicationsGetResponses[keyof ListPublicationsPublicationsGetResponses]
 
 export type ListReferenceAudiosReferencesAudiosGetData = {
   body?: never

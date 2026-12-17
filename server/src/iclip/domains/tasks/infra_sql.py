@@ -423,6 +423,14 @@ class SqlTaskRepository:
             rows = (await conn.execute(statement)).mappings().all()
             return await self._hydrate(conn, rows)
 
+    async def get_by_delivery_video(self, video_id: uuid.UUID) -> Task | None:
+        statement = select(tasks_table).where(
+            _T.id == select(_V.task_id).where(_V.id == video_id).scalar_subquery()
+        )
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(statement)).mappings().one_or_none()
+            return await self._one(conn, row)
+
     async def list(
         self,
         viewer: uuid.UUID,

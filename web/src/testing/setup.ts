@@ -23,6 +23,7 @@ import { server } from './mocks/server'
 import { resetMockSkills } from './mocks/skills'
 import { resetMockTranscript } from './mocks/transcript'
 import { resetMockVideoModelGroups } from './mocks/video-model-groups'
+import { resetMockPublications } from './mocks/publications'
 import { resetMockWholeFilm } from './mocks/whole-film'
 import { resetMockWorkspace } from './mocks/workspace'
 
@@ -148,6 +149,7 @@ afterEach(() => {
   resetMockUsers()
   resetMockVideoModelGroups()
   resetMockWholeFilm()
+  resetMockPublications()
   resetMockWorkspace()
   cleanup()
   for (const channel of openChannels) channel.close()

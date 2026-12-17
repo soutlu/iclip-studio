@@ -4,6 +4,7 @@ import backpackImage from './assets/backpack.webp'
 import loafersImage from './assets/loafers.webp'
 import type { MockConversation } from './conversations'
 import { mockAuthUser, mockGovernor, mockUsers } from './handlers'
+import { seedDemoPublications } from './publications'
 import {
   addMockTask,
   mockDeliveryFileNames,
@@ -226,6 +227,7 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
   setMockStyleCover('SDPU26016W', absolute(loafersImage))
   setMockStyleCover('DWUMSB2520', absolute(backpackImage))
 
+  const delivered: { taskId: string; videoId: string }[] = []
   for (const [index, demo] of DEMO_TASKS.entries()) {
     const creator = mockTaskUser(accountOf(demo.creator))
     const createdAt = new Date(Date.now() - (DEMO_TASKS.length - index) * DAY)
@@ -285,10 +287,14 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
           status: 'delivered',
           updatedAt: later(20),
         })
+        for (const video of task.deliveryVideos) {
+          delivered.push({ taskId: task.id, videoId: video.id })
+        }
       }
     }
     attach(task, demo.conversations ?? [], conversations)
   }
+  seedDemoPublications(delivered)
 }
 
 function attach(

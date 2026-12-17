@@ -37,6 +37,7 @@ import { libraryTagHandlers } from './library-tags'
 import { referenceAudioHandlers } from './reference-audios'
 import { forgetMockReferenceTags, mockReferenceTagSets, referenceHandlers } from './references'
 import { skillHandlers } from './skills'
+import { publicationHandlers } from './publications'
 import { mockAttachError, taskHandlers } from './task-handlers'
 import { addMockTask, mockTasks, resetMockTasks } from './tasks'
 import { transcriptHandlers } from './transcript'
@@ -416,6 +417,7 @@ export const handlers = [
   }),
 
   ...taskHandlers(activeUser),
+  ...publicationHandlers,
 
   ...uploadHandlers,
   ...catalogImageHandlers,

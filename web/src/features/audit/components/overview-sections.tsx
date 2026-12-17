@@ -25,7 +25,7 @@ import {
   StackKeys,
   Stat,
 } from './overview-bits'
-import { OverviewChart } from './overview-chart'
+import { TrendChart } from '@/shared/ui/chart'
 import { VideoModelShare } from './video-model-share'
 
 type SectionProps = { id: string; overview: Overview }
@@ -72,7 +72,7 @@ export function QualitySection({
           info="仅需一次成功生成即达标的镜头占镜头总数的比例。失败的生成不计入。"
           title="一次通过率"
         />
-        <OverviewChart height={200} label="一次通过率" model={chartModel(overview, 'oneTake')} />
+        <TrendChart height={200} label="一次通过率" model={chartModel(overview, 'oneTake')} />
       </Panel>
     </Section>
   )
@@ -222,7 +222,7 @@ export function SpeedSection({ id, overview }: SectionProps) {
         </Panel>
         <Panel>
           <MiniHead info="一条视频从提交上游到返回结果的时长，取平均值" title="视频生成平均时长" />
-          <OverviewChart
+          <TrendChart
             height={200}
             label="视频生成平均时长"
             model={chartModel(overview, 'upstream')}
@@ -456,7 +456,7 @@ export function CostSection({ id, overview }: SectionProps) {
             title={`${BUCKET_WORD[bucket]}总视频生成秒数`}
           />
           {hasLength ? (
-            <OverviewChart
+            <TrendChart
               height={220}
               label="总视频生成秒数"
               model={chartModel(overview, 'length')}
@@ -482,7 +482,7 @@ export function CostSection({ id, overview }: SectionProps) {
               <LegendItem marks={<Mark kind="dash" />}>30 日均线</LegendItem>
             ) : null}
           </div>
-          <OverviewChart height={220} label="token 消耗" model={tokenModel} />
+          <TrendChart height={220} label="token 消耗" model={tokenModel} />
         </Panel>
       </div>
       <VideoModelShare shares={overview.videoModels} />
@@ -537,7 +537,7 @@ export function ProducersSection({ id, overview }: SectionProps) {
       title="使用人次"
     >
       <Panel>
-        <OverviewChart height={180} label="使用人次" model={chartModel(overview, 'producers')} />
+        <TrendChart height={180} label="使用人次" model={chartModel(overview, 'producers')} />
       </Panel>
     </Section>
   )

@@ -8,6 +8,7 @@ import { Button, IconButton } from '@/shared/ui/button'
 import { DialogTitle } from '@/shared/ui/dialog'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { videoMetaText } from '@/shared/ui/media-preview'
+import { PublicationPanel, platformLabel, type Publication } from '@/shared/publications'
 import { VideoDownload } from '@/shared/ui/video-download'
 import { PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
 import {
@@ -28,12 +29,18 @@ type Navigation = {
   onNavigate: (id: string) => void
 }
 
-/** 成片查看层：导出卡可切版本、可打开来源任务；交付卡标出文件与来源需求单。 */
-export function WholeFilmViewer({ film, ...navigation }: Navigation & { film: WholeFilmCard }) {
+/**
+ * 成片查看层：导出卡可切版本、可打开来源任务；交付卡标出文件与来源需求单，有发布记录的再显示发布情况。
+ */
+export function WholeFilmViewer({
+  film,
+  publication,
+  ...navigation
+}: Navigation & { film: WholeFilmCard; publication: Publication | undefined }) {
   return film.source === 'export' ? (
     <ExportFilmViewer film={film} {...navigation} />
   ) : (
-    <DeliveryFilmViewer film={film} {...navigation} />
+    <DeliveryFilmViewer film={film} publication={publication} {...navigation} />
   )
 }
 
@@ -100,9 +107,14 @@ function ExportFilmViewer({ film, ...navigation }: Navigation & { film: ExportFi
   )
 }
 
-function DeliveryFilmViewer({ film, ...navigation }: Navigation & { film: DeliveryFilmCard }) {
+function DeliveryFilmViewer({
+  film,
+  publication,
+  ...navigation
+}: Navigation & { film: DeliveryFilmCard; publication: Publication | undefined }) {
   // 共用的 VideoDownload 绑着生成记录（下载埋点、超分菜单），交付视频不是生成记录，这里只直接下载
   const { download, downloading } = useMediaDownload()
+  const postUrl = publication?.status === 'published' ? publication.externalUrl : null
   return (
     <FilmViewerShell
       {...navigation}
@@ -125,20 +137,37 @@ function DeliveryFilmViewer({ film, ...navigation }: Navigation & { film: Delive
               需求单 #{film.taskNumber}
             </Link>
           </p>
+          {publication === undefined ? null : (
+            <div className="mt-4 border-t border-hairline pt-4">
+              <PublicationPanel publication={publication} />
+            </div>
+          )}
         </>
       }
       footer={
-        <IconButton
-          aria-busy={downloading}
-          className={cn('ml-auto shrink-0', downloading && '[&>svg]:animate-spin')}
-          disabled={downloading}
-          label={downloading ? '正在准备下载…' : '下载视频'}
-          name={downloading ? 'loading' : 'download'}
-          // 存成交付时的文件名，不用地址里的上传编号
-          onClick={() => void download(film.url, film.fileName, film.fileName)}
-          size="lg"
-          variant="outlined"
-        />
+        <>
+          {publication === undefined || postUrl === null ? null : (
+            <Button
+              className="min-w-0 flex-1"
+              leadingIcon="external"
+              onClick={() => window.open(postUrl, '_blank', 'noopener,noreferrer')}
+              variant="outlined"
+            >
+              在 {platformLabel(publication)} 打开
+            </Button>
+          )}
+          <IconButton
+            aria-busy={downloading}
+            className={cn('ml-auto shrink-0', downloading && '[&>svg]:animate-spin')}
+            disabled={downloading}
+            label={downloading ? '正在准备下载…' : '下载视频'}
+            name={downloading ? 'loading' : 'download'}
+            // 存成交付时的文件名，不用地址里的上传编号
+            onClick={() => void download(film.url, film.fileName, film.fileName)}
+            size="lg"
+            variant="outlined"
+          />
+        </>
       }
     />
   )
@@ -191,7 +220,8 @@ function FilmViewerShell({
         aria-label="成片信息"
         className="flex min-h-0 w-full flex-col bg-surface max-md:flex-auto max-md:shrink-0 md:w-80 md:shrink-0 md:border-l md:border-hairline"
       >
-        <header className="px-4 pt-4">
+        {/* 发布数据较长时只滚信息区，翻页与底栏留在原处 */}
+        <header className="min-h-0 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-2 max-md:overflow-visible">
           <div className="flex min-w-0 items-center gap-2">
             {author === null ? (
               <p className="py-1 text-body-sm text-on-surface-variant">
@@ -204,7 +234,8 @@ function FilmViewerShell({
             )}
             <ViewerCloseButton onClose={onClose} />
           </div>
-          <DialogTitle className="mt-3 text-title-lg font-semibold">{title}</DialogTitle>
+          {/* 需求单标题用下划线连成一长串，没有可折行的位置，按字符折 */}
+          <DialogTitle className="mt-3 text-title-lg font-semibold break-all">{title}</DialogTitle>
           {details}
         </header>
         <div className="mt-auto flex justify-between gap-2 px-4 pt-6 pb-3">

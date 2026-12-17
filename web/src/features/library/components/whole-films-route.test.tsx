@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
+import { addMockPublication } from '@/testing/mocks/publications'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
 import { stubScrollViewport } from '@/testing/scroll-viewport'
@@ -218,5 +219,87 @@ describe('WholeFilmsRoute', () => {
     expect(within(exported).queryByRole('link', { name: /需求单/ })).toBeNull()
     await user.click(btn('下一条', exported))
     expect(screen.getByRole('dialog', { name: delivery.title ?? '' })).toBeVisible()
+  })
+
+  it('已发布的交付卡：一页的交付卡一次取发布记录，卡上写播放数，查看层显示账号、文案、八项数据与打开链接', async () => {
+    stubIntersectionObserver()
+    const unpublished: DeliveryFilmCard = {
+      ...delivery,
+      fileName: 'SBLS2407M-TikTok-15s-B.mp4',
+      id: 'fa010003-0000-4000-8000-000000000002',
+    }
+    const publication = addMockPublication(
+      {
+        caption: 'Easy on, sharp all day. #loafers',
+        deliveryVideoId: delivery.id,
+        externalUrl: 'https://social.example.test/p/1',
+        publishedAt: '2026-12-16T09:27:32Z',
+        status: 'published',
+        taskId: delivery.taskId,
+      },
+      [
+        {
+          capturedAt: '2026-12-17T06:31:32Z',
+          day: '2026-12-17',
+          values: {
+            averageTimeWatched: 8.8,
+            comments: 86,
+            engagementRate: 10.1,
+            reactions: 1032,
+            totalTimeWatched: 1830,
+            views: 12_480,
+          },
+        },
+      ],
+    )
+    const asked: string[][] = []
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/publications')) {
+        asked.push(url.searchParams.getAll('deliveryVideoId'))
+      }
+    })
+    server.use(
+      http.get('*/api/library/whole-films', () =>
+        HttpResponse.json({ items: [film, delivery, unpublished], nextCursor: null, total: 3 }),
+      ),
+    )
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+    const user = userEvent.setup()
+    await renderWithProviders(<Harness />)
+
+    const cards = await screen.findAllByRole('article', { name: delivery.title ?? '' })
+    const [published, other] = cards
+    if (published === undefined || other === undefined) throw new Error('缺交付卡')
+    expect(await within(published).findByLabelText('TikTok 播放 12,480')).toHaveTextContent('1.2万')
+    expect(within(other).queryByLabelText(/播放/)).toBeNull()
+    expect(asked).toEqual([[delivery.id, unpublished.id]])
+
+    await user.click(btn(`查看成片：${delivery.title}`, published))
+    const dlg = screen.getByRole('dialog', { name: delivery.title ?? '' })
+    const panel = within(dlg).getByRole('group', { name: '发布情况' })
+    expect(within(panel).getByText(publication.account)).toBeVisible()
+    expect(within(panel).getByText(/^已发布 · /)).toBeVisible()
+    expect(within(panel).getByText(publication.caption)).toBeVisible()
+    const data = within(panel).getByRole('group', { name: '发布数据' })
+    expect(Array.from(data.children, (cell) => cell.textContent)).toEqual([
+      '播放12,480',
+      '点赞1,032',
+      '评论86',
+      '分享暂无',
+      '触达暂无',
+      '互动率10.1%',
+      '总观看时长30.5 小时',
+      '平均观看时长8.8 秒',
+    ])
+    expect(within(panel).getByText('每日新增播放')).toBeVisible()
+    expect(within(panel).getByText(/^数据截至 /)).toBeVisible()
+
+    await user.click(btn('在 TikTok 打开', dlg))
+    expect(opened).toHaveBeenCalledWith(
+      'https://social.example.test/p/1',
+      '_blank',
+      'noopener,noreferrer',
+    )
   })
 })

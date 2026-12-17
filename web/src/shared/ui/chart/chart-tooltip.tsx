@@ -1,7 +1,13 @@
 import { cn } from '@/shared/lib/utils'
-import type { TipRow } from '../overview-model'
+import type { TipRow } from './chart-model'
 
-export function ChartTooltipCard({ title, rows }: { title?: string; rows: readonly TipRow[] }) {
+export function ChartTooltipCard({
+  title,
+  rows,
+}: {
+  title?: string | undefined
+  rows: readonly TipRow[]
+}) {
   return (
     <div className="max-w-75 min-w-40 rounded-md bg-inverse-surface px-3 py-2.5 text-label text-inverse-on-surface shadow-[var(--shadow-3)]">
       {title === undefined ? null : <p className="mb-1.5 text-inverse-on-surface/70">{title}</p>}

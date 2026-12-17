@@ -6,6 +6,7 @@ import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { videoClock, videoMetaText } from '@/shared/ui/media-preview'
+import { PublicationRowDetails, useTaskPublications, type Publication } from '@/shared/publications'
 import type { TaskDeliveryVideo } from '../tasks.api'
 
 const SNAPSHOT_WIDTH = 128
@@ -53,9 +54,17 @@ export function DeliveryThumb({ busy = false, className, url }: DeliveryThumbPro
   )
 }
 
-/** 「处理进度」里的交付物：每个视频一行，点封面播放，右侧下载。 */
-export function TaskDeliveryVideos({ videos }: { videos: readonly TaskDeliveryVideo[] }) {
+/** 「处理进度」里的交付物：每个视频一行，点封面播放，右侧下载；有发布记录的在下面显示发布情况。 */
+export function TaskDeliveryVideos({
+  taskId,
+  videos,
+}: {
+  taskId: string
+  videos: readonly TaskDeliveryVideo[]
+}) {
   const [preview, setPreview] = useState<LightboxMedia | null>(null)
+  const publications = useTaskPublications(taskId)
+  const byVideo = new Map(publications.data?.map((item) => [item.deliveryVideoId, item]))
   return (
     <section aria-label="交付物">
       <h3 className="mb-3 flex items-baseline gap-2 text-body font-semibold text-on-surface">
@@ -76,6 +85,7 @@ export function TaskDeliveryVideos({ videos }: { videos: readonly TaskDeliveryVi
                 url: video.url,
               })
             }
+            publication={byVideo.get(video.id)}
             video={video}
           />
         ))}
@@ -85,7 +95,15 @@ export function TaskDeliveryVideos({ videos }: { videos: readonly TaskDeliveryVi
   )
 }
 
-function DeliveryRow({ onPlay, video }: { onPlay: () => void; video: TaskDeliveryVideo }) {
+function DeliveryRow({
+  onPlay,
+  publication,
+  video,
+}: {
+  onPlay: () => void
+  publication: Publication | undefined
+  video: TaskDeliveryVideo
+}) {
   // 共用的 VideoDownload 绑着生成记录（下载埋点、超分菜单），交付视频不是生成记录，这里只直接下载
   const { download, downloading } = useMediaDownload()
   const clock = videoClock(video.durationMs)
@@ -103,25 +121,28 @@ function DeliveryRow({ onPlay, video }: { onPlay: () => void; video: TaskDeliver
           {clock}
         </span>
       </button>
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="truncate text-body font-medium text-on-surface" title={video.fileName}>
-            {video.fileName}
-          </p>
-          <p className="text-label text-on-surface-muted tabular-nums">
-            {videoMetaText(video.durationMs, video.sizeBytes)}
-          </p>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="truncate text-body font-medium text-on-surface" title={video.fileName}>
+              {video.fileName}
+            </p>
+            <p className="text-label text-on-surface-muted tabular-nums">
+              {videoMetaText(video.durationMs, video.sizeBytes)}
+            </p>
+          </div>
+          <IconButton
+            aria-busy={downloading}
+            className={cn('shrink-0', downloading && '[&>svg]:animate-spin')}
+            disabled={downloading}
+            label={downloading ? '正在准备下载…' : `下载 ${video.fileName}`}
+            name={downloading ? 'loading' : 'download'}
+            // 存成交付时的文件名，不用地址里的上传编号
+            onClick={() => void download(video.url, video.fileName, video.fileName)}
+            size="md"
+          />
         </div>
-        <IconButton
-          aria-busy={downloading}
-          className={cn('shrink-0', downloading && '[&>svg]:animate-spin')}
-          disabled={downloading}
-          label={downloading ? '正在准备下载…' : `下载 ${video.fileName}`}
-          name={downloading ? 'loading' : 'download'}
-          // 存成交付时的文件名，不用地址里的上传编号
-          onClick={() => void download(video.url, video.fileName, video.fileName)}
-          size="md"
-        />
+        {publication === undefined ? null : <PublicationRowDetails publication={publication} />}
       </div>
     </li>
   )

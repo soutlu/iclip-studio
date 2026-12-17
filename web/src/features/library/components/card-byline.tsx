@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { AuthorAvatar } from './author-avatar'
 
@@ -6,9 +7,11 @@ type Props = {
   itemNoun: string
   onAuthor?: ((userName: string) => void) | undefined
   at: string
+  /** 行尾靠右的补充，比如成片的播放数。 */
+  trailing?: ReactNode
 }
 
-export function CardByline({ author, itemNoun, onAuthor, at }: Props) {
+export function CardByline({ author, itemNoun, onAuthor, at, trailing }: Props) {
   return (
     <div className="mt-1 flex min-w-0 items-center gap-1.5 text-body-sm text-on-surface-variant">
       {author === null ? null : onAuthor === undefined ? (
@@ -28,6 +31,7 @@ export function CardByline({ author, itemNoun, onAuthor, at }: Props) {
         </button>
       )}
       <span className="shrink-0 text-on-surface-faint">{formatRelativeTime(at)}</span>
+      {trailing}
     </div>
   )
 }

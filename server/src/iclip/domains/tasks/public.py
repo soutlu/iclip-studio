@@ -4,6 +4,7 @@ from iclip.domains.tasks.models import (
     DeliveryType,
     ProductFacts,
     ProductionMethod,
+    Task,
     TaskBrand,
     TaskCt,
     TaskStatus,
@@ -11,7 +12,12 @@ from iclip.domains.tasks.models import (
 )
 from iclip.domains.tasks.repository import TaskFilter
 from iclip.domains.tasks.schemas import TaskDraftIn
-from iclip.domains.tasks.service import AttachVerdict, DeliveryUploads, TaskService
+from iclip.domains.tasks.service import (
+    AttachVerdict,
+    DeliveryUploads,
+    PublishedDeliveries,
+    TaskService,
+)
 
 __all__ = [
     "AttachVerdict",
@@ -19,6 +25,8 @@ __all__ = [
     "DeliveryUploads",
     "ProductFacts",
     "ProductionMethod",
+    "PublishedDeliveries",
+    "Task",
     "TaskBrand",
     "TaskCt",
     "TaskDraftIn",
