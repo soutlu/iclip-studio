@@ -75,8 +75,7 @@ export function TaskProgress({ task }: { task: Task }) {
         {task.events.map((event) => (
           <li
             className="grid grid-cols-[auto_minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-3 py-2 text-body"
-            // 同一种动态可以出现多次（多次保存草稿），带上时间才唯一
-            key={`${event.kind}-${event.at}`}
+            key={event.kind}
           >
             <UserAvatar
               avatarUrl={event.user.avatarUrl ?? ''}
