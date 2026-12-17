@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { fileNameOfUrl } from '@/shared/lib/media-url'
 import { toast } from '@/shared/ui/toast'
 
-const saveAs = async (url: string, fallbackName: string) => {
+/** 文件名：给了 `saveName` 就用它，否则取地址里的文件名，地址里没有再用 `fallbackName`。 */
+const saveAs = async (url: string, fallbackName: string, saveName?: string) => {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Download failed: ${response.status}`)
   const blob = await response.blob()
@@ -11,7 +12,7 @@ const saveAs = async (url: string, fallbackName: string) => {
   const anchor = document.createElement('a')
   try {
     anchor.href = objectUrl
-    anchor.download = fileNameOfUrl(url) || fallbackName
+    anchor.download = saveName ?? (fileNameOfUrl(url) || fallbackName)
     document.body.append(anchor)
     anchor.click()
   } finally {
@@ -24,12 +25,16 @@ export const useMediaDownload = () => {
   const activeRef = useRef(false)
   const [downloading, setDownloading] = useState(false)
 
-  const download = async (url: string, fallbackName: string): Promise<boolean> => {
+  const download = async (
+    url: string,
+    fallbackName: string,
+    saveName?: string,
+  ): Promise<boolean> => {
     if (activeRef.current) return false
     activeRef.current = true
     setDownloading(true)
     try {
-      await saveAs(url, fallbackName)
+      await saveAs(url, fallbackName, saveName)
       return true
     } catch {
       toast.error('视频下载失败，请重试')

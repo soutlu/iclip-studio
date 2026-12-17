@@ -118,7 +118,8 @@ function DeliveryRow({ onPlay, video }: { onPlay: () => void; video: TaskDeliver
           disabled={downloading}
           label={downloading ? '正在准备下载…' : `下载 ${video.fileName}`}
           name={downloading ? 'loading' : 'download'}
-          onClick={() => void download(video.url, video.fileName)}
+          // 存成交付时的文件名，不用地址里的上传编号
+          onClick={() => void download(video.url, video.fileName, video.fileName)}
           size="md"
         />
       </div>
