@@ -6,6 +6,7 @@ import {
   zTaskDraftIn,
   zTaskImagesIn,
   zTaskRequestChangesIn,
+  zTaskStageOptionOut,
 } from '@/shared/api/generated/zod.gen'
 import {
   TIKTOK_MAX_VIDEO_BYTES,
@@ -19,6 +20,7 @@ import {
   mockDeliveryFileName,
   mockTaskOutput,
   mockTaskProduct,
+  mockTaskProgress,
   mockTasks,
   mockTaskUser,
   mockToday,
@@ -159,16 +161,94 @@ const inScope = (task: MockTask, scope: string, userId: string) => {
       return mine && task.status === 'draft'
     case 'deliveries':
       return mine && (task.status === 'delivered' || task.status === 'accepted')
+    case 'todo':
+      return task.status !== 'draft' && mockTaskProgress(task).handler?.id === userId
+    case 'published':
+      return mockTaskProgress(task).stage === 'published'
     default:
       return task.status !== 'draft'
   }
 }
 
-const SCOPES = ['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries'] as const
+const SCOPES = [
+  'all',
+  'mine',
+  'claimed',
+  'queue',
+  'drafts',
+  'deliveries',
+  'todo',
+  'published',
+] as const
 
-const matchesQuery = (task: MockTask, q: string) =>
-  (/^\d+$/.test(q) && task.number === Number(q)) ||
-  task.products.some((item) => item.styleNo.toLowerCase().includes(q.toLowerCase()))
+const STAGES = zTaskStageOptionOut.shape.stage.options
+
+const matchesQuery = (task: MockTask, q: string) => {
+  const term = q.toLowerCase()
+  return (
+    (/^\d+$/.test(q) && task.number === Number(q)) ||
+    task.products.some(
+      (item) =>
+        item.styleNo.toLowerCase().includes(term) ||
+        (item.ct?.code.toLowerCase().includes(term) ?? false),
+    )
+  )
+}
+
+/** 列表与筛选项共用的条件：品牌、CT、下单人、细分状态可多选，同一项内取并集，不同项之间取交集。 */
+type MockTaskFilter = {
+  scope: string
+  brandIds: string[]
+  ctCodes: string[]
+  requesters: string[]
+  stages: string[]
+  status: string | null
+  q: string
+}
+
+const filterOf = (params: URLSearchParams): MockTaskFilter => ({
+  scope: params.get('scope') ?? 'all',
+  brandIds: params.getAll('brandId'),
+  ctCodes: params.getAll('ctCode'),
+  requesters: params.getAll('requester'),
+  stages: params.getAll('stage'),
+  status: params.get('status'),
+  q: params.get('q')?.trim() ?? '',
+})
+
+const anyOf = (selected: readonly string[], values: readonly (string | undefined)[]) =>
+  selected.length === 0 || values.some((value) => value !== undefined && selected.includes(value))
+
+const matches = (task: MockTask, filter: MockTaskFilter, userId: string) =>
+  inScope(task, filter.scope, userId) &&
+  anyOf(
+    filter.brandIds,
+    task.products.map((item) => (item.brand === null ? undefined : String(item.brand.id))),
+  ) &&
+  anyOf(
+    filter.ctCodes,
+    task.products.map((item) => item.ct?.code),
+  ) &&
+  anyOf(filter.requesters, [task.creator.id]) &&
+  anyOf(filter.stages, [mockTaskProgress(task).stage]) &&
+  (filter.status === null || task.status === filter.status) &&
+  (filter.q === '' || matchesQuery(task, filter.q))
+
+/** 按单计数：每张单给出的各项各计一次（同一张单里重复的项只计一次）。 */
+const tally = <T extends object>(
+  tasks: readonly MockTask[],
+  itemsOf: (task: MockTask) => ReadonlyMap<string, T>,
+): (T & { count: number })[] => {
+  const counted = new Map<string, T & { count: number }>()
+  for (const task of tasks) {
+    for (const [key, item] of itemsOf(task)) {
+      const entry = counted.get(key) ?? { ...item, count: 0 }
+      entry.count += 1
+      counted.set(key, entry)
+    }
+  }
+  return [...counted.values()]
+}
 
 const sorted = (tasks: MockTask[], sort: string) =>
   [...tasks].sort((a, b) => {
@@ -254,7 +334,17 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       const userId = activeUser().id
       const ids = params.getAll('ids')
       if (ids.length > 0) {
-        const others = ['scope', 'brandId', 'ctCode', 'requester', 'status', 'q', 'sort', 'cursor']
+        const others = [
+          'scope',
+          'brandId',
+          'ctCode',
+          'requester',
+          'stage',
+          'status',
+          'q',
+          'sort',
+          'cursor',
+        ]
         if (others.some((key) => params.has(key))) {
           return fail('ids 不能与其他筛选、排序或翻页参数同时使用', 422)
         }
@@ -265,24 +355,11 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
           nextCursor: null,
         })
       }
-      const scope = params.get('scope') ?? 'all'
-      const brandId = params.get('brandId')
-      const ctCode = params.get('ctCode')
-      const requester = params.get('requester')
-      const status = params.get('status')
-      const q = params.get('q')?.trim() ?? ''
       const sort = params.get('sort') ?? 'new'
       const limit = Number(params.get('limit') ?? 20)
       const cursor = params.get('cursor')
-      const matched = mockTasks.filter(
-        (task) =>
-          inScope(task, scope, userId) &&
-          (brandId === null || task.products.some((item) => String(item.brand?.id) === brandId)) &&
-          (ctCode === null || task.products.some((item) => item.ct?.code === ctCode)) &&
-          (requester === null || task.creator.id === requester) &&
-          (status === null || task.status === status) &&
-          (q === '' || matchesQuery(task, q)),
-      )
+      const filter = filterOf(params)
+      const matched = mockTasks.filter((task) => matches(task, filter, userId))
       let offset = 0
       if (cursor !== null) {
         const [cursorSort, at] = cursor.split(':')
@@ -310,20 +387,40 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       )
     }),
 
+    // 分面计数：某一类的计数不套用这一类自己的已选条件，其余条件照常
     http.get('*/api/tasks/filter-options', ({ request }) => {
-      const scope = new URL(request.url).searchParams.get('scope') ?? 'all'
+      const filter = { ...filterOf(new URL(request.url).searchParams), status: null }
       const userId = activeUser().id
-      const scoped = mockTasks.filter((task) => inScope(task, scope, userId))
-      const products = scoped.flatMap((task) => task.products)
-      const brands = new Map(
-        products.flatMap((item) => (item.brand ? [[item.brand.id, item.brand]] : [])),
+      const matching = (cleared: Partial<MockTaskFilter>) =>
+        mockTasks.filter((task) => matches(task, { ...filter, ...cleared }, userId))
+      const brands = tally(
+        matching({ brandIds: [] }),
+        (task) =>
+          new Map(
+            task.products.flatMap((item) =>
+              item.brand ? [[String(item.brand.id), item.brand]] : [],
+            ),
+          ),
       )
-      const cts = new Map(products.flatMap((item) => (item.ct ? [[item.ct.code, item.ct]] : [])))
-      const requesters = new Map(scoped.map((task) => [task.creator.id, task.creator]))
+      const cts = tally(
+        matching({ ctCodes: [] }),
+        (task) =>
+          new Map(task.products.flatMap((item) => (item.ct ? [[item.ct.code, item.ct]] : []))),
+      )
+      const requesters = tally(
+        matching({ requesters: [] }),
+        (task) => new Map([[task.creator.id, task.creator]]),
+      )
+      const staged = matching({ stages: [] }).map((task) => mockTaskProgress(task).stage)
       return HttpResponse.json({
-        brands: [...brands.values()].sort((a, b) => a.name.localeCompare(b.name)),
-        cts: [...cts.values()].sort((a, b) => a.code.localeCompare(b.code)),
-        requesters: [...requesters.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+        brands: brands.sort((a, b) => a.name.localeCompare(b.name)),
+        cts: cts.sort((a, b) => a.code.localeCompare(b.code)),
+        requesters: requesters.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+        stages: STAGES.map((stage) => ({
+          count: staged.filter((each) => each === stage).length,
+          stage,
+        })),
+        total: matching({}).length,
       })
     }),
 

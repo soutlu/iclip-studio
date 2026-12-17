@@ -8,6 +8,19 @@ from zoneinfo import ZoneInfo
 
 TaskStatus = Literal["draft", "submitted", "producing", "delivered", "accepted", "withdrawn"]
 
+TaskStage = Literal[
+    "draft",
+    "submitted",
+    "producing",
+    "changes_requested",
+    "delivery_withdrawn",
+    "delivered",
+    "accepted",
+    "published",
+    "withdrawn",
+]
+"""细分状态：进行中按最新一版的结论再分待修改、待重交，已验收按是否已发布再分；见 ``Task.stage``。"""
+
 DeliveryType = Literal["finished_video", "raw_footage", "remix", "re_edit"]
 
 ProductionMethod = Literal["ai", "live"]
@@ -177,6 +190,8 @@ class Task:
     submitted_at: datetime | None
     claimed_at: datetime | None
     withdrawn_at: datetime | None
+    published: bool
+    """有一版交付的发布记录已发布；事实源是发布记录，读取时现查。"""
 
     def visible_to(self, user_id: uuid.UUID) -> bool:
         """草稿只有下单人看得到，其余状态人人可看。"""
@@ -196,6 +211,38 @@ class Task:
         if self.status != STATUS_DELIVERED or not self.deliveries:
             return None
         return self.deliveries[-1]
+
+    @property
+    def stage(self) -> TaskStage:
+        """细分状态。进行中：最新一版被提修改意见为待修改，被撤回为待重交，其余（含没交付过）为进行中；
+        已验收：有一版已发布为已发布；其余与 ``status`` 同名。
+
+        列表筛选用的 SQL 写法是 ``infra_sql._stage_condition``，两处是同一规则，改一处须同改另一处。
+        """
+
+        if self.status == STATUS_PRODUCING:
+            latest = self.deliveries[-1].outcome if self.deliveries else None
+            if latest == OUTCOME_CHANGES_REQUESTED:
+                return "changes_requested"
+            if latest == OUTCOME_WITHDRAWN:
+                return "delivery_withdrawn"
+            return "producing"
+        if self.status == STATUS_ACCEPTED and self.published:
+            return "published"
+        return self.status
+
+    @property
+    def handler_user_id(self) -> uuid.UUID | None:
+        """当前处理人：草稿与已交付是下单人，进行中（含待修改、待重交）是制作人，其余没有。
+
+        「待处理」范围的 SQL 写法在 ``infra_sql._scope``，与这里是同一规则。
+        """
+
+        if self.status in (STATUS_DRAFT, STATUS_DELIVERED):
+            return self.creator_user_id
+        if self.status == STATUS_PRODUCING:
+            return self.producer_user_id
+        return None
 
 
 _OUTCOME_EVENTS: Final[dict[DeliveryOutcome, TaskEventKind]] = {
@@ -309,6 +356,7 @@ __all__ = [
     "TaskEvent",
     "TaskEventKind",
     "TaskProduct",
+    "TaskStage",
     "TaskStatus",
     "UploadedVideo",
     "delivery_file_name",

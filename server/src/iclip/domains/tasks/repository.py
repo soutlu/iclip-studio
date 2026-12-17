@@ -15,7 +15,7 @@ from iclip.domains.tasks.models import (
     TaskProduct,
     TaskStatus,
 )
-from iclip.domains.tasks.schemas import TaskScope, TaskSort
+from iclip.domains.tasks.schemas import ListedStage, TaskScope, TaskSort
 
 ListScope = TaskScope | Literal["own"]
 """``own`` 是本人建的全部需求单（含草稿），只在服务内部用，HTTP 不开放。"""
@@ -30,10 +30,14 @@ class TaskCursor:
 
 @dataclass(frozen=True, slots=True)
 class TaskFilter:
+    """列表与筛选项共用的条件。品牌、CT、下单人、细分状态各自为多选：同一项内任一命中即可，不同项之间须同时
+    满足；为空即不按该项筛。"""
+
     scope: ListScope = "all"
-    brand_id: int | None = None
-    ct_code: str | None = None
-    requester: uuid.UUID | None = None
+    brand_ids: tuple[int, ...] = ()
+    ct_codes: tuple[str, ...] = ()
+    requesters: tuple[uuid.UUID, ...] = ()
+    stages: tuple[ListedStage, ...] = ()
     status: TaskStatus | None = None
     q: str | None = None
 
@@ -46,13 +50,47 @@ class TaskCounts:
     queue: int
     drafts: int
     deliveries: int
+    todo: int
+    published: int
+
+
+@dataclass(frozen=True, slots=True)
+class BrandOption:
+    brand: TaskBrand
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class CtOption:
+    ct: TaskCt
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class RequesterOption:
+    user_id: uuid.UUID
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class StageOption:
+    stage: ListedStage
+    count: int
 
 
 @dataclass(frozen=True, slots=True)
 class TaskFilterValues:
-    brands: tuple[TaskBrand, ...]
-    cts: tuple[TaskCt, ...]
-    requester_ids: tuple[uuid.UUID, ...]
+    """筛选项与分面计数：某一类的计数不套用这一类自己的已选条件，其余条件都生效。
+
+    品牌按名称、CT 按编码排，只含计数大于 0 的；``stages`` 按 ``LISTED_STAGES`` 的顺序列全八种；``total``
+    是全部条件都生效时的条数。
+    """
+
+    brands: tuple[BrandOption, ...]
+    cts: tuple[CtOption, ...]
+    requesters: tuple[RequesterOption, ...]
+    stages: tuple[StageOption, ...]
+    total: int
 
 
 class TaskRepository(Protocol):
@@ -84,7 +122,9 @@ class TaskRepository(Protocol):
 
     async def counts(self, viewer: uuid.UUID) -> TaskCounts: ...
 
-    async def filter_values(self, viewer: uuid.UUID, scope: ListScope) -> TaskFilterValues: ...
+    async def filter_values(self, viewer: uuid.UUID, where: TaskFilter) -> TaskFilterValues:
+        """条件与列表相同；各类的计数口径见 ``TaskFilterValues``。"""
+        ...
 
     async def save_draft(
         self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
@@ -166,7 +206,11 @@ class TaskRepository(Protocol):
 
 
 __all__ = [
+    "BrandOption",
+    "CtOption",
     "ListScope",
+    "RequesterOption",
+    "StageOption",
     "TaskCounts",
     "TaskCursor",
     "TaskFilter",

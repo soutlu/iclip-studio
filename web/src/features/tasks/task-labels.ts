@@ -57,6 +57,8 @@ export const TASK_SCOPE_LABELS = {
   queue: '待认领',
   drafts: '草稿箱',
   deliveries: '我的交付物',
+  todo: '待处理',
+  published: '已发布',
 } satisfies Record<TaskScope, string>
 
 export const TASK_SORT_LABELS = {

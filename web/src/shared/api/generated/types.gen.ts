@@ -6780,6 +6780,24 @@ export type TakeOut = {
 }
 
 /**
+ * TaskBrandOptionOut
+ */
+export type TaskBrandOptionOut = {
+  /**
+   * Count
+   */
+  count: number
+  /**
+   * Id
+   */
+  id: number
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
  * TaskBrandOut
  */
 export type TaskBrandOut = {
@@ -6796,7 +6814,8 @@ export type TaskBrandOut = {
 /**
  * TaskCountsOut
  *
- * 各范围的需求单数，不受筛选与搜索影响。
+ * 各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），
+ * ``published`` 是已发布的单。
  */
 export type TaskCountsOut = {
   /**
@@ -6820,9 +6839,17 @@ export type TaskCountsOut = {
    */
   mine: number
   /**
+   * Published
+   */
+  published: number
+  /**
    * Queue
    */
   queue: number
+  /**
+   * Todo
+   */
+  todo: number
 }
 
 /**
@@ -6882,6 +6909,24 @@ export type TaskCreateIn = {
    * Username
    */
   userName?: string | null
+}
+
+/**
+ * TaskCtOptionOut
+ */
+export type TaskCtOptionOut = {
+  /**
+   * Code
+   */
+  code: string
+  /**
+   * Count
+   */
+  count: number
+  /**
+   * Name
+   */
+  name: string
 }
 
 /**
@@ -7087,21 +7132,34 @@ export type TaskEventOut = {
 /**
  * TaskFilterOptionsOut
  *
- * 某个范围内出现过的品牌、CT 与下单人。
+ * 筛选项与各项的单数。
+ *
+ * ``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单
+ * 有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，
+ * 只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时
+ * 的单数。
  */
 export type TaskFilterOptionsOut = {
   /**
    * Brands
    */
-  brands: Array<TaskBrandOut>
+  brands: Array<TaskBrandOptionOut>
   /**
    * Cts
    */
-  cts: Array<TaskCtOut>
+  cts: Array<TaskCtOptionOut>
   /**
    * Requesters
    */
-  requesters: Array<TaskUserOut>
+  requesters: Array<TaskRequesterOptionOut>
+  /**
+   * Stages
+   */
+  stages: Array<TaskStageOptionOut>
+  /**
+   * Total
+   */
+  total: number
 }
 
 /**
@@ -7138,6 +7196,11 @@ export type TaskListOut = {
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
  * ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
  * 是待验收的。
+ *
+ * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
+ * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
+ * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
+ * 已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
  */
 export type TaskOut = {
   /**
@@ -7177,6 +7240,7 @@ export type TaskOut = {
    * Events
    */
   events: Array<TaskEventOut>
+  handler: TaskUserOut | null
   /**
    * Id
    */
@@ -7202,6 +7266,19 @@ export type TaskOut = {
    * Referenceurls
    */
   referenceUrls: Array<string>
+  /**
+   * Stage
+   */
+  stage:
+    | 'draft'
+    | 'submitted'
+    | 'producing'
+    | 'changes_requested'
+    | 'delivery_withdrawn'
+    | 'delivered'
+    | 'accepted'
+    | 'published'
+    | 'withdrawn'
   /**
    * Status
    */
@@ -7280,6 +7357,54 @@ export type TaskRequestChangesIn = {
    * Feedback
    */
   feedback: string
+}
+
+/**
+ * TaskRequesterOptionOut
+ */
+export type TaskRequesterOptionOut = {
+  /**
+   * Avatarurl
+   */
+  avatarUrl: string | null
+  /**
+   * Count
+   */
+  count: number
+  /**
+   * Departments
+   */
+  departments: Array<string>
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
+ * TaskStageOptionOut
+ */
+export type TaskStageOptionOut = {
+  /**
+   * Count
+   */
+  count: number
+  /**
+   * Stage
+   */
+  stage:
+    | 'submitted'
+    | 'producing'
+    | 'changes_requested'
+    | 'delivery_withdrawn'
+    | 'delivered'
+    | 'accepted'
+    | 'published'
+    | 'withdrawn'
 }
 
 /**
@@ -15016,19 +15141,33 @@ export type ListTasksTasksGetData = {
     /**
      * Scope
      */
-    scope?: 'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries' | null
+    scope?:
+      'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries' | 'todo' | 'published' | null
     /**
      * Brandid
      */
-    brandId?: number | null
+    brandId?: Array<number> | null
     /**
      * Ctcode
      */
-    ctCode?: string | null
+    ctCode?: Array<string> | null
     /**
      * Requester
      */
-    requester?: string | null
+    requester?: Array<string> | null
+    /**
+     * Stage
+     */
+    stage?: Array<
+      | 'submitted'
+      | 'producing'
+      | 'changes_requested'
+      | 'delivery_withdrawn'
+      | 'delivered'
+      | 'accepted'
+      | 'published'
+      | 'withdrawn'
+    > | null
     /**
      * Status
      */
@@ -15129,7 +15268,36 @@ export type TaskFilterOptionsTasksFilterOptionsGetData = {
     /**
      * Scope
      */
-    scope?: 'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries'
+    scope?: 'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries' | 'todo' | 'published'
+    /**
+     * Brandid
+     */
+    brandId?: Array<number> | null
+    /**
+     * Ctcode
+     */
+    ctCode?: Array<string> | null
+    /**
+     * Requester
+     */
+    requester?: Array<string> | null
+    /**
+     * Stage
+     */
+    stage?: Array<
+      | 'submitted'
+      | 'producing'
+      | 'changes_requested'
+      | 'delivery_withdrawn'
+      | 'delivered'
+      | 'accepted'
+      | 'published'
+      | 'withdrawn'
+    > | null
+    /**
+     * Q
+     */
+    q?: string | null
   }
   url: '/tasks/filter-options'
 }

@@ -15,9 +15,11 @@ const EMPTY_TEXT = {
   queue: '暂无待认领的需求单',
   drafts: '暂无草稿',
   deliveries: '暂无交付物',
+  todo: '暂无待处理的需求单',
+  published: '暂无已发布的需求单',
 } satisfies Record<TaskScope, string>
 
-// 别人提的单看下单人；自己提的单（我提交的、草稿、交付物）看制作人
+// 别人提的单看下单人；自己提的单（我提交的、草稿、交付物）看制作人；混着两种的范围看下单人
 const PERSON_OF_SCOPE = {
   all: 'creator',
   mine: 'producer',
@@ -25,6 +27,8 @@ const PERSON_OF_SCOPE = {
   queue: 'creator',
   drafts: 'producer',
   deliveries: 'producer',
+  todo: 'creator',
+  published: 'creator',
 } as const satisfies Record<TaskScope, 'creator' | 'producer'>
 
 type TaskListProps = {

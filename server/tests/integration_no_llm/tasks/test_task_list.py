@@ -119,6 +119,8 @@ async def test_scopes_and_counts(board: Board) -> None:
         "queue": ["sam_queue"],
         "drafts": ["carol_draft"],
         "deliveries": ["carol_delivered"],
+        "todo": ["carol_delivered"],
+        "published": [],
     }
     for scope, names in expected.items():
         assert await _names(board, carol, scope=scope) == names, scope
@@ -138,6 +140,8 @@ async def test_scopes_and_counts(board: Board) -> None:
         "queue": 2,
         "drafts": 0,
         "deliveries": 0,
+        "todo": 1,
+        "published": 0,
     }
 
 
@@ -198,25 +202,150 @@ async def test_filters_and_search(board: Board) -> None:
     assert await _names(board, carol, scope="drafts", q="ZZ9") == []
 
 
+def _stage_counts(**counts: int) -> list[dict[str, Any]]:
+    stages = (
+        "submitted",
+        "producing",
+        "changes_requested",
+        "delivery_withdrawn",
+        "delivered",
+        "accepted",
+        "published",
+        "withdrawn",
+    )
+    return [{"stage": stage, "count": counts.get(stage, 0)} for stage in stages]
+
+
 async def test_filter_options_follow_scope(board: Board) -> None:
     carol = board.people.creator
     everything = (await carol.get(f"{URL}/filter-options")).json()
     assert everything["brands"] == [
-        {"id": 2, "name": "Example Brand"},
-        {"id": 7, "name": "Other Brand"},
+        {"id": 2, "name": "Example Brand", "count": 1},
+        {"id": 7, "name": "Other Brand", "count": 1},
     ]
-    assert everything["cts"] == [{"code": "EXC", "name": "Example Comfort"}]
-    assert [person["name"] for person in everything["requesters"]] == ["carol", "sam"]
-    assert set(everything["requesters"][0]) == {"id", "name", "avatarUrl", "departments"}
+    assert everything["cts"] == [{"code": "EXC", "name": "Example Comfort", "count": 1}]
+    assert [(person["name"], person["count"]) for person in everything["requesters"]] == [
+        ("carol", 2),
+        ("sam", 3),
+    ]
+    assert set(everything["requesters"][0]) == {
+        "id",
+        "name",
+        "avatarUrl",
+        "departments",
+        "count",
+    }
+    assert everything["stages"] == _stage_counts(submitted=2, producing=1, delivered=1, withdrawn=1)
+    assert everything["total"] == 5
 
     mine = (await carol.get(f"{URL}/filter-options", params={"scope": "mine"})).json()
     assert mine == {
-        "brands": [{"id": 2, "name": "Example Brand"}],
-        "cts": [{"code": "EXC", "name": "Example Comfort"}],
+        "brands": [{"id": 2, "name": "Example Brand", "count": 1}],
+        "cts": [{"code": "EXC", "name": "Example Comfort", "count": 1}],
         "requesters": [everything["requesters"][0]],
+        "stages": _stage_counts(submitted=1, delivered=1),
+        "total": 2,
     }
     drafts = (await carol.get(f"{URL}/filter-options", params={"scope": "drafts"})).json()
     assert (drafts["brands"], drafts["cts"], len(drafts["requesters"])) == ([], [], 1)
+    assert (drafts["stages"], drafts["total"]) == (_stage_counts(), 1)
+
+
+async def test_filters_take_several_values(board: Board) -> None:
+    carol, people = board.people.creator, board.people
+    # 同一项内取并集
+    assert await _names(board, carol, brandId=[2, 7]) == ["sam_producing", "boots"]
+    assert await _names(board, carol, ctCode=["EXC", "NONE"]) == ["boots"]
+    assert await _names(board, carol, requester=[people.creator_id, people.stranger_id]) == [
+        "carol_delivered",
+        "sam_withdrawn",
+        "sam_queue",
+        "sam_producing",
+        "boots",
+    ]
+    assert await _names(board, carol, stage=["producing", "withdrawn"]) == [
+        "sam_withdrawn",
+        "sam_producing",
+    ]
+    # 不同项之间取交集
+    assert await _names(board, carol, brandId=[2, 7], requester=people.stranger_id) == [
+        "sam_producing"
+    ]
+    assert await _names(
+        board, carol, stage=["submitted", "delivered"], requester=[people.creator_id]
+    ) == ["carol_delivered", "boots"]
+    assert await _names(board, carol, brandId=[2, 7], stage="submitted") == ["boots"]
+    assert (await carol.get(URL, params={"brandId": [2, 2**63]})).status_code == 422
+
+
+async def test_search_matches_ct_code(board: Board) -> None:
+    carol = board.people.creator
+    assert await _names(board, carol, q="exc") == ["boots"]
+    assert await _names(board, carol, q="xc") == ["boots"]
+    assert await _names(board, carol, scope="mine", q="EXC") == ["boots"]
+
+
+async def test_option_counts_leave_out_their_own_selection(board: Board) -> None:
+    carol = board.people.creator
+    # 一张单两款不同品牌，在两个品牌下各计一次
+    both = await submitted(
+        carol, products=_products("A1001", "B2002"), deadline=future(4).isoformat()
+    )
+
+    async def options(**params: Any) -> dict[str, Any]:
+        response = await carol.get(f"{URL}/filter-options", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    async def listed(**params: Any) -> int:
+        response = await carol.get(URL, params=params)
+        assert response.status_code == 200, response.text
+        return len(response.json()["items"])
+
+    def brand_counts(found: dict[str, Any]) -> dict[int, int]:
+        return {brand["id"]: brand["count"] for brand in found["brands"]}
+
+    def requester_counts(found: dict[str, Any]) -> dict[str, int]:
+        return {person["name"]: person["count"] for person in found["requesters"]}
+
+    nothing = await options()
+    assert brand_counts(nothing) == {2: 2, 7: 2}
+    assert nothing["stages"] == _stage_counts(submitted=3, producing=1, delivered=1, withdrawn=1)
+    assert nothing["total"] == 6 == await listed()
+
+    # 选了品牌：状态一类随之收窄，品牌一类自己的计数不受影响
+    branded = await options(brandId=2)
+    assert brand_counts(branded) == {2: 2, 7: 2}
+    assert branded["stages"] == _stage_counts(submitted=2)
+    assert requester_counts(branded) == {"carol": 2}
+    assert branded["total"] == 2 == await listed(brandId=2)
+
+    # 选了状态：品牌一类随之收窄，状态一类自己的计数不受影响
+    queued = await options(stage="submitted")
+    assert queued["stages"] == nothing["stages"]
+    assert brand_counts(queued) == {2: 2, 7: 1}
+    assert requester_counts(queued) == {"carol": 2, "sam": 1}
+    assert queued["total"] == 3 == await listed(stage="submitted")
+
+    # 两类都选：各自只受对方约束
+    crossed = await options(brandId=7, stage=["producing", "withdrawn"])
+    assert brand_counts(crossed) == {7: 1}
+    assert crossed["stages"] == _stage_counts(submitted=1, producing=1)
+    assert crossed["total"] == 1 == await listed(brandId=7, stage=["producing", "withdrawn"])
+
+    # 搜索对各类都生效；只返回单数大于 0 的项
+    searched = await options(q="B2002", requester=board.people.creator_id)
+    assert brand_counts(searched) == {2: 1, 7: 1}
+    assert searched["cts"] == [{"code": "EXC", "name": "Example Comfort", "count": 1}]
+    assert requester_counts(searched) == {"carol": 1, "sam": 1}
+    assert searched["total"] == 1
+    listed_ids = [
+        item["id"]
+        for item in (
+            await carol.get(URL, params={"q": "B2002", "requester": board.people.creator_id})
+        ).json()["items"]
+    ]
+    assert listed_ids == [both["id"]]
 
 
 async def _walk(client: httpx.AsyncClient, *, limit: int, **params: Any) -> list[str]:

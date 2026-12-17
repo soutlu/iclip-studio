@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
@@ -21,6 +21,7 @@ from iclip.domains.tasks.models import (
     TaskDraft,
     TaskEventKind,
     TaskProduct,
+    TaskStage,
     TaskStatus,
     task_events,
 )
@@ -40,12 +41,26 @@ MAX_FILE_NAME_CHARS: Final = 255
 MAX_DURATION_MS: Final = 2**31 - 1
 NOTHING_DELIVERED: Final = "请上传视频或填写交付链接"
 
-TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries"]
+TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries", "todo", "published"]
 
 TaskSort = Literal["new", "old", "due"]
 
 ListedStatus = Literal["submitted", "producing", "delivered", "accepted", "withdrawn"]
 """列表按状态筛选时可选的状态；草稿只在「草稿箱」范围里出现。"""
+
+ListedStage = Literal[
+    "submitted",
+    "producing",
+    "changes_requested",
+    "delivery_withdrawn",
+    "delivered",
+    "accepted",
+    "published",
+    "withdrawn",
+]
+"""列表按细分状态筛选时可选的值，顺序即筛选项里的顺序。"""
+
+LISTED_STAGES: Final[tuple[ListedStage, ...]] = get_args(ListedStage)
 
 
 class CamelModel(BaseModel):
@@ -304,14 +319,21 @@ class TaskDeliveryOut(CamelModel):
 class TaskOut(CamelModel):
     """一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
     ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
-    是待验收的。"""
+    是待验收的。
+
+    ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
+    ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
+    ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
+    已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。"""
 
     id: uuid.UUID
     number: int
     title: str | None
     status: TaskStatus
+    stage: TaskStage
     creator: TaskUserOut
     producer: TaskUserOut | None
+    handler: TaskUserOut | None
     products: list[TaskProductOut]
     delivery_type: DeliveryType
     production_method: ProductionMethod
@@ -342,7 +364,8 @@ class TaskListOut(CamelModel):
 
 
 class TaskCountsOut(CamelModel):
-    """各范围的需求单数，不受筛选与搜索影响。"""
+    """各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），
+    ``published`` 是已发布的单。"""
 
     all: int
     mine: int
@@ -350,14 +373,40 @@ class TaskCountsOut(CamelModel):
     queue: int
     drafts: int
     deliveries: int
+    todo: int
+    published: int
+
+
+class TaskBrandOptionOut(TaskBrandOut):
+    count: int
+
+
+class TaskCtOptionOut(TaskCtOut):
+    count: int
+
+
+class TaskRequesterOptionOut(TaskUserOut):
+    count: int
+
+
+class TaskStageOptionOut(CamelModel):
+    stage: ListedStage
+    count: int
 
 
 class TaskFilterOptionsOut(CamelModel):
-    """某个范围内出现过的品牌、CT 与下单人。"""
+    """筛选项与各项的单数。
 
-    brands: list[TaskBrandOut]
-    cts: list[TaskCtOut]
-    requesters: list[TaskUserOut]
+    ``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单
+    有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，
+    只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时
+    的单数。"""
+
+    brands: list[TaskBrandOptionOut]
+    cts: list[TaskCtOptionOut]
+    requesters: list[TaskRequesterOptionOut]
+    stages: list[TaskStageOptionOut]
+    total: int
 
 
 def user_out(profile: UserProfile) -> TaskUserOut:
@@ -417,8 +466,10 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
         number=task.number,
         title=task.title,
         status=task.status,
+        stage=task.stage,
         creator=user_out(people[task.creator_user_id]),
         producer=None if task.producer_user_id is None else user_out(people[task.producer_user_id]),
+        handler=None if task.handler_user_id is None else user_out(people[task.handler_user_id]),
         products=[_product_out(product) for product in task.products],
         delivery_type=task.delivery_type,
         production_method=task.production_method,
@@ -448,6 +499,7 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
 
 __all__ = [
     "DEFAULT_COUNTRY",
+    "LISTED_STAGES",
     "MAX_COLOR_CHARS",
     "MAX_DESCRIPTION_CHARS",
     "MAX_DURATION_MS",
@@ -459,10 +511,13 @@ __all__ = [
     "MAX_URLS",
     "MIN_DURATION_SECONDS",
     "NOTHING_DELIVERED",
+    "ListedStage",
     "ListedStatus",
+    "TaskBrandOptionOut",
     "TaskBrandOut",
     "TaskCountsOut",
     "TaskCreateIn",
+    "TaskCtOptionOut",
     "TaskCtOut",
     "TaskDeliverIn",
     "TaskDeliveryOut",
@@ -478,8 +533,10 @@ __all__ = [
     "TaskProductIn",
     "TaskProductOut",
     "TaskRequestChangesIn",
+    "TaskRequesterOptionOut",
     "TaskScope",
     "TaskSort",
+    "TaskStageOptionOut",
     "TaskUserOut",
     "task_out",
     "user_out",

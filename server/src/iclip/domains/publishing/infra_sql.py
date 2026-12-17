@@ -14,6 +14,7 @@ from sqlalchemy import (
     Index,
     MetaData,
     PrimaryKeyConstraint,
+    Select,
     Table,
     Text,
     Uuid,
@@ -131,6 +132,12 @@ def _mutable(publication: Publication) -> dict[str, object]:
         "created_by": publication.created_by,
         "updated_at": publication.updated_at,
     }
+
+
+def published_delivery_ids() -> Select[tuple[uuid.UUID]]:
+    """已发布的交付 id 的查询；由组合根接给需求单的仓储，算需求单是否已发布。"""
+
+    return select(_P.delivery_id).where(_P.status == STATUS_PUBLISHED)
 
 
 class SqlPublicationRepository:
@@ -285,4 +292,5 @@ __all__ = [
     "metadata_obj",
     "publication_daily_metrics_table",
     "publications_table",
+    "published_delivery_ids",
 ]

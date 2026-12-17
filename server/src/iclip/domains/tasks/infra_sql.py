@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Final
 
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Integer,
     MetaData,
     PrimaryKeyConstraint,
+    Select,
     Table,
     Text,
     Uuid,
@@ -54,13 +56,17 @@ from iclip.domains.tasks.models import (
     TaskProduct,
 )
 from iclip.domains.tasks.repository import (
+    BrandOption,
+    CtOption,
     ListScope,
+    RequesterOption,
+    StageOption,
     TaskCounts,
     TaskCursor,
     TaskFilter,
     TaskFilterValues,
 )
-from iclip.domains.tasks.schemas import TaskSort
+from iclip.domains.tasks.schemas import LISTED_STAGES, ListedStage, TaskSort
 
 DB_SCHEMA: Final = "iclip"
 
@@ -251,7 +257,11 @@ class _Stale(Exception):
 
 
 def _task(
-    mapping: RowMapping, products: Iterable[TaskProduct], deliveries: Iterable[TaskDelivery]
+    mapping: RowMapping,
+    products: Iterable[TaskProduct],
+    deliveries: Iterable[TaskDelivery],
+    *,
+    published: bool,
 ) -> Task:
     return Task(
         id=mapping["id"],
@@ -275,6 +285,7 @@ def _task(
         submitted_at=mapping["submitted_at"],
         claimed_at=mapping["claimed_at"],
         withdrawn_at=mapping["withdrawn_at"],
+        published=published,
     )
 
 
@@ -304,7 +315,49 @@ def _product_rows(task_id: uuid.UUID, draft: TaskDraft) -> list[dict[str, Any]]:
     ]
 
 
-def _scope(viewer: uuid.UUID, scope: ListScope) -> ColumnElement[bool]:
+PublishedDeliveryIds = Select[tuple[uuid.UUID]]
+"""已发布的交付 id 的查询，由组合根从发布记录接进来；需求单模块不读发布记录的表。"""
+
+
+def _stage_condition(stage: ListedStage, published: ColumnElement[bool]) -> ColumnElement[bool]:
+    """细分状态的 SQL 写法，与 ``Task.stage`` 是同一规则，改一处须同改另一处。
+
+    ``published`` 是「这张单有一版已发布」的关联条件。
+    """
+
+    latest = (
+        select(_D.outcome)
+        .where(_D.task_id == _T.id)
+        .order_by(_D.version.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    producing = _T.status == STATUS_PRODUCING
+    match stage:
+        case "producing":
+            # 没交付过时 latest 为 NULL，NOT IN 对 NULL 不成立，须单列
+            return and_(
+                producing,
+                or_(
+                    latest.is_(None),
+                    latest.not_in((OUTCOME_CHANGES_REQUESTED, OUTCOME_WITHDRAWN)),
+                ),
+            )
+        case "changes_requested":
+            return and_(producing, latest == OUTCOME_CHANGES_REQUESTED)
+        case "delivery_withdrawn":
+            return and_(producing, latest == OUTCOME_WITHDRAWN)
+        case "accepted":
+            return and_(_T.status == STATUS_ACCEPTED, ~published)
+        case "published":
+            return and_(_T.status == STATUS_ACCEPTED, published)
+        case "submitted" | "delivered" | "withdrawn":
+            return _T.status == stage
+
+
+def _scope(
+    viewer: uuid.UUID, scope: ListScope, published: ColumnElement[bool]
+) -> ColumnElement[bool]:
     mine = _T.creator_user_id == viewer
     match scope:
         case "all":
@@ -319,6 +372,14 @@ def _scope(viewer: uuid.UUID, scope: ListScope) -> ColumnElement[bool]:
             return and_(mine, _T.status == STATUS_DRAFT)
         case "deliveries":
             return and_(mine, _T.status.in_((STATUS_DELIVERED, STATUS_ACCEPTED)))
+        case "todo":
+            # 当前处理人是调用者、且不是草稿；与 ``Task.handler_user_id`` 同一规则
+            return or_(
+                and_(_T.producer_user_id == viewer, _T.status == STATUS_PRODUCING),
+                and_(mine, _T.status == STATUS_DELIVERED),
+            )
+        case "published":
+            return _stage_condition("published", published)
         case "own":
             return mine
 
@@ -333,21 +394,37 @@ def _search(q: str) -> ColumnElement[bool]:
         .replace("%", f"{_LIKE_ESCAPE}%")
         .replace("_", f"{_LIKE_ESCAPE}_")
     )
-    by_style = _has_product(_P.style_no.ilike(f"%{escaped}%", escape=_LIKE_ESCAPE))
-    # 只认 ASCII 数字（「²」之类 isdigit 为真却转不成整数）；编号是 bigint，超长的数字串只按款号搜。
+    pattern = f"%{escaped}%"
+    by_product = _has_product(
+        or_(
+            _P.style_no.ilike(pattern, escape=_LIKE_ESCAPE),
+            _P.ct_code.ilike(pattern, escape=_LIKE_ESCAPE),
+        )
+    )
+    # 只认 ASCII 数字（「²」之类 isdigit 为真却转不成整数）；编号是 bigint，超长的数字串只按款号与 CT 搜。
     if q.isascii() and q.isdigit() and len(q) <= 18:
-        return or_(_T.number == int(q), by_style)
-    return by_style
+        return or_(_T.number == int(q), by_product)
+    return by_product
 
 
-def _conditions(viewer: uuid.UUID, where: TaskFilter) -> list[ColumnElement[bool]]:
-    conditions = [_scope(viewer, where.scope)]
-    if where.brand_id is not None:
-        conditions.append(_has_product(_P.brand_id == where.brand_id))
-    if where.ct_code is not None:
-        conditions.append(_has_product(_P.ct_code == where.ct_code))
-    if where.requester is not None:
-        conditions.append(_T.creator_user_id == where.requester)
+def _any_stage(
+    stages: Iterable[ListedStage], published: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    return or_(*(_stage_condition(stage, published) for stage in stages))
+
+
+def _conditions(
+    viewer: uuid.UUID, where: TaskFilter, published: ColumnElement[bool]
+) -> list[ColumnElement[bool]]:
+    conditions = [_scope(viewer, where.scope, published)]
+    if where.brand_ids:
+        conditions.append(_has_product(_P.brand_id.in_(where.brand_ids)))
+    if where.ct_codes:
+        conditions.append(_has_product(_P.ct_code.in_(where.ct_codes)))
+    if where.requesters:
+        conditions.append(_T.creator_user_id.in_(where.requesters))
+    if where.stages:
+        conditions.append(_any_stage(where.stages, published))
     if where.status is not None:
         conditions.append(_T.status == where.status)
     if where.q:
@@ -382,14 +459,30 @@ def _after(after: TaskCursor) -> ColumnElement[bool]:
 
 
 class SqlTaskRepository:
-    def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+    """``published_deliveries`` 是已发布的交付 id 的查询，读需求单的「是否已发布」与按已发布筛选都用它。"""
 
-    @staticmethod
-    async def _hydrate(conn: AsyncConnection, rows: Sequence[RowMapping]) -> tuple[Task, ...]:
+    def __init__(self, engine: AsyncEngine, *, published_deliveries: PublishedDeliveryIds) -> None:
+        self._engine = engine
+        self._published_deliveries = published_deliveries
+        self._published = exists(
+            select(_D.id).where(_D.task_id == _T.id, _D.id.in_(published_deliveries))
+        )
+
+    async def _hydrate(self, conn: AsyncConnection, rows: Sequence[RowMapping]) -> tuple[Task, ...]:
+        """所有读出 ``Task`` 的路径都经这里，「是否已发布」在这里一并查。"""
+
         if not rows:
             return ()
         task_ids = [row["id"] for row in rows]
+        published = set(
+            (
+                await conn.execute(
+                    select(_D.task_id)
+                    .where(_D.task_id.in_(task_ids), _D.id.in_(self._published_deliveries))
+                    .distinct()
+                )
+            ).scalars()
+        )
         products = (
             (
                 await conn.execute(
@@ -419,7 +512,13 @@ class SqlTaskRepository:
         for delivery in deliveries:
             delivered.setdefault(delivery["task_id"], []).append(_delivery(delivery))
         return tuple(
-            _task(row, grouped.get(row["id"], ()), delivered.get(row["id"], ())) for row in rows
+            _task(
+                row,
+                grouped.get(row["id"], ()),
+                delivered.get(row["id"], ()),
+                published=row["id"] in published,
+            )
+            for row in rows
         )
 
     async def _one(self, conn: AsyncConnection, row: RowMapping | None) -> Task | None:
@@ -496,7 +595,7 @@ class SqlTaskRepository:
         after: TaskCursor | None,
         limit: int,
     ) -> tuple[Task, ...]:
-        conditions = _conditions(viewer, where)
+        conditions = _conditions(viewer, where, self._published)
         if after is not None:
             conditions.append(_after(after))
         statement = select(tasks_table).where(*conditions).order_by(*_order(sort)).limit(limit)
@@ -505,44 +604,94 @@ class SqlTaskRepository:
             return await self._hydrate(conn, rows)
 
     async def counts(self, viewer: uuid.UUID) -> TaskCounts:
-        def counted(scope: ListScope) -> Any:
-            return func.count().filter(_scope(viewer, scope))
-
+        scopes: tuple[ListScope, ...] = (
+            "all",
+            "mine",
+            "claimed",
+            "queue",
+            "drafts",
+            "deliveries",
+            "todo",
+            "published",
+        )
         statement = select(
-            counted("all").label("all"),
-            counted("mine").label("mine"),
-            counted("claimed").label("claimed"),
-            counted("queue").label("queue"),
-            counted("drafts").label("drafts"),
-            counted("deliveries").label("deliveries"),
+            *(
+                func.count().filter(_scope(viewer, scope, self._published)).label(scope)
+                for scope in scopes
+            )
         ).select_from(tasks_table)
         async with self._engine.connect() as conn:
             row = (await conn.execute(statement)).mappings().one()
         return TaskCounts(**{key: int(value) for key, value in row.items()})
 
-    async def filter_values(self, viewer: uuid.UUID, scope: ListScope) -> TaskFilterValues:
-        in_scope = select(_T.id).where(_scope(viewer, scope))
+    async def filter_values(self, viewer: uuid.UUID, where: TaskFilter) -> TaskFilterValues:
+        def unselected(**cleared: tuple[()]) -> list[ColumnElement[bool]]:
+            # 分面计数：某一类的计数不套用这一类自己的已选条件，其余条件照常
+            return _conditions(viewer, replace(where, **cleared), self._published)
+
+        # 按款计数时先筛出单再数，一张单的同一品牌（CT）只计一次；不把需求单表直接连进外层，
+        # 免得条件里的关联子查询被自动关联到外层
         brands = (
-            select(_P.brand_id, func.min(_P.brand_name))
-            .where(_P.task_id.in_(in_scope), _P.brand_id.isnot(None))
+            select(_P.brand_id, func.min(_P.brand_name), func.count(_P.task_id.distinct()))
+            .where(
+                _P.task_id.in_(select(_T.id).where(*unselected(brand_ids=()))),
+                _P.brand_id.isnot(None),
+            )
             .group_by(_P.brand_id)
             .order_by(func.min(_P.brand_name), _P.brand_id)
         )
         cts = (
-            select(_P.ct_code, func.min(_P.ct_name))
-            .where(_P.task_id.in_(in_scope), _P.ct_code.isnot(None))
+            select(_P.ct_code, func.min(_P.ct_name), func.count(_P.task_id.distinct()))
+            .where(
+                _P.task_id.in_(select(_T.id).where(*unselected(ct_codes=()))),
+                _P.ct_code.isnot(None),
+            )
             .group_by(_P.ct_code)
             .order_by(_P.ct_code)
         )
-        requesters = select(_T.creator_user_id).where(_scope(viewer, scope)).distinct()
+        requesters = (
+            select(_T.creator_user_id, func.count())
+            .where(*unselected(requesters=()))
+            .group_by(_T.creator_user_id)
+        )
+        # 各细分状态的计数不套用已选的细分状态；总数再把已选的细分状态加回去
+        total = (
+            func.count()
+            if not where.stages
+            else func.count().filter(_any_stage(where.stages, self._published))
+        )
+        stages = (
+            select(
+                *(
+                    func.count().filter(_stage_condition(stage, self._published))
+                    for stage in LISTED_STAGES
+                ),
+                total,
+            )
+            .select_from(tasks_table)
+            .where(*unselected(stages=()))
+        )
         async with self._engine.connect() as conn:
             brand_rows = (await conn.execute(brands)).all()
             ct_rows = (await conn.execute(cts)).all()
-            requester_ids = (await conn.execute(requesters)).scalars().all()
+            requester_rows = (await conn.execute(requesters)).all()
+            *stage_counts, matched = (await conn.execute(stages)).one()
         return TaskFilterValues(
-            brands=tuple(TaskBrand(id=row[0], name=row[1] or "") for row in brand_rows),
-            cts=tuple(TaskCt(code=row[0], name=row[1] or "") for row in ct_rows),
-            requester_ids=tuple(requester_ids),
+            brands=tuple(
+                BrandOption(brand=TaskBrand(id=row[0], name=row[1] or ""), count=row[2])
+                for row in brand_rows
+            ),
+            cts=tuple(
+                CtOption(ct=TaskCt(code=row[0], name=row[1] or ""), count=row[2]) for row in ct_rows
+            ),
+            requesters=tuple(
+                RequesterOption(user_id=row[0], count=row[1]) for row in requester_rows
+            ),
+            stages=tuple(
+                StageOption(stage=stage, count=count)
+                for stage, count in zip(LISTED_STAGES, stage_counts, strict=True)
+            ),
+            total=matched,
         )
 
     async def _update(
@@ -809,6 +958,7 @@ class SqlTaskRepository:
 
 __all__ = [
     "DB_SCHEMA",
+    "PublishedDeliveryIds",
     "SqlTaskRepository",
     "metadata_obj",
     "task_deliveries_table",

@@ -19,8 +19,6 @@ from iclip.domains.tasks.models import (
     DeliveryVideoChoice,
     ProductFacts,
     Task,
-    TaskBrand,
-    TaskCt,
     TaskDelivery,
     TaskDraft,
     TaskStatus,
@@ -29,7 +27,9 @@ from iclip.domains.tasks.models import (
     task_title,
 )
 from iclip.domains.tasks.repository import (
-    ListScope,
+    BrandOption,
+    CtOption,
+    StageOption,
     TaskCounts,
     TaskCursor,
     TaskFilter,
@@ -235,9 +235,13 @@ class TaskPage:
 
 @dataclass(frozen=True, slots=True)
 class TaskFilterOptions:
-    brands: tuple[TaskBrand, ...]
-    cts: tuple[TaskCt, ...]
-    requesters: tuple[UserProfile, ...]
+    """``TaskFilterValues`` 换上下单人的简介；``requesters`` 是 ``(简介, 单数)``，按名字排。"""
+
+    brands: tuple[BrandOption, ...]
+    cts: tuple[CtOption, ...]
+    requesters: tuple[tuple[UserProfile, int], ...]
+    stages: tuple[StageOption, ...]
+    total: int
 
 
 class TaskService:
@@ -543,18 +547,22 @@ class TaskService:
     async def counts(self, principal: Principal) -> TaskCounts:
         return await self._repo.counts(principal.user_id)
 
-    async def filter_options(self, principal: Principal, scope: ListScope) -> TaskFilterOptions:
-        values = await self._repo.filter_values(principal.user_id, scope)
-        profiles = await self._profiles(values.requester_ids)
+    async def filter_options(self, principal: Principal, where: TaskFilter) -> TaskFilterOptions:
+        """筛选项与分面计数，口径见 ``TaskFilterValues``。"""
+
+        values = await self._repo.filter_values(principal.user_id, where)
+        profiles = await self._profiles([option.user_id for option in values.requesters])
         return TaskFilterOptions(
             brands=values.brands,
             cts=values.cts,
             requesters=tuple(
                 sorted(
-                    (profiles[user_id] for user_id in values.requester_ids),
-                    key=lambda profile: (profile.display_name, str(profile.id)),
+                    ((profiles[option.user_id], option.count) for option in values.requesters),
+                    key=lambda pair: (pair[0].display_name, str(pair[0].id)),
                 )
             ),
+            stages=values.stages,
+            total=values.total,
         )
 
     async def people(self, tasks: Iterable[Task]) -> Mapping[uuid.UUID, UserProfile]:

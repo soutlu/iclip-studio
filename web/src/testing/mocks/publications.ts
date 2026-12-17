@@ -116,6 +116,14 @@ export const addMockPublication = (
   return publication
 }
 
+/** 这一版交付是否已发布；需求单的细分状态用，读之前先让到点的记录出结果。 */
+export const mockDeliveryPublished = (deliveryId: string) => {
+  settle(Date.now())
+  return mockPublications.some(
+    (item) => item.status === 'published' && item.deliveryId === deliveryId,
+  )
+}
+
 /** 这一版交付有没有正在发布或已发布的记录；撤回交付的守卫用。 */
 export const mockHasLivePublication = (deliveryId: string) =>
   mockPublications.some((item) => item.status !== 'failed' && item.deliveryId === deliveryId)
