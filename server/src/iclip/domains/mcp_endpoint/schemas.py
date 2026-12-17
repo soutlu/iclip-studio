@@ -41,6 +41,9 @@ class OwnTasks(BaseModel):
 
 
 class NewProduct(BaseModel):
+    # 多传的字段（如产品图）直接拒绝，和 HTTP 建单一致；默认会丢掉它们并照常建单。
+    model_config = ConfigDict(extra="forbid")
+
     # 颜色在入参层不设必填：漏传时由提交校验给出「须为第几款商品选择颜色」，而不是库的通用报错。
     style_no: str
     color: str = ""
