@@ -14,8 +14,18 @@ const image = (name: string, url: string, colorName: string): MockCatalogImage =
   url,
 })
 
-// 演示用的假款号：单色款四张图；多色款三种颜色，黑色里有一张读不到的图。其余款号查不到
+// 演示用的假款号：单色款四张图；多色款三种颜色，黑色里有一张读不到的图。
+// 另给两个演示需求单里的款号配图，新建需求单时品牌和商品图能同时出现。其余款号查不到
 const STYLES: Readonly<Record<string, readonly MockCatalogImage[]>> = {
+  SDLS26012W: [
+    image('sdls26012w-a', apparelImage, 'BEIGE'),
+    image('sdls26012w-b', loafersImage, 'BEIGE'),
+    image('sdls26012w-c', backpackImage, 'OLIVE'),
+  ],
+  SDKB2307W: [
+    image('sdkb2307w-a', loafersImage, 'BLACK'),
+    image('sdkb2307w-b', apparelImage, 'BROWN'),
+  ],
   'DEMO-01': [
     image('demo-01-a', apparelImage, 'BLACK'),
     image('demo-01-b', backpackImage, 'BLACK'),
@@ -44,8 +54,9 @@ export const catalogImageHandlers = [
     await delay()
     const body = (await request.json()) as { styleNo: string; path: string }
     const found = imagesOf(body.styleNo).find((item) => item.path === body.path)
+    // 转存后是本系统的完整地址；需求单只收 http(s) 地址
     return found === undefined
       ? HttpResponse.json({ detail: '该款号下没有这张商品图' }, { status: 404 })
-      : HttpResponse.json({ url: found.url })
+      : HttpResponse.json({ url: new URL(found.url, globalThis.location.origin).href })
   }),
 ]

@@ -46,6 +46,10 @@ const STYLE_SNAPSHOTS: Readonly<Record<string, Pick<MockTaskProduct, 'brand' | '
   NMUMHB2505: { brand: NORTIV8, ct: ct('N8AS', 'Nortiv8') },
 }
 
+/** 款号资料接口给这个款号的品牌与 CT；查不到时两项都为 null。 */
+export const mockStyleFacts = (styleNo: string): Pick<MockTaskProduct, 'brand' | 'ct'> =>
+  STYLE_SNAPSHOTS[styleNo] ?? { brand: null, ct: null }
+
 const snapshotCovers = new Map<string, string>()
 
 /** 给某个款号配一张提交时转存的封面（演示数据用本地图片）。 */
@@ -91,15 +95,11 @@ export const mockTaskProduct = (
 
 /** 按后端提交时的做法带出品牌、CT、封面并生成标题，直接改传入的单。 */
 export const submitMockTask = (task: MockTask, by: MockTaskUser, at = new Date()) => {
-  task.products = task.products.map((item) => {
-    const snapshot = STYLE_SNAPSHOTS[item.styleNo]
-    return {
-      ...item,
-      brand: snapshot?.brand ?? null,
-      ct: snapshot?.ct ?? null,
-      coverUrl: snapshotCovers.get(item.styleNo) ?? null,
-    }
-  })
+  task.products = task.products.map((item) => ({
+    ...item,
+    ...mockStyleFacts(item.styleNo),
+    coverUrl: snapshotCovers.get(item.styleNo) ?? null,
+  }))
   task.status = 'submitted'
   task.submittedAt = at.toISOString()
   task.updatedAt = task.submittedAt

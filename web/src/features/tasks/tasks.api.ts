@@ -1,4 +1,5 @@
 import {
+  skipToken,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -8,6 +9,7 @@ import {
 import type { z } from 'zod'
 import { apiFetch } from '@/shared/api/client'
 import {
+  zCatalogStyleOut,
   zDeleteTaskTasksTaskIdDeleteResponse,
   zListTasksTasksGetQuery,
   zTaskCountsOut,
@@ -172,6 +174,25 @@ export const useTaskOptions = (enabled: boolean) =>
       ),
     queryKey: tasksQueryKeys.options,
     select: (page) => page.items.map((task) => ({ id: task.id, label: taskNameOf(task) })),
+  })
+
+/**
+ * 按款号查品牌（款号由调用方去空格转大写）；`styleNo` 为 null 时不查。查不到、未配置或读取失败都只是没有品牌，
+ * 不重试：本机开发环境默认未配置，每次都是 409。
+ */
+export const useCatalogStyle = (styleNo: string | null) =>
+  useQuery({
+    queryFn:
+      styleNo === null
+        ? skipToken
+        : ({ signal }) =>
+            apiFetch(`/catalog-styles?${new URLSearchParams({ styleNo })}`, zCatalogStyleOut, {
+              fallbackErrorMessage: '读取款号资料失败',
+              signal,
+            }),
+    queryKey: ['catalog-styles', styleNo],
+    retry: false,
+    staleTime: Infinity,
   })
 
 const post = (path: string, fallbackErrorMessage: string, body?: unknown) =>

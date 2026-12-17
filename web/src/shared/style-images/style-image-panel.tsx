@@ -2,13 +2,13 @@ import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction
 import { Button, IconButton } from '@/shared/ui/button'
 import type { ComposerHandle, ComposerPart } from '@/shared/ui/composer'
 import { Input } from '@/shared/ui/field'
-import { StyleColorSwatches, type StyleColorOption } from './style-color-swatches'
+import { StyleColorSwatches } from './style-color-swatches'
 import { StyleImageGrid, type StyleImageTileItem } from './style-image-grid'
 import {
   catalogReadError,
+  colorOptionsOf,
   importCatalogImage,
   useCatalogImages,
-  type CatalogImage,
 } from './style-images.api'
 
 /** 弹层关了再开要回到的样子：款号输入框里的字、查过的款号、选的颜色、量到的图片比例。 */
@@ -37,15 +37,6 @@ const insertedOf = (parts: readonly ComposerPart[]) => {
   return inserted
 }
 
-/** 结果里出现的颜色，按接口顺序；每种颜色取它的第一张图作代表图。 */
-const colorsOf = (images: readonly CatalogImage[]): StyleColorOption[] => {
-  const firstUrls = new Map<string, string>()
-  for (const image of images) {
-    if (!firstUrls.has(image.colorName)) firstUrls.set(image.colorName, image.url)
-  }
-  return [...firstUrls].map(([color, url]) => ({ color, url }))
-}
-
 export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: StyleImagePanelProps) {
   const { color, draft, ratios, styleNo } = memory
   const query = useCatalogImages(styleNo)
@@ -68,7 +59,7 @@ export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: Sty
   }
 
   const images = query.data ?? []
-  const colors = colorsOf(images)
+  const colors = colorOptionsOf(images)
   const shownColor =
     color !== null && colors.some((option) => option.color === color) ? color : colors[0]?.color
   const name = styleNo?.trim() ?? ''

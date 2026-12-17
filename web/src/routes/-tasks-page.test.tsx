@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
+import { PERMISSION } from '@/shared/auth'
 import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
 import {
   ArtifactRegistry,
@@ -274,6 +275,32 @@ describe('需求单列表页', () => {
 
     await user.click(screen.getByRole('button', { name: new RegExp(`^#${t.queued.number} `) }))
     await waitFor(() => expect(router.state.location.search).toEqual({ task: t.queued.id }))
+  })
+
+  it('编辑者有「新建需求」，点开新建弹窗；也有草稿箱与我的交付物', async () => {
+    const t = seed()
+    const { user } = await renderAt('/tasks')
+    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    expect(screen.getByRole('button', { name: /^草稿箱/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /^我的交付物/ })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '新建需求' }))
+    const editor = await screen.findByRole('dialog', { name: '新建需求单' })
+    expect(within(editor).getByRole('textbox', { name: '第 1 款商品的款号' })).toBeVisible()
+  })
+
+  it('只能查看的用户没有「新建需求」、草稿箱与我的交付物，页签照常', async () => {
+    const t = seed()
+    loginAs(mockAuthUser, {
+      permissions: [PERMISSION.agentRead, PERMISSION.tasksRead],
+      roles: ['viewer'],
+    })
+    await renderAt('/tasks')
+    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    expect(screen.getByRole('tablist', { name: '需求单范围' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '新建需求' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^草稿箱/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^我的交付物/ })).toBeNull()
   })
 
   it('地址里的范围与筛选直接生效，认不出的参数忽略', async () => {

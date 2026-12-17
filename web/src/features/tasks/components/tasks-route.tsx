@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
@@ -11,6 +12,7 @@ import {
   type TaskListQuery,
   type TaskScope,
 } from '../tasks.api'
+import { TaskEditorDialog } from './task-editor-dialog'
 import { TaskList } from './task-list'
 import { TaskListToolbar } from './task-list-toolbar'
 import { TaskSearchBox } from './task-search-box'
@@ -29,6 +31,9 @@ export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) 
   const getScrollElement = useCallback(() => scrollRef.current, [])
   const counts = useTaskCounts()
   const query = useTaskList(list)
+  // 查看者只读：不建单，也没有草稿和交付物
+  const canWrite = hasPermission(useUser().data, PERMISSION.tasksWrite)
+  const [creating, setCreating] = useState(false)
   const inView = VIEWS.some((view) => view === list.scope)
   // 换页签或视图时筛选、搜索与排序都回到默认，上一个范围的筛选值在新范围里可能不存在
   const goTo = (scope: TaskScope) => {
@@ -49,8 +54,20 @@ export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) 
           <h1 className="text-headline-lg font-semibold text-on-surface">
             {inView ? TASK_SCOPE_LABELS[list.scope] : '需求单'}
           </h1>
-          <div className="w-full sm:w-72">
-            <TaskSearchBox onSearch={(q) => onListChange({ ...list, q })} value={list.q} />
+          <div className="flex w-full items-center gap-3 sm:w-auto">
+            <div className="min-w-0 flex-1 sm:w-72 sm:flex-none">
+              <TaskSearchBox onSearch={(q) => onListChange({ ...list, q })} value={list.q} />
+            </div>
+            {canWrite ? (
+              <Button
+                className="shrink-0"
+                leadingIcon="add"
+                onClick={() => setCreating(true)}
+                variant="inverted"
+              >
+                新建需求
+              </Button>
+            ) : null}
           </div>
         </header>
 
@@ -117,25 +134,28 @@ export function TasksRoute({ list, onListChange, onOpenTask }: TasksRouteProps) 
           />
         </section>
 
-        <footer className="flex items-center justify-end gap-1 border-t border-hairline py-2">
-          {VIEWS.map((view) => (
-            <Button
-              aria-current={list.scope === view ? 'page' : undefined}
-              className={cn(
-                'font-normal text-on-surface-muted',
-                list.scope === view && 'font-medium text-on-surface',
-              )}
-              key={view}
-              onClick={() => goTo(view)}
-              size="compact"
-              variant="ghost"
-            >
-              {TASK_SCOPE_LABELS[view]}
-              <ScopeCount counts={counts.data} scope={view} />
-            </Button>
-          ))}
-        </footer>
+        {canWrite ? (
+          <footer className="flex items-center justify-end gap-1 border-t border-hairline py-2">
+            {VIEWS.map((view) => (
+              <Button
+                aria-current={list.scope === view ? 'page' : undefined}
+                className={cn(
+                  'font-normal text-on-surface-muted',
+                  list.scope === view && 'font-medium text-on-surface',
+                )}
+                key={view}
+                onClick={() => goTo(view)}
+                size="compact"
+                variant="ghost"
+              >
+                {TASK_SCOPE_LABELS[view]}
+                <ScopeCount counts={counts.data} scope={view} />
+              </Button>
+            ))}
+          </footer>
+        ) : null}
       </div>
+      {canWrite ? <TaskEditorDialog onOpenChange={setCreating} open={creating} /> : null}
     </main>
   )
 }

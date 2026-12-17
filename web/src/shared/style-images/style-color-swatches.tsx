@@ -1,12 +1,7 @@
 import { useState } from 'react'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-
-/** 一种颜色：接口给的颜色名原值，和这个颜色下第一张图的预览地址。 */
-export type StyleColorOption = {
-  readonly color: string
-  readonly url: string
-}
+import type { StyleColorOption } from './style-images.api'
 
 type StyleColorSwatchesProps = {
   options: readonly StyleColorOption[]
