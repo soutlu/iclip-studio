@@ -350,5 +350,12 @@ describe('WholeFilmsRoute', () => {
     await user.click(btn('V1', within(dlg).getByRole('group', { name: '成片版本' })))
     expect(within(dlg).queryByRole('group', { name: '发布情况' })).toBeNull()
     expect(within(dlg).queryByRole('button', { name: '在 TikTok 打开' })).toBeNull()
+
+    // 翻到相邻的交付卡，回到它自己的最新一版
+    await user.click(btn('下一条', dlg))
+    const next = screen.getByRole('dialog', { name: TASK_TITLE })
+    const nextVersions = within(next).getByRole('group', { name: '成片版本' })
+    expect(btn('V5', nextVersions)).toHaveAttribute('aria-pressed', 'true')
+    expect(within(next).getByText(`${unpublished.face.fileName} · 0:15 · 38.6 MB`)).toBeVisible()
   })
 })
