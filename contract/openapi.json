@@ -3517,6 +3517,96 @@
         "title": "DefaultModelsOut",
         "type": "object"
       },
+      "DeliveryFilmCardOut": {
+        "additionalProperties": false,
+        "description": "资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。\n``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，\n同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。",
+        "properties": {
+          "deliveredAt": {
+            "format": "date-time",
+            "title": "Deliveredat",
+            "type": "string"
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "fileName": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "source": {
+            "const": "delivery",
+            "default": "delivery",
+            "title": "Source",
+            "type": "string"
+          },
+          "taskId": {
+            "format": "uuid",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "taskNumber": {
+            "title": "Tasknumber",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "userName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "userName",
+          "taskId",
+          "taskNumber",
+          "url",
+          "fileName",
+          "sizeBytes",
+          "durationMs",
+          "deliveredAt"
+        ],
+        "title": "DeliveryFilmCardOut",
+        "type": "object"
+      },
       "DepartmentOut": {
         "additionalProperties": false,
         "properties": {
@@ -4214,6 +4304,75 @@
           "spendTokens"
         ],
         "title": "ExecutionThresholdsOut",
+        "type": "object"
+      },
+      "ExportFilmCardOut": {
+        "additionalProperties": false,
+        "description": "资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。\n成片没有脚本，不能做同款。",
+        "properties": {
+          "canOpenConversation": {
+            "title": "Canopenconversation",
+            "type": "boolean"
+          },
+          "conversationId": {
+            "format": "uuid",
+            "title": "Conversationid",
+            "type": "string"
+          },
+          "face": {
+            "$ref": "#/components/schemas/WholeFilmVersionOut"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "const": "export",
+            "default": "export",
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "userName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/WholeFilmVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "conversationId",
+          "canOpenConversation",
+          "title",
+          "userName",
+          "face",
+          "versions"
+        ],
+        "title": "ExportFilmCardOut",
         "type": "object"
       },
       "FaceOut": {
@@ -16267,69 +16426,26 @@
         "title": "VideoTransitionIn",
         "type": "object"
       },
-      "WholeFilmCardOut": {
-        "additionalProperties": false,
-        "description": "资料库「成片」的一张卡：一段对话自己的全部导出，不含继承来的。成片没有脚本，不能做同款。",
-        "properties": {
-          "canOpenConversation": {
-            "title": "Canopenconversation",
-            "type": "boolean"
-          },
-          "conversationId": {
-            "format": "uuid",
-            "title": "Conversationid",
-            "type": "string"
-          },
-          "face": {
-            "$ref": "#/components/schemas/WholeFilmVersionOut"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "userName": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/WholeFilmVersionOut"
-            },
-            "title": "Versions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "conversationId",
-          "canOpenConversation",
-          "title",
-          "userName",
-          "face",
-          "versions"
-        ],
-        "title": "WholeFilmCardOut",
-        "type": "object"
-      },
       "WholeFilmCardsOut": {
         "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/WholeFilmCardOut"
+              "discriminator": {
+                "mapping": {
+                  "delivery": "#/components/schemas/DeliveryFilmCardOut",
+                  "export": "#/components/schemas/ExportFilmCardOut"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ExportFilmCardOut"
+                },
+                {
+                  "$ref": "#/components/schemas/DeliveryFilmCardOut"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -23885,7 +24001,7 @@
     },
     "/library/whole-films": {
       "get": {
-        "description": "全站导出的成片，一段对话一张卡，只算这段对话自己的导出；卡面完成得晚的排前面。\n\n每张卡带齐全部版本，没有详情口。``userName`` 筛卡的作者（对话属主）；时间窗\n``[since, until)`` 作用在卡面的完成时刻上；``q`` 按字面包含匹配对话标题。\n``total`` 只在第一页给。",
+        "description": "全站的成片，两种卡按 ``source`` 区分、按时刻混排，晚的排前面。\n\n``export`` 是导出的成片，一段对话一张卡，只算这段对话自己的导出，带齐全部版本，时刻取最新\n一版的完成时刻；``delivery`` 是已交付需求单上传的视频，一个视频一张卡，时刻取交付时刻。\n卡一律以 ``id`` 为键，没有详情口。``userName`` 筛卡的作者（对话属主或需求单制作人）；时间窗\n``[since, until)`` 作用在卡的时刻上；``q`` 按字面包含匹配标题，交付卡还匹配文件名。\n``total`` 只在第一页给。",
         "operationId": "whole_films_library_whole_films_get",
         "parameters": [
           {
@@ -24027,7 +24143,7 @@
     },
     "/library/whole-films/authors": {
       "get": {
-        "description": "成片卡的作者与各自的卡数，多的排前面、同数按名字，不受筛选影响；给按人筛选用。",
+        "description": "成片卡（导出与交付）的作者与各自的卡数，多的排前面、同数按名字，不受筛选影响；给按人筛选用。",
         "operationId": "whole_film_authors_library_whole_films_authors_get",
         "responses": {
           "200": {

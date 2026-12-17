@@ -1,4 +1,4 @@
-export { formatAttachmentSize, formatDimensions, formatDuration } from './attachment-format'
+export { formatDimensions, formatDuration, videoClock, videoMetaText } from './attachment-format'
 export { MediaChipContent, mediaThumbnailUrl } from './media-chip-content'
 export { MediaPreviewCard } from './media-preview-card'
 export { useElapsed } from './use-elapsed'

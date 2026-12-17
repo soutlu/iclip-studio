@@ -20,8 +20,9 @@ from iclip.domains.generation.schemas import (
     OPERATION_RENDER,
     request_to_payload,
 )
-from iclip.domains.library.models import Scope, WholeFilmScope
+from iclip.domains.library.models import Scope, VideoCursor, WholeFilmScope
 from iclip.domains.library.reports_pg import PgLibraryReports
+from iclip.domains.library.repository import ExportFilmCardRow
 from iclip.domains.library.schemas import ShotGroupOut
 from tests.helpers.generation import whole_film_request
 
@@ -73,13 +74,25 @@ async def ids(reports: PgLibraryReports, scope: Scope) -> list[uuid.UUID]:
     return [row.video.id for row in await reports.videos(scope, limit=20, after=None)]
 
 
+async def export_films(
+    reports: PgLibraryReports,
+    scope: WholeFilmScope,
+    *,
+    limit: int = 20,
+    after: VideoCursor | None = None,
+) -> list[ExportFilmCardRow]:
+    """只有导出卡时的成片列表；混进交付卡算失败。"""
+
+    rows = await reports.whole_films(scope, limit=limit, after=after)
+    exported = [row for row in rows if isinstance(row, ExportFilmCardRow)]
+    assert len(exported) == len(rows)
+    return exported
+
+
 async def film_cards(
     reports: PgLibraryReports, scope: WholeFilmScope, *, limit: int = 20
 ) -> list[uuid.UUID]:
-    return [
-        row.card.conversation_id
-        for row in await reports.whole_films(scope, limit=limit, after=None)
-    ]
+    return [row.card.id for row in await export_films(reports, scope, limit=limit)]
 
 
 class Seed:
@@ -522,6 +535,7 @@ __all__ = [
     "Films",
     "Seed",
     "at",
+    "export_films",
     "film_cards",
     "ids",
     "plant_composite",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -110,15 +110,39 @@ class WholeFilmVersionOut(CamelModel):
     user_name: str | None
 
 
-class WholeFilmCardOut(CamelModel):
-    """资料库「成片」的一张卡：一段对话自己的全部导出，不含继承来的。成片没有脚本，不能做同款。"""
+class ExportFilmCardOut(CamelModel):
+    """资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。
+    成片没有脚本，不能做同款。"""
 
+    source: Literal["export"] = "export"
+    id: uuid.UUID
     conversation_id: uuid.UUID
     can_open_conversation: bool
     title: str | None
     user_name: str | None
     face: WholeFilmVersionOut
     versions: list[WholeFilmVersionOut]
+
+
+class DeliveryFilmCardOut(CamelModel):
+    """资料库「成片」里交付的一张卡：已交付需求单上传的一个视频，``id`` 即交付视频 id。
+    ``title`` 是需求单标题，``userName`` 是制作人。``deliveredAt`` 是这个视频交付的时刻，
+    同一次交付的后几个视频依次早 1 微秒，列表倒序时保持上传的先后。"""
+
+    source: Literal["delivery"] = "delivery"
+    id: uuid.UUID
+    title: str | None
+    user_name: str | None
+    task_id: uuid.UUID
+    task_number: int
+    url: str
+    file_name: str
+    size_bytes: int
+    duration_ms: int | None
+    delivered_at: datetime
+
+
+WholeFilmCardOut = Annotated[ExportFilmCardOut | DeliveryFilmCardOut, Field(discriminator="source")]
 
 
 class WholeFilmCardsOut(CamelModel):
@@ -188,6 +212,8 @@ class HitCaseTagsIn(CamelModel):
 
 
 __all__ = [
+    "DeliveryFilmCardOut",
+    "ExportFilmCardOut",
     "FaceOut",
     "HitCaseEntryOut",
     "HitCaseIn",

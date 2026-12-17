@@ -79,7 +79,7 @@ def create_library_router(service: LibraryService, hit_cases: HitCaseService) ->
     async def whole_film_authors(
         _: Annotated[Principal, require_permission("generation:read")],
     ) -> LibraryAuthorsOut:
-        """成片卡的作者与各自的卡数，多的排前面、同数按名字，不受筛选影响；给按人筛选用。"""
+        """成片卡（导出与交付）的作者与各自的卡数，多的排前面、同数按名字，不受筛选影响；给按人筛选用。"""
 
         return await service.whole_film_authors()
 
@@ -93,10 +93,12 @@ def create_library_router(service: LibraryService, hit_cases: HitCaseService) ->
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         cursor: str | None = None,
     ) -> WholeFilmCardsOut:
-        """全站导出的成片，一段对话一张卡，只算这段对话自己的导出；卡面完成得晚的排前面。
+        """全站的成片，两种卡按 ``source`` 区分、按时刻混排，晚的排前面。
 
-        每张卡带齐全部版本，没有详情口。``userName`` 筛卡的作者（对话属主）；时间窗
-        ``[since, until)`` 作用在卡面的完成时刻上；``q`` 按字面包含匹配对话标题。
+        ``export`` 是导出的成片，一段对话一张卡，只算这段对话自己的导出，带齐全部版本，时刻取最新
+        一版的完成时刻；``delivery`` 是已交付需求单上传的视频，一个视频一张卡，时刻取交付时刻。
+        卡一律以 ``id`` 为键，没有详情口。``userName`` 筛卡的作者（对话属主或需求单制作人）；时间窗
+        ``[since, until)`` 作用在卡的时刻上；``q`` 按字面包含匹配标题，交付卡还匹配文件名。
         ``total`` 只在第一页给。
         """
 

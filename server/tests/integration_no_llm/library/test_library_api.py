@@ -257,6 +257,8 @@ async def test_whole_film_cards_versions_visibility_and_authors(
     assert (as_owner["total"], as_owner["nextCursor"]) == (1, None)
     card = as_owner["items"][0]
     assert set(card) == {
+        "source",
+        "id",
         "conversationId",
         "canOpenConversation",
         "title",
@@ -264,6 +266,7 @@ async def test_whole_film_cards_versions_visibility_and_authors(
         "face",
         "versions",
     }
+    assert (card["source"], card["id"]) == ("export", str(nora_conv))
     assert (
         card["conversationId"],
         card["title"],

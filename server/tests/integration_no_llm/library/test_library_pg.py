@@ -38,6 +38,7 @@ from tests.helpers.library import (
     Films,
     Seed,
     at,
+    export_films,
     film_cards,
     ids,
     plant_composite,
@@ -256,7 +257,7 @@ class TestReadOnlyLibrary:
         self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
     ) -> None:
         seed, films = shared
-        rows = await ro_reports.whole_films(WholeFilmScope(), limit=20, after=None)
+        rows = await export_films(ro_reports, WholeFilmScope())
         assert [
             (row.card.conversation_id, [version.job_id for version in row.card.versions])
             for row in rows
@@ -285,12 +286,13 @@ class TestReadOnlyLibrary:
         assert await film_cards(ro_reports, WholeFilmScope(q="滑板")) == [seed.c2]
         assert await ro_reports.count_whole_films(WholeFilmScope(user_name=LENA)) == 2
 
-        first = await ro_reports.whole_films(WholeFilmScope(), limit=2, after=None)
+        first = await export_films(ro_reports, WholeFilmScope(), limit=2)
         last = first[-1].card
-        second = await ro_reports.whole_films(
+        second = await export_films(
+            ro_reports,
             WholeFilmScope(),
             limit=10,
-            after=VideoCursor(at=last.face.finished_at, video_id=last.conversation_id),
+            after=VideoCursor(at=last.face.finished_at, video_id=last.id),
         )
         assert [row.card.conversation_id for row in first] == [seed.c1, seed.c4]
         assert [row.card.conversation_id for row in second] == [seed.c2]
@@ -335,7 +337,7 @@ async def test_non_card_exclusions_and_deleted_conversation_retention(
     before_c4 = shape(await reports.groups_of(seed.c4))
     before_films = [
         (row.card.conversation_id, [version.job_id for version in row.card.versions])
-        for row in await reports.whole_films(WholeFilmScope(), limit=20, after=None)
+        for row in await export_films(reports, WholeFilmScope())
     ]
     trial_loose, only_trials = uuid.uuid4(), uuid.uuid4()
     subtitles = [uuid.uuid4(), uuid.uuid4()]
@@ -451,7 +453,7 @@ async def test_non_card_exclusions_and_deleted_conversation_retention(
     assert c2_card is not None and c2_card.video.face.job_id == seed.e
     assert [
         (row.card.conversation_id, [v.job_id for v in row.card.versions])
-        for row in await reports.whole_films(WholeFilmScope(), limit=20, after=None)
+        for row in await export_films(reports, WholeFilmScope())
     ] == [(seed.c5, [film_in_c5]), *before_films]
 
     # Deleting source conversation retains video and whole-film cards & fork groups
@@ -468,7 +470,7 @@ async def test_non_card_exclusions_and_deleted_conversation_retention(
         source is not None and source.conversation_deleted and source.video.title == "春夏凉鞋合集"
     )
     assert fork is not None and not fork.conversation_deleted
-    film_rows = await reports.whole_films(WholeFilmScope(), limit=20, after=None)
+    film_rows = await export_films(reports, WholeFilmScope())
     c1_film = next(row for row in film_rows if row.card.conversation_id == seed.c1)
     assert c1_film.conversation_deleted and len(c1_film.card.versions) == 3
 

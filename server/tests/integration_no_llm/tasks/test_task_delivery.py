@@ -10,10 +10,8 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.generation import MemoryObjectStore
-from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
-from tests.helpers.runtime_backed import build_backed_app
+from tests.helpers.task_deliveries import build_uploads_app, upload_file
 from tests.helpers.tasks import URL, People, act, people_of, producing
 
 NOTHING = "请上传视频或填写交付链接"
@@ -28,45 +26,13 @@ def bucket() -> MemoryObjectStore:
 async def uploads_app(
     base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, bucket: MemoryObjectStore
 ) -> FastAPI:
-    for name, value in OBJECT_STORE_KEYS.items():
-        monkeypatch.setenv(name, value)
-    return build_backed_app(
-        make_runtime_config(object_store=TEST_OBJECT_STORE),
-        engine=engine,
-        object_store=bucket,
-        credential_probe=KeyCheckingProbe({GOOD_KEY}),
-    )
+    return build_uploads_app(engine, monkeypatch, bucket)
 
 
 @pytest.fixture
 async def people(uploads_app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
     async with people_of(uploads_app, pg_url) as found:
         yield found
-
-
-async def _upload(
-    client: httpx.AsyncClient,
-    bucket: MemoryObjectStore,
-    content: bytes,
-    *,
-    content_type: str = "video/mp4",
-    ext: str = "mp4",
-) -> dict[str, Any]:
-    """直传一个文件并确认，交回台账里的那条。内容各不相同，免得视频按 MD5 去重。"""
-
-    signed = await client.post(
-        "/uploads/sign", json={"contentType": content_type, "width": 1200, "height": 1600}
-    )
-    assert signed.status_code == 200, signed.text
-    upload_id = signed.json()["uploadId"]
-    await bucket.put_public_object(
-        object_key=f"iclip/agent/uploads/{upload_id}.{ext}",
-        content=content,
-        content_type=content_type,
-    )
-    confirmed = await client.post(f"/uploads/{upload_id}/confirm")
-    assert confirmed.status_code == 200, confirmed.text
-    return confirmed.json()
 
 
 async def _deliver(client: httpx.AsyncClient, task_id: str, body: dict[str, Any]) -> httpx.Response:
@@ -89,8 +55,10 @@ async def test_delivered_videos_are_read_back_in_detail_and_lists(
     people: People, bucket: MemoryObjectStore
 ) -> None:
     task = await producing(people.creator, people.producer)
-    first = await _upload(people.producer, bucket, b"first-cut" * 10)
-    second = await _upload(people.producer, bucket, b"second-cut", content_type="video/quicktime")
+    first = await upload_file(people.producer, bucket, b"first-cut" * 10)
+    second = await upload_file(
+        people.producer, bucket, b"second-cut", content_type="video/quicktime"
+    )
 
     response = await _deliver(
         people.producer,
@@ -154,9 +122,11 @@ async def test_only_own_video_uploads_can_be_delivered(
     people: People, bucket: MemoryObjectStore, engine: AsyncEngine
 ) -> None:
     task = await producing(people.creator, people.producer)
-    mine = await _upload(people.producer, bucket, b"mine")
-    theirs = await _upload(people.stranger, bucket, b"theirs")
-    image = await _upload(people.producer, bucket, b"image", content_type="image/png", ext="png")
+    mine = await upload_file(people.producer, bucket, b"mine")
+    theirs = await upload_file(people.stranger, bucket, b"theirs")
+    image = await upload_file(
+        people.producer, bucket, b"image", content_type="image/png", ext="png"
+    )
     for unusable in (theirs["id"], image["id"], str(uuid.uuid4())):
         response = await _deliver(
             people.producer,
@@ -182,7 +152,7 @@ async def test_withdrawing_a_delivery_clears_videos_and_link(
     people: People, bucket: MemoryObjectStore, engine: AsyncEngine
 ) -> None:
     task = await producing(people.creator, people.producer)
-    upload = await _upload(people.producer, bucket, b"cut")
+    upload = await upload_file(people.producer, bucket, b"cut")
     delivered = await act(
         people.producer,
         task["id"],

@@ -17,8 +17,10 @@ from iclip.domains.library.models import (
     VideoCursor,
     WholeFilmScope,
 )
-from iclip.domains.library.repository import CardRow, WholeFilmCardRow
+from iclip.domains.library.repository import CardRow, ExportFilmCardRow, WholeFilmCardRow
 from iclip.domains.library.schemas import (
+    DeliveryFilmCardOut,
+    ExportFilmCardOut,
     FaceOut,
     HitCaseEntryOut,
     HitCaseOut,
@@ -29,7 +31,6 @@ from iclip.domains.library.schemas import (
     ShotGroupOut,
     TakeOut,
     VersionOut,
-    WholeFilmCardOut,
     WholeFilmVersionOut,
 )
 from iclip.domains.tagging.public import (
@@ -297,43 +298,61 @@ ORDER BY n DESC, f.user_name""",
 _WHOLE_FILM: Final = """g.kind = 'whole_film' AND g.status = 'completed'
       AND (g.output ->> 'url') IS NOT NULL"""
 
+_EXPORT: Final = "export"
+_DELIVERY: Final = "delivery"
+
+# 成片卡两种来源混排：导出一段对话一张，时刻取最新一版的完成时刻；交付一个视频一张，时刻取交付时刻。
+# 同一次交付的几个视频时刻相同，各减去「位置」微秒，倒序排出来就是上传时的先后，翻页游标仍是 (时刻, id)。
+# file_name 只有交付卡有，给 q 匹配用。
 _FILM_CARDS: Final = f"""
 WITH film_cards AS (
-    SELECT c.id, c.title, c.owner_user_id AS conversation_owner,
-           c.deleted_at IS NOT NULL AS conversation_deleted,
-           u.username AS user_name, max(g.finished_at) AS face_finished_at
+    SELECT '{_EXPORT}' AS source, c.id, c.title, u.username AS user_name,
+           CAST(NULL AS text) AS file_name, max(g.finished_at) AS at
     FROM iclip.generation_jobs g
     JOIN iclip.conversations c ON c.id = g.conversation_id
     JOIN iclip.users u ON u.id = c.owner_user_id
     WHERE {_WHOLE_FILM}
     GROUP BY c.id, u.id
+    UNION ALL
+    SELECT '{_DELIVERY}', v.id, t.title, u.username, v.file_name,
+           v.created_at - v.position * interval '1 microsecond'
+    FROM iclip.task_delivery_videos v
+    JOIN iclip.tasks t ON t.id = v.task_id
+    LEFT JOIN iclip.users u ON u.id = t.producer_user_id
+    WHERE t.status = 'delivered'
 )"""
 
 _FILM_FILTER: Final = r"""
 WHERE (CAST(:user_name AS text) IS NULL OR f.user_name = CAST(:user_name AS text))
-  AND (CAST(:since AS timestamptz) IS NULL OR f.face_finished_at >= CAST(:since AS timestamptz))
-  AND (CAST(:until AS timestamptz) IS NULL OR f.face_finished_at < CAST(:until AS timestamptz))
-  AND (CAST(:pattern AS text) IS NULL OR f.title ILIKE CAST(:pattern AS text) ESCAPE '\')"""
+  AND (CAST(:since AS timestamptz) IS NULL OR f.at >= CAST(:since AS timestamptz))
+  AND (CAST(:until AS timestamptz) IS NULL OR f.at < CAST(:until AS timestamptz))
+  AND (CAST(:pattern AS text) IS NULL
+       OR f.title ILIKE CAST(:pattern AS text) ESCAPE '\'
+       OR f.file_name ILIKE CAST(:pattern AS text) ESCAPE '\')"""
 
+# 一页一次查完：导出卡每一版一行，交付卡一行。
 _WHOLE_FILMS: Final = text(
     _FILM_CARDS
     + f""",
 page AS (
     SELECT f.* FROM film_cards f{_FILM_FILTER}
       AND (CAST(:after_at AS timestamptz) IS NULL
-           OR (f.face_finished_at, f.id)
-              < (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid)))
-    ORDER BY f.face_finished_at DESC, f.id DESC
+           OR (f.at, f.id) < (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid)))
+    ORDER BY f.at DESC, f.id DESC
     LIMIT :limit
 )
-SELECT p.id AS conversation_id, p.title, p.conversation_owner, p.conversation_deleted,
-       p.user_name, g.id AS job_id, (g.output ->> 'url') AS output_url, g.finished_at,
-       vu.username AS version_user_name
+SELECT p.source, p.id, p.title, p.user_name, p.at,
+       c.owner_user_id AS conversation_owner, c.deleted_at IS NOT NULL AS conversation_deleted,
+       g.id AS job_id, (g.output ->> 'url') AS output_url, g.finished_at,
+       vu.username AS version_user_name,
+       v.task_id, t.number AS task_number, v.url, v.file_name, v.size_bytes, v.duration_ms
 FROM page p
-JOIN iclip.generation_jobs g ON g.conversation_id = p.id
-JOIN iclip.users vu ON vu.id = g.owner_user_id
-WHERE {_WHOLE_FILM}
-ORDER BY p.face_finished_at DESC, p.id DESC, g.finished_at, g.id"""
+LEFT JOIN iclip.conversations c ON p.source = '{_EXPORT}' AND c.id = p.id
+LEFT JOIN iclip.generation_jobs g ON g.conversation_id = c.id AND {_WHOLE_FILM}
+LEFT JOIN iclip.users vu ON vu.id = g.owner_user_id
+LEFT JOIN iclip.task_delivery_videos v ON p.source = '{_DELIVERY}' AND v.id = p.id
+LEFT JOIN iclip.tasks t ON t.id = v.task_id
+ORDER BY p.at DESC, p.id DESC, g.finished_at, g.id"""
 )
 
 _COUNT_WHOLE_FILMS: Final = text(
@@ -563,31 +582,49 @@ def _film_scope_params(scope: WholeFilmScope) -> dict[str, Any]:
     }
 
 
+def _film_card_of(head: RowMapping, versions: list[WholeFilmVersionOut]) -> WholeFilmCardRow:
+    if head["source"] == _DELIVERY:
+        return DeliveryFilmCardOut(
+            id=head["id"],
+            title=head["title"],
+            user_name=head["user_name"],
+            task_id=head["task_id"],
+            task_number=head["task_number"],
+            url=head["url"],
+            file_name=head["file_name"],
+            size_bytes=head["size_bytes"],
+            duration_ms=head["duration_ms"],
+            delivered_at=head["at"],
+        )
+    return ExportFilmCardRow(
+        card=ExportFilmCardOut(
+            id=head["id"],
+            conversation_id=head["id"],
+            can_open_conversation=False,
+            title=head["title"],
+            user_name=head["user_name"],
+            face=versions[-1],
+            versions=versions,
+        ),
+        conversation_owner=head["conversation_owner"],
+        conversation_deleted=bool(head["conversation_deleted"]),
+    )
+
+
 def _film_cards_of(rows: Sequence[RowMapping]) -> list[WholeFilmCardRow]:
     cards: dict[uuid.UUID, tuple[RowMapping, list[WholeFilmVersionOut]]] = {}
     for row in rows:
-        version = WholeFilmVersionOut(
-            job_id=row["job_id"],
-            output_url=row["output_url"],
-            finished_at=row["finished_at"],
-            user_name=row["version_user_name"],
-        )
-        cards.setdefault(row["conversation_id"], (row, []))[1].append(version)
-    return [
-        WholeFilmCardRow(
-            card=WholeFilmCardOut(
-                conversation_id=head["conversation_id"],
-                can_open_conversation=False,
-                title=head["title"],
-                user_name=head["user_name"],
-                face=versions[-1],
-                versions=versions,
-            ),
-            conversation_owner=head["conversation_owner"],
-            conversation_deleted=bool(head["conversation_deleted"]),
-        )
-        for head, versions in cards.values()
-    ]
+        versions = cards.setdefault(row["id"], (row, []))[1]
+        if row["job_id"] is not None:
+            versions.append(
+                WholeFilmVersionOut(
+                    job_id=row["job_id"],
+                    output_url=row["output_url"],
+                    finished_at=row["finished_at"],
+                    user_name=row["version_user_name"],
+                )
+            )
+    return [_film_card_of(head, versions) for head, versions in cards.values()]
 
 
 def _hit_case_of(row: RowMapping) -> HitCaseOut:
