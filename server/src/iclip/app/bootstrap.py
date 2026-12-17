@@ -156,8 +156,9 @@ from iclip.domains.products.service import (
     CatalogStyleService,
     StyleSnapshotService,
 )
+from iclip.domains.publishing.buffer import BufferClient
 from iclip.domains.publishing.infra_sql import SqlPublicationRepository
-from iclip.domains.publishing.module import build_publishing_module
+from iclip.domains.publishing.module import PublishingSetup, build_publishing_module
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -394,6 +395,7 @@ def build_app(
     product_catalog_engine: AsyncEngine | None = None,
     catalog_images_transport: httpx.AsyncBaseTransport | None = None,
     catalog_style_transport: httpx.AsyncBaseTransport | None = None,
+    buffer_transport: httpx.AsyncBaseTransport | None = None,
     reference_breakdowns: VideoBreakdowns | None = None,
     library_tagger: Tagger | None = None,
     final_cut_translator: FinalCutTranslator | None = None,
@@ -572,7 +574,11 @@ def build_app(
     reference_lookup = SqlReferenceLookup(active_engine)
 
     connector: procrastinate.BaseConnector | None = None
-    if settings.media_generation is not None or settings.iclip_studio is not None:
+    if (
+        settings.media_generation is not None
+        or settings.iclip_studio is not None
+        or settings.buffer is not None
+    ):
         connector = (
             queue_connector
             if queue_connector is not None
@@ -743,8 +749,17 @@ def build_app(
         uploads=None if uploads is None else TaskDeliveryUploads(uploads.service),
         published=TaskPublishedDeliveries(publication_repo),
     )
+    buffer_client: BufferClient | None = None
+    publishing_setup: PublishingSetup | None = None
+    if settings.buffer is not None:
+        if connector is None:
+            raise RuntimeError("Buffer 取数已启用但队列连接器未初始化")
+        buffer_client = BufferClient(settings.buffer.api_key, transport=buffer_transport)
+        publishing_setup = PublishingSetup(buffer=buffer_client, connector=connector)
+    else:
+        _logger.warning("未配置 Buffer，已发布帖子的数据不会自动更新", requires="buffer 配置段")
     publishing = build_publishing_module(
-        publication_repo, delivery_task_of=tasks.service.delivery_task
+        publication_repo, delivery_task_of=tasks.service.delivery_task, setup=publishing_setup
     )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:
@@ -841,9 +856,13 @@ def build_app(
                     references.queue.start()
                 if tagging.queue is not None:
                     tagging.queue.start()
+                if publishing.queue is not None:
+                    publishing.queue.start()
                 try:
                     yield
                 finally:
+                    if publishing.queue is not None:
+                        await publishing.queue.stop()
                     if tagging.queue is not None:
                         await tagging.queue.stop()
                     if references.queue is not None:
@@ -864,6 +883,8 @@ def build_app(
                 await catalog_image_client.aclose()
             if catalog_style_client is not None:
                 await catalog_style_client.aclose()
+            if buffer_client is not None:
+                await buffer_client.aclose()
             await public_fetcher.aclose()
             if owns_catalog_engine and catalog_engine is not None:
                 await catalog_engine.dispose()

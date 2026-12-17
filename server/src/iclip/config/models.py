@@ -103,6 +103,10 @@ class ProductCatalogEnv(EnvSettings):
     database_url: RequiredEnv = Field(validation_alias=PRODUCT_CATALOG_DATABASE_URL_ENV)
 
 
+class BufferEnv(EnvSettings):
+    api_key: RequiredEnv = Field(validation_alias="BUFFER_API_KEY")
+
+
 class RuntimeInternalEnv(EnvSettings):
     token: RequiredEnv = Field(validation_alias="RUNTIME_INTERNAL_TOKEN")
 
@@ -326,6 +330,10 @@ class CatalogStyleSection(ConfigSection):
         return _http_address(value, "catalog_style.url")
 
 
+class BufferSection(ConfigSection):
+    """配置此段即每小时向 Buffer 读取已发布帖子的数据；密钥取自环境变量 ``BUFFER_API_KEY``。"""
+
+
 class FinalCutSection(ConfigSection):
     render_url: NonEmptyText | None = None
     preview_origin: NonEmptyText | None = None
@@ -374,6 +382,7 @@ class RuntimeConfig(BaseSettings):
     product_catalog: ProductCatalogSection | None = None
     catalog_images: CatalogImagesSection | None = None
     catalog_style: CatalogStyleSection | None = None
+    buffer: BufferSection | None = None
     final_cut: FinalCutSection = FinalCutSection()
     model_groups: dict[str, ModelGroupSection] | None = None
     runtime: RuntimeServiceSection
@@ -548,6 +557,11 @@ class ResolvedCatalogStyle:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedBuffer:
+    api_key: str
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedFinalCutRender:
     url: str
 
@@ -574,6 +588,7 @@ class ResolvedSettings:
     product_catalog: ResolvedProductCatalog | None
     catalog_images: ResolvedCatalogImages | None
     catalog_style: ResolvedCatalogStyle | None
+    buffer: ResolvedBuffer | None
     final_cut_render: ResolvedFinalCutRender | None
     final_cut_preview_origin: str | None
     runtime_internal_token: str
@@ -867,6 +882,9 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
         catalog_style=None
         if config.catalog_style is None
         else ResolvedCatalogStyle(url=config.catalog_style.url),
+        buffer=None
+        if config.buffer is None
+        else ResolvedBuffer(api_key=_from_env(BufferEnv).api_key),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,
             object_store_on=object_store is not None,

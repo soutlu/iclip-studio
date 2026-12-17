@@ -139,7 +139,7 @@ def test_routers_never_trust_client_identity_params() -> None:
 
 
 def test_queues_never_auto_retry_unconditional_submissions() -> None:
-    for domain in ("references", "tagging"):
+    for domain in ("references", "tagging", "publishing"):
         queue_path = SRC / "domains" / domain / "queue.py"
         tree = ast.parse(queue_path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):

@@ -120,6 +120,9 @@ catalog_images:
 catalog_style:
   url: https://placeholder.invalid/catalog-style
 
+# 配置此段即每小时从 Buffer 读取近 30 天已发布帖子的数据并存为每日快照；须在 .env 中设置 BUFFER_API_KEY。
+buffer: {}
+
 final_cut:
   # 配置后即启用成片导出（转发至该地址的渲染服务）；须同时配置 object_store 与 media_generation。
   render_url: https://placeholder.invalid/render

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 
 from iclip.domains.publishing.models import MetricSnapshot, Publication
@@ -22,6 +23,10 @@ class PublicationRepository(Protocol):
         self, delivery_ids: Sequence[uuid.UUID]
     ) -> tuple[Publication, ...]:
         """按创建时间排。"""
+        ...
+
+    async def list_published_since(self, since: datetime) -> tuple[Publication, ...]:
+        """已发布、有帖子 id、发布时刻不早于 ``since`` 的记录，按创建时间排。"""
         ...
 
     async def any_live(self, delivery_ids: Sequence[uuid.UUID]) -> bool:

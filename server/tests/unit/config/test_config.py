@@ -67,6 +67,7 @@ def test_optional_features_are_off_when_their_sections_are_absent(
                 minimal.product_catalog,
                 minimal.catalog_images,
                 minimal.catalog_style,
+                minimal.buffer,
                 minimal.final_cut_render,
                 minimal.final_cut_preview_origin,
             )
@@ -402,6 +403,26 @@ def test_a_product_catalog_url_without_its_section_fails_startup(
     monkeypatch.setenv("PRODUCT_CATALOG_DATABASE_URL", "postgresql+asyncpg://pdm.test/pdm")
     with pytest.raises(RuntimeError, match=r"PRODUCT_CATALOG_DATABASE_URL.*product_catalog: \{\}"):
         resolve_settings(cfg)
+
+
+def test_the_buffer_section_turns_it_on_and_needs_its_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
+    buffer_cfg = load_runtime_config(write(tmp_path, VALID + "\nbuffer: {}\n"))
+    with pytest.raises(ValidationError, match="BUFFER_API_KEY"):
+        resolve_settings(buffer_cfg)
+    monkeypatch.setenv("BUFFER_API_KEY", " buffer-test-key ")
+    settings = resolve_settings(buffer_cfg)
+    assert settings.buffer is not None and settings.buffer.api_key == "buffer-test-key"
+
+
+def test_without_the_buffer_section_its_api_key_is_not_read(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
+    monkeypatch.setenv("BUFFER_API_KEY", "buffer-test-key")
+    assert resolve_settings(cfg).buffer is None
 
 
 @pytest.mark.parametrize(

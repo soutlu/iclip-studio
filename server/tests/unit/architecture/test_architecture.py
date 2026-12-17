@@ -58,6 +58,8 @@ FRAMEWORK_FENCES: dict[tuple[str, ...], tuple[str, ...]] = {
         "domains/references/module.py",
         "domains/tagging/queue.py",
         "domains/tagging/module.py",
+        "domains/publishing/queue.py",
+        "domains/publishing/module.py",
         "app/",
     ),
 }

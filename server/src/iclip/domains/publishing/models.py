@@ -46,6 +46,9 @@ ADDITIVE_METRICS: Final[tuple[str, ...]] = (
 METRICS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
 """快照归到哪一天按这个时区算。"""
 
+METRICS_REFRESH_DAYS: Final = 30
+"""发布后这么多天内的帖子才定时读取数据。"""
+
 MetricValues = Mapping[str, int | float]
 
 
@@ -130,6 +133,7 @@ __all__ = [
     "ADDITIVE_METRICS",
     "COUNT_METRICS",
     "LIVE_STATUSES",
+    "METRICS_REFRESH_DAYS",
     "METRICS_TIMEZONE",
     "METRIC_KEYS",
     "PUBLICATION_STATUSES",
