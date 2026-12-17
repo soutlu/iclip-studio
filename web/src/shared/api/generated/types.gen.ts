@@ -1581,6 +1581,9 @@ export type ConversationRename = {
  * ConversationTaskIn
  *
  * 把这段对话记在某张需求单下，或者摘掉（给 ``null``）。理由同上，单独一个端点。
+ *
+ * 只有进行中需求单的制作人可以挂：需求单不存在或看不到答 422，不是制作人答 403，已不在进行中答 409。
+ * 摘掉始终允许。
  */
 export type ConversationTaskIn = {
   /**
@@ -6437,40 +6440,176 @@ export type TakeOut = {
 }
 
 /**
+ * TaskBrandOut
+ */
+export type TaskBrandOut = {
+  /**
+   * Id
+   */
+  id: number
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
+ * TaskCountsOut
+ *
+ * 各范围的需求单数，不受筛选与搜索影响。
+ */
+export type TaskCountsOut = {
+  /**
+   * All
+   */
+  all: number
+  /**
+   * Claimed
+   */
+  claimed: number
+  /**
+   * Deliveries
+   */
+  deliveries: number
+  /**
+   * Drafts
+   */
+  drafts: number
+  /**
+   * Mine
+   */
+  mine: number
+  /**
+   * Queue
+   */
+  queue: number
+}
+
+/**
  * TaskCreateIn
  *
- * 创建需求单；输入形状与整体更新一致，另可指定 id 与落单状态。
+ * 建一张需求单。
  *
- * ``id`` 由调用方铸：机器链路要在服务端答复之前就用这个 id 把自己的记录串起来，
- * 重发同一个 id 不会多出第二张单。``status`` 只在创建时可选，之后按状态机流转
- * （见 ``TaskService``）；两项都只属于创建，整体覆盖的 PUT 不接受它们。
+ * ``id`` 由调用方生成，重发同一个 id 不会多出第二张单。``submit`` 为真时建完直接提交；``userName``
+ * 只在持有代人权限的 API Key 下生效。
  */
 export type TaskCreateIn = {
+  /**
+   * Country
+   */
+  country?: string
   /**
    * Deadline
    */
   deadline?: string | null
   /**
+   * Deliverytype
+   */
+  deliveryType: 'finished_video' | 'raw_footage' | 'remix' | 're_edit'
+  /**
+   * Description
+   */
+  description?: string
+  /**
+   * Durationseconds
+   */
+  durationSeconds?: number | null
+  /**
    * Id
    */
-  id?: string | null
-  inputs: TaskInputsInput
+  id: string
   /**
-   * Priority
+   * Platform
    */
-  priority?: number
+  platform?: string | null
   /**
-   * Status
+   * Productionmethod
    */
-  status?: 'draft' | 'published'
+  productionMethod: 'ai' | 'live'
   /**
-   * Title
+   * Products
    */
-  title: string
+  products: Array<TaskProductIn>
+  /**
+   * Referenceurls
+   */
+  referenceUrls?: Array<string>
+  /**
+   * Submit
+   */
+  submit?: boolean
   /**
    * Username
    */
   userName?: string | null
+}
+
+/**
+ * TaskCtOut
+ */
+export type TaskCtOut = {
+  /**
+   * Code
+   */
+  code: string
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
+ * TaskDeliverIn
+ */
+export type TaskDeliverIn = {
+  /**
+   * Deliveryurl
+   */
+  deliveryUrl: string
+}
+
+/**
+ * TaskDraftIn
+ *
+ * 需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。
+ */
+export type TaskDraftIn = {
+  /**
+   * Country
+   */
+  country?: string
+  /**
+   * Deadline
+   */
+  deadline?: string | null
+  /**
+   * Deliverytype
+   */
+  deliveryType: 'finished_video' | 'raw_footage' | 'remix' | 're_edit'
+  /**
+   * Description
+   */
+  description?: string
+  /**
+   * Durationseconds
+   */
+  durationSeconds?: number | null
+  /**
+   * Platform
+   */
+  platform?: string | null
+  /**
+   * Productionmethod
+   */
+  productionMethod: 'ai' | 'live'
+  /**
+   * Products
+   */
+  products: Array<TaskProductIn>
+  /**
+   * Referenceurls
+   */
+  referenceUrls?: Array<string>
 }
 
 /**
@@ -6481,218 +6620,206 @@ export type TaskEnvelope = {
 }
 
 /**
- * TaskIn
- *
- * 建一张需求单，或整体覆盖一张已有的。
- *
- * 创建与更新用同一个形状：更新就是整体覆盖（PUT），不做字段级的局部合并——局部合并
- * 在「哪些字段发布后冻结」这种规则面前很难说清楚「没传」到底是不改还是清空。
+ * TaskEventOut
  */
-export type TaskIn = {
+export type TaskEventOut = {
   /**
-   * Deadline
+   * At
    */
-  deadline?: string | null
-  inputs: TaskInputsInput
+  at: string
   /**
-   * Priority
+   * Kind
    */
-  priority?: number
-  /**
-   * Title
-   */
-  title: string
+  kind: 'saved' | 'submitted' | 'claimed' | 'delivered' | 'withdrawn'
+  user: TaskUserOut
 }
 
 /**
- * TaskInputs
+ * TaskFilterOptionsOut
  *
- * 唯一的创作需求结构，HTTP 与 JSONB 均使用 snake_case。
+ * 某个范围内出现过的品牌、CT 与下单人。
  */
-export type TaskInputsInput = {
+export type TaskFilterOptionsOut = {
   /**
-   * Creative Requirement
+   * Brands
    */
-  creative_requirement?: string
+  brands: Array<TaskBrandOut>
   /**
-   * Products
+   * Cts
    */
-  products: Array<TaskProductInput>
-  reference_image_oss_urls?: TaskReferenceImagesInput
+  cts: Array<TaskCtOut>
   /**
-   * Reference Video Oss Url
+   * Requesters
    */
-  reference_video_oss_url?: string | null
-  video_spec?: TaskVideoSpecInput
+  requesters: Array<TaskUserOut>
 }
 
 /**
- * TaskInputs
+ * TaskImagesIn
  *
- * 唯一的创作需求结构，HTTP 与 JSONB 均使用 snake_case。
+ * 一款商品的全部产品图，整组替换；可以为空。
  */
-export type TaskInputsOutput = {
+export type TaskImagesIn = {
   /**
-   * Creative Requirement
+   * Imageurls
    */
-  creative_requirement: string
+  imageUrls: Array<string>
+}
+
+/**
+ * TaskListOut
+ *
+ * 一页需求单；``nextCursor`` 为空即没有更多。按 ``ids`` 取时不分页，``nextCursor`` 恒为空。
+ */
+export type TaskListOut = {
   /**
-   * Products
+   * Items
    */
-  products: Array<TaskProductOutput>
-  reference_image_oss_urls: TaskReferenceImagesOutput
+  items: Array<TaskOut>
   /**
-   * Reference Video Oss Url
+   * Nextcursor
    */
-  reference_video_oss_url: string | null
-  video_spec: TaskVideoSpecOutput
+  nextCursor: string | null
 }
 
 /**
  * TaskOut
+ *
+ * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
  */
 export type TaskOut = {
   /**
-   * Assigneeuserids
+   * Claimedat
    */
-  assigneeUserIds?: Array<string>
+  claimedAt: string | null
+  /**
+   * Country
+   */
+  country: string
   /**
    * Createdat
    */
   createdAt: string
-  /**
-   * Creatoruserid
-   */
-  creatorUserId: string
+  creator: TaskUserOut
   /**
    * Deadline
    */
   deadline: string | null
   /**
+   * Deliveredat
+   */
+  deliveredAt: string | null
+  /**
+   * Deliverytype
+   */
+  deliveryType: 'finished_video' | 'raw_footage' | 'remix' | 're_edit'
+  /**
+   * Deliveryurl
+   */
+  deliveryUrl: string | null
+  /**
+   * Description
+   */
+  description: string
+  /**
+   * Durationseconds
+   */
+  durationSeconds: number | null
+  /**
+   * Events
+   */
+  events: Array<TaskEventOut>
+  /**
    * Id
    */
   id: string
-  inputs: TaskInputsOutput
   /**
-   * Priority
+   * Number
    */
-  priority: number
+  number: number
+  /**
+   * Platform
+   */
+  platform: string | null
+  producer: TaskUserOut | null
+  /**
+   * Productionmethod
+   */
+  productionMethod: 'ai' | 'live'
+  /**
+   * Products
+   */
+  products: Array<TaskProductOut>
+  /**
+   * Referenceurls
+   */
+  referenceUrls: Array<string>
   /**
    * Status
    */
-  status: 'draft' | 'published' | 'confirmed' | 'withdrawn'
+  status: 'draft' | 'submitted' | 'producing' | 'delivered' | 'withdrawn'
+  /**
+   * Submittedat
+   */
+  submittedAt: string | null
   /**
    * Title
    */
-  title: string
+  title: string | null
   /**
    * Updatedat
    */
   updatedAt: string
+  /**
+   * Withdrawnat
+   */
+  withdrawnAt: string | null
 }
 
 /**
- * TaskProduct
+ * TaskProductIn
  *
- * 需求单里的一款商品，由调用方明确提供名称、属性和素材。
+ * 一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。
  */
-export type TaskProductInput = {
+export type TaskProductIn = {
   /**
-   * Brand
+   * Color
    */
-  brand?: string
+  color?: string
   /**
-   * Category
+   * Imageurls
    */
-  category?: string
+  imageUrls?: Array<string>
   /**
-   * Color Name
+   * Styleno
    */
-  color_name?: string
-  /**
-   * Image Oss Urls
-   */
-  image_oss_urls?: Array<string>
-  /**
-   * Name
-   */
-  name?: string
-  /**
-   * Style No
-   */
-  style_no: string
+  styleNo: string
 }
 
 /**
- * TaskProduct
+ * TaskProductOut
  *
- * 需求单里的一款商品，由调用方明确提供名称、属性和素材。
+ * ``coverUrl``：第一张产品图；没有产品图时取提交时从商品图库转存的封面；都没有为空。
  */
-export type TaskProductOutput = {
+export type TaskProductOut = {
+  brand: TaskBrandOut | null
   /**
-   * Brand
+   * Color
    */
-  brand: string
+  color: string
   /**
-   * Category
+   * Coverurl
    */
-  category: string
+  coverUrl: string | null
+  ct: TaskCtOut | null
   /**
-   * Color Name
+   * Imageurls
    */
-  color_name: string
+  imageUrls: Array<string>
   /**
-   * Image Oss Urls
+   * Styleno
    */
-  image_oss_urls: Array<string>
-  /**
-   * Name
-   */
-  name: string
-  /**
-   * Style No
-   */
-  style_no: string
-}
-
-/**
- * TaskReferenceImages
- *
- * 按用途分类的参考图片，不推断素材所属类别。
- */
-export type TaskReferenceImagesInput = {
-  /**
-   * Model
-   */
-  model?: Array<string>
-  /**
-   * Outfit
-   */
-  outfit?: Array<string>
-  /**
-   * Prop
-   */
-  prop?: Array<string>
-}
-
-/**
- * TaskReferenceImages
- *
- * 按用途分类的参考图片，不推断素材所属类别。
- */
-export type TaskReferenceImagesOutput = {
-  /**
-   * Model
-   */
-  model: Array<string>
-  /**
-   * Outfit
-   */
-  outfit: Array<string>
-  /**
-   * Prop
-   */
-  prop: Array<string>
+  styleNo: string
 }
 
 /**
@@ -6707,87 +6834,25 @@ export type TaskUpsertOp = {
 }
 
 /**
- * TaskVideoSpec
- *
- * 视频创作规格；草稿允许尚未确定的参数留空。
+ * TaskUserOut
  */
-export type TaskVideoSpecInput = {
+export type TaskUserOut = {
   /**
-   * Aspect Ratio
+   * Avatarurl
    */
-  aspect_ratio?: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' | '21:9' | null
+  avatarUrl: string | null
   /**
-   * Content Type
+   * Departments
    */
-  content_type?: string
+  departments: Array<string>
   /**
-   * Duration Seconds
+   * Id
    */
-  duration_seconds?: number | null
+  id: string
   /**
-   * Platform
+   * Name
    */
-  platform?: string
-  /**
-   * Resolution
-   */
-  resolution?: string
-  /**
-   * Video Type
-   */
-  video_type?: string
-}
-
-/**
- * TaskVideoSpec
- *
- * 视频创作规格；草稿允许尚未确定的参数留空。
- */
-export type TaskVideoSpecOutput = {
-  /**
-   * Aspect Ratio
-   */
-  aspect_ratio: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' | '21:9' | null
-  /**
-   * Content Type
-   */
-  content_type: string
-  /**
-   * Duration Seconds
-   */
-  duration_seconds: number | null
-  /**
-   * Platform
-   */
-  platform: string
-  /**
-   * Resolution
-   */
-  resolution: string
-  /**
-   * Video Type
-   */
-  video_type: string
-}
-
-/**
- * TasksPageOut
- *
- * 一页需求单。``nextCursor`` 为空即没有更多了；``total`` 是当前筛选下一共几张，不随翻页变。
- */
-export type TasksPageOut = {
-  /**
-   * Items
-   */
-  items: Array<TaskOut>
-  /**
-   * Nextcursor
-   */
-  nextCursor: string | null
-  /**
-   * Total
-   */
-  total: number
+  name: string
 }
 
 /**
@@ -14406,9 +14471,33 @@ export type ListTasksTasksGetData = {
   path?: never
   query?: {
     /**
+     * Scope
+     */
+    scope?: 'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries' | null
+    /**
+     * Brandid
+     */
+    brandId?: number | null
+    /**
+     * Ctcode
+     */
+    ctCode?: string | null
+    /**
+     * Requester
+     */
+    requester?: string | null
+    /**
      * Status
      */
-    status?: 'draft' | 'published' | 'confirmed' | 'withdrawn' | null
+    status?: 'submitted' | 'producing' | 'delivered' | 'withdrawn' | null
+    /**
+     * Q
+     */
+    q?: string | null
+    /**
+     * Sort
+     */
+    sort?: 'new' | 'old' | 'due' | null
     /**
      * Ids
      */
@@ -14421,10 +14510,6 @@ export type ListTasksTasksGetData = {
      * Cursor
      */
     cursor?: string | null
-    /**
-     * Claimedby
-     */
-    claimedBy?: string | null
   }
   url: '/tasks'
 }
@@ -14442,7 +14527,7 @@ export type ListTasksTasksGetResponses = {
   /**
    * Successful Response
    */
-  200: TasksPageOut
+  200: TaskListOut
 }
 
 export type ListTasksTasksGetResponse = ListTasksTasksGetResponses[keyof ListTasksTasksGetResponses]
@@ -14465,6 +14550,10 @@ export type CreateTaskTasksPostError = CreateTaskTasksPostErrors[keyof CreateTas
 
 export type CreateTaskTasksPostResponses = {
   /**
+   * 同一 id 重发，返回已有的需求单
+   */
+  200: TaskEnvelope
+  /**
    * Successful Response
    */
   201: TaskEnvelope
@@ -14472,6 +14561,55 @@ export type CreateTaskTasksPostResponses = {
 
 export type CreateTaskTasksPostResponse =
   CreateTaskTasksPostResponses[keyof CreateTaskTasksPostResponses]
+
+export type CountTasksTasksCountsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/tasks/counts'
+}
+
+export type CountTasksTasksCountsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskCountsOut
+}
+
+export type CountTasksTasksCountsGetResponse =
+  CountTasksTasksCountsGetResponses[keyof CountTasksTasksCountsGetResponses]
+
+export type TaskFilterOptionsTasksFilterOptionsGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Scope
+     */
+    scope?: 'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries'
+  }
+  url: '/tasks/filter-options'
+}
+
+export type TaskFilterOptionsTasksFilterOptionsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type TaskFilterOptionsTasksFilterOptionsGetError =
+  TaskFilterOptionsTasksFilterOptionsGetErrors[keyof TaskFilterOptionsTasksFilterOptionsGetErrors]
+
+export type TaskFilterOptionsTasksFilterOptionsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskFilterOptionsOut
+}
+
+export type TaskFilterOptionsTasksFilterOptionsGetResponse =
+  TaskFilterOptionsTasksFilterOptionsGetResponses[keyof TaskFilterOptionsTasksFilterOptionsGetResponses]
 
 export type DeleteTaskTasksTaskIdDeleteData = {
   body?: never
@@ -14538,7 +14676,7 @@ export type GetTaskTasksTaskIdGetResponse =
   GetTaskTasksTaskIdGetResponses[keyof GetTaskTasksTaskIdGetResponses]
 
 export type SaveTaskTasksTaskIdPutData = {
-  body: TaskIn
+  body: TaskDraftIn
   path: {
     /**
      * Task Id
@@ -14569,7 +14707,7 @@ export type SaveTaskTasksTaskIdPutResponses = {
 export type SaveTaskTasksTaskIdPutResponse =
   SaveTaskTasksTaskIdPutResponses[keyof SaveTaskTasksTaskIdPutResponses]
 
-export type ConfirmTaskTasksTaskIdConfirmPostData = {
+export type ClaimTaskTasksTaskIdClaimPostData = {
   body?: never
   path: {
     /**
@@ -14578,30 +14716,98 @@ export type ConfirmTaskTasksTaskIdConfirmPostData = {
     task_id: string
   }
   query?: never
-  url: '/tasks/{task_id}/confirm'
+  url: '/tasks/{task_id}/claim'
 }
 
-export type ConfirmTaskTasksTaskIdConfirmPostErrors = {
+export type ClaimTaskTasksTaskIdClaimPostErrors = {
   /**
    * Validation Error
    */
   422: HttpValidationError
 }
 
-export type ConfirmTaskTasksTaskIdConfirmPostError =
-  ConfirmTaskTasksTaskIdConfirmPostErrors[keyof ConfirmTaskTasksTaskIdConfirmPostErrors]
+export type ClaimTaskTasksTaskIdClaimPostError =
+  ClaimTaskTasksTaskIdClaimPostErrors[keyof ClaimTaskTasksTaskIdClaimPostErrors]
 
-export type ConfirmTaskTasksTaskIdConfirmPostResponses = {
+export type ClaimTaskTasksTaskIdClaimPostResponses = {
   /**
    * Successful Response
    */
   200: TaskEnvelope
 }
 
-export type ConfirmTaskTasksTaskIdConfirmPostResponse =
-  ConfirmTaskTasksTaskIdConfirmPostResponses[keyof ConfirmTaskTasksTaskIdConfirmPostResponses]
+export type ClaimTaskTasksTaskIdClaimPostResponse =
+  ClaimTaskTasksTaskIdClaimPostResponses[keyof ClaimTaskTasksTaskIdClaimPostResponses]
 
-export type PublishTaskTasksTaskIdPublishPostData = {
+export type DeliverTaskTasksTaskIdDeliverPostData = {
+  body: TaskDeliverIn
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/deliver'
+}
+
+export type DeliverTaskTasksTaskIdDeliverPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type DeliverTaskTasksTaskIdDeliverPostError =
+  DeliverTaskTasksTaskIdDeliverPostErrors[keyof DeliverTaskTasksTaskIdDeliverPostErrors]
+
+export type DeliverTaskTasksTaskIdDeliverPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type DeliverTaskTasksTaskIdDeliverPostResponse =
+  DeliverTaskTasksTaskIdDeliverPostResponses[keyof DeliverTaskTasksTaskIdDeliverPostResponses]
+
+export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutData = {
+  body: TaskImagesIn
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+    /**
+     * Position
+     */
+    position: number
+  }
+  query?: never
+  url: '/tasks/{task_id}/products/{position}/images'
+}
+
+export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutError =
+  ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutErrors[keyof ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutErrors]
+
+export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse =
+  ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses[keyof ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses]
+
+export type SubmitTaskTasksTaskIdSubmitPostData = {
   body?: never
   path: {
     /**
@@ -14610,28 +14816,60 @@ export type PublishTaskTasksTaskIdPublishPostData = {
     task_id: string
   }
   query?: never
-  url: '/tasks/{task_id}/publish'
+  url: '/tasks/{task_id}/submit'
 }
 
-export type PublishTaskTasksTaskIdPublishPostErrors = {
+export type SubmitTaskTasksTaskIdSubmitPostErrors = {
   /**
    * Validation Error
    */
   422: HttpValidationError
 }
 
-export type PublishTaskTasksTaskIdPublishPostError =
-  PublishTaskTasksTaskIdPublishPostErrors[keyof PublishTaskTasksTaskIdPublishPostErrors]
+export type SubmitTaskTasksTaskIdSubmitPostError =
+  SubmitTaskTasksTaskIdSubmitPostErrors[keyof SubmitTaskTasksTaskIdSubmitPostErrors]
 
-export type PublishTaskTasksTaskIdPublishPostResponses = {
+export type SubmitTaskTasksTaskIdSubmitPostResponses = {
   /**
    * Successful Response
    */
   200: TaskEnvelope
 }
 
-export type PublishTaskTasksTaskIdPublishPostResponse =
-  PublishTaskTasksTaskIdPublishPostResponses[keyof PublishTaskTasksTaskIdPublishPostResponses]
+export type SubmitTaskTasksTaskIdSubmitPostResponse =
+  SubmitTaskTasksTaskIdSubmitPostResponses[keyof SubmitTaskTasksTaskIdSubmitPostResponses]
+
+export type UnclaimTaskTasksTaskIdUnclaimPostData = {
+  body?: never
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/unclaim'
+}
+
+export type UnclaimTaskTasksTaskIdUnclaimPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UnclaimTaskTasksTaskIdUnclaimPostError =
+  UnclaimTaskTasksTaskIdUnclaimPostErrors[keyof UnclaimTaskTasksTaskIdUnclaimPostErrors]
+
+export type UnclaimTaskTasksTaskIdUnclaimPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type UnclaimTaskTasksTaskIdUnclaimPostResponse =
+  UnclaimTaskTasksTaskIdUnclaimPostResponses[keyof UnclaimTaskTasksTaskIdUnclaimPostResponses]
 
 export type WithdrawTaskTasksTaskIdWithdrawPostData = {
   body?: never
@@ -14664,6 +14902,38 @@ export type WithdrawTaskTasksTaskIdWithdrawPostResponses = {
 
 export type WithdrawTaskTasksTaskIdWithdrawPostResponse =
   WithdrawTaskTasksTaskIdWithdrawPostResponses[keyof WithdrawTaskTasksTaskIdWithdrawPostResponses]
+
+export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostData = {
+  body?: never
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/withdraw-delivery'
+}
+
+export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostError =
+  WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostErrors[keyof WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostErrors]
+
+export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostResponse =
+  WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostResponses[keyof WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostResponses]
 
 export type RecordEventTrackingEventsPostData = {
   body: TrackingEventIn

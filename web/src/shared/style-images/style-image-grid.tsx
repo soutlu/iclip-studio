@@ -72,6 +72,8 @@ type StyleImageGridProps = {
   onMeasured: (found: ReadonlyMap<string, number>) => void
   inserted: (path: string) => boolean
   onToggle: (item: StyleImageTileItem) => void
+  /** 已经选满：没选的图不可点。 */
+  full?: boolean
 }
 
 /**
@@ -79,6 +81,7 @@ type StyleImageGridProps = {
  * 区域有最大高度，超出在内部滚动。
  */
 export function StyleImageGrid({
+  full = false,
   inserted,
   items,
   onMeasured,
@@ -113,6 +116,7 @@ export function StyleImageGrid({
           <StyleImageTile
             animated={animated}
             box={layout.boxes[index]}
+            full={full}
             inserted={inserted(item.path)}
             item={item}
             key={item.path}
@@ -132,6 +136,7 @@ type StyleImageTileProps = {
   animated: boolean
   measured: boolean
   inserted: boolean
+  full: boolean
   watch: WatchImage
   onToggle: (item: StyleImageTileItem) => void
 }
@@ -139,6 +144,7 @@ type StyleImageTileProps = {
 function StyleImageTile({
   animated,
   box,
+  full,
   inserted,
   item,
   measured,
@@ -157,6 +163,7 @@ function StyleImageTile({
   )
   const failed = state === 'failed'
   const loaded = state === 'loaded'
+  const blocked = full && !inserted
 
   return (
     <button
@@ -164,9 +171,10 @@ function StyleImageTile({
       aria-pressed={inserted}
       className={cn(
         'absolute flex ui-state cursor-pointer rounded-sm p-1.5 ui-focus disabled:cursor-not-allowed',
+        blocked && 'opacity-40',
         animated && 'transition-[top,left,width,height] ui-motion-m',
       )}
-      disabled={failed}
+      disabled={failed || blocked}
       onClick={() => onToggle(item)}
       // 点格子不抢走款号输入框的焦点（同 search-list 的选项）
       onPointerDown={(event) => {

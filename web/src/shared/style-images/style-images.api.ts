@@ -9,6 +9,25 @@ import {
 
 export type CatalogImage = z.output<typeof zCatalogImageOut>
 
+/** 一种颜色：接口给的颜色名原值，和这个颜色下第一张图的预览地址。 */
+export type StyleColorOption = {
+  readonly color: string
+  readonly url: string
+}
+
+// 接口给的颜色名多是全大写，显示时按空格或连字符分词、首字母大写：DARK BROWN → Dark Brown
+export const colorDisplayName = (color: string) =>
+  color.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (head) => head.toUpperCase())
+
+/** 结果里出现的颜色，按接口顺序；每种颜色取它的第一张图作代表图。 */
+export const colorOptionsOf = (images: readonly CatalogImage[]): StyleColorOption[] => {
+  const firstUrls = new Map<string, string>()
+  for (const image of images) {
+    if (!firstUrls.has(image.colorName)) firstUrls.set(image.colorName, image.url)
+  }
+  return [...firstUrls].map(([color, url]) => ({ color, url }))
+}
+
 const READ_FAILED = '商品图读取失败'
 
 // 签名地址 15 分钟失效：结果只在 10 分钟内复用，过了就重新查

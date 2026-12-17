@@ -11,7 +11,7 @@ from typing import Any, Literal, Protocol
 import structlog
 from iclip_video.film_view import FilmImagePrompt, FilmTextEdit, FilmView
 
-from iclip.common.errors import NotFound, PermissionDenied, ValidationFailed
+from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from iclip.common.final_cut import (
     MAIN_FILE,
     PROJECT_DIR,
@@ -150,9 +150,11 @@ class ListCollections(Protocol):
     async def __call__(self, owner: uuid.UUID, *, limit: int) -> Sequence[CollectionInfo]: ...
 
 
-ClaimTask = Callable[[uuid.UUID, uuid.UUID], Awaitable[None]]
-
-TaskExists = Callable[[uuid.UUID], Awaitable[bool]]
+TaskAttachVerdict = Callable[
+    [uuid.UUID, uuid.UUID], Awaitable[Literal["ok", "missing", "forbidden", "closed"]]
+]
+"""``(user_id, task_id)``：该用户能否把对话挂到这张需求单。``missing`` 不存在或看不到；``forbidden`` 不是
+制作人；``closed`` 是制作人但需求单已不在进行中。"""
 
 CollectionExists = Callable[[uuid.UUID], Awaitable[bool]]
 
@@ -351,8 +353,7 @@ class ConversationService:
         previews: AgentPreviewStore,
         runtime: RuntimeSessions,
         list_collections: ListCollections,
-        claim_task: ClaimTask,
-        task_exists: TaskExists,
+        task_attach_verdict: TaskAttachVerdict,
         collection_exists: CollectionExists,
         list_derived_files: ListDerivedFiles,
         read_derived_file: ReadDerivedFile,
@@ -380,8 +381,7 @@ class ConversationService:
         self._same_style_source = same_style_source
         self._announce_row = announce_row
         self._announce_deleted = announce_deleted
-        self._claim_task = claim_task
-        self._task_exists = task_exists
+        self._task_attach_verdict = task_attach_verdict
         self._collection_exists = collection_exists
         self._activities_of = activities_of
         self._busy_conversation_ids = busy_conversation_ids
@@ -683,7 +683,9 @@ class ConversationService:
         new_id = conversation_id or uuid.uuid4()
         async with self._row_lock(new_id):
             if not (conversation_id is not None and await self._id_taken(conversation_id)):
-                await self._require_attribution(task_id=task_id, collection_id=collection_id)
+                await self._require_attribution(
+                    principal.user_id, task_id=task_id, collection_id=collection_id
+                )
                 source_owner = (
                     None if same_as is None else await self._same_as_owner(principal, same_as)
                 )
@@ -710,8 +712,6 @@ class ConversationService:
             )
             if created:
                 await self._broadcast_row("created", conversation)
-        if conversation.task_id is not None:
-            await self._claim_task(conversation.task_id, conversation.owner_user_id)
         return conversation, created
 
     async def _id_taken(self, conversation_id: uuid.UUID) -> bool:
@@ -722,12 +722,23 @@ class ConversationService:
         return True
 
     async def _require_attribution(
-        self, *, task_id: uuid.UUID | None, collection_id: uuid.UUID | None
+        self, owner: uuid.UUID, *, task_id: uuid.UUID | None, collection_id: uuid.UUID | None
     ) -> None:
-        if task_id is not None and not await self._task_exists(task_id):
-            raise ValidationFailed(MISSING_TASK)
+        if task_id is not None:
+            await self._require_task_attachable(owner, task_id)
         if collection_id is not None and not await self._collection_exists(collection_id):
             raise ValidationFailed(MISSING_COLLECTION)
+
+    async def _require_task_attachable(self, owner: uuid.UUID, task_id: uuid.UUID) -> None:
+        match await self._task_attach_verdict(owner, task_id):
+            case "missing":
+                raise ValidationFailed(MISSING_TASK)
+            case "forbidden":
+                raise PermissionDenied("只有需求单的制作人可以挂对话")
+            case "closed":
+                raise Conflict("需求单已不在进行中，不能再挂对话")
+            case "ok":
+                return
 
     async def _same_as_owner(self, principal: Principal, source_id: uuid.UUID) -> uuid.UUID:
         if not principal.has("generation:read"):
@@ -767,7 +778,9 @@ class ConversationService:
         collection_id: uuid.UUID | None = None,
     ) -> Conversation:
         source = await self._readable(principal, source_id)
-        await self._require_attribution(task_id=None, collection_id=collection_id)
+        await self._require_attribution(
+            principal.user_id, task_id=None, collection_id=collection_id
+        )
         target_id = uuid.uuid4()
         now = datetime.now(UTC)
         await self._runtime.fork(
@@ -954,13 +967,16 @@ class ConversationService:
     async def set_task(
         self, principal: Principal, conversation_id: uuid.UUID, *, task_id: uuid.UUID | None
     ) -> Conversation:
+        """挂到需求单或解除（``task_id`` 为空）。挂单要求调用者是进行中需求单的制作人；解除始终允许。"""
+
         async with self._row_lock(conversation_id):
+            if task_id is not None:
+                await self._repo.get(conversation_id, owner=principal.user_id)
+                await self._require_task_attachable(principal.user_id, task_id)
             conversation = await self._repo.set_task(
                 conversation_id, owner=principal.user_id, task_id=task_id
             )
             await self._broadcast_row("updated", conversation)
-        if conversation.task_id is not None:
-            await self._claim_task(conversation.task_id, conversation.owner_user_id)
         return conversation
 
     async def set_completed(
@@ -1058,7 +1074,6 @@ __all__ = [
     "AnnounceConversationRow",
     "AuditPage",
     "BusyConversationIds",
-    "ClaimTask",
     "CollectionExists",
     "CollectionInfo",
     "ConversationFilm",
@@ -1077,7 +1092,7 @@ __all__ = [
     "SameStyleFiles",
     "Sidebar",
     "SidebarGroup",
-    "TaskExists",
+    "TaskAttachVerdict",
     "VideoProgressOf",
     "WholeFilmExports",
     "WorkspaceDocumentValidator",

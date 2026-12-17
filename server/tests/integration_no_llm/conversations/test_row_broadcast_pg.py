@@ -9,22 +9,21 @@ from typing import Any, Literal, NoReturn, cast
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.common.errors import NotFound
+from iclip.common.errors import Conflict, NotFound
 from iclip.domains.conversations.infra_sql import SqlConversationRepository
 from iclip.domains.conversations.models import ConversationActivity
 from iclip.domains.conversations.repository import AgentPreviewStore
 from iclip.domains.conversations.service import (
     ActivitiesOf,
-    ClaimTask,
     ConversationService,
     GenerateTitle,
     SameStyleFiles,
+    TaskAttachVerdict,
 )
 from iclip.domains.identity.public import Principal
-from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.film import UnusedFilmPage
 from tests.helpers.fork_lineage import make_user
-from tests.helpers.tasks import make_task
+from tests.helpers.tasks import insert_task
 
 
 @dataclass
@@ -49,20 +48,16 @@ class _Announced:
         self.titles.append((owner, conversation_id, title))
 
 
-class _ClaimDown(Exception):
-    pass
-
-
 @dataclass
-class _FlakyClaims:
-    failures: int = 1
-    owners: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+class _Verdicts:
+    answers: dict[uuid.UUID, Literal["ok", "missing", "forbidden", "closed"]]
+    asked: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
 
-    async def __call__(self, task_id: uuid.UUID, user_id: uuid.UUID) -> None:
-        if self.failures > 0:
-            self.failures -= 1
-            raise _ClaimDown("认领时连接被重置")
-        self.owners[task_id] = user_id
+    async def __call__(
+        self, user_id: uuid.UUID, task_id: uuid.UUID
+    ) -> Literal["ok", "missing", "forbidden", "closed"]:
+        self.asked.append((user_id, task_id))
+        return self.answers[task_id]
 
 
 def _untouched(*_: object, **__: object) -> NoReturn:
@@ -128,7 +123,7 @@ def _build(
     engine: AsyncEngine,
     announced: _Announced,
     *,
-    claim_task: ClaimTask = _untouched,
+    task_attach_verdict: TaskAttachVerdict = _untouched,
     activities_of: ActivitiesOf = _idle,
     generate_title: GenerateTitle = _untouched,
 ) -> ConversationService:
@@ -137,8 +132,7 @@ def _build(
         previews=cast("AgentPreviewStore", object()),
         runtime=_OpensSessions(),
         list_collections=_untouched,
-        claim_task=claim_task,
-        task_exists=_exists,
+        task_attach_verdict=task_attach_verdict,
         collection_exists=_exists,
         list_derived_files=_untouched,
         read_derived_file=_untouched,
@@ -162,42 +156,44 @@ def _build(
 
 async def test_replayed_create_set_task_and_completion_guards(engine: AsyncEngine) -> None:
     owner = _owner(await make_user(engine))
-    tasks = SqlTaskRepository(engine)
-    first_task, _ = await tasks.create_if_absent(make_task(creator_user_id=owner.user_id))
-    second_task, _ = await tasks.create_if_absent(make_task(creator_user_id=owner.user_id))
+    requester = await make_user(engine)
+    async with engine.begin() as conn:
+        first_task, second_task, closed_task = [
+            await insert_task(conn, creator=requester, status=status, producer=owner.user_id)
+            for status in ("producing", "producing", "delivered")
+        ]
     announced = _Announced()
-    claims = _FlakyClaims()
-    service = _build(engine, announced, claim_task=claims)
+    verdicts = _Verdicts({first_task: "ok", second_task: "ok", closed_task: "closed"})
+    service = _build(engine, announced, task_attach_verdict=verdicts)
     conversation_id = uuid.uuid4()
 
-    with pytest.raises(_ClaimDown):
-        await service.create(
-            owner,
-            agent_id="storyboard",
-            conversation_id=conversation_id,
-            task_id=first_task.id,
-        )
+    created, fresh = await service.create(
+        owner, agent_id="storyboard", conversation_id=conversation_id, task_id=first_task
+    )
+    assert (created.task_id, fresh) == (first_task, True)
     assert [(kind, sent_for) for kind, _, sent_for, _ in announced.rows] == [
         ("created", conversation_id)
     ]
 
+    # A replay returns the stored row without re-checking the task or re-broadcasting
     replayed, fresh = await service.create(
         owner, agent_id="storyboard", conversation_id=conversation_id
     )
-    assert (replayed.id, replayed.task_id, fresh) == (conversation_id, first_task.id, False)
-    assert claims.owners == {first_task.id: owner.user_id}
+    assert (replayed.id, replayed.task_id, fresh) == (conversation_id, first_task, False)
+    assert verdicts.asked == [(owner.user_id, first_task)]
     assert len(announced.rows) == 1
 
-    claims.failures = 1
-    with pytest.raises(_ClaimDown):
-        await service.set_task(owner, conversation_id, task_id=second_task.id)
+    await service.set_task(owner, conversation_id, task_id=second_task)
     assert (announced.rows[-1][0], announced.rows[-1][3]["taskId"]) == (
         "updated",
-        str(second_task.id),
+        str(second_task),
     )
 
-    await service.set_task(owner, conversation_id, task_id=second_task.id)
-    assert claims.owners[second_task.id] == owner.user_id
+    # A refused attachment neither writes nor broadcasts
+    with pytest.raises(Conflict):
+        await service.set_task(owner, conversation_id, task_id=closed_task)
+    assert len(announced.rows) == 2
+    assert (await service.set_task(owner, conversation_id, task_id=None)).task_id is None
 
     # Completion clear & missing-conversation guards
     await service.set_completed(owner, conversation_id, completed=True)

@@ -76,9 +76,10 @@ class Seed:
             for task_id, title in ((self.task, "夏季连衣裙"), (self.stuck_task, "卡住的单")):
                 await conn.execute(
                     text(
-                        "INSERT INTO iclip.tasks (id, title, status, priority, creator_user_id,"
-                        " inputs, created_at, updated_at)"
-                        " VALUES (:id, :title, 'draft', 0, :creator, '{}'::jsonb, :at, :at)"
+                        "INSERT INTO iclip.tasks (id, title, status, creator_user_id,"
+                        " delivery_type, production_method, created_at, updated_at)"
+                        " VALUES (:id, :title, 'submitted', :creator, 'finished_video', 'ai',"
+                        " :at, :at)"
                     ),
                     {"id": task_id, "title": title, "creator": self.sara, "at": ago(days=3)},
                 )

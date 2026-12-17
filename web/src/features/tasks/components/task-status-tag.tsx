@@ -1,50 +1,16 @@
-import { cva } from 'class-variance-authority'
 import { Tag } from '@/shared/ui/tag'
-import type { Task } from '../tasks.api'
+import { TASK_STATUS_LABELS } from '../task-labels'
+import type { TaskStatus } from '../tasks.api'
 
-const STATUS_LABEL: Record<Task['status'], string> = {
-  confirmed: '进行中',
-  draft: '草稿',
-  published: '待认领',
-  withdrawn: '已撤回',
-}
-
-const STATUS_VARIANT: Record<Task['status'], 'soft' | 'running' | 'success' | 'error'> = {
-  confirmed: 'success',
+// 绿色只留给「生成」，状态只用中性与琥珀区分；已交付、已撤回都已结束，同为淡色
+const STATUS_VARIANT = {
   draft: 'soft',
-  published: 'running',
-  withdrawn: 'error',
-}
+  submitted: 'running',
+  producing: 'solid',
+  delivered: 'soft',
+  withdrawn: 'soft',
+} as const satisfies Record<TaskStatus, 'soft' | 'running' | 'solid'>
 
-const statusDotVariants = cva('inline-flex items-center gap-2 text-body-sm font-medium', {
-  variants: {
-    variant: {
-      soft: 'text-on-surface-variant',
-      running: 'text-warning',
-      success: 'text-primary',
-      error: 'text-error',
-    },
-  },
-})
-
-export function TaskStatusTag({
-  appearance = 'tag',
-  status,
-}: {
-  appearance?: 'tag' | 'dot'
-  status: Task['status']
-}) {
-  const label = STATUS_LABEL[status]
-  const variant = STATUS_VARIANT[status]
-
-  if (appearance === 'dot') {
-    return (
-      <span className={statusDotVariants({ variant })}>
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-current" />
-        {label}
-      </span>
-    )
-  }
-
-  return <Tag variant={variant}>{label}</Tag>
+export function TaskStatusTag({ status }: { status: TaskStatus }) {
+  return <Tag variant={STATUS_VARIANT[status]}>{TASK_STATUS_LABELS[status]}</Tag>
 }

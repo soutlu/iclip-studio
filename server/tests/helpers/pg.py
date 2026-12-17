@@ -22,7 +22,7 @@ APP_TABLES = (
     "iclip.agent_previews",
     "iclip.collections",
     "iclip.tasks",
-    "iclip.task_assignees",
+    "iclip.task_products",
     "iclip.generation_jobs",
     "iclip.group_video_models",
     "iclip.media_uploads",

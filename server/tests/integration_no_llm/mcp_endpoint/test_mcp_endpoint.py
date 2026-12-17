@@ -219,9 +219,13 @@ async def test_granted_client_lists_only_own_tasks_and_refresh_rotates(
         await login_as_editor(alice, migrated_pg, username="alice")
         await set_display_name_in_db(migrated_pg, "alice@example.com", "张三")
         await login_as_editor(bob, migrated_pg, username="bob")
-        for owner, title in ((alice, "张三的第一张"), (alice, "张三的第二张"), (bob, "李四的单")):
-            created = await task_api.create(owner, title=title)
-            assert created.status_code == 201, created.text
+        draft = await task_api.drafted(alice)
+        queued = await task_api.submitted(alice)
+        in_progress = await task_api.producing(alice, bob)
+        done = await task_api.delivered(alice, bob)
+        withdrawn = await task_api.act(alice, (await task_api.submitted(alice))["id"], "withdraw")
+        # alice 认领了 bob 的单：她是制作人但不是下单人，不在她的列表里
+        await task_api.act(alice, (await task_api.submitted(bob))["id"], "claim")
 
         client_id = await _register(site)
         _, challenge = _pkce()
@@ -254,8 +258,21 @@ async def test_granted_client_lists_only_own_tasks_and_refresh_rotates(
         for modern in (False, True):
             listed = _listed(await _call_list_tasks(site, granted["access_token"], modern=modern))
             assert listed["account"] == "张三"
-            assert [task["title"] for task in listed["tasks"]] == ["张三的第二张", "张三的第一张"]
-            assert {task["status"] for task in listed["tasks"]} == {"草稿"}
+            assert [(task["id"], task["status"]) for task in listed["tasks"]] == [
+                (withdrawn["id"], "已撤回"),
+                (done["id"], "已交付"),
+                (in_progress["id"], "进行中"),
+                (queued["id"], "待认领"),
+                (draft["id"], "草稿"),
+            ]
+            newest = listed["tasks"][0]
+            assert set(newest) == {"id", "number", "title", "status", "deadline", "created_at"}
+            assert (newest["number"], newest["title"], newest["deadline"]) == (
+                withdrawn["number"],
+                withdrawn["title"],
+                withdrawn["deadline"],
+            )
+            assert listed["tasks"][-1]["title"] is None
 
         refresh = {"grant_type": "refresh_token", "client_id": granted["client_id"]}
         rotated = await site.post(

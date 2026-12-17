@@ -1,15 +1,26 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
+from collections.abc import Collection, Sequence
 from typing import Final, Protocol
+
+import structlog
 
 from iclip.common.errors import Conflict, NotFound, ValidationFailed
 from iclip.domains.identity.public import Principal
-from iclip.domains.products.catalog_images import CatalogImage
-from iclip.domains.products.catalog_style import CatalogStyle
+from iclip.domains.products.catalog_images import CatalogImage, CatalogImagesUnavailable
+from iclip.domains.products.catalog_style import CatalogStyle, CatalogStyleUnavailable
+from iclip.domains.products.models import StyleSnapshot
+
+_logger = structlog.stdlib.get_logger(__name__)
 
 # 商品图转存的上传编号按图片路径算：全局一份、不分用户，同一张图转存多少次都是同一条上传记录。
 CATALOG_IMAGE_NAMESPACE: Final = uuid.UUID("5b0f6d1e-8a43-4c1f-9d2e-7f3a61c0b9d4")
+
+# 款号快照同时在途的上游操作数（每个款号的资料查询与封面转存各算一个）与整体时间上限。
+SNAPSHOT_CONCURRENCY: Final = 4
+SNAPSHOT_DEADLINE_SECONDS: Final = 15.0
 
 
 class CatalogImagesUnconfigured(Conflict):
@@ -49,8 +60,20 @@ class CatalogImageService:
         image = next((candidate for candidate in found if candidate.path == path), None)
         if image is None:
             raise NotFound("该款号下没有这张商品图")
+        return await self._import(principal, image)
+
+    async def import_cover(self, principal: Principal, style_no: str) -> str | None:
+        """按款号原样查一次原图，把第一张转存进本系统并返回本系统地址；没有图返回 ``None``。
+
+        商品图接口读不到抛 ``CatalogImagesUnavailable``，下载的文件不是受支持的图片抛 ``ValidationFailed``。
+        """
+
+        found = await self._source.images(style_no, original=True)
+        return None if not found else await self._import(principal, found[0])
+
+    async def _import(self, principal: Principal, image: CatalogImage) -> str:
         return await self._store(
-            principal, image.url, upload_id=uuid.uuid5(CATALOG_IMAGE_NAMESPACE, path)
+            principal, image.url, upload_id=uuid.uuid5(CATALOG_IMAGE_NAMESPACE, image.path)
         )
 
 
@@ -72,6 +95,121 @@ class CatalogStyleService:
         return key, await self._source.style(key)
 
 
+class CoverSource(Protocol):
+    async def import_cover(self, principal: Principal, style_no: str) -> str | None: ...
+
+
+class StyleSnapshotService:
+    """为需求单提交批量留下款号资料：品牌、CT 与转存后的封面。"""
+
+    def __init__(
+        self,
+        styles: CatalogStyleSource | None,
+        covers: CoverSource | None,
+        *,
+        deadline_seconds: float = SNAPSHOT_DEADLINE_SECONDS,
+    ) -> None:
+        """``styles`` / ``covers`` 为 ``None`` 表示未配置款号资料 / 商品图查询，对应字段一律为空。"""
+
+        self._styles = styles
+        self._covers = covers
+        self._deadline_seconds = deadline_seconds
+
+    async def snapshot(
+        self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
+    ) -> dict[str, StyleSnapshot]:
+        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号。不抛出上游失败。
+
+        只有在 ``cover_for`` 里的款号才查商品图并把第一张原图以 ``principal`` 的名义转存为封面，其余款号
+        ``cover_url`` 为空且不查商品图。来源未配置、款号资料或商品图接口读不到、封面转存失败、整体超时，
+        都只记一条 warning 并让对应字段为空；超时时已完成的字段保留。
+        """
+
+        unique = tuple(dict.fromkeys(style_nos))
+        if not unique:
+            return {}
+        wanted = [style_no for style_no in unique if style_no in cover_for]
+        gate = asyncio.Semaphore(SNAPSHOT_CONCURRENCY)
+        styles: dict[str, asyncio.Task[CatalogStyle | None]] = {}
+        covers: dict[str, asyncio.Task[str | None]] = {}
+        if self._styles is None:
+            _logger.warning("未配置款号资料查询，快照不含品牌与 CT")
+        else:
+            styles = {
+                style_no: asyncio.create_task(_style_of(self._styles, gate, style_no))
+                for style_no in unique
+            }
+        if wanted and self._covers is None:
+            _logger.warning("未配置商品图查询，快照不含封面")
+        elif self._covers is not None:
+            covers = {
+                style_no: asyncio.create_task(_cover_of(self._covers, gate, principal, style_no))
+                for style_no in wanted
+            }
+        tasks: list[asyncio.Task[CatalogStyle | None] | asyncio.Task[str | None]] = [
+            *styles.values(),
+            *covers.values(),
+        ]
+        if tasks:
+            await self._settle(tasks)
+        return {
+            style_no: _snapshot(_result(styles.get(style_no)), _result(covers.get(style_no)))
+            for style_no in unique
+        }
+
+    async def _settle(
+        self, tasks: Sequence[asyncio.Task[CatalogStyle | None] | asyncio.Task[str | None]]
+    ) -> None:
+        try:
+            _, pending = await asyncio.wait(tasks, timeout=self._deadline_seconds)
+        finally:
+            # 调用方被取消时也不留下在跑的上游请求；对已完成的任务是空操作。
+            for task in tasks:
+                task.cancel()
+        if pending:
+            _logger.warning("款号快照超时，未完成的字段留空", pending=len(pending))
+            await asyncio.wait(pending)
+
+
+def _snapshot(style: CatalogStyle | None, cover_url: str | None) -> StyleSnapshot:
+    return StyleSnapshot(
+        brand=None if style is None else style.brand,
+        ct=None if style is None else style.ct,
+        cover_url=cover_url,
+    )
+
+
+async def _style_of(
+    source: CatalogStyleSource, gate: asyncio.Semaphore, style_no: str
+) -> CatalogStyle | None:
+    async with gate:
+        try:
+            return await source.style(style_no)
+        except CatalogStyleUnavailable:
+            _logger.warning("款号资料读取失败，快照不含品牌与 CT", style_no=style_no)
+            return None
+
+
+async def _cover_of(
+    covers: CoverSource, gate: asyncio.Semaphore, principal: Principal, style_no: str
+) -> str | None:
+    async with gate:
+        try:
+            return await covers.import_cover(principal, style_no)
+        except CatalogImagesUnavailable:
+            _logger.warning("商品图读取失败，快照不含封面", style_no=style_no)
+        except ValidationFailed:
+            _logger.warning("封面转存失败，快照不含封面", style_no=style_no)
+        return None
+
+
+def _result[T](task: asyncio.Task[T | None] | None) -> T | None:
+    # 超时被取消的任务没有结果；其余任务里未被放行的异常在这里原样抛出。
+    if task is None or task.cancelled():
+        return None
+    return task.result()
+
+
 def _style_no(raw: str) -> str:
     style_no = raw.strip()
     if not style_no:
@@ -81,11 +219,15 @@ def _style_no(raw: str) -> str:
 
 __all__ = [
     "CATALOG_IMAGE_NAMESPACE",
+    "SNAPSHOT_CONCURRENCY",
+    "SNAPSHOT_DEADLINE_SECONDS",
     "CatalogImageService",
     "CatalogImageSource",
     "CatalogImagesUnconfigured",
     "CatalogStyleService",
     "CatalogStyleSource",
     "CatalogStyleUnconfigured",
+    "CoverSource",
     "StoreImage",
+    "StyleSnapshotService",
 ]

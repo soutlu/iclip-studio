@@ -42,6 +42,16 @@ class UserAccount:
 
 
 @dataclass(frozen=True, slots=True)
+class UserProfile:
+    """对其他用户展示的简介：显示名、头像地址（没有头像为 ``None``）与按存储顺序排列的部门名称。"""
+
+    id: uuid.UUID
+    display_name: str
+    avatar_url: str | None
+    departments: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ApiKeyRecord:
     id: uuid.UUID
     owner_user_id: uuid.UUID

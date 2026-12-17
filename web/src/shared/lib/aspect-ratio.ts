@@ -1,6 +1,5 @@
-import { zTaskVideoSpecInput } from '@/shared/api/generated/zod.gen'
-
-export const ASPECT_RATIOS = zTaskVideoSpecInput.shape.aspect_ratio.unwrap().unwrap().options
+/** 视频生成可选的画幅。 */
+export const ASPECT_RATIOS = ['1:1', '3:4', '4:3', '9:16', '16:9', '21:9'] as const
 
 const FALLBACK_ASPECT = { h: 16, w: 9 } as const
 

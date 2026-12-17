@@ -3,7 +3,20 @@ import { Icon } from '@/shared/icons'
 import { IconButton } from '@/shared/ui/button'
 import type { ComposerHandle, ComposerPart } from '@/shared/ui/composer'
 import { PopupAnchor, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import type { StyleImageTileItem } from './style-image-grid'
 import { StyleImagePanel, type StyleImagePanelMemory } from './style-image-panel'
+import { importCatalogImage } from './style-images.api'
+
+/** 正文里由商品图插入的附件：图片路径 → 附件 id。 */
+const insertedOf = (parts: readonly ComposerPart[]) => {
+  const inserted = new Map<string, string[]>()
+  for (const part of parts) {
+    const source = part.kind === 'media' ? part.media.source : undefined
+    if (part.kind !== 'media' || source === undefined) continue
+    inserted.set(source, [...(inserted.get(source) ?? []), part.media.attId])
+  }
+  return inserted
+}
 
 type StyleImagePickerProps = {
   /** 往哪个输入框插图。 */
@@ -23,6 +36,21 @@ export function StyleImagePicker({ composer, onUpload, parts }: StyleImagePicker
     ratios: new Map(),
     styleNo: null,
   }))
+  const inserted = insertedOf(parts)
+
+  const toggle = (item: StyleImageTileItem, styleNo: string) => {
+    const handle = composer.current
+    if (handle === null) return
+    const attIds = inserted.get(item.path)
+    if (attIds !== undefined) {
+      for (const attId of attIds) handle.removeAttachment(attId, { focus: false })
+      return
+    }
+    handle.insertUpload(
+      { kind: 'image', name: item.name, previewUrl: item.url, source: item.path },
+      importCatalogImage(styleNo, item.path),
+    )
+  }
 
   return (
     <PopupRoot onOpenChange={setOpen} open={open}>
@@ -47,10 +75,10 @@ export function StyleImagePicker({ composer, onUpload, parts }: StyleImagePicker
         sideOffset={8}
       >
         <StyleImagePanel
-          composer={composer}
           memory={memory}
           onMemoryChange={setMemory}
-          parts={parts}
+          onToggle={toggle}
+          selected={(path) => inserted.has(path)}
         />
         <div className="shrink-0">
           <div className="mx-1.5 mb-1 h-px bg-outline-variant" role="presentation" />

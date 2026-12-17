@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from typing import Final
 from urllib.parse import urlsplit
@@ -149,7 +149,11 @@ from iclip.domains.products.catalog_images import CatalogImageClient
 from iclip.domains.products.catalog_pg import PgStyleDirectory
 from iclip.domains.products.catalog_style import CatalogStyleClient
 from iclip.domains.products.module import build_products_module
-from iclip.domains.products.service import CatalogImageService, CatalogStyleService
+from iclip.domains.products.service import (
+    CatalogImageService,
+    CatalogStyleService,
+    StyleSnapshotService,
+)
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -163,6 +167,7 @@ from iclip.domains.tagging.module import TaggingSetup, build_tagging_module
 from iclip.domains.tagging.repository import Tagger
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from iclip.domains.tasks.module import build_tasks_module
+from iclip.domains.tasks.public import ProductFacts, TaskBrand, TaskCt
 from iclip.domains.tracking.infra_sql import SqlTrackingRepository
 from iclip.domains.tracking.module import build_tracking_module
 from iclip.domains.uploads.infra_sql import SqlUploadRepository
@@ -554,7 +559,11 @@ def build_app(
         catalog_style = CatalogStyleService(catalog_style_client)
     else:
         _logger.warning("未配置品牌与 CT 查询，按款号查品牌与 CT 不可用")
-    products = build_products_module(catalog_images, catalog_style)
+    products = build_products_module(
+        catalog_images,
+        catalog_style,
+        StyleSnapshotService(catalog_style_client, catalog_images),
+    )
     reference_store = SqlReferenceStore(active_engine)
     reference_lookup = SqlReferenceLookup(active_engine)
 
@@ -705,7 +714,27 @@ def build_app(
     async def user_principal(user_id: uuid.UUID) -> Principal:
         return identity.service.principal_for_user(await identity.service.get_account(user_id))
 
-    tasks = build_tasks_module(SqlTaskRepository(active_engine), act_as=identity.act_as)
+    async def style_facts(
+        principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
+    ) -> dict[str, ProductFacts]:
+        snapshots = await products.style_snapshots.snapshot(
+            principal, style_nos, cover_for=cover_for
+        )
+        return {
+            style_no: ProductFacts(
+                brand=None if found.brand is None else TaskBrand(found.brand.id, found.brand.name),
+                ct=None if found.ct is None else TaskCt(found.ct.code, found.ct.name),
+                cover_url=found.cover_url,
+            )
+            for style_no, found in snapshots.items()
+        }
+
+    tasks = build_tasks_module(
+        SqlTaskRepository(active_engine),
+        act_as=identity.act_as,
+        styles=style_facts,
+        profiles=identity.users.profiles,
+    )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:
         mcp_endpoint = build_mcp_endpoint_module(
@@ -717,13 +746,6 @@ def build_app(
         )
     else:
         _logger.warning("未配置 SSO，对外 MCP 入口未启用", requires="sso 配置段")
-
-    async def task_exists(task_id: uuid.UUID) -> bool:
-        try:
-            await tasks.service.get(task_id)
-        except NotFound:
-            return False
-        return True
 
     skills = build_skills_module(runtime_client, identity.users.display_names)
     model_providers = build_model_providers_module(
@@ -745,8 +767,7 @@ def build_app(
         list_agents=runtime_ports.list_agents,
         runtime=runtime_ports,
         list_collections=list_owner_collections,
-        claim_task=tasks.service.claim,
-        task_exists=task_exists,
+        task_attach_verdict=tasks.service.attach_verdict,
         collection_exists=collection_exists,
         list_derived_files=conversation_workspace.list_files,
         read_derived_file=conversation_workspace.read_file,

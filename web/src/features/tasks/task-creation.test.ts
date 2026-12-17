@@ -1,67 +1,99 @@
 import { describe, expect, it } from 'vitest'
-import { zTaskInputsOutput } from '@/shared/api/generated/zod.gen'
 import { buildTaskCreationDraft } from './task-creation'
+import type { Task } from './tasks.api'
 
 const U = 'https://assets.example.com'
 
+const product = (styleNo: string, overrides: Partial<Task['products'][number]> = {}) => ({
+  brand: { id: 2, name: 'DREAM PAIRS' },
+  color: 'Black',
+  coverUrl: `${U}/${styleNo}-cover.webp`,
+  ct: { code: 'DPC', name: 'Dream Pairs Comfort' },
+  imageUrls: [],
+  styleNo,
+  ...overrides,
+})
+
+const base = {
+  country: 'US',
+  deliveryType: 'finished_video',
+  description: '通勤场景穿搭，突出鞋面质感。\n\n结尾留品牌字幕。',
+  durationSeconds: 15,
+  id: '46d82b9c-7456-43f6-bab0-67fb7525dafe',
+  number: 10087,
+  platform: 'TikTok',
+  productionMethod: 'ai',
+  products: [product('SDFA24014W')],
+  referenceUrls: ['https://example.com/ref-1', 'https://example.com/ref-2'],
+  title: '20261216-Q4-DREAM PAIRS-SDFA24014W-TikTok-10087-US',
+} satisfies Parameters<typeof buildTaskCreationDraft>[0]
+
+const textOf = (task: Parameters<typeof buildTaskCreationDraft>[0]) =>
+  buildTaskCreationDraft(task).content[0]
+
 describe('buildTaskCreationDraft', () => {
-  it('仅组装约定字段并按顺序去重附媒体，不修改原需求单；纯媒体无空段，无有效内容返回 null', () => {
-    const t = {
-      id: '46d82b9c-7456-43f6-bab0-67fb7525dafe',
-      title: '需求单名称',
-      inputs: zTaskInputsOutput.parse({
-        creative_requirement: '  保留原文。\n\n口播：Hello!  \n',
-        products: [
-          { image_oss_urls: [`${U}/p1.png`], name: '名', style_no: 'S1' },
-          { image_oss_urls: [`${U}/p2.png`, `${U}/p1.png`], style_no: 'S2' },
-        ],
-        reference_image_oss_urls: {
-          model: [`${U}/p2.png`, `${U}/m.png`],
-          outfit: [`${U}/o.png`],
-          prop: [],
-        },
-        reference_video_oss_url: `${U}/ref.mp4`,
-        video_spec: {
-          aspect_ratio: '9:16',
-          duration_seconds: 25,
-          platform: '不发',
-          resolution: '1080p',
-        },
-      }),
-    }
-    const snap = structuredClone(t)
-    const draft = buildTaskCreationDraft(t)
-    expect(draft).toMatchObject({ taskId: t.id, title: t.title })
-    expect(draft?.content).toEqual([
+  it('文字依次是商品、规格、需求描述、参考链接，标题与单号跟着需求单', () => {
+    const draft = buildTaskCreationDraft(base)
+    expect(draft).toMatchObject({ taskId: base.id, title: base.title })
+    expect(draft.content).toEqual([
       {
         type: 'text',
-        text: `请基于以下创作要求和参考素材开始创作，用中文回复。\n\n## 创作要求\n- 目标画幅：9:16\n- 目标时长：25 秒\n- 分辨率：1080p\n\n## 需求描述\n${t.inputs.creative_requirement}`,
+        text: [
+          '请基于以下需求单开始创作，用中文回复。',
+          '## 商品\n- SDFA24014W，颜色 Black',
+          '## 规格\n- 交付类型：成片\n- 投放平台：TikTok\n- 目标国家：美国（US）\n- 视频时长：15 秒\n- 制作方式：AI',
+          `## 需求描述\n${base.description}`,
+          '## 参考链接\n- https://example.com/ref-1\n- https://example.com/ref-2',
+        ].join('\n\n'),
       },
-      { source: { kind: 'url', url: `${U}/p1.png` }, type: 'image' },
-      { source: { kind: 'url', url: `${U}/p2.png` }, type: 'image' },
-      { source: { kind: 'url', url: `${U}/m.png` }, type: 'image' },
-      { source: { kind: 'url', url: `${U}/ref.mp4` }, type: 'video' },
     ])
-    expect(t).toEqual(snap)
+  })
 
-    Object.assign(t.inputs.video_spec, {
-      aspect_ratio: null,
-      duration_seconds: null,
-      resolution: '',
-    })
-    t.inputs.creative_requirement = ''
-    const mediaOnly = buildTaskCreationDraft(t)
-    expect(mediaOnly?.content[0]).toEqual({
-      text: '请基于以下创作要求和参考素材开始创作，用中文回复。',
+  it('没填的段跳过：无颜色、无平台、无时长、空描述、无参考链接；不认识的国家只写代码', () => {
+    expect(
+      textOf({
+        ...base,
+        country: 'ZA',
+        deliveryType: 're_edit',
+        description: '  \n',
+        durationSeconds: null,
+        platform: null,
+        productionMethod: 'live',
+        products: [product('SDFA24014W', { color: '' })],
+        referenceUrls: [],
+      }),
+    ).toEqual({
       type: 'text',
+      text: [
+        '请基于以下需求单开始创作，用中文回复。',
+        '## 商品\n- SDFA24014W',
+        '## 规格\n- 交付类型：二次剪辑\n- 目标国家：ZA\n- 制作方式：实拍',
+      ].join('\n\n'),
     })
-    expect(mediaOnly?.content).toHaveLength(5)
+  })
 
-    t.inputs.video_spec.resolution = '  '
-    t.inputs.creative_requirement = '  \n'
-    t.inputs.products = t.inputs.products.map((p) => ({ ...p, image_oss_urls: [] }))
-    t.inputs.reference_image_oss_urls.model = []
-    t.inputs.reference_video_oss_url = null
-    expect(buildTaskCreationDraft(t)).toBeNull()
+  it('图片是各款的全部产品图，按商品顺序去重，不带系统封面；草稿没有标题时用编号', () => {
+    const draft = buildTaskCreationDraft({
+      ...base,
+      products: [
+        product('SDFA24014W', { imageUrls: [`${U}/a1.webp`, `${U}/a2.webp`] }),
+        product('SDKB2307W', { imageUrls: [] }),
+        product('SBLS2407M', { color: 'Brown', imageUrls: [`${U}/c1.webp`, `${U}/a1.webp`] }),
+      ],
+      title: null,
+    })
+    expect(draft.title).toBe('#10087')
+    expect(draft.content.slice(1)).toEqual(
+      [`${U}/a1.webp`, `${U}/a2.webp`, `${U}/c1.webp`].map((url) => ({
+        source: { kind: 'url', url },
+        type: 'image',
+      })),
+    )
+    expect(JSON.stringify(draft.content)).not.toContain('cover')
+    expect(draft.content[0]).toMatchObject({
+      text: expect.stringContaining(
+        '## 商品\n- SDFA24014W，颜色 Black\n- SDKB2307W，颜色 Black\n- SBLS2407M，颜色 Brown',
+      ),
+    })
   })
 })

@@ -103,7 +103,11 @@ class ConversationCollectionIn(CamelModel):
 
 
 class ConversationTaskIn(CamelModel):
-    """把这段对话记在某张需求单下，或者摘掉（给 ``null``）。理由同上，单独一个端点。"""
+    """把这段对话记在某张需求单下，或者摘掉（给 ``null``）。理由同上，单独一个端点。
+
+    只有进行中需求单的制作人可以挂：需求单不存在或看不到答 422，不是制作人答 403，已不在进行中答 409。
+    摘掉始终允许。
+    """
 
     task_id: uuid.UUID | None
 

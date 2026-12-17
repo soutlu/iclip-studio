@@ -1,15 +1,9 @@
-import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react'
 import { Button, IconButton } from '@/shared/ui/button'
-import type { ComposerHandle, ComposerPart } from '@/shared/ui/composer'
 import { Input } from '@/shared/ui/field'
-import { StyleColorSwatches, type StyleColorOption } from './style-color-swatches'
+import { StyleColorSwatches } from './style-color-swatches'
 import { StyleImageGrid, type StyleImageTileItem } from './style-image-grid'
-import {
-  catalogReadError,
-  importCatalogImage,
-  useCatalogImages,
-  type CatalogImage,
-} from './style-images.api'
+import { catalogReadError, colorOptionsOf, useCatalogImages } from './style-images.api'
 
 /** 弹层关了再开要回到的样子：款号输入框里的字、查过的款号、选的颜色、量到的图片比例。 */
 export type StyleImagePanelMemory = {
@@ -20,33 +14,24 @@ export type StyleImagePanelMemory = {
 }
 
 type StyleImagePanelProps = {
-  composer: RefObject<ComposerHandle | null>
-  parts: readonly ComposerPart[]
   memory: StyleImagePanelMemory
   onMemoryChange: Dispatch<SetStateAction<StyleImagePanelMemory>>
+  /** 这张商品图（按路径）是否已选，已选的打 ✓。 */
+  selected: (path: string) => boolean
+  /** 点一张图：`styleNo` 是查出这张图的款号，转存时要带上。 */
+  onToggle: (item: StyleImageTileItem, styleNo: string) => void
+  /** 已经选满：没选的图置灰不可点。 */
+  full?: boolean
 }
 
-/** 正文里由商品图插入的附件：图片路径 → 附件 id。 */
-const insertedOf = (parts: readonly ComposerPart[]) => {
-  const inserted = new Map<string, string[]>()
-  for (const part of parts) {
-    const source = part.kind === 'media' ? part.media.source : undefined
-    if (part.kind !== 'media' || source === undefined) continue
-    inserted.set(source, [...(inserted.get(source) ?? []), part.media.attId])
-  }
-  return inserted
-}
-
-/** 结果里出现的颜色，按接口顺序；每种颜色取它的第一张图作代表图。 */
-const colorsOf = (images: readonly CatalogImage[]): StyleColorOption[] => {
-  const firstUrls = new Map<string, string>()
-  for (const image of images) {
-    if (!firstUrls.has(image.colorName)) firstUrls.set(image.colorName, image.url)
-  }
-  return [...firstUrls].map(([color, url]) => ({ color, url }))
-}
-
-export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: StyleImagePanelProps) {
+/** 按款号查商品图、按颜色筛、点图选中或取消；选中后做什么由调用方决定。 */
+export function StyleImagePanel({
+  full = false,
+  memory,
+  onMemoryChange,
+  onToggle,
+  selected,
+}: StyleImagePanelProps) {
   const { color, draft, ratios, styleNo } = memory
   const query = useCatalogImages(styleNo)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -68,30 +53,18 @@ export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: Sty
   }
 
   const images = query.data ?? []
-  const colors = colorsOf(images)
-  const shownColor =
-    color !== null && colors.some((option) => option.color === color) ? color : colors[0]?.color
+  const colors = colorOptionsOf(images)
+  // 记下的颜色可能来自别处（如需求单存的 Brown），与接口的 BROWN 只差大小写也算同一个
+  const shownColor = (
+    colors.find((option) => option.color.trim().toLowerCase() === color?.trim().toLowerCase()) ??
+    colors[0]
+  )?.color
   const name = styleNo?.trim() ?? ''
   const items = images.flatMap((image, index): StyleImageTileItem[] =>
     colors.length < 2 || image.colorName === shownColor
       ? [{ name: `${name}-${index + 1}`, path: image.path, url: image.url }]
       : [],
   )
-  const inserted = insertedOf(parts)
-
-  const toggle = (item: StyleImageTileItem) => {
-    const handle = composer.current
-    if (handle === null || styleNo === null) return
-    const attIds = inserted.get(item.path)
-    if (attIds !== undefined) {
-      for (const attId of attIds) handle.removeAttachment(attId, { focus: false })
-      return
-    }
-    handle.insertUpload(
-      { kind: 'image', name: item.name, previewUrl: item.url, source: item.path },
-      importCatalogImage(styleNo, item.path),
-    )
-  }
 
   return (
     <>
@@ -168,10 +141,11 @@ export function StyleImagePanel({ composer, memory, onMemoryChange, parts }: Sty
         </p>
       ) : (
         <StyleImageGrid
-          inserted={(path) => inserted.has(path)}
+          full={full}
+          inserted={selected}
           items={items}
           onMeasured={rememberRatios}
-          onToggle={toggle}
+          onToggle={(item) => onToggle(item, styleNo)}
           ratios={ratios}
         />
       )}

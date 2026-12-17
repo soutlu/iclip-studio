@@ -1,70 +1,168 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import {
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
 import type { z } from 'zod'
-import { apiFetch } from '@/shared/api/client'
-import type { zTaskCreateIn, zTaskIn } from '@/shared/api/generated/zod.gen'
-import { zTaskEnvelope, zTasksPageOut } from '@/shared/api/generated/zod.gen'
+import { ApiError, apiFetch } from '@/shared/api/client'
+import {
+  zCatalogStyleOut,
+  zDeleteTaskTasksTaskIdDeleteResponse,
+  zListTasksTasksGetQuery,
+  zTaskCountsOut,
+  zTaskEnvelope,
+  zTaskFilterOptionsOut,
+  zTaskListOut,
+  type zTaskCreateIn,
+  type zTaskDraftIn,
+} from '@/shared/api/generated/zod.gen'
 
 export type Task = z.output<typeof zTaskEnvelope>['task']
-export type TasksPage = z.output<typeof zTasksPageOut>
-export type TaskIn = z.input<typeof zTaskIn>
+export type TaskStatus = Task['status']
+export type TaskUser = Task['creator']
+export type TaskPage = z.output<typeof zTaskListOut>
+export type TaskCounts = z.output<typeof zTaskCountsOut>
 export type TaskCreateIn = z.input<typeof zTaskCreateIn>
+export type TaskDraftIn = z.input<typeof zTaskDraftIn>
 
-export type TaskListScope = 'all' | 'mine'
+const listQuery = zListTasksTasksGetQuery.shape
 
-const taskEnvelopeSchema = zTaskEnvelope.transform((payload) => payload.task)
+export type TaskScope = NonNullable<z.output<typeof zListTasksTasksGetQuery>['scope']>
+export const TASK_LISTED_STATUSES = listQuery.status.unwrap().unwrap().options
+export type TaskListedStatus = (typeof TASK_LISTED_STATUSES)[number]
+export const TASK_SORTS = listQuery.sort.unwrap().unwrap().options
+export type TaskSort = (typeof TASK_SORTS)[number]
 
-const PAGE_LIMIT = 100
+/** 列表的一次查询：范围、筛选、搜索与排序；不按某项筛时为 null，`q` 为空串即不搜。 */
+export type TaskListQuery = {
+  scope: TaskScope
+  brandId: number | null
+  ctCode: string | null
+  requester: string | null
+  status: TaskListedStatus | null
+  q: string
+  sort: TaskSort
+}
+
+export const DEFAULT_TASK_LIST: TaskListQuery = {
+  scope: 'all',
+  brandId: null,
+  ctCode: null,
+  requester: null,
+  status: null,
+  q: '',
+  sort: 'new',
+}
+
+const PAGE_LIMIT = 30
+// 侧栏改挂对话与审计页筛选只取第一页，够一个人手上进行中的单
+const OPTIONS_LIMIT = 100
 
 export const tasksQueryKeys = {
   all: ['tasks'] as const,
-  list: (scope: TaskListScope) => ['tasks', 'list', scope] as const,
-  options: ['tasks', 'options'] as const,
-  byIds: (ids: readonly string[]) => ['tasks', 'by-ids', ids] as const,
+  list: (query: TaskListQuery) => ['tasks', 'list', query] as const,
+  counts: ['tasks', 'counts'] as const,
+  filterOptions: (scope: TaskScope) => ['tasks', 'filter-options', scope] as const,
   detail: (taskId: string) => ['tasks', 'detail', taskId] as const,
+  byIds: (ids: readonly string[]) => ['tasks', 'by-ids', ids] as const,
+  options: ['tasks', 'options'] as const,
 }
 
-const listParams = (scope: TaskListScope, cursor: string | null): URLSearchParams => {
+/** 没有标题的单（草稿）用编号代替，凡是要给单起个名字的地方都用它。 */
+export const taskNameOf = (task: Pick<Task, 'number' | 'title'>): string =>
+  task.title ?? `#${task.number}`
+
+const taskSchema = zTaskEnvelope.transform((payload) => payload.task)
+const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`
+
+// 列表上显示的编号带「#」，照着输入也能搜到
+const searchTerm = (q: string) => q.trim().replace(/^#/, '').trim()
+
+const listParams = (query: TaskListQuery, cursor: string | null): URLSearchParams => {
   const params = new URLSearchParams({ limit: String(PAGE_LIMIT) })
-  if (scope === 'mine') params.set('claimedBy', 'me')
+  if (query.scope !== 'all') params.set('scope', query.scope)
+  if (query.brandId !== null) params.set('brandId', String(query.brandId))
+  if (query.ctCode !== null) params.set('ctCode', query.ctCode)
+  if (query.requester !== null) params.set('requester', query.requester)
+  if (query.status !== null) params.set('status', query.status)
+  const q = searchTerm(query.q)
+  if (q !== '') params.set('q', q)
+  if (query.sort !== 'new') params.set('sort', query.sort)
   if (cursor !== null) params.set('cursor', cursor)
   return params
 }
 
-export const fetchTasksPage = async (
-  scope: TaskListScope,
-  cursor: string | null,
-  signal?: AbortSignal,
-): Promise<TasksPage> =>
-  apiFetch(`/tasks?${listParams(scope, cursor).toString()}`, zTasksPageOut, {
+const fetchTaskPage = (query: TaskListQuery, cursor: string | null, signal: AbortSignal) =>
+  apiFetch(`/tasks?${listParams(query, cursor).toString()}`, zTaskListOut, {
     cache: 'no-store',
-    fallbackErrorMessage: scope === 'mine' ? '读取我的需求单失败' : '读取需求单列表失败',
-    signal: signal ?? null,
+    fallbackErrorMessage: '读取需求单列表失败',
+    signal,
   })
 
-export const useTasksPages = (scope: TaskListScope, enabled: boolean) =>
+export const useTaskList = (query: TaskListQuery) =>
   useInfiniteQuery({
-    enabled,
-    queryFn: ({ pageParam, signal }) => fetchTasksPage(scope, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => fetchTaskPage(query, pageParam, signal),
     initialPageParam: null as string | null,
-    getNextPageParam: (last: TasksPage) => last.nextCursor,
-    queryKey: tasksQueryKeys.list(scope),
+    getNextPageParam: (last: TaskPage) => last.nextCursor,
+    queryKey: tasksQueryKeys.list(query),
   })
 
-export const useTaskOptions = (enabled: boolean) =>
+/** 各范围的单数，不受筛选与搜索影响。 */
+export const useTaskCounts = () =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      apiFetch('/tasks/counts', zTaskCountsOut, {
+        cache: 'no-store',
+        fallbackErrorMessage: '读取需求单数量失败',
+        signal,
+      }),
+    queryKey: tasksQueryKeys.counts,
+  })
+
+/** 该范围内出现过的品牌、CT 与下单人。 */
+export const useTaskFilterOptions = (scope: TaskScope, enabled: boolean) =>
   useQuery({
     enabled,
-    queryFn: ({ signal }) => fetchTasksPage('all', null, signal),
-    queryKey: tasksQueryKeys.options,
-    select: (page) => page.items.map((task) => ({ id: task.id, label: task.title })),
+    queryFn: ({ signal }) =>
+      apiFetch(`/tasks/filter-options?scope=${scope}`, zTaskFilterOptionsOut, {
+        cache: 'no-store',
+        fallbackErrorMessage: '读取筛选项失败',
+        signal,
+      }),
+    queryKey: tasksQueryKeys.filterOptions(scope),
   })
 
+/** 不存在或是别人的草稿时后端答 404，前端统一当「看不到」处理。 */
+export const isTaskMissing = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 404
+
+/** 读一张单；`placeholder`（列表里已有的同一张）在读回来之前先顶上。 */
+export const useTask = (taskId: string | null, placeholder?: Task) =>
+  useQuery({
+    enabled: taskId !== null,
+    ...(placeholder === undefined ? {} : { placeholderData: placeholder }),
+    queryFn: ({ signal }) =>
+      apiFetch(taskPath(taskId ?? ''), taskSchema, {
+        cache: 'no-store',
+        fallbackErrorMessage: '读取需求单失败',
+        signal,
+      }),
+    queryKey: tasksQueryKeys.detail(taskId ?? ''),
+    // 看不到的单重试也还是看不到
+    retry: (failures, error) => !isTaskMissing(error) && failures < 1,
+  })
+
+/** 按 id 取看得到的单，不分页；看不到的直接不在结果里。 */
 export const listTasksByIds = async (
   ids: readonly string[],
   signal?: AbortSignal,
 ): Promise<Task[]> => {
-  const params = new URLSearchParams({ limit: String(ids.length) })
+  const params = new URLSearchParams()
   for (const id of ids) params.append('ids', id)
-  const page = await apiFetch(`/tasks?${params.toString()}`, zTasksPageOut, {
+  const page = await apiFetch(`/tasks?${params.toString()}`, zTaskListOut, {
     cache: 'no-store',
     fallbackErrorMessage: '读取需求单失败',
     signal: signal ?? null,
@@ -72,41 +170,119 @@ export const listTasksByIds = async (
   return page.items
 }
 
-export const getTask = async (taskId: string, signal?: AbortSignal): Promise<Task> =>
-  apiFetch(`/tasks/${taskId}`, taskEnvelopeSchema, {
-    cache: 'no-store',
-    fallbackErrorMessage: '读取需求单失败',
-    signal: signal ?? null,
+/** 可以挂对话的需求单：我是制作人且进行中。 */
+export const useTaskOptions = (enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      apiFetch(
+        `/tasks?${new URLSearchParams({ limit: String(OPTIONS_LIMIT), scope: 'claimed', status: 'producing' }).toString()}`,
+        zTaskListOut,
+        { cache: 'no-store', fallbackErrorMessage: '读取需求单列表失败', signal },
+      ),
+    queryKey: tasksQueryKeys.options,
+    select: (page) => page.items.map((task) => ({ id: task.id, label: taskNameOf(task) })),
   })
 
-export const createTask = async (body: TaskCreateIn): Promise<Task> =>
-  apiFetch('/tasks', taskEnvelopeSchema, {
-    body,
-    fallbackErrorMessage: '新建需求单失败',
-    method: 'POST',
+/**
+ * 按款号查品牌（款号由调用方去空格转大写）；`styleNo` 为 null 时不查。查不到、未配置或读取失败都只是没有品牌，
+ * 不重试：本机开发环境默认未配置，每次都是 409。
+ */
+export const useCatalogStyle = (styleNo: string | null) =>
+  useQuery({
+    queryFn:
+      styleNo === null
+        ? skipToken
+        : ({ signal }) =>
+            apiFetch(`/catalog-styles?${new URLSearchParams({ styleNo })}`, zCatalogStyleOut, {
+              fallbackErrorMessage: '读取款号资料失败',
+              signal,
+            }),
+    queryKey: ['catalog-styles', styleNo],
+    retry: false,
+    staleTime: Infinity,
   })
 
-export const saveTask = async (taskId: string, body: TaskIn): Promise<Task> =>
-  apiFetch(`/tasks/${taskId}`, taskEnvelopeSchema, {
-    body,
-    fallbackErrorMessage: '保存需求单失败',
-    method: 'PUT',
-  })
+const post = (path: string, fallbackErrorMessage: string, body?: unknown) =>
+  apiFetch(path, taskSchema, { body, fallbackErrorMessage, method: 'POST' })
 
-export const publishTask = async (taskId: string): Promise<Task> =>
-  apiFetch(`/tasks/${taskId}/publish`, taskEnvelopeSchema, {
-    fallbackErrorMessage: '发布失败',
-    method: 'POST',
-  })
+// 动作改的是单本身，也会改各范围的单数和筛选项；一律刷新 tasks 下的全部缓存
+const refreshTasks = (queryClient: QueryClient) =>
+  void queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all })
 
-export const claimTask = async (taskId: string): Promise<Task> =>
-  apiFetch(`/tasks/${taskId}/confirm`, taskEnvelopeSchema, {
-    fallbackErrorMessage: '认领失败',
-    method: 'POST',
+const useTaskMutation = <TVariables>(mutationFn: (variables: TVariables) => Promise<Task>) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    // 失败多半是单已被别人改过（先被认领、已撤回……），同样刷新，界面跟上后端
+    onError: () => refreshTasks(queryClient),
+    onSuccess: (task) => {
+      queryClient.setQueryData(tasksQueryKeys.detail(task.id), task)
+      refreshTasks(queryClient)
+    },
   })
+}
 
-export const withdrawTask = async (taskId: string): Promise<Task> =>
-  apiFetch(`/tasks/${taskId}/withdraw`, taskEnvelopeSchema, {
-    fallbackErrorMessage: '撤回失败',
-    method: 'POST',
+/** 建单。`id` 由调用方生成；同一 id 重发拿回已有的单，不会多建，也不会补提交。 */
+export const useCreateTask = () =>
+  useTaskMutation((body: TaskCreateIn) => post('/tasks', '新建需求单失败', body))
+
+/** 下单人整体替换草稿内容。 */
+export const useSaveTaskDraft = () =>
+  useTaskMutation(({ taskId, body }: { taskId: string; body: TaskDraftIn }) =>
+    apiFetch(taskPath(taskId), taskSchema, {
+      body,
+      fallbackErrorMessage: '保存草稿失败',
+      method: 'PUT',
+    }),
+  )
+
+export const useDeleteTaskDraft = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      apiFetch(taskPath(taskId), zDeleteTaskTasksTaskIdDeleteResponse, {
+        fallbackErrorMessage: '删除草稿失败',
+        method: 'DELETE',
+      }),
+    onSuccess: (_, taskId) => {
+      queryClient.removeQueries({ queryKey: tasksQueryKeys.detail(taskId) })
+      refreshTasks(queryClient)
+    },
   })
+}
+
+/** 草稿 → 待认领；内容不齐全时报错，后端的那句话说明缺什么。 */
+export const useSubmitTask = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/submit`, '提交需求单失败'))
+
+export const useClaimTask = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/claim`, '认领失败'))
+
+export const useDeliverTask = () =>
+  useTaskMutation(({ taskId, deliveryUrl }: { taskId: string; deliveryUrl: string }) =>
+    post(`${taskPath(taskId)}/deliver`, '交付失败', { deliveryUrl }),
+  )
+
+/** 下单人撤回待认领的单。 */
+export const useWithdrawTask = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
+
+/** 制作人撤回交付：已交付 → 进行中，交付链接清空。 */
+export const useWithdrawTaskDelivery = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败'))
+
+/** 制作人放弃认领：进行中 → 待认领，制作人清空，已挂的对话保留。 */
+export const useUnclaimTask = () =>
+  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/unclaim`, '放弃认领失败'))
+
+/** 制作人在进行中整组替换第 `position` 款（从 0 数）的产品图，可以清空。 */
+export const useReplaceTaskProductImages = () =>
+  useTaskMutation(
+    ({ taskId, position, imageUrls }: { taskId: string; position: number; imageUrls: string[] }) =>
+      apiFetch(`${taskPath(taskId)}/products/${position}/images`, taskSchema, {
+        body: { imageUrls },
+        fallbackErrorMessage: '保存产品图失败',
+        method: 'PUT',
+      }),
+  )

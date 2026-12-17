@@ -2,58 +2,136 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
-from typing import Protocol
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Literal, Protocol
 
-from iclip.domains.tasks.models import Task, TaskCursor, TaskStatus
-from iclip.domains.tasks.schemas import TaskInputs
+from iclip.domains.tasks.models import Task, TaskBrand, TaskCt, TaskDraft, TaskProduct, TaskStatus
+from iclip.domains.tasks.schemas import TaskScope, TaskSort
+
+ListScope = TaskScope | Literal["own"]
+"""``own`` 是本人建的全部需求单（含草稿），只在服务内部用，HTTP 不开放。"""
+
+
+@dataclass(frozen=True, slots=True)
+class TaskCursor:
+    sort: TaskSort
+    deadline: date | None
+    number: int
+
+
+@dataclass(frozen=True, slots=True)
+class TaskFilter:
+    scope: ListScope = "all"
+    brand_id: int | None = None
+    ct_code: str | None = None
+    requester: uuid.UUID | None = None
+    status: TaskStatus | None = None
+    q: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskCounts:
+    all: int
+    mine: int
+    claimed: int
+    queue: int
+    drafts: int
+    deliveries: int
+
+
+@dataclass(frozen=True, slots=True)
+class TaskFilterValues:
+    brands: tuple[TaskBrand, ...]
+    cts: tuple[TaskCt, ...]
+    requester_ids: tuple[uuid.UUID, ...]
 
 
 class TaskRepository(Protocol):
-    async def create_if_absent(self, task: Task) -> tuple[Task, bool]: ...
+    """状态流转都是带前置条件的更新：条件不成立时返回 ``None``（或 ``False``），由服务重读后判定原因。"""
 
-    async def get(self, task_id: uuid.UUID) -> Task: ...
+    async def create_if_absent(
+        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
+    ) -> tuple[Task, bool]: ...
 
-    async def list_recent(
+    async def get(self, task_id: uuid.UUID) -> Task | None: ...
+
+    async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]: ...
+
+    async def list(
         self,
+        viewer: uuid.UUID,
+        where: TaskFilter,
         *,
-        status: TaskStatus | None = None,
-        assignee_user_id: uuid.UUID | None = None,
-        creator_user_id: uuid.UUID | None = None,
-        ids: Sequence[uuid.UUID] | None = None,
+        sort: TaskSort,
+        after: TaskCursor | None,
         limit: int,
-        after: TaskCursor | None = None,
     ) -> tuple[Task, ...]: ...
 
-    async def count(
-        self,
-        *,
-        status: TaskStatus | None = None,
-        assignee_user_id: uuid.UUID | None = None,
-        creator_user_id: uuid.UUID | None = None,
-        ids: Sequence[uuid.UUID] | None = None,
-    ) -> int: ...
+    async def counts(self, viewer: uuid.UUID) -> TaskCounts: ...
 
-    async def save(
+    async def filter_values(self, viewer: uuid.UUID, scope: ListScope) -> TaskFilterValues: ...
+
+    async def save_draft(
+        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
+    ) -> Task | None: ...
+
+    async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool: ...
+
+    async def submit(
         self,
         task_id: uuid.UUID,
         *,
-        expect: TaskStatus,
+        creator: uuid.UUID,
+        expect_updated_at: datetime,
         title: str,
-        priority: int,
-        deadline: datetime | None,
-        inputs: TaskInputs,
+        products: Sequence[TaskProduct],
+        now: datetime,
+    ) -> Task | None:
+        """只在仍是草稿、且自 ``expect_updated_at`` 起没被改过时提交，并写入各款带出的品牌、CT 与封面。"""
+        ...
+
+    async def claim(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
     ) -> Task | None: ...
 
-    async def publish(self, task_id: uuid.UUID) -> Task | None: ...
-
-    async def confirm(self, task_id: uuid.UUID, *, user_id: uuid.UUID) -> Task | None: ...
-
-    async def set_status(
-        self, task_id: uuid.UUID, *, expect: TaskStatus, status: TaskStatus
+    async def unclaim(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
     ) -> Task | None: ...
 
-    async def delete(self, task_id: uuid.UUID, *, expect: TaskStatus) -> bool: ...
+    async def deliver(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, delivery_url: str, now: datetime
+    ) -> Task | None: ...
+
+    async def withdraw(
+        self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
+    ) -> Task | None: ...
+
+    async def withdraw_delivery(
+        self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
+    ) -> Task | None: ...
+
+    async def replace_images(
+        self,
+        task_id: uuid.UUID,
+        *,
+        position: int,
+        producer: uuid.UUID,
+        image_urls: Sequence[str],
+        now: datetime,
+    ) -> tuple[Task | None, bool]:
+        """锁住需求单行，仅当它在进行中、``producer`` 是制作人且有这一款时整组替换产品图。
+
+        返回 ``(需求单, 是否已写入)``：写入后是更新后的需求单；没写入时是锁住时读到的需求单，不存在为 ``None``。
+        """
+        ...
 
 
-__all__ = ["TaskRepository"]
+__all__ = [
+    "ListScope",
+    "TaskCounts",
+    "TaskCursor",
+    "TaskFilter",
+    "TaskFilterValues",
+    "TaskRepository",
+]
