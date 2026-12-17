@@ -86,6 +86,35 @@ class ProductFacts:
 
 
 @dataclass(frozen=True, slots=True)
+class DeliveryVideoChoice:
+    """交付时报上来的一个视频。文件名与时长只用于展示，由前端报；时长量不出来为空。"""
+
+    upload_id: uuid.UUID
+    file_name: str
+    duration_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class UploadedVideo:
+    """上传台账里记的一条视频：地址与大小以台账为准。"""
+
+    url: str
+    size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryVideo:
+    """交付的一个视频，发布与成片都按 ``id`` 认它。"""
+
+    id: uuid.UUID
+    upload_id: uuid.UUID
+    url: str
+    file_name: str
+    size_bytes: int
+    duration_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class Task:
     id: uuid.UUID
     number: int
@@ -103,6 +132,7 @@ class Task:
     duration_seconds: int | None
     reference_urls: tuple[str, ...]
     delivery_url: str | None
+    delivery_videos: tuple[DeliveryVideo, ...]
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None
@@ -170,6 +200,8 @@ __all__ = [
     "STATUS_SUBMITTED",
     "STATUS_WITHDRAWN",
     "DeliveryType",
+    "DeliveryVideo",
+    "DeliveryVideoChoice",
     "ProductDraft",
     "ProductFacts",
     "ProductionMethod",
@@ -181,6 +213,7 @@ __all__ = [
     "TaskEventKind",
     "TaskProduct",
     "TaskStatus",
+    "UploadedVideo",
     "task_events",
     "task_title",
 ]

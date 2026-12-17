@@ -111,6 +111,14 @@ class SqlUploadRepository:
     async def get(self, upload_id: uuid.UUID) -> MediaUpload | None:
         return await self._one(select(media_uploads_table).where(_UPLOADS.id == upload_id))
 
+    async def get_many(self, upload_ids: Collection[uuid.UUID]) -> tuple[MediaUpload, ...]:
+        if not upload_ids:
+            return ()
+        stmt = select(media_uploads_table).where(_UPLOADS.id.in_(list(upload_ids)))
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).mappings().all()
+        return tuple(_upload_from_row(row) for row in rows)
+
     async def earliest_video_with_md5(self, content_md5: str) -> MediaUpload | None:
         return await self._one(
             select(media_uploads_table)

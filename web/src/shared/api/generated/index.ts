@@ -1116,6 +1116,8 @@ export type {
   TaskCreateIn,
   TaskCtOut,
   TaskDeliverIn,
+  TaskDeliveryVideoIn,
+  TaskDeliveryVideoOut,
   TaskDraftIn,
   TaskEnvelope,
   TaskEventOut,

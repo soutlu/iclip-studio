@@ -6,7 +6,15 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal, Protocol
 
-from iclip.domains.tasks.models import Task, TaskBrand, TaskCt, TaskDraft, TaskProduct, TaskStatus
+from iclip.domains.tasks.models import (
+    DeliveryVideo,
+    Task,
+    TaskBrand,
+    TaskCt,
+    TaskDraft,
+    TaskProduct,
+    TaskStatus,
+)
 from iclip.domains.tasks.schemas import TaskScope, TaskSort
 
 ListScope = TaskScope | Literal["own"]
@@ -100,8 +108,16 @@ class TaskRepository(Protocol):
     ) -> Task | None: ...
 
     async def deliver(
-        self, task_id: uuid.UUID, *, producer: uuid.UUID, delivery_url: str, now: datetime
-    ) -> Task | None: ...
+        self,
+        task_id: uuid.UUID,
+        *,
+        producer: uuid.UUID,
+        videos: Sequence[DeliveryVideo],
+        delivery_url: str | None,
+        now: datetime,
+    ) -> Task | None:
+        """状态变更与交付视频在同一个事务里写入，视频按给出的先后排。"""
+        ...
 
     async def withdraw(
         self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
@@ -109,7 +125,9 @@ class TaskRepository(Protocol):
 
     async def withdraw_delivery(
         self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
-    ) -> Task | None: ...
+    ) -> Task | None:
+        """回到进行中，同一个事务里删掉交付视频、清空交付链接。"""
+        ...
 
     async def replace_images(
         self,

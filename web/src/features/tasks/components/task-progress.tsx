@@ -6,13 +6,14 @@ import { UserAvatar } from '@/shared/ui/user-avatar'
 import { monthDayLabel, shortDateLabel } from '../task-dates'
 import { PRODUCTION_METHOD_LABELS, TASK_EVENT_LABELS } from '../task-labels'
 import type { Task, TaskUser } from '../tasks.api'
+import { TaskDeliveryVideos } from './task-delivery-videos'
 
 type StepState = 'done' | 'current' | 'todo'
 
 // 期望交付日已过而单还没交付，提示逾期（与列表一致）
 const OPEN_STATUSES: ReadonlySet<Task['status']> = new Set(['submitted', 'producing'])
 
-/** 「处理进度」页签：三步进度（草稿、已撤回只有一句说明）、制作人等三项、交付链接、处理记录。 */
+/** 「处理进度」页签：三步进度（草稿、已撤回只有一句说明）、制作人等三项、交付物、交付链接、处理记录。 */
 export function TaskProgress({ task }: { task: Task }) {
   const [today] = useState(() => formatLocalDate(new Date()))
   const overdue = task.deadline !== null && task.deadline < today && OPEN_STATUSES.has(task.status)
@@ -50,6 +51,10 @@ export function TaskProgress({ task }: { task: Task }) {
           )}
         </Fact>
       </dl>
+
+      {task.status === 'delivered' && task.deliveryVideos.length > 0 ? (
+        <TaskDeliveryVideos videos={task.deliveryVideos} />
+      ) : null}
 
       {task.status === 'delivered' && task.deliveryUrl !== null ? (
         <p className="flex min-w-0 items-center gap-3 text-body">

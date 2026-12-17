@@ -3011,10 +3011,37 @@ export const zTaskCtOut = z.object({
 })
 
 /**
+ * TaskDeliveryVideoIn
+ *
+ * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。文件名与时长只用于展示，时长量不出来就不给。
+ */
+export const zTaskDeliveryVideoIn = z.object({
+  durationMs: z.int().gte(0).lte(2147483647).nullish(),
+  fileName: z.string(),
+  uploadId: z.uuid(),
+})
+
+/**
  * TaskDeliverIn
+ *
+ * 交付物：视频与交付链接至少给一项，也可以都给。``deliveryUrl`` 为空串按没填处理。
  */
 export const zTaskDeliverIn = z.object({
-  deliveryUrl: z.string(),
+  deliveryUrl: z.string().nullish(),
+  videos: z.array(zTaskDeliveryVideoIn).max(10).optional(),
+})
+
+/**
+ * TaskDeliveryVideoOut
+ *
+ * 交付的一个视频。``fileName`` 与 ``durationMs`` 是交付时前端报的，时长没报为空。
+ */
+export const zTaskDeliveryVideoOut = z.object({
+  durationMs: z.int().nullable(),
+  fileName: z.string(),
+  id: z.uuid(),
+  sizeBytes: z.int(),
+  url: z.string(),
 })
 
 /**
@@ -3125,6 +3152,7 @@ export const zTaskFilterOptionsOut = z.object({
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
+ * ``deliveryVideos`` 按交付时的先后排，未交付时为空。
  */
 export const zTaskOut = z.object({
   claimedAt: z.iso.datetime().nullable(),
@@ -3135,6 +3163,7 @@ export const zTaskOut = z.object({
   deliveredAt: z.iso.datetime().nullable(),
   deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
   deliveryUrl: z.string().nullable(),
+  deliveryVideos: z.array(zTaskDeliveryVideoOut),
   description: z.string(),
   durationSeconds: z.int().nullable(),
   events: z.array(zTaskEventOut),

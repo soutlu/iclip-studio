@@ -66,7 +66,7 @@ const CONFIRMS = {
   },
   withdrawDelivery: {
     title: (number: number) => `撤回交付 #${number}？`,
-    message: '撤回后，需求单回到进行中，交付链接会清空。',
+    message: '撤回后，需求单回到进行中，交付的视频和链接会清空。',
     confirmLabel: '确认撤回',
     danger: false,
     done: '已撤回交付',

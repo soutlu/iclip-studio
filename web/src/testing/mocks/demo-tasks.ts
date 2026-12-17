@@ -1,3 +1,4 @@
+import sampleVideoUrl from '../fixtures/sample-video.mp4?no-inline'
 import apparelImage from './assets/apparel.webp'
 import backpackImage from './assets/backpack.webp'
 import loafersImage from './assets/loafers.webp'
@@ -26,6 +27,10 @@ type DemoTask = {
   >
   /** 挂到这张单上的已有对话，主人须是制作人。 */
   conversations?: readonly string[]
+  /** 已交付单交付的视频（文件名、时长秒数、大小 MB）；不写就只有交付链接。 */
+  videos?: readonly { name: string; seconds: number; mb: number }[]
+  /** 已交付单有没有交付链接，缺省有。 */
+  link?: boolean
 }
 
 const DEMO_TASKS: readonly DemoTask[] = [
@@ -96,6 +101,10 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '用白天通勤与城市夜景展示背包的大容量和防泼水细节，制作 15 秒竖屏短片。',
     fields: { platform: 'TikTok', durationSeconds: 15 },
     conversations: ['夜景延时素材生成', '通勤背包短视频', '产品宣传片 · 分镜生成中'],
+    videos: [
+      { name: 'DWUMSB2520-TikTok-15s-A.mp4', seconds: 15, mb: 38.6 },
+      { name: 'DWUMSB2520-TikTok-15s-B.mp4', seconds: 15, mb: 41.2 },
+    ],
   },
   {
     status: 'submitted',
@@ -149,6 +158,12 @@ const DEMO_TASKS: readonly DemoTask[] = [
     due: -5,
     description: '背包开箱素材，三条 10 秒。',
     fields: { deliveryType: 'raw_footage', durationSeconds: 10 },
+    videos: [
+      { name: '背包开箱-1.mp4', seconds: 10, mb: 24.3 },
+      { name: '背包开箱-2.mp4', seconds: 10, mb: 22.8 },
+      { name: '背包开箱-3.mov', seconds: 11, mb: 31.5 },
+    ],
+    link: false,
   },
   {
     status: 'producing',
@@ -252,7 +267,15 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
       if (demo.status === 'delivered') {
         Object.assign(task, {
           deliveredAt: later(20),
-          deliveryUrl: `https://drive.example.com/deliveries/${task.number}`,
+          deliveryUrl:
+            demo.link === false ? null : `https://drive.example.com/deliveries/${task.number}`,
+          deliveryVideos: (demo.videos ?? []).map((video) => ({
+            durationMs: video.seconds * 1000,
+            fileName: video.name,
+            id: crypto.randomUUID(),
+            sizeBytes: Math.round(video.mb * 1024 * 1024),
+            url: absolute(sampleVideoUrl),
+          })),
           status: 'delivered',
           updatedAt: later(20),
         })

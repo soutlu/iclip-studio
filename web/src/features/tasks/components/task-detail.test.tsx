@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { PERMISSION, useUser } from '@/shared/auth'
@@ -97,6 +98,9 @@ const writesOf = (sent: readonly Sent[]) =>
 const lastWrite = (sent: readonly Sent[]) =>
   sent.filter((each) => each.method !== 'GET').at(-1)?.body
 
+const file = (name: string, content = 'mp4', type = 'video/mp4') =>
+  new File([content], name, { type })
+
 const statusLine = (task: MockTask) => screen.getByText(`#${task.number}`).parentElement
 const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement
 const button = (name: string) => screen.getByRole('button', { name })
@@ -117,6 +121,22 @@ const ALL_ACTIONS = [
 const delivered = {
   deliveredAt: '2026-12-10T08:00:00Z',
   deliveryUrl: 'https://drive.example.com/d',
+  deliveryVideos: [
+    {
+      durationMs: 15_000,
+      fileName: 'SBLS2407M-15s-A.mp4',
+      id: crypto.randomUUID(),
+      sizeBytes: 40_475_034,
+      url: 'https://cdn.example.com/a.mp4',
+    },
+    {
+      durationMs: null,
+      fileName: 'SBLS2407M-15s-B.mov',
+      id: crypto.randomUUID(),
+      sizeBytes: 2048,
+      url: 'https://cdn.example.com/b.mov',
+    },
+  ],
 }
 
 type Row = [string, () => Partial<MockTask>, string[]]
@@ -249,30 +269,139 @@ describe('需求单详情的动作', () => {
     expect(screen.queryByRole('button', { name: '认领需求' })).toBeNull()
   })
 
-  it('提交交付物：非法链接就地提示不发请求，合法链接交付后显示交付链接', async () => {
+  it('提交交付物：只填链接也能交付；非法链接就地提示不发请求', async () => {
     const task = addMockTask('交付需求单')
     const sent = recordWrites()
     const { user } = await openDetail(task)
     await user.click(button('提交交付物'))
     const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
     expect(dialog).toHaveTextContent(`#${task.number}`)
+    expect(within(dialog).getByText('视频和交付链接至少填一项')).toBeVisible()
+    const confirm = within(dialog).getByRole('button', { name: '确认交付' })
+    expect(confirm).toBeDisabled()
+
     const input = within(dialog).getByRole('textbox', { name: '交付链接' })
     await user.type(input, 'drive.example.com/final')
-    await user.click(within(dialog).getByRole('button', { name: '确认交付' }))
+    await user.click(confirm)
     expect(within(dialog).getByText('请填写 http 或 https 开头的链接')).toBeVisible()
     expect(writesOf(sent)).toEqual([])
 
     await user.clear(input)
     await user.type(input, 'https://drive.example.com/final')
-    await user.click(within(dialog).getByRole('button', { name: '确认交付' }))
+    await user.click(confirm)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/deliver`])
-    expect(await lastWrite(sent)).toEqual({ deliveryUrl: 'https://drive.example.com/final' })
+    expect(await lastWrite(sent)).toEqual({
+      deliveryUrl: 'https://drive.example.com/final',
+      videos: [],
+    })
     expect(statusLine(task)).toHaveTextContent(/已交付$/)
     const link = screen.getByRole('link', { name: 'https://drive.example.com/final' })
     expect(link).toHaveAttribute('href', 'https://drive.example.com/final')
     expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.queryByRole('region', { name: '交付物' })).toBeNull()
     expect(screen.getByText('已提交交付物')).toBeVisible()
+  })
+
+  it('提交交付物：上传视频后确认，请求带上视频，详情里显示交付物', async () => {
+    const task = addMockTask('视频交付')
+    const sent = recordWrites()
+    const { user } = await openDetail(task)
+    await user.click(button('提交交付物'))
+    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
+    await user.upload(within(dialog).getByLabelText('选择交付视频'), [
+      file('成片-A.mp4', 'first-cut'),
+      file('成片-B.mov', 'second', 'video/quicktime'),
+    ])
+    const rows = within(dialog).getByRole('list', { name: '交付视频' })
+    expect(await within(rows).findByText('9 B')).toBeVisible()
+    expect(await within(rows).findByText('6 B')).toBeVisible()
+    expect(within(rows).getByText('成片-A.mp4')).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: '继续添加' })).toBeEnabled()
+
+    await user.click(within(dialog).getByRole('button', { name: '确认交付' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/deliver`])
+    expect(await lastWrite(sent)).toEqual({
+      videos: [
+        { fileName: '成片-A.mp4', uploadId: expect.any(String) },
+        { fileName: '成片-B.mov', uploadId: expect.any(String) },
+      ],
+    })
+    expect(statusLine(task)).toHaveTextContent(/已交付$/)
+    const deliveries = screen.getByRole('region', { name: '交付物' })
+    expect(within(deliveries).getByRole('button', { name: '播放 成片-A.mp4' })).toBeVisible()
+    expect(within(deliveries).getByRole('button', { name: '下载 成片-B.mov' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /drive\.example\.com/ })).toBeNull()
+  })
+
+  it('提交交付物：视频没传完不能确认，失败的视频显示原因且要移除后才能确认', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.put('*/mock-oss/:uploadId', async () => {
+        await held
+        return new HttpResponse(null, { status: 200 })
+      }),
+    )
+    const task = addMockTask('慢上传')
+    const { user } = await openDetail(task)
+    await user.click(button('提交交付物'))
+    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: '交付链接' }),
+      'https://drive.example.com/a',
+    )
+    const picker = within(dialog).getByLabelText('选择交付视频')
+    await user.upload(picker, [file('慢.mp4')])
+    expect(
+      await within(dialog).findByRole('progressbar', { name: '慢.mp4 上传进度' }),
+    ).toBeVisible()
+    expect(within(dialog).getByText('视频上传中')).toBeVisible()
+    const confirm = within(dialog).getByRole('button', { name: '确认交付' })
+    expect(confirm).toBeDisabled()
+
+    release()
+    await waitFor(() => expect(confirm).toBeEnabled())
+    expect(within(dialog).queryByRole('progressbar')).toBeNull()
+
+    // 选文件框只收视频；拖进来的文件不经它过滤，这里关掉过滤模拟拖入一张图
+    const dropping = userEvent.setup({ applyAccept: false, delay: null })
+    await dropping.upload(picker, [file('封面.png', 'png', 'image/png')])
+    expect(
+      await within(dialog).findByText('文件格式不受支持，无法上传；请选择 MP4 或 MOV 视频'),
+    ).toBeVisible()
+    expect(confirm).toBeDisabled()
+    await user.click(within(dialog).getByRole('button', { name: '移除 封面.png' }))
+    expect(confirm).toBeEnabled()
+  })
+
+  it('已交付详情：交付物逐个列出，点封面播放；交付链接排在交付物之后、处理记录之前', async () => {
+    const task = addMockTask('已交付', {
+      ...delivered,
+      creator: me(),
+      producer: governor(),
+      status: 'delivered',
+    })
+    const { user } = await openDetail(task)
+    const deliveries = screen.getByRole('region', { name: '交付物' })
+    expect(within(deliveries).getByRole('heading')).toHaveTextContent('交付物2')
+    expect(within(deliveries).getByText('0:15 · 38.6 MB')).toBeVisible()
+    expect(within(deliveries).getByText('2 KB')).toBeVisible()
+    expect(
+      within(deliveries).getByRole('button', { name: '下载 SBLS2407M-15s-A.mp4' }),
+    ).toBeVisible()
+    expect(within(deliveries).queryByText(/发布/)).toBeNull()
+
+    const link = screen.getByRole('link', { name: delivered.deliveryUrl })
+    const events = screen.getByRole('list', { name: '处理记录' })
+    expect(deliveries.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(link.compareDocumentPosition(events) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await user.click(within(deliveries).getByRole('button', { name: '播放 SBLS2407M-15s-A.mp4' }))
+    expect(await screen.findByRole('dialog', { name: 'SBLS2407M-15s-A.mp4' })).toBeVisible()
   })
 
   it.each([
@@ -290,7 +419,7 @@ describe('需求单详情的动作', () => {
       name: '撤回交付',
       overrides: () => ({ ...delivered, status: 'delivered' as const }),
       title: (n: number) => `撤回交付 #${n}？`,
-      message: '撤回后，需求单回到进行中，交付链接会清空。',
+      message: '撤回后，需求单回到进行中，交付的视频和链接会清空。',
       confirm: '确认撤回',
       path: 'withdraw-delivery',
       after: { status: '进行中', producer: '测试用户' },
@@ -322,6 +451,7 @@ describe('需求单详情的动作', () => {
     expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/${each.path}`])
     expect(fact('制作人')).toHaveTextContent(each.after.producer)
     expect(screen.queryByRole('link', { name: delivered.deliveryUrl })).toBeNull()
+    expect(screen.queryByRole('region', { name: '交付物' })).toBeNull()
     expect(screen.getByText(each.toast)).toBeVisible()
   })
 

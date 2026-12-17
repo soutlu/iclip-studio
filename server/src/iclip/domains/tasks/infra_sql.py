@@ -41,6 +41,7 @@ from iclip.domains.tasks.models import (
     STATUS_PRODUCING,
     STATUS_SUBMITTED,
     STATUS_WITHDRAWN,
+    DeliveryVideo,
     Task,
     TaskBrand,
     TaskCt,
@@ -139,6 +140,30 @@ _P = task_products_table.c
 
 Index("ix_task_products_style", _P.style_no)
 
+# 上传台账属另一个模块，``upload_id`` 不设外键；地址与大小在交付时从台账抄过来。
+task_delivery_videos_table = Table(
+    "task_delivery_videos",
+    metadata_obj,
+    Column("id", Uuid, primary_key=True),
+    Column(
+        "task_id",
+        Uuid,
+        ForeignKey(f"{DB_SCHEMA}.tasks.id", ondelete="cascade"),
+        nullable=False,
+    ),
+    Column("position", Integer, nullable=False),
+    Column("upload_id", Uuid, nullable=False),
+    Column("url", Text, nullable=False),
+    Column("file_name", Text, nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("duration_ms", Integer, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+_V = task_delivery_videos_table.c
+
+Index("ix_task_delivery_videos_task", _V.task_id, _V.position, unique=True)
+
 _LIKE_ESCAPE: Final = "\\"
 
 
@@ -156,7 +181,20 @@ def _product(mapping: RowMapping) -> TaskProduct:
     )
 
 
-def _task(mapping: RowMapping, products: Iterable[TaskProduct]) -> Task:
+def _delivery_video(mapping: RowMapping) -> DeliveryVideo:
+    return DeliveryVideo(
+        id=mapping["id"],
+        upload_id=mapping["upload_id"],
+        url=mapping["url"],
+        file_name=mapping["file_name"],
+        size_bytes=mapping["size_bytes"],
+        duration_ms=mapping["duration_ms"],
+    )
+
+
+def _task(
+    mapping: RowMapping, products: Iterable[TaskProduct], videos: Iterable[DeliveryVideo]
+) -> Task:
     return Task(
         id=mapping["id"],
         number=mapping["number"],
@@ -174,6 +212,7 @@ def _task(mapping: RowMapping, products: Iterable[TaskProduct]) -> Task:
         duration_seconds=mapping["duration_seconds"],
         reference_urls=tuple(mapping["reference_urls"]),
         delivery_url=mapping["delivery_url"],
+        delivery_videos=tuple(videos),
         created_at=mapping["created_at"],
         updated_at=mapping["updated_at"],
         submitted_at=mapping["submitted_at"],
@@ -294,12 +333,24 @@ class SqlTaskRepository:
     async def _hydrate(conn: AsyncConnection, rows: Sequence[RowMapping]) -> tuple[Task, ...]:
         if not rows:
             return ()
+        task_ids = [row["id"] for row in rows]
         products = (
             (
                 await conn.execute(
                     select(task_products_table)
-                    .where(_P.task_id.in_([row["id"] for row in rows]))
+                    .where(_P.task_id.in_(task_ids))
                     .order_by(_P.task_id, _P.position)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        videos = (
+            (
+                await conn.execute(
+                    select(task_delivery_videos_table)
+                    .where(_V.task_id.in_(task_ids))
+                    .order_by(_V.task_id, _V.position)
                 )
             )
             .mappings()
@@ -308,7 +359,12 @@ class SqlTaskRepository:
         grouped: dict[uuid.UUID, list[TaskProduct]] = {}
         for product in products:
             grouped.setdefault(product["task_id"], []).append(_product(product))
-        return tuple(_task(row, grouped.get(row["id"], ())) for row in rows)
+        delivered: dict[uuid.UUID, list[DeliveryVideo]] = {}
+        for video in videos:
+            delivered.setdefault(video["task_id"], []).append(_delivery_video(video))
+        return tuple(
+            _task(row, grouped.get(row["id"], ()), delivered.get(row["id"], ())) for row in rows
+        )
 
     async def _one(self, conn: AsyncConnection, row: RowMapping | None) -> Task | None:
         if row is None:
@@ -535,18 +591,47 @@ class SqlTaskRepository:
         )
 
     async def deliver(
-        self, task_id: uuid.UUID, *, producer: uuid.UUID, delivery_url: str, now: datetime
+        self,
+        task_id: uuid.UUID,
+        *,
+        producer: uuid.UUID,
+        videos: Sequence[DeliveryVideo],
+        delivery_url: str | None,
+        now: datetime,
     ) -> Task | None:
-        return await self._transition(
-            task_id,
-            (_T.status == STATUS_PRODUCING, _T.producer_user_id == producer),
-            {
-                "status": STATUS_DELIVERED,
-                "delivery_url": delivery_url,
-                "delivered_at": now,
-                "updated_at": now,
-            },
-        )
+        async with self._engine.begin() as conn:
+            row = await self._update(
+                conn,
+                task_id,
+                (_T.status == STATUS_PRODUCING, _T.producer_user_id == producer),
+                {
+                    "status": STATUS_DELIVERED,
+                    "delivery_url": delivery_url,
+                    "delivered_at": now,
+                    "updated_at": now,
+                },
+            )
+            if row is None:
+                return None
+            if videos:
+                await conn.execute(
+                    insert(task_delivery_videos_table),
+                    [
+                        {
+                            "id": video.id,
+                            "task_id": task_id,
+                            "position": position,
+                            "upload_id": video.upload_id,
+                            "url": video.url,
+                            "file_name": video.file_name,
+                            "size_bytes": video.size_bytes,
+                            "duration_ms": video.duration_ms,
+                            "created_at": now,
+                        }
+                        for position, video in enumerate(videos)
+                    ],
+                )
+            return await self._one(conn, row)
 
     async def withdraw(
         self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
@@ -560,16 +645,22 @@ class SqlTaskRepository:
     async def withdraw_delivery(
         self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime
     ) -> Task | None:
-        return await self._transition(
-            task_id,
-            (_T.status == STATUS_DELIVERED, _T.producer_user_id == producer),
-            {
-                "status": STATUS_PRODUCING,
-                "delivery_url": None,
-                "delivered_at": None,
-                "updated_at": now,
-            },
-        )
+        async with self._engine.begin() as conn:
+            row = await self._update(
+                conn,
+                task_id,
+                (_T.status == STATUS_DELIVERED, _T.producer_user_id == producer),
+                {
+                    "status": STATUS_PRODUCING,
+                    "delivery_url": None,
+                    "delivered_at": None,
+                    "updated_at": now,
+                },
+            )
+            if row is None:
+                return None
+            await conn.execute(delete(task_delivery_videos_table).where(_V.task_id == task_id))
+            return await self._one(conn, row)
 
     async def replace_images(
         self,
@@ -607,6 +698,7 @@ __all__ = [
     "DB_SCHEMA",
     "SqlTaskRepository",
     "metadata_obj",
+    "task_delivery_videos_table",
     "task_number_seq",
     "task_products_table",
     "tasks_table",
