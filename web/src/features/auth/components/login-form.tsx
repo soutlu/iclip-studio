@@ -9,9 +9,9 @@ import { Input } from '@/shared/ui/field'
 type LoginFormProps = {
   ssoEnabled: boolean
   initialErrorMessage?: string | undefined
-  onSuccess: () => void
-  usernameRef?: Ref<HTMLInputElement>
-  ssoButtonRef?: Ref<HTMLButtonElement>
+  onSuccess?: (() => void) | undefined
+  usernameRef?: Ref<HTMLInputElement> | undefined
+  ssoButtonRef?: Ref<HTMLButtonElement> | undefined
 }
 
 export function LoginForm({
@@ -71,7 +71,7 @@ export function LoginForm({
         password,
         username: trimmedUsername,
       })
-      onSuccess()
+      onSuccess?.()
     } catch (error) {
       setErrorMessage(errorMessageOf(error, '登录失败，请稍后重试'))
     }
