@@ -3034,7 +3034,9 @@ export const zTaskCtOut = z.object({
 /**
  * TaskDeliveryVideoIn
  *
- * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。文件名与时长只用于展示，时长量不出来就不给。
+ * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。
+ *
+ * ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题生成；时长只用于展示，量不出来就不给。
  */
 export const zTaskDeliveryVideoIn = z.object({
   durationMs: z.int().gte(0).lte(2147483647).nullish(),
@@ -3055,7 +3057,8 @@ export const zTaskDeliverIn = z.object({
 /**
  * TaskDeliveryVideoOut
  *
- * 交付的一个视频。``fileName`` 与 ``durationMs`` 是交付时前端报的，时长没报为空。
+ * 交付的一个视频。``fileName`` 是需求单标题加原文件的扩展名（转小写），一次交付多个视频时在扩展名前
+ * 按顺序加 ``_1``、``_2``…；``durationMs`` 是交付时前端报的，没报为空。
  */
 export const zTaskDeliveryVideoOut = z.object({
   durationMs: z.int().nullable(),
@@ -3173,7 +3176,7 @@ export const zTaskFilterOptionsOut = z.object({
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
- * ``deliveryVideos`` 按交付时的先后排，未交付时为空。
+ * ``deliveryVideos`` 按交付时的先后排，文件名由需求单标题生成，未交付时为空。
  */
 export const zTaskOut = z.object({
   claimedAt: z.iso.datetime().nullable(),

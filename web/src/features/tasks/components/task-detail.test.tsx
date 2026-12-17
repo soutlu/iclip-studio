@@ -322,8 +322,9 @@ describe('需求单详情的动作', () => {
     })
     expect(statusLine(task)).toHaveTextContent(/已交付$/)
     const deliveries = screen.getByRole('region', { name: '交付物' })
-    expect(within(deliveries).getByRole('button', { name: '播放 成片-A.mp4' })).toBeVisible()
-    expect(within(deliveries).getByRole('button', { name: '下载 成片-B.mov' })).toBeVisible()
+    // 交付后文件名由需求单标题生成，原名只取扩展名
+    expect(within(deliveries).getByRole('button', { name: '播放 视频交付_1.mp4' })).toBeVisible()
+    expect(within(deliveries).getByRole('button', { name: '下载 视频交付_2.mov' })).toBeVisible()
     expect(screen.queryByRole('link', { name: /drive\.example\.com/ })).toBeNull()
   })
 

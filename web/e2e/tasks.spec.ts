@@ -107,9 +107,9 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await expect(editor).toBeHidden()
 
     await openScope(page, '我提交的')
-    // 标题：提交日-季度-品牌全名-款号-编号-国家
+    // 标题：提交日_品牌全名_款号_编号_国家（没填平台）
     const row = page.getByRole('list', { name: '需求单' }).getByRole('button', {
-      name: new RegExp(`^#(\\d+) \\d{8}-Q[1-4]-DREAM PAIRS-${STYLE_NO}-\\1-US 待认领$`),
+      name: new RegExp(`^#(\\d+) \\d{8}_DREAM PAIRS_${STYLE_NO}_\\1_US 待认领$`),
     })
     await expect(row).toBeVisible()
     const found = /^#(\d+) /.exec((await row.getAttribute('aria-label')) ?? '')?.[1]

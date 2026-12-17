@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Final, Literal
@@ -21,7 +22,7 @@ STATUS_DELIVERED: Final = "delivered"
 STATUS_WITHDRAWN: Final = "withdrawn"
 
 BUSINESS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
-"""标题里的日期、季度与「期望交付日不早于今天」都按这个时区算。"""
+"""标题里的日期与「期望交付日不早于今天」都按这个时区算。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +88,7 @@ class ProductFacts:
 
 @dataclass(frozen=True, slots=True)
 class DeliveryVideoChoice:
-    """交付时报上来的一个视频。文件名与时长只用于展示，由前端报；时长量不出来为空。"""
+    """交付时报上来的一个视频。``file_name`` 是所选文件的原名，只取扩展名；时长由前端报，量不出来为空。"""
 
     upload_id: uuid.UUID
     file_name: str
@@ -174,22 +175,36 @@ def task_events(task: Task) -> tuple[TaskEvent, ...]:
 def task_title(
     *, submitted_at: datetime, number: int, first: TaskProduct, platform: str | None, country: str
 ) -> str:
-    """``提交日YYYYMMDD-Q季度-品牌全名-款号-平台-编号-国家``，日期与季度按北京时间，空的段跳过。
+    """``提交日YYYYMMDD_品牌全名_款号_平台_编号_国家``，日期按北京时间，空的段跳过。
 
     只用第一款商品的品牌与款号。
     """
 
-    local = submitted_at.astimezone(BUSINESS_TIMEZONE)
     parts = [
-        local.strftime("%Y%m%d"),
-        f"Q{(local.month - 1) // 3 + 1}",
+        submitted_at.astimezone(BUSINESS_TIMEZONE).strftime("%Y%m%d"),
         first.brand.name if first.brand is not None else "",
         first.style_no,
         platform or "",
         str(number),
         country,
     ]
-    return "-".join(part for part in parts if part)
+    return "_".join(part for part in parts if part)
+
+
+def delivery_file_names(title: str, originals: Sequence[str]) -> tuple[str, ...]:
+    """交付视频的文件名：需求单标题加原文件的扩展名（转小写），按 ``originals`` 的顺序返回。
+
+    一次交付多个视频时在扩展名前按顺序加 ``_1``、``_2``…；只有一个不加。扩展名取最后一个点之后的部分，
+    原名没有点、只以点开头或以点结尾时没有扩展名，名字就是标题（多个时仍加序号）。
+    """
+
+    numbered = len(originals) > 1
+    names: list[str] = []
+    for index, original in enumerate(originals, start=1):
+        stem, _, ext = original.rpartition(".")
+        suffix = f".{ext.lower()}" if stem and ext else ""
+        names.append(f"{title}_{index}{suffix}" if numbered else f"{title}{suffix}")
+    return tuple(names)
 
 
 __all__ = [
@@ -214,6 +229,7 @@ __all__ = [
     "TaskProduct",
     "TaskStatus",
     "UploadedVideo",
+    "delivery_file_names",
     "task_events",
     "task_title",
 ]

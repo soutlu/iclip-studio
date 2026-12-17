@@ -152,10 +152,7 @@ async def test_submit_fills_brand_ct_cover_and_title_from_the_first_product(
         stored(SANDAL),
     )
     day = _local_day(task["submittedAt"])
-    quarter = (day.month - 1) // 3 + 1
-    assert task["title"] == (
-        f"{day:%Y%m%d}-Q{quarter}-DREAM PAIRS-A1001-TikTok-{task['number']}-US"
-    )
+    assert task["title"] == f"{day:%Y%m%d}_DREAM PAIRS_A1001_TikTok_{task['number']}_US"
     assert {request.url.params["code"] for request in images.requests} == {"A1001", "B2002"}
 
 
@@ -178,7 +175,7 @@ async def test_unknown_style_leaves_fields_empty_and_title_skips_brand(people: P
         "coverUrl": None,
     }
     day = _local_day(task["submittedAt"])
-    assert task["title"] == f"{day:%Y%m%d}-Q{(day.month - 1) // 3 + 1}-C9999-{task['number']}-US"
+    assert task["title"] == f"{day:%Y%m%d}_C9999_{task['number']}_US"
 
 
 async def test_upstream_failures_still_submit_with_empty_fields(

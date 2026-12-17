@@ -25,7 +25,7 @@ const base = {
   productionMethod: 'ai',
   products: [product('SDFA24014W')],
   referenceUrls: ['https://example.com/ref-1', 'https://example.com/ref-2'],
-  title: '20261216-Q4-DREAM PAIRS-SDFA24014W-TikTok-10087-US',
+  title: '20261216_DREAM PAIRS_SDFA24014W_TikTok_10087_US',
 } satisfies Parameters<typeof buildTaskCreationDraft>[0]
 
 const textOf = (task: Parameters<typeof buildTaskCreationDraft>[0]) =>
