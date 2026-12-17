@@ -2,22 +2,43 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Mapping
-from typing import Final
+from collections.abc import Awaitable, Callable, Collection, Generator, Mapping
+from contextlib import contextmanager
+from datetime import date
+from typing import Any, Final, Literal
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import ValidationError
 
+from iclip.common.errors import DomainError, validation_error_detail
 from iclip.domains.identity.public import Principal
-from iclip.domains.mcp_endpoint.schemas import OwnTasks, TaskSummary
+from iclip.domains.mcp_endpoint.schemas import (
+    CreatedTask,
+    NewProduct,
+    OwnTasks,
+    TaskDetail,
+    TaskProductDetail,
+    TaskSummary,
+)
 from iclip.domains.mcp_endpoint.service import AuthorizationServer, PrincipalOf
-from iclip.domains.tasks.public import TaskFilter, TaskService, TaskStatus
+from iclip.domains.tasks.public import (
+    DeliveryType,
+    ProductionMethod,
+    TaskDraftIn,
+    TaskFilter,
+    TaskService,
+    TaskStatus,
+)
 
-_TOOL_PERMISSIONS: Final = frozenset({"tasks:read"})
+_TOOL_PERMISSIONS: Final = frozenset({"tasks:read", "tasks:write"})
 
 _LIST_LIMIT: Final = 50
+
+_NO_READ: Final = "当前账号没有查看需求单的权限"
+_NO_WRITE: Final = "当前账号是查看者，不能创建需求单，请联系管理员调整角色"
 
 _STATUS_LABELS: Final[Mapping[TaskStatus, str]] = {
     "draft": "草稿",
@@ -27,7 +48,37 @@ _STATUS_LABELS: Final[Mapping[TaskStatus, str]] = {
     "withdrawn": "已撤回",
 }
 
+DeliveryLabel = Literal["成片", "素材", "混剪", "二次剪辑"]
+MethodLabel = Literal["AI", "实拍"]
+
+_DELIVERY_TYPE_LABELS: Final[Mapping[DeliveryType, DeliveryLabel]] = {
+    "finished_video": "成片",
+    "raw_footage": "素材",
+    "remix": "混剪",
+    "re_edit": "二次剪辑",
+}
+_DELIVERY_TYPES: Final[Mapping[DeliveryLabel, DeliveryType]] = {
+    label: code for code, label in _DELIVERY_TYPE_LABELS.items()
+}
+
+_PRODUCTION_METHOD_LABELS: Final[Mapping[ProductionMethod, MethodLabel]] = {
+    "ai": "AI",
+    "live": "实拍",
+}
+_PRODUCTION_METHODS: Final[Mapping[MethodLabel, ProductionMethod]] = {
+    label: code for code, label in _PRODUCTION_METHOD_LABELS.items()
+}
+
 DisplayNames = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, str]]]
+
+
+@contextmanager
+def _domain_errors() -> Generator[None]:
+    # 库把 ToolError 以外的异常都当崩溃，客户端只看到一句通用的话；业务报错要原文交给客户端。
+    try:
+        yield
+    except DomainError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def build_mcp_server(
@@ -54,11 +105,12 @@ def build_mcp_server(
         返回当前账号的显示名（account），以及每张需求单的 id、编号（number）、标题（提交时生成，草稿为空）、
         状态（草稿、待认领、进行中、已交付、已撤回）、期望交付日（deadline，没填为空）和创建时间。"""
 
-        principal = await caller()
-        if not principal.has("tasks:read"):
-            raise ToolError("当前账号没有查看需求单的权限")
-        page = await tasks.list(principal, TaskFilter(scope="own"), limit=_LIST_LIMIT)
-        names = await display_names([principal.user_id])
+        with _domain_errors():
+            principal = await caller()
+            if not principal.has("tasks:read"):
+                raise ToolError(_NO_READ)
+            page = await tasks.list(principal, TaskFilter(scope="own"), limit=_LIST_LIMIT)
+            names = await display_names([principal.user_id])
         return OwnTasks(
             account=names[principal.user_id],
             tasks=[
@@ -72,6 +124,116 @@ def build_mcp_server(
                 )
                 for task in page.items
             ],
+        )
+
+    @server.tool()
+    async def create_task(
+        products: list[NewProduct],
+        delivery_type: DeliveryLabel,
+        deadline: date | None = None,
+        description: str = "",
+        production_method: MethodLabel = "AI",
+        country: str | None = None,
+        platform: str | None = None,
+        duration_seconds: int | None = None,
+        reference_urls: list[str] | None = None,
+    ) -> CreatedTask:
+        """以当前账号新建一张需求单并直接提交，提交后状态为「待认领」，等待制作人认领。
+
+        参数：
+        - products：必填，需求涉及的商品，1～20 款，同一张单里款号不能重复。每款给 style_no（款号，最长 64 个
+          字符，系统去掉首尾空格并转为大写，不要求商品库里已有）和 color（颜色，必填，最长 50 个字符，原样
+          保存；用户明确不限颜色时填「不限颜色」）。
+        - delivery_type：必填，交付类型，可选「成片」「素材」「混剪」「二次剪辑」。
+        - deadline：必填，期望交付日，格式 YYYY-MM-DD，不能早于北京时间今天。
+        - description：必填，需求描述，最长 4000 个字符。
+        - production_method：制作方式，可选「AI」「实拍」，默认「AI」。
+        - country：投放国家的两位大写字母代码，如 US、GB，默认 US。
+        - platform：投放平台，如 TikTok，最长 60 个字符，不填为空。
+        - duration_seconds：期望时长（秒），3～50 的整数，不填为空。
+        - reference_urls：参考链接，最多 16 个 http:// 或 https:// 地址，重复的只保留一个。
+
+        品牌、CT、商品封面、编号和标题由系统在提交时带出，不用填写；暂不支持上传产品图。
+
+        返回新需求单的 id、编号（number）、标题（title）和状态（status，固定为「待认领」）。"""
+
+        with _domain_errors():
+            principal = await caller()
+            if not principal.has("tasks:write"):
+                raise ToolError(_NO_WRITE)
+            # 不在这里重复长度、数量与格式规则：交给 HTTP 建单用的同一个入参模型校验。
+            fields: dict[str, Any] = {
+                "products": [product.model_dump() for product in products],
+                "delivery_type": _DELIVERY_TYPES[delivery_type],
+                "production_method": _PRODUCTION_METHODS[production_method],
+                "deadline": deadline,
+                "description": description,
+                "platform": platform,
+                "duration_seconds": duration_seconds,
+            }
+            if country is not None:
+                fields["country"] = country
+            if reference_urls is not None:
+                fields["reference_urls"] = reference_urls
+            try:
+                draft = TaskDraftIn.model_validate(fields).to_draft()
+            except ValidationError as exc:
+                raise ToolError(validation_error_detail(exc.errors())) from exc
+            task, _ = await tasks.create(principal, draft, task_id=uuid.uuid4(), submit=True)
+        return CreatedTask(
+            id=task.id, number=task.number, title=task.title, status=_STATUS_LABELS[task.status]
+        )
+
+    @server.tool()
+    async def get_task(number: int) -> TaskDetail:
+        """按编号查看当前账号创建的一张需求单，草稿也能查看；别人创建的单按不存在处理。
+
+        number 是需求单编号，不带 # 的整数，例如 10023。
+
+        返回 id、编号（number）、标题（title，提交时生成，草稿为空）、状态（草稿、待认领、进行中、已交付、
+        已撤回）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的款号、
+        颜色、品牌名（brand）与 CT 名（ct），这两项提交时带出，查不到或草稿为空；交付类型（成片、素材、混剪、
+        二次剪辑）、制作方式（AI、实拍）、期望交付日（deadline）、需求描述、国家、平台、时长（秒）、参考链接、
+        交付链接（delivery_url，未交付为空），以及创建、提交、认领、交付的时间（未发生为空）。"""
+
+        with _domain_errors():
+            principal = await caller()
+            if not principal.has("tasks:read"):
+                raise ToolError(_NO_READ)
+            task = await tasks.own_by_number(principal, number)
+            people = [task.creator_user_id]
+            if task.producer_user_id is not None:
+                people.append(task.producer_user_id)
+            names = await display_names(people)
+        return TaskDetail(
+            id=task.id,
+            number=task.number,
+            title=task.title,
+            status=_STATUS_LABELS[task.status],
+            creator=names[task.creator_user_id],
+            producer=None if task.producer_user_id is None else names[task.producer_user_id],
+            products=[
+                TaskProductDetail(
+                    style_no=product.style_no,
+                    color=product.color,
+                    brand=None if product.brand is None else product.brand.name,
+                    ct=None if product.ct is None else product.ct.name,
+                )
+                for product in task.products
+            ],
+            delivery_type=_DELIVERY_TYPE_LABELS[task.delivery_type],
+            production_method=_PRODUCTION_METHOD_LABELS[task.production_method],
+            deadline=task.deadline,
+            description=task.description,
+            country=task.country,
+            platform=task.platform,
+            duration_seconds=task.duration_seconds,
+            reference_urls=list(task.reference_urls),
+            delivery_url=task.delivery_url,
+            created_at=task.created_at,
+            submitted_at=task.submitted_at,
+            claimed_at=task.claimed_at,
+            delivered_at=task.delivered_at,
         )
 
     return server

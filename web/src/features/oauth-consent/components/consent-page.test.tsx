@@ -199,7 +199,7 @@ describe('OAuthConsentPage', () => {
     await renderPage()
 
     expect(await heading('允许外部站点连接 iClip？')).toBeVisible()
-    expect(screen.getByText('查看本账号创建的需求单')).toBeVisible()
+    expect(screen.getByText('查看和创建本账号的需求单')).toBeVisible()
     expect(screen.getByText(mockAuthUser.displayName)).toBeVisible()
     expect(screen.getByText(mockAuthUser.email)).toBeVisible()
     expect(screen.getByText('授权结果将发往 client.example.com，请确认地址可信')).toBeVisible()

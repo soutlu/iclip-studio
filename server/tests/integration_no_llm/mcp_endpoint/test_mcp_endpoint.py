@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import secrets
+import uuid
+from datetime import datetime
 from typing import Any, Final
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,10 +17,26 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from structlog.contextvars import merge_contextvars
 from structlog.testing import capture_logs
 
-from iclip.config import SsoSection
+from iclip.config import CatalogImagesSection, CatalogStyleSection, SsoSection
+from iclip.domains.products.service import CATALOG_IMAGE_NAMESPACE
+from iclip.domains.tasks.models import BUSINESS_TIMEZONE
 from tests.helpers import tasks as task_api
-from tests.helpers.app import make_runtime_config
-from tests.helpers.auth import login_as_editor, set_display_name_in_db, set_roles_in_db
+from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
+from tests.helpers.auth import (
+    login_as_editor,
+    register_and_login,
+    set_display_name_in_db,
+    set_roles_in_db,
+)
+from tests.helpers.catalog import (
+    CATALOG_IMAGES_URL,
+    CATALOG_STYLE_URL,
+    FakeCatalog,
+    FakeCatalogStyle,
+    RecordingFetch,
+    style_found,
+)
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.pg import connected
 from tests.helpers.runtime_backed import build_backed_app
 
@@ -26,16 +44,51 @@ SITE: Final = "https://app.test"
 RESOURCE: Final = f"{SITE}/api/mcp"
 REDIRECT: Final = "http://127.0.0.1:33418/callback"
 MODERN_VERSION: Final = "2026-07-28"
+BUCKET_BASE: Final = "https://cdn.example.test"
+BOOT: Final = "/catalog-images/ERP/2304/boot-front.webp"
 
 
 @pytest.fixture
-def mcp_app(base_env: None, engine: AsyncEngine) -> FastAPI:
+def mcp_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    """商品图库替身里只有 ``A1001``：款号资料带品牌与 CT，商品图有一张可转存为封面。"""
+
+    for name, value in OBJECT_STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
     sso = SsoSection(
         app_name="iclip",
         base_url="https://sso.test",
         redirect_url=f"{SITE}/auth/sso/landing",
     )
-    return build_backed_app(make_runtime_config().model_copy(update={"sso": sso}), engine=engine)
+    config = make_runtime_config(object_store=TEST_OBJECT_STORE).model_copy(
+        update={
+            "sso": sso,
+            "catalog_images": CatalogImagesSection(url=CATALOG_IMAGES_URL),
+            "catalog_style": CatalogStyleSection(url=CATALOG_STYLE_URL),
+        }
+    )
+    styles = FakeCatalogStyle(
+        styles={
+            "A1001": style_found(
+                "A1001",
+                {"id": 2, "brandName": "DREAM PAIRS"},
+                {"code": "EXC", "name": "Example Comfort"},
+            )
+        }
+    )
+    return build_backed_app(
+        config,
+        engine=engine,
+        object_store=MemoryObjectStore(base=BUCKET_BASE),
+        image_fetcher=RecordingFetch(),
+        catalog_images_transport=httpx.MockTransport(
+            FakeCatalog(styles={"A1001": [(BOOT, "BLACK")]})
+        ),
+        catalog_style_transport=httpx.MockTransport(styles),
+    )
+
+
+def _stored(path: str) -> str:
+    return f"{BUCKET_BASE}/iclip/agent/uploads/{uuid.uuid5(CATALOG_IMAGE_NAMESPACE, path)}.png"
 
 
 def _site(app: FastAPI, **headers: str) -> httpx.AsyncClient:
@@ -126,10 +179,15 @@ async def _grant(site: httpx.AsyncClient, user: httpx.AsyncClient) -> dict[str, 
     return {"client_id": client_id, **exchanged.json()}
 
 
-async def _call_list_tasks(
-    client: httpx.AsyncClient, token: str, *, modern: bool = False
+async def _call_tool(
+    client: httpx.AsyncClient,
+    token: str,
+    name: str,
+    arguments: dict[str, Any],
+    *,
+    modern: bool = False,
 ) -> httpx.Response:
-    params: dict[str, Any] = {"name": "list_tasks", "arguments": {}}
+    params: dict[str, Any] = {"name": name, "arguments": arguments}
     headers = {
         "Accept": "application/json, text/event-stream",
         "Authorization": f"Bearer {token}",
@@ -142,7 +200,7 @@ async def _call_list_tasks(
         headers |= {
             "MCP-Protocol-Version": MODERN_VERSION,
             "Mcp-Method": "tools/call",
-            "Mcp-Name": "list_tasks",
+            "Mcp-Name": name,
         }
     return await client.post(
         "/mcp",
@@ -151,11 +209,46 @@ async def _call_list_tasks(
     )
 
 
+async def _call_list_tasks(
+    client: httpx.AsyncClient, token: str, *, modern: bool = False
+) -> httpx.Response:
+    return await _call_tool(client, token, "list_tasks", {}, modern=modern)
+
+
 def _listed(response: httpx.Response) -> dict[str, Any]:
     assert response.status_code == 200, response.text
     result = response.json()["result"]
     assert result["isError"] is False, result
     return result["structuredContent"]
+
+
+def _refused(response: httpx.Response) -> str:
+    """工具报错的文字；库会在工具自己的文案前加上 ``Error executing tool <名称>: ``。"""
+
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["isError"] is True, result
+    return result["content"][0]["text"]
+
+
+def _order(**overrides: Any) -> dict[str, Any]:
+    """一份可以直接提交的 ``create_task`` 参数（MCP 形状）。"""
+
+    return {
+        "products": [{"style_no": "A1001", "color": "BLACK"}],
+        "delivery_type": "成片",
+        "deadline": task_api.future().isoformat(),
+        "description": "三十秒的上身效果",
+    } | overrides
+
+
+async def _tasks_created_by(pg_url: str, user_id: str) -> int:
+    async with connected(pg_url) as conn:
+        found = await conn.execute(
+            text("SELECT count(*) FROM iclip.tasks WHERE creator_user_id = CAST(:id AS uuid)"),
+            {"id": user_id},
+        )
+        return int(found.scalar_one())
 
 
 async def _deactivate(pg_url: str, user_id: str) -> None:
@@ -288,6 +381,174 @@ async def test_granted_client_lists_only_own_tasks_and_refresh_rotates(
             == "张三"
         )
         assert (await _call_list_tasks(site, granted["access_token"])).status_code == 401
+
+
+async def test_editor_creates_a_submitted_task_and_reads_it_back(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await set_display_name_in_db(migrated_pg, "alice@example.com", "张三")
+        token = (await _grant(site, alice))["access_token"]
+        deadline = task_api.future().isoformat()
+
+        created = _listed(
+            await _call_tool(
+                site,
+                token,
+                "create_task",
+                {
+                    "products": [
+                        {"style_no": " a1001 ", "color": "BLACK"},
+                        {"style_no": "zz9", "color": "不限颜色"},
+                    ],
+                    "delivery_type": "混剪",
+                    "deadline": deadline,
+                    "description": "三十秒的上身效果",
+                    "platform": "TikTok",
+                    "duration_seconds": 30,
+                    "reference_urls": [
+                        "https://example.com/ref.mp4",
+                        "https://example.com/ref.mp4",
+                    ],
+                },
+            )
+        )
+        number = created["number"]
+        assert set(created) == {"id", "number", "title", "status"}
+        assert created["status"] == "待认领"
+
+        listed = _listed(await _call_list_tasks(site, token))["tasks"]
+        assert [(task["id"], task["number"]) for task in listed] == [(created["id"], number)]
+
+        detail = _listed(await _call_tool(site, token, "get_task", {"number": number}))
+        submitted = datetime.fromisoformat(detail["submitted_at"]).astimezone(BUSINESS_TIMEZONE)
+        quarter = (submitted.month - 1) // 3 + 1
+        assert created["title"] == (
+            f"{submitted:%Y%m%d}-Q{quarter}-DREAM PAIRS-A1001-TikTok-{number}-US"
+        )
+        assert {key: detail[key] for key in detail if not key.endswith("_at")} == {
+            "id": created["id"],
+            "number": number,
+            "title": created["title"],
+            "status": "待认领",
+            "creator": "张三",
+            "producer": None,
+            "products": [
+                {
+                    "style_no": "A1001",
+                    "color": "BLACK",
+                    "brand": "DREAM PAIRS",
+                    "ct": "Example Comfort",
+                },
+                {"style_no": "ZZ9", "color": "不限颜色", "brand": None, "ct": None},
+            ],
+            "delivery_type": "混剪",
+            "production_method": "AI",
+            "deadline": deadline,
+            "description": "三十秒的上身效果",
+            "country": "US",
+            "platform": "TikTok",
+            "duration_seconds": 30,
+            "reference_urls": ["https://example.com/ref.mp4"],
+            "delivery_url": None,
+        }
+        assert (detail["claimed_at"], detail["delivered_at"]) == (None, None)
+
+        # 封面以缩小权限后的调用者名义转存；get_task 不返回图片地址，经 HTTP 核对。
+        stored = (await alice.get(f"{task_api.URL}/{created['id']}")).json()["task"]
+        assert [product["coverUrl"] for product in stored["products"]] == [_stored(BOOT), None]
+
+
+async def test_viewer_cannot_create_tasks_over_mcp(mcp_app: FastAPI, migrated_pg: str) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as viewer,
+    ):
+        viewer_id = await register_and_login(viewer, username="vera", email="vera@example.com")
+        token = (await _grant(site, viewer))["access_token"]
+
+        refused = _refused(await _call_tool(site, token, "create_task", _order()))
+
+        assert refused == (
+            "Error executing tool create_task: "
+            "当前账号是查看者，不能创建需求单，请联系管理员调整角色"
+        )
+        assert await _tasks_created_by(migrated_pg, viewer_id) == 0
+
+
+async def test_create_task_reports_the_backend_sentence_and_leaves_nothing_behind(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as alice,
+    ):
+        alice_id = await login_as_editor(alice, migrated_pg, username="alice")
+        token = (await _grant(site, alice))["access_token"]
+        without_deadline = _order()
+        del without_deadline["deadline"]
+        duplicated = [
+            {"style_no": "a1001", "color": "BLACK"},
+            {"style_no": " A1001 ", "color": "RED"},
+        ]
+        http_duplicate = await task_api.create(
+            alice,
+            products=[
+                {"styleNo": "a1001", "color": "BLACK"},
+                {"styleNo": " A1001 ", "color": "RED"},
+            ],
+        )
+        assert http_duplicate.status_code == 422, http_duplicate.text
+
+        for arguments, sentence in (
+            (_order(products=[{"style_no": "A1001"}]), "提交前须为第 1 款商品选择颜色"),
+            (without_deadline, "提交前须填写期望交付日"),
+            (_order(products=duplicated), http_duplicate.json()["detail"]),
+        ):
+            refused = _refused(await _call_tool(site, token, "create_task", arguments))
+            assert refused == f"Error executing tool create_task: {sentence}"
+
+        assert http_duplicate.json()["detail"] == "products: 同一张需求单里的商品款号不能重复"
+        assert await _tasks_created_by(migrated_pg, alice_id) == 0
+
+
+async def test_get_task_shows_only_own_tasks_including_drafts(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as alice,
+        _site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        own_draft = await task_api.drafted(alice, deadline=None, description="")
+        foreign_submitted = await task_api.submitted(bob)
+        foreign_draft = await task_api.drafted(bob)
+        token = (await _grant(site, alice))["access_token"]
+
+        for number in (foreign_submitted["number"], foreign_draft["number"], 1, 2**63):
+            refused = _refused(await _call_tool(site, token, "get_task", {"number": number}))
+            assert refused == "Error executing tool get_task: 需求单不存在", number
+
+        draft = _listed(await _call_tool(site, token, "get_task", {"number": own_draft["number"]}))
+        assert (draft["id"], draft["status"], draft["title"], draft["deadline"]) == (
+            own_draft["id"],
+            "草稿",
+            None,
+            None,
+        )
+        assert draft["products"] == [
+            {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
+        ]
 
 
 async def test_request_bound_for_another_host_is_not_marked_as_returning_to_this_device(
