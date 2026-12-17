@@ -14,12 +14,13 @@ Create Date: 2026-12-17 12:00:00.000000
 升级搬旧数据：``task_delivery_videos`` 的每一行成为一版，id 沿用视频行的 id，已有的发布记录照样对得上；同一张单
 的多个视频按 ``position`` 依次为 V1、V2…（旧做法一次交付可带多个视频，现在拆成同一张单的几版）。搬过来的版本
 都不写结论，不替需求方补验收或撤回，于是需求单仍是已交付、待验收的是版本号最大的那一版。交付人取需求单当前的
-制作人，交付时间取视频行的 ``created_at``，需求单上的交付链接挂在最后一版。已交付、只有链接没有视频的单生成
-一个只带链接的 V1，交付时间取需求单的 ``delivered_at``。
+制作人，交付时间取视频行的 ``created_at``，需求单上的交付链接挂在最后一版。文件名按新规则重写为需求单标题加
+``_V{版本号}`` 再加原文件名的扩展名（转小写）。已交付、只有链接没有视频的单生成一个只带链接的 V1，交付时间取
+需求单的 ``delivered_at``。
 
 降级把已验收的单改回已交付；每张已交付的单只留版本号最大的一版：交付时间与链接写回需求单，带视频时以同一个 id
-建回一行交付视频。更早的版本、各版的结论与修改意见、以及进行中的单上被撤回或被提意见的版本都丢失；挂在这些
-版本上的发布记录留着，但不再对得上交付视频。
+建回一行交付视频，文件名保持带版本号的写法。更早的版本、各版的结论与修改意见、以及进行中的单上被撤回或被提
+意见的版本都丢失；挂在这些版本上的发布记录留着，但不再对得上交付视频。
 """
 
 from __future__ import annotations
@@ -60,7 +61,10 @@ INSERT INTO iclip.task_deliveries (id, task_id, version, producer_user_id, deliv
                                    duration_ms)
 SELECT v.id, v.task_id, v.version, t.producer_user_id, v.created_at,
        CASE WHEN v.version = v.versions THEN t.delivery_url END,
-       v.upload_id, v.url, v.file_name, v.size_bytes, v.duration_ms
+       v.upload_id, v.url,
+       t.title || '_V' || v.version
+           || COALESCE(lower(substring(v.file_name from '^.+([.][^.]+)$')), ''),
+       v.size_bytes, v.duration_ms
 FROM (
     SELECT tv.*,
            row_number() OVER (PARTITION BY tv.task_id ORDER BY tv.position) AS version,

@@ -384,16 +384,16 @@ async def test_task_delivery_videos_become_versions_and_keep_their_ids(migrated_
                     },
                 )
             # 后一个视频先插，版本号按 position 而不是插入先后排
-            for video_id, task_id, position in (
-                (single_video, single, 0),
-                (second_video, double, 1),
-                (first_video, double, 0),
+            for video_id, task_id, position, file_name in (
+                (single_video, single, 0, "旧单.MP4"),
+                (second_video, double, 1, "旧单_2.mov"),
+                (first_video, double, 0, "旧单_1.mp4"),
             ):
                 await conn.execute(
                     text(
                         "INSERT INTO iclip.task_delivery_videos (id, task_id, position, upload_id,"
                         " url, file_name, size_bytes, duration_ms, created_at)"
-                        " VALUES (:id, :task_id, :position, :upload_id, :url, '旧单.mp4', 9, NULL,"
+                        " VALUES (:id, :task_id, :position, :upload_id, :url, :file_name, 9, NULL,"
                         " :at)"
                     ),
                     {
@@ -402,6 +402,7 @@ async def test_task_delivery_videos_become_versions_and_keep_their_ids(migrated_
                         "position": position,
                         "upload_id": uuid.uuid4(),
                         "url": f"https://oss.example.test/{video_id}.mp4",
+                        "file_name": file_name,
                         "at": _DELIVERED_AT,
                     },
                 )
@@ -438,6 +439,15 @@ async def test_task_delivery_videos_become_versions_and_keep_their_ids(migrated_
         [(link_version, *rest)] = await _rows(migrated_pg, versions, task=link_only)
         assert rest == [1, producer, _DELIVERED_AT, "https://drive.example.com/link", False, None]
         assert link_version not in (single_video, first_video, second_video)
+        # 文件名改成标题加版本号，扩展名取原名的并转小写；没有视频的版本没有文件名
+        assert await _rows(
+            migrated_pg,
+            "SELECT file_name FROM iclip.task_deliveries WHERE task_id IN (:a, :b, :c)"
+            " ORDER BY file_name NULLS LAST",
+            a=single,
+            b=double,
+            c=link_only,
+        ) == [("旧单_V1.mp4",), ("旧单_V1.mp4",), ("旧单_V2.mov",), (None,)]
 
         # 降级只留每张单最新的一版
         command.downgrade(cfg, _BEFORE_TASK_DELIVERIES)
