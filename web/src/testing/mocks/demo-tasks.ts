@@ -42,6 +42,8 @@ type DemoTask = {
   conversations?: readonly string[]
   /** 各版交付，按版本号升序；需求单的状态与最后一版的结论对得上。 */
   versions?: readonly DemoVersion[]
+  /** 验收通过的那一版已发布到 TikTok，带 7 天数据。 */
+  published?: boolean
 }
 
 const DEMO_TASKS: readonly DemoTask[] = [
@@ -122,6 +124,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
       },
       { video: { ext: '.mp4', seconds: 15, mb: 41.2 }, outcome: 'accepted' },
     ],
+    published: true,
   },
   {
     status: 'submitted',
@@ -143,13 +146,16 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '三款合拍一条穿搭合集，每款各占一段，结尾放全家福。',
     fields: { deliveryType: 'remix', platform: 'Facebook', durationSeconds: 45 },
   },
+  // 已验收、投放 TikTok、还没发布，有发布权限的人（治理者）可以发布
   {
-    status: 'submitted',
+    status: 'accepted',
     creator: 'me',
+    producer: 'governor',
     products: [{ styleNo: 'SBLS2407M', color: 'Tan', image: loafersImage }],
     due: 4,
     description: '浅棕色乐福鞋的通勤穿搭短片。',
     fields: { platform: 'TikTok', country: 'CA', durationSeconds: 15 },
+    versions: [{ video: { ext: '.mp4', seconds: 15, mb: 36.4 }, outcome: 'accepted' }],
   },
   {
     status: 'withdrawn',
@@ -245,8 +251,8 @@ const accountOf = (person: Person) => {
 }
 
 /**
- * 演示需求单：各种状态、有图没图、多款商品、不同下单人和制作人都有；交付过的单带各版交付与结论，验收通过的
- * 那一版已发布；进行中和交付过的单挂上制作人的已有对话。
+ * 演示需求单：各种状态、有图没图、多款商品、不同下单人和制作人都有；交付过的单带各版交付与结论，标了
+ * `published` 的单验收通过的那一版已发布；进行中和交付过的单挂上制作人的已有对话。
  */
 export function seedDemoTasks(conversations: readonly MockConversation[]) {
   const absolute = (image: string) => new URL(image, window.location.origin).href
@@ -331,8 +337,7 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
           status: demo.status,
           updatedAt: last.resolvedAt ?? last.deliveredAt,
         })
-        if (demo.status === 'accepted')
-          seedDemoPublication({ deliveryId: last.id, taskId: task.id })
+        if (demo.published === true) seedDemoPublication({ deliveryId: last.id, taskId: task.id })
       }
     }
     attach(task, demo.conversations ?? [], conversations)

@@ -1,12 +1,22 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { z } from 'zod'
 import { apiFetch } from '@/shared/api/client'
-import { zPublicationListOut } from '@/shared/api/generated/zod.gen'
+import type { PublishIn } from '@/shared/api/generated/types.gen'
+import {
+  zCancelPublicationPublicationsPublicationIdCancelPostResponse,
+  zPublicationEnvelope,
+  zPublicationListOut,
+  zPublishingChannelListOut,
+} from '@/shared/api/generated/zod.gen'
 
 export type Publication = z.output<typeof zPublicationListOut>['items'][number]
 export type PublicationDaily = Publication['daily'][number]
 export type MetricValues = PublicationDaily['values']
 export type MetricKey = keyof MetricValues
+export type PublishingChannel = z.output<typeof zPublishingChannelListOut>['items'][number]
+
+const publicationsKey = ['publications'] as const
+const POLL_MS = 3000
 
 const fetchPublications = (params: URLSearchParams, signal: AbortSignal) =>
   apiFetch(`/publications?${params.toString()}`, zPublicationListOut, {
@@ -15,13 +25,25 @@ const fetchPublications = (params: URLSearchParams, signal: AbortSignal) =>
     signal,
   })
 
-/** 一张单的全部发布记录；`taskId` 为 null 时不取。 */
+/** 还在等结果：正在发布，或排期已到点还没有结果。 */
+const awaitsOutcome = (items: readonly Publication[], now: number) =>
+  items.some(
+    (item) =>
+      item.status === 'publishing' ||
+      (item.status === 'scheduled' &&
+        item.scheduledAt !== null &&
+        Date.parse(item.scheduledAt) <= now),
+  )
+
+/** 一张单的全部发布记录；`taskId` 为 null 时不取。有还在等结果的记录时每隔几秒重取，出结果后停。 */
 export const useTaskPublications = (taskId: string | null) =>
   useQuery({
     enabled: taskId !== null,
     queryFn: ({ signal }) =>
       fetchPublications(new URLSearchParams({ taskId: taskId ?? '' }), signal),
-    queryKey: ['publications', 'task', taskId],
+    queryKey: [...publicationsKey, 'task', taskId],
+    refetchInterval: ({ state }) =>
+      awaitsOutcome(state.data?.items ?? [], Date.now()) ? POLL_MS : false,
     select: (page) => page.items,
   })
 
@@ -43,13 +65,59 @@ export const usePublicationsByDeliveries = (
       enabled: ids.length > 0,
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         fetchPublications(new URLSearchParams(ids.map((id) => ['deliveryId', id])), signal),
-      queryKey: ['publications', 'deliveries', ids],
+      queryKey: [...publicationsKey, 'deliveries', ids],
     })),
   })
 
+/** 可以发布到的 TikTok 账号；`enabled` 为假时不取。Buffer 不通或未配置时报错，由调用方显示并重试。 */
+export const usePublishingChannels = (enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      apiFetch('/publishing/channels', zPublishingChannelListOut, {
+        cache: 'no-store',
+        fallbackErrorMessage: '读取 TikTok 账号失败',
+        signal,
+      }),
+    queryKey: ['publishing', 'channels'],
+    retry: false,
+    select: (page) => page.items,
+  })
+
+/**
+ * 把一版交付发布到 TikTok（不给 `scheduledAt` 即立即发布）。成功与失败都刷新发布记录：失败多半是这一版
+ * 已被别人发布，界面跟上后端。
+ */
+export const usePublish = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: PublishIn) =>
+      apiFetch('/publications', zPublicationEnvelope, {
+        body,
+        fallbackErrorMessage: '发布失败',
+        method: 'POST',
+      }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: publicationsKey }),
+  })
+}
+
+/** 取消已排期的发布：记录随之删除，这一版回到没发布过的状态。成功与失败都刷新发布记录。 */
+export const useCancelPublication = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (publicationId: string) =>
+      apiFetch(
+        `/publications/${encodeURIComponent(publicationId)}/cancel`,
+        zCancelPublicationPublicationsPublicationIdCancelPostResponse,
+        { fallbackErrorMessage: '取消排期失败', method: 'POST' },
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: publicationsKey }),
+  })
+}
+
 /** 待验收的那一版正在发布或已发布时，这张单就不能撤回交付；和后端的判定一致。 */
 export const blocksWithdrawal = (
-  publications: readonly Publication[],
+  publications: readonly Pick<Publication, 'deliveryId' | 'status'>[],
   deliveryId: string,
 ): boolean =>
   publications.some((item) => item.status !== 'failed' && item.deliveryId === deliveryId)

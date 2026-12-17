@@ -3,6 +3,7 @@ import { errorMessageOf } from '@/shared/api/client'
 import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
+import { TIKTOK_MAX_VIDEO_BYTES, TIKTOK_MAX_VIDEO_SIZE, targetsTikTok } from '@/shared/publications'
 import { Button, IconButton } from '@/shared/ui/button'
 import {
   DialogBody,
@@ -20,7 +21,17 @@ import { HTTP_URL_ERROR, isHttpUrl } from '../task-form'
 import { useDeliverTask, type Task } from '../tasks.api'
 import { DeliveryThumb } from './task-delivery-videos'
 import { FieldError, FieldLabel } from './task-field-controls'
-import { useDeliveryUpload, type DeliveryUpload } from './use-delivery-uploads'
+import {
+  useDeliveryUpload,
+  type DeliverySizeLimit,
+  type DeliveryUpload,
+} from './use-delivery-uploads'
+
+// 投放平台为 TikTok 的单，交付视频按 TikTok 的上限，与后端一致
+const TIKTOK_LIMIT: DeliverySizeLimit = {
+  error: `投放平台为 TikTok 的需求单，交付视频不能超过 ${TIKTOK_MAX_VIDEO_SIZE}`,
+  maxBytes: TIKTOK_MAX_VIDEO_BYTES,
+}
 
 const DASHED =
   'border border-dashed border-outline-variant text-on-surface-muted ui-state cursor-pointer ui-focus hover:border-outline hover:text-on-surface'
@@ -61,7 +72,8 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
   const linkId = useId()
   const hintId = useId()
   const fileRef = useRef<HTMLInputElement>(null)
-  const upload = useDeliveryUpload()
+  const tiktok = targetsTikTok(task.platform)
+  const upload = useDeliveryUpload(tiktok ? TIKTOK_LIMIT : null)
   const [url, setUrl] = useState('')
   const [checked, setChecked] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -153,7 +165,7 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
                 {drop.dragOver ? '松开添加视频' : '选择视频，或拖到这里'}
               </span>
               <span className="text-caption text-on-surface-muted">
-                mp4、mov，一个视频，不超过 512 MB
+                mp4、mov，一个视频，不超过 {tiktok ? TIKTOK_MAX_VIDEO_SIZE : '512 MB'}
               </span>
             </button>
           ) : (

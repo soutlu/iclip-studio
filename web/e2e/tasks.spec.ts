@@ -8,6 +8,8 @@ const FEEDBACK = '片头 3 秒节奏偏慢，鞋的特写再靠前一点；字�
 // 演示数据里的 #10004：测试用户下单、治理者制作，已交付一版只有链接的 V1
 const DEMO_NUMBER = '10004'
 const DEMO_V1_URL = 'https://drive.example.com/deliveries/10004/v1'
+// 演示数据里的 #10009：测试用户下单、治理者制作，已验收、投放 TikTok，还没发布
+const UNPUBLISHED_NUMBER = '10009'
 
 const detailOf = (page: Page) => page.getByRole('region', { name: '需求详情' })
 
@@ -280,4 +282,30 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await detailOf(page).getByRole('button', { name: '返回需求单' }).click()
     await expect(rowOf(page, number)).toHaveAccessibleName(/ 已验收$/)
   })
+})
+
+test('发布到 TikTok：治理者立即发布已验收的交付视频，行里从发布中变成已发布', async ({ page }) => {
+  const number = UNPUBLISHED_NUMBER
+  await page.goto('/')
+  await login(page, 'governor')
+  await page.getByRole('button', { name: '需求单', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks/)
+  await rowOf(page, number).click()
+  await expect(statusOf(page, number)).toHaveText(/已验收$/)
+
+  await detailOf(page).getByRole('button', { name: '发布到 TikTok' }).click()
+  const dialog = page.getByRole('dialog', { name: '发布到 TikTok' })
+  await dialog.getByRole('button', { name: '账号' }).click()
+  await page.getByRole('menuitemradio', { name: 'iris_1017_' }).click()
+  await expect(dialog.getByRole('button', { name: '账号' })).toContainText('iris_1017_')
+  await dialog.getByRole('textbox', { name: '文案' }).fill('浅棕色乐福鞋，通勤一整天也轻松')
+  await dialog.getByRole('button', { name: '发布', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  const latest = versionsOf(page).first()
+  await expect(latest).toContainText('正在发布到 TikTok…')
+  await expect(detailOf(page).getByRole('button', { name: '发布到 TikTok' })).toBeHidden()
+  // 演示数据里发布几秒后出结果，界面按轮询跟上
+  await expect(latest).toContainText(/已发布 · .+ · iris_1017_/, { timeout: 15_000 })
+  await expect(latest).not.toContainText('正在发布到 TikTok…')
 })

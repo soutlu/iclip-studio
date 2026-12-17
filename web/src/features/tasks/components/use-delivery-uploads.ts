@@ -43,11 +43,15 @@ const readVideoDurationMs = (file: File): Promise<number | null> =>
     video.src = objectUrl
   })
 
+/** 需求单额外的大小上限（投放平台的要求），超过时不上传，`error` 是给用户看的原因。 */
+export type DeliverySizeLimit = { maxBytes: number; error: string }
+
 /**
  * 交付弹窗的视频上传：一次交付一个视频，选进来立即直传并显示进度。一次给了多个文件（拖进来的）时一个都不加，
- * `tooMany` 为真，由弹窗提示。直传不能中途取消，移除上传中的视频只是不再显示它，传完的结果直接丢掉。
+ * `tooMany` 为真，由弹窗提示。超过 `limit` 的视频直接记为失败，不上传。直传不能中途取消，移除上传中的视频
+ * 只是不再显示它，传完的结果直接丢掉。
  */
-export function useDeliveryUpload() {
+export function useDeliveryUpload(limit: DeliverySizeLimit | null = null) {
   const [item, setItem] = useState<DeliveryUpload | null>(null)
   const [tooMany, setTooMany] = useState(false)
   // 每选一次换一个序号，移除或重选之后，上一个文件迟到的结果不再写回来
@@ -68,13 +72,12 @@ export function useDeliveryUpload() {
     setTooMany(false)
     currentRef.current += 1
     const turn = currentRef.current
-    setItem({
-      durationMs: null,
-      name: file.name,
-      progress: 0,
-      sizeBytes: file.size,
-      state: 'uploading',
-    })
+    const chosen = { durationMs: null, name: file.name, progress: 0, sizeBytes: file.size }
+    if (limit !== null && file.size > limit.maxBytes) {
+      setItem({ ...chosen, error: limit.error, state: 'failed' })
+      return
+    }
+    setItem({ ...chosen, state: 'uploading' })
     void uploadMediaFile(file, 'video', {
       onProgress: (progress) =>
         patch(turn, (current) =>

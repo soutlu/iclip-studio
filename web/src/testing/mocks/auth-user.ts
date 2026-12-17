@@ -46,6 +46,7 @@ export const mockGovernor = {
     PERMISSION.libraryTagsManage,
     PERMISSION.agentManage,
     PERMISSION.modelManage,
+    PERMISSION.publicationsPublish,
   ],
   roles: ['root'],
   username: 'governor',
