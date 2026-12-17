@@ -95,8 +95,13 @@ const STATUS_LOOKS = {
 
 const statusText = (publication: Publication, withAccount: boolean): string => {
   switch (publication.status) {
-    case 'publishing':
-      return `正在发布到 ${platformLabel(publication)}…`
+    case 'publishing': {
+      if (publication.scheduledAt === null) return `正在发布到 ${platformLabel(publication)}…`
+      // 定时发布在视频传完、帖子建好之前也是发布中，写成正在排期，免得看成马上就发
+      const parts = ['正在排期', momentLabel(publication.scheduledAt)]
+      if (withAccount) parts.push(publication.account)
+      return parts.join(' · ')
+    }
     case 'scheduled': {
       const parts = ['已排期']
       if (publication.scheduledAt !== null) parts.push(momentLabel(publication.scheduledAt))

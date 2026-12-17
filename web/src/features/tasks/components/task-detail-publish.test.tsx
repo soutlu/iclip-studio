@@ -310,12 +310,13 @@ describe('发布弹窗', () => {
     const body = sent[0]?.body as { scheduledAt: string }
     expect(body.scheduledAt).toMatch(/(Z|[+-]\d{2}:\d{2})$/)
     expect(Date.parse(body.scheduledAt)).toBe(new Date(2026, 11, 17, 18, 40).getTime())
+    // 视频传完、帖子建好之前记录还是发布中：写正在排期，还不能取消
     expect(
       await within(row()).findByText(
-        `已排期 · ${momentLabel(new Date(2026, 11, 17, 18, 40).toISOString())} · iris_1017_`,
+        `正在排期 · ${momentLabel(new Date(2026, 11, 17, 18, 40).toISOString())} · iris_1017_`,
       ),
     ).toBeVisible()
-    expect(button('取消排期')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '取消排期' })).toBeNull()
   })
 
   it('定时时间不到 15 分钟后：字段下报错，不能提交', async () => {
@@ -507,6 +508,25 @@ describe('发布中的自动刷新', () => {
     expect(
       await within(row()).findByText(`已发布 · ${momentLabel(publishedAt)} · iris_1017_`),
     ).toBeVisible()
+  })
+
+  it('定时发布排好之前写「正在排期」，排好后变成「已排期」并可以取消', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const task = acceptedTask()
+    const scheduledAt = '2099-01-01T02:00:00Z'
+    const record = recordFor(task, { scheduledAt, status: 'publishing' })
+    await openDetail(task)
+    expect(
+      await within(row()).findByText(`正在排期 · ${momentLabel(scheduledAt)} · iris_1017_`),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: '取消排期' })).toBeNull()
+
+    Object.assign(record, { status: 'scheduled' })
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(
+      await within(row()).findByText(`已排期 · ${momentLabel(scheduledAt)} · iris_1017_`),
+    ).toBeVisible()
+    expect(button('取消排期')).toBeVisible()
   })
 })
 

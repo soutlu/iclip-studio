@@ -24,9 +24,13 @@ export const mockPublications: MockPublication[] = []
 const settleAt = new Map<string, number>()
 const SETTLE_MS = 3000
 
+/** 定时发布的记录先是发布中（视频在传、帖子在建），到这个时刻（毫秒）才变成已排期，与后端一致。 */
+const bookedAt = new Map<string, number>()
+
 export const resetMockPublications = () => {
   mockPublications.length = 0
   settleAt.clear()
+  bookedAt.clear()
 }
 
 /** 可以发布到的 TikTok 账号（虚构）。 */
@@ -37,6 +41,11 @@ const MOCK_CHANNELS = [
 
 const settle = (now: number) => {
   for (const item of mockPublications) {
+    const booked = bookedAt.get(item.id)
+    if (booked !== undefined && booked <= now) {
+      bookedAt.delete(item.id)
+      Object.assign(item, { status: 'scheduled' })
+    }
     const due = settleAt.get(item.id)
     if (due === undefined || due > now) continue
     settleAt.delete(item.id)
@@ -188,11 +197,12 @@ export const publicationHandlers = (activeUser: () => typeof mockAuthUser) => {
         platform: 'tiktok',
         publishedAt: null,
         scheduledAt,
-        status: scheduledAt === null ? 'publishing' : 'scheduled',
+        status: 'publishing',
         taskId: task.id,
       }
       if (existing === undefined) mockPublications.push(publication)
       else Object.assign(existing, publication)
+      if (scheduledAt !== null) bookedAt.set(publication.id, Date.now() + SETTLE_MS)
       settleAt.set(
         publication.id,
         scheduledAt === null ? Date.now() + SETTLE_MS : Date.parse(scheduledAt),
@@ -209,6 +219,7 @@ export const publicationHandlers = (activeUser: () => typeof mockAuthUser) => {
       if (publication.status !== 'scheduled') return fail('只有已排期的发布可以取消', 409)
       mockPublications.splice(index, 1)
       settleAt.delete(publication.id)
+      bookedAt.delete(publication.id)
       return new HttpResponse(null, { status: 204 })
     }),
   ]
