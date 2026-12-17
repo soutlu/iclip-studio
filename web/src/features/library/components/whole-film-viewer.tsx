@@ -234,7 +234,8 @@ function FilmViewerShell({
             )}
             <ViewerCloseButton onClose={onClose} />
           </div>
-          <DialogTitle className="mt-3 text-title-lg font-semibold">{title}</DialogTitle>
+          {/* 需求单标题用下划线连成一长串，没有可折行的位置，按字符折 */}
+          <DialogTitle className="mt-3 text-title-lg font-semibold break-all">{title}</DialogTitle>
           {details}
         </header>
         <div className="mt-auto flex justify-between gap-2 px-4 pt-6 pb-3">
