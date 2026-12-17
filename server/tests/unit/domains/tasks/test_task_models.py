@@ -84,6 +84,7 @@ def _task(status: str, deliveries: tuple[TaskDelivery, ...], **times: Any) -> Ta
         submitted_at=_at(1),
         claimed_at=None if "claimed" not in times else _at(times["claimed"]),
         withdrawn_at=None,
+        published=False,
     )
 
 

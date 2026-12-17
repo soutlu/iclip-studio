@@ -158,7 +158,7 @@ from iclip.domains.products.service import (
     StyleSnapshotService,
 )
 from iclip.domains.publishing.buffer import BufferClient
-from iclip.domains.publishing.infra_sql import SqlPublicationRepository
+from iclip.domains.publishing.infra_sql import SqlPublicationRepository, published_delivery_ids
 from iclip.domains.publishing.module import PublishingSetup, build_publishing_module
 from iclip.domains.publishing.videos import DeliveryVideoFiles
 from iclip.domains.references.infra_sql import (
@@ -745,7 +745,7 @@ def build_app(
     # 发布记录的仓储先建：需求单撤回交付要查它，发布服务又要用需求单服务按交付版本取单
     publication_repo = SqlPublicationRepository(active_engine)
     tasks = build_tasks_module(
-        SqlTaskRepository(active_engine),
+        SqlTaskRepository(active_engine, published_deliveries=published_delivery_ids()),
         act_as=identity.act_as,
         styles=style_facts,
         profiles=identity.users.profiles,

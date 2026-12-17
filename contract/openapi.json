@@ -12625,6 +12625,30 @@
         "title": "TakeOut",
         "type": "object"
       },
+      "TaskBrandOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "title": "TaskBrandOptionOut",
+        "type": "object"
+      },
       "TaskBrandOut": {
         "additionalProperties": false,
         "properties": {
@@ -12646,7 +12670,7 @@
       },
       "TaskCountsOut": {
         "additionalProperties": false,
-        "description": "各范围的需求单数，不受筛选与搜索影响。",
+        "description": "各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），\n``published`` 是已发布的单。",
         "properties": {
           "all": {
             "title": "All",
@@ -12668,8 +12692,16 @@
             "title": "Mine",
             "type": "integer"
           },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
           "queue": {
             "title": "Queue",
+            "type": "integer"
+          },
+          "todo": {
+            "title": "Todo",
             "type": "integer"
           }
         },
@@ -12679,7 +12711,9 @@
           "claimed",
           "queue",
           "drafts",
-          "deliveries"
+          "deliveries",
+          "todo",
+          "published"
         ],
         "title": "TaskCountsOut",
         "type": "object"
@@ -12799,6 +12833,30 @@
           "id"
         ],
         "title": "TaskCreateIn",
+        "type": "object"
+      },
+      "TaskCtOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "count"
+        ],
+        "title": "TaskCtOptionOut",
         "type": "object"
       },
       "TaskCtOut": {
@@ -13184,34 +13242,47 @@
       },
       "TaskFilterOptionsOut": {
         "additionalProperties": false,
-        "description": "某个范围内出现过的品牌、CT 与下单人。",
+        "description": "筛选项与各项的单数。\n\n``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单\n有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，\n只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时\n的单数。",
         "properties": {
           "brands": {
             "items": {
-              "$ref": "#/components/schemas/TaskBrandOut"
+              "$ref": "#/components/schemas/TaskBrandOptionOut"
             },
             "title": "Brands",
             "type": "array"
           },
           "cts": {
             "items": {
-              "$ref": "#/components/schemas/TaskCtOut"
+              "$ref": "#/components/schemas/TaskCtOptionOut"
             },
             "title": "Cts",
             "type": "array"
           },
           "requesters": {
             "items": {
-              "$ref": "#/components/schemas/TaskUserOut"
+              "$ref": "#/components/schemas/TaskRequesterOptionOut"
             },
             "title": "Requesters",
             "type": "array"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/TaskStageOptionOut"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "brands",
           "cts",
-          "requesters"
+          "requesters",
+          "stages",
+          "total"
         ],
         "title": "TaskFilterOptionsOut",
         "type": "object"
@@ -13266,7 +13337,7 @@
       },
       "TaskOut": {
         "additionalProperties": false,
-        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。",
+        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为\n``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为\n``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与\n已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。",
         "properties": {
           "claimedAt": {
             "anyOf": [
@@ -13343,6 +13414,16 @@
             "title": "Events",
             "type": "array"
           },
+          "handler": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskUserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -13394,6 +13475,21 @@
             },
             "title": "Referenceurls",
             "type": "array"
+          },
+          "stage": {
+            "enum": [
+              "draft",
+              "submitted",
+              "producing",
+              "changes_requested",
+              "delivery_withdrawn",
+              "delivered",
+              "accepted",
+              "published",
+              "withdrawn"
+            ],
+            "title": "Stage",
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -13453,8 +13549,10 @@
           "number",
           "title",
           "status",
+          "stage",
           "creator",
           "producer",
+          "handler",
           "products",
           "deliveryType",
           "productionMethod",
@@ -13578,6 +13676,80 @@
           "feedback"
         ],
         "title": "TaskRequestChangesIn",
+        "type": "object"
+      },
+      "TaskRequesterOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "departments": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Departments",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "avatarUrl",
+          "departments",
+          "count"
+        ],
+        "title": "TaskRequesterOptionOut",
+        "type": "object"
+      },
+      "TaskStageOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "submitted",
+              "producing",
+              "changes_requested",
+              "delivery_withdrawn",
+              "delivered",
+              "accepted",
+              "published",
+              "withdrawn"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "count"
+        ],
+        "title": "TaskStageOptionOut",
         "type": "object"
       },
       "TaskUpsertOp": {
@@ -28913,7 +29085,7 @@
     },
     "/tasks": {
       "get": {
-        "description": "按范围、筛选与搜索翻页。``scope`` 默认 ``all``，``deliveries`` 是调用者提交的、已交付或已验收的单；\n``sort`` 默认 ``new``（编号从大到小），``old`` 编号\n从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或包含于任一款\n的款号。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与其他参数同时用。",
+        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、已交付或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的已交付；``published`` 是\n已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项\n之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），\n``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，\n或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，\n不能与其他参数同时用。",
         "operationId": "list_tasks_tasks_get",
         "parameters": [
           {
@@ -28929,7 +29101,9 @@
                     "claimed",
                     "queue",
                     "drafts",
-                    "deliveries"
+                    "deliveries",
+                    "todo",
+                    "published"
                   ],
                   "type": "string"
                 },
@@ -28947,9 +29121,12 @@
             "schema": {
               "anyOf": [
                 {
-                  "maximum": 9223372036854775807,
-                  "minimum": 1,
-                  "type": "integer"
+                  "items": {
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -28965,7 +29142,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -28981,14 +29161,46 @@
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
-                  "type": "string"
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Requester"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "submitted",
+                      "producing",
+                      "changes_requested",
+                      "delivery_withdrawn",
+                      "delivered",
+                      "accepted",
+                      "published",
+                      "withdrawn"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
             }
           },
           {
@@ -29237,7 +29449,7 @@
     },
     "/tasks/filter-options": {
       "get": {
-        "description": "该范围内的需求单里出现过的品牌（按名称）、CT（按编码）与下单人（按名字）。",
+        "description": "该范围内的品牌（按名称）、CT（按编码）、下单人（按名字）与八种细分状态，各带单数。\n\n``q``、``stage``、``brandId``、``ctCode``、``requester`` 的含义与列表相同。每一项的 ``count`` 不套用\n本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。",
         "operationId": "task_filter_options_tasks_filter_options_get",
         "parameters": [
           {
@@ -29252,10 +29464,117 @@
                 "claimed",
                 "queue",
                 "drafts",
-                "deliveries"
+                "deliveries",
+                "todo",
+                "published"
               ],
               "title": "Scope",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brandId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brandid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ctCode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ctcode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "requester",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Requester"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "submitted",
+                      "producing",
+                      "changes_requested",
+                      "delivery_withdrawn",
+                      "delivered",
+                      "accepted",
+                      "published",
+                      "withdrawn"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           }
         ],

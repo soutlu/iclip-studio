@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.domains.publishing.infra_sql import published_delivery_ids
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.app import make_client
 from tests.helpers.auth import register_and_login, set_roles_in_db
@@ -448,7 +449,7 @@ async def test_racing_conditional_claims_leave_exactly_one_producer(engine: Asyn
     creator, first, second = [await make_user(engine) for _ in range(3)]
     async with engine.begin() as conn:
         task_id = await insert_task(conn, creator=creator, status="submitted")
-    repo = SqlTaskRepository(engine)
+    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
     now = datetime.now(UTC)
     results = await asyncio.gather(
         *(repo.claim(task_id, producer=who, now=now) for who in (first, second))

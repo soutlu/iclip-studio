@@ -1,14 +1,15 @@
 import type { z } from 'zod'
 import type { zTaskOut } from '@/shared/api/generated/zod.gen'
 import { mockAuthUser, mockGovernor } from './auth-user'
+import { mockDeliveryPublished } from './publications'
 
 type MockTaskOut = z.output<typeof zTaskOut>
 
 /**
  * 需求单的桩数据。存的 `products[].coverUrl` 是提交时从商品图库转存的封面，输出时第一张产品图优先；
- * 处理记录不存，输出时按时间列现算。
+ * 处理记录、细分状态与当前处理人不存，输出时现算。
  */
-export type MockTask = Omit<MockTaskOut, 'events'>
+export type MockTask = Omit<MockTaskOut, 'events' | 'handler' | 'stage'>
 type MockTaskUser = MockTask['creator']
 type MockTaskProduct = MockTask['products'][number]
 
@@ -208,9 +209,36 @@ const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
 
-/** 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录。 */
+/**
+ * 细分状态与当前处理人，照后端：进行中按最新一版的结论分出待修改、待重交，已验收且有一版已发布为已发布；
+ * 草稿与已交付由下单人处理，进行中由制作人处理。桩里只在这里推导，输出与筛选都调它。
+ */
+export const mockTaskProgress = (task: MockTask): Pick<MockTaskOut, 'handler' | 'stage'> => {
+  const handler =
+    task.status === 'draft' || task.status === 'delivered'
+      ? task.creator
+      : task.status === 'producing'
+        ? task.producer
+        : null
+  if (task.status === 'producing') {
+    const latest = task.deliveries.at(-1)?.outcome
+    if (latest === 'changes_requested') return { handler, stage: 'changes_requested' }
+    if (latest === 'withdrawn') return { handler, stage: 'delivery_withdrawn' }
+    return { handler, stage: 'producing' }
+  }
+  if (task.status === 'accepted' && task.deliveries.some(({ id }) => mockDeliveryPublished(id))) {
+    return { handler, stage: 'published' }
+  }
+  return { handler, stage: task.status }
+}
+
+/**
+ * 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录、细分状态
+ * 与当前处理人。
+ */
 export const mockTaskOutput = (task: MockTask): MockTaskOut => ({
   ...task,
+  ...mockTaskProgress(task),
   events: mockTaskEvents(task),
   products: task.products.map((item) => ({
     ...item,

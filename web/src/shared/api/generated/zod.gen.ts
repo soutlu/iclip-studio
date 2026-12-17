@@ -3130,6 +3130,15 @@ export const zLibraryVideosOut = z.object({
 })
 
 /**
+ * TaskBrandOptionOut
+ */
+export const zTaskBrandOptionOut = z.object({
+  count: z.int(),
+  id: z.int(),
+  name: z.string(),
+})
+
+/**
  * TaskBrandOut
  */
 export const zTaskBrandOut = z.object({
@@ -3140,7 +3149,8 @@ export const zTaskBrandOut = z.object({
 /**
  * TaskCountsOut
  *
- * 各范围的需求单数，不受筛选与搜索影响。
+ * 各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），
+ * ``published`` 是已发布的单。
  */
 export const zTaskCountsOut = z.object({
   all: z.int(),
@@ -3148,7 +3158,18 @@ export const zTaskCountsOut = z.object({
   deliveries: z.int(),
   drafts: z.int(),
   mine: z.int(),
+  published: z.int(),
   queue: z.int(),
+  todo: z.int(),
+})
+
+/**
+ * TaskCtOptionOut
+ */
+export const zTaskCtOptionOut = z.object({
+  code: z.string(),
+  count: z.int(),
+  name: z.string(),
 })
 
 /**
@@ -3281,6 +3302,52 @@ export const zTaskRequestChangesIn = z.object({
 })
 
 /**
+ * TaskRequesterOptionOut
+ */
+export const zTaskRequesterOptionOut = z.object({
+  avatarUrl: z.string().nullable(),
+  count: z.int(),
+  departments: z.array(z.string()),
+  id: z.uuid(),
+  name: z.string(),
+})
+
+/**
+ * TaskStageOptionOut
+ */
+export const zTaskStageOptionOut = z.object({
+  count: z.int(),
+  stage: z.enum([
+    'submitted',
+    'producing',
+    'changes_requested',
+    'delivery_withdrawn',
+    'delivered',
+    'accepted',
+    'published',
+    'withdrawn',
+  ]),
+})
+
+/**
+ * TaskFilterOptionsOut
+ *
+ * 筛选项与各项的单数。
+ *
+ * ``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单
+ * 有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，
+ * 只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时
+ * 的单数。
+ */
+export const zTaskFilterOptionsOut = z.object({
+  brands: z.array(zTaskBrandOptionOut),
+  cts: z.array(zTaskCtOptionOut),
+  requesters: z.array(zTaskRequesterOptionOut),
+  stages: z.array(zTaskStageOptionOut),
+  total: z.int(),
+})
+
+/**
  * TaskUserOut
  */
 export const zTaskUserOut = z.object({
@@ -3335,22 +3402,16 @@ export const zTaskEventOut = z.object({
 })
 
 /**
- * TaskFilterOptionsOut
- *
- * 某个范围内出现过的品牌、CT 与下单人。
- */
-export const zTaskFilterOptionsOut = z.object({
-  brands: z.array(zTaskBrandOut),
-  cts: z.array(zTaskCtOut),
-  requesters: z.array(zTaskUserOut),
-})
-
-/**
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
  * ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
  * 是待验收的。
+ *
+ * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
+ * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
+ * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
+ * 已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
  */
 export const zTaskOut = z.object({
   claimedAt: z.iso.datetime().nullable(),
@@ -3363,6 +3424,7 @@ export const zTaskOut = z.object({
   description: z.string(),
   durationSeconds: z.int().nullable(),
   events: z.array(zTaskEventOut),
+  handler: zTaskUserOut.nullable(),
   id: z.uuid(),
   number: z.int(),
   platform: z.string().nullable(),
@@ -3370,6 +3432,17 @@ export const zTaskOut = z.object({
   productionMethod: z.enum(['ai', 'live']),
   products: z.array(zTaskProductOut),
   referenceUrls: z.array(z.string()),
+  stage: z.enum([
+    'draft',
+    'submitted',
+    'producing',
+    'changes_requested',
+    'delivery_withdrawn',
+    'delivered',
+    'accepted',
+    'published',
+    'withdrawn',
+  ]),
   status: z.enum(['draft', 'submitted', 'producing', 'delivered', 'accepted', 'withdrawn']),
   submittedAt: z.iso.datetime().nullable(),
   title: z.string().nullable(),
@@ -6388,10 +6461,26 @@ export const zRestoreSkillVersionSkillsSkillIdVersionsVersionIdRestorePostPath =
 export const zRestoreSkillVersionSkillsSkillIdVersionsVersionIdRestorePostResponse = zSkillDetailOut
 
 export const zListTasksTasksGetQuery = z.object({
-  scope: z.enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries']).nullish(),
-  brandId: z.int().gte(1).lte(9223372036854776000).nullish(),
-  ctCode: z.string().nullish(),
-  requester: z.uuid().nullish(),
+  scope: z
+    .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
+    .nullish(),
+  brandId: z.array(z.int().gte(1).lte(9223372036854776000)).nullish(),
+  ctCode: z.array(z.string()).nullish(),
+  requester: z.array(z.uuid()).nullish(),
+  stage: z
+    .array(
+      z.enum([
+        'submitted',
+        'producing',
+        'changes_requested',
+        'delivery_withdrawn',
+        'delivered',
+        'accepted',
+        'published',
+        'withdrawn',
+      ]),
+    )
+    .nullish(),
   status: z.enum(['submitted', 'producing', 'delivered', 'accepted', 'withdrawn']).nullish(),
   q: z.string().nullish(),
   sort: z.enum(['new', 'old', 'due']).nullish(),
@@ -6419,9 +6508,27 @@ export const zCountTasksTasksCountsGetResponse = zTaskCountsOut
 
 export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
   scope: z
-    .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries'])
+    .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
     .optional()
     .default('all'),
+  brandId: z.array(z.int().gte(1).lte(9223372036854776000)).nullish(),
+  ctCode: z.array(z.string()).nullish(),
+  requester: z.array(z.uuid()).nullish(),
+  stage: z
+    .array(
+      z.enum([
+        'submitted',
+        'producing',
+        'changes_requested',
+        'delivery_withdrawn',
+        'delivered',
+        'accepted',
+        'published',
+        'withdrawn',
+      ]),
+    )
+    .nullish(),
+  q: z.string().nullish(),
 })
 
 /**
