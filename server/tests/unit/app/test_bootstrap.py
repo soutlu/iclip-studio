@@ -7,12 +7,14 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from procrastinate.testing import InMemoryConnector
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from iclip.app.bootstrap import build_app
 from iclip.config import (
     AppSection,
+    BufferSection,
     DbSection,
     ImageGenerationSection,
     ImageModelSection,
@@ -129,6 +131,7 @@ def base_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(k, v)
     for name in (
         "VIDEO_API_KEY",
+        "BUFFER_API_KEY",
         "QWEN_SUBTITLE_API_KEY",
         "QWEN_MUSIC_API_KEY",
         "QWEN_SPEECH_API_KEY",
@@ -228,6 +231,34 @@ async def test_without_media_generation_nothing_is_probed_and_the_media_routes_a
             "shot_video": None,
             "video_breakdown": False,
         }
+
+
+BUFFER_OFF = "未配置 Buffer，已发布帖子的数据不会自动更新"
+
+
+def test_without_buffer_the_app_starts_without_a_metrics_queue(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("iclip.app.bootstrap.configure_logging", _keep_logging)
+    with capture_logs() as logs:
+        app = build_app(_minimal(), engine=_engine())
+    assert app.state.publishing.queue is None
+    assert BUFFER_OFF in {log["event"] for log in logs}
+
+
+def test_with_buffer_and_its_key_the_metrics_queue_is_set_up(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BUFFER_API_KEY", "buffer-test-key")
+    monkeypatch.setattr("iclip.app.bootstrap.configure_logging", _keep_logging)
+    with capture_logs() as logs:
+        app = build_app(
+            _minimal().model_copy(update={"buffer": BufferSection()}),
+            engine=_engine(),
+            queue_connector=InMemoryConnector(),
+        )
+    assert app.state.publishing.queue is not None
+    assert BUFFER_OFF not in {log["event"] for log in logs}
 
 
 def test_media_generation_without_ffmpeg_fails_at_startup(

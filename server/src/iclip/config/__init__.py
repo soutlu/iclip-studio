@@ -1,5 +1,6 @@
 from iclip.config.models import (
     AppSection,
+    BufferSection,
     CatalogImagesSection,
     CatalogStyleSection,
     DbSection,
@@ -12,6 +13,7 @@ from iclip.config.models import (
     ObjectStoreSection,
     OpsSection,
     ProductCatalogSection,
+    ResolvedBuffer,
     ResolvedIclipStudio,
     ResolvedImageModel,
     ResolvedMediaGeneration,
@@ -38,6 +40,7 @@ from iclip.config.models import (
 
 __all__ = [
     "AppSection",
+    "BufferSection",
     "CatalogImagesSection",
     "CatalogStyleSection",
     "DbSection",
@@ -50,6 +53,7 @@ __all__ = [
     "ObjectStoreSection",
     "OpsSection",
     "ProductCatalogSection",
+    "ResolvedBuffer",
     "ResolvedIclipStudio",
     "ResolvedImageModel",
     "ResolvedMediaGeneration",

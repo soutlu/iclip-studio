@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Final
 
 from sqlalchemy import (
@@ -149,6 +150,13 @@ class SqlPublicationRepository:
         if not delivery_ids:
             return ()
         return await self._list(_P.delivery_id.in_(list(delivery_ids)))
+
+    async def list_published_since(self, since: datetime) -> tuple[Publication, ...]:
+        return await self._list(
+            _P.status == "published",
+            _P.provider_post_id.is_not(None),
+            _P.published_at >= since,
+        )
 
     async def any_live(self, delivery_ids: Sequence[uuid.UUID]) -> bool:
         if not delivery_ids:
