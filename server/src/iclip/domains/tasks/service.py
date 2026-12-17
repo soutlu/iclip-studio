@@ -451,6 +451,11 @@ class TaskService:
         found = await self._repo.get_many(task_ids)
         return tuple(task for task in found if task.visible_to(principal.user_id))
 
+    async def delivery_video_task(self, video_id: uuid.UUID) -> Task | None:
+        """交付视频所属的需求单，供发布记录核对；不判定可见性，没有这个交付视频为 ``None``。"""
+
+        return await self._repo.get_by_delivery_video(video_id)
+
     async def counts(self, principal: Principal) -> TaskCounts:
         return await self._repo.counts(principal.user_id)
 

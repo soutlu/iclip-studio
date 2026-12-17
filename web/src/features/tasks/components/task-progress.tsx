@@ -53,7 +53,7 @@ export function TaskProgress({ task }: { task: Task }) {
       </dl>
 
       {task.status === 'delivered' && task.deliveryVideos.length > 0 ? (
-        <TaskDeliveryVideos videos={task.deliveryVideos} />
+        <TaskDeliveryVideos taskId={task.id} videos={task.deliveryVideos} />
       ) : null}
 
       {task.status === 'delivered' && task.deliveryUrl !== null ? (
