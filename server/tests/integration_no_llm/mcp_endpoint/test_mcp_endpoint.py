@@ -434,10 +434,7 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
 
         detail = _listed(await _call_tool(site, token, "get_task", {"number": number}))
         submitted = datetime.fromisoformat(detail["submitted_at"]).astimezone(BUSINESS_TIMEZONE)
-        quarter = (submitted.month - 1) // 3 + 1
-        assert created["title"] == (
-            f"{submitted:%Y%m%d}-Q{quarter}-DREAM PAIRS-A1001-TikTok-{number}-US"
-        )
+        assert created["title"] == f"{submitted:%Y%m%d}_DREAM PAIRS_A1001_TikTok_{number}_US"
         assert {key: detail[key] for key in detail if not key.endswith("_at")} == {
             "id": created["id"],
             "number": number,
@@ -598,7 +595,12 @@ async def test_get_task_lists_the_delivered_videos(
         detail = _listed(await _call_tool(site, token, "get_task", {"number": task["number"]}))
         assert (detail["status"], detail["delivery_url"]) == ("已交付", None)
         assert detail["delivery_videos"] == [
-            {"file_name": "成片-A.mp4", "url": upload["url"], "size_bytes": 9, "duration_ms": 15000}
+            {
+                "file_name": f"{task['title']}.mp4",
+                "url": upload["url"],
+                "size_bytes": 9,
+                "duration_ms": 15000,
+            }
         ]
 
 

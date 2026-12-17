@@ -178,20 +178,18 @@ def _title(at: datetime, **overrides: Any) -> str:
 def test_title_uses_full_brand_name_and_beijing_date() -> None:
     assert (
         _title(datetime(2026, 12, 16, 3, 0, tzinfo=UTC))
-        == "20261216-Q4-DREAM PAIRS-SDFA24014W-2-TikTok-10087-US"
+        == "20261216_DREAM PAIRS_SDFA24014W-2_TikTok_10087_US"
     )
     # 北京时间已是次日
-    assert _title(datetime(2026, 12, 16, 16, 30, tzinfo=UTC)).startswith("20261217-Q4-")
+    assert _title(datetime(2026, 12, 16, 16, 30, tzinfo=UTC)).startswith("20261217_DREAM PAIRS_")
 
 
-def test_title_quarter_boundaries_follow_beijing_time() -> None:
-    assert _title(datetime(2026, 3, 31, 15, 59, tzinfo=UTC)).startswith("20260331-Q1-")
-    assert _title(datetime(2026, 3, 31, 16, 0, tzinfo=UTC)).startswith("20260401-Q2-")
-    assert _title(datetime(2026, 12, 31, 16, 0, tzinfo=UTC)).startswith("20270101-Q1-")
+def test_title_date_crosses_day_and_year_in_beijing_time() -> None:
+    assert _title(datetime(2026, 3, 31, 15, 59, tzinfo=UTC)).startswith("20260331_")
+    assert _title(datetime(2026, 3, 31, 16, 0, tzinfo=UTC)).startswith("20260401_")
+    assert _title(datetime(2026, 12, 31, 16, 0, tzinfo=UTC)).startswith("20270101_")
 
 
 def test_title_skips_empty_segments() -> None:
     at = datetime(2026, 7, 1, 4, 0, tzinfo=UTC)
-    assert (
-        _title(at, first=_product(brand=None), platform=None) == "20260701-Q3-SDFA24014W-2-10087-US"
-    )
+    assert _title(at, first=_product(brand=None), platform=None) == "20260701_SDFA24014W-2_10087_US"

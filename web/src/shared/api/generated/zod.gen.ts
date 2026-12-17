@@ -2221,6 +2221,70 @@ export const zModelOptionsOut = z.object({
 })
 
 /**
+ * PublicationMetricValues
+ */
+export const zPublicationMetricValues = z.object({
+  averageTimeWatched: z.number().optional(),
+  comments: z.int().optional(),
+  engagementRate: z.number().optional(),
+  reach: z.int().optional(),
+  reactions: z.int().optional(),
+  shares: z.int().optional(),
+  totalTimeWatched: z.number().optional(),
+  views: z.int().optional(),
+})
+
+/**
+ * PublicationDailyOut
+ *
+ * 一天的累计值，与较上一份快照（``since`` 那天）的新增；第一份的新增就是它的累计值。
+ *
+ * ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
+ */
+export const zPublicationDailyOut = z.object({
+  added: zPublicationMetricValues,
+  day: z.iso.date(),
+  since: z.iso.date().nullable(),
+  values: zPublicationMetricValues,
+})
+
+/**
+ * PublicationMetricsOut
+ *
+ * 最新一份快照：读取时刻与累计值。
+ */
+export const zPublicationMetricsOut = z.object({
+  capturedAt: z.iso.datetime(),
+  values: zPublicationMetricValues,
+})
+
+/**
+ * PublicationOut
+ */
+export const zPublicationOut = z.object({
+  account: z.string(),
+  aiGenerated: z.boolean(),
+  caption: z.string(),
+  daily: z.array(zPublicationDailyOut),
+  deliveryVideoId: z.uuid(),
+  error: z.string().nullable(),
+  externalUrl: z.string().nullable(),
+  id: z.uuid(),
+  metrics: zPublicationMetricsOut.nullable(),
+  platform: z.string(),
+  publishedAt: z.iso.datetime().nullable(),
+  status: z.enum(['publishing', 'published', 'failed']),
+  taskId: z.uuid(),
+})
+
+/**
+ * PublicationListOut
+ */
+export const zPublicationListOut = z.object({
+  items: z.array(zPublicationOut),
+})
+
+/**
  * ReferenceAudioCreateIn
  *
  * 把一段音频放进参考音频库：调用者本人的一条音频上传（``uploadId``），或调用者看得到的一条已完成
@@ -3034,7 +3098,9 @@ export const zTaskCtOut = z.object({
 /**
  * TaskDeliveryVideoIn
  *
- * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。文件名与时长只用于展示，时长量不出来就不给。
+ * 交付的一个视频：``uploadId`` 须是调用者本人上传的视频。
+ *
+ * ``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题生成；时长只用于展示，量不出来就不给。
  */
 export const zTaskDeliveryVideoIn = z.object({
   durationMs: z.int().gte(0).lte(2147483647).nullish(),
@@ -3055,7 +3121,8 @@ export const zTaskDeliverIn = z.object({
 /**
  * TaskDeliveryVideoOut
  *
- * 交付的一个视频。``fileName`` 与 ``durationMs`` 是交付时前端报的，时长没报为空。
+ * 交付的一个视频。``fileName`` 是需求单标题加原文件的扩展名（转小写），一次交付多个视频时在扩展名前
+ * 按顺序加 ``_1``、``_2``…；``durationMs`` 是交付时前端报的，没报为空。
  */
 export const zTaskDeliveryVideoOut = z.object({
   durationMs: z.int().nullable(),
@@ -3173,7 +3240,7 @@ export const zTaskFilterOptionsOut = z.object({
  * TaskOut
  *
  * 一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
- * ``deliveryVideos`` 按交付时的先后排，未交付时为空。
+ * ``deliveryVideos`` 按交付时的先后排，文件名由需求单标题生成，未交付时为空。
  */
 export const zTaskOut = z.object({
   claimedAt: z.iso.datetime().nullable(),
@@ -5830,6 +5897,16 @@ export const zDenyConsentRequestOauthRequestsRequestIdDenyPostPath = z.object({
  * Successful Response
  */
 export const zDenyConsentRequestOauthRequestsRequestIdDenyPostResponse = zConsentDecisionOut
+
+export const zListPublicationsPublicationsGetQuery = z.object({
+  taskId: z.uuid().nullish(),
+  deliveryVideoId: z.array(z.uuid()).nullish(),
+})
+
+/**
+ * Successful Response
+ */
+export const zListPublicationsPublicationsGetResponse = zPublicationListOut
 
 export const zListReferenceAudiosReferencesAudiosGetQuery = z.object({
   audioKind: z.enum(['voice', 'bgm', 'sfx']).nullish(),

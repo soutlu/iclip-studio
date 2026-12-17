@@ -88,6 +88,11 @@ depends_on = [
 path = "iclip.domains.tasks"
 depends_on = ["iclip.common", "iclip.platform.paging", "iclip.domains.identity"]
 
+# 交付视频的发布记录与每日数据；记发布时按交付视频取所属需求单，由组合根接到 tasks 的服务上。
+[[modules]]
+path = "iclip.domains.publishing"
+depends_on = ["iclip.common", "iclip.domains.identity", "iclip.domains.tasks"]
+
 # 审计报表是跨模块的只读读模型，按表名直接查，不依赖各业务模块。
 [[modules]]
 path = "iclip.domains.audit"
@@ -205,6 +210,7 @@ depends_on = [
     "iclip.domains.products",
     "iclip.domains.collections",
     "iclip.domains.tasks",
+    "iclip.domains.publishing",
     "iclip.domains.audit",
     "iclip.domains.library",
     "iclip.domains.references",

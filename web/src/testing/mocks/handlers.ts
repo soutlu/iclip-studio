@@ -416,6 +416,8 @@ export const handlers = [
   }),
 
   ...taskHandlers(activeUser),
+  // 演示的发布记录之后再补，先答空
+  http.get('*/api/publications', () => HttpResponse.json({ items: [] })),
 
   ...uploadHandlers,
   ...catalogImageHandlers,

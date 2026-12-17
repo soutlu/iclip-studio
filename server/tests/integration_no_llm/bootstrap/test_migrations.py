@@ -15,6 +15,7 @@ from iclip.domains.generation.infra_sql import metadata_obj as generation_metada
 from iclip.domains.identity.infra_sql import DB_SCHEMA, Base
 from iclip.domains.inspirations.infra_sql import metadata_obj as inspirations_metadata
 from iclip.domains.mcp_endpoint.infra_sql import metadata_obj as mcp_endpoint_metadata
+from iclip.domains.publishing.infra_sql import metadata_obj as publishing_metadata
 from iclip.domains.references.infra_sql import metadata_obj as references_metadata
 from iclip.domains.tagging.infra_sql import metadata_obj as tagging_metadata
 from iclip.domains.tasks.infra_sql import metadata_obj as tasks_metadata
@@ -37,6 +38,7 @@ _MODULE_METADATA: tuple[MetaData, ...] = (
     tagging_metadata,
     uploads_metadata,
     mcp_endpoint_metadata,
+    publishing_metadata,
 )
 
 

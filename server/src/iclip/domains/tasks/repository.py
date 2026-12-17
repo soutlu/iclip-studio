@@ -68,6 +68,10 @@ class TaskRepository(Protocol):
 
     async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]: ...
 
+    async def get_by_delivery_video(self, video_id: uuid.UUID) -> Task | None:
+        """交付视频所属的需求单；没有这个交付视频为 ``None``。"""
+        ...
+
     async def list(
         self,
         viewer: uuid.UUID,

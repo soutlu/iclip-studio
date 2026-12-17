@@ -6,6 +6,7 @@ import type { MockConversation } from './conversations'
 import { mockAuthUser, mockGovernor, mockUsers } from './handlers'
 import {
   addMockTask,
+  mockDeliveryFileNames,
   mockTaskUser,
   setMockStyleCover,
   submitMockTask,
@@ -27,8 +28,8 @@ type DemoTask = {
   >
   /** 挂到这张单上的已有对话，主人须是制作人。 */
   conversations?: readonly string[]
-  /** 已交付单交付的视频（文件名、时长秒数、大小 MB）；不写就只有交付链接。 */
-  videos?: readonly { name: string; seconds: number; mb: number }[]
+  /** 已交付单交付的视频（扩展名、时长秒数、大小 MB），文件名按交付规则由标题生成；不写就只有交付链接。 */
+  videos?: readonly { ext: '.mp4' | '.mov'; seconds: number; mb: number }[]
   /** 已交付单有没有交付链接，缺省有。 */
   link?: boolean
 }
@@ -102,8 +103,8 @@ const DEMO_TASKS: readonly DemoTask[] = [
     fields: { platform: 'TikTok', durationSeconds: 15 },
     conversations: ['夜景延时素材生成', '通勤背包短视频', '产品宣传片 · 分镜生成中'],
     videos: [
-      { name: 'DWUMSB2520-TikTok-15s-A.mp4', seconds: 15, mb: 38.6 },
-      { name: 'DWUMSB2520-TikTok-15s-B.mp4', seconds: 15, mb: 41.2 },
+      { ext: '.mp4', seconds: 15, mb: 38.6 },
+      { ext: '.mp4', seconds: 15, mb: 41.2 },
     ],
   },
   {
@@ -159,9 +160,9 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '背包开箱素材，三条 10 秒。',
     fields: { deliveryType: 'raw_footage', durationSeconds: 10 },
     videos: [
-      { name: '背包开箱-1.mp4', seconds: 10, mb: 24.3 },
-      { name: '背包开箱-2.mp4', seconds: 10, mb: 22.8 },
-      { name: '背包开箱-3.mov', seconds: 11, mb: 31.5 },
+      { ext: '.mp4', seconds: 10, mb: 24.3 },
+      { ext: '.mp4', seconds: 10, mb: 22.8 },
+      { ext: '.mov', seconds: 11, mb: 31.5 },
     ],
     link: false,
   },
@@ -265,13 +266,18 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
         updatedAt: later(3),
       })
       if (demo.status === 'delivered') {
+        const videos = demo.videos ?? []
+        const names = mockDeliveryFileNames(
+          task.title ?? '',
+          videos.map((video) => video.ext),
+        )
         Object.assign(task, {
           deliveredAt: later(20),
           deliveryUrl:
             demo.link === false ? null : `https://drive.example.com/deliveries/${task.number}`,
-          deliveryVideos: (demo.videos ?? []).map((video) => ({
+          deliveryVideos: videos.map((video, index) => ({
             durationMs: video.seconds * 1000,
-            fileName: video.name,
+            fileName: names[index] ?? '',
             id: crypto.randomUUID(),
             sizeBytes: Math.round(video.mb * 1024 * 1024),
             url: absolute(sampleVideoUrl),

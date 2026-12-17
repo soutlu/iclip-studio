@@ -155,6 +155,8 @@ from iclip.domains.products.service import (
     CatalogStyleService,
     StyleSnapshotService,
 )
+from iclip.domains.publishing.infra_sql import SqlPublicationRepository
+from iclip.domains.publishing.module import build_publishing_module
 from iclip.domains.references.infra_sql import (
     SqlReferenceAudioStore,
     SqlReferenceLookup,
@@ -737,6 +739,10 @@ def build_app(
         profiles=identity.users.profiles,
         uploads=None if uploads is None else TaskDeliveryUploads(uploads.service),
     )
+    publishing = build_publishing_module(
+        SqlPublicationRepository(active_engine),
+        delivery_task_of=tasks.service.delivery_video_task,
+    )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:
         mcp_endpoint = build_mcp_endpoint_module(
@@ -888,6 +894,8 @@ def build_app(
         app.include_router(router)
     for router in tasks.routers:
         app.include_router(router)
+    for router in publishing.routers:
+        app.include_router(router)
     for router in audit.routers:
         app.include_router(router)
     for router in library.routers:
@@ -993,6 +1001,8 @@ def build_app(
     )
 
     app.state.generation = generation
+    # 发布记录还没有对外写接口，测试与录入脚本经这里拿到服务
+    app.state.publishing = publishing
     return app
 
 
