@@ -221,7 +221,7 @@ function TaskHeading({ task }: { task: Task }) {
           size="xs"
         />
         <span className="ml-1.5">
-          <TaskStatusTag status={task.status} />
+          <TaskStatusTag stage={task.status} />
         </span>
       </div>
       <h1 className="text-title-lg font-semibold wrap-break-word text-on-surface">{title}</h1>

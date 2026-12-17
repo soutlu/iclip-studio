@@ -4,7 +4,7 @@ import { Input } from '@/shared/ui/field'
 
 const SEARCH_DEBOUNCE_MS = 300
 
-/** 搜编号或款号：停止输入片刻后才生效，外部改值（换页签清空）时跟着变。 */
+/** 搜编号、款号或 CT：停止输入片刻后才生效，外部改值（换页签清空）时跟着变。 */
 export function TaskSearchBox({
   value,
   onSearch,
@@ -32,7 +32,7 @@ export function TaskSearchBox({
       aria-label="搜索需求单"
       leadingIcon="search"
       onChange={(event) => setDraft(event.target.value)}
-      placeholder="搜索编号、款号"
+      placeholder="搜索编号、款号、CT"
       ref={inputRef}
       trailingAction={
         draft === '' ? undefined : (
@@ -49,7 +49,8 @@ export function TaskSearchBox({
         )
       }
       value={draft}
-      wrapperClassName="w-full"
+      // 和旁边的筛选、排序同高
+      wrapperClassName="h-(--control-height-sm) w-full rounded-sm"
     />
   )
 }

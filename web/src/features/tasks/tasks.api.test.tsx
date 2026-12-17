@@ -7,7 +7,7 @@ import { loginAs, mockAuthUser, mockGovernor } from '@/testing/mocks/handlers'
 import { renderWithProviders } from '@/testing/render'
 import { TasksRoute } from './components/tasks-route'
 import type { TaskCreationStarter } from './task-creation'
-import { TASK_STATUS_LABELS } from './task-labels'
+import { TASK_STAGE_LABELS } from './task-labels'
 import {
   DEFAULT_TASK_LIST,
   useAcceptTask,
@@ -109,7 +109,7 @@ function Harness() {
       ))}
       <output aria-label="动作结果">{result}</output>
       <output aria-label="A 的状态">
-        {detail.data ? TASK_STATUS_LABELS[detail.data.status] : ''}
+        {detail.data ? TASK_STAGE_LABELS[detail.data.status] : ''}
       </output>
       <output aria-label="A 的产品图">{detail.data?.products[0]?.coverUrl ?? ''}</output>
     </>
@@ -120,7 +120,7 @@ const tabCounts = () =>
   within(screen.getByRole('tablist', { name: '需求单范围' }))
     .getAllByRole('tab')
     .map((tab) => tab.textContent)
-const footer = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
+const view = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 
 describe('需求单动作', () => {
   it('草稿到交付、撤回交付、提修改意见再到验收，每步刷新各范围单数、列表与详情；看不到 404，角色不对 403，状态不对 409', async () => {
@@ -134,16 +134,34 @@ describe('需求单动作', () => {
       )
     }
     const status = () => screen.getByRole('status', { name: 'A 的状态' })
-    await waitFor(() => expect(tabCounts()).toEqual(['全部0', '我提交的0', '我认领的0', '待认领0']))
+    await waitFor(() =>
+      expect(tabCounts()).toEqual([
+        '全部0',
+        '待处理0',
+        '我提交的0',
+        '我认领的0',
+        '待认领0',
+        '已发布0',
+      ]),
+    )
 
     await act('建草稿A', '建草稿A完成')
-    await waitFor(() => expect(footer('草稿箱')).toHaveTextContent('草稿箱1'))
+    await waitFor(() => expect(view('草稿箱')).toHaveTextContent('草稿箱1'))
     expect(status()).toHaveTextContent('草稿')
     await act('提交A', '提交需求单失败：提交前须为第 1 款商品选择颜色')
     await act('补全A', '补全A完成')
     await act('提交A', '提交A完成')
-    await waitFor(() => expect(tabCounts()).toEqual(['全部1', '我提交的1', '我认领的0', '待认领0']))
-    expect(footer('草稿箱')).toHaveTextContent('草稿箱0')
+    await waitFor(() =>
+      expect(tabCounts()).toEqual([
+        '全部1',
+        '待处理0',
+        '我提交的1',
+        '我认领的0',
+        '待认领0',
+        '已发布0',
+      ]),
+    )
+    expect(view('草稿箱')).toHaveTextContent('草稿箱0')
     expect(status()).toHaveTextContent('待认领')
     const list = screen.getByRole('list', { name: '需求单' })
     expect(await within(list).findByText('SBLS2407M')).toBeVisible()
@@ -152,7 +170,17 @@ describe('需求单动作', () => {
 
     loginAs(mockGovernor)
     await act('认领A', '认领A完成')
-    await waitFor(() => expect(tabCounts()).toEqual(['全部1', '我提交的0', '我认领的1', '待认领0']))
+    // 认领后由制作人处理，算在治理者的待处理里
+    await waitFor(() =>
+      expect(tabCounts()).toEqual([
+        '全部1',
+        '待处理1',
+        '我提交的0',
+        '我认领的1',
+        '待认领0',
+        '已发布0',
+      ]),
+    )
     expect(status()).toHaveTextContent('进行中')
     expect(await within(list).findByText('进行中')).toBeVisible()
     await act('换第4款图A', '保存产品图失败：需求单里没有这一款商品')
@@ -177,22 +205,31 @@ describe('需求单动作', () => {
     loginAs(mockAuthUser)
     await act('验收A', '验收A完成')
     await waitFor(() => expect(status()).toHaveTextContent('已验收'))
-    // 「我的交付物」含已交付与已验收
-    await waitFor(() => expect(footer('我的交付物')).toHaveTextContent('我的交付物1'))
+    // 「收到的交付」含已交付与已验收
+    await waitFor(() => expect(view('收到的交付')).toHaveTextContent('收到的交付1'))
     await act('提意见A', '提交修改意见失败：只有已交付的需求单可以提修改意见')
 
     await act('建并提交B', '建并提交B完成')
     await act('撤回B', '撤回B完成')
-    await waitFor(() => expect(tabCounts()).toEqual(['全部2', '我提交的2', '我认领的0', '待认领0']))
+    await waitFor(() =>
+      expect(tabCounts()).toEqual([
+        '全部2',
+        '待处理0',
+        '我提交的2',
+        '我认领的0',
+        '待认领0',
+        '已发布0',
+      ]),
+    )
     await act('撤回B', '撤回需求单失败：只有待认领的需求单可以撤回')
     await act('删除B', '删除草稿失败：只有草稿可以删除')
     await act('建草稿C', '建草稿C完成')
-    await waitFor(() => expect(footer('草稿箱')).toHaveTextContent('草稿箱1'))
+    await waitFor(() => expect(view('草稿箱')).toHaveTextContent('草稿箱1'))
 
     loginAs(mockGovernor)
     await act('删除C', '删除草稿失败：需求单不存在')
     loginAs(mockAuthUser)
     await act('删除C', '删除C完成')
-    await waitFor(() => expect(footer('草稿箱')).toHaveTextContent('草稿箱0'))
+    await waitFor(() => expect(view('草稿箱')).toHaveTextContent('草稿箱0'))
   })
 })

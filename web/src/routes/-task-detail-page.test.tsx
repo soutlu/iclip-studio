@@ -157,7 +157,7 @@ describe('需求单详情页', () => {
 
   it('直接打开不在已加载列表里的单，上一条 / 下一条都不可用', async () => {
     const { b } = seed()
-    await renderAt(`/tasks?status=withdrawn&task=${b.id}`)
+    await renderAt(`/tasks?stage=${encodeURIComponent('["withdrawn"]')}&task=${b.id}`)
     expect(await heading()).toHaveTextContent('单 B')
     for (const name of ['上一条', '下一条']) {
       expect(within(detail()).getByRole('button', { name })).toHaveAttribute(

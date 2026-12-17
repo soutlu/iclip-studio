@@ -284,6 +284,49 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
   })
 })
 
+test('列表筛选写进地址，跳走退回还原；草稿箱与收到的交付在页头，再点回到全部', async ({ page }) => {
+  await page.goto('/')
+  await login(page, 'tester')
+  await page.getByRole('button', { name: '需求单', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks/)
+  const rows = page.getByRole('list', { name: '需求单' }).getByRole('button')
+
+  await test.step('按状态多选筛选', async () => {
+    await page.getByRole('button', { name: '筛选', exact: true }).click()
+    const panel = page.getByRole('dialog', { name: '筛选需求单' })
+    // 演示数据里 #10001 待修改、#10005 待重交
+    await panel.getByRole('checkbox', { name: /^待修改/ }).click()
+    await panel.getByRole('checkbox', { name: /^待重交/ }).click()
+    await expect(panel.getByRole('status')).toHaveText('2 条需求')
+    await expect(rows).toHaveCount(2)
+    await expect(rowOf(page, '10005')).toHaveAccessibleName(/ 待重交$/)
+    await expect(rowOf(page, '10001')).toHaveAccessibleName(/ 待修改$/)
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(page).toHaveURL(/stage=/)
+  })
+
+  await test.step('跳到资料库再退回，筛选还在', async () => {
+    await page.getByRole('button', { name: '资料库' }).click()
+    await expect(page).toHaveURL(/\/library/)
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '筛选：已选 2 项' })).toBeVisible()
+    await expect(rows).toHaveCount(2)
+  })
+
+  await test.step('页头进出收到的交付', async () => {
+    const deliveries = page.getByRole('button', { name: /^收到的交付/ })
+    await deliveries.click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('收到的交付')
+    await expect(deliveries).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('tab', { selected: true })).toHaveCount(0)
+    await expect(rowOf(page, DEMO_NUMBER)).toHaveAccessibleName(/ 已交付$/)
+    await deliveries.click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('需求单')
+    await expect(page.getByRole('tab', { selected: true })).toHaveText(/^全部/)
+  })
+})
+
 test('发布到 TikTok：治理者立即发布已验收的交付视频，行里从发布中变成已发布', async ({ page }) => {
   const number = UNPUBLISHED_NUMBER
   await page.goto('/')

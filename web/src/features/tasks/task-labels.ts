@@ -1,13 +1,20 @@
-import type { Task, TaskScope, TaskSort } from './tasks.api'
+import type { Task, TaskScope, TaskSort, TaskStage } from './tasks.api'
 
-export const TASK_STATUS_LABELS = {
+/**
+ * 需求单状态的说法，全站只此一张：按细分状态（`stage`）取。`stage` 的取值包含 `status` 的全部取值，
+ * 只有 `status` 的地方也从这里取。
+ */
+export const TASK_STAGE_LABELS = {
   draft: '草稿',
   submitted: '待认领',
   producing: '进行中',
+  changes_requested: '待修改',
+  delivery_withdrawn: '待重交',
   delivered: '已交付',
   accepted: '已验收',
+  published: '已发布',
   withdrawn: '已撤回',
-} satisfies Record<Task['status'], string>
+} satisfies Record<TaskStage, string>
 
 export const DELIVERY_TYPE_LABELS = {
   finished_video: '成片',
@@ -52,13 +59,13 @@ export type TaskDetailTab = keyof typeof TASK_DETAIL_TAB_LABELS
 /** 页签与两个独立视图的名字。 */
 export const TASK_SCOPE_LABELS = {
   all: '全部',
+  todo: '待处理',
   mine: '我提交的',
   claimed: '我认领的',
   queue: '待认领',
-  drafts: '草稿箱',
-  deliveries: '我的交付物',
-  todo: '待处理',
   published: '已发布',
+  drafts: '草稿箱',
+  deliveries: '收到的交付',
 } satisfies Record<TaskScope, string>
 
 export const TASK_SORT_LABELS = {

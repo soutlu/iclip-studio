@@ -240,7 +240,7 @@ const HOUR_MS = 3600_000
 const beijingDay = (at: number) => new Date(at + 8 * HOUR_MS).toISOString().slice(0, 10)
 
 /** 演示发布的几种情况，见 `seedDemoPublication`。 */
-export type DemoPublication = 'data' | 'partial' | 'pending' | 'failed'
+export type DemoPublication = 'data' | 'partial' | 'pending' | 'failed' | 'scheduled'
 
 /** 每天新增的播放，按天轮着取。 */
 const VIEW_GAINS = [1820, 2490, 1810, 1360, 1570, 1910, 1520, 1240, 980, 1130, 860, 720, 640, 590]
@@ -282,7 +282,8 @@ const demoSnapshots = (published: number, kind: 'data' | 'partial'): Snapshot[] 
 
 /**
  * 演示用：给一版验收通过的交付记一条发布，验收后一小时发出。只有验收通过的版本能发布，一版最多一条发布记录。
- * `data` 每天有数据；`partial` 平台只给了部分指标；`pending` 平台还没给数据；`failed` 发布失败，可以重新发布。
+ * `data` 每天有数据；`partial` 平台只给了部分指标；`pending` 平台还没给数据；`failed` 发布失败，可以重新发布；
+ * `scheduled` 已排期，两天后的整点发出（造数据的记录不会到点自己变成已发布），可以取消排期。
  */
 export const seedDemoPublication = ({
   acceptedAt,
@@ -304,6 +305,16 @@ export const seedDemoPublication = ({
       deliveryId,
       error: 'TikTok 账号授权已过期，请在 Buffer 重新连接后再发布',
       status: 'failed',
+      taskId,
+    })
+    return
+  }
+  if (kind === 'scheduled') {
+    addMockPublication({
+      caption: 'Soft leather, all-day comfort. Your new weekday loafers. #loafers',
+      deliveryId,
+      scheduledAt: new Date(Math.ceil((Date.now() + 2 * DAY_MS) / HOUR_MS) * HOUR_MS).toISOString(),
+      status: 'scheduled',
       taskId,
     })
     return

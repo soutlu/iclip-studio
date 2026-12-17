@@ -1,10 +1,11 @@
 export {
   DEFAULT_TASK_LIST,
   listTasksByIds,
-  TASK_LISTED_STATUSES,
+  TASK_FILTER_STAGES,
   TASK_SORTS,
   tasksQueryKeys,
   useTaskOptions,
+  withScopeFilters,
   type Task,
   type TaskListQuery,
 } from './tasks.api'
