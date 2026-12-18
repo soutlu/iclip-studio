@@ -7052,7 +7052,7 @@ export type TaskDeliveryVideoOut = {
 /**
  * TaskDraftIn
  *
- * 需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。
+ * 需求单的全部内容，存草稿与整体保存都用它；提交时另查描述与期望交付日是否齐全。
  */
 export type TaskDraftIn = {
   /**
@@ -7311,7 +7311,7 @@ export type TaskOut = {
 /**
  * TaskProductIn
  *
- * 一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。
+ * 一款商品。款号去首尾空格并转大写；颜色选填。
  */
 export type TaskProductIn = {
   /**

@@ -224,12 +224,7 @@ def _today() -> date:
     return datetime.now(UTC).astimezone(BUSINESS_TIMEZONE).date()
 
 
-def _require_complete(
-    colors: Iterable[str], description: str, deadline: date | None, *, today: date
-) -> None:
-    for index, color in enumerate(colors, start=1):
-        if not color:
-            raise ValidationFailed(f"提交前须为第 {index} 款商品选择颜色")
+def _require_complete(description: str, deadline: date | None, *, today: date) -> None:
     if not description:
         raise ValidationFailed("提交前须填写需求描述")
     if deadline is None:
@@ -354,12 +349,7 @@ class TaskService:
         """
 
         if submit:
-            _require_complete(
-                (product.color for product in draft.products),
-                draft.description,
-                draft.deadline,
-                today=_today(),
-            )
+            _require_complete(draft.description, draft.deadline, today=_today())
         task, created = await self._repo.create_if_absent(
             task_id,
             creator=principal.user_id,
@@ -453,10 +443,7 @@ class TaskService:
     async def _submit(self, principal: Principal, task: Task) -> Task:
         now = datetime.now(UTC)
         _require_complete(
-            (product.color for product in task.products),
-            task.description,
-            task.deadline,
-            today=now.astimezone(BUSINESS_TIMEZONE).date(),
+            task.description, task.deadline, today=now.astimezone(BUSINESS_TIMEZONE).date()
         )
         facts = await self._styles(
             principal,

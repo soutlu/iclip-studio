@@ -19,6 +19,7 @@ from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.fork_lineage import make_user
 from tests.helpers.pg import connected
 from tests.helpers.tasks import (
+    STYLE_NO,
     URL,
     People,
     act,
@@ -389,7 +390,6 @@ async def test_viewer_reads_tasks_but_every_write_is_refused(app: FastAPI, peopl
 
 async def test_submit_requires_complete_content(people: People) -> None:
     cases: list[tuple[dict[str, Any], str]] = [
-        ({"products": [{"styleNo": "A1"}, {"styleNo": "A2", "color": "RED"}]}, "第 1 款"),
         ({"description": ""}, "需求描述"),
         ({"deadline": None}, "期望交付日"),
         ({"deadline": "2020-01-01"}, "不能早于今天"),
@@ -403,6 +403,17 @@ async def test_submit_requires_complete_content(people: People) -> None:
         assert (await people.creator.get(f"{URL}/{draft['id']}")).json()["task"][
             "status"
         ] == "draft"
+
+
+async def test_submit_does_not_require_colors(people: People) -> None:
+    colorless = {"products": [{"styleNo": STYLE_NO}]}
+    draft = await drafted(people.creator, **colorless)
+    submitted_draft = await people.creator.post(f"{URL}/{draft['id']}/submit")
+    assert submitted_draft.status_code == 200, submitted_draft.text
+    direct = await create(people.creator, submit=True, **colorless)
+    assert direct.status_code == 201, direct.text
+    for task in (submitted_draft.json()["task"], direct.json()["task"]):
+        assert (task["status"], task["products"][0]["color"]) == ("submitted", "")
 
 
 async def test_resending_an_id_returns_the_original_and_hides_other_owners(

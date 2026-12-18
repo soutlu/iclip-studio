@@ -411,7 +411,8 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
                 {
                     "products": [
                         {"style_no": " a1001 ", "color": "BLACK"},
-                        {"style_no": "zz9", "color": "不限颜色"},
+                        # 颜色选填：不传也能直接提交，存为空
+                        {"style_no": "zz9"},
                     ],
                     "delivery_type": "混剪",
                     "deadline": deadline,
@@ -449,7 +450,7 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
                     "brand": "DREAM PAIRS",
                     "ct": "Example Comfort",
                 },
-                {"style_no": "ZZ9", "color": "不限颜色", "brand": None, "ct": None},
+                {"style_no": "ZZ9", "color": "", "brand": None, "ct": None},
             ],
             "delivery_type": "混剪",
             "production_method": "AI",
@@ -512,7 +513,6 @@ async def test_create_task_reports_the_backend_sentence_and_leaves_nothing_behin
         assert http_duplicate.status_code == 422, http_duplicate.text
 
         for arguments, sentence in (
-            (_order(products=[{"style_no": "A1001"}]), "提交前须为第 1 款商品选择颜色"),
             (without_deadline, "提交前须填写期望交付日"),
             (_order(products=duplicated), http_duplicate.json()["detail"]),
         ):
