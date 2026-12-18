@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { executionFixture, executionsPageFixture, personFixture } from '@/testing/mocks/audit'
 import { overviewFixture } from '@/testing/mocks/audit-overview'
@@ -17,8 +17,6 @@ import {
 import { DetailsPanel } from './details-panel'
 import { OverviewPanel } from './overview-panel'
 
-beforeAll(() => vi.stubEnv('TZ', 'America/New_York'))
-afterAll(() => vi.unstubAllEnvs())
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()

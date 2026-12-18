@@ -11,7 +11,14 @@ import type {
   ExecutionSortKey,
   ExecutionThresholds,
 } from '../audit.api'
-import { EMPTY, fmtCount, fmtDuration, fmtMoment, fmtRate, fmtTokens } from '../overview-format'
+import {
+  EMPTY,
+  fmtCount,
+  fmtDuration,
+  fmtLocalMoment,
+  fmtRate,
+  fmtTokens,
+} from '../overview-format'
 import { ShotStrip } from './shot-strip'
 import { CLIP_TD, SortHeader, TableScroll, TD, TH } from './table-bits'
 
@@ -133,7 +140,7 @@ function ExecutionRow({ execution, thresholds, open, onToggle, nameOf }: Executi
         onKeyDown={onKeyDown}
         tabIndex={0}
       >
-        <td className={FIT_TD}>{fmtMoment(new Date(execution.startedAt))}</td>
+        <td className={FIT_TD}>{fmtLocalMoment(new Date(execution.startedAt))}</td>
         <td className={cn(TD, CLIP_TD, 'w-[60%] min-w-40')}>
           <div className="flex min-w-0 items-center">
             {execution.deletedAt === null ? null : <DeletedMark />}

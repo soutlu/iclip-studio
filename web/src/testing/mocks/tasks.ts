@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import type { zTaskOut } from '@/shared/api/generated/zod.gen'
+import { formatBusinessDate } from '@/shared/lib/date-time'
 import { mockAuthUser, mockGovernor } from './auth-user'
 import { mockDeliveryPublished } from './publications'
 
@@ -113,18 +114,10 @@ export const setMockStyleCover = (styleNo: string, url: string) => {
   snapshotCovers.set(styleNo, url)
 }
 
-const dateParts = (at: Date) => [
-  String(at.getFullYear()),
-  String(at.getMonth() + 1).padStart(2, '0'),
-  String(at.getDate()).padStart(2, '0'),
-]
-
-export const mockToday = () => dateParts(new Date()).join('-')
-
 const titleOf = (task: MockTask, at: Date) => {
   const first = task.products[0]
   return [
-    dateParts(at).join(''),
+    formatBusinessDate(at).replaceAll('-', ''),
     first?.brand?.name ?? '',
     first?.styleNo ?? '',
     task.platform ?? '',

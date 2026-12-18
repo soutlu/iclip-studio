@@ -1,5 +1,5 @@
 import { useAuditOverview } from '../audit.api'
-import { fmtMoment } from '../overview-format'
+import { fmtLocalMoment } from '../overview-format'
 import type { OverviewRange } from '../overview-range'
 
 export function OverviewAsOf({ range }: { range: OverviewRange }) {
@@ -7,7 +7,7 @@ export function OverviewAsOf({ range }: { range: OverviewRange }) {
   if (data === undefined) return null
   return (
     <p className="text-label text-on-surface-muted">
-      数据截至 {fmtMoment(new Date(data.window.generatedAt))}
+      数据截至 {fmtLocalMoment(new Date(data.window.generatedAt))}
     </p>
   )
 }

@@ -1,4 +1,4 @@
-import { businessParts } from '@/shared/lib/date-time'
+import { businessParts, formatLocalClock } from '@/shared/lib/date-time'
 import { niceTicks } from '@/shared/ui/chart'
 import type { Metrics, Overview, OverviewBucket } from './audit.api'
 import { addDays } from './audit-time'
@@ -74,10 +74,8 @@ export const monthDay = (at: Date): string => {
   return `${month}月${day}日`
 }
 
-export const fmtMoment = (at: Date): string => {
-  const { hour, minute } = businessParts(at)
-  return `${monthDay(at)} ${pad2(hour)}:${pad2(minute)}`
-}
+export const fmtLocalMoment = (at: Date): string =>
+  `${at.getMonth() + 1}月${at.getDate()}日 ${formatLocalClock(at)}`
 
 export const fmtDayRange = (since: Date, until: Date): string => {
   const last = new Date(until.getTime() - 1)
