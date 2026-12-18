@@ -24,6 +24,11 @@ depends_on = ["iclip.common", "iclip.platform.outbound"]
 path = "iclip.platform.outbound"
 depends_on = []
 
+# TikHub 接口客户端：按链接取 TikTok 作品与 Instagram 帖子的视频地址，由组合根接到需求单参考视频的转存上。
+[[modules]]
+path = "iclip.platform.tikhub"
+depends_on = []
+
 # 调运行时服务的客户端与接口形状，从运行时同路径的文件复制而来，后端不安装运行时。
 [[modules]]
 path = "iclip.platform.runtime_api"
@@ -199,6 +204,7 @@ depends_on = [
     "iclip.platform.outbound",
     "iclip.platform.runtime_api",
     "iclip.platform.shot_media",
+    "iclip.platform.tikhub",
     "iclip.platform.video_breakdown",
     "iclip.config",
     "iclip.domains.identity",

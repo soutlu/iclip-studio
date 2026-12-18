@@ -556,3 +556,72 @@ async def test_buffer_post_columns_come_and_go_and_schedules_fall_back_on_downgr
                 text("DELETE FROM iclip.publications WHERE id = ANY(:ids)"),
                 {"ids": [scheduled, manual]},
             )
+
+
+_BEFORE_TASK_REFERENCES = "4b9e1c7a2d58"
+
+
+async def test_reference_urls_become_link_rows_in_order_and_come_back_on_downgrade(
+    migrated_pg: str,
+) -> None:
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    creator, with_links, without = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    second, first = "https://example.com/b", "https://vm.tiktok.com/ZMfake01/"
+    stored = "https://cdn.example.test/iclip/agent/task-references/fake.mp4"
+    command.downgrade(cfg, _BEFORE_TASK_REFERENCES)
+    try:
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.users (id, username, email, hashed_password, is_active,"
+                    " is_superuser, is_verified, display_name, avatar_url, roles,"
+                    " direct_permissions, city, job_title, departments)"
+                    " VALUES (:id, 'references', 'references@example.test', 'x', true, false,"
+                    " true, 'references', '', '[]'::jsonb, '[]'::jsonb, '', '', '[]'::jsonb)"
+                ),
+                {"id": creator},
+            )
+            for task_id, links in ((with_links, f'["{first}", "{second}"]'), (without, "[]")):
+                await conn.execute(
+                    text(
+                        "INSERT INTO iclip.tasks (id, status, creator_user_id, delivery_type,"
+                        " production_method, reference_urls, created_at, updated_at)"
+                        " VALUES (:id, 'draft', :creator, 'finished_video', 'ai',"
+                        " CAST(:links AS jsonb), :at, :at)"
+                    ),
+                    {"id": task_id, "creator": creator, "links": links, "at": _DELIVERED_AT},
+                )
+
+        command.upgrade(cfg, "head")
+
+        references = (
+            "SELECT task_id, position, source_url, status, url, created_at"
+            " FROM iclip.task_references WHERE task_id = ANY(:ids) ORDER BY position"
+        )
+        assert await _rows(migrated_pg, references, ids=[with_links, without]) == [
+            (with_links, 0, first, "link", None, _DELIVERED_AT),
+            (with_links, 1, second, "link", None, _DELIVERED_AT),
+        ]
+
+        # 降级写回各行对外的地址：已转存的写存储地址
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text(
+                    "UPDATE iclip.task_references SET status = 'ready', url = :url"
+                    " WHERE task_id = :id AND position = 0"
+                ),
+                {"url": stored, "id": with_links},
+            )
+        command.downgrade(cfg, _BEFORE_TASK_REFERENCES)
+        restored = "SELECT reference_urls FROM iclip.tasks WHERE id = :id"
+        assert await _scalar(migrated_pg, restored, id=with_links) == [stored, second]
+        assert await _scalar(migrated_pg, restored, id=without) == []
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text("DELETE FROM iclip.tasks WHERE creator_user_id = :id"), {"id": creator}
+            )
+            await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": creator})

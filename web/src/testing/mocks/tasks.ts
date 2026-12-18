@@ -7,9 +7,9 @@ type MockTaskOut = z.output<typeof zTaskOut>
 
 /**
  * 需求单的桩数据。存的 `products[].coverUrl` 是提交时从商品图库转存的封面，输出时第一张产品图优先；
- * 处理记录、细分状态与当前处理人不存，输出时现算。
+ * 处理记录、细分状态、当前处理人与参考项不存，输出时现算。
  */
-export type MockTask = Omit<MockTaskOut, 'events' | 'handler' | 'stage'>
+export type MockTask = Omit<MockTaskOut, 'events' | 'handler' | 'references' | 'stage'>
 type MockTaskUser = MockTask['creator']
 type MockTaskProduct = MockTask['products'][number]
 
@@ -232,14 +232,36 @@ export const mockTaskProgress = (task: MockTask): Pick<MockTaskOut, 'handler' | 
   return { handler, stage: task.status }
 }
 
+// 桩的对象存储地址前缀，与上传桩一致
+const MOCK_OSS_PREFIX = 'http://localhost/mock-oss/'
+
 /**
- * 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录、细分状态
- * 与当前处理人。
+ * 参考项，照后端由参考地址现算：桩的对象存储里的地址为已转存（没有原链接），其余都是普通链接；桩里不做转存。
+ * id 由单号与位置推出，同一张单每次输出都一样。
+ */
+export const mockTaskReferences = (task: MockTask): MockTaskOut['references'] =>
+  task.referenceUrls.map((url, index) => {
+    const stored = url.startsWith(MOCK_OSS_PREFIX)
+    return {
+      durationMs: null,
+      error: null,
+      id: `${task.id.slice(0, -4)}${index.toString(16).padStart(4, '0')}`,
+      sizeBytes: null,
+      sourceUrl: stored ? null : url,
+      status: stored ? 'ready' : 'link',
+      url,
+    }
+  })
+
+/**
+ * 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录、细分状态、
+ * 当前处理人与参考项。
  */
 export const mockTaskOutput = (task: MockTask): MockTaskOut => ({
   ...task,
   ...mockTaskProgress(task),
   events: mockTaskEvents(task),
+  references: mockTaskReferences(task),
   products: task.products.map((item) => ({
     ...item,
     coverUrl: item.imageUrls[0] ?? item.coverUrl,

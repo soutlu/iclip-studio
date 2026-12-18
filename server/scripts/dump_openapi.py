@@ -18,6 +18,7 @@ PLACEHOLDER_ENV = {
     "QWEN_SUBTITLE_API_KEY": "openapi-dump-placeholder",
     "RUNTIME_APP_KEY": "openapi-dump-placeholder-runtime-key-0123456789",
     "RUNTIME_INTERNAL_TOKEN": "openapi-dump-placeholder-internal-0123456789",
+    "TIKHUB_API_KEY": "openapi-dump-placeholder",
     "VIDEO_API_KEY": "openapi-dump-placeholder",
 }
 

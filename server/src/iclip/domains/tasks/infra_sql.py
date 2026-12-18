@@ -41,6 +41,12 @@ from iclip.domains.tasks.models import (
     OUTCOME_ACCEPTED,
     OUTCOME_CHANGES_REQUESTED,
     OUTCOME_WITHDRAWN,
+    REFERENCE_FAILED,
+    REFERENCE_INTERRUPTED,
+    REFERENCE_PENDING,
+    REFERENCE_QUEUED_TIMEOUT,
+    REFERENCE_READY,
+    REFERENCE_STALLED_AFTER,
     STATUS_ACCEPTED,
     STATUS_DELIVERED,
     STATUS_DRAFT,
@@ -54,11 +60,15 @@ from iclip.domains.tasks.models import (
     TaskDelivery,
     TaskDraft,
     TaskProduct,
+    TaskReference,
+    arrange_references,
 )
 from iclip.domains.tasks.repository import (
     BrandOption,
     CtOption,
     ListScope,
+    NewReference,
+    ReferenceClaim,
     RequesterOption,
     StageOption,
     TaskCounts,
@@ -105,7 +115,6 @@ tasks_table = Table(
     Column("country", Text, nullable=False, server_default="US"),
     Column("platform", Text, nullable=True),
     Column("duration_seconds", Integer, nullable=True),
-    Column("reference_urls", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("submitted_at", DateTime(timezone=True), nullable=True),
@@ -190,6 +199,38 @@ _D = task_deliveries_table.c
 
 Index("ix_task_deliveries_task", _D.task_id, _D.version, unique=True)
 
+# 参考项一条一行。保存时按传入顺序改 position，期间会有同号，所以 (task_id, position) 不设唯一。
+task_references_table = Table(
+    "task_references",
+    metadata_obj,
+    Column("id", Uuid, primary_key=True),
+    Column(
+        "task_id",
+        Uuid,
+        ForeignKey(f"{DB_SCHEMA}.tasks.id", ondelete="cascade"),
+        nullable=False,
+    ),
+    Column("position", Integer, nullable=False),
+    Column("source_url", Text, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("url", Text, nullable=True),
+    Column("size_bytes", BigInteger, nullable=True),
+    Column("duration_ms", Integer, nullable=True),
+    Column("error", Text, nullable=True),
+    Column("requested_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+_R = task_references_table.c
+
+Index("ix_task_references_task", _R.task_id, _R.position)
+Index(
+    "ix_task_references_pending",
+    _R.requested_at,
+    postgresql_where=text(f"status = '{REFERENCE_PENDING}'"),
+)
+
 _LIKE_ESCAPE: Final = "\\"
 
 
@@ -252,6 +293,71 @@ def _delivery_row(task_id: uuid.UUID, delivery: TaskDelivery) -> dict[str, Any]:
     }
 
 
+def _reference(mapping: RowMapping) -> TaskReference:
+    return TaskReference(
+        id=mapping["id"],
+        source_url=mapping["source_url"],
+        status=mapping["status"],
+        url=mapping["url"],
+        size_bytes=mapping["size_bytes"],
+        duration_ms=mapping["duration_ms"],
+        error=mapping["error"],
+        requested_at=mapping["requested_at"],
+    )
+
+
+def _reference_row(
+    task_id: uuid.UUID, position: int, reference: TaskReference, now: datetime
+) -> dict[str, Any]:
+    return {
+        "id": reference.id,
+        "task_id": task_id,
+        "position": position,
+        "source_url": reference.source_url,
+        "status": reference.status,
+        "url": reference.url,
+        "size_bytes": reference.size_bytes,
+        "duration_ms": reference.duration_ms,
+        "error": reference.error,
+        "requested_at": reference.requested_at,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+async def _place_references(
+    conn: AsyncConnection,
+    task_id: uuid.UUID,
+    existing: Sequence[TaskReference],
+    urls: Sequence[str],
+    *,
+    fresh: NewReference,
+    now: datetime,
+) -> frozenset[uuid.UUID]:
+    """按 ``arrange_references`` 写参考项：删掉没对应上的，保留的只改顺序，新的插入。返回新建的 id。"""
+
+    arranged = arrange_references(existing, urls, fresh=fresh)
+    if arranged.dropped:
+        await conn.execute(delete(task_references_table).where(_R.id.in_(arranged.dropped)))
+    added = [
+        _reference_row(task_id, position, reference, now)
+        for position, reference in enumerate(arranged.order)
+        if reference.id in arranged.added
+    ]
+    for position, reference in enumerate(arranged.order):
+        if reference.id not in arranged.added:
+            await conn.execute(
+                update(task_references_table).where(_R.id == reference.id).values(position=position)
+            )
+    if added:
+        await conn.execute(insert(task_references_table), added)
+    return arranged.added
+
+
+def _requested(requested_at: datetime | None) -> ColumnElement[bool]:
+    return _R.requested_at.is_(None) if requested_at is None else _R.requested_at == requested_at
+
+
 class _Stale(Exception):
     """要下结论的那一版在事务里已不是待处理状态，回滚整个事务。"""
 
@@ -259,6 +365,7 @@ class _Stale(Exception):
 def _task(
     mapping: RowMapping,
     products: Iterable[TaskProduct],
+    references: Iterable[TaskReference],
     deliveries: Iterable[TaskDelivery],
     *,
     published: bool,
@@ -278,7 +385,7 @@ def _task(
         country=mapping["country"],
         platform=mapping["platform"],
         duration_seconds=mapping["duration_seconds"],
-        reference_urls=tuple(mapping["reference_urls"]),
+        references=tuple(references),
         deliveries=tuple(deliveries),
         created_at=mapping["created_at"],
         updated_at=mapping["updated_at"],
@@ -298,7 +405,6 @@ def _draft_values(draft: TaskDraft) -> dict[str, Any]:
         "country": draft.country,
         "platform": draft.platform,
         "duration_seconds": draft.duration_seconds,
-        "reference_urls": list(draft.reference_urls),
     }
 
 
@@ -508,6 +614,7 @@ class SqlTaskRepository:
         grouped: dict[uuid.UUID, list[TaskProduct]] = {}
         for product in products:
             grouped.setdefault(product["task_id"], []).append(_product(product))
+        referenced = await self._references(conn, task_ids)
         delivered: dict[uuid.UUID, list[TaskDelivery]] = {}
         for delivery in deliveries:
             delivered.setdefault(delivery["task_id"], []).append(_delivery(delivery))
@@ -515,11 +622,32 @@ class SqlTaskRepository:
             _task(
                 row,
                 grouped.get(row["id"], ()),
+                referenced.get(row["id"], ()),
                 delivered.get(row["id"], ()),
                 published=row["id"] in published,
             )
             for row in rows
         )
+
+    @staticmethod
+    async def _references(
+        conn: AsyncConnection, task_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, list[TaskReference]]:
+        rows = (
+            (
+                await conn.execute(
+                    select(task_references_table)
+                    .where(_R.task_id.in_(task_ids))
+                    .order_by(_R.task_id, _R.position)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        found: dict[uuid.UUID, list[TaskReference]] = {}
+        for row in rows:
+            found.setdefault(row["task_id"], []).append(_reference(row))
+        return found
 
     async def _one(self, conn: AsyncConnection, row: RowMapping | None) -> Task | None:
         if row is None:
@@ -527,7 +655,13 @@ class SqlTaskRepository:
         return (await self._hydrate(conn, [row]))[0]
 
     async def create_if_absent(
-        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
+        self,
+        task_id: uuid.UUID,
+        *,
+        creator: uuid.UUID,
+        draft: TaskDraft,
+        now: datetime,
+        fresh: NewReference,
     ) -> tuple[Task, bool]:
         statement = (
             pg_insert(tasks_table)
@@ -546,6 +680,9 @@ class SqlTaskRepository:
             row = (await conn.execute(statement)).mappings().one_or_none()
             if row is not None:
                 await conn.execute(insert(task_products_table), _product_rows(task_id, draft))
+                await _place_references(
+                    conn, task_id, (), draft.reference_urls, fresh=fresh, now=now
+                )
                 return (await self._hydrate(conn, [row]))[0], True
         existing = await self.get(task_id)
         if existing is None:
@@ -720,9 +857,17 @@ class SqlTaskRepository:
             return await self._one(conn, row)
 
     async def save_draft(
-        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
-    ) -> Task | None:
+        self,
+        task_id: uuid.UUID,
+        *,
+        creator: uuid.UUID,
+        draft: TaskDraft,
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task, frozenset[uuid.UUID]] | None:
         async with self._engine.begin() as conn:
+            # 先更新需求单行（拿到行锁）再读参考项：同一张单同时保存两次时，后一次读到的是前一次写好的参考项，
+            # 不会两边都新建同一个链接、重复转存
             row = await self._update(
                 conn,
                 task_id,
@@ -733,7 +878,13 @@ class SqlTaskRepository:
                 return None
             await conn.execute(delete(task_products_table).where(_P.task_id == task_id))
             await conn.execute(insert(task_products_table), _product_rows(task_id, draft))
-            return await self._one(conn, row)
+            existing = (await self._references(conn, [task_id])).get(task_id, [])
+            added = await _place_references(
+                conn, task_id, existing, draft.reference_urls, fresh=fresh, now=now
+            )
+            task = await self._one(conn, row)
+            assert task is not None
+            return task, added
 
     async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool:
         statement = (
@@ -955,6 +1106,101 @@ class SqlTaskRepository:
             updated = await self._update(conn, task_id, (), {"updated_at": now})
             return await self._one(conn, updated), True
 
+    async def _write_reference(
+        self, conditions: Sequence[ColumnElement[bool]], values: Mapping[str, Any]
+    ) -> bool:
+        statement = (
+            update(task_references_table).where(*conditions).values(**values).returning(_R.id)
+        )
+        async with self._engine.begin() as conn:
+            return (await conn.execute(statement)).first() is not None
+
+    async def requeue_reference(
+        self, task_id: uuid.UUID, reference_id: uuid.UUID, *, now: datetime
+    ) -> bool:
+        return await self._write_reference(
+            (_R.id == reference_id, _R.task_id == task_id, _R.status == REFERENCE_FAILED),
+            {"status": REFERENCE_PENDING, "error": None, "requested_at": None, "updated_at": now},
+        )
+
+    async def claim_reference(
+        self, reference_id: uuid.UUID, *, now: datetime
+    ) -> ReferenceClaim | None:
+        statement = (
+            update(task_references_table)
+            .where(
+                _R.id == reference_id,
+                _R.status == REFERENCE_PENDING,
+                _R.requested_at.is_(None),
+            )
+            .values(requested_at=now, updated_at=now)
+            .returning(_R.id, _R.source_url, _R.requested_at)
+        )
+        async with self._engine.begin() as conn:
+            row = (await conn.execute(statement)).mappings().one_or_none()
+        if row is None:
+            return None
+        return ReferenceClaim(
+            id=row["id"], source_url=row["source_url"], requested_at=row["requested_at"]
+        )
+
+    async def finish_reference(
+        self,
+        claim: ReferenceClaim,
+        *,
+        url: str,
+        size_bytes: int,
+        duration_ms: int | None,
+        now: datetime,
+    ) -> bool:
+        return await self._write_reference(
+            (
+                _R.id == claim.id,
+                _R.status == REFERENCE_PENDING,
+                _requested(claim.requested_at),
+            ),
+            {
+                "status": REFERENCE_READY,
+                "url": url,
+                "size_bytes": size_bytes,
+                "duration_ms": duration_ms,
+                "error": None,
+                "updated_at": now,
+            },
+        )
+
+    async def fail_reference(
+        self,
+        reference_id: uuid.UUID,
+        *,
+        requested_at: datetime | None,
+        error: str,
+        now: datetime,
+    ) -> bool:
+        return await self._write_reference(
+            (_R.id == reference_id, _R.status == REFERENCE_PENDING, _requested(requested_at)),
+            {"status": REFERENCE_FAILED, "error": error, "updated_at": now},
+        )
+
+    async def time_out_references(self, *, now: datetime) -> tuple[uuid.UUID, ...]:
+        statement = (
+            update(task_references_table)
+            .where(
+                _R.status == REFERENCE_PENDING,
+                or_(
+                    _R.requested_at < now - REFERENCE_STALLED_AFTER,
+                    and_(
+                        _R.requested_at.is_(None),
+                        _R.updated_at < now - REFERENCE_QUEUED_TIMEOUT,
+                    ),
+                ),
+            )
+            .values(status=REFERENCE_FAILED, error=REFERENCE_INTERRUPTED, updated_at=now)
+            .returning(_R.id)
+        )
+        async with self._engine.begin() as conn:
+            return tuple((await conn.execute(statement)).scalars())
+
 
 __all__ = [
     "DB_SCHEMA",
@@ -964,5 +1210,6 @@ __all__ = [
     "task_deliveries_table",
     "task_number_seq",
     "task_products_table",
+    "task_references_table",
     "tasks_table",
 ]

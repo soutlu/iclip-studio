@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal, Protocol
@@ -13,6 +13,7 @@ from iclip.domains.tasks.models import (
     TaskDelivery,
     TaskDraft,
     TaskProduct,
+    TaskReference,
     TaskStatus,
 )
 from iclip.domains.tasks.schemas import ListedStage, TaskScope, TaskSort
@@ -93,12 +94,33 @@ class TaskFilterValues:
     total: int
 
 
+NewReference = Callable[[str], TaskReference]
+"""为一个没对应上已有参考项的地址新建一条参考项（定下 id 与状态）；只在确实要写入时调用。"""
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceClaim:
+    """领取到的一条待转存参考项；``requested_at`` 是领取时记下的「已请求」时刻，收尾的写回以它为条件。"""
+
+    id: uuid.UUID
+    source_url: str
+    requested_at: datetime
+
+
 class TaskRepository(Protocol):
     """状态流转都是带前置条件的更新：条件不成立时返回 ``None``（或 ``False``），由服务重读后判定原因。"""
 
     async def create_if_absent(
-        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
-    ) -> tuple[Task, bool]: ...
+        self,
+        task_id: uuid.UUID,
+        *,
+        creator: uuid.UUID,
+        draft: TaskDraft,
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task, bool]:
+        """新建时参考项全部用 ``fresh`` 建；id 已存在时不写，返回已有的单。"""
+        ...
 
     async def get(self, task_id: uuid.UUID) -> Task | None: ...
 
@@ -127,8 +149,19 @@ class TaskRepository(Protocol):
         ...
 
     async def save_draft(
-        self, task_id: uuid.UUID, *, creator: uuid.UUID, draft: TaskDraft, now: datetime
-    ) -> Task | None: ...
+        self,
+        task_id: uuid.UUID,
+        *,
+        creator: uuid.UUID,
+        draft: TaskDraft,
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task, frozenset[uuid.UUID]] | None:
+        """仍是 ``creator`` 的草稿时整体替换内容；参考项先锁住需求单再按 ``arrange_references`` 对应。
+
+        返回 ``(需求单, 新建的参考项 id)``。
+        """
+        ...
 
     async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool: ...
 
@@ -204,16 +237,74 @@ class TaskRepository(Protocol):
         """
         ...
 
+    async def requeue_reference(
+        self, task_id: uuid.UUID, reference_id: uuid.UUID, *, now: datetime
+    ) -> bool:
+        """这张单上的这条参考项仍是 ``failed`` 时改回 ``pending``，清掉失败原因与「已请求」时刻。"""
+        ...
+
+    async def fail_reference(
+        self,
+        reference_id: uuid.UUID,
+        *,
+        requested_at: datetime | None,
+        error: str,
+        now: datetime,
+    ) -> bool:
+        """仍是 ``pending`` 且「已请求」时刻仍是 ``requested_at``（为空即还没发出请求）时记为 ``failed``。"""
+        ...
+
+
+class TaskReferenceRepository(Protocol):
+    """参考视频转存队列用的读写；写回都带条件，行已删除或已有变化时不写并返回 ``False``。"""
+
+    async def claim_reference(
+        self, reference_id: uuid.UUID, *, now: datetime
+    ) -> ReferenceClaim | None:
+        """仍是 ``pending`` 且还没发出过请求时记下「已请求」时刻 ``now`` 并返回；否则 ``None``。"""
+        ...
+
+    async def finish_reference(
+        self,
+        claim: ReferenceClaim,
+        *,
+        url: str,
+        size_bytes: int,
+        duration_ms: int | None,
+        now: datetime,
+    ) -> bool:
+        """仍是 ``pending`` 且「已请求」时刻仍是领取时那个时记为 ``ready``。"""
+        ...
+
+    async def fail_reference(
+        self,
+        reference_id: uuid.UUID,
+        *,
+        requested_at: datetime | None,
+        error: str,
+        now: datetime,
+    ) -> bool:
+        """同 ``TaskRepository.fail_reference``。"""
+        ...
+
+    async def time_out_references(self, *, now: datetime) -> tuple[uuid.UUID, ...]:
+        """把已请求超过 ``REFERENCE_STALLED_AFTER``、或排队超过 ``REFERENCE_QUEUED_TIMEOUT`` 还没开始的
+        ``pending`` 参考项记为中断，返回它们的 id。"""
+        ...
+
 
 __all__ = [
     "BrandOption",
     "CtOption",
     "ListScope",
+    "NewReference",
+    "ReferenceClaim",
     "RequesterOption",
     "StageOption",
     "TaskCounts",
     "TaskCursor",
     "TaskFilter",
     "TaskFilterValues",
+    "TaskReferenceRepository",
     "TaskRepository",
 ]

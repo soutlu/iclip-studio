@@ -6,10 +6,16 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Final, Literal, Protocol
 
+import structlog
+
 from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.tasks.models import (
     BUSINESS_TIMEZONE,
+    REFERENCE_LINK,
+    REFERENCE_PENDING,
+    REFERENCE_QUEUE_FAILED,
+    REFERENCE_READY,
     STATUS_DELIVERED,
     STATUS_DRAFT,
     STATUS_PRODUCING,
@@ -21,11 +27,13 @@ from iclip.domains.tasks.models import (
     Task,
     TaskDelivery,
     TaskDraft,
+    TaskReference,
     TaskStatus,
     UploadedVideo,
     delivery_file_name,
     task_title,
 )
+from iclip.domains.tasks.reference_videos import ReferenceVideoSource, ReferenceVideoStore
 from iclip.domains.tasks.repository import (
     BrandOption,
     CtOption,
@@ -37,6 +45,8 @@ from iclip.domains.tasks.repository import (
 )
 from iclip.domains.tasks.schemas import TaskSort
 from iclip.platform.paging import BAD_CURSOR, MAX_LIST_LIMIT, check_limit
+
+_logger = structlog.stdlib.get_logger(__name__)
 
 MISSING_TASK: Final = "需求单不存在"
 MISSING_PRODUCT: Final = "需求单里没有这一款商品"
@@ -88,6 +98,30 @@ class DeliveryUploadsUnconfigured(Conflict):
     """没有配置对象存储，交付不收视频；只填交付链接不受影响。"""
 
     code = "delivery_uploads_unconfigured"
+
+
+class ReferenceTransfersUnconfigured(Conflict):
+    """没有配置参考视频转存（TikHub 或对象存储），不能重试；参考链接照常按普通链接保存。"""
+
+    code = "task_references_unconfigured"
+
+
+EnqueueReference = Callable[[uuid.UUID], Awaitable[None]]
+"""把一条参考项排进转存队列。"""
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceTransfers:
+    """参考视频转存可用时给服务的两样：``source`` 判定哪些链接要转存，``enqueue`` 排进转存队列。"""
+
+    source: ReferenceVideoSource
+    enqueue: EnqueueReference
+
+
+MISSING_REFERENCE: Final = "需求单里没有这条参考项"
+REFERENCE_NOT_FAILED: Final = "只有转存失败的参考视频可以重试"
+REFERENCE_WRONG_ROLE: Final = "只有下单人或制作人可以重试转存"
+REFERENCE_UNCONFIGURED: Final = "未配置参考视频转存，无法重试"
 
 
 Action = Literal[
@@ -255,12 +289,61 @@ class TaskService:
         profiles: Profiles,
         uploads: DeliveryUploads | None,
         published: PublishedDeliveries,
+        reference_store: ReferenceVideoStore | None,
+        reference_transfers: ReferenceTransfers | None,
     ) -> None:
         self._repo = repo
         self._styles = styles
         self._profiles = profiles
         self._uploads = uploads
         self._published = published
+        self._reference_store = reference_store
+        self._reference_transfers = reference_transfers
+
+    def _fresh_reference(self, url: str) -> TaskReference:
+        """新给的参考地址：我们存储里的直接可用；受支持平台的视频链接在转存可用时排队转存；其余是普通链接。"""
+
+        if self._reference_store is not None and self._reference_store.owns(url):
+            source_url, status, stored = None, REFERENCE_READY, url
+        else:
+            transfers = self._reference_transfers
+            queued = transfers is not None and transfers.source.accepts(url)
+            source_url, status, stored = url, REFERENCE_PENDING if queued else REFERENCE_LINK, None
+        return TaskReference(
+            id=uuid.uuid4(),
+            source_url=source_url,
+            status=status,
+            url=stored,
+            size_bytes=None,
+            duration_ms=None,
+            error=None,
+            requested_at=None,
+        )
+
+    async def _start_transfers(self, task: Task, added: Collection[uuid.UUID]) -> Task:
+        """把 ``added`` 里待转存的参考项排进队列。排不进去的记为失败、记日志，保存本身照常成功，这时重读需求单。"""
+
+        transfers = self._reference_transfers
+        if transfers is None:
+            return task
+        refused = False
+        for reference in task.references:
+            if reference.id not in added or reference.status != REFERENCE_PENDING:
+                continue
+            try:
+                await transfers.enqueue(reference.id)
+            except Exception:
+                _logger.exception("参考视频转存没能排进队列", reference_id=str(reference.id))
+                await self._repo.fail_reference(
+                    reference.id,
+                    requested_at=None,
+                    error=REFERENCE_QUEUE_FAILED,
+                    now=datetime.now(UTC),
+                )
+                refused = True
+        if not refused:
+            return task
+        return await self._repo.get(task.id) or task
 
     async def create(
         self, principal: Principal, draft: TaskDraft, *, task_id: uuid.UUID, submit: bool
@@ -278,12 +361,17 @@ class TaskService:
                 today=_today(),
             )
         task, created = await self._repo.create_if_absent(
-            task_id, creator=principal.user_id, draft=draft, now=datetime.now(UTC)
+            task_id,
+            creator=principal.user_id,
+            draft=draft,
+            now=datetime.now(UTC),
+            fresh=self._fresh_reference,
         )
         if not created:
             if task.creator_user_id != principal.user_id:
                 raise NotFound(MISSING_TASK)
             return task, False
+        task = await self._start_transfers(task, {reference.id for reference in task.references})
         if submit:
             task = await self._submit(principal, task)
         return task, True
@@ -301,14 +389,51 @@ class TaskService:
         return task
 
     async def update(self, principal: Principal, task_id: uuid.UUID, draft: TaskDraft) -> Task:
-        """整体替换草稿内容。"""
+        """整体替换草稿内容。
+
+        参考地址与已有参考项逐条对应（见 ``arrange_references``）：对应上的原样保留，原样再保存不会重新转存；
+        新的受支持平台视频链接排进转存队列。
+        """
 
         user_id = principal.user_id
         _guard(await self._repo.get(task_id), user_id, "edit")
         saved = await self._repo.save_draft(
-            task_id, creator=user_id, draft=draft, now=datetime.now(UTC)
+            task_id,
+            creator=user_id,
+            draft=draft,
+            now=datetime.now(UTC),
+            fresh=self._fresh_reference,
         )
-        return saved or await self._lost_race(task_id, user_id, "edit")
+        if saved is None:
+            return await self._lost_race(task_id, user_id, "edit")
+        task, added = saved
+        return await self._start_transfers(task, added)
+
+    async def retry_reference(
+        self, principal: Principal, task_id: uuid.UUID, reference_id: uuid.UUID
+    ) -> Task:
+        """把一条转存失败的参考项重新排进转存队列，会再调用一次按次计费的外部服务。
+
+        看不到需求单或单上没有这一条 ``NotFound``；不是下单人或制作人 ``PermissionDenied``；没有配置转存
+        ``ReferenceTransfersUnconfigured``；这一条不是失败状态 ``Conflict``。
+        """
+
+        user_id = principal.user_id
+        task = await self._repo.get(task_id)
+        if task is None or not task.visible_to(user_id):
+            raise NotFound(MISSING_TASK)
+        if all(reference.id != reference_id for reference in task.references):
+            raise NotFound(MISSING_REFERENCE)
+        if user_id not in (task.creator_user_id, task.producer_user_id):
+            raise PermissionDenied(REFERENCE_WRONG_ROLE)
+        if self._reference_transfers is None:
+            raise ReferenceTransfersUnconfigured(REFERENCE_UNCONFIGURED)
+        if not await self._repo.requeue_reference(task_id, reference_id, now=datetime.now(UTC)):
+            raise Conflict(REFERENCE_NOT_FAILED)
+        requeued = await self._repo.get(task_id)
+        if requeued is None:
+            raise NotFound(MISSING_TASK)
+        return await self._start_transfers(requeued, {reference_id})
 
     async def delete(self, principal: Principal, task_id: uuid.UUID) -> None:
         user_id = principal.user_id
@@ -604,13 +729,20 @@ class TaskService:
 __all__ = [
     "MAX_FEEDBACK_CHARS",
     "MISSING_FEEDBACK",
+    "MISSING_REFERENCE",
     "MISSING_TASK",
+    "REFERENCE_NOT_FAILED",
+    "REFERENCE_UNCONFIGURED",
+    "REFERENCE_WRONG_ROLE",
     "VIDEO_PUBLISHED",
     "AttachVerdict",
     "DeliveryUploads",
     "DeliveryUploadsUnconfigured",
+    "EnqueueReference",
     "Profiles",
     "PublishedDeliveries",
+    "ReferenceTransfers",
+    "ReferenceTransfersUnconfigured",
     "StyleFacts",
     "TaskFilterOptions",
     "TaskPage",

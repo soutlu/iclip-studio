@@ -9,7 +9,7 @@ from typing import Final
 
 import httpx
 
-from iclip.platform.media.errors import MediaError
+from iclip.platform.media.errors import MediaError, MediaTooLarge
 from iclip.platform.outbound.guard import FetchFailed, failure_of
 
 _DOWNLOAD_CHUNK: Final = 256 * 1024
@@ -68,7 +68,7 @@ async def download(client: httpx.AsyncClient, url: str, dest: Path, *, max_bytes
                 async for chunk in response.aiter_bytes(_DOWNLOAD_CHUNK):
                     written += len(chunk)
                     if written > max_bytes:
-                        raise MediaError(f"素材大小超出上限（{max_bytes} 字节）：{url}")
+                        raise MediaTooLarge(f"素材大小超出上限（{max_bytes} 字节）：{url}")
                     handle.write(chunk)
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
         raise MediaError(f"素材下载失败（{failure_of(exc)}）：{url}") from exc

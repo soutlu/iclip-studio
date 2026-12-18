@@ -4,8 +4,10 @@ from iclip.domains.tasks.models import (
     TIKTOK_MAX_VIDEO_BYTES,
     DeliveryOutcome,
     DeliveryType,
+    FetchedVideo,
     ProductFacts,
     ProductionMethod,
+    ReferenceTransferFailed,
     Task,
     TaskBrand,
     TaskCt,
@@ -13,6 +15,7 @@ from iclip.domains.tasks.models import (
     TaskStatus,
     UploadedVideo,
 )
+from iclip.domains.tasks.reference_videos import ReferenceVideoSource, ReferenceVideoStore
 from iclip.domains.tasks.repository import TaskFilter
 from iclip.domains.tasks.schemas import TaskDraftIn
 from iclip.domains.tasks.service import (
@@ -28,9 +31,13 @@ __all__ = [
     "DeliveryOutcome",
     "DeliveryType",
     "DeliveryUploads",
+    "FetchedVideo",
     "ProductFacts",
     "ProductionMethod",
     "PublishedDeliveries",
+    "ReferenceTransferFailed",
+    "ReferenceVideoSource",
+    "ReferenceVideoStore",
     "Task",
     "TaskBrand",
     "TaskCt",

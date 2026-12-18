@@ -561,6 +561,37 @@ async def test_get_task_shows_only_own_tasks_including_drafts(
         ]
 
 
+async def test_get_task_gives_the_stored_address_of_a_transferred_reference(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    brief = "https://example.com/brief.pdf"
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        draft = await task_api.drafted(
+            alice, referenceUrls=["https://vm.tiktok.com/ZMfake01/", brief]
+        )
+        reference_id = draft["references"][0]["id"]
+        stored = f"{BUCKET_BASE}/iclip/agent/task-references/{reference_id}.mp4"
+        # 转存由后台队列完成（见需求单参考项的测试），这里直接把那一行写成已转存
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text(
+                    "UPDATE iclip.task_references SET status = 'ready', url = :url"
+                    " WHERE id = CAST(:id AS uuid)"
+                ),
+                {"url": stored, "id": reference_id},
+            )
+        token = (await _grant(site, alice))["access_token"]
+
+        detail = _listed(await _call_tool(site, token, "get_task", {"number": draft["number"]}))
+
+    assert detail["reference_urls"] == [stored, brief]
+
+
 async def test_get_task_lists_each_delivered_version(
     mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:

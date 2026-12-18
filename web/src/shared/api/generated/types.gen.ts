@@ -7201,6 +7201,9 @@ export type TaskListOut = {
  * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
  * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
  * 已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+ *
+ * ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
+ * 完成后，这里就是我们存储里的视频地址。
  */
 export type TaskOut = {
   /**
@@ -7266,6 +7269,10 @@ export type TaskOut = {
    * Referenceurls
    */
   referenceUrls: Array<string>
+  /**
+   * References
+   */
+  references: Array<TaskReferenceOut>
   /**
    * Stage
    */
@@ -7345,6 +7352,46 @@ export type TaskProductOut = {
    * Styleno
    */
   styleNo: string
+}
+
+/**
+ * TaskReferenceOut
+ *
+ * 一条参考项。``url`` 是对外的地址：``status`` 为 ``ready`` 时是我们存储里的视频地址，其余是原链接。
+ *
+ * ``sourceUrl`` 是下单人给的原链接，直接上传的视频为空。``status``：``link`` 普通链接，不下载；``pending``
+ * 正在转存；``ready`` 已转存，可以直接播放；``failed`` 转存失败，``error`` 是一句失败原因，可以重试。
+ * ``sizeBytes`` 与 ``durationMs`` 是转存后的文件大小与时长，不知道时为空。
+ */
+export type TaskReferenceOut = {
+  /**
+   * Durationms
+   */
+  durationMs: number | null
+  /**
+   * Error
+   */
+  error: string | null
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Sizebytes
+   */
+  sizeBytes: number | null
+  /**
+   * Sourceurl
+   */
+  sourceUrl: string | null
+  /**
+   * Status
+   */
+  status: 'link' | 'pending' | 'ready' | 'failed'
+  /**
+   * Url
+   */
+  url: string
 }
 
 /**
@@ -15549,6 +15596,42 @@ export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse
 
 export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse =
   ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses[keyof ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses]
+
+export type RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostData = {
+  body?: never
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+    /**
+     * Reference Id
+     */
+    reference_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/references/{reference_id}/retry'
+}
+
+export type RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostError =
+  RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostErrors[keyof RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostErrors]
+
+export type RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostResponse =
+  RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostResponses[keyof RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostResponses]
 
 export type RequestTaskChangesTasksTaskIdRequestChangesPostData = {
   body: TaskRequestChangesIn

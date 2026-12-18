@@ -16,6 +16,7 @@ from iclip.domains.tasks.models import (
     DeliveryVideoChoice,
     ProductDraft,
     ProductionMethod,
+    ReferenceStatus,
     Task,
     TaskDelivery,
     TaskDraft,
@@ -316,6 +317,22 @@ class TaskDeliveryOut(CamelModel):
     resolved_at: datetime | None
 
 
+class TaskReferenceOut(CamelModel):
+    """一条参考项。``url`` 是对外的地址：``status`` 为 ``ready`` 时是我们存储里的视频地址，其余是原链接。
+
+    ``sourceUrl`` 是下单人给的原链接，直接上传的视频为空。``status``：``link`` 普通链接，不下载；``pending``
+    正在转存；``ready`` 已转存，可以直接播放；``failed`` 转存失败，``error`` 是一句失败原因，可以重试。
+    ``sizeBytes`` 与 ``durationMs`` 是转存后的文件大小与时长，不知道时为空。"""
+
+    id: uuid.UUID
+    url: str
+    source_url: str | None
+    status: ReferenceStatus
+    size_bytes: int | None
+    duration_ms: int | None
+    error: str | None
+
+
 class TaskOut(CamelModel):
     """一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。
     ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
@@ -324,7 +341,10 @@ class TaskOut(CamelModel):
     ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
     ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
     ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
-    已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。"""
+    已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+
+    ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
+    完成后，这里就是我们存储里的视频地址。"""
 
     id: uuid.UUID
     number: int
@@ -343,6 +363,7 @@ class TaskOut(CamelModel):
     platform: str | None
     duration_seconds: int | None
     reference_urls: list[str]
+    references: list[TaskReferenceOut]
     deliveries: list[TaskDeliveryOut]
     created_at: datetime
     updated_at: datetime
@@ -479,6 +500,18 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
         platform=task.platform,
         duration_seconds=task.duration_seconds,
         reference_urls=list(task.reference_urls),
+        references=[
+            TaskReferenceOut(
+                id=reference.id,
+                url=reference.shown_url,
+                source_url=reference.source_url,
+                status=reference.status,
+                size_bytes=reference.size_bytes,
+                duration_ms=reference.duration_ms,
+                error=reference.error,
+            )
+            for reference in task.references
+        ],
         deliveries=[_delivery_out(delivery, people) for delivery in task.deliveries],
         created_at=task.created_at,
         updated_at=task.updated_at,
@@ -532,6 +565,7 @@ __all__ = [
     "TaskOut",
     "TaskProductIn",
     "TaskProductOut",
+    "TaskReferenceOut",
     "TaskRequestChangesIn",
     "TaskRequesterOptionOut",
     "TaskScope",

@@ -21,6 +21,7 @@ import {
   mockTaskOutput,
   mockTaskProduct,
   mockTaskProgress,
+  mockTaskReferences,
   mockTasks,
   mockTaskUser,
   mockToday,
@@ -606,6 +607,19 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       resolvePending(task, { outcome: 'withdrawn', resolvedAt: at, resolvedBy: me() })
       Object.assign(task, { status: 'producing', updatedAt: at })
       return envelope(task)
+    }),
+
+    // 照后端「看不到 404 → 没有这条 404 → 不是下单人或制作人 403 → 不是失败状态 409」；桩里的参考项从不失败
+    http.post('*/api/tasks/:taskId/references/:referenceId/retry', ({ params }) => {
+      const userId = activeUser().id
+      const task = mockTasks.find((item) => item.id === params['taskId'])
+      if (task === undefined || !visibleTo(task, userId)) return fail(MISSING_TASK, 404)
+      const reference = mockTaskReferences(task).find(({ id }) => id === params['referenceId'])
+      if (reference === undefined) return fail('需求单里没有这条参考项', 404)
+      if (task.creator.id !== userId && task.producer?.id !== userId) {
+        return fail('只有下单人或制作人可以重试转存', 403)
+      }
+      return fail('只有转存失败的参考视频可以重试', 409)
     }),
 
     http.put('*/api/tasks/:taskId/products/:position/images', async ({ params, request }) => {

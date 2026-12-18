@@ -10,6 +10,8 @@ from iclip.domains.tasks.models import (
     DeliveryVideo,
     Task,
     TaskDelivery,
+    TaskReference,
+    arrange_references,
     delivery_file_name,
     task_events,
 )
@@ -77,7 +79,7 @@ def _task(status: str, deliveries: tuple[TaskDelivery, ...], **times: Any) -> Ta
         country="US",
         platform="TikTok",
         duration_seconds=None,
-        reference_urls=(),
+        references=(),
         deliveries=deliveries,
         created_at=_at(0),
         updated_at=_at(times.get("updated", 0)),
@@ -124,6 +126,59 @@ def test_the_pending_delivery_is_the_newest_version_of_a_delivered_task() -> Non
 
     reopened = _task("producing", (first,), producer=PETER, claimed=5)
     assert reopened.pending_delivery is None
+
+
+def _reference(source: str | None, status: str, url: str | None = None) -> TaskReference:
+    return TaskReference(
+        id=uuid.uuid4(),
+        source_url=source,
+        status=status,  # type: ignore[arg-type]
+        url=url,
+        size_bytes=None,
+        duration_ms=None,
+        error=None,
+        requested_at=None,
+    )
+
+
+def test_references_match_by_original_or_stored_address_and_only_new_ones_are_made() -> None:
+    tiktok = "https://vm.tiktok.com/ZMfake01/"
+    stored = "https://cdn.example.test/iclip/agent/task-references/a.mp4"
+    ready = _reference(tiktok, "ready", stored)
+    pending = _reference("https://www.instagram.com/reel/Cfake001/", "pending")
+    dropped = _reference("https://example.com/old", "link")
+    made: list[str] = []
+
+    def fresh(url: str) -> TaskReference:
+        made.append(url)
+        return _reference(url, "link")
+
+    arranged = arrange_references(
+        (ready, pending, dropped),
+        [
+            "https://example.com/new",
+            pending.source_url or "",
+            stored,
+            # 同一行的原链接与存储地址都传了：只排在第一次出现的位置
+            tiktok,
+        ],
+        fresh=fresh,
+    )
+
+    assert made == ["https://example.com/new"]
+    assert [reference.source_url for reference in arranged.order] == [
+        "https://example.com/new",
+        pending.source_url,
+        tiktok,
+    ]
+    assert arranged.order[1:] == (pending, ready)
+    assert arranged.added == {arranged.order[0].id}
+    assert arranged.dropped == (dropped.id,)
+    assert [reference.shown_url for reference in arranged.order] == [
+        "https://example.com/new",
+        pending.source_url,
+        stored,
+    ]
 
 
 def test_a_draft_only_shows_its_last_save() -> None:

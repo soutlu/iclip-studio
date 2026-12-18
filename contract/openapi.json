@@ -13337,7 +13337,7 @@
       },
       "TaskOut": {
         "additionalProperties": false,
-        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为\n``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为\n``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与\n已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。",
+        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为\n``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为\n``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与\n已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。\n\n``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存\n完成后，这里就是我们存储里的视频地址。",
         "properties": {
           "claimedAt": {
             "anyOf": [
@@ -13476,6 +13476,13 @@
             "title": "Referenceurls",
             "type": "array"
           },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/TaskReferenceOut"
+            },
+            "title": "References",
+            "type": "array"
+          },
           "stage": {
             "enum": [
               "draft",
@@ -13562,6 +13569,7 @@
           "platform",
           "durationSeconds",
           "referenceUrls",
+          "references",
           "deliveries",
           "createdAt",
           "updatedAt",
@@ -13661,6 +13669,86 @@
           "coverUrl"
         ],
         "title": "TaskProductOut",
+        "type": "object"
+      },
+      "TaskReferenceOut": {
+        "additionalProperties": false,
+        "description": "一条参考项。``url`` 是对外的地址：``status`` 为 ``ready`` 时是我们存储里的视频地址，其余是原链接。\n\n``sourceUrl`` 是下单人给的原链接，直接上传的视频为空。``status``：``link`` 普通链接，不下载；``pending``\n正在转存；``ready`` 已转存，可以直接播放；``failed`` 转存失败，``error`` 是一句失败原因，可以重试。\n``sizeBytes`` 与 ``durationMs`` 是转存后的文件大小与时长，不知道时为空。",
+        "properties": {
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sizebytes"
+          },
+          "sourceUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceurl"
+          },
+          "status": {
+            "enum": [
+              "link",
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "sourceUrl",
+          "status",
+          "sizeBytes",
+          "durationMs",
+          "error"
+        ],
+        "title": "TaskReferenceOut",
         "type": "object"
       },
       "TaskRequestChangesIn": {
@@ -29352,7 +29440,7 @@
         ]
       },
       "post": {
-        "description": "建一张需求单，``submit`` 为真时建完直接提交。同一 id 重发不新建，答复已有那一张并返回 200；\n该 id 属于他人时按不存在答 404。",
+        "description": "建一张需求单，``submit`` 为真时建完直接提交。同一 id 重发不新建，答复已有那一张并返回 200；\n该 id 属于他人时按不存在答 404。\n\n``referenceUrls`` 里 TikTok 与 Instagram 的视频链接在后台转存到我们的存储（见 ``references``）；\n本来就是我们存储里的地址直接可用；其余按普通链接保存。",
         "operationId": "create_task_tasks_post",
         "requestBody": {
           "content": {
@@ -29721,7 +29809,7 @@
         ]
       },
       "put": {
-        "description": "下单人整体替换草稿内容；提交后不能再改。",
+        "description": "下单人整体替换草稿内容；提交后不能再改。\n\n``referenceUrls`` 里与已有参考项的原链接或转存后地址相同的，原样保留，不会重新转存。",
         "operationId": "save_task_tasks__task_id__put",
         "parameters": [
           {
@@ -30033,6 +30121,72 @@
           }
         ],
         "summary": "Replace Task Product Images",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/tasks/{task_id}/references/{reference_id}/retry": {
+      "post": {
+        "description": "下单人或制作人重试一条转存失败的参考视频：这一条回到 ``pending`` 并重新排进转存队列。\n\n看不到需求单或单上没有这一条答 404；不是下单人或制作人答 403；没有配置参考视频转存答 409\n（``code`` 为 ``task_references_unconfigured``）；这一条不是 ``failed`` 答 409。",
+        "operationId": "retry_task_reference_tasks__task_id__references__reference_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reference_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Reference Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Retry Task Reference",
         "tags": [
           "tasks"
         ]
