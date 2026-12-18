@@ -65,6 +65,7 @@ from iclip.app.task_reference_videos import (
     TaskReferenceObjects,
     TikTokVideos,
 )
+from iclip.app.task_style_colors import TaskStyleColors
 from iclip.app.whole_film_exports import WholeFilmExportAdapter, final_cut_reader
 from iclip.common.errors import NotFound
 from iclip.config import (
@@ -184,6 +185,7 @@ from iclip.domains.tasks.public import (
     ProductFacts,
     ReferenceVideoSource,
     ReferenceVideoStore,
+    StyleColors,
     TaskBrand,
     TaskCt,
 )
@@ -414,6 +416,7 @@ def build_app(
     publication_videos: DeliveryVideoFiles | None = None,
     task_reference_source: ReferenceVideoSource | None = None,
     task_reference_store: ReferenceVideoStore | None = None,
+    task_style_colors: StyleColors | None = None,
     reference_breakdowns: VideoBreakdowns | None = None,
     library_tagger: Tagger | None = None,
     final_cut_translator: FinalCutTranslator | None = None,
@@ -796,6 +799,9 @@ def build_app(
         SqlTaskRepository(active_engine, published_deliveries=published_delivery_ids()),
         act_as=identity.act_as,
         styles=style_facts,
+        # 写了商品图查询才按商品库校验提交时的颜色
+        colors=task_style_colors
+        or (None if catalog_images is None else TaskStyleColors(catalog_images)),
         profiles=identity.users.profiles,
         uploads=None if uploads is None else TaskDeliveryUploads(uploads.service),
         published=TaskPublishedDeliveries(publication_repo),

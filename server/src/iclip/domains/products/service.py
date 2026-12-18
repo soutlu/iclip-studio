@@ -53,6 +53,14 @@ class CatalogImageService:
 
         return await self._source.images(_style_no(style_no))
 
+    async def colors(self, style_no: str) -> tuple[str, ...]:
+        """按款号取商品图上的颜色名，不重复、保持接口顺序；查不到这款返回空。
+
+        商品图接口读不到抛 ``CatalogImagesUnavailable``，不当成没有颜色。款号规则同 ``find``。
+        """
+
+        return tuple(dict.fromkeys(image.color_name for image in await self.find(style_no)))
+
     async def import_image(self, principal: Principal, style_no: str, path: str) -> str:
         """按款号重新查一次原图，取 ``path`` 相同的那张转存，返回本系统地址；该款号下没有这张 ``NotFound``。"""
 

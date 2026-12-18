@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -70,6 +71,25 @@ class StyleFacts(Protocol):
     async def __call__(
         self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
     ) -> Mapping[str, ProductFacts]: ...
+
+
+class StyleColorsUnavailable(Exception):
+    """商品库的颜色读不到（接口连不上或答复不合法）；不等于这款没有颜色。"""
+
+
+class StyleColors(Protocol):
+    """按款号取商品库里这款的颜色名，不重复、保持商品库的顺序；查不到这款返回空。
+
+    读不到抛 ``StyleColorsUnavailable``。
+    """
+
+    async def __call__(self, style_no: str) -> tuple[str, ...]: ...
+
+
+ANY_COLOR: Final = "不限颜色"
+COLORS_READ_FAILED: Final = "商品颜色读取失败，请稍后重试"
+# 提交时同时在途的颜色查询数
+COLOR_CONCURRENCY: Final = 4
 
 
 Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
@@ -238,6 +258,57 @@ def _require_complete(
         raise ValidationFailed("期望交付日不能早于今天")
 
 
+def _same_color(a: str, b: str) -> bool:
+    # 与前端 sameColor 一致：去首尾空格、不分大小写
+    return a.strip().casefold() == b.strip().casefold()
+
+
+async def _require_known_colors(
+    colors: StyleColors | None, products: Sequence[tuple[str, str]]
+) -> None:
+    """每款的颜色须是「不限颜色」或商品库里这款的颜色之一；``products`` 是按顺序的 ``(款号, 颜色)``。
+
+    没配置颜色来源时不查。只查颜色不是「不限颜色」的款号，同一款号只查一次；读不到时提交失败，不放行。
+    """
+
+    if colors is None:
+        return
+    wanted = tuple(
+        dict.fromkeys(style_no for style_no, color in products if not _same_color(color, ANY_COLOR))
+    )
+    if not wanted:
+        return
+    gate = asyncio.Semaphore(COLOR_CONCURRENCY)
+
+    async def one(style_no: str) -> tuple[str, ...]:
+        async with gate:
+            return await colors(style_no)
+
+    lookups = [asyncio.create_task(one(style_no)) for style_no in wanted]
+    try:
+        found = dict(zip(wanted, await asyncio.gather(*lookups), strict=True))
+    except StyleColorsUnavailable as exc:
+        raise ValidationFailed(COLORS_READ_FAILED) from exc
+    finally:
+        # 一个款号读不到就不再等其余的；对已完成的查询是空操作
+        for lookup in lookups:
+            lookup.cancel()
+    for index, (style_no, color) in enumerate(products, start=1):
+        if _same_color(color, ANY_COLOR):
+            continue
+        options = found[style_no]
+        if any(_same_color(color, option) for option in options):
+            continue
+        if not options:
+            raise ValidationFailed(
+                f"第 {index} 款商品 {style_no} 在商品库里查不到颜色，只能填「{ANY_COLOR}」"
+            )
+        raise ValidationFailed(
+            f"第 {index} 款商品 {style_no} 没有颜色「{color}」，"
+            f"可选颜色：{'、'.join((*options, ANY_COLOR))}"
+        )
+
+
 def encode_task_cursor(cursor: TaskCursor) -> str:
     deadline = _NO_DEADLINE if cursor.deadline is None else cursor.deadline.isoformat()
     return _CURSOR_SEPARATOR.join((cursor.sort, deadline, str(cursor.number)))
@@ -286,6 +357,7 @@ class TaskService:
         repo: TaskRepository,
         *,
         styles: StyleFacts,
+        colors: StyleColors | None,
         profiles: Profiles,
         uploads: DeliveryUploads | None,
         published: PublishedDeliveries,
@@ -294,6 +366,7 @@ class TaskService:
     ) -> None:
         self._repo = repo
         self._styles = styles
+        self._colors = colors
         self._profiles = profiles
         self._uploads = uploads
         self._published = published
@@ -351,11 +424,12 @@ class TaskService:
         """建草稿，``submit`` 为真时接着提交。返回 ``(需求单, 是否新建)``。
 
         同一 id 重发：属本人时原样返回已有的单，不改内容也不补提交；属他人时按不存在处理。
+        提交时的内容与颜色校验在建单之前做，被拒时不留下草稿。
         """
 
         if submit:
-            _require_complete(
-                (product.color for product in draft.products),
+            await self._require_submittable(
+                [(product.style_no, product.color) for product in draft.products],
                 draft.description,
                 draft.deadline,
                 today=_today(),
@@ -373,7 +447,7 @@ class TaskService:
             return task, False
         task = await self._start_transfers(task, {reference.id for reference in task.references})
         if submit:
-            task = await self._submit(principal, task)
+            task = await self._finish_submit(principal, task)
         return task, True
 
     async def get(self, principal: Principal, task_id: uuid.UUID) -> Task:
@@ -442,22 +516,37 @@ class TaskService:
             await self._lost_race(task_id, user_id, "delete")
 
     async def submit(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """提交草稿：带出各款品牌、CT 与封面并生成标题。
+        """提交草稿：先查内容齐全、颜色是商品库里这款的颜色，再带出各款品牌、CT 与封面并生成标题。
 
         外部查询与转存在数据库事务之外进行；落库时要求草稿在这期间没被改过，否则 409。
         """
 
         task = _guard(await self._repo.get(task_id), principal.user_id, "submit")
-        return await self._submit(principal, task)
-
-    async def _submit(self, principal: Principal, task: Task) -> Task:
-        now = datetime.now(UTC)
-        _require_complete(
-            (product.color for product in task.products),
+        await self._require_submittable(
+            [(product.style_no, product.color) for product in task.products],
             task.description,
             task.deadline,
-            today=now.astimezone(BUSINESS_TIMEZONE).date(),
+            today=_today(),
         )
+        return await self._finish_submit(principal, task)
+
+    async def _require_submittable(
+        self,
+        products: Sequence[tuple[str, str]],
+        description: str,
+        deadline: date | None,
+        *,
+        today: date,
+    ) -> None:
+        """提交前的校验：先查不花钱的内容齐全，再按商品库查颜色。``products`` 是 ``(款号, 颜色)``。"""
+
+        _require_complete((color for _, color in products), description, deadline, today=today)
+        await _require_known_colors(self._colors, products)
+
+    async def _finish_submit(self, principal: Principal, task: Task) -> Task:
+        """校验已通过：带出款号资料、生成标题并落库。"""
+
+        now = datetime.now(UTC)
         facts = await self._styles(
             principal,
             [product.style_no for product in task.products],
@@ -727,6 +816,9 @@ class TaskService:
 
 
 __all__ = [
+    "ANY_COLOR",
+    "COLORS_READ_FAILED",
+    "COLOR_CONCURRENCY",
     "MAX_FEEDBACK_CHARS",
     "MISSING_FEEDBACK",
     "MISSING_REFERENCE",
@@ -743,6 +835,8 @@ __all__ = [
     "PublishedDeliveries",
     "ReferenceTransfers",
     "ReferenceTransfersUnconfigured",
+    "StyleColors",
+    "StyleColorsUnavailable",
     "StyleFacts",
     "TaskFilterOptions",
     "TaskPage",
