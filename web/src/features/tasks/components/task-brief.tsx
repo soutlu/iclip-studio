@@ -1,11 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import { Button, IconButton } from '@/shared/ui/button'
-import { useCopyFeedback } from '@/shared/ui/copy-feedback'
+import { Button } from '@/shared/ui/button'
 import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
 import { DELIVERY_TYPE_LABELS, PRODUCTION_METHOD_LABELS, TASK_COUNTRIES } from '../task-labels'
 import { taskNameOf, type Task } from '../tasks.api'
+import { TaskReferences } from './task-references'
 import { TaskCover } from './task-row'
 
 /** 规格一行：国家 · 平台 · 交付类型 · 制作方式 · 时长，没有的项跳过。 */
@@ -25,9 +24,17 @@ const CLAMP_CLASS = 'line-clamp-4'
 
 /**
  * 面板里的需求信息：描述最多四行（保留换行，长串折行），被截断时标题右侧给「查看全文」开弹窗；下面是规格一行、
- * 参考链接、当前款的「品牌 · 颜色 · CT」。
+ * 参考项、当前款的「品牌 · 颜色 · CT」（没有的项跳过）。`canRetry`：转存失败的参考视频能不能重试。
  */
-export function TaskBrief({ position, task }: { task: Task; position: number }) {
+export function TaskBrief({
+  canRetry,
+  position,
+  task,
+}: {
+  task: Task
+  position: number
+  canRetry: boolean
+}) {
   const textRef = useRef<HTMLParagraphElement>(null)
   const clipped = useClipped(textRef, task.description)
   const [reading, setReading] = useState(false)
@@ -64,13 +71,7 @@ export function TaskBrief({ position, task }: { task: Task; position: number }) 
         {empty ? '暂未填写' : task.description}
       </p>
       <p className="text-label text-on-surface-muted">{specLineOf(task)}</p>
-      {task.referenceUrls.length > 0 ? (
-        <ul aria-label="参考链接" className="flex flex-col gap-1">
-          {task.referenceUrls.map((url) => (
-            <ReferenceLink key={url} url={url} />
-          ))}
-        </ul>
-      ) : null}
+      <TaskReferences canRetry={canRetry} task={task} />
       {productLine === '' ? null : (
         <p className="truncate text-label text-on-surface-muted" title={productLine}>
           {productLine}
@@ -95,30 +96,6 @@ function useClipped(ref: React.RefObject<HTMLElement | null>, content: string): 
     return () => observer.disconnect()
   }, [content, ref])
   return clipped
-}
-
-/** 一条参考链接：点了在新标签页打开，右侧复制。 */
-function ReferenceLink({ url }: { url: string }) {
-  const { copied, copy } = useCopyFeedback()
-  return (
-    <li className="flex min-w-0 items-center gap-1">
-      <a
-        className="inline-flex min-w-0 items-center gap-1.5 rounded-xs text-body-sm text-on-surface underline decoration-hairline underline-offset-4 ui-focus hover:decoration-on-surface"
-        href={url}
-        rel="noreferrer"
-        target="_blank"
-      >
-        <Icon className="shrink-0 text-on-surface-variant" decorative name="link" size="sm" />
-        <span className="truncate">{url}</span>
-      </a>
-      <IconButton
-        label={copied ? '已复制链接' : '复制链接'}
-        name={copied ? 'check' : 'copy'}
-        onClick={() => void copy(url)}
-        size="xs"
-      />
-    </li>
-  )
 }
 
 // 独占一行、形如「0–3 秒 · 站台」的时间段小标题

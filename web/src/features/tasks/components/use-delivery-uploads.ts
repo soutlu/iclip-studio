@@ -17,8 +17,9 @@ export type DeliveryUpload = {
 
 /**
  * 读本地视频的时长。格式浏览器不认或环境不支持读元数据时读不到，按规则不显示、不上报，所以这里答 null 而不报错。
+ * 交付视频与需求单的参考视频共用。
  */
-const readVideoDurationMs = (file: File): Promise<number | null> =>
+export const readVideoDurationMs = (file: File): Promise<number | null> =>
   new Promise((resolve) => {
     let objectUrl: string
     try {

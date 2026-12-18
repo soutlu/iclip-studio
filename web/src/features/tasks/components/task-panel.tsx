@@ -118,7 +118,15 @@ export function TaskPanel({
             position={position}
             task={task}
           />
-          <TaskBrief position={position} task={task} />
+          <TaskBrief
+            canRetry={
+              canWrite &&
+              userId !== null &&
+              (task.creator.id === userId || task.producer?.id === userId)
+            }
+            position={position}
+            task={task}
+          />
         </div>
         <div className="flex min-w-0 flex-col gap-4 @3xl/panel:pl-6">
           {published === undefined ? (

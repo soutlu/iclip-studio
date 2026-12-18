@@ -21,7 +21,59 @@ let nextNumber = FIRST_NUMBER
 export const resetMockTasks = () => {
   mockTasks.length = 0
   nextNumber = FIRST_NUMBER
+  mockTransfers.clear()
 }
+
+/**
+ * 桩里一条参考链接的转存情况（桩不会自己发起转存，由造数据或测试写进来）。`ready` 时对外的地址是
+ * `storedUrl`；`settleAfterMs` 给了的 `pending`（演示用）在这张单第一次被单独读到之后过这么久变成 `ready`。
+ */
+export type MockTransfer = {
+  status: 'pending' | 'ready' | 'failed'
+  storedUrl: string
+  durationMs: number | null
+  sizeBytes: number | null
+  error: string | null
+  settleAfterMs?: number
+  settleAt?: number
+}
+
+// 键是「单 id + 原链接」：按链接认，编辑时参考项挪了位置也还是同一条
+const mockTransfers = new Map<string, MockTransfer>()
+const transferKey = (taskId: string, url: string) => `${taskId} ${url}`
+
+export const setMockTransfer = (task: Pick<MockTask, 'id'>, url: string, transfer: MockTransfer) =>
+  mockTransfers.set(transferKey(task.id, url), transfer)
+
+export const mockTransferOf = (task: Pick<MockTask, 'id'>, url: string) =>
+  mockTransfers.get(transferKey(task.id, url))
+
+/** 单独读一张单时调：演示用的转存从这时开始计时。 */
+export const startMockTransfers = (task: MockTask, now = Date.now()) => {
+  for (const url of task.referenceUrls) {
+    const transfer = mockTransferOf(task, url)
+    if (transfer?.status !== 'pending' || transfer.settleAfterMs === undefined) continue
+    transfer.settleAt ??= now + transfer.settleAfterMs
+  }
+}
+
+/** 前端传回的参考地址换回原链接：等于这张单里某条已转存参考项的存储地址时，就是那一条。 */
+export const mockReferenceSourceOf = (task: Pick<MockTask, 'id'>, url: string) => {
+  for (const [key, transfer] of mockTransfers) {
+    if (
+      key.startsWith(`${task.id} `) &&
+      transfer.status === 'ready' &&
+      transfer.storedUrl === url
+    ) {
+      return key.slice(task.id.length + 1)
+    }
+  }
+  return url
+}
+
+const storedByMock = (url: string) =>
+  url.startsWith(MOCK_OSS_PREFIX) ||
+  [...mockTransfers.values()].some((each) => each.status === 'ready' && each.storedUrl === url)
 
 export const mockTaskUser = (
   account: Pick<typeof mockAuthUser, 'avatarUrl' | 'departments' | 'displayName' | 'id'>,
@@ -236,16 +288,37 @@ export const mockTaskProgress = (task: MockTask): Pick<MockTaskOut, 'handler' | 
 const MOCK_OSS_PREFIX = 'http://localhost/mock-oss/'
 
 /**
- * 参考项，照后端由参考地址现算：桩的对象存储里的地址为已转存（没有原链接），其余都是普通链接；桩里不做转存。
- * id 由单号与位置推出，同一张单每次输出都一样。
+ * 参考项，照后端由参考地址现算：记了转存情况的按它；桩的对象存储里的地址（含转存好的）为已转存、没有原链接；
+ * 其余都是普通链接。id 由单号与位置推出，同一张单每次输出都一样。
  */
-export const mockTaskReferences = (task: MockTask): MockTaskOut['references'] =>
+export const mockTaskReferences = (task: MockTask, now = Date.now()): MockTaskOut['references'] =>
   task.referenceUrls.map((url, index) => {
-    const stored = url.startsWith(MOCK_OSS_PREFIX)
+    const id = `${task.id.slice(0, -4)}${index.toString(16).padStart(4, '0')}`
+    const transfer = mockTransferOf(task, url)
+    if (
+      transfer?.status === 'pending' &&
+      transfer.settleAt !== undefined &&
+      transfer.settleAt <= now
+    ) {
+      transfer.status = 'ready'
+    }
+    if (transfer !== undefined) {
+      const ready = transfer.status === 'ready'
+      return {
+        durationMs: ready ? transfer.durationMs : null,
+        error: transfer.status === 'failed' ? transfer.error : null,
+        id,
+        sizeBytes: ready ? transfer.sizeBytes : null,
+        sourceUrl: url,
+        status: transfer.status,
+        url: ready ? transfer.storedUrl : url,
+      }
+    }
+    const stored = storedByMock(url)
     return {
       durationMs: null,
       error: null,
-      id: `${task.id.slice(0, -4)}${index.toString(16).padStart(4, '0')}`,
+      id,
       sizeBytes: null,
       sourceUrl: stored ? null : url,
       status: stored ? 'ready' : 'link',
@@ -255,15 +328,19 @@ export const mockTaskReferences = (task: MockTask): MockTaskOut['references'] =>
 
 /**
  * 接口返回的样子：第一张产品图优先当封面，没有产品图才用提交时转存的封面；带上现算的处理记录、细分状态、
- * 当前处理人与参考项。
+ * 当前处理人与参考项，`referenceUrls` 是各参考项对外的地址。
  */
-export const mockTaskOutput = (task: MockTask): MockTaskOut => ({
-  ...task,
-  ...mockTaskProgress(task),
-  events: mockTaskEvents(task),
-  references: mockTaskReferences(task),
-  products: task.products.map((item) => ({
-    ...item,
-    coverUrl: item.imageUrls[0] ?? item.coverUrl,
-  })),
-})
+export const mockTaskOutput = (task: MockTask): MockTaskOut => {
+  const references = mockTaskReferences(task)
+  return {
+    ...task,
+    ...mockTaskProgress(task),
+    events: mockTaskEvents(task),
+    referenceUrls: references.map((item) => item.url),
+    references,
+    products: task.products.map((item) => ({
+      ...item,
+      coverUrl: item.imageUrls[0] ?? item.coverUrl,
+    })),
+  }
+}

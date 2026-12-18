@@ -14,6 +14,7 @@ import {
   targetsTikTok,
 } from '@/shared/publications/tiktok'
 import type { mockAuthUser } from './auth-user'
+import { mockStyleColorsOf } from './catalog-images'
 import { mockHasLivePublication } from './publications'
 import {
   baseMockTask,
@@ -21,10 +22,13 @@ import {
   mockTaskOutput,
   mockTaskProduct,
   mockTaskProgress,
+  mockReferenceSourceOf,
   mockTaskReferences,
   mockTasks,
   mockTaskUser,
   mockToday,
+  mockTransferOf,
+  startMockTransfers,
   submitMockTask,
   type MockTask,
 } from './tasks'
@@ -39,6 +43,8 @@ type MockAccount = typeof mockAuthUser
 const fail = (detail: string, status: number) => HttpResponse.json({ detail }, { status })
 
 const MISSING_TASK = '需求单不存在'
+// 重试转存后过这么久转存好
+const RETRY_SETTLE_MS = 4000
 const visibleTo = (task: MockTask, userId: string) =>
   task.status !== 'draft' || task.creator.id === userId
 
@@ -295,13 +301,35 @@ const applyDraft = (task: MockTask, draft: z.output<typeof zTaskDraftIn>) => {
         ...new Set(item.imageUrls ?? []),
       ]),
     ),
-    referenceUrls: [...new Set(draft.referenceUrls ?? [])],
+    // 传回的存储地址认回原来那一条，不重新转存
+    referenceUrls: [
+      ...new Set((draft.referenceUrls ?? []).map((url) => mockReferenceSourceOf(task, url))),
+    ],
     updatedAt: new Date().toISOString(),
   })
 }
 
+const ANY_COLOR = '不限颜色'
+const sameColor = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** 颜色须是商品图上这款的颜色或「不限颜色」，报错同后端。 */
+const colorError = (products: readonly { styleNo: string; color: string }[]) => {
+  for (const [index, item] of products.entries()) {
+    if (sameColor(item.color, ANY_COLOR)) continue
+    const styleNo = item.styleNo.trim().toUpperCase()
+    const colors = mockStyleColorsOf(styleNo)
+    if (colors.length === 0) {
+      return `第 ${index + 1} 款商品 ${styleNo} 在商品库里查不到颜色，只能填「${ANY_COLOR}」`
+    }
+    if (!colors.some((color) => sameColor(color, item.color))) {
+      return `第 ${index + 1} 款商品 ${styleNo} 没有颜色「${item.color}」，可选颜色：${[...colors, ANY_COLOR].join('、')}`
+    }
+  }
+  return null
+}
+
 const submitError = (task: {
-  products: readonly { color: string }[]
+  products: readonly { styleNo: string; color: string }[]
   description: string
   deadline?: string | null | undefined
 }) => {
@@ -310,7 +338,7 @@ const submitError = (task: {
   if (task.description.trim() === '') return '提交前须填写需求描述'
   if (task.deadline == null) return '提交前须填写期望交付日'
   if (task.deadline < mockToday()) return '期望交付日不能早于今天'
-  return null
+  return colorError(task.products)
 }
 
 /** 给待验收的那一版（已交付单的最新一版）记下结论；版本只增不删。 */
@@ -460,9 +488,9 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
 
     http.get('*/api/tasks/:taskId', ({ params }) => {
       const task = mockTasks.find((item) => item.id === params['taskId'])
-      return task !== undefined && visibleTo(task, activeUser().id)
-        ? envelope(task)
-        : fail(MISSING_TASK, 404)
+      if (task === undefined || !visibleTo(task, activeUser().id)) return fail(MISSING_TASK, 404)
+      startMockTransfers(task)
+      return envelope(task)
     }),
 
     http.put('*/api/tasks/:taskId', async ({ params, request }) => {
@@ -609,7 +637,8 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       return envelope(task)
     }),
 
-    // 照后端「看不到 404 → 没有这条 404 → 不是下单人或制作人 403 → 不是失败状态 409」；桩里的参考项从不失败
+    // 照后端「看不到 404 → 没有这条 404 → 不是下单人或制作人 403 → 不是失败状态 409」；重试后重新排队，
+    // 过几秒转存好
     http.post('*/api/tasks/:taskId/references/:referenceId/retry', ({ params }) => {
       const userId = activeUser().id
       const task = mockTasks.find((item) => item.id === params['taskId'])
@@ -619,7 +648,15 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (task.creator.id !== userId && task.producer?.id !== userId) {
         return fail('只有下单人或制作人可以重试转存', 403)
       }
-      return fail('只有转存失败的参考视频可以重试', 409)
+      const transfer =
+        reference.sourceUrl === null ? undefined : mockTransferOf(task, reference.sourceUrl)
+      if (transfer?.status !== 'failed') return fail('只有转存失败的参考视频可以重试', 409)
+      Object.assign(transfer, {
+        error: null,
+        settleAt: Date.now() + RETRY_SETTLE_MS,
+        status: 'pending',
+      })
+      return envelope(task)
     }),
 
     http.put('*/api/tasks/:taskId/products/:position/images', async ({ params, request }) => {

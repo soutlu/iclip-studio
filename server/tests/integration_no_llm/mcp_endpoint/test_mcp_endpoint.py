@@ -46,6 +46,7 @@ REDIRECT: Final = "http://127.0.0.1:33418/callback"
 MODERN_VERSION: Final = "2026-07-28"
 BUCKET_BASE: Final = "https://cdn.example.test"
 BOOT: Final = "/catalog-images/ERP/2304/boot-front.webp"
+DEMO_IMAGE: Final = "/catalog-images/ERP/2401/demo.webp"
 
 
 @pytest.fixture
@@ -57,7 +58,8 @@ def bucket() -> MemoryObjectStore:
 def mcp_app(
     base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, bucket: MemoryObjectStore
 ) -> FastAPI:
-    """商品图库替身里只有 ``A1001``：款号资料带品牌与 CT，商品图有一张可转存为封面。"""
+    """商品图库替身：``A1001`` 的款号资料带品牌与 CT，商品图有一张可转存为封面，颜色只有 BLACK；
+    HTTP 建单用的款号有 BLACK、NAVY 两种颜色的图。"""
 
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
@@ -88,9 +90,16 @@ def mcp_app(
         object_store=bucket,
         image_fetcher=RecordingFetch(),
         catalog_images_transport=httpx.MockTransport(
-            FakeCatalog(styles={"A1001": [(BOOT, "BLACK")]})
+            FakeCatalog(
+                styles={
+                    "A1001": [(BOOT, "BLACK")],
+                    task_api.STYLE_NO: [(DEMO_IMAGE, "BLACK"), (DEMO_IMAGE, "NAVY")],
+                }
+            )
         ),
         catalog_style_transport=httpx.MockTransport(styles),
+        # 提交时按上面的商品图接口校验颜色
+        task_style_colors=None,
     )
 
 
@@ -513,6 +522,15 @@ async def test_create_task_reports_the_backend_sentence_and_leaves_nothing_behin
 
         for arguments, sentence in (
             (_order(products=[{"style_no": "A1001"}]), "提交前须为第 1 款商品选择颜色"),
+            # 颜色不在商品库里：报错列出这款的颜色，对方按其中一个重新提交
+            (
+                _order(products=[{"style_no": "a1001", "color": "RED"}]),
+                "第 1 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色",
+            ),
+            (
+                _order(products=[{"style_no": "zz9", "color": "BLACK"}]),
+                "第 1 款商品 ZZ9 在商品库里查不到颜色，只能填「不限颜色」",
+            ),
             (without_deadline, "提交前须填写期望交付日"),
             (_order(products=duplicated), http_duplicate.json()["detail"]),
         ):

@@ -210,7 +210,13 @@ export const useTaskFilterOptions = (
 export const isTaskMissing = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 404
 
-/** 读一张单；`placeholder`（列表里已有的同一张）在读回来之前先顶上。 */
+// 参考视频在后台转存时，展开的单隔这么久重读一次
+const REFERENCE_POLL_MS = 3000
+
+/**
+ * 读一张单；`placeholder`（列表里已有的同一张）在读回来之前先顶上。有参考视频正在转存时每隔几秒重读，
+ * 全部有了结果就停。
+ */
 export const useTask = (taskId: string | null, placeholder?: Task) =>
   useQuery({
     enabled: taskId !== null,
@@ -222,6 +228,10 @@ export const useTask = (taskId: string | null, placeholder?: Task) =>
         signal,
       }),
     queryKey: tasksQueryKeys.detail(taskId ?? ''),
+    refetchInterval: ({ state }) =>
+      state.data?.references.some((item) => item.status === 'pending') === true
+        ? REFERENCE_POLL_MS
+        : false,
     // 看不到的单重试也还是看不到
     retry: (failures, error) => !isTaskMissing(error) && failures < 1,
   })
@@ -381,6 +391,12 @@ export const useWithdrawTaskDelivery = () =>
 /** 制作人放弃认领：进行中 → 待认领，制作人清空，已挂的对话保留。 */
 export const useUnclaimTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/unclaim`, '放弃认领失败'))
+
+/** 下单人或制作人手动重试一条转存失败的参考视频；按次计费，只在点击时发。 */
+export const useRetryTaskReference = () =>
+  useTaskMutation(({ taskId, referenceId }: { taskId: string; referenceId: string }) =>
+    post(`${taskPath(taskId)}/references/${encodeURIComponent(referenceId)}/retry`, '重试转存失败'),
+  )
 
 /** 制作人在进行中整组替换第 `position` 款（从 0 数）的产品图，可以清空。 */
 export const useReplaceTaskProductImages = () =>

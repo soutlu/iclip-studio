@@ -1,33 +1,38 @@
 import { useState } from 'react'
 import { colorDisplayName, type StyleColorOption } from '@/shared/style-images'
+import { Button } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
-import { Input } from '@/shared/ui/field'
-import { ANY_COLOR, MAX_COLOR_CHARS, sameColor } from '../task-form'
+import { ANY_COLOR, sameColor } from '../task-form'
 import { FieldError } from './task-field-controls'
+
+/** 这一款可选的颜色：还在查、查到了（可能为空），或读不到（原因与重试）。 */
+export type ColorChoices =
+  | { status: 'pending' }
+  | { status: 'ready'; options: readonly StyleColorOption[]; note?: string }
+  | { status: 'failed'; message: string; onRetry: () => void }
 
 type ProductColorFieldProps = {
   /** 读屏用的名字，如「第 1 款商品的颜色」。 */
   label: string
   value: string
   onChange: (color: string) => void
-  /** 该款在商品图库里的颜色；`null` 表示还在查。查不到（空数组）时退化为输入框。 */
-  options: readonly StyleColorOption[] | null
+  choices: ColorChoices
   error?: string | undefined
 }
 
 /**
- * 一款商品的颜色。图库里有颜色时平铺成单选小标签（各颜色加「不限颜色」），色样用该颜色的第一张商品图；
- * 已存的颜色和某个选项只差大小写时算选中那一项（存的值不变），完全对不上的作为额外一项显示为选中。
+ * 一款商品的颜色，只能从这款商品图上的颜色和「不限颜色」里单选，不能手填。色样用该颜色的第一张商品图；
+ * 已存的颜色和某个选项只差大小写时算选中那一项（存的值不变）。已存的颜色对不上任何选项（旧草稿、复制来的单）
+ * 时不显示为选中，并提示重新选择；还在查或读不到时不提示。读不到时仍可选「不限颜色」。
  */
 export function ProductColorField({
+  choices,
   error,
   label,
   onChange,
-  options,
   value,
 }: ProductColorFieldProps) {
-  const invalid = error !== undefined || undefined
-  if (options === null) {
+  if (choices.status === 'pending') {
     return (
       <div
         aria-hidden
@@ -35,53 +40,52 @@ export function ProductColorField({
       />
     )
   }
-  if (options.length === 0) {
-    return (
-      <div className="flex flex-col gap-1">
-        <Input
-          aria-invalid={invalid}
-          aria-label={label}
-          autoComplete="off"
-          className="h-(--control-height-md) w-48 max-w-full rounded-md px-3 text-body-sm"
-          maxLength={MAX_COLOR_CHARS}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder="填写颜色"
-          value={value}
-        />
-        <FieldError message={error} />
-      </div>
-    )
-  }
 
+  const options = choices.status === 'ready' ? choices.options : []
   const stored = value.trim()
-  const matched = options.find((option) => sameColor(option.color, stored))
-  const extra = stored !== '' && matched === undefined && !sameColor(stored, ANY_COLOR)
-  const selected = matched?.color ?? (sameColor(stored, ANY_COLOR) ? ANY_COLOR : stored)
+  const selected = sameColor(stored, ANY_COLOR)
+    ? ANY_COLOR
+    : (options.find((option) => sameColor(option.color, stored))?.color ?? '')
+  const stale = choices.status === 'ready' && stored !== '' && selected === ''
+  const message = error ?? (stale ? '请重新选择颜色' : undefined)
 
   return (
     <div className="flex flex-col gap-1">
-      <ChipGroup
-        aria-invalid={invalid}
-        aria-label={label}
-        className="gap-1.5"
-        onValueChange={(next) => {
-          // 再点当前项会报空值；点回已匹配的那一项也不改存的写法
-          if (next === '' || next === selected) return
-          onChange(next)
-        }}
-        type="single"
-        value={selected}
-      >
-        {options.map((option) => (
-          <FilterChip className="pl-1.5" key={option.color} value={option.color}>
-            <Swatch key={option.url} url={option.url} />
-            {colorDisplayName(option.color)}
-          </FilterChip>
-        ))}
-        {extra ? <FilterChip value={stored}>{stored}</FilterChip> : null}
-        <FilterChip value={ANY_COLOR}>{ANY_COLOR}</FilterChip>
-      </ChipGroup>
-      <FieldError message={error} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <ChipGroup
+          aria-invalid={message === undefined ? undefined : true}
+          aria-label={label}
+          className="gap-1.5"
+          onValueChange={(next) => {
+            // 再点当前项会报空值；点回已匹配的那一项也不改存的写法
+            if (next === '' || next === selected) return
+            onChange(next)
+          }}
+          type="single"
+          value={selected}
+        >
+          {options.map((option) => (
+            <FilterChip className="pl-1.5" key={option.color} value={option.color}>
+              <Swatch key={option.url} url={option.url} />
+              {colorDisplayName(option.color)}
+            </FilterChip>
+          ))}
+          <FilterChip value={ANY_COLOR}>{ANY_COLOR}</FilterChip>
+        </ChipGroup>
+        {choices.status === 'failed' ? (
+          <span className="flex items-center gap-2">
+            <span className="text-caption text-error" role="alert">
+              {choices.message}
+            </span>
+            <Button onClick={choices.onRetry} size="compact" variant="outlined">
+              重试
+            </Button>
+          </span>
+        ) : choices.note === undefined ? null : (
+          <span className="text-caption text-on-surface-variant">{choices.note}</span>
+        )}
+      </div>
+      <FieldError message={message} />
     </div>
   )
 }

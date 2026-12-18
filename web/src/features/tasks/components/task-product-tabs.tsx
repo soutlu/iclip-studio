@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { imageThumbnailUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
+import { IconButton } from '@/shared/ui/button'
 import { useEscapeAheadOfDialog } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/field'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { MAX_STYLE_NO_CHARS, normalizeStyleNo } from '../task-form'
+import { MAX_PRODUCTS, MAX_STYLE_NO_CHARS, normalizeStyleNo } from '../task-form'
 
 // 胶囊里的小按钮跟着胶囊的字色走，深色胶囊上也看得见
 const INNER_BUTTON =
@@ -21,7 +22,10 @@ type ProductTabListProps = {
   errors?: readonly string[]
 }
 
-/** 各款商品的款号胶囊排成一行，放不下时横向滚动；可编辑时末尾一个虚线「+」新增一款。 */
+/**
+ * 各款商品的款号胶囊排成一行，放不下时横向滚动；可编辑时末尾一个虚线「+」新增一款，到上限时置灰，
+ * 悬停或聚焦时说明上限（用 aria-disabled 而不是 disabled，提示才出得来）。
+ */
 export function ProductTabList({
   addDisabled = false,
   children,
@@ -42,16 +46,18 @@ export function ProductTabList({
             <TooltipRoot>
               <TooltipTrigger asChild>
                 <button
-                  aria-label="添加商品"
-                  className="grid size-8 ui-state cursor-pointer place-items-center rounded-full border border-dashed border-outline-variant text-on-surface-muted ui-focus disabled:cursor-not-allowed disabled:text-disabled-text"
-                  disabled={addDisabled}
-                  onClick={onAdd}
+                  aria-disabled={addDisabled || undefined}
+                  aria-label="添加款号"
+                  className="grid size-8 ui-state cursor-pointer place-items-center rounded-full border border-dashed border-outline-variant text-on-surface-muted ui-focus aria-disabled:cursor-not-allowed aria-disabled:text-disabled-text"
+                  onClick={addDisabled ? undefined : onAdd}
                   type="button"
                 >
                   <Icon decorative name="add" size="sm" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent>{addDisabled ? '最多 20 款商品' : '添加商品'}</TooltipContent>
+              <TooltipContent>
+                {addDisabled ? `最多 ${MAX_PRODUCTS} 款商品` : '添加款号'}
+              </TooltipContent>
             </TooltipRoot>
           </li>
         )}
@@ -113,10 +119,12 @@ export function ProductTab({
     selectRef.current?.focus()
   }, [renaming])
 
-  if (renaming && edit !== undefined) {
+  // 还没填款号的一款一直是输入框
+  if (edit !== undefined && (renaming || styleNo === '')) {
     return (
-      <li className="shrink-0">
+      <li className="flex shrink-0 items-center gap-0.5">
         <RenameInput
+          editing={renaming}
           error={edit.styleNoError}
           initial={styleNo}
           label={`${name}的款号`}
@@ -128,7 +136,11 @@ export function ProductTab({
             refocusRef.current = byKey
             edit.onRenameConfirm(value)
           }}
+          onFocus={edit.onRenameStart}
         />
+        {styleNo === '' && edit.onRemove !== undefined ? (
+          <IconButton label={`移除${name}`} name="close" onClick={edit.onRemove} size="sm" />
+        ) : null}
       </li>
     )
   }
@@ -207,30 +219,44 @@ export function ProductTab({
 }
 
 type RenameInputProps = {
+  /** 正在改这一款的款号：挂上或改到这一款时把焦点移进来。 */
+  editing: boolean
   label: string
   initial: string
   error: string | undefined
   /** `byKey`：按回车确认的（要把焦点交还胶囊）。 */
   onConfirm: (styleNo: string, byKey: boolean) => void
   onCancel: () => void
+  /** 聚焦时（还没填款号的一款，点进输入框就是选中这一款）。 */
+  onFocus: () => void
 }
 
 /** 原地改款号：胶囊换成一个同样大小的输入框。回车或失焦确认，Esc 取消；输入时转大写。 */
-function RenameInput({ error, initial, label, onCancel, onConfirm }: RenameInputProps) {
+function RenameInput({
+  editing,
+  error,
+  initial,
+  label,
+  onCancel,
+  onConfirm,
+  onFocus,
+}: RenameInputProps) {
   const [value, setValue] = useState(initial)
   const errorId = useId()
-  // 回车或 Esc 之后输入框卸下时还会失焦一次，不能再确认一遍
+  // 回车或 Esc 之后输入框卸下时还会失焦一次，不能再确认一遍；没填款号时输入框不卸下，再次聚焦重新算
   const doneRef = useRef(false)
   const finish = (run: () => void) => {
     if (doneRef.current) return
     doneRef.current = true
     run()
   }
-  // 在弹窗里时 Esc 只收起输入框，弹窗不关
-  useEscapeAheadOfDialog(true, () => finish(onCancel))
-  // 打开就是为了输入，焦点直接进来
+  // 改已有款号时 Esc 只收起输入框，弹窗不关；还没填款号的输入框没有可收起的，Esc 照常关弹窗
+  useEscapeAheadOfDialog(initial !== '', () => finish(onCancel))
+  // 点开改款号、新加一款时焦点直接进来；草稿里本就没填款号的输入框不抢焦点
   const inputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => inputRef.current?.focus(), [])
+  useEffect(() => {
+    if (editing) inputRef.current?.focus()
+  }, [editing])
 
   return (
     <>
@@ -243,6 +269,10 @@ function RenameInput({ error, initial, label, onCancel, onConfirm }: RenameInput
         maxLength={MAX_STYLE_NO_CHARS}
         onBlur={() => finish(() => onConfirm(normalizeStyleNo(value), false))}
         onChange={(event) => setValue(event.target.value.toUpperCase())}
+        onFocus={() => {
+          doneRef.current = false
+          onFocus()
+        }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
           event.preventDefault()

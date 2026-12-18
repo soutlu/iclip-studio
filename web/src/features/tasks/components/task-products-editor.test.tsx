@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from '@/shared/ui/toast'
@@ -92,24 +92,31 @@ const editor = () =>
   screen.getByRole('dialog', { name: '新建需求单' })
 const tab = (styleNo: string) =>
   within(editor()).getByRole('button', { name: new RegExp(`^${styleNo}，第 \\d+ 款商品`) })
-const wall = (index: number) =>
+const images = (index: number) =>
   within(editor()).getByRole('group', { name: `第 ${index} 款商品的产品图` })
 const saveDraft = (user: User) => user.click(screen.getByRole('button', { name: '保存草稿' }))
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-const openPicker = async (user: User, index: number) => {
-  await user.click(
-    within(wall(index)).getByRole('button', { name: `添加第 ${index} 款商品的产品图` }),
-  )
-  return screen.findByRole('dialog', { name: `添加第 ${index} 款商品的产品图` })
+const openGallery = async (user: User, index: number) => {
+  await user.click(within(images(index)).getByRole('button', { name: '图库选图' }))
+  return screen.findByRole('dialog', { name: `从图库选第 ${index} 款商品的产品图` })
 }
 const viewButtons = (index: number) =>
-  within(wall(index)).queryAllByRole('button', { name: /^查看/ })
+  within(images(index)).queryAllByRole('button', { name: /^查看/ })
+const pressed = (group: HTMLElement) =>
+  within(group)
+    .getAllByRole('button')
+    .filter((each) => each.getAttribute('aria-pressed') === 'true')
+    .map((each) => each.getAttribute('aria-label') ?? each.textContent)
+const shown = (picker: HTMLElement) =>
+  within(picker)
+    .getAllByRole('button', { name: /^DEMO-02-\d+$/ })
+    .map((each) => each.getAttribute('aria-label'))
 
 const A = 'https://cdn.test/a.png'
 const B = 'https://cdn.test/b.png'
 const C = 'https://cdn.test/c.png'
 
-describe('款号胶囊', () => {
+describe('款号', () => {
   it('新增款并输入款号、切换、原地改款号转大写、移除；保存的顺序就是胶囊的顺序', async () => {
     const sent = recordWrites()
     const user = await setup()
@@ -118,9 +125,9 @@ describe('款号胶囊', () => {
     // 只剩一款时不能移除
     expect(screen.queryByRole('button', { name: '移除第 1 款商品' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: '添加商品' }))
+    await user.click(screen.getByRole('button', { name: '添加款号' }))
     await user.type(screen.getByRole('textbox', { name: '第 2 款商品的款号' }), 'demo-01{Enter}')
-    await user.click(screen.getByRole('button', { name: '添加商品' }))
+    await user.click(screen.getByRole('button', { name: '添加款号' }))
     await user.type(screen.getByRole('textbox', { name: '第 3 款商品的款号' }), 'demo-02{Enter}')
     expect(tab('DEMO-02')).toHaveAttribute('aria-current', 'true')
 
@@ -133,11 +140,11 @@ describe('款号胶囊', () => {
     await user.type(input, ' sbls2407m {Enter}')
     expect(tab('SBLS2407M')).toBeVisible()
 
-    // 刚加出来没填的款，Esc 就丢掉
-    await user.click(screen.getByRole('button', { name: '添加商品' }))
-    await user.keyboard('{Escape}')
+    // 没填款号的款一直是输入框，旁边的 × 移除它
+    await user.click(screen.getByRole('button', { name: '添加款号' }))
+    expect(screen.getByRole('textbox', { name: '第 4 款商品的款号' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: '移除第 4 款商品' }))
     expect(screen.queryByRole('textbox', { name: '第 4 款商品的款号' })).toBeNull()
-    expect(editor()).toBeVisible()
 
     await user.click(tab('DEMO-01'))
     await user.click(screen.getByRole('button', { name: '移除第 2 款商品' }))
@@ -150,45 +157,29 @@ describe('款号胶囊', () => {
     ])
   })
 
-  it('到 20 款后不能再加', async () => {
+  it('到 20 款后不能再加，并说明上限', async () => {
     const products = Array.from({ length: 20 }, (_, index) => product(`STYLE-${index}`))
-    await setup(draftOf(products))
-    expect(screen.getByRole('button', { name: '添加商品' })).toBeDisabled()
-  })
-})
-
-describe('图墙', () => {
-  const cover = () => within(wall(1)).getByRole('button', { name: '查看第 1 款商品的产品图 1' })
-
-  it('左侧大图是第一张；设为首图、移除封面后请求里的顺序跟着变', async () => {
-    const sent = recordWrites()
-    const user = await setup(draftOf([product('SBLS2407M', 'Black', [A, B, C])]))
-    expect(cover()).toContainHTML('a.png')
-
-    await user.click(screen.getByRole('button', { name: '将第 1 款商品的产品图 3 设为首图' }))
-    expect(cover()).toContainHTML('c.png')
-    await user.click(screen.getByRole('button', { name: '移除第 1 款商品的产品图 1' }))
-    expect(cover()).toContainHTML('a.png')
-    expect(viewButtons(1)).toHaveLength(2)
-    await saveDraft(user)
-    await closed()
-    expect((await productsSaved(sent))[0]?.imageUrls).toEqual([A, B])
-  })
-
-  it('没有图时只有一个「+」；商品图库有图时左侧是降权的默认封面，点它就是添加', async () => {
-    const user = await setup(
-      draftOf([product('SBLS2407M', 'Black'), product('SDLS26012W', 'Beige')]),
-    )
-    expect(within(wall(1)).getAllByRole('button', { name: /^添加/ })).toHaveLength(1)
-    expect(within(wall(1)).queryByText('默认')).toBeNull()
-
-    await user.click(tab('SDLS26012W'))
-    const fallback = await within(wall(2)).findByText('默认')
-    const add = within(wall(2)).getByRole('button', { name: '添加第 2 款商品的产品图' })
-    expect(add).toContainElement(fallback)
-    expect(within(wall(2)).getAllByRole('button', { name: /^添加/ })).toHaveLength(1)
+    const user = await setup(draftOf(products))
+    const add = screen.getByRole('button', { name: '添加款号' })
+    expect(add).toHaveAttribute('aria-disabled', 'true')
+    await user.hover(add)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('最多 20 款商品')
     await user.click(add)
-    expect(await screen.findByRole('dialog', { name: '添加第 2 款商品的产品图' })).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '第 21 款商品的款号' })).toBeNull()
+  })
+
+  it('提交时别的款没填款号：切到那一款、标出错误并聚焦输入框，不发请求', async () => {
+    const sent = recordWrites()
+    const user = await setup(draftOf([product('SBLS2407M', '不限颜色'), product('', '不限颜色')]))
+    expect(tab('SBLS2407M')).toHaveAttribute('aria-current', 'true')
+    await user.click(screen.getByRole('button', { name: '提交需求' }))
+
+    expect(screen.getByText('第 2 款商品：请填写款号')).toBeVisible()
+    const input = screen.getByRole('textbox', { name: '第 2 款商品的款号' })
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(images(2)).toBeVisible()
+    expect(sent).toEqual([])
   })
 })
 
@@ -209,91 +200,117 @@ describe('颜色', () => {
     expect((await productsSaved(sent))[0]?.color).toBe('KHAKI')
   })
 
-  it('图库查不到时是输入框', async () => {
-    await setup(draftOf([product('SBLS2407M', 'Black')]))
-    expect(await screen.findByRole('textbox', { name: '第 1 款商品的颜色' })).toHaveValue('Black')
-    expect(screen.queryByRole('radiogroup', { name: '第 1 款商品的颜色' })).toBeNull()
+  it('商品库里没有这款的颜色时只能选「不限颜色」，没有输入框', async () => {
+    const sent = recordWrites()
+    const user = await setup(draftOf([product('SBLS2407M')]))
+    const colors = await screen.findByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(optionsOf(colors)).toEqual(['不限颜色'])
+    expect(screen.getByText('商品库里没有这款的颜色')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '第 1 款商品的颜色' })).toBeNull()
+    await user.click(within(colors).getByRole('radio', { name: '不限颜色' }))
+    await saveDraft(user)
+    await closed()
+    expect((await productsSaved(sent))[0]?.color).toBe('不限颜色')
   })
 
-  it('已存的 Beige 对上图库的 BEIGE 显示为选中，存回去仍是 Beige；对不上的另成一项选中', async () => {
+  it('颜色读不到时给原因与「重试」，仍可选「不限颜色」；重试读到后列出颜色', async () => {
+    server.use(
+      http.get(
+        '*/api/catalog-images',
+        () => HttpResponse.json({ detail: '商品图读取失败' }, { status: 502 }),
+        { once: true },
+      ),
+    )
+    const user = await setup(draftOf([product('DEMO-02')]))
+    expect(await screen.findByRole('alert')).toHaveTextContent('商品图读取失败')
+    const colors = screen.getByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(optionsOf(colors)).toEqual(['不限颜色'])
+    await user.click(within(colors).getByRole('radio', { name: '不限颜色' }))
+    expect(within(colors).getByRole('radio', { name: '不限颜色' })).toBeChecked()
+
+    // 重试时先回到读取中的骨架，读到后重新列出
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('radio', { name: 'Khaki' })).toBeVisible()
+    const loaded = screen.getByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(optionsOf(loaded)).toEqual(['Black', 'Khaki', 'Navy', '不限颜色'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(within(loaded).getByRole('radio', { name: '不限颜色' })).toBeChecked()
+  })
+
+  it('已存的 Beige 对上图库的 BEIGE 显示为选中，存回去仍是 Beige；对不上的不选中并提示重新选择', async () => {
     const sent = recordWrites()
     const user = await setup(draftOf([product('SDLS26012W', 'Beige'), product('DEMO-01', 'Red')]))
     expect(await screen.findByRole('radio', { name: 'Beige' })).toBeChecked()
+    expect(screen.queryByText('请重新选择颜色')).toBeNull()
 
     await user.click(tab('DEMO-01'))
     const colors = await screen.findByRole('radiogroup', { name: '第 2 款商品的颜色' })
-    expect(optionsOf(colors)).toEqual(['Black', 'Red', '不限颜色'])
-    expect(within(colors).getByRole('radio', { name: 'Red' })).toBeChecked()
+    expect(optionsOf(colors)).toEqual(['Black', '不限颜色'])
+    expect(within(colors).queryByRole('radio', { checked: true })).toBeNull()
+    expect(colors).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('请重新选择颜色')).toBeVisible()
+
+    await user.click(within(colors).getByRole('radio', { name: 'Black' }))
+    expect(screen.queryByText('请重新选择颜色')).toBeNull()
     await saveDraft(user)
     await closed()
-    expect((await productsSaved(sent)).map((each) => each.color)).toEqual(['Beige', 'Red'])
+    expect((await productsSaved(sent)).map((each) => each.color)).toEqual(['Beige', 'BLACK'])
+  })
+
+  it('不选颜色不能提交：切到缺颜色的那一款、标出错误并聚焦颜色，不发请求', async () => {
+    const sent = recordWrites()
+    const user = await setup(draftOf([product('SBLS2407M', '不限颜色'), product('DEMO-01')]))
+    expect(tab('SBLS2407M')).toHaveAttribute('aria-current', 'true')
+    await user.click(screen.getByRole('button', { name: '提交需求' }))
+
+    await waitFor(() => expect(tab('DEMO-01')).toHaveAttribute('aria-current', 'true'))
+    expect(tab('DEMO-01')).toHaveAccessibleDescription('请选择颜色')
+    const colors = await screen.findByRole('radiogroup', { name: '第 2 款商品的颜色' })
+    expect(colors).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
+    expect(sent).toEqual([])
   })
 })
 
-describe('选图弹层', () => {
-  it('打开时带入当前款号；点图转存后进图墙并打 ✓，再点移出', async () => {
+describe('产品图', () => {
+  const cover = () => within(images(1)).getByRole('button', { name: '查看第 1 款商品的产品图 1' })
+
+  it('第一张是首图；设为首图、移除首图后请求里的顺序跟着变', async () => {
     const sent = recordWrites()
-    const user = await setup(draftOf([product('DEMO-01', 'Black')]))
-    const picker = await openPicker(user, 1)
-    expect(within(picker).getByRole('textbox', { name: '款号' })).toHaveValue('DEMO-01')
-    const first = await within(picker).findByRole('button', { name: 'DEMO-01-1' })
-    await user.click(first)
+    const user = await setup(draftOf([product('SBLS2407M', 'Black', [A, B, C])]))
+    expect(cover()).toContainHTML('a.png')
+    expect(within(images(1)).getByRole('img', { name: '首图' })).toBeVisible()
 
-    await waitFor(() => expect(viewButtons(1)).toHaveLength(1))
-    expect(first).toHaveAttribute('aria-pressed', 'true')
-    expect(tab('DEMO-01')).toHaveAccessibleName(/1 张产品图$/)
-    await user.click(first)
-    expect(viewButtons(1)).toHaveLength(0)
-    expect(first).toHaveAttribute('aria-pressed', 'false')
-    expect(sent.map((each) => each.path)).toEqual(['POST /api/catalog-images:import'])
-  })
-
-  it('多色款默认选中与这一款颜色对得上的一项；改搜其他款号选的图也进当前款', async () => {
-    const sent = recordWrites()
-    const user = await setup(draftOf([product('SDKB2307W', 'Brown')]))
-    let picker = await openPicker(user, 1)
-    expect(await within(picker).findByRole('radio', { name: 'Brown' })).toBeChecked()
-    await user.keyboard('{Escape}')
-
-    picker = await openPicker(user, 1)
-    const search = within(picker).getByRole('textbox', { name: '款号' })
-    await user.clear(search)
-    await user.type(search, 'DEMO-01{Enter}')
-    await user.click(await within(picker).findByRole('button', { name: 'DEMO-01-2' }))
-    await waitFor(() => expect(viewButtons(1)).toHaveLength(1))
-    expect(await sent[0]?.body).toEqual({
-      path: '/catalog-images/ERP/demo/demo-01-b.webp',
-      styleNo: 'DEMO-01',
-    })
-    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: '将第 1 款商品的产品图 3 设为首图' }))
+    expect(cover()).toContainHTML('c.png')
+    await user.click(screen.getByRole('button', { name: '移除第 1 款商品的产品图 1' }))
+    expect(cover()).toContainHTML('a.png')
+    expect(viewButtons(1)).toHaveLength(2)
     await saveDraft(user)
     await closed()
-    expect((await productsSaved(sent))[0]?.imageUrls).toEqual([
-      expect.stringMatching(/\/backpack.*\.webp$/),
-    ])
+    expect((await productsSaved(sent))[0]?.imageUrls).toEqual([A, B])
   })
 
-  it('满 16 张后没选的商品图不能再点，「+」也没有了', async () => {
-    const urls = Array.from({ length: 15 }, (_, index) => `https://cdn.test/${index}.png`)
-    const user = await setup(draftOf([product('DEMO-01', 'Black', urls)]))
-    const picker = await openPicker(user, 1)
-    await user.click(await within(picker).findByRole('button', { name: 'DEMO-01-1' }))
-
-    await waitFor(() => expect(viewButtons(1)).toHaveLength(16))
-    expect(within(picker).getByRole('button', { name: 'DEMO-01-1' })).toBeEnabled()
-    expect(within(picker).getByRole('button', { name: 'DEMO-01-2' })).toBeDisabled()
-    expect(within(picker).getByRole('button', { name: '从电脑上传' })).toBeDisabled()
-    await user.keyboard('{Escape}')
-    expect(within(wall(1)).queryByRole('button', { name: /^添加/ })).toBeNull()
+  it('点小图放大', async () => {
+    const user = await setup(draftOf([product('SBLS2407M', 'Black', [A, B])]))
+    await user.click(within(images(1)).getByRole('button', { name: '查看第 1 款商品的产品图 2' }))
+    expect(await screen.findByRole('dialog', { name: '第 1 款商品的产品图 2' })).toBeVisible()
   })
 
-  it('从电脑上传：可多选，按选的先后进图墙', async () => {
+  it('没有图时只有「上传图片」和「图库选图」两个入口', async () => {
+    await setup(draftOf([product('SBLS2407M')]))
+    expect(viewButtons(1)).toEqual([])
+    expect(
+      within(images(1))
+        .getAllByRole('button')
+        .map((each) => each.textContent),
+    ).toEqual(['上传图片或拖到这里', '图库选图'])
+  })
+
+  it('从电脑上传：可多选，按选的先后加入', async () => {
     vi.stubGlobal('createImageBitmap', async () => ({ close: () => {}, height: 800, width: 600 }))
     const sent = recordWrites()
     const user = await setup(draftOf([product('SBLS2407M', 'Black')]))
-    const picker = await openPicker(user, 1)
-    await user.click(within(picker).getByRole('button', { name: '从电脑上传' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^添加/ })).toBeNull())
     await user.upload(screen.getByLabelText('上传第 1 款商品的产品图'), [
       new File(['a'], 'a.png', { type: 'image/png' }),
       new File(['b'], 'b.png', { type: 'image/png' }),
@@ -309,19 +326,66 @@ describe('选图弹层', () => {
   })
 })
 
-describe('切换款号时', () => {
-  it('提交时别的款缺颜色：切到那一款、标出错误并聚焦颜色，不发请求', async () => {
+describe('图库选图', () => {
+  it('列当前款号的商品图；点图转存后加入并标为选中，再点移出', async () => {
     const sent = recordWrites()
-    const user = await setup(draftOf([product('SBLS2407M', 'Black'), product('DEMO-01')]))
-    expect(tab('SBLS2407M')).toHaveAttribute('aria-current', 'true')
-    await user.click(screen.getByRole('button', { name: '提交需求' }))
+    const user = await setup(draftOf([product('DEMO-01', 'Black')]))
+    const picker = await openGallery(user, 1)
+    const first = await within(picker).findByRole('button', { name: 'DEMO-01-1' })
+    await user.click(first)
 
-    await waitFor(() => expect(tab('DEMO-01')).toHaveAttribute('aria-current', 'true'))
-    expect(tab('DEMO-01')).toHaveAccessibleDescription('请选择或填写颜色')
-    const colors = await screen.findByRole('radiogroup', { name: '第 2 款商品的颜色' })
-    expect(colors).toHaveAttribute('aria-invalid', 'true')
-    await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
-    expect(sent).toEqual([])
+    await waitFor(() => expect(viewButtons(1)).toHaveLength(1))
+    expect(first).toHaveAttribute('aria-pressed', 'true')
+    expect(tab('DEMO-01')).toHaveAccessibleName(/1 张产品图$/)
+    await user.click(first)
+    expect(viewButtons(1)).toHaveLength(0)
+    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(sent.map((each) => each.path)).toEqual(['POST /api/catalog-images:import'])
+  })
+
+  it('多个颜色时可按颜色多选筛，默认「全部」；选回「全部」清掉所选颜色', async () => {
+    const user = await setup(draftOf([product('DEMO-02', 'Khaki')]))
+    const picker = await openGallery(user, 1)
+    await within(picker).findByRole('button', { name: 'DEMO-02-1' })
+    const filter = within(picker).getByRole('toolbar', { name: '按颜色筛选' })
+    expect(pressed(filter)).toEqual(['全部'])
+    expect(shown(picker)).toEqual(['DEMO-02-1', 'DEMO-02-2', 'DEMO-02-3', 'DEMO-02-4'])
+
+    await user.click(within(filter).getByRole('button', { name: 'Khaki' }))
+    expect(pressed(filter)).toEqual(['Khaki'])
+    expect(shown(picker)).toEqual(['DEMO-02-3'])
+    await user.click(within(filter).getByRole('button', { name: 'Navy' }))
+    expect(pressed(filter)).toEqual(['Khaki', 'Navy'])
+    expect(shown(picker)).toEqual(['DEMO-02-3', 'DEMO-02-4'])
+
+    await user.click(within(filter).getByRole('button', { name: '全部' }))
+    expect(pressed(filter)).toEqual(['全部'])
+    expect(shown(picker)).toHaveLength(4)
+  })
+
+  it('只有一种颜色时不显示筛选；没填款号时提示先填款号', async () => {
+    const user = await setup(draftOf([product('DEMO-01'), product('')]))
+    let picker = await openGallery(user, 1)
+    await within(picker).findByRole('button', { name: 'DEMO-01-1' })
+    expect(within(picker).queryByRole('toolbar', { name: '按颜色筛选' })).toBeNull()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('textbox', { name: '第 2 款商品的款号' }))
+    picker = await openGallery(user, 2)
+    expect(within(picker).getByRole('status')).toHaveTextContent('填写款号后可从图库选图')
+  })
+
+  it('满 16 张后没选的商品图不能再点，「上传图片」也不能点', async () => {
+    const urls = Array.from({ length: 15 }, (_, index) => `https://cdn.test/${index}.png`)
+    const user = await setup(draftOf([product('DEMO-01', 'Black', urls)]))
+    const picker = await openGallery(user, 1)
+    await user.click(await within(picker).findByRole('button', { name: 'DEMO-01-1' }))
+
+    await waitFor(() => expect(viewButtons(1)).toHaveLength(16))
+    expect(within(picker).getByRole('button', { name: 'DEMO-01-1' })).toBeEnabled()
+    expect(within(picker).getByRole('button', { name: 'DEMO-01-2' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(within(images(1)).getByRole('button', { name: /^上传图片/ })).toBeDisabled()
   })
 
   it('转存慢时切到别的款：结果仍落到原来那款且先点的在前，忙的标记会清', async () => {
@@ -339,7 +403,7 @@ describe('切换款号时', () => {
     )
     const sent = recordWrites()
     const user = await setup(draftOf([product('DEMO-01', 'Black'), product('SBLS2407M', 'Black')]))
-    const picker = await openPicker(user, 1)
+    const picker = await openGallery(user, 1)
     await user.click(await within(picker).findByRole('button', { name: 'DEMO-01-1' }))
     await user.click(within(picker).getByRole('button', { name: 'DEMO-01-2' }))
     await user.keyboard('{Escape}')

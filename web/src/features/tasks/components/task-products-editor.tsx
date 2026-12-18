@@ -1,11 +1,17 @@
-import { colorOptionsOf, useCatalogImages } from '@/shared/style-images'
+import { cn } from '@/shared/lib/utils'
+import {
+  catalogReadError,
+  colorOptionsOf,
+  type StyleColorOption,
+  useCatalogImages,
+} from '@/shared/style-images'
 import { emptyProduct, MAX_PRODUCTS, type ProductForm, type TaskFormErrors } from '../task-form'
 import { FieldLabel } from './task-field-controls'
-import { ProductColorField } from './task-product-color'
-import { ProductImagePicker } from './task-product-picker'
+import { type ColorChoices, ProductColorField } from './task-product-color'
+import { ProductImagesField } from './task-product-images'
 import { ProductTab, ProductTabList } from './task-product-tabs'
-import { ProductFacts, ProductWall } from './task-product-wall'
-import { defaultCoverOf, usePickerMemory } from './use-picker-memory'
+import { ProductFacts } from './task-product-wall'
+import { defaultCoverOf } from './use-picker-memory'
 import type { ProductImageSlot } from './use-product-image-queue'
 import { useStyleLookup } from './use-style-lookup'
 
@@ -25,10 +31,11 @@ type TaskProductsEditorProps = {
 }
 
 const productName = (index: number) => `第 ${index + 1} 款商品`
-const messagesOf = (errors: ProductErrors | undefined) =>
-  [errors?.styleNo, errors?.color].filter((each) => each !== undefined)
 
-/** 新建 / 编辑弹窗的「商品信息」：顶部款号胶囊切换当前款，下面是当前款的颜色与图墙。 */
+/**
+ * 新建 / 编辑弹窗的「商品信息」：标题一行是款号胶囊（没填款号的一款直接是输入框）、「+」与当前款的
+ * 「品牌 · CT」，多款时胶囊换到下一行；下面是当前款的颜色与产品图。
+ */
 export function TaskProductsEditor({
   current,
   errors,
@@ -44,6 +51,8 @@ export function TaskProductsEditor({
     products.findIndex((product) => product.key === current),
   )
   const active = products[index]
+  const { brandName, ctName } = useStyleLookup(active?.styleNo ?? '')
+  const multiple = products.length > 1
 
   const remove = (key: string) => {
     const at = products.findIndex((product) => product.key === key)
@@ -60,78 +69,143 @@ export function TaskProductsEditor({
   }
   const confirmRename = (key: string, styleNo: string) => {
     onRenamingChange(null)
-    const product = products.find((each) => each.key === key)
-    if (product === undefined) return
-    if (styleNo === '') {
-      // 刚点「+」加出来、一个字没填的款直接丢掉；原来有款号的就当没改
-      if (product.styleNo.trim() === '' && products.length > 1) remove(key)
-      return
-    }
+    // 清空等于没改：原来有款号的照旧，没填的仍是输入框
+    if (styleNo === '') return
     onProductsChange((prev) => prev.map((each) => (each.key === key ? { ...each, styleNo } : each)))
   }
 
   // 当前款的颜色错误标在颜色上；其余的错误写在胶囊下面，看不见的款也能知道哪里不对
-  const lines = products.flatMap((product, at) => {
+  const lines = products.flatMap((_, at) => {
     const own = errors?.[at]
-    const shown =
-      at === index ? [own?.styleNo].filter((each) => each !== undefined) : messagesOf(own)
+    const shown = [own?.styleNo, at === index ? undefined : own?.color].filter(
+      (each) => each !== undefined,
+    )
     return shown.length === 0 ? [] : [`${productName(at)}：${shown.join('，')}`]
   })
 
+  const tabs = (
+    <ProductTabList
+      addDisabled={products.length >= MAX_PRODUCTS}
+      errors={lines}
+      label="商品款号"
+      onAdd={add}
+    >
+      {products.map((product, at) => (
+        <EditorTab
+          active={at === index}
+          errors={errors?.[at]}
+          index={at}
+          key={product.key}
+          onRemove={multiple ? () => remove(product.key) : undefined}
+          onRenameCancel={() => onRenamingChange(null)}
+          onRenameConfirm={(styleNo) => confirmRename(product.key, styleNo)}
+          onRenameStart={() => {
+            onCurrentChange(product.key)
+            onRenamingChange(product.key)
+          }}
+          onSelect={() => onCurrentChange(product.key)}
+          product={product}
+          renaming={renaming === product.key}
+        />
+      ))}
+    </ProductTabList>
+  )
+
   return (
-    <section className="flex flex-col gap-3" data-products>
-      <FieldLabel required>商品信息</FieldLabel>
-      <ProductTabList
-        addDisabled={products.length >= MAX_PRODUCTS}
-        errors={lines}
-        label="商品款号"
-        onAdd={add}
-      >
-        {products.map((product, at) => (
-          <EditorTab
-            active={at === index}
-            error={messagesOf(errors?.[at]).join('，') || undefined}
-            index={at}
-            key={product.key}
-            onRemove={products.length > 1 ? () => remove(product.key) : undefined}
-            onRenameCancel={() => {
-              onRenamingChange(null)
-              if (product.styleNo.trim() === '' && products.length > 1) remove(product.key)
-            }}
-            onRenameConfirm={(styleNo) => confirmRename(product.key, styleNo)}
-            onRenameStart={() => onRenamingChange(product.key)}
-            onSelect={() => onCurrentChange(product.key)}
-            product={product}
-            renaming={renaming === product.key}
-            styleNoError={errors?.[at]?.styleNo}
-          />
-        ))}
-      </ProductTabList>
+    <section className="flex flex-col gap-2" data-products>
+      {/* 顶端对齐、标题与品牌一行占胶囊的高度：款号下面出错误提示时它们不跟着往下移 */}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="flex h-8 items-center">
+          <FieldLabel required>商品信息</FieldLabel>
+        </div>
+        {/* 按胶囊本身的宽度排：窄屏放不下时品牌换到下一行，不挤压胶囊 */}
+        {multiple ? null : <div className="min-w-0 flex-auto">{tabs}</div>}
+        <div
+          className={cn(
+            'flex h-8 min-w-0 items-center',
+            multiple ? 'flex-1' : 'ml-auto max-w-full',
+          )}
+        >
+          <ProductFacts brandName={brandName} ctName={ctName} />
+        </div>
+        {multiple ? <div className="min-w-0 basis-full">{tabs}</div> : null}
+      </div>
       {active === undefined ? null : (
-        <EditorWall
-          colorError={errors?.[index]?.color}
-          index={index}
-          // 换款时弹层与放大图都重来
-          key={active.key}
-          onChange={(patch) =>
+        <ActiveColor
+          error={errors?.[index]?.color}
+          label={`${productName(index)}的颜色`}
+          onChange={(color) =>
             onProductsChange((prev) =>
-              prev.map((each) => (each.key === active.key ? { ...each, ...patch } : each)),
+              prev.map((each) => (each.key === active.key ? { ...each, color } : each)),
             )
           }
-          product={active}
+          styleNo={active.styleNo}
+          value={active.color}
+        />
+      )}
+      {active === undefined ? null : (
+        <ProductImagesField
+          // 换款时弹层、筛选与放大图都重来
+          key={active.key}
+          label={`${productName(index)}的产品图`}
+          onChange={(imageUrls) =>
+            onProductsChange((prev) =>
+              prev.map((each) => (each.key === active.key ? { ...each, imageUrls } : each)),
+            )
+          }
           slot={slotOf(active.key)}
+          styleNo={active.styleNo}
+          urls={active.imageUrls}
         />
       )}
     </section>
   )
 }
 
+type ActiveColorProps = {
+  label: string
+  styleNo: string
+  value: string
+  error: string | undefined
+  onChange: (color: string) => void
+}
+
+/** 当前款的颜色：选项来自这一款的商品图；没填款号或查不到颜色时只能选「不限颜色」。 */
+function ActiveColor({ error, label, onChange, styleNo, value }: ActiveColorProps) {
+  const catalog = useCatalogImages(styleNo === '' ? null : styleNo)
+  const choices: ColorChoices =
+    styleNo === ''
+      ? { note: '填写款号后可选这款的颜色', options: [], status: 'ready' }
+      : catalog.isError
+        ? {
+            message: catalogReadError(catalog.error),
+            onRetry: () => void catalog.refetch(),
+            status: 'failed',
+          }
+        : catalog.isPending
+          ? { status: 'pending' }
+          : colorChoicesOf(colorOptionsOf(catalog.data))
+  return (
+    <ProductColorField
+      choices={choices}
+      error={error}
+      label={label}
+      onChange={onChange}
+      value={value}
+    />
+  )
+}
+
+const colorChoicesOf = (options: readonly StyleColorOption[]): ColorChoices =>
+  options.length === 0
+    ? { note: '商品库里没有这款的颜色', options, status: 'ready' }
+    : { options, status: 'ready' }
+
 type EditorTabProps = {
   product: ProductForm
   index: number
   active: boolean
-  error: string | undefined
-  styleNoError: string | undefined
+  errors: ProductErrors | undefined
   renaming: boolean
   onSelect: () => void
   onRenameStart: () => void
@@ -140,9 +214,10 @@ type EditorTabProps = {
   onRemove: (() => void) | undefined
 }
 
-/** 编辑时的胶囊：缩略图是第一张产品图，没有就用该款商品图里所选颜色的第一张。 */
-function EditorTab({ product, ...props }: EditorTabProps) {
+/** 编辑时的胶囊：缩略图是第一张产品图，没有就用该款商品图里的第一张。 */
+function EditorTab({ errors, product, ...props }: EditorTabProps) {
   const images = useCatalogImages(product.styleNo === '' ? null : product.styleNo).data ?? []
+  const messages = [errors?.styleNo, errors?.color].filter((each) => each !== undefined)
   return (
     <ProductTab
       active={props.active}
@@ -153,59 +228,13 @@ function EditorTab({ product, ...props }: EditorTabProps) {
         onRenameConfirm: props.onRenameConfirm,
         onRenameStart: props.onRenameStart,
         renaming: props.renaming,
-        styleNoError: props.styleNoError,
+        styleNoError: errors?.styleNo,
       }}
-      error={props.error}
+      error={messages.length === 0 ? undefined : messages.join('，')}
       index={props.index}
       onSelect={props.onSelect}
       styleNo={product.styleNo}
       thumbUrl={product.imageUrls[0] ?? defaultCoverOf(images, product.color)}
-    />
-  )
-}
-
-type EditorWallProps = {
-  product: ProductForm
-  index: number
-  colorError: string | undefined
-  slot: ProductImageSlot
-  onChange: (patch: Partial<ProductForm>) => void
-}
-
-function EditorWall({ colorError, index, onChange, product, slot }: EditorWallProps) {
-  const name = productName(index)
-  const styleNo = product.styleNo
-  const catalog = useCatalogImages(styleNo === '' ? null : styleNo)
-  const images = catalog.data ?? []
-  const { brandName, ctName } = useStyleLookup(styleNo)
-  const picker = usePickerMemory()
-  // 查不到款号、没配置或读取失败时颜色退化为输入框
-  const options =
-    styleNo === '' || catalog.isError ? [] : catalog.isPending ? null : colorOptionsOf(images)
-
-  return (
-    <ProductWall
-      details={
-        <>
-          <ProductFacts brandName={brandName} ctName={ctName} />
-          <ProductColorField
-            error={colorError}
-            label={`${name}的颜色`}
-            onChange={(color) => onChange({ color })}
-            options={options}
-            value={product.color}
-          />
-        </>
-      }
-      edit={{
-        onChange: (imageUrls) => onChange({ imageUrls }),
-        onPickerOpen: () => picker.reset(styleNo, product.color),
-        picker: <ProductImagePicker picker={picker} slot={slot} />,
-        slot,
-      }}
-      fallbackUrl={product.imageUrls.length > 0 ? null : defaultCoverOf(images, product.color)}
-      label={`${name}的产品图`}
-      urls={product.imageUrls}
     />
   )
 }

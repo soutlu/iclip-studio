@@ -719,26 +719,15 @@ describe('需求信息', () => {
     vi.restoreAllMocks()
   }
 
-  it('描述没被截断时没有「查看全文」；规格一行与参考链接照写', async () => {
+  it('描述没被截断时没有「查看全文」；规格一行照写，没有参考项时不显示参考视频', async () => {
     layOut(false)
     try {
-      await openPanel(
-        addMockTask('短描述', {
-          country: 'US',
-          description: '一句话的需求',
-          referenceUrls: ['https://example.com/ref'],
-        }),
-      )
+      await openPanel(addMockTask('短描述', { country: 'US', description: '一句话的需求' }))
       const brief = within(panel()).getByRole('region', { name: '需求信息' })
       expect(within(brief).getByText('一句话的需求')).toBeVisible()
       expect(within(brief).queryByRole('button', { name: '查看全文' })).toBeNull()
       expect(within(brief).getByText(/^美国 · /)).toBeVisible()
-      const links = within(brief).getByRole('list', { name: '参考链接' })
-      expect(within(links).getByRole('link', { name: 'https://example.com/ref' })).toHaveAttribute(
-        'target',
-        '_blank',
-      )
-      expect(within(links).getByRole('button', { name: '复制链接' })).toBeVisible()
+      expect(within(brief).queryByRole('list', { name: '参考视频' })).toBeNull()
     } finally {
       restore()
     }

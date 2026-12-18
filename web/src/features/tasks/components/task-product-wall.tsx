@@ -14,8 +14,8 @@ import type { ProductImageSlot } from './use-product-image-queue'
 export const TILE = 'relative aspect-square overflow-hidden rounded-md'
 const DASHED =
   'border border-dashed border-outline-variant text-on-surface-muted ui-state cursor-pointer ui-focus hover:border-outline hover:text-on-surface'
-// 悬停或键盘聚焦时出现；触屏和窄屏上常驻
-const REVEAL =
+/** 图上的小按钮组：悬停或键盘聚焦时出现；触屏和窄屏上常驻。弹窗里的产品图、参考视频共用。 */
+export const REVEAL =
   'opacity-0 transition-opacity ui-motion-s group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100 max-sm:opacity-100'
 
 type WallEdit = {
@@ -282,18 +282,22 @@ export function ProductFacts({
   )
 }
 
-function FileInput({
+/** 藏起来的选文件框，由别的按钮点开；`accept` 缺省是图片。 */
+export function FileInput({
+  accept = MEDIA_IMAGE_ACCEPT,
   fileRef,
   label,
   onFiles,
 }: {
+  accept?: string
   fileRef: RefObject<HTMLInputElement | null>
+  /** 读屏名是「上传」加上它。 */
   label: string
   onFiles: (files: File[]) => void
 }) {
   return (
     <input
-      accept={MEDIA_IMAGE_ACCEPT}
+      accept={accept}
       aria-label={`上传${label}`}
       className="hidden"
       multiple
@@ -364,7 +368,8 @@ export function FallbackCover({ url, withAdd }: { url: string; withAdd: boolean 
   )
 }
 
-function OverlayButton({
+/** 压在图上的小方按钮（设为首图、移除）；给了 `tooltip` 就带提示。 */
+export function OverlayButton({
   icon,
   label,
   onClick,

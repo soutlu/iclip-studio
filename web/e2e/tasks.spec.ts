@@ -85,28 +85,13 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
       .getByRole('radio', { name: 'Beige' })
       .click()
 
-    const add = editor.getByRole('button', { name: '添加第 1 款商品的产品图' })
-    const addBox = await add.boundingBox()
-    await add.click()
-    const picker = page.getByRole('dialog', { name: '添加第 1 款商品的产品图' })
-    await expect(picker.getByRole('textbox', { name: '款号' })).toHaveValue(STYLE_NO)
-    // 弹层贴着「+」：左边对齐，在它正下方或正上方（等打开动画结束再量）
-    await picker.evaluate((el) =>
-      Promise.all(el.getAnimations({ subtree: true }).map((each) => each.finished)),
-    )
-    const pickerBox = await picker.boundingBox()
-    expect(addBox).not.toBeNull()
-    expect(pickerBox).not.toBeNull()
-    if (addBox !== null && pickerBox !== null) {
-      expect(Math.abs(pickerBox.x - addBox.x)).toBeLessThan(2)
-      const below = pickerBox.y >= addBox.y + addBox.height - 1
-      const above = pickerBox.y + pickerBox.height <= addBox.y + 1
-      expect(below || above).toBe(true)
-    }
-    await picker.getByRole('button', { name: `${STYLE_NO}-1` }).click()
     const images = editor.getByRole('group', { name: '第 1 款商品的产品图' })
+    await images.getByRole('button', { name: '图库选图' }).click()
+    const picker = page.getByRole('dialog', { name: '从图库选第 1 款商品的产品图' })
+    await expect(picker.getByText(STYLE_NO, { exact: true })).toBeVisible()
+    await picker.getByRole('button', { name: `${STYLE_NO}-1` }).click()
     await expect(images.getByRole('button', { name: '查看第 1 款商品的产品图 1' })).toBeVisible()
-    // 第一张进来后「+」挪到了右侧，弹层还开着，可以接着选
+    // 第一张进来后入口挪到右侧一栏，弹层还开着，可以接着选
     await picker.getByRole('button', { name: `${STYLE_NO}-2` }).click()
     await expect(images.getByRole('button', { name: '查看第 1 款商品的产品图 2' })).toBeVisible()
     await expect(picker.getByRole('button', { name: `${STYLE_NO}-2` })).toHaveAttribute(

@@ -15,6 +15,7 @@ from iclip.domains.tasks.service import (
     Profiles,
     PublishedDeliveries,
     ReferenceTransfers,
+    StyleColors,
     StyleFacts,
     TaskService,
 )
@@ -45,13 +46,15 @@ def build_tasks_module(
     *,
     act_as: ActAs,
     styles: StyleFacts,
+    colors: StyleColors | None,
     profiles: Profiles,
     uploads: DeliveryUploads | None,
     published: PublishedDeliveries,
     reference_store: ReferenceVideoStore | None,
     reference_transfer: ReferenceTransferSetup | None,
 ) -> TasksModule:
-    """``styles`` 在提交时按款号带出品牌、CT 与封面；``profiles`` 按 id 批量取用户简介；``uploads`` 交付时
+    """``styles`` 在提交时按款号带出品牌、CT 与封面；``colors`` 在提交时按款号取商品库的颜色来校验各款颜色，
+    未配置商品图查询时为 None，不校验；``profiles`` 按 id 批量取用户简介；``uploads`` 交付时
     按上传 id 取本人的视频，没有对象存储时为 None，交付只收链接；``published`` 判定交付版本有没有正在发布或
     已发布的，有就不能撤回交付。
 
@@ -72,6 +75,7 @@ def build_tasks_module(
     service = TaskService(
         repo,
         styles=styles,
+        colors=colors,
         profiles=profiles,
         uploads=uploads,
         published=published,

@@ -39,6 +39,7 @@ from iclip.app.runtime_internal import RUNTIME_INTERNAL_PREFIX
 from iclip.config import RuntimeConfig
 from tests.helpers.app import RUNTIME_SERVICE_URL, TEST_CREDENTIAL_KEY
 from tests.helpers.media_probe import ScriptedProbe
+from tests.helpers.style_colors import FakeStyleColors
 
 RUNTIME_APP_KEY = "runtime-video-app-key-0123456789-abcdef"
 
@@ -146,8 +147,13 @@ def build_backed_app(
     runtime_requests: list[httpx.Request] | None = None,
     **options: Any,
 ) -> FastAPI:
-    """后端与运行时一起装起来；给了 ``runtime_requests`` 就把后端发给运行时的普通请求记进去。"""
+    """后端与运行时一起装起来；给了 ``runtime_requests`` 就把后端发给运行时的普通请求记进去。
+
+    需求单提交时的颜色默认由 ``FakeStyleColors`` 给出；要走配置里的商品图查询（或测未配置）时显式传
+    ``task_style_colors=None``。
+    """
     options.setdefault("media_probe", ScriptedProbe())
+    options.setdefault("task_style_colors", FakeStyleColors())
     to_server = LateASGITransport()
     runtime = create_app(
         runtime_settings(config, engine, skill_cache_dir=skill_cache_dir),

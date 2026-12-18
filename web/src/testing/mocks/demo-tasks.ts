@@ -11,6 +11,7 @@ import {
   mockDeliveryFileName,
   mockTaskUser,
   setMockStyleCover,
+  setMockTransfer,
   submitMockTask,
   type MockTask,
 } from './tasks'
@@ -28,6 +29,17 @@ type DemoVersion = {
   outcome?: 'accepted' | 'changes_requested' | 'withdrawn'
   feedback?: string
 }
+
+type DemoReference = {
+  url: string
+  transfer?:
+    | { status: 'ready'; seconds: number }
+    | { status: 'pending'; seconds: number }
+    | { status: 'failed'; error: string }
+}
+
+// 演示里正在转存的参考视频，单被单独读到之后过这么久转存好
+const DEMO_TRANSFER_MS = 6000
 
 // 演示需求描述很长的单：多段、带一个长链接
 const LONG_DESCRIPTION = [
@@ -57,6 +69,11 @@ type DemoTask = {
   >
   /** 挂到这张单上的已有对话，主人须是制作人。 */
   conversations?: readonly string[]
+  /**
+   * 参考项：不写 `transfer` 的是普通链接；`ready` 已转存（存的是演示视频），`pending` 在单被单独读到之后几秒
+   * 转存好，`failed` 写着失败原因、可以重试。
+   */
+  references?: readonly DemoReference[]
   /** 各版交付，按版本号升序；需求单的状态与最后一版的结论对得上。 */
   versions?: readonly DemoVersion[]
   /** 验收通过的那一版发布到 TikTok 的情况，见 `seedDemoPublication`。 */
@@ -68,11 +85,27 @@ const DEMO_TASKS: readonly DemoTask[] = [
     status: 'producing',
     creator: 'governor',
     producer: 'me',
-    products: [{ styleNo: 'SBLS2407M', color: 'Black', image: loafersImage }],
+    products: [{ styleNo: 'SBLS2407M', color: '不限颜色', image: loafersImage }],
     due: 3,
     description: '复刻参考片的运镜和光线，以开箱、皮革细节与上脚展示突出乐福鞋的轻便和质感。',
     fields: { platform: 'TikTok', durationSeconds: 15 },
     conversations: ['乐福鞋 · 完全复刻'],
+    // 参考项的四种情况都在这张单上：测试用户是制作人，可以重试
+    references: [
+      {
+        url: 'https://www.tiktok.com/@loafer.daily/video/7400000000000000001',
+        transfer: { status: 'ready', seconds: 15 },
+      },
+      {
+        url: 'https://www.instagram.com/reel/C9demoReel01/',
+        transfer: { status: 'pending', seconds: 12 },
+      },
+      {
+        url: 'https://www.tiktok.com/@loafer.daily/video/7400000000000000002',
+        transfer: { status: 'failed', error: '链接已失效或不是视频' },
+      },
+      { url: 'https://drive.example.com/share/loafer-moodboard' },
+    ],
     // 待修改：两版都被提了修改意见
     versions: [
       {
@@ -119,7 +152,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     status: 'delivered',
     creator: 'me',
     producer: 'governor',
-    products: [{ styleNo: 'NMUMHB2505', color: 'Grey', image: backpackImage }],
+    products: [{ styleNo: 'NMUMHB2505', color: '不限颜色', image: backpackImage }],
     due: 1,
     description: '秋冬企划样片，先出门店陈列参考，再出 20 秒竖屏成片。',
     fields: { platform: 'TikTok', durationSeconds: 20 },
@@ -172,7 +205,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     products: [
       { styleNo: 'SDLS26012W', color: 'Black', image: apparelImage },
       { styleNo: 'SDFA24014W', color: 'Beige', image: apparelImage },
-      { styleNo: 'NMUMHB2505', color: 'Olive' },
+      { styleNo: 'NMUMHB2505', color: '不限颜色' },
     ],
     due: 5,
     description: '三款合拍一条穿搭合集，每款各占一段，结尾放全家福。',
@@ -183,7 +216,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     status: 'accepted',
     creator: 'me',
     producer: 'governor',
-    products: [{ styleNo: 'SBLS2407M', color: 'Tan', image: loafersImage }],
+    products: [{ styleNo: 'SBLS2407M', color: '不限颜色', image: loafersImage }],
     due: 4,
     description: '浅棕色乐福鞋的通勤穿搭短片。',
     fields: { platform: 'TikTok', country: 'CA', durationSeconds: 15 },
@@ -239,19 +272,19 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '商务鞋款的场景短片，办公室与通勤两个场景。',
     fields: { platform: 'Amazon', country: 'FR' },
   },
-  { status: 'draft', creator: 'me', products: [{ styleNo: 'SDLS26012W', color: '' }] },
+  { status: 'draft', creator: 'me', products: [{ styleNo: 'SDLS26012W', color: 'Beige' }] },
   {
     status: 'draft',
     creator: 'me',
     products: [
-      { styleNo: 'NMUMHB2505', color: 'Black', image: backpackImage },
+      { styleNo: 'NMUMHB2505', color: '不限颜色', image: backpackImage },
       { styleNo: 'DWUMSB2520', color: '' },
     ],
     due: 9,
     description: '户外系列的组合短片，还在整理参考。',
     fields: { platform: 'TikTok' },
   },
-  { status: 'draft', creator: 'governor', products: [{ styleNo: 'SBLS2407M', color: 'Black' }] },
+  { status: 'draft', creator: 'governor', products: [{ styleNo: 'SBLS2407M', color: '不限颜色' }] },
   // 测试用户既不是下单人也不是制作人的已交付单；排在最后，不改前面各单的编号
   {
     status: 'delivered',
@@ -358,12 +391,24 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
         imageUrls: item.image === undefined ? [] : [absolute(item.image)],
         styleNo: item.styleNo,
       })),
+      referenceUrls: (demo.references ?? []).map((reference) => reference.url),
       status: 'draft',
       submittedAt: null,
       updatedAt: createdAt.toISOString(),
       ...demo.fields,
     })
     task.title = null
+    for (const { transfer, url } of demo.references ?? []) {
+      if (transfer === undefined) continue
+      setMockTransfer(task, url, {
+        durationMs: transfer.status === 'failed' ? null : transfer.seconds * 1000,
+        error: transfer.status === 'failed' ? transfer.error : null,
+        sizeBytes: null,
+        status: transfer.status,
+        storedUrl: absolute(sampleVideoUrl),
+        ...(transfer.status === 'pending' ? { settleAfterMs: DEMO_TRANSFER_MS } : {}),
+      })
+    }
     if (demo.status === 'draft') continue
 
     submitMockTask(task, createdAt)

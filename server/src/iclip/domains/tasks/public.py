@@ -22,6 +22,8 @@ from iclip.domains.tasks.service import (
     AttachVerdict,
     DeliveryUploads,
     PublishedDeliveries,
+    StyleColors,
+    StyleColorsUnavailable,
     TaskService,
 )
 
@@ -38,6 +40,8 @@ __all__ = [
     "ReferenceTransferFailed",
     "ReferenceVideoSource",
     "ReferenceVideoStore",
+    "StyleColors",
+    "StyleColorsUnavailable",
     "Task",
     "TaskBrand",
     "TaskCt",
