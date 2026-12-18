@@ -6,7 +6,6 @@ export const MAX_PRODUCTS = 20
 export const MAX_PRODUCT_IMAGES = 16
 export const MAX_REFERENCE_URLS = 16
 export const MAX_STYLE_NO_CHARS = 64
-export const MAX_COLOR_CHARS = 50
 export const MAX_DESCRIPTION_CHARS = 4000
 export const MAX_PLATFORM_CHARS = 60
 export const MAX_URL_CHARS = 2000
@@ -183,7 +182,7 @@ export const referenceLinkError = (
 
 /**
  * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求每款有颜色、描述非空、期望交付日已填且不早于今天。
- * 全部通过返回 null。`today` 是北京时间的今天，`YYYY-MM-DD`。
+ * 颜色是否是这款商品库里的颜色由后端在提交时校验。全部通过返回 null。`today` 是北京时间的今天，`YYYY-MM-DD`。
  */
 export const validateTaskForm = (
   form: TaskForm,
@@ -202,7 +201,7 @@ export const validateTaskForm = (
           : first < index
             ? { styleNo: `与第 ${first + 1} 款商品的款号重复` }
             : {}),
-        ...(submit && item.color.trim() === '' ? { color: '请选择或填写颜色' } : {}),
+        ...(submit && item.color.trim() === '' ? { color: '请选择颜色' } : {}),
       }
     }),
   }

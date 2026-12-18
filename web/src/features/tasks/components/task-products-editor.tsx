@@ -1,8 +1,13 @@
 import { cn } from '@/shared/lib/utils'
-import { colorOptionsOf, useCatalogImages } from '@/shared/style-images'
+import {
+  catalogReadError,
+  colorOptionsOf,
+  type StyleColorOption,
+  useCatalogImages,
+} from '@/shared/style-images'
 import { emptyProduct, MAX_PRODUCTS, type ProductForm, type TaskFormErrors } from '../task-form'
 import { FieldLabel } from './task-field-controls'
-import { ProductColorField } from './task-product-color'
+import { type ColorChoices, ProductColorField } from './task-product-color'
 import { ProductImagesField } from './task-product-images'
 import { ProductTab, ProductTabList } from './task-product-tabs'
 import { ProductFacts } from './task-product-wall'
@@ -164,21 +169,36 @@ type ActiveColorProps = {
   onChange: (color: string) => void
 }
 
-/** 当前款的颜色：选项来自这一款的商品图；查不到款号、没配置或读取失败时退化为输入框。 */
+/** 当前款的颜色：选项来自这一款的商品图；没填款号或查不到颜色时只能选「不限颜色」。 */
 function ActiveColor({ error, label, onChange, styleNo, value }: ActiveColorProps) {
   const catalog = useCatalogImages(styleNo === '' ? null : styleNo)
-  const options =
-    styleNo === '' || catalog.isError ? [] : catalog.isPending ? null : colorOptionsOf(catalog.data)
+  const choices: ColorChoices =
+    styleNo === ''
+      ? { note: '填写款号后可选这款的颜色', options: [], status: 'ready' }
+      : catalog.isError
+        ? {
+            message: catalogReadError(catalog.error),
+            onRetry: () => void catalog.refetch(),
+            status: 'failed',
+          }
+        : catalog.isPending
+          ? { status: 'pending' }
+          : colorChoicesOf(colorOptionsOf(catalog.data))
   return (
     <ProductColorField
+      choices={choices}
       error={error}
       label={label}
       onChange={onChange}
-      options={options}
       value={value}
     />
   )
 }
+
+const colorChoicesOf = (options: readonly StyleColorOption[]): ColorChoices =>
+  options.length === 0
+    ? { note: '商品库里没有这款的颜色', options, status: 'ready' }
+    : { options, status: 'ready' }
 
 type EditorTabProps = {
   product: ProductForm

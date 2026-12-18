@@ -85,13 +85,10 @@ const pickDeadline = async (user: User) => {
   return `${nextYear}-${String(nextMonth).padStart(2, '0')}-15`
 }
 
-// 商品图库里没有 SBLS2407M，颜色是输入框
+// 演示商品库里 SDLS26012W 有 BEIGE 与 OLIVE 两种颜色
 const fillComplete = async (user: User) => {
-  await user.type(textbox('第 1 款商品的款号'), 'sbls2407m{Enter}')
-  await user.type(
-    await within(dialog()).findByRole('textbox', { name: '第 1 款商品的颜色' }),
-    'Black',
-  )
+  await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
+  await user.click(await within(dialog()).findByRole('radio', { name: 'Beige' }))
   await user.type(textbox('需求描述'), '展示鞋面质感')
   return pickDeadline(user)
 }
@@ -169,7 +166,7 @@ describe('新建需求单弹窗', () => {
     expect(await bodyOf(sent, 0)).toMatchObject({
       deadline,
       description: '展示鞋面质感',
-      products: [{ color: 'Black', imageUrls: [], styleNo: 'SBLS2407M' }],
+      products: [{ color: 'BEIGE', imageUrls: [], styleNo: 'SDLS26012W' }],
     })
     expect(mockTasks.map((task) => task.status)).toEqual(['submitted'])
   })
@@ -210,14 +207,14 @@ describe('新建需求单弹窗', () => {
     const sent = recordWrites()
     const user = await setup()
     await user.type(textbox('第 1 款商品的款号'), 'SBLS2407M{Enter}')
-    await within(dialog()).findByRole('textbox', { name: '第 1 款商品的颜色' })
+    const colors = await within(dialog()).findByRole('radiogroup', { name: '第 1 款商品的颜色' })
     await submit(user)
 
     // 胶囊上另有一份给读屏的说明，这里看颜色下面那行
-    expect(within(dialog()).getByText('请选择或填写颜色', { selector: 'p' })).toBeVisible()
+    expect(within(dialog()).getByText('请选择颜色', { selector: 'p' })).toBeVisible()
     expect(within(dialog()).getByText('请填写需求描述')).toBeVisible()
     expect(within(dialog()).getByText('请选择期望交付日期')).toBeVisible()
-    await waitFor(() => expect(textbox('第 1 款商品的颜色')).toHaveFocus())
+    await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
 
     await user.click(screen.getByRole('button', { name: '添加款号' }))
     await user.type(textbox('第 2 款商品的款号'), ' sbls2407m{Enter}')
@@ -451,5 +448,24 @@ describe('继续编辑草稿', () => {
       products: [{ color: 'Black', imageUrls: ['https://cdn.test/a.png'], styleNo: 'SDKB2307W' }],
       referenceUrls: ['https://example.com/ref'],
     })
+  })
+
+  it('已存的颜色不在商品库里：提示重新选择；照样提交时后端拒并列出可选颜色，重选后能提交', async () => {
+    const product = { brand: null, color: 'Red', coverUrl: null, ct: null, imageUrls: [] }
+    const draft = draftOf({ products: [{ ...product, styleNo: 'SDKB2307W' }] })
+    const user = await setup(draft)
+    const editor = dialog('编辑草稿')
+    const colors = await within(editor).findByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(await within(colors).findByRole('radio', { name: 'Brown' })).not.toBeChecked()
+    expect(within(editor).getByText('请重新选择颜色')).toBeVisible()
+
+    await submit(user)
+    expect(await within(editor).findByRole('alert')).toHaveTextContent(
+      '第 1 款商品 SDKB2307W 没有颜色「Red」，可选颜色：BLACK、BROWN、不限颜色',
+    )
+    await user.click(within(colors).getByRole('radio', { name: 'Brown' }))
+    await submit(user)
+    await closed('编辑草稿')
+    expect(mockTasks.find((task) => task.id === draft.id)?.status).toBe('submitted')
   })
 })

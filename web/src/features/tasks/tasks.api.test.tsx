@@ -35,7 +35,8 @@ const body = (overrides: Partial<TaskCreateIn> = {}) => ({
   deliveryType: 'finished_video' as const,
   description: '展示鞋面材质',
   productionMethod: 'ai' as const,
-  products: [{ color: 'Black', imageUrls: ['https://example.com/a.jpg'], styleNo: 'sbls2407m' }],
+  // 演示商品库里没有 SBLS2407M，颜色只能是「不限颜色」
+  products: [{ color: '不限颜色', imageUrls: ['https://example.com/a.jpg'], styleNo: 'sbls2407m' }],
   ...overrides,
 })
 

@@ -108,8 +108,7 @@ class TaskProductIn(CamelModel):
 
 
 class TaskDraftIn(CamelModel):
-    """需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全，颜色须是商品库里
-    这款的颜色或「不限颜色」。"""
+    """需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。"""
 
     products: Annotated[list[TaskProductIn], Field(min_length=1, max_length=MAX_PRODUCTS)]
     delivery_type: DeliveryType

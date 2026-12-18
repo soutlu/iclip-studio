@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from '@/shared/ui/toast'
@@ -170,7 +170,7 @@ describe('款号', () => {
 
   it('提交时别的款没填款号：切到那一款、标出错误并聚焦输入框，不发请求', async () => {
     const sent = recordWrites()
-    const user = await setup(draftOf([product('SBLS2407M', 'Black'), product('', 'Black')]))
+    const user = await setup(draftOf([product('SBLS2407M', '不限颜色'), product('', '不限颜色')]))
     expect(tab('SBLS2407M')).toHaveAttribute('aria-current', 'true')
     await user.click(screen.getByRole('button', { name: '提交需求' }))
 
@@ -200,34 +200,71 @@ describe('颜色', () => {
     expect((await productsSaved(sent))[0]?.color).toBe('KHAKI')
   })
 
-  it('图库查不到时是输入框', async () => {
-    await setup(draftOf([product('SBLS2407M', 'Black')]))
-    expect(await screen.findByRole('textbox', { name: '第 1 款商品的颜色' })).toHaveValue('Black')
-    expect(screen.queryByRole('radiogroup', { name: '第 1 款商品的颜色' })).toBeNull()
+  it('商品库里没有这款的颜色时只能选「不限颜色」，没有输入框', async () => {
+    const sent = recordWrites()
+    const user = await setup(draftOf([product('SBLS2407M')]))
+    const colors = await screen.findByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(optionsOf(colors)).toEqual(['不限颜色'])
+    expect(screen.getByText('商品库里没有这款的颜色')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '第 1 款商品的颜色' })).toBeNull()
+    await user.click(within(colors).getByRole('radio', { name: '不限颜色' }))
+    await saveDraft(user)
+    await closed()
+    expect((await productsSaved(sent))[0]?.color).toBe('不限颜色')
   })
 
-  it('已存的 Beige 对上图库的 BEIGE 显示为选中，存回去仍是 Beige；对不上的另成一项选中', async () => {
+  it('颜色读不到时给原因与「重试」，仍可选「不限颜色」；重试读到后列出颜色', async () => {
+    server.use(
+      http.get(
+        '*/api/catalog-images',
+        () => HttpResponse.json({ detail: '商品图读取失败' }, { status: 502 }),
+        { once: true },
+      ),
+    )
+    const user = await setup(draftOf([product('DEMO-02')]))
+    expect(await screen.findByRole('alert')).toHaveTextContent('商品图读取失败')
+    const colors = screen.getByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(optionsOf(colors)).toEqual(['不限颜色'])
+    await user.click(within(colors).getByRole('radio', { name: '不限颜色' }))
+    expect(within(colors).getByRole('radio', { name: '不限颜色' })).toBeChecked()
+
+    // 重试时先回到读取中的骨架，读到后重新列出
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('radio', { name: 'Khaki' })).toBeVisible()
+    const loaded = screen.getByRole('radiogroup', { name: '第 1 款商品的颜色' })
+    expect(optionsOf(loaded)).toEqual(['Black', 'Khaki', 'Navy', '不限颜色'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(within(loaded).getByRole('radio', { name: '不限颜色' })).toBeChecked()
+  })
+
+  it('已存的 Beige 对上图库的 BEIGE 显示为选中，存回去仍是 Beige；对不上的不选中并提示重新选择', async () => {
     const sent = recordWrites()
     const user = await setup(draftOf([product('SDLS26012W', 'Beige'), product('DEMO-01', 'Red')]))
     expect(await screen.findByRole('radio', { name: 'Beige' })).toBeChecked()
+    expect(screen.queryByText('请重新选择颜色')).toBeNull()
 
     await user.click(tab('DEMO-01'))
     const colors = await screen.findByRole('radiogroup', { name: '第 2 款商品的颜色' })
-    expect(optionsOf(colors)).toEqual(['Black', 'Red', '不限颜色'])
-    expect(within(colors).getByRole('radio', { name: 'Red' })).toBeChecked()
+    expect(optionsOf(colors)).toEqual(['Black', '不限颜色'])
+    expect(within(colors).queryByRole('radio', { checked: true })).toBeNull()
+    expect(colors).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('请重新选择颜色')).toBeVisible()
+
+    await user.click(within(colors).getByRole('radio', { name: 'Black' }))
+    expect(screen.queryByText('请重新选择颜色')).toBeNull()
     await saveDraft(user)
     await closed()
-    expect((await productsSaved(sent)).map((each) => each.color)).toEqual(['Beige', 'Red'])
+    expect((await productsSaved(sent)).map((each) => each.color)).toEqual(['Beige', 'BLACK'])
   })
 
-  it('提交时别的款缺颜色：切到那一款、标出错误并聚焦颜色，不发请求', async () => {
+  it('不选颜色不能提交：切到缺颜色的那一款、标出错误并聚焦颜色，不发请求', async () => {
     const sent = recordWrites()
-    const user = await setup(draftOf([product('SBLS2407M', 'Black'), product('DEMO-01')]))
+    const user = await setup(draftOf([product('SBLS2407M', '不限颜色'), product('DEMO-01')]))
     expect(tab('SBLS2407M')).toHaveAttribute('aria-current', 'true')
     await user.click(screen.getByRole('button', { name: '提交需求' }))
 
     await waitFor(() => expect(tab('DEMO-01')).toHaveAttribute('aria-current', 'true'))
-    expect(tab('DEMO-01')).toHaveAccessibleDescription('请选择或填写颜色')
+    expect(tab('DEMO-01')).toHaveAccessibleDescription('请选择颜色')
     const colors = await screen.findByRole('radiogroup', { name: '第 2 款商品的颜色' })
     expect(colors).toHaveAttribute('aria-invalid', 'true')
     await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
