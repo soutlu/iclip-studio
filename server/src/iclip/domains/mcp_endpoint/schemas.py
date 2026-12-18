@@ -31,6 +31,7 @@ class TaskSummary(BaseModel):
     number: int
     title: str | None
     status: str
+    stage: str
     deadline: date | None
     created_at: datetime
 
@@ -52,7 +53,7 @@ class NewProduct(BaseModel):
 class CreatedTask(BaseModel):
     id: uuid.UUID
     number: int
-    title: str | None
+    title: str
     status: str
 
 
@@ -84,6 +85,7 @@ class TaskDetail(BaseModel):
     number: int
     title: str | None
     status: str
+    stage: str
     creator: str
     producer: str | None
     products: list[TaskProductDetail]

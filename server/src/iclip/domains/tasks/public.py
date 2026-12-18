@@ -12,6 +12,7 @@ from iclip.domains.tasks.models import (
     TaskBrand,
     TaskCt,
     TaskDelivery,
+    TaskStage,
     TaskStatus,
     UploadedVideo,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "TaskDraftIn",
     "TaskFilter",
     "TaskService",
+    "TaskStage",
     "TaskStatus",
     "UploadedVideo",
 ]
