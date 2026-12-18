@@ -18,6 +18,7 @@ import { InlineAlert } from '@/shared/ui/inline-alert'
 import { videoMetaText } from '@/shared/ui/media-preview'
 import { toast } from '@/shared/ui/toast'
 import { HTTP_URL_ERROR, isHttpUrl } from '../task-form'
+import { versionLabel } from '../task-labels'
 import { useDeliverTask, type Task } from '../tasks.api'
 import { DeliveryThumb } from './task-delivery-videos'
 import { FieldError, FieldLabel } from './task-field-controls'
@@ -133,7 +134,9 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
             <span className="mr-3 tabular-nums">#{task.number}</span>
             {task.title}
           </p>
-          <p className="text-body-sm font-medium text-on-surface">本次交付为 V{version}</p>
+          <p className="text-body-sm font-medium text-on-surface">
+            本次交付为{versionLabel(version)}
+          </p>
         </div>
         <div className="flex flex-col gap-2" {...drop.dragHandlers}>
           <FieldLabel>视频</FieldLabel>

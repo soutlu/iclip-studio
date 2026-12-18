@@ -1,24 +1,27 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import type { IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
+import { toast } from '@/shared/ui/toast'
 import type { TaskCreationStarter } from '../task-creation'
-import { TASK_SCOPE_LABELS, type TaskDetailTab } from '../task-labels'
+import { TASK_SCOPE_LABELS } from '../task-labels'
 import {
   DEFAULT_TASK_LIST,
+  isTaskMissing,
   taskFilterCount,
+  useTask,
   useTaskCounts,
   useTaskList,
   type TaskCounts,
   type TaskListQuery,
   type TaskScope,
 } from '../tasks.api'
-import { TaskDetail } from './task-detail'
 import { TaskEditorDialog } from './task-editor-dialog'
 import { TaskList } from './task-list'
 import { TaskListToolbar } from './task-list-toolbar'
+import { TaskPanel } from './task-panel'
 
 const TABS = [
   'all',
@@ -35,39 +38,45 @@ const VIEWS = [
   { scope: 'deliveries', icon: 'download' },
 ] as const satisfies readonly { scope: TaskScope; icon: IconName }[]
 
-/** 打开着的那张单和它的页签。 */
-export type TaskDetailState = { taskId: string; tab: TaskDetailTab }
-
 type TasksRouteProps = {
   list: TaskListQuery
   onListChange: (next: TaskListQuery) => void
-  /** 从列表打开一张单。 */
-  onOpenTask: (taskId: string) => void
-  detail: TaskDetailState | null
-  /** 详情里换单、换页签或关掉（null）。 */
-  onDetailChange: (next: TaskDetailState | null) => void
+  /** 展开着的那张单，没有为 null。 */
+  expanded: string | null
+  /** 展开另一张或收起（null）；`replace` 时不另记一条历史。 */
+  onExpandedChange: (taskId: string | null, options?: { replace?: boolean }) => void
   creation: TaskCreationStarter
-  /** 「关联对话」页签的内容，由路由层给。 */
+  /** 「关联对话」弹窗的内容，由路由层给。 */
   relatedContent: (taskId: string) => ReactNode
 }
 
 export function TasksRoute({
   creation,
-  detail,
+  expanded,
   list,
-  onDetailChange,
+  onExpandedChange,
   onListChange,
-  onOpenTask,
   relatedContent,
 }: TasksRouteProps) {
   const scrollRef = useRef<HTMLElement>(null)
   const getScrollElement = useCallback(() => scrollRef.current, [])
   const counts = useTaskCounts()
   const query = useTaskList(list)
-  // 上一条 / 下一条按列表已加载的顺序走；单不在已加载的列表里时两头都不能走
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? []
-  const at = detail === null ? -1 : loaded.findIndex((task) => task.id === detail.taskId)
-  const neighbor = (offset: number) => (at < 0 ? null : (loaded[at + offset]?.id ?? null))
+  const listed = expanded === null ? undefined : loaded.find((task) => task.id === expanded)
+  // 删掉的草稿不再读：收起前的重渲染会把已移除的缓存重新读一遍，拿到 404
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set())
+  const active = expanded !== null && !deleted.has(expanded) ? expanded : null
+  // 展开的单单独读一份；不在当前列表里（别的范围、被筛掉、还没翻到）的就靠它置顶显示
+  const detail = useTask(active, listed)
+  const missing = active !== null && detail.isError && isTaskMissing(detail.error)
+  const collapse = useEffectEvent(() => onExpandedChange(null, { replace: true }))
+  useEffect(() => {
+    if (!missing) return
+    toast.error('需求单不存在或无权查看')
+    collapse()
+  }, [missing])
+  const [reveal, setReveal] = useState<string | null>(null)
   // 查看者只读：不建单，也没有草稿和收到的交付
   const canWrite = hasPermission(useUser().data, PERMISSION.tasksWrite)
   const [creating, setCreating] = useState(false)
@@ -81,15 +90,7 @@ export function TasksRoute({
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
-      {/* 详情盖在列表上面，列表不卸载：返回时页签、筛选与滚动位置都还在 */}
-      <div
-        aria-hidden={detail === null ? undefined : true}
-        className={cn(
-          '@container/page mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-4 pt-12 sm:px-(--layout-list-page-gutter)',
-          detail !== null && 'invisible',
-        )}
-        inert={detail !== null}
-      >
+      <div className="@container/page mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-4 pt-12 sm:px-(--layout-list-page-gutter)">
         <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pb-4">
           <h1 className="text-headline-lg font-semibold text-on-surface">
             {inView ? TASK_SCOPE_LABELS[list.scope] : '需求单'}
@@ -165,32 +166,40 @@ export function TasksRoute({
           ref={scrollRef}
         >
           <TaskList
+            expanded={
+              active === null
+                ? null
+                : { pinned: listed === undefined, task: detail.data ?? listed, taskId: active }
+            }
             getScrollElement={getScrollElement}
             onClearFilters={
               filtered
                 ? () => onListChange({ ...DEFAULT_TASK_LIST, scope: list.scope, sort: list.sort })
                 : null
             }
-            onOpen={onOpenTask}
+            onReveal={(taskId) => {
+              setReveal(taskId)
+              if (taskId !== expanded) onExpandedChange(taskId)
+            }}
+            onToggle={(taskId) => onExpandedChange(taskId === expanded ? null : taskId)}
             query={query}
+            renderPanel={(task) => (
+              <TaskPanel
+                creation={creation}
+                onDeleted={() => {
+                  setDeleted((prev) => new Set(prev).add(task.id))
+                  onExpandedChange(null, { replace: true })
+                }}
+                onRevealed={() => setReveal(null)}
+                relatedContent={relatedContent}
+                revealActions={reveal === task.id}
+                task={task}
+              />
+            )}
             scope={list.scope}
           />
         </section>
       </div>
-      {detail === null ? null : (
-        <TaskDetail
-          creation={creation}
-          listed={at < 0 ? undefined : loaded[at]}
-          nextId={neighbor(1)}
-          onClose={() => onDetailChange(null)}
-          onStep={(taskId) => onDetailChange({ ...detail, taskId })}
-          onTabChange={(tab) => onDetailChange({ ...detail, tab })}
-          previousId={neighbor(-1)}
-          relatedContent={relatedContent}
-          tab={detail.tab}
-          taskId={detail.taskId}
-        />
-      )}
       {canWrite ? <TaskEditorDialog onOpenChange={setCreating} open={creating} /> : null}
     </main>
   )

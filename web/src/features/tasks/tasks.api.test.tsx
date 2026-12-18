@@ -86,11 +86,10 @@ function Harness() {
     <>
       <TasksRoute
         creation={noCreation}
-        detail={null}
+        expanded={null}
         list={list}
-        onDetailChange={() => {}}
+        onExpandedChange={() => {}}
         onListChange={setList}
-        onOpenTask={() => {}}
         relatedContent={() => null}
       />
       {Object.entries(actions).map(([label, run]) => (

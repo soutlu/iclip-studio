@@ -1,14 +1,15 @@
 export {
   PublicationDataBrief,
   PublicationDataFull,
+  PublicationLink,
   PublicationPanel,
-  PublicationRowDetails,
   PublicationStatusLine,
 } from './publication-details'
 export { compactCount, countText, momentLabel, platformLabel } from './publication-format'
 export {
   WITHDRAW_BLOCKED,
   blocksWithdrawal,
+  refreshPublications,
   useCancelPublication,
   usePublicationsByDeliveries,
   usePublish,

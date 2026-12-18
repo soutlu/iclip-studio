@@ -1,20 +1,12 @@
 import { useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
-import { useFilterBar } from '@/shared/ui/filter-bar'
-import { FilterPopup } from '@/shared/ui/filter-bar/filter-bar'
 import {
-  FILTER_ROW_CLASS,
-  FilterOptionContent,
+  FilterPopup,
+  MultiPickerList,
+  useFilterBar,
   type FilterOption,
-} from '@/shared/ui/filter-bar/filter-option'
-import {
-  SearchListInput,
-  SearchListOptions,
-  SearchListRoot,
-  SearchListStatus,
-} from '@/shared/ui/search-list'
+} from '@/shared/ui/filter-bar'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
 import { TASK_STAGE_LABELS } from '../task-labels'
 import {
@@ -38,6 +30,9 @@ const CATEGORY_LABELS = {
 
 // 已选的项因别的条件不在返回里、又没在本页见过时的名字；CT 的代码本身就是名字
 const FALLBACK_LABELS = { brand: '已选品牌', requester: '已选下单人' } as const
+
+// 面板里上有类别页签、下有条数与重置，列表比单个筛选弹层矮一些
+const LIST_HEIGHT = 'max-h-[min(320px,45vh)]'
 
 type Props = {
   list: TaskListQuery
@@ -205,27 +200,18 @@ function FilterPanel({
         </TabsList>
         {categories.map((kind) => (
           <TabsContent key={kind} value={kind}>
-            {kind === 'brand' || kind === 'ct' ? (
-              <SearchableChoices
-                error={error}
-                noun={CATEGORY_LABELS[kind]}
-                onRetry={() => void options.refetch()}
-                onToggle={(id) => toggle(kind, id)}
-                options={choicesOf(kind)}
-                pending={options.isPending}
-                value={selectedOf(list, kind)}
-              />
-            ) : (
-              <CheckChoices
-                error={error}
-                noun={CATEGORY_LABELS[kind]}
-                onRetry={() => void options.refetch()}
-                onToggle={(id) => toggle(kind, id)}
-                options={choicesOf(kind)}
-                pending={options.isPending}
-                value={selectedOf(list, kind)}
-              />
-            )}
+            <MultiPickerList
+              error={error}
+              isPending={options.isPending}
+              listClassName={LIST_HEIGHT}
+              noun={CATEGORY_LABELS[kind]}
+              onRetry={() => void options.refetch()}
+              onToggle={(id) => toggle(kind, id)}
+              options={choicesOf(kind)}
+              // 品牌与 CT 项多，带搜索；按名字搜，CT 的名字里含代码
+              searchable={kind === 'brand' || kind === 'ct'}
+              value={selectedOf(list, kind)}
+            />
           </TabsContent>
         ))}
       </TabsRoot>
@@ -244,90 +230,6 @@ function FilterPanel({
           重置
         </Button>
       </footer>
-    </div>
-  )
-}
-
-type ChoicesProps = {
-  noun: string
-  options: readonly FilterOption[]
-  value: readonly string[]
-  onToggle: (id: string) => void
-  pending: boolean
-  error: string | undefined
-  onRetry: () => void
-}
-
-/** 品牌与 CT 项多，带搜索；按名字搜，CT 的名字里含代码。 */
-function SearchableChoices({
-  noun,
-  options,
-  value,
-  onToggle,
-  pending,
-  error,
-  onRetry,
-}: ChoicesProps) {
-  return (
-    <SearchListRoot
-      className="p-1.5"
-      error={error}
-      onSelect={onToggle}
-      options={options}
-      pending={pending}
-      value={value}
-    >
-      <SearchListInput label={`搜索${noun}`} />
-      <SearchListOptions
-        className="max-h-[min(320px,45vh)]"
-        label={noun}
-        renderOption={(option, { selected }) => (
-          <FilterOptionContent
-            option={options.find((each) => each.id === option.id) ?? option}
-            selected={selected}
-          />
-        )}
-      />
-      <SearchListStatus label={noun} onRetry={onRetry} />
-    </SearchListRoot>
-  )
-}
-
-function CheckChoices({ noun, options, value, onToggle, pending, error, onRetry }: ChoicesProps) {
-  const status = pending
-    ? `正在加载${noun}…`
-    : (error ?? (options.length === 0 ? `暂无可选${noun}` : null))
-  return (
-    <div
-      aria-label={noun}
-      className="flex max-h-[min(360px,50vh)] flex-col overflow-y-auto overscroll-contain p-1.5"
-      role="group"
-    >
-      {options.map((option) => {
-        const selected = value.includes(option.id)
-        return (
-          <button
-            aria-checked={selected}
-            className={cn(FILTER_ROW_CLASS, selected && 'bg-state-active')}
-            key={option.id}
-            onClick={() => onToggle(option.id)}
-            role="checkbox"
-            type="button"
-          >
-            <FilterOptionContent option={option} selected={selected} />
-          </button>
-        )
-      })}
-      {status === null ? null : (
-        <div className="px-3 py-5 text-center text-body-sm" role="status">
-          <p className={error === undefined ? 'text-on-surface-variant' : 'text-error'}>{status}</p>
-          {error === undefined ? null : (
-            <Button className="mt-2" onClick={onRetry} size="md" variant="ghost">
-              重新加载
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   )
 }

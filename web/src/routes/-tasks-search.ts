@@ -4,14 +4,12 @@ import {
   TASK_FILTER_STAGES,
   TASK_SORTS,
   withScopeFilters,
-  type TaskDetailState,
-  type TaskDetailTab,
   type TaskListQuery,
 } from '@/features/tasks'
 
 /**
  * 需求单页的地址参数：`scope` 是六个页签（全部不写），`view` 是草稿箱与收到的交付，`stage`、`brand`、`ct`、
- * `requester` 是四类多选筛选（不选不写），`task` 是打开的那张单，`tab` 是详情的页签（处理进度不写）。
+ * `requester` 是四类多选筛选（不选不写），`task` 是在列表里展开的那张单。
  * 默认值一律不写进地址；认不出的参数当没给，本范围没有的筛选类别也当没给。
  */
 // 手输的 `?q=10086` 会被路由当成数字解析，搜索词和 CT 代码都按文字收
@@ -30,26 +28,9 @@ export const tasksSearchSchema = z.object({
   sort: z.enum(TASK_SORTS).optional().catch(undefined),
   q: text(100).optional().catch(undefined),
   task: z.uuid().optional().catch(undefined),
-  tab: z
-    .enum(['info', 'conversations'] as const satisfies readonly TaskDetailTab[])
-    .optional()
-    .catch(undefined),
 })
 
 export type TasksSearch = z.output<typeof tasksSearchSchema>
-
-export function detailFromSearch(search: TasksSearch): TaskDetailState | null {
-  return search.task === undefined ? null : { taskId: search.task, tab: search.tab ?? 'progress' }
-}
-
-export function searchFromDetail(
-  detail: TaskDetailState | null,
-): Pick<TasksSearch, 'task' | 'tab'> {
-  return {
-    task: detail?.taskId,
-    tab: detail === null || detail.tab === 'progress' ? undefined : detail.tab,
-  }
-}
 
 export function listFromSearch(search: TasksSearch): TaskListQuery {
   return withScopeFilters({

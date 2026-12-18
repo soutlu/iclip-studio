@@ -11,22 +11,6 @@ import type { MetricKey, Publication, PublicationDaily } from './publications.ap
 const NO_DATA = '暂无平台数据'
 const TREND_HEIGHT = 140
 
-/** 需求详情交付物一行里的发布情况：状态与打开链接，已发布的再接四项数据和趋势。 */
-export function PublicationRowDetails({ publication }: { publication: Publication }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <PublicationStatusLine
-        publication={publication}
-        trailing={<PublicationLink className="ml-auto" publication={publication} />}
-        withAccount
-      />
-      {publication.status === 'published' ? (
-        <PublicationDataBrief publication={publication} />
-      ) : null}
-    </div>
-  )
-}
-
 /** 成片查看层里的发布情况：账号、状态、文案，已发布的再接八项数据和趋势。 */
 export function PublicationPanel({ publication }: { publication: Publication }) {
   return (
@@ -56,20 +40,11 @@ export function PublicationPanel({ publication }: { publication: Publication }) 
 }
 
 /** 「在 TikTok 打开」文字链接；没有帖子地址时不显示。 */
-function PublicationLink({
-  className,
-  publication,
-}: {
-  className?: string
-  publication: Publication
-}) {
+export function PublicationLink({ publication }: { publication: Publication }) {
   if (publication.status !== 'published' || publication.externalUrl === null) return null
   return (
     <a
-      className={cn(
-        'inline-flex min-w-0 shrink-0 items-center gap-1 rounded-xs text-body-sm text-on-surface underline decoration-hairline underline-offset-4 ui-focus hover:decoration-on-surface',
-        className,
-      )}
+      className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-xs text-body-sm text-on-surface underline decoration-hairline underline-offset-4 ui-focus hover:decoration-on-surface"
       href={publication.externalUrl}
       rel="noreferrer"
       target="_blank"
@@ -113,17 +88,12 @@ const statusText = (publication: Publication, withAccount: boolean): string => {
   }
 }
 
-/**
- * 发布状态一行：图标加文字，各状态同一种写法；失败时写出原因。`withAccount` 时在时间后写账号，
- * `trailing` 排在文字之后（如打开链接）。
- */
+/** 发布状态一行：图标加文字，各状态同一种写法；失败时写出原因。`withAccount` 时在时间后写账号。 */
 export function PublicationStatusLine({
   publication,
-  trailing,
   withAccount = false,
 }: {
   publication: Publication
-  trailing?: ReactNode
   withAccount?: boolean
 }) {
   const look = STATUS_LOOKS[publication.status]
@@ -139,7 +109,6 @@ export function PublicationStatusLine({
       <span className={cn('min-w-0', failed ? 'break-words' : 'truncate')}>
         {statusText(publication, withAccount)}
       </span>
-      {trailing}
     </p>
   )
 }

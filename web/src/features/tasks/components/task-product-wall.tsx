@@ -10,7 +10,8 @@ import { PopupAnchor, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { ProductImageSlot } from './use-product-image-queue'
 
-const TILE = 'relative aspect-square overflow-hidden rounded-md'
+/** 一张产品图的方格；面板里的图廊与图墙共用。 */
+export const TILE = 'relative aspect-square overflow-hidden rounded-md'
 const DASHED =
   'border border-dashed border-outline-variant text-on-surface-muted ui-state cursor-pointer ui-focus hover:border-outline hover:text-on-surface'
 // 悬停或键盘聚焦时出现；触屏和窄屏上常驻
@@ -307,7 +308,8 @@ function FileInput({
   )
 }
 
-function ZoomImage({
+/** 点了放大看的产品图，铺满所在的格子；`wide` 时取大一档的缩略图。面板里的图廊与图墙共用。 */
+export function ZoomImage({
   label,
   onView,
   url,
@@ -339,7 +341,7 @@ function ZoomImage({
 }
 
 /** 默认封面：低饱和、半透明，左下角小字「默认」；可添加时中间一个「+」。 */
-function FallbackCover({ url, withAdd }: { url: string; withAdd: boolean }) {
+export function FallbackCover({ url, withAdd }: { url: string; withAdd: boolean }) {
   return (
     <span className="relative block size-full">
       <img

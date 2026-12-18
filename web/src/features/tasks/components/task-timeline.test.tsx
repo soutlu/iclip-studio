@@ -8,49 +8,48 @@ import { addMockTask, loginAs, mockAuthUser, mockGovernor } from '@/testing/mock
 import { server } from '@/testing/mocks/server'
 import { mockDelivery, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
-import type { TaskDetailTab } from '../task-labels'
-import { TaskDetail } from './task-detail'
+import { DEFAULT_TASK_LIST } from '../tasks.api'
+import { TasksRoute } from './tasks-route'
 
 const me = () => mockTaskUser(mockAuthUser)
 const governor = () => mockTaskUser(mockGovernor)
 
 function Harness({ taskId }: { taskId: string }) {
-  const [tab, setTab] = useState<TaskDetailTab>('progress')
+  const [list, setList] = useState(DEFAULT_TASK_LIST)
+  const [expanded, setExpanded] = useState<string | null>(taskId)
   if (useUser().data === undefined) return null
   return (
     <>
-      <TaskDetail
+      <TasksRoute
         creation={{
           agents: { error: null, items: [], pending: false, retry: () => {} },
           start: vi.fn(() => Promise.resolve()),
         }}
-        listed={undefined}
-        nextId={null}
-        onClose={() => {}}
-        onStep={() => {}}
-        onTabChange={setTab}
-        previousId={null}
+        expanded={expanded}
+        list={list}
+        onExpandedChange={setExpanded}
+        onListChange={setList}
         relatedContent={() => null}
-        tab={tab}
-        taskId={taskId}
       />
       <Toaster />
     </>
   )
 }
 
-/** 以测试用户打开这张单的「处理进度」。 */
-const openProgress = async (task: MockTask) => {
+/** 以测试用户展开这张单。 */
+const openPanel = async (task: MockTask) => {
   loginAs(mockAuthUser)
   await renderWithProviders(<Harness taskId={task.id} />)
-  await screen.findByRole('heading', { level: 1 })
+  await screen.findByRole('region', { name: '需求详情' })
   return userEvent.setup({ delay: null })
 }
 
-const button = (name: string) => screen.getByRole('button', { name })
-const statusLine = (task: MockTask) => screen.getByText(`#${task.number}`).parentElement
+const panel = () => screen.getByRole('region', { name: '需求详情' })
+const button = (name: string) => within(panel()).getByRole('button', { name })
+const rowOf = (task: MockTask) =>
+  screen.getByRole('button', { name: new RegExp(`^#${task.number} `), expanded: true })
 const versionRows = () =>
-  within(screen.getByRole('region', { name: '交付物' })).getAllByRole('listitem')
+  within(within(panel()).getByRole('list', { name: '交付时间线' })).getAllByRole('listitem')
 
 const video = (fileName: string, durationMs: number | null, sizeBytes: number) => ({
   durationMs,
@@ -62,8 +61,10 @@ const video = (fileName: string, durationMs: number | null, sizeBytes: number) =
 const LONG_FEEDBACK =
   '片头 3 秒节奏偏慢，鞋的特写再靠前一点。\n字幕换成品牌字体，参考：https://drive.example.com/brand/fonts/guideline-2026-final-version-with-a-very-long-path'
 
-describe('需求详情的交付物', () => {
-  it('各版新的在上：版本号与状态、时长大小与交付人日期、交付链接、修改意见原文；只有链接的版本没有下载', async () => {
+const MOMENT = String.raw`\d\d/\d\d \d\d:\d\d`
+
+describe('交付时间线', () => {
+  it('各版从旧到新：版本与状态、交付人与时刻、交付链接、修改意见原文；只有链接的版本没有下载', async () => {
     const task = addMockTask('多版需求单', {
       creator: me(),
       deliveries: [
@@ -96,25 +97,24 @@ describe('需求详情的交付物', () => {
       producer: governor(),
       status: 'delivered',
     })
-    const user = await openProgress(task)
-    const region = screen.getByRole('region', { name: '交付物' })
-    expect(within(region).getByRole('heading')).toHaveTextContent('交付物3')
+    const user = await openPanel(task)
+    expect(within(panel()).getByRole('heading', { name: /^交付时间线/ })).toHaveTextContent(
+      '交付时间线3 版',
+    )
 
-    const [v3, v2, v1] = versionRows()
+    const [v1, v2, v3] = versionRows()
     if (v3 === undefined || v2 === undefined || v1 === undefined) throw new Error('缺版本行')
-    expect(v3).toHaveTextContent(/^V3待验收多版需求单_V3\.mov2 KB · 治理者 · 12 月 11 日$/)
+    expect(v3).toHaveTextContent(new RegExp(`第 3 版待验收治理者 · ${MOMENT}$`))
     expect(within(v3).getByRole('button', { name: '下载 多版需求单_V3.mov' })).toBeVisible()
 
-    expect(v2).toHaveTextContent(/^V2已撤回交付链接治理者 · 12 月 10 日/)
+    expect(v2).toHaveTextContent(new RegExp(`^第 2 版已撤回治理者 · ${MOMENT}交付链接`))
     expect(within(v2).getByRole('link', { name: 'https://drive.example.com/v2' })).toBeVisible()
     expect(within(v2).queryByRole('button')).toBeNull()
 
-    expect(v1).toHaveTextContent(
-      // 封面角标上的时长在最前
-      /^0:15V1有修改意见多版需求单_V1\.mp40:15 · 38\.6 MB · 治理者 · 12 月 8 日/,
-    )
+    // 封面角标上的时长在最前
+    expect(v1).toHaveTextContent(new RegExp(`^0:15第 1 版有修改意见治理者 · ${MOMENT}交付链接`))
     expect(within(v1).getByRole('link', { name: 'https://drive.example.com/v1' })).toBeVisible()
-    expect(within(v1).getByText('修改意见 · 测试用户 · 12 月 9 日')).toBeVisible()
+    expect(within(v1).getByRole('img', { name: '修改意见' })).toBeInTheDocument()
     // 原文照写，换行保留
     expect(within(v1).getByText(/^片头 3 秒/).textContent).toBe(LONG_FEEDBACK)
 
@@ -133,11 +133,14 @@ describe('需求详情的交付物', () => {
     server.events.on('request:start', ({ request }) => {
       if (request.method === 'POST') writes.push(new URL(request.url).pathname)
     })
-    const user = await openProgress(task)
+    const user = await openPanel(task)
 
     await user.click(button('提修改意见'))
     const dialog = await screen.findByRole('dialog', { name: '提修改意见' })
-    expect(dialog).toHaveTextContent(`#${task.number} · V1`)
+    // 上下文行写明是哪一张单、哪一版
+    expect(within(dialog).getByRole('group', { name: '对象' })).toHaveTextContent(
+      new RegExp(`提意见需求单#${task.number} · 第 1 版 · 治理者 · ${MOMENT}$`),
+    )
     expect(
       within(dialog).getByText('提交后需求单回到进行中，制作人修改后交付下一版。'),
     ).toBeVisible()
@@ -163,17 +166,17 @@ describe('需求详情的交付物', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(writes).toEqual([`/api/tasks/${task.id}/request-changes`])
     expect(await screen.findByText('已提交修改意见')).toBeVisible()
-    await waitFor(() => expect(statusLine(task)).toHaveTextContent(/进行中$/))
+    await waitFor(() => expect(rowOf(task)).toHaveAccessibleName(/待修改$/))
 
     const [v1] = versionRows()
     if (v1 === undefined) throw new Error('缺版本行')
-    expect(v1).toHaveTextContent(/^V1有修改意见/)
+    expect(v1).toHaveTextContent(/^第 1 版有修改意见/)
     // 首尾空白去掉，中间的换行保留
     expect(within(v1).getByText(/^结尾延长 2 秒/).textContent).toBe(
       '结尾延长 2 秒。\n字幕换成品牌字体。',
     )
     // 回到进行中后下单人不能再验收或提意见
-    expect(screen.queryByRole('button', { name: '验收通过' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '提修改意见' })).toBeNull()
+    expect(within(panel()).queryByRole('button', { name: '验收通过' })).toBeNull()
+    expect(within(panel()).queryByRole('button', { name: '提修改意见' })).toBeNull()
   })
 })

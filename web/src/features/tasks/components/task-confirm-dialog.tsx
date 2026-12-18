@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button } from '@/shared/ui/button'
 import {
   DialogBody,
@@ -12,6 +13,8 @@ type TaskConfirmDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  /** 确认文案上方说明对哪一张单、哪一版的一行（见 `TaskDialogContext`）。 */
+  context: ReactNode
   message: string
   confirmLabel: string
   /** 关掉弹窗的按钮，缺省「取消」；确认按钮本身叫「取消…」时换个说法，免得两个「取消」。 */
@@ -30,6 +33,7 @@ type TaskConfirmDialogProps = {
 export function TaskConfirmDialog({
   cancelLabel = '取消',
   confirmLabel,
+  context,
   danger = false,
   error = null,
   message,
@@ -52,7 +56,8 @@ export function TaskConfirmDialog({
           closeLabel="关闭"
           title={title}
         />
-        <DialogBody className="flex flex-col gap-3 px-6 pt-1 pb-6">
+        <DialogBody className="flex flex-col gap-4 px-6 pt-1 pb-6">
+          {context}
           <p className="text-body-sm text-on-surface-variant">{message}</p>
           {error === null ? null : <InlineAlert message={error} />}
         </DialogBody>

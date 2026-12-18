@@ -7,6 +7,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import type { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import {
@@ -21,10 +22,10 @@ import {
   type zTaskDeliverIn,
   type zTaskDraftIn,
 } from '@/shared/api/generated/zod.gen'
+import { refreshPublications, type Publication } from '@/shared/publications'
 
 export type Task = z.output<typeof zTaskEnvelope>['task']
 export type TaskStage = Task['stage']
-export type TaskUser = Task['creator']
 export type TaskDelivery = Task['deliveries'][number]
 export type TaskDeliverIn = z.input<typeof zTaskDeliverIn>
 export type TaskPage = z.output<typeof zTaskListOut>
@@ -291,6 +292,30 @@ const useTaskMutation = <TVariables>(mutationFn: (variables: TVariables) => Prom
       refreshTasks(queryClient)
     },
   })
+}
+
+/**
+ * 一张单的发布记录（由发布组件轮询）换了状态时，刷新需求单与各处的发布记录：发布有了结果，单的细分状态
+ * （如变为已发布）、列表、各范围单数和行上的发布数据都要跟上。`records` 还没读回来时为 undefined。
+ */
+export const useTasksFollowPublications = (
+  records: readonly Pick<Publication, 'id' | 'status'>[] | undefined,
+) => {
+  const queryClient = useQueryClient()
+  const seenRef = useRef<ReadonlyMap<string, Publication['status']> | null>(null)
+  useEffect(() => {
+    if (records === undefined) return
+    const seen = seenRef.current
+    seenRef.current = new Map(records.map((item) => [item.id, item.status]))
+    if (seen === null) return
+    const changed = records.some((item) => {
+      const before = seen.get(item.id)
+      return before !== undefined && before !== item.status
+    })
+    if (!changed) return
+    refreshTasks(queryClient)
+    void refreshPublications(queryClient)
+  }, [queryClient, records])
 }
 
 /** 建单。`id` 由调用方生成；同一 id 重发拿回已有的单，不会多建，也不会补提交。 */

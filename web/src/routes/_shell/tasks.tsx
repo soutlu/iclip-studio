@@ -2,13 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { TasksRoute } from '@/features/tasks'
 import { ensureSessionUser } from '@/shared/auth'
 import { TaskRelatedConversations } from '../-task-related-conversations'
-import {
-  detailFromSearch,
-  listFromSearch,
-  searchFromDetail,
-  searchFromList,
-  tasksSearchSchema,
-} from '../-tasks-search'
+import { listFromSearch, searchFromList, tasksSearchSchema } from '../-tasks-search'
 import { useStartTaskCreation } from '../-use-start-task-creation'
 
 export const Route = createFileRoute('/_shell/tasks')({
@@ -28,21 +22,17 @@ function TasksPage() {
   return (
     <TasksRoute
       creation={creation}
-      detail={detailFromSearch(search)}
+      expanded={search.task ?? null}
       list={listFromSearch(search)}
-      // 列表的搜索有防抖，晚到的一次不能把刚打开的详情冲掉
-      onDetailChange={(next) =>
-        void navigate({ replace: true, search: (prev) => ({ ...prev, ...searchFromDetail(next) }) })
+      // 展开与收起各记一条历史，前进后退跟着走；读不到或删掉的单收起时替换当前这条
+      onExpandedChange={(task, { replace = false } = {}) =>
+        void navigate({ replace, search: (prev) => ({ ...prev, task: task ?? undefined }) })
       }
+      // 列表的搜索有防抖，晚到的一次不能把刚展开的单冲掉
       onListChange={(next) =>
         void navigate({
           replace: true,
-          search: (prev) => ({ ...searchFromList(next), task: prev.task, tab: prev.tab }),
-        })
-      }
-      onOpenTask={(task) =>
-        void navigate({
-          search: (prev) => ({ ...prev, ...searchFromDetail({ taskId: task, tab: 'progress' }) }),
+          search: (prev) => ({ ...searchFromList(next), task: prev.task }),
         })
       }
       relatedContent={(taskId) => <TaskRelatedConversations taskId={taskId} />}

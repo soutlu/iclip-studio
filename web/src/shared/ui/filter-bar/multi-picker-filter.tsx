@@ -73,40 +73,85 @@ export function MultiPickerFilter({
       triggerLabel={`${noun}：${label}`}
       width={width}
     >
-      {searchable ? (
-        <SearchListRoot
-          className="p-1.5"
-          error={error}
-          onSelect={toggle}
-          options={choices}
-          pending={isPending}
-          value={value}
-        >
-          <SearchListInput label={`搜索${noun}`} />
-          <SearchListOptions
-            className="max-h-[min(460px,50vh)]"
-            label={noun}
-            renderOption={(option, { selected }) => (
-              <FilterOptionContent
-                option={choices.find((choice) => choice.id === option.id) ?? option}
-                selected={selected}
-              />
-            )}
-          />
-          <SearchListStatus label={noun} onRetry={onRetry} />
-        </SearchListRoot>
-      ) : (
-        <CheckList
-          error={error}
-          isPending={isPending}
-          noun={noun}
-          onRetry={onRetry}
-          onToggle={toggle}
-          options={choices}
-          value={value}
-        />
-      )}
+      <MultiPickerList
+        error={error}
+        isPending={isPending}
+        noun={noun}
+        onRetry={onRetry}
+        onToggle={toggle}
+        options={choices}
+        searchable={searchable}
+        value={value}
+      />
     </FilterPopup>
+  )
+}
+
+type MultiPickerListProps = {
+  noun: string
+  options: readonly FilterOption[]
+  value: readonly string[]
+  /** 点一项：选上或取消。 */
+  onToggle: (id: string) => void
+  searchable?: boolean | undefined
+  isPending?: boolean | undefined
+  error?: string | undefined
+  onRetry?: (() => void) | undefined
+  /** 列表高度上限的类，超出在列表内滚动；不给时带搜索的用默认上限，不带搜索的不限高。 */
+  listClassName?: string | undefined
+}
+
+/**
+ * 多选筛选弹层里的列表：`searchable` 时带搜索框，否则是一列勾选项；加载中、出错、没有可选项各写一句。
+ * 筛选弹层里不止一个列表（如按类别分页签）时直接用它。
+ */
+export function MultiPickerList({
+  noun,
+  options,
+  value,
+  onToggle,
+  searchable = false,
+  isPending = false,
+  error,
+  onRetry,
+  listClassName,
+}: MultiPickerListProps) {
+  if (!searchable) {
+    return (
+      <CheckList
+        className={listClassName}
+        error={error}
+        isPending={isPending}
+        noun={noun}
+        onRetry={onRetry}
+        onToggle={onToggle}
+        options={options}
+        value={value}
+      />
+    )
+  }
+  return (
+    <SearchListRoot
+      className="p-1.5"
+      error={error}
+      onSelect={onToggle}
+      options={options}
+      pending={isPending}
+      value={value}
+    >
+      <SearchListInput label={`搜索${noun}`} />
+      <SearchListOptions
+        className={listClassName ?? 'max-h-[min(460px,50vh)]'}
+        label={noun}
+        renderOption={(option, { selected }) => (
+          <FilterOptionContent
+            option={options.find((choice) => choice.id === option.id) ?? option}
+            selected={selected}
+          />
+        )}
+      />
+      <SearchListStatus label={noun} onRetry={onRetry} />
+    </SearchListRoot>
   )
 }
 
@@ -118,6 +163,7 @@ function CheckList({
   isPending,
   error,
   onRetry,
+  className,
 }: {
   options: readonly FilterOption[]
   value: readonly string[]
@@ -126,13 +172,21 @@ function CheckList({
   isPending: boolean
   error: string | undefined
   onRetry: (() => void) | undefined
+  className: string | undefined
 }) {
   let status: ReactNode = null
   if (isPending) status = `正在加载${noun}…`
   else if (error !== undefined) status = error
   else if (options.length === 0) status = `暂无可选${noun}`
   return (
-    <div aria-label={noun} className="flex flex-col p-1.5" role="group">
+    <div
+      aria-label={noun}
+      className={cn(
+        'flex flex-col p-1.5',
+        className !== undefined && [className, 'overflow-y-auto overscroll-contain'],
+      )}
+      role="group"
+    >
       {options.map((option) => {
         const selected = value.includes(option.id)
         return (

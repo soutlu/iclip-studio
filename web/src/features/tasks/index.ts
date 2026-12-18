@@ -10,6 +10,5 @@ export {
   type TaskListQuery,
 } from './tasks.api'
 export { taskPreviewOf } from './task-preview'
-export { TasksRoute, type TaskDetailState } from './components/tasks-route'
-export type { TaskDetailTab } from './task-labels'
+export { TasksRoute } from './components/tasks-route'
 export { buildTaskCreationDraft, type TaskCreationStarter } from './task-creation'
