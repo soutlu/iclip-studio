@@ -91,6 +91,7 @@ export function ConversationRoute({
       <ConversationTimeline
         connections={{ conversationId }}
         conversationId={conversationId}
+        feedback
         onForked={onForked}
         prefill={prefill}
         readOnly={readOnly ? { backLink, note: readOnlyNote } : undefined}

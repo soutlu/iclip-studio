@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
   TranscriptFrame,
   TranscriptInteraction,
@@ -63,11 +63,13 @@ type RunFailedNoticeProps = {
   error: string
   onContinue?: (() => void) | undefined
   continueDisabled?: boolean | undefined
+  feedback?: ReactNode
 }
 
 export function RunFailedNotice({
   continueDisabled = false,
   error,
+  feedback,
   onContinue,
 }: RunFailedNoticeProps) {
   const { copied, copy } = useCopyFeedback()
@@ -86,6 +88,7 @@ export function RunFailedNotice({
           继续
         </button>
       )}
+      {feedback}
       <button
         className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-xs text-body-sm text-chat-muted-text decoration-1 underline-offset-3 ui-focus ui-motion-s hover:text-chat-secondary-text hover:underline"
         onClick={() => void copy(error)}

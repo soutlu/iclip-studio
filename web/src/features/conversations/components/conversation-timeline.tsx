@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import {
   hasLivePrompts as hasLivePromptsIn,
@@ -28,6 +28,7 @@ import {
   submitPrompt,
   useForkConversation,
 } from '../conversations.api'
+import { submitFeedback, type FeedbackIn } from '../feedback.api'
 import { approvalBatch } from './approval-batch'
 import { ApprovalCard } from './approval-card'
 import { BackgroundTaskBar } from './background-task-bar'
@@ -79,6 +80,8 @@ export type ConversationTimelineProps = {
   connections?: McpConnectionsScope | undefined
   /** 每给一组新的内容，就用它整体替换输入框里的内容，不发送。 */
   prefill?: readonly ComposerPart[] | undefined
+  /** 开启后，可写任务的最新一轮结束后显示「反馈」入口。 */
+  feedback?: boolean | undefined
 }
 
 type EditingTurn = {
@@ -90,6 +93,7 @@ export function ConversationTimeline({
   beforeSend,
   connections,
   conversationId,
+  feedback = false,
   inlineSendError = false,
   onForked,
   openConversation,
@@ -251,6 +255,13 @@ export function ConversationTimeline({
     },
     [beforeSend, conversationId],
   )
+  const sendFeedback = useMemo(
+    () =>
+      conversationId === null
+        ? undefined
+        : (promptId: string, body: FeedbackIn) => submitFeedback(conversationId, promptId, body),
+    [conversationId],
+  )
   const onSession = (work: (id: string) => Promise<void>) => {
     if (conversationId !== null) act(work(conversationId))
   }
@@ -327,6 +338,7 @@ export function ConversationTimeline({
                   key={turn.turnId}
                   latest={latest}
                   onEdit={canWrite && latest ? editTurn : undefined}
+                  onFeedback={feedback && canWrite && latest ? sendFeedback : undefined}
                   forkDisabled={conversationBusy || fork.isPending}
                   hiddenFrameIds={ownsAny(turn, hiddenFrameIds) ? hiddenFrameIds : undefined}
                   // continueTurn 每次渲染都会新建，只交给失败的最后一轮，其余轮次的 memo 不受影响。

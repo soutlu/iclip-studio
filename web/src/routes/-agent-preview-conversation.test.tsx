@@ -177,6 +177,8 @@ describe('Agent 配置页的测试预览', () => {
 
     await send(user, '导演草稿试一条')
     await waitFor(() => expect(shown(REPLY)).toHaveLength(1))
+    expect(await within(pv()).findByRole('button', { name: '复制' })).toBeInTheDocument()
+    expect(within(pv()).queryByRole('button', { name: '反馈' })).toBeNull()
     expect(b.opened).toEqual([{ agentId: 'director', body: {}, id: b.opened[0]?.id }])
     await waitFor(() =>
       expect(mockMcpConnectionQueries().at(-1)).toBe(`?conversationId=${b.opened[0]?.id ?? ''}`),

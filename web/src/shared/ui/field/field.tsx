@@ -4,13 +4,28 @@ import { cn } from '@/shared/lib/utils'
 
 // 材质（凹槽底、悬停与聚焦加深、出错线）见 field.css 的 field-well；这里只有尺寸。
 // field-well 在工具类之后加载，className 里单个底色、边框、阴影工具类压不过它
-const FIELD_SURFACE = 'field-well ui-state w-full rounded-lg px-3.5'
-const FIELD_TEXT = 'text-body text-on-surface placeholder:text-on-surface-faint'
+const FIELD_WELL = 'field-well ui-state w-full'
+const FIELD_SURFACE = `${FIELD_WELL} rounded-lg px-3.5`
+const FIELD_COLOR = 'text-on-surface placeholder:text-on-surface-faint'
+const FIELD_TEXT = `text-body ${FIELD_COLOR}`
 const NESTED_INPUT_CLASS =
   'h-full min-w-0 flex-1 bg-transparent disabled:cursor-not-allowed disabled:text-disabled-text'
 
-type InputProps = ComponentPropsWithRef<'input'> & {
+/** `regular` 高 44px；`compact` 高 28px，圆角、内边距、字号与 `Button` 的 `compact` 一致。 */
+type InputSize = 'regular' | 'compact'
+
+const INPUT_SIZE: Record<InputSize, { box: string; text: string; icon: 'lg' | 'xs' }> = {
+  regular: { box: 'h-(--control-height-xl) rounded-lg px-3.5', icon: 'lg', text: 'text-body' },
+  compact: {
+    box: 'h-(--control-height-compact) rounded-sm px-2.5',
+    icon: 'xs',
+    text: 'text-label',
+  },
+}
+
+type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
   leadingIcon?: IconName
+  size?: InputSize
   trailingAction?: ReactNode
   wrapperClassName?: string
 }
@@ -18,16 +33,19 @@ type InputProps = ComponentPropsWithRef<'input'> & {
 export function Input({
   className,
   leadingIcon,
+  size = 'regular',
   trailingAction,
   wrapperClassName,
   ...props
 }: InputProps) {
   const wrapped = Boolean(leadingIcon || trailingAction)
+  const { box, icon, text } = INPUT_SIZE[size]
   const field = (
     <input
       className={cn(
-        FIELD_TEXT,
-        wrapped ? NESTED_INPUT_CLASS : cn(FIELD_SURFACE, 'h-(--control-height-xl)'),
+        text,
+        FIELD_COLOR,
+        wrapped ? NESTED_INPUT_CLASS : cn(FIELD_WELL, box),
         className,
       )}
       {...props}
@@ -37,18 +55,12 @@ export function Input({
   if (!wrapped) return field
 
   return (
-    <span
-      className={cn(
-        FIELD_SURFACE,
-        'inline-flex h-(--control-height-xl) items-center gap-2',
-        wrapperClassName,
-      )}
-    >
+    <span className={cn(FIELD_WELL, box, 'inline-flex items-center gap-2', wrapperClassName)}>
       <Icon
         className="shrink-0 text-on-surface-variant"
         decorative
         name={leadingIcon ?? 'search'}
-        size="lg"
+        size={icon}
       />
       {field}
       {trailingAction}
