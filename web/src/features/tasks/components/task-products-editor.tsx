@@ -118,7 +118,8 @@ export function TaskProductsEditor({
         <div className="flex h-8 items-center">
           <FieldLabel required>商品信息</FieldLabel>
         </div>
-        {multiple ? null : <div className="min-w-0 flex-1">{tabs}</div>}
+        {/* 按胶囊本身的宽度排：窄屏放不下时品牌换到下一行，不挤压胶囊 */}
+        {multiple ? null : <div className="min-w-0 flex-auto">{tabs}</div>}
         <div
           className={cn(
             'flex h-8 min-w-0 items-center',
