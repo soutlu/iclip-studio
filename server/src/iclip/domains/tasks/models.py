@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
@@ -55,6 +57,133 @@ BUSINESS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
 
 TIKTOK_MAX_VIDEO_BYTES: Final = 100 * 1024 * 1024
 """投放平台为 TikTok 的需求单，交付视频的大小上限；发布到 TikTok 也按这个上限。"""
+
+ReferenceStatus = Literal["link", "pending", "ready", "failed"]
+"""参考项的状态：``link`` 普通链接，不下载；``pending`` 等待或正在转存；``ready`` 已在我们的存储里；
+``failed`` 转存失败，留着原链接与失败原因。"""
+
+REFERENCE_LINK: Final = "link"
+REFERENCE_PENDING: Final = "pending"
+REFERENCE_READY: Final = "ready"
+REFERENCE_FAILED: Final = "failed"
+
+MAX_REFERENCE_VIDEO_BYTES: Final = 100 * 1024 * 1024
+"""单个参考视频转存的大小上限。"""
+
+REFERENCE_STALLED_AFTER: Final = timedelta(minutes=30)
+"""已向外部服务发出请求、却这么久还没收尾的参考项按中断处理；比一次解析、下载与存储的最长耗时宽裕。"""
+
+REFERENCE_QUEUED_TIMEOUT: Final = timedelta(hours=1)
+"""排进队列后这么久还没开始的参考项按中断处理（入队后任务丢失时不至于一直转存中）。"""
+
+ReferenceFailure = Literal[
+    "dead_link", "not_video", "unparsed", "too_large", "download", "balance", "store"
+]
+"""转存失败的类别，对应 ``REFERENCE_FAILURES`` 里给用户看的原因。"""
+
+REFERENCE_FAILURES: Final[Mapping[ReferenceFailure, str]] = {
+    "dead_link": "链接已失效或不是视频",
+    "not_video": "这条帖子不是视频",
+    "unparsed": "暂时无法解析这条视频",
+    "too_large": f"视频超过 {MAX_REFERENCE_VIDEO_BYTES // (1024 * 1024)} MB，无法转存",
+    "download": "下载失败，请稍后重试",
+    "balance": "转存服务余额不足",
+    "store": "保存视频失败，请稍后重试",
+}
+
+REFERENCE_INTERRUPTED: Final = "下载中断，请重试"
+REFERENCE_QUEUE_FAILED: Final = "没能排进下载队列，请重试"
+
+
+class ReferenceTransferFailed(Exception):
+    """转存一条参考视频没有成功；消息是给用户看的一句话，不带地址与原始报错。"""
+
+    def __init__(self, kind: ReferenceFailure) -> None:
+        super().__init__(REFERENCE_FAILURES[kind])
+        self.kind: ReferenceFailure = kind
+
+
+@dataclass(frozen=True, slots=True)
+class FetchedVideo:
+    """下载到本地临时文件的参考视频；``duration_ms`` 取平台报的时长，没报为空。"""
+
+    path: Path
+    size_bytes: int
+    duration_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskReference:
+    """需求单上的一条参考项。
+
+    ``source_url`` 是下单人给的原链接，直接上传的视频没有；``url`` 是转存后我们存储里的地址，只在 ``ready``
+    时有。``requested_at`` 是这一轮向外部服务发出请求的时刻，没发出为空；收尾的写回都以它为条件。
+    """
+
+    id: uuid.UUID
+    source_url: str | None
+    status: ReferenceStatus
+    url: str | None
+    size_bytes: int | None
+    duration_ms: int | None
+    error: str | None
+    requested_at: datetime | None
+
+    @property
+    def shown_url(self) -> str:
+        """对外的地址：``ready`` 时是我们存储里的地址，其余是原链接。"""
+
+        shown = self.url if self.status == REFERENCE_READY else self.source_url
+        # ready 的行都有 url，其余状态的行都有原链接
+        assert shown is not None
+        return shown
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceArrangement:
+    """保存时参考项的去留。``order`` 是保存后的全部参考项，按位置排，保留下来的行原样不动；``added`` 是其中
+    新建的行的 id；``dropped`` 是要删除的行的 id。"""
+
+    order: tuple[TaskReference, ...]
+    added: frozenset[uuid.UUID]
+    dropped: tuple[uuid.UUID, ...]
+
+
+def arrange_references(
+    existing: Sequence[TaskReference],
+    incoming: Sequence[str],
+    *,
+    fresh: Callable[[str], TaskReference],
+) -> ReferenceArrangement:
+    """把传入的地址逐条对应到已有的参考项上。
+
+    地址等于某行的原链接或转存后的地址，就保留那一行（状态与文件信息不动，只按传入的顺序排）；同一行被
+    对应上两次（原链接与转存后的地址都传了）时只排在第一次出现的位置，不再新建。没对应上的地址用 ``fresh``
+    新建一行；没有被对应上的已有行删除。
+    """
+
+    by_address: dict[str, TaskReference] = {}
+    for reference in existing:
+        for address in (reference.source_url, reference.url):
+            if address is not None:
+                by_address.setdefault(address, reference)
+    order: list[TaskReference] = []
+    placed: set[uuid.UUID] = set()
+    added: set[uuid.UUID] = set()
+    for address in incoming:
+        found = by_address.get(address)
+        if found is None:
+            found = fresh(address)
+            added.add(found.id)
+        elif found.id in placed:
+            continue
+        placed.add(found.id)
+        order.append(found)
+    return ReferenceArrangement(
+        order=tuple(order),
+        added=frozenset(added),
+        dropped=tuple(reference.id for reference in existing if reference.id not in placed),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +311,8 @@ class Task:
     country: str
     platform: str | None
     duration_seconds: int | None
-    reference_urls: tuple[str, ...]
+    references: tuple[TaskReference, ...]
+    """参考项，按位置排。"""
     deliveries: tuple[TaskDelivery, ...]
     """各版交付，按版本号升序。"""
     created_at: datetime
@@ -197,6 +327,12 @@ class Task:
         """草稿只有下单人看得到，其余状态人人可看。"""
 
         return self.status != STATUS_DRAFT or self.creator_user_id == user_id
+
+    @property
+    def reference_urls(self) -> tuple[str, ...]:
+        """各参考项对外的地址，按位置排；转存完成的是我们存储里的地址。"""
+
+        return tuple(reference.shown_url for reference in self.references)
 
     @property
     def targets_tiktok(self) -> bool:
@@ -331,9 +467,19 @@ def delivery_file_name(title: str, version: int, original: str) -> str:
 
 __all__ = [
     "BUSINESS_TIMEZONE",
+    "MAX_REFERENCE_VIDEO_BYTES",
     "OUTCOME_ACCEPTED",
     "OUTCOME_CHANGES_REQUESTED",
     "OUTCOME_WITHDRAWN",
+    "REFERENCE_FAILED",
+    "REFERENCE_FAILURES",
+    "REFERENCE_INTERRUPTED",
+    "REFERENCE_LINK",
+    "REFERENCE_PENDING",
+    "REFERENCE_QUEUED_TIMEOUT",
+    "REFERENCE_QUEUE_FAILED",
+    "REFERENCE_READY",
+    "REFERENCE_STALLED_AFTER",
     "STATUS_ACCEPTED",
     "STATUS_DELIVERED",
     "STATUS_DRAFT",
@@ -345,9 +491,14 @@ __all__ = [
     "DeliveryType",
     "DeliveryVideo",
     "DeliveryVideoChoice",
+    "FetchedVideo",
     "ProductDraft",
     "ProductFacts",
     "ProductionMethod",
+    "ReferenceArrangement",
+    "ReferenceFailure",
+    "ReferenceStatus",
+    "ReferenceTransferFailed",
     "Task",
     "TaskBrand",
     "TaskCt",
@@ -356,9 +507,11 @@ __all__ = [
     "TaskEvent",
     "TaskEventKind",
     "TaskProduct",
+    "TaskReference",
     "TaskStage",
     "TaskStatus",
     "UploadedVideo",
+    "arrange_references",
     "delivery_file_name",
     "task_events",
     "task_title",

@@ -233,7 +233,7 @@ def build_mcp_server(
         已验收、已撤回）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的
         款号、颜色、品牌名（brand）与 CT 名（ct），这两项提交时带出，查不到或草稿为空；交付类型（成片、素材、
         混剪、二次剪辑）、制作方式（AI、实拍）、期望交付日（deadline）、需求描述、国家、平台、时长（秒）、
-        参考链接；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号（version）、交付
+        参考链接（reference_urls，TikTok 与 Instagram 的视频转存完成后是可直接下载的视频地址）；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号（version）、交付
         时间（delivered_at）、交付链接（delivery_url，没填为空）、视频（video，没传视频为空）的文件名
         （file_name，由需求单标题加版本号生成）、地址（url）、大小（size_bytes，字节）与时长（duration_ms，
         毫秒，没有记录为空）、结论（outcome：待验收、已验收、有修改意见、已撤回，没有结论为空）与修改意见

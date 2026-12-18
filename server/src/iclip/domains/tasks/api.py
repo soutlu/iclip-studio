@@ -85,7 +85,10 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         response: Response,
     ) -> TaskEnvelope:
         """建一张需求单，``submit`` 为真时建完直接提交。同一 id 重发不新建，答复已有那一张并返回 200；
-        该 id 属于他人时按不存在答 404。"""
+        该 id 属于他人时按不存在答 404。
+
+        ``referenceUrls`` 里 TikTok 与 Instagram 的视频链接在后台转存到我们的存储（见 ``references``）；
+        本来就是我们存储里的地址直接可用；其余按普通链接保存。"""
 
         principal = await act_as(principal, body.user_name)
         task, created = await service.create(
@@ -225,7 +228,9 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         body: TaskDraftIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """下单人整体替换草稿内容；提交后不能再改。"""
+        """下单人整体替换草稿内容；提交后不能再改。
+
+        ``referenceUrls`` 里与已有参考项的原链接或转存后地址相同的，原样保留，不会重新转存。"""
 
         return await envelope(await service.update(principal, task_id, body.to_draft()))
 
@@ -325,6 +330,19 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         接着往后排。这一版的视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。"""
 
         return await envelope(await service.withdraw_delivery(principal, task_id))
+
+    @router.post("/{task_id}/references/{reference_id}/retry", response_model=TaskEnvelope)
+    async def retry_task_reference(
+        task_id: uuid.UUID,
+        reference_id: uuid.UUID,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> TaskEnvelope:
+        """下单人或制作人重试一条转存失败的参考视频：这一条回到 ``pending`` 并重新排进转存队列。
+
+        看不到需求单或单上没有这一条答 404；不是下单人或制作人答 403；没有配置参考视频转存答 409
+        （``code`` 为 ``task_references_unconfigured``）；这一条不是 ``failed`` 答 409。"""
+
+        return await envelope(await service.retry_reference(principal, task_id, reference_id))
 
     @router.put("/{task_id}/products/{position}/images", response_model=TaskEnvelope)
     async def replace_task_product_images(

@@ -3293,6 +3293,25 @@ export const zTaskProductOut = z.object({
 })
 
 /**
+ * TaskReferenceOut
+ *
+ * 一条参考项。``url`` 是对外的地址：``status`` 为 ``ready`` 时是我们存储里的视频地址，其余是原链接。
+ *
+ * ``sourceUrl`` 是下单人给的原链接，直接上传的视频为空。``status``：``link`` 普通链接，不下载；``pending``
+ * 正在转存；``ready`` 已转存，可以直接播放；``failed`` 转存失败，``error`` 是一句失败原因，可以重试。
+ * ``sizeBytes`` 与 ``durationMs`` 是转存后的文件大小与时长，不知道时为空。
+ */
+export const zTaskReferenceOut = z.object({
+  durationMs: z.int().nullable(),
+  error: z.string().nullable(),
+  id: z.uuid(),
+  sizeBytes: z.int().nullable(),
+  sourceUrl: z.string().nullable(),
+  status: z.enum(['link', 'pending', 'ready', 'failed']),
+  url: z.string(),
+})
+
+/**
  * TaskRequestChangesIn
  *
  * 修改意见：去掉首尾空白后不能为空，最长 2000 个字。
@@ -3412,6 +3431,9 @@ export const zTaskEventOut = z.object({
  * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
  * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
  * 已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+ *
+ * ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
+ * 完成后，这里就是我们存储里的视频地址。
  */
 export const zTaskOut = z.object({
   claimedAt: z.iso.datetime().nullable(),
@@ -3432,6 +3454,7 @@ export const zTaskOut = z.object({
   productionMethod: z.enum(['ai', 'live']),
   products: z.array(zTaskProductOut),
   referenceUrls: z.array(z.string()),
+  references: z.array(zTaskReferenceOut),
   stage: z.enum([
     'draft',
     'submitted',
@@ -6605,6 +6628,16 @@ export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutPath =
  * Successful Response
  */
 export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse = zTaskEnvelope
+
+export const zRetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostPath = z.object({
+  task_id: z.uuid(),
+  reference_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zRetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostResponse = zTaskEnvelope
 
 export const zRequestTaskChangesTasksTaskIdRequestChangesPostBody = zTaskRequestChangesIn
 

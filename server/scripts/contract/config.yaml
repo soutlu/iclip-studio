@@ -125,6 +125,10 @@ catalog_style:
 buffer:
   organization_id: placeholder-organization # Buffer 的组织 id
 
+# 配置此段即经 TikHub 把需求单参考链接里的 TikTok、Instagram 视频转存到对象存储；须同时配置 object_store 段，
+# 并在 .env 中设置 TIKHUB_API_KEY。未配置时这些链接按普通链接保存。
+tikhub: {}
+
 final_cut:
   # 配置后即启用成片导出（转发至该地址的渲染服务）；须同时配置 object_store 与 media_generation。
   render_url: https://placeholder.invalid/render

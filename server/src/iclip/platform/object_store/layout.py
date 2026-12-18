@@ -58,6 +58,9 @@ class MediaPaths:
 
         return f"{OSS_ROOT}/anchor-sheets/{job_id}/{index}.jpg"
 
+    def task_reference_video(self, *, reference_id: uuid.UUID) -> str:
+        return f"{OSS_ROOT}/task-references/{reference_id}.mp4"
+
     def upload(self, *, upload_id: uuid.UUID, ext: str) -> str:
 
         return f"{OSS_ROOT}/uploads/{upload_id}.{ext}"

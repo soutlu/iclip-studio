@@ -59,6 +59,12 @@ from iclip.app.runtime_workspace import RuntimeFiles
 from iclip.app.shot_media import CutRecordsAdapter, FrameBoardsAdapter, GridCutsAdapter
 from iclip.app.task_delivery_uploads import TaskDeliveryUploads
 from iclip.app.task_publications import TaskPublishedDeliveries
+from iclip.app.task_reference_videos import (
+    InstagramVideos,
+    PlatformReferenceVideos,
+    TaskReferenceObjects,
+    TikTokVideos,
+)
 from iclip.app.whole_film_exports import WholeFilmExportAdapter, final_cut_reader
 from iclip.common.errors import NotFound
 from iclip.config import (
@@ -173,8 +179,14 @@ from iclip.domains.tagging.infra_sql import SqlTagStore
 from iclip.domains.tagging.module import TaggingSetup, build_tagging_module
 from iclip.domains.tagging.repository import Tagger
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
-from iclip.domains.tasks.module import build_tasks_module
-from iclip.domains.tasks.public import ProductFacts, TaskBrand, TaskCt
+from iclip.domains.tasks.module import ReferenceTransferSetup, build_tasks_module
+from iclip.domains.tasks.public import (
+    ProductFacts,
+    ReferenceVideoSource,
+    ReferenceVideoStore,
+    TaskBrand,
+    TaskCt,
+)
 from iclip.domains.tracking.infra_sql import SqlTrackingRepository
 from iclip.domains.tracking.module import build_tracking_module
 from iclip.domains.uploads.infra_sql import SqlUploadRepository
@@ -201,6 +213,7 @@ from iclip.platform.outbound.fetch import TOTAL_TIMEOUT_SECONDS, PublicFetcher
 from iclip.platform.outbound.guard import public_client
 from iclip.platform.outbound.media_check import UrlProber
 from iclip.platform.runtime_api.client import RuntimeClient
+from iclip.platform.tikhub.client import TikHubClient
 
 _logger = structlog.stdlib.get_logger(__name__)
 
@@ -399,6 +412,8 @@ def build_app(
     catalog_style_transport: httpx.AsyncBaseTransport | None = None,
     buffer_transport: httpx.AsyncBaseTransport | None = None,
     publication_videos: DeliveryVideoFiles | None = None,
+    task_reference_source: ReferenceVideoSource | None = None,
+    task_reference_store: ReferenceVideoStore | None = None,
     reference_breakdowns: VideoBreakdowns | None = None,
     library_tagger: Tagger | None = None,
     final_cut_translator: FinalCutTranslator | None = None,
@@ -581,6 +596,7 @@ def build_app(
         settings.media_generation is not None
         or settings.iclip_studio is not None
         or settings.buffer is not None
+        or settings.tikhub is not None
     ):
         connector = (
             queue_connector
@@ -742,6 +758,38 @@ def build_app(
             for style_no, found in snapshots.items()
         }
 
+    reference_objects: ReferenceVideoStore | None = (
+        None
+        if public_objects is None
+        else task_reference_store or TaskReferenceObjects(public_objects, owns=owns_url)
+    )
+    tikhub_client: TikHubClient | None = None
+    reference_transfer: ReferenceTransferSetup | None = None
+    if settings.tikhub is None:
+        _logger.warning(
+            "未配置 TikHub，需求单参考链接里的视频不会转存，按普通链接保存",
+            requires="tikhub 配置段",
+        )
+    elif reference_objects is None:
+        _logger.warning(
+            "未配置对象存储，需求单参考链接里的视频不会转存，按普通链接保存",
+            requires="object_store 配置段",
+        )
+    else:
+        if connector is None:
+            raise RuntimeError("参考视频转存已启用但队列连接器未初始化")
+        source = task_reference_source
+        if source is None:
+            tikhub_client = TikHubClient(settings.tikhub.api_key)
+            source = PlatformReferenceVideos(
+                (
+                    TikTokVideos(tikhub_client, links=public_http_client),
+                    InstagramVideos(tikhub_client),
+                ),
+                downloads=model_url_downloads,
+            )
+        reference_transfer = ReferenceTransferSetup(source=source, connector=connector)
+
     # 发布记录的仓储先建：需求单撤回交付要查它，发布服务又要用需求单服务按交付版本取单
     publication_repo = SqlPublicationRepository(active_engine)
     tasks = build_tasks_module(
@@ -751,6 +799,8 @@ def build_app(
         profiles=identity.users.profiles,
         uploads=None if uploads is None else TaskDeliveryUploads(uploads.service),
         published=TaskPublishedDeliveries(publication_repo),
+        reference_store=reference_objects,
+        reference_transfer=reference_transfer,
     )
     buffer_client: BufferClient | None = None
     publishing_setup: PublishingSetup | None = None
@@ -878,9 +928,13 @@ def build_app(
                     tagging.queue.start()
                 if publishing.queue is not None:
                     publishing.queue.start()
+                if tasks.reference_queue is not None:
+                    tasks.reference_queue.start()
                 try:
                     yield
                 finally:
+                    if tasks.reference_queue is not None:
+                        await tasks.reference_queue.stop()
                     if publishing.queue is not None:
                         await publishing.queue.stop()
                     if tagging.queue is not None:
@@ -905,6 +959,8 @@ def build_app(
                 await catalog_style_client.aclose()
             if buffer_client is not None:
                 await buffer_client.aclose()
+            if tikhub_client is not None:
+                await tikhub_client.aclose()
             await public_fetcher.aclose()
             if owns_catalog_engine and catalog_engine is not None:
                 await catalog_engine.dispose()
@@ -1047,6 +1103,8 @@ def build_app(
     app.state.generation = generation
     # 发布记录还没有对外写接口，测试与录入脚本经这里拿到服务
     app.state.publishing = publishing
+    # 测试经这里拿到参考视频转存队列，直接执行排进去的任务
+    app.state.tasks = tasks
     return app
 
 

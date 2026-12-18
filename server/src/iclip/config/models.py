@@ -107,6 +107,10 @@ class BufferEnv(EnvSettings):
     api_key: RequiredEnv = Field(validation_alias="BUFFER_API_KEY")
 
 
+class TikHubEnv(EnvSettings):
+    api_key: RequiredEnv = Field(validation_alias="TIKHUB_API_KEY")
+
+
 class RuntimeInternalEnv(EnvSettings):
     token: RequiredEnv = Field(validation_alias="RUNTIME_INTERNAL_TOKEN")
 
@@ -337,6 +341,11 @@ class BufferSection(ConfigSection):
     organization_id: NonEmptyText
 
 
+class TikHubSection(ConfigSection):
+    """配置此段即经 TikHub 把需求单参考链接里的 TikTok、Instagram 视频转存到对象存储（另须配置对象存储）；
+    密钥取自环境变量 ``TIKHUB_API_KEY``。"""
+
+
 class FinalCutSection(ConfigSection):
     render_url: NonEmptyText | None = None
     preview_origin: NonEmptyText | None = None
@@ -386,6 +395,7 @@ class RuntimeConfig(BaseSettings):
     catalog_images: CatalogImagesSection | None = None
     catalog_style: CatalogStyleSection | None = None
     buffer: BufferSection | None = None
+    tikhub: TikHubSection | None = None
     final_cut: FinalCutSection = FinalCutSection()
     model_groups: dict[str, ModelGroupSection] | None = None
     runtime: RuntimeServiceSection
@@ -566,6 +576,11 @@ class ResolvedBuffer:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedTikHub:
+    api_key: str
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedFinalCutRender:
     url: str
 
@@ -593,6 +608,7 @@ class ResolvedSettings:
     catalog_images: ResolvedCatalogImages | None
     catalog_style: ResolvedCatalogStyle | None
     buffer: ResolvedBuffer | None
+    tikhub: ResolvedTikHub | None
     final_cut_render: ResolvedFinalCutRender | None
     final_cut_preview_origin: str | None
     runtime_internal_token: str
@@ -891,6 +907,9 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
         else ResolvedBuffer(
             api_key=_from_env(BufferEnv).api_key, organization_id=config.buffer.organization_id
         ),
+        tikhub=None
+        if config.tikhub is None
+        else ResolvedTikHub(api_key=_from_env(TikHubEnv).api_key),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,
             object_store_on=object_store is not None,
