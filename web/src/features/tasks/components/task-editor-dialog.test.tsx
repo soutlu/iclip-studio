@@ -85,7 +85,7 @@ const pickDeadline = async (user: User) => {
   return `${nextYear}-${String(nextMonth).padStart(2, '0')}-15`
 }
 
-// 演示商品库里 SDLS26012W 有 BEIGE 与 OLIVE 两种颜色
+// 演示商品库里 SDLS26012W 有 BEIGE、OLIVE、BLACK 三种颜色
 const fillComplete = async (user: User) => {
   await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
   await user.click(await within(dialog()).findByRole('radio', { name: 'Beige' }))
