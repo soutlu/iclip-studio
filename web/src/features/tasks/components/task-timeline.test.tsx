@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useUser } from '@/shared/auth'
 import { Toaster } from '@/shared/ui/toast'
 import { addMockTask, loginAs, mockAuthUser, mockGovernor } from '@/testing/mocks/handlers'
@@ -21,10 +21,7 @@ function Harness({ taskId }: { taskId: string }) {
   return (
     <>
       <TasksRoute
-        creation={{
-          agents: { error: null, items: [], pending: false, retry: () => {} },
-          start: vi.fn(() => Promise.resolve()),
-        }}
+        creation={{ conversations: () => null, open: () => {} }}
         expanded={expanded}
         list={list}
         onExpandedChange={setExpanded}

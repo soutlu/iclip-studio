@@ -40,10 +40,7 @@ const body = (overrides: Partial<TaskCreateIn> = {}) => ({
   ...overrides,
 })
 
-const noCreation: TaskCreationStarter = {
-  agents: { error: null, items: [], pending: false, retry: () => {} },
-  start: () => Promise.resolve(),
-}
+const noCreation: TaskCreationStarter = { conversations: () => null, open: () => {} }
 
 // 列表照常挂出，各动作直接用按钮调，看列表、单数与缓存跟着变；详情里的按钮另有测试
 function Harness() {

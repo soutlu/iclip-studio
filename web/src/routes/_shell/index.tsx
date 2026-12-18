@@ -6,6 +6,7 @@ const homeSearchSchema = z.object({
   collection: z.uuid().optional().catch(undefined),
   same: z.uuid().optional().catch(undefined),
   reference: z.uuid().optional().catch(undefined),
+  task: z.uuid().optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_shell/')({

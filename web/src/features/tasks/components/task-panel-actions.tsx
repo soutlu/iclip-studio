@@ -1,13 +1,21 @@
-import { useState } from 'react'
+import type { ComponentProps } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
+import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { Button } from '@/shared/ui/button'
 import { InlineAlert } from '@/shared/ui/inline-alert'
-import { MenuItem, MenuLabel, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
-import { toast } from '@/shared/ui/toast'
+import {
+  MenuItem,
+  MenuLabel,
+  MenuRoot,
+  MenuSeparator,
+  MenuSurface,
+  MenuTrigger,
+} from '@/shared/ui/menu'
+import { StatusBadge } from '@/shared/ui/status-badge'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { TaskAction, TaskPanelActions } from '../task-actions'
-import { buildTaskCreationDraft, type TaskCreationStarter } from '../task-creation'
+import type { TaskConversationOptions, TaskCreationStarter } from '../task-creation'
 import type { Task } from '../tasks.api'
 import { ACTION_LOOKS, startBlockedOf } from './task-action-looks'
 import type { ProductImageSaving } from './use-product-image-drafts'
@@ -143,58 +151,97 @@ type StartCreationProps = {
   variant: ButtonVariant
 }
 
-/** 开始创作：选一个 Agent，用这张单的文字、产品图和已转存的参考视频新开一段对话。 */
+/**
+ * 开始创作：跳去把这张单的内容填进输入框，由用户确认后发送。待修改的单有本人挂着的对话时，先选在哪段对话里继续，
+ * 或新开对话。
+ */
 export function StartCreation({ blocked, creation, task, variant }: StartCreationProps) {
-  const [starting, setStarting] = useState(false)
-  const { agents } = creation
   if (blocked !== null) {
     return <BlockedButton icon="sparkles" label="开始创作" reason={blocked} variant={variant} />
   }
-
-  const start = async (agentId: string) => {
-    setStarting(true)
-    try {
-      await creation.start(buildTaskCreationDraft(task), agentId)
-    } catch (cause) {
-      toast.error(errorMessageOf(cause, '开始创作失败'))
-    } finally {
-      setStarting(false)
-    }
+  const startNew = () => creation.open(task.id, null)
+  if (task.stage !== 'changes_requested') {
+    return <StartButton onClick={startNew} variant={variant} />
   }
-
-  return (
-    <MenuRoot>
-      <MenuTrigger asChild>
-        <Button leadingIcon="sparkles" loading={starting} size="md" variant={variant}>
-          开始创作
-        </Button>
-      </MenuTrigger>
-      <MenuSurface align="end" className="max-w-72" side="top">
-        <MenuLabel>选择 Agent</MenuLabel>
-        {agents.pending ? (
-          <p className="px-2 py-1.5 text-body-sm text-on-surface-variant" role="status">
-            正在读取 Agent…
-          </p>
-        ) : agents.error !== null ? (
-          <>
-            <InlineAlert
-              className="px-2 py-1.5"
-              message={errorMessageOf(agents.error, '读取 Agent 列表失败')}
-            />
-            <MenuItem onSelect={agents.retry}>重新读取</MenuItem>
-          </>
-        ) : agents.items !== undefined && agents.items.length > 0 ? (
-          agents.items.map((agent) => (
-            <MenuItem icon="agent" key={agent.id} onSelect={() => void start(agent.id)}>
-              {agent.name}
-            </MenuItem>
-          ))
-        ) : (
-          <p className="px-2 py-1.5 text-body-sm text-on-surface-variant" role="status">
-            暂无可用 Agent
-          </p>
-        )}
-      </MenuSurface>
-    </MenuRoot>
+  return creation.conversations(task.id, (conversations) =>
+    conversations.items?.length === 0 ? (
+      <StartButton onClick={startNew} variant={variant} />
+    ) : (
+      <MenuRoot>
+        <MenuTrigger asChild>
+          <StartButton variant={variant} />
+        </MenuTrigger>
+        <MenuSurface align="end" className="max-w-96" side="top">
+          <MenuLabel>选择继续修改的对话</MenuLabel>
+          <ConversationOptions
+            conversations={conversations}
+            onPick={(conversationId) => creation.open(task.id, conversationId)}
+          />
+          <MenuSeparator />
+          <MenuItem icon="add" onSelect={startNew}>
+            新开对话
+          </MenuItem>
+        </MenuSurface>
+      </MenuRoot>
+    ),
   )
+}
+
+// 作菜单的触发按钮时，菜单经由这里透传的属性挂上 ref 与开合事件
+function StartButton(props: Omit<ComponentProps<typeof Button>, 'children'>) {
+  return (
+    <Button leadingIcon="sparkles" size="md" {...props}>
+      开始创作
+    </Button>
+  )
+}
+
+/** 本人挂在单下的对话，最近更新的在前；读取中与读取失败时给说明。 */
+function ConversationOptions({
+  conversations: { error, items, pending, retry },
+  onPick,
+}: {
+  conversations: TaskConversationOptions
+  onPick: (conversationId: string) => void
+}) {
+  if (pending) {
+    return (
+      <p className="px-2 py-1.5 text-body-sm text-on-surface-variant" role="status">
+        正在读取对话…
+      </p>
+    )
+  }
+  if (error !== null) {
+    return (
+      <>
+        <InlineAlert className="px-2 py-1.5" message={errorMessageOf(error, '读取对话失败')} />
+        <MenuItem onSelect={retry}>重新读取</MenuItem>
+      </>
+    )
+  }
+  return [...(items ?? [])]
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .map((conversation) => (
+      <MenuItem
+        key={conversation.id}
+        onSelect={() => onPick(conversation.id)}
+        trailing={
+          <span className="flex items-center gap-2">
+            {conversation.status === 'idle' ? (
+              '暂无运行记录'
+            ) : (
+              <StatusBadge appearance="label" kind="conversation" status={conversation.status} />
+            )}
+            <time
+              dateTime={conversation.updatedAt}
+              title={new Date(conversation.updatedAt).toLocaleString('zh-CN')}
+            >
+              {formatRelativeTime(conversation.updatedAt)}
+            </time>
+          </span>
+        }
+      >
+        {conversation.title}
+      </MenuItem>
+    ))
 }

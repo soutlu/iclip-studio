@@ -6,6 +6,7 @@ import { Toaster, toast } from '@/shared/ui/toast'
 import { pasteFilesIntoComposer, pasteTextIntoComposer } from '@/testing/editor'
 import {
   addMockCollection,
+  addMockTask,
   liveMockConversation,
   loginAs,
   mockAuthUser,
@@ -16,6 +17,7 @@ import { mockLibraryVideos } from '@/testing/mocks/library'
 import { mockMcpConnectionQueries, setMockMcpConnections } from '@/testing/mocks/mcp-connections'
 import { addMockReference } from '@/testing/mocks/references'
 import { server } from '@/testing/mocks/server'
+import { mockTaskProduct } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
 import { HomePage } from './-home-page'
 import { LoginPromptProvider } from './-login-prompt'
@@ -293,5 +295,46 @@ describe('首页入口、权限、发送重试与做同款', () => {
     const notice = '输入内容暂存失败，离开首页或登录前请先复制输入内容'
     expect(await screen.findByText(notice)).toBeVisible()
     expect(screen.getAllByText(notice)).toHaveLength(1)
+  })
+
+  it('?task= 读到需求单后整体替换已有草稿并清参，不发送；离开再回来发送仍挂到这张单；读不到时提示', async () => {
+    loginAs(mockAuthUser)
+    const task = addMockTask('首页需求单', {
+      description: '展示鞋面质感',
+      products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
+    })
+    sessionStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ agent: null, collection: null, parts: [{ kind: 'text', text: '旧草稿' }] }),
+    )
+    const writes: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST') writes.push(new URL(request.url).pathname)
+    })
+    const home = await renderHome(`/?task=${task.id}`)
+    await waitFor(() => expect(ed()).toHaveTextContent('创作要求展示鞋面质感'))
+    expect(within(ed()).getByText('a.jpg')).toBeVisible()
+    expect(ed()).not.toHaveTextContent('旧草稿')
+    await waitFor(() => expect(home.router.state.location.search).toEqual({}))
+    await waitFor(() => expect(sessionStorage.getItem(DRAFT_KEY)).toContain('展示鞋面质感'))
+    expect(writes).toEqual([])
+    home.unmount()
+
+    const created: Promise<unknown>[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname === '/api/conversations')
+        created.push(request.clone().json())
+    })
+    const back = await renderHome()
+    await waitFor(() => expect(ed()).toHaveTextContent('创作要求展示鞋面质感'))
+    await fbtn('分镜 Agent')
+    await back.user.click(send())
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(await created[0]).toMatchObject({ taskId: task.id, title: '首页需求单' })
+    await waitFor(() => expect(sessionStorage.getItem(DRAFT_KEY) ?? '').not.toContain(task.id))
+    back.unmount()
+
+    await renderHome(`/?task=${crypto.randomUUID()}`)
+    expect(await screen.findByText('读取需求单失败，无法开始创作')).toBeVisible()
   })
 })

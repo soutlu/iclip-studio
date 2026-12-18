@@ -3,7 +3,9 @@ export {
   listTasksByIds,
   TASK_FILTER_STAGES,
   TASK_SORTS,
+  taskNameOf,
   tasksQueryKeys,
+  useTask,
   useTaskOptions,
   withScopeFilters,
   type Task,
@@ -11,4 +13,4 @@ export {
 } from './tasks.api'
 export { taskPreviewOf } from './task-preview'
 export { TasksRoute } from './components/tasks-route'
-export { buildTaskCreationDraft, type TaskCreationStarter } from './task-creation'
+export { taskCreationMessage, taskRevisionMessage, type TaskCreationStarter } from './task-creation'

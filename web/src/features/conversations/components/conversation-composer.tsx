@@ -24,6 +24,8 @@ type ConversationComposerProps = {
   onSendError: (error: unknown) => void
   /** 给了就在「+」旁放连接器按钮，列这段对话运行会连的、使用自有账户的服务。 */
   connections?: McpConnectionsScope | undefined
+  /** 每给一组新的内容，就用它整体替换输入框里的内容，不发送。 */
+  prefill?: readonly ComposerPart[] | undefined
 }
 
 const submissionOf = (parts: readonly ComposerPart[]): ComposerSubmission => ({
@@ -44,6 +46,7 @@ export function ConversationComposer({
   onSendError,
   onStop,
   placeholder = '继续输入…',
+  prefill,
 }: ConversationComposerProps) {
   const composerRef = useRef<ComposerHandle>(null)
   const [sending, setSending] = useState(false)
@@ -61,6 +64,13 @@ export function ConversationComposer({
     handle.restore(submissionOf(composerParts(editing.content)))
     handle.focus()
   }, [editing])
+
+  // 排在上面之后：挂载时上面会先清空输入框
+  useEffect(() => {
+    if (prefill === undefined) return
+    composerRef.current?.clear()
+    composerRef.current?.append(prefill)
+  }, [prefill])
 
   const send = async (submission: ComposerSubmission) => {
     composerRef.current?.clear()

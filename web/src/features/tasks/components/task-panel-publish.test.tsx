@@ -25,10 +25,7 @@ function Harness({ taskId }: { taskId: string }) {
   return (
     <>
       <TasksRoute
-        creation={{
-          agents: { error: null, items: [], pending: false, retry: () => {} },
-          start: vi.fn(() => Promise.resolve()),
-        }}
+        creation={{ conversations: () => null, open: () => {} }}
         expanded={expanded}
         list={list}
         onExpandedChange={setExpanded}

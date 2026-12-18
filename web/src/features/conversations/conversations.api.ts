@@ -239,7 +239,8 @@ export type StartConversationInput = {
   taskId?: string | null
   title?: string
   sameAs?: string | null
-} & ({ parts: readonly ComposerPart[] } | { content: readonly PromptContentPart[] })
+  parts: readonly ComposerPart[]
+}
 
 export const useStartConversation = (
   ownerUserId: string | null,
@@ -255,7 +256,7 @@ export const useStartConversation = (
   return useMutation({
     mutationFn: async (input: StartConversationInput) => {
       const { agentId, collectionId, sameAs, taskId, title } = input
-      const content = 'parts' in input ? partsContent(input.parts) : input.content
+      const content = partsContent(input.parts)
       const fingerprint = JSON.stringify({
         agentId,
         collectionId: collectionId ?? null,

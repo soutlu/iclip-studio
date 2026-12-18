@@ -18,6 +18,8 @@ const draftSchema = z.object({
   parts: z.array(partSchema),
   agent: z.object({ ownerUserId: ownerSchema, id: idSchema }).nullable(),
   collection: z.object({ ownerUserId: ownerSchema, id: idSchema.nullable() }).nullable(),
+  /** 发送时要挂到的需求单，由「开始创作」带来；没有时不写。 */
+  task: z.object({ ownerUserId: ownerSchema, id: idSchema, title: z.string() }).optional(),
 })
 
 export type HomeDraft = z.infer<typeof draftSchema>

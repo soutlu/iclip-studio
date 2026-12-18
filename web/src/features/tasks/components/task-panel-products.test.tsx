@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useUser } from '@/shared/auth'
 import { Toaster } from '@/shared/ui/toast'
 import { addMockTask, loginAs, mockAuthUser } from '@/testing/mocks/handlers'
@@ -15,15 +15,7 @@ import { TasksRoute } from './tasks-route'
 
 type Product = MockTask['products'][number]
 
-const creation = (): TaskCreationStarter => ({
-  agents: {
-    error: null,
-    items: [{ id: 'replica', name: '完全复刻' }],
-    pending: false,
-    retry: () => {},
-  },
-  start: vi.fn(() => Promise.resolve()),
-})
+const creation = (): TaskCreationStarter => ({ conversations: () => null, open: () => {} })
 
 function Harness({ taskId }: { taskId: string }) {
   const [list, setList] = useState(DEFAULT_TASK_LIST)
