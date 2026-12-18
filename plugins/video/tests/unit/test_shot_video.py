@@ -482,7 +482,7 @@ async def test_generate_stays_on_dev_when_pro_is_off() -> None:
     assert gens.channels() == ["dev", "dev"]
 
 
-async def test_generate_timeout_is_a_brief_failure_and_logs_the_record() -> None:
+async def test_generate_timeout_tells_the_agent_not_to_resubmit_and_logs_the_record() -> None:
     gens = FakeGenerations(outcomes=[Outcome("submitted", None)])
     _, short_wait = _mount(
         await _ledgered(),
@@ -490,11 +490,16 @@ async def test_generate_timeout_is_a_brief_failure_and_logs_the_record() -> None
         policy=replace(FAST, dev_attempts=1, pro_attempts=1, total_timeout_seconds=0.02),
     )
 
-    with capture_logs() as logs, pytest.raises(ToolFailed, match="TOOL_WAIT_TIMEOUT"):
+    with capture_logs() as logs, pytest.raises(ToolFailed) as raised:
         await short_wait.generate_shot_frames(_ctx(), ONE, [], "全局", "9:16")
-    assert gens.channels() == ["dev"] and (logs[-1]["error_code"], logs[-1]["job_id"]) == (
-        "TOOL_WAIT_TIMEOUT",
+    assert str(raised.value) == (
+        "等待生成结果超时，任务可能仍在进行；不要自动重新生成，先告诉用户，由用户决定是否重试。"
+    )
+    assert gens.channels() == ["dev"]
+    assert (logs[-1]["event"], logs[-1]["job_id"], logs[-1]["status"]) == (
+        "图像工具等待超时",
         str(gens.job_ids[0]),
+        "submitted",
     )
 
 

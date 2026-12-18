@@ -29,6 +29,10 @@ GRID_RESOLUTION: Final = "4k"
 
 ANCHOR_ASPECT: Final = "1:1"
 
+WAIT_TIMEOUT: Final = (
+    "等待生成结果超时，任务可能仍在进行；不要自动重新生成，先告诉用户，由用户决定是否重试。"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class GenerationPolicy:
@@ -108,15 +112,7 @@ class FrameGenerator:
 
         job = await self._generations.submit(user_id, request)
         loop = asyncio.get_running_loop()
-        while not job.finished:
-            if loop.time() >= deadline:
-                return ImageJob(
-                    job_id=job.job_id,
-                    status="failed",
-                    channel=request.channel,
-                    error_code="TOOL_WAIT_TIMEOUT",
-                    error_message="等这次生成等超时了；它可能还在后台跑",
-                )
+        while not job.finished and loop.time() < deadline:
             await asyncio.sleep(self._policy.poll_interval_seconds)
             try:
                 job = await self._generations.get(user_id, job.job_id)
@@ -126,6 +122,11 @@ class FrameGenerator:
 
 
 def job_failure(job: ImageJob, *, message: str, reason: str | None = None) -> NoReturn:
+    if not job.finished:
+        _logger.warning(
+            "图像工具等待超时", job_id=str(job.job_id), channel=job.channel, status=job.status
+        )
+        raise ToolFailed(WAIT_TIMEOUT)
     _logger.warning(
         "图像工具失败",
         job_id=str(job.job_id),
