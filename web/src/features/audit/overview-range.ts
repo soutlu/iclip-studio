@@ -1,12 +1,11 @@
 import { z } from 'zod'
 import {
-  addDays,
-  formatZonedDate,
-  parseZonedDate,
-  startOfZonedDay,
-  startOfZonedMonth,
-  zonedParts,
-} from './audit-time'
+  businessParts,
+  formatBusinessDate,
+  parseBusinessDate,
+  startOfBusinessDay,
+} from '@/shared/lib/date-time'
+import { addDays, startOfBusinessMonth } from './audit-time'
 
 export const OVERVIEW_PRESETS = [
   'today',
@@ -45,7 +44,7 @@ export const QUICK_PRESETS: readonly { preset: OverviewPreset; label: string }[]
 const LAST_DAYS = { '7d': 7, '30d': 30, '90d': 90 } as const
 
 export function overviewWindow(range: OverviewRange, now: Date): { since: Date; until: Date } {
-  const today = startOfZonedDay(now)
+  const today = startOfBusinessDay(now)
   switch (range.preset) {
     case 'today':
       return { since: today, until: now }
@@ -56,12 +55,12 @@ export function overviewWindow(range: OverviewRange, now: Date): { since: Date; 
     case '90d':
       return { since: addDays(today, 1 - LAST_DAYS[range.preset]), until: now }
     case 'month':
-      return { since: startOfZonedMonth(now), until: now }
+      return { since: startOfBusinessMonth(now), until: now }
     case 'lastMonth':
-      return { since: startOfZonedMonth(now, -1), until: startOfZonedMonth(now) }
+      return { since: startOfBusinessMonth(now, -1), until: startOfBusinessMonth(now) }
     case 'custom': {
-      const first = parseZonedDate(range.first) ?? today
-      const last = parseZonedDate(range.last) ?? today
+      const first = parseBusinessDate(range.first) ?? today
+      const last = parseBusinessDate(range.last) ?? today
       return { since: first, until: addDays(last, 1) }
     }
   }
@@ -69,30 +68,33 @@ export function overviewWindow(range: OverviewRange, now: Date): { since: Date; 
 
 export function overviewDays(range: OverviewRange, now: Date): { first: Date; last: Date } {
   const { since, until } = overviewWindow(range, now)
-  return { first: startOfZonedDay(since), last: startOfZonedDay(new Date(until.getTime() - 1)) }
+  return {
+    first: startOfBusinessDay(since),
+    last: startOfBusinessDay(new Date(until.getTime() - 1)),
+  }
 }
 
 const monthDay = (at: Date, withYear: boolean) => {
-  const { year, month, day } = zonedParts(at)
+  const { year, month, day } = businessParts(at)
   return `${withYear ? `${year}年` : ''}${month}月${day}日`
 }
 
 export function overviewRangeLabel(range: OverviewRange, now: Date): string {
   const { first, last } = overviewDays(range, now)
-  const thisYear = zonedParts(now).year
-  const withYear = zonedParts(first).year !== thisYear || zonedParts(last).year !== thisYear
+  const thisYear = businessParts(now).year
+  const withYear = businessParts(first).year !== thisYear || businessParts(last).year !== thisYear
   if (first.getTime() === last.getTime()) return monthDay(first, withYear)
   return `${monthDay(first, withYear)} – ${monthDay(last, withYear)}`
 }
 
 export function customRange(a: Date, b: Date): OverviewRange {
   const [first, last] = a.getTime() <= b.getTime() ? [a, b] : [b, a]
-  return { preset: 'custom', first: formatZonedDate(first), last: formatZonedDate(last) }
+  return { preset: 'custom', first: formatBusinessDate(first), last: formatBusinessDate(last) }
 }
 
 const dateField = z
   .string()
-  .refine((value) => parseZonedDate(value) !== null)
+  .refine((value) => parseBusinessDate(value) !== null)
   .optional()
   .catch(undefined)
 

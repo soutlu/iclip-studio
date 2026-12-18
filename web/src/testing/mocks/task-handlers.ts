@@ -8,6 +8,7 @@ import {
   zTaskRequestChangesIn,
   zTaskStageOptionOut,
 } from '@/shared/api/generated/zod.gen'
+import { businessToday } from '@/shared/lib/date-time'
 import {
   TIKTOK_MAX_VIDEO_BYTES,
   TIKTOK_MAX_VIDEO_SIZE,
@@ -26,7 +27,6 @@ import {
   mockTaskReferences,
   mockTasks,
   mockTaskUser,
-  mockToday,
   mockTransferOf,
   startMockTransfers,
   submitMockTask,
@@ -337,7 +337,7 @@ const submitError = (task: {
   if (blank >= 0) return `提交前须为第 ${blank + 1} 款商品选择颜色`
   if (task.description.trim() === '') return '提交前须填写需求描述'
   if (task.deadline == null) return '提交前须填写期望交付日'
-  if (task.deadline < mockToday()) return '期望交付日不能早于今天'
+  if (task.deadline < businessToday()) return '期望交付日不能早于今天'
   return colorError(task.products)
 }
 

@@ -91,7 +91,7 @@ class PublishService:
         """把一版交付发到 ``channel_id`` 这个 TikTok 账号，记为发布中并排进发布队列，返回发布记录。
 
         ``scheduled_at`` 为空立即发布，否则交给 Buffer 到点发布（取到秒）。文案超过 ``MAX_CAPTION_CHARS`` 个字、
-        定时时间不带时区或早于当前加 ``MIN_SCHEDULE_LEAD``、账号不在可选列表里时 ``ValidationFailed``；这一版
+        定时时间早于当前加 ``MIN_SCHEDULE_LEAD``、账号不在可选列表里时 ``ValidationFailed``；这一版
         不存在 ``NotFound``；需求单投放平台不是 TikTok、没有视频、没验收通过、视频超过 TikTok 上限，或这一版已在
         发布中、已排期、已发布时 ``Conflict``。这一版发布失败过时复用那条记录，换上这次的内容。
         """
@@ -208,8 +208,6 @@ class PublishService:
 def _due(scheduled_at: datetime | None, now: datetime) -> datetime | None:
     if scheduled_at is None:
         return None
-    if scheduled_at.tzinfo is None:
-        raise ValidationFailed("定时发布时间须带时区")
     due = scheduled_at.astimezone(UTC).replace(microsecond=0)
     if due < now + MIN_SCHEDULE_LEAD:
         minutes = int(MIN_SCHEDULE_LEAD.total_seconds() // 60)

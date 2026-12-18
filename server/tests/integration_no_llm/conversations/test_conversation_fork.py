@@ -505,6 +505,8 @@ async def test_fork_inherits_finished_takes_without_copying_and_audit_keeps_own_
             audit_list = await governor.get(f"{URL}/audit")
             assert audit_list.status_code == 200
             latest = {item["id"]: item["latestMasterUrl"] for item in audit_list.json()["items"]}
+            for naive in ({"since": "2026-01-10T00:00:00"}, {"until": "2026-01-10T00:00:00"}):
+                assert (await governor.get(f"{URL}/audit", params=naive)).status_code == 422
         assert latest == {source: take.output.url, copy: None}
 
         await complete(repo, in_flight, "in-flight")

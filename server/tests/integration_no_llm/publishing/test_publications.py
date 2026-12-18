@@ -116,13 +116,13 @@ async def test_published_video_reads_back_with_latest_metrics_and_daily_incremen
     )
     await publish(publishing, people, second, "failed", error="账号连接已断开")
 
-    # 北京时间 12 月 17 日：只有播放、点赞、互动率与观看总时长
+    # UTC+8 12 月 17 日：只有播放、点赞、互动率与观看总时长
     await publishing.record_snapshot(
         loafers,
         {"views": 100, "reactions": 10, "engagementRate": 3.5, "totalTimeWatched": 10.1},
         at(17, 1),
     )
-    # UTC 18 日 17 点已是北京时间 19 日：隔了一天；评论第一次出现，不算新增
+    # UTC 18 日 17 点已是 UTC+8 19 日：隔了一天；评论第一次出现，不算新增
     await publishing.record_snapshot(
         loafers,
         {"views": 150, "reactions": 11, "comments": 4, "totalTimeWatched": 25.0},

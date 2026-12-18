@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Final
 
 import structlog
@@ -80,12 +80,6 @@ UPLOAD_PERMISSION: Final = "uploads:write"
 ENSURE_POLL_SECONDS: Final = 3.0
 
 _BUSY: Final = frozenset({STATUS_PENDING, STATUS_RUNNING})
-
-
-def _as_utc(moment: datetime | None) -> datetime | None:
-    if moment is None or moment.tzinfo is not None:
-        return moment
-    return moment.replace(tzinfo=UTC)
 
 
 def _unique[T](values: Sequence[T]) -> tuple[T, ...]:
@@ -226,7 +220,6 @@ class ReferenceService:
         cursor: str | None = None,
     ) -> ReferenceVideosOut:
         check_limit(limit)
-        since, until = _as_utc(since), _as_utc(until)
         if since is not None and until is not None and since >= until:
             raise ValidationFailed("since 必须早于 until")
         keyword = q.strip() if q is not None else ""
@@ -530,7 +523,6 @@ class ReferenceAudioService:
         cursor: str | None = None,
     ) -> ReferenceAudiosOut:
         check_limit(limit)
-        since, until = _as_utc(since), _as_utc(until)
         if since is not None and until is not None and since >= until:
             raise ValidationFailed("since 必须早于 until")
         keyword = q.strip() if q is not None else ""

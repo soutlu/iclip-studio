@@ -1,4 +1,5 @@
 import type { IconName } from '@/shared/icons'
+import { formatLocalClock } from '@/shared/lib/date-time'
 import { extensionOf } from '@/shared/lib/file-kind'
 
 /** 文件页分类色调名称，对应 `--color-tone-*` token。 */
@@ -54,12 +55,10 @@ export const formatBytes = (bytes: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-const pad = (value: number) => String(value).padStart(2, '0')
-
 export const formatWhen = (iso: string, now = new Date()): string => {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
-  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`
+  const time = formatLocalClock(at)
   const sameDay =
     at.getFullYear() === now.getFullYear() &&
     at.getMonth() === now.getMonth() &&

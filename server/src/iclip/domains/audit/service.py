@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Final, overload
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from typing import Final
 
 from iclip.common.errors import ValidationFailed
 from iclip.domains.audit.executions import (
@@ -42,39 +41,17 @@ from iclip.platform.paging import check_limit
 TOP_SHOT_COUNT: Final = 3
 
 
-@overload
-def _as_utc(moment: datetime) -> datetime: ...
-@overload
-def _as_utc(moment: None) -> None: ...
-@overload
-def _as_utc(moment: datetime | None) -> datetime | None: ...
-def _as_utc(moment: datetime | None) -> datetime | None:
-    if moment is None or moment.tzinfo is not None:
-        return moment
-    return moment.replace(tzinfo=UTC)
-
-
-def _check_timezone(name: str) -> str:
-    try:
-        ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValidationFailed(f"timezone 参数不是有效的时区名称：{name}") from exc
-    return name
-
-
-async def _period(reports: AuditSnapshot, scope: Scope, timezone: str) -> OverviewPeriodOut:
+async def _period(reports: AuditSnapshot, scope: Scope) -> OverviewPeriodOut:
     return OverviewPeriodOut(
         metrics=await reports.overall(scope),
-        active_days=await reports.active_days(scope, timezone=timezone),
+        active_days=await reports.active_days(scope),
     )
 
 
-async def _series(
-    reports: AuditSnapshot, window: OverviewWindow, timezone: str
-) -> list[TrendPointOut]:
+async def _series(reports: AuditSnapshot, window: OverviewWindow) -> list[TrendPointOut]:
     current = Scope(since=window.since, until=window.until)
     if window.bucket == "week":
-        rows = await reports.by_period(current, bucket="week", timezone=timezone)
+        rows = await reports.by_period(current, bucket="week")
         return [
             TrendPointOut(
                 period_start=row.period_start,
@@ -86,8 +63,8 @@ async def _series(
             for row in rows
         ]
     grid = Scope(since=window.lookback, until=window.until)
-    rows = await reports.by_period(grid, bucket=window.grid, timezone=timezone)
-    units = await reports.delivery_units(grid, bucket=window.grid, timezone=timezone)
+    rows = await reports.by_period(grid, bucket=window.grid)
+    units = await reports.delivery_units(grid, bucket=window.grid)
     cells = build_cells(rows, units, until=window.until)
     head = head_cell(cells, window.since)
     head_metrics = (
@@ -102,16 +79,9 @@ class AuditService:
     def __init__(self, reports: AuditReports) -> None:
         self._reports = reports
 
-    async def overview(
-        self, *, since: datetime, until: datetime | None = None, timezone: str = "UTC"
-    ) -> OverviewOut:
+    async def overview(self, *, since: datetime, until: datetime | None = None) -> OverviewOut:
         now = datetime.now(UTC)
-        window = plan_window(
-            since=_as_utc(since),
-            until=_as_utc(until),
-            zone=ZoneInfo(_check_timezone(timezone)),
-            now=now,
-        )
+        window = plan_window(since=since, until=until, now=now)
         current = Scope(since=window.since, until=window.until)
         previous = Scope(since=window.previous_since, until=window.previous_until)
         span = Scope(since=window.lookback, until=window.until)
@@ -123,12 +93,11 @@ class AuditService:
                     previous_since=window.previous_since,
                     previous_until=window.previous_until,
                     bucket=window.bucket,
-                    timezone=timezone,
                     generated_at=now,
                 ),
-                current=await _period(reports, current, timezone),
-                previous=await _period(reports, previous, timezone),
-                series=await _series(reports, window, timezone),
+                current=await _period(reports, current),
+                previous=await _period(reports, previous),
+                series=await _series(reports, window),
                 attempt_distribution=list(await reports.attempt_distribution(current)),
                 top_shots=list(await reports.top_shots(current, limit=TOP_SHOT_COUNT)),
                 same_style=SameStyleOut(
@@ -139,21 +108,12 @@ class AuditService:
                 video_models=list(await reports.video_models(current)),
             )
 
-    async def people(
-        self, *, since: datetime, until: datetime | None = None, timezone: str = "UTC"
-    ) -> AuditPeopleOut:
-        window = plan_window(
-            since=_as_utc(since),
-            until=_as_utc(until),
-            zone=ZoneInfo(_check_timezone(timezone)),
-            now=datetime.now(UTC),
-        )
+    async def people(self, *, since: datetime, until: datetime | None = None) -> AuditPeopleOut:
+        window = plan_window(since=since, until=until, now=datetime.now(UTC))
         scope = Scope(since=window.since, until=window.until)
         async with self._reports.snapshot(scope) as reports:
             metrics = await reports.by_user(scope)
-            deliveries = await reports.user_deliveries(
-                scope, bucket=window.bucket, timezone=timezone
-            )
+            deliveries = await reports.user_deliveries(scope, bucket=window.bucket)
         starts = period_starts(window)
         active = sorted(
             (
@@ -188,19 +148,16 @@ class AuditService:
     ) -> AuditExecutionsOut:
         check_limit(limit)
         now = datetime.now(UTC)
-        start = _as_utc(since)
-        end = _as_utc(until)
-        if end is None or end > now:
-            end = now
-        if start >= end:
+        end = now if until is None or until > now else until
+        if since >= end:
             raise ValidationFailed("since 必须早于 until")
         after = None if cursor is None else decode_execution_cursor(cursor, sort=sort, order=order)
-        span = Scope(since=start, until=end)
+        span = Scope(since=since, until=end)
         async with self._reports.snapshot(span, include_created=True) as reports:
             baseline = await reports.overall(span)
             threshold = spend_tokens(baseline.tokens_per_delivery)
             page = await reports.executions(
-                Scope(since=start, until=end, user_name=user_name),
+                Scope(since=since, until=end, user_name=user_name),
                 sort=sort,
                 order=order,
                 limit=limit,

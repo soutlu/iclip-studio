@@ -167,17 +167,17 @@ def _title(at: datetime, **overrides: Any) -> str:
     return task_title(submitted_at=at, **fields)
 
 
-def test_title_uses_full_brand_name_and_beijing_date() -> None:
+def test_title_uses_full_brand_name_and_utc8_date() -> None:
     assert (
         _title(datetime(2026, 12, 16, 3, 0, tzinfo=UTC))
         == "20261216_DREAM PAIRS_SDFA24014W-2_TikTok_10087_US"
     )
-    # 北京时间已是次日
+    # UTC+8 已是次日
     assert _title(datetime(2026, 12, 16, 16, 30, tzinfo=UTC)).startswith("20261217_DREAM PAIRS_")
 
 
-def test_title_date_crosses_day_and_year_in_beijing_time() -> None:
-    assert _title(datetime(2026, 3, 31, 15, 59, tzinfo=UTC)).startswith("20260331_")
+def test_title_date_crosses_day_and_year_at_utc8_midnight() -> None:
+    assert _title(datetime(2026, 3, 31, 15, 59, 59, tzinfo=UTC)).startswith("20260331_")
     assert _title(datetime(2026, 3, 31, 16, 0, tzinfo=UTC)).startswith("20260401_")
     assert _title(datetime(2026, 12, 31, 16, 0, tzinfo=UTC)).startswith("20270101_")
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { useUser } from '@/shared/auth'
+import { businessToday } from '@/shared/lib/date-time'
 import { mintUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/button'
 import {
@@ -26,7 +27,7 @@ import {
   type SaveMode,
   type TaskForm,
 } from '../task-form'
-import { businessToday, taskTitlePreview } from '../task-title'
+import { taskTitlePreview } from '../task-title'
 import { useCreateTask, useSaveTaskDraft, useSubmitTask, type Task } from '../tasks.api'
 import { TaskEditorFields } from './task-editor-fields'
 import { TaskProductsEditor } from './task-products-editor'

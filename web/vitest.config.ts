@@ -22,6 +22,9 @@ const nodeTests = [
   'src/shared/workbench/*.test.ts',
 ]
 
+// 模拟不同电脑时区的用例：threads 池的 worker 改 process.env.TZ 不生效，要单独用 forks 池。
+const timeZoneTests = ['src/**/*.tz.test.{ts,tsx}']
+
 // jsdom 画不了 Lottie，场记板动画在用例里只占位。占位模块在解析时换上，不用 vi.mock：
 // 同一个模块被两处同时 import 时，vi.mock 的替身会漏掉一处，加载到真模块。
 const LOTTIE = 'lottie-web/build/player/lottie_light'
@@ -58,7 +61,12 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'node', environment: 'node', include: nodeTests },
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: nodeTests,
+          exclude: [...configDefaults.exclude, ...timeZoneTests],
+        },
       },
       {
         extends: true,
@@ -68,7 +76,18 @@ export default defineConfig({
           // jsdom 套件均挂载真实组件树、路由与 MSW 走完多步交互；CI 共享 Runner 抖动时单场景可能超过默认 5s。
           testTimeout: 15_000,
           include: ['src/**/*.test.{ts,tsx}'],
-          exclude: [...configDefaults.exclude, ...nodeTests],
+          exclude: [...configDefaults.exclude, ...nodeTests, ...timeZoneTests],
+          setupFiles: ['src/testing/setup.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'time-zone',
+          environment: 'jsdom',
+          pool: 'forks',
+          testTimeout: 15_000,
+          include: timeZoneTests,
           setupFiles: ['src/testing/setup.ts'],
         },
       },

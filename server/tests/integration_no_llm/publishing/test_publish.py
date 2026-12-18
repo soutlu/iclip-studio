@@ -480,7 +480,7 @@ async def test_what_can_be_published_and_with_which_parameters(
             {"scheduledAt": (datetime.now(UTC) + timedelta(minutes=10)).isoformat()},
             "定时发布时间须晚于当前至少 15 分钟",
         ),
-        ({"scheduledAt": "2027-01-01T10:00:00"}, "定时发布时间须带时区"),
+        ({"scheduledAt": "2027-01-01T10:00:00"}, "scheduledAt: Input should have timezone info"),
     ):
         assert await refused(admin, version.delivery_id, **overrides) == (422, detail), overrides
     assert await read(people.stranger, version.delivery_id) is None

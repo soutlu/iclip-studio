@@ -214,6 +214,8 @@ async def test_hit_case_listing_filters_authors_time_window_pagination_and_card_
     for params in (
         {"since": "invalid"},
         {"until": "invalid"},
+        {"since": "2026-01-10T00:00:00"},
+        {"until": "2026-01-10T00:00:00"},
         {"since": "2026-01-11T00:00:00Z", "until": "2026-01-10T00:00:00Z"},
         {"since": "2026-01-10T00:00:00Z", "until": "2026-01-10T00:00:00Z"},
         {"userName": "a" * 151},
@@ -320,7 +322,7 @@ async def test_hit_case_listing_filters_authors_time_window_pagination_and_card_
     since_only = (
         await http.get(
             HIT_CASES,
-            params={"userName": "nora", "tags": str(amz), "since": "2026-01-10T00:00:00"},
+            params={"userName": "nora", "tags": str(amz), "since": "2026-01-10T00:00:00Z"},
         )
     ).json()
     assert [item["jobId"] for item in since_only["items"]] == [str(upper), str(middle), str(lower)]

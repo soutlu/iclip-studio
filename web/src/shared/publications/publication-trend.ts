@@ -1,4 +1,3 @@
-import { formatLocalDate } from '@/shared/lib/date-range'
 import { niceTicks, type ChartModel, type ChartPoint } from '@/shared/ui/chart'
 import { METRICS, addedText, countText, dayParts, nextDay } from './publication-format'
 import type { MetricKey, PublicationDaily } from './publications.api'
@@ -11,13 +10,10 @@ const dayLabel = (day: string) => {
   return `${month}月${date}日`
 }
 
-/** 读取时刻在本机时区的日期，`YYYY-MM-DD`。 */
-const localDay = (iso: string) => formatLocalDate(new Date(iso))
-
 /**
- * 趋势图的数据：第一份到最后一份快照之间按本机日期逐日排开，没有快照的日子留空；给了 `days` 只留最后这么多天。
- * 新增是较上一份快照的增量，累计是那一天的累计值；两种的悬停卡片都写出这一天的新增与累计。
- * 日期取每份快照读取时刻的本机日期（接口的 `day` 是按北京时间归日用的）；同一本机日期有两份时只画后一份。
+ * 趋势图的数据：第一份到最后一份快照之间按接口的 `day`（UTC+8 归日）逐日排开，没有快照的日子留空；给了 `days`
+ * 只留最后这么多天。新增是较上一份快照（`since` 那天）的增量，累计是那一天的累计值；两种的悬停卡片都写出这一天的
+ * 新增与累计。
  */
 export const trendModel = (
   daily: readonly PublicationDaily[],
@@ -25,29 +21,19 @@ export const trendModel = (
   { days, mode }: { mode: TrendMode; days?: number | undefined },
 ): ChartModel => {
   const look = METRICS[metric]
-  const byDay = new Map<string, { item: PublicationDaily; since: string | null }>()
-  daily.forEach((item, index) => {
-    const previous = daily[index - 1]
-    byDay.set(localDay(item.capturedAt), {
-      item,
-      since: previous === undefined ? null : localDay(previous.capturedAt),
-    })
-  })
+  const byDay = new Map(daily.map((item) => [item.day, item]))
   const all: ChartPoint[] = []
-  const firstItem = daily[0]
-  const lastItem = daily.at(-1)
-  const first = firstItem === undefined ? undefined : localDay(firstItem.capturedAt)
-  const last = lastItem === undefined ? undefined : localDay(lastItem.capturedAt)
+  const first = daily[0]?.day
+  const last = daily.at(-1)?.day
   for (
     let day = first;
     day !== undefined && last !== undefined && day <= last;
     day = nextDay(day)
   ) {
-    const found = byDay.get(day)
-    const item = found?.item
+    const item = byDay.get(day)
     const added = item?.added[metric]
     const total = item?.values[metric]
-    const since = found?.since ?? null
+    const since = item?.since ?? null
     const { date, month } = dayParts(day)
     all.push({
       inactive: false,

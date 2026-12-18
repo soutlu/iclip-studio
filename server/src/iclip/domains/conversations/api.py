@@ -3,12 +3,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime
 from typing import Annotated, Final
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from iclip.common.time import UtcDatetime
 from iclip.domains.conversations.final_cut_project import (
     FINAL_CUT_PREVIEW_PREFIX,
     FinalCutProject,
@@ -255,8 +255,8 @@ def create_conversations_router(
         _: Annotated[Principal, require_permission("agent:read", MANAGE_PERMISSION)],
         owner_user_id: Annotated[uuid.UUID | None, Query(alias="ownerUserId")] = None,
         task_id: Annotated[uuid.UUID | None, Query(alias="taskId")] = None,
-        since: datetime | None = None,
-        until: datetime | None = None,
+        since: UtcDatetime | None = None,
+        until: UtcDatetime | None = None,
         state: ListState = "all",
         deleted: DeletedFilter = "live",
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,

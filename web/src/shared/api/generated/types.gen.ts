@@ -4982,10 +4982,6 @@ export type OverviewWindowOut = {
    */
   since: string
   /**
-   * Timezone
-   */
-  timezone: string
-  /**
    * Until
    */
   until: string
@@ -5234,7 +5230,7 @@ export type ProviderOptionOut = {
  *
  * ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
  *
- * ``day`` 与 ``since`` 是存储归日用的日期（按北京时间，一天一份）；显示日期以 ``capturedAt`` 为准。
+ * ``day`` 与 ``since`` 是按 UTC+8 归日的日期，一天一份。
  */
 export type PublicationDailyOut = {
   added: PublicationMetricValues
@@ -9904,10 +9900,6 @@ export type OverviewAuditOverviewGetData = {
      * Until
      */
     until?: string | null
-    /**
-     * Timezone
-     */
-    timezone?: string
   }
   url: '/audit/overview'
 }
@@ -9944,10 +9936,6 @@ export type PeopleAuditPeopleGetData = {
      * Until
      */
     until?: string | null
-    /**
-     * Timezone
-     */
-    timezone?: string
   }
   url: '/audit/people'
 }

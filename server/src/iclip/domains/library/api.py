@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
+from iclip.common.time import UtcDatetime
 from iclip.domains.identity.public import Principal, require_permission
 from iclip.domains.library.models import Orientation
 from iclip.domains.library.schemas import (
@@ -29,8 +29,8 @@ def create_library_router(service: LibraryService, hit_cases: HitCaseService) ->
     async def videos(
         principal: Annotated[Principal, require_permission("generation:read")],
         user_name: Annotated[str | None, Query(alias="userName", max_length=150)] = None,
-        since: datetime | None = None,
-        until: datetime | None = None,
+        since: UtcDatetime | None = None,
+        until: UtcDatetime | None = None,
         orientation: Orientation | None = None,
         q: Annotated[str | None, Query(max_length=100)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
@@ -87,8 +87,8 @@ def create_library_router(service: LibraryService, hit_cases: HitCaseService) ->
     async def whole_films(
         principal: Annotated[Principal, require_permission("generation:read")],
         user_name: Annotated[str | None, Query(alias="userName", max_length=150)] = None,
-        since: datetime | None = None,
-        until: datetime | None = None,
+        since: UtcDatetime | None = None,
+        until: UtcDatetime | None = None,
         q: Annotated[str | None, Query(max_length=100)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         cursor: str | None = None,
@@ -119,8 +119,8 @@ def create_library_router(service: LibraryService, hit_cases: HitCaseService) ->
         _: Annotated[Principal, require_permission("generation:read")],
         tags: Annotated[list[uuid.UUID] | None, Query()] = None,
         user_name: Annotated[str | None, Query(alias="userName", max_length=150)] = None,
-        since: datetime | None = None,
-        until: datetime | None = None,
+        since: UtcDatetime | None = None,
+        until: UtcDatetime | None = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         cursor: str | None = None,
     ) -> HitCasesOut:

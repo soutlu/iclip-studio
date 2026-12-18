@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
-import { formatLocalDate } from '@/shared/lib/date-range'
+import { businessToday } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { usePublicationsByDeliveries, type Publication } from '@/shared/publications'
 import { Button } from '@/shared/ui/button'
@@ -71,7 +71,7 @@ export function TaskList({
   const meId = user?.id
   const canWrite = hasPermission(user, PERMISSION.tasksWrite)
   const canPublish = hasPermission(user, PERMISSION.publicationsPublish)
-  const [today] = useState(() => formatLocalDate(new Date()))
+  const [today] = useState(() => businessToday())
   const [dialog, setDialog] = useState<RowDialog | null>(null)
   // 每页一次取齐行上要用的发布记录（看发布数据、判断能不能发布），翻页时只补新的一页
   const publications = usePublicationsByDeliveries(

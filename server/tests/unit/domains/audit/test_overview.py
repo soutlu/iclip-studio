@@ -3,28 +3,28 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from iclip.common.errors import ValidationFailed
+from iclip.common.time import BUSINESS_TIMEZONE, business_date
 from iclip.domains.audit.overview import (
     Cell,
     OverviewWindow,
     build_cells,
     fill_periods,
+    period_start,
     period_starts,
     plan_window,
     trend,
 )
 from iclip.domains.audit.schemas import EMPTY_METRICS, MetricsOut, PeriodMetricsOut, SpreadOut
 
-UTC_Z, SG, NY = ZoneInfo("UTC"), ZoneInfo("Asia/Singapore"), ZoneInfo("America/New_York")
 FAR = datetime(2030, 1, 1, tzinfo=UTC)
 
 
-def _mid(day: date, zone: ZoneInfo) -> datetime:
-    return datetime.combine(day, time(), tzinfo=zone).astimezone(UTC)
+def _mid(day: date) -> datetime:
+    return datetime.combine(day, time(), tzinfo=BUSINESS_TIMEZONE).astimezone(UTC)
 
 
 def _m(**kw: Any) -> MetricsOut:
@@ -38,11 +38,11 @@ def _spread(avg: float, count: int) -> SpreadOut:
 
 
 def _cells(w: OverviewWindow, days_back: dict[int, MetricsOut]) -> list[Cell]:
-    first = w.lookback.astimezone(w.zone).date()
-    n = ((w.until - timedelta(microseconds=1)).astimezone(w.zone).date() - first).days + 1
+    first = business_date(w.lookback)
+    n = (business_date(w.until - timedelta(microseconds=1)) - first).days + 1
     rows = [
         PeriodMetricsOut(
-            period_start=_mid(first + timedelta(days=i), w.zone),
+            period_start=_mid(first + timedelta(days=i)),
             metrics=days_back.get(n - 1 - i, EMPTY_METRICS),
         )
         for i in range(n)
@@ -50,59 +50,51 @@ def _cells(w: OverviewWindow, days_back: dict[int, MetricsOut]) -> list[Cell]:
     return build_cells(rows, {}, until=w.until)
 
 
-def _week(zone: ZoneInfo = UTC_Z) -> OverviewWindow:
-    return plan_window(
-        since=_mid(date(2026, 9, 1), zone), until=_mid(date(2026, 9, 8), zone), zone=zone, now=FAR
-    )
+def _week() -> OverviewWindow:
+    return plan_window(since=_mid(date(2026, 9, 1)), until=_mid(date(2026, 9, 8)), now=FAR)
 
 
-S0 = _mid(date(2026, 9, 1), SG)
-YEAR_START = _mid(date(2025, 1, 1), UTC_Z)
+S0 = _mid(date(2026, 9, 1))
+YEAR_START = _mid(date(2025, 1, 1))
 
 
 @pytest.mark.parametrize(
     ("until", "bucket", "days"),
     [
-        pytest.param(_mid(date(2026, 9, 3), SG), "hour", 2, id="two-days-hourly"),
+        pytest.param(_mid(date(2026, 9, 3)), "hour", 2, id="two-days-hourly"),
         pytest.param(
-            _mid(date(2026, 9, 3), SG) + timedelta(microseconds=1), "day", 3, id="three-days-daily"
+            _mid(date(2026, 9, 3)) + timedelta(microseconds=1), "day", 3, id="three-days-daily"
         ),
-        pytest.param(_mid(date(2026, 12, 30), SG), "day", 120, id="120-days-daily"),
-        pytest.param(_mid(date(2026, 12, 31), SG), "week", 121, id="121-days-weekly"),
+        pytest.param(_mid(date(2026, 12, 30)), "day", 120, id="120-days-daily"),
+        pytest.param(_mid(date(2026, 12, 31)), "week", 121, id="121-days-weekly"),
     ],
 )
-def test_bucket_follows_calendar_days_spanned_in_the_timezone(
-    until: datetime, bucket: str, days: int
-) -> None:
-    w = plan_window(since=S0, until=until, zone=SG, now=FAR)
+def test_bucket_follows_utc8_calendar_days_spanned(until: datetime, bucket: str, days: int) -> None:
+    w = plan_window(since=S0, until=until, now=FAR)
 
     assert (w.bucket, w.days) == (bucket, days)
 
 
-def test_a_short_window_straddling_local_midnight_spans_two_days() -> None:
-    late = datetime(2026, 9, 1, 23, tzinfo=SG).astimezone(UTC)
+def test_a_window_across_utc8_midnight_spans_two_days() -> None:
+    last_second = datetime(2026, 9, 1, 15, 59, 59, tzinfo=UTC)
+    midnight = datetime(2026, 9, 1, 16, tzinfo=UTC)
 
-    assert plan_window(since=late, until=late + timedelta(hours=2), zone=SG, now=FAR).days == 2
-
-
-def test_previous_period_keeps_local_wall_clock_across_dst() -> None:
-    dst_s = _mid(date(2026, 11, 2), NY)
-
-    dst = plan_window(since=dst_s, until=_mid(date(2026, 11, 9), NY), zone=NY, now=FAR)
-
-    assert (dst.days, dst.previous_since, dst_s - dst.previous_since) == (
-        7,
-        _mid(date(2026, 10, 26), NY),
-        timedelta(days=7, hours=1),
+    assert plan_window(since=last_second, until=midnight, now=FAR).days == 1
+    assert plan_window(since=last_second, until=midnight + timedelta(seconds=1), now=FAR).days == 2
+    assert (period_start(last_second, "day"), period_start(midnight, "day")) == (
+        _mid(date(2026, 9, 1)),
+        _mid(date(2026, 9, 2)),
     )
+    daily = plan_window(since=last_second, until=last_second + timedelta(days=3), now=FAR)
+    assert period_starts(daily) == [_mid(date(2026, 9, day)) for day in range(1, 5)]
 
 
 def test_until_is_capped_at_now() -> None:
     now, s = datetime(2026, 9, 15, 10, 30, tzinfo=UTC), datetime(2026, 9, 15, tzinfo=UTC)
 
     assert (
-        plan_window(since=s, until=None, zone=UTC_Z, now=now).until
-        == plan_window(since=s, until=now + timedelta(days=1), zone=UTC_Z, now=now).until
+        plan_window(since=s, until=None, now=now).until
+        == plan_window(since=s, until=now + timedelta(days=1), now=now).until
         == now
     )
 
@@ -117,13 +109,13 @@ def test_until_is_capped_at_now() -> None:
 def test_lookback_is_the_earlier_of_previous_start_and_sixty_days_back(
     until: date, lookback: date
 ) -> None:
-    w = plan_window(since=S0, until=_mid(until, SG), zone=SG, now=FAR)
+    w = plan_window(since=S0, until=_mid(until), now=FAR)
 
-    assert w.lookback == _mid(lookback, SG)
+    assert w.lookback == _mid(lookback)
 
 
 def test_a_span_of_366_days_is_accepted() -> None:
-    w = plan_window(since=YEAR_START, until=YEAR_START + timedelta(days=366), zone=UTC_Z, now=FAR)
+    w = plan_window(since=YEAR_START, until=YEAR_START + timedelta(days=366), now=FAR)
 
     assert w.days == 366
 
@@ -140,36 +132,26 @@ def test_span_over_366_days_and_inverted_windows_are_rejected(
     since: datetime, until: datetime | None, now: datetime, match: str
 ) -> None:
     with pytest.raises(ValidationFailed, match=match):
-        plan_window(since=since, until=until, zone=UTC_Z, now=now)
+        plan_window(since=since, until=until, now=now)
 
 
-def test_daily_axis_keeps_local_midnight_across_dst() -> None:
-    dst_starts = period_starts(
-        plan_window(
-            since=_mid(date(2026, 10, 30), NY), until=_mid(date(2026, 11, 3), NY), zone=NY, now=FAR
-        )
-    )
+def test_weekly_axis_starts_on_the_utc8_monday() -> None:
+    # UTC 3 月 1 日周日 16:00 已是 UTC+8 的周一
+    ws = datetime(2026, 3, 1, 16, tzinfo=UTC)
 
-    assert dst_starts[3] - dst_starts[2] == timedelta(hours=25)
+    wk_starts = period_starts(plan_window(since=ws, until=ws + timedelta(days=130), now=FAR))
 
-
-def test_weekly_axis_starts_on_the_local_monday() -> None:
-    ws = datetime(2026, 3, 4, 9, tzinfo=SG).astimezone(UTC)
-
-    wk_starts = period_starts(
-        plan_window(since=ws, until=ws + timedelta(days=130), zone=SG, now=FAR)
-    )
-
-    assert wk_starts[0] == _mid(date(2026, 3, 2), SG) and all(
+    assert wk_starts[0] == _mid(date(2026, 3, 2)) == ws and all(
         b - a == timedelta(days=7) for a, b in pairwise(wk_starts)
     )
+    assert period_start(ws - timedelta(seconds=1), "week") == _mid(date(2026, 2, 23))
 
 
 def test_fill_periods_refuses_counts_before_the_first_period() -> None:
-    sg_starts = period_starts(_week(SG))
+    starts = period_starts(_week())
 
     with pytest.raises(ValueError, match="早于"):
-        fill_periods(sg_starts, {sg_starts[0] - timedelta(days=1): 1})
+        fill_periods(starts, {starts[0] - timedelta(days=1): 1})
 
 
 def test_fewer_than_three_active_days_widen_the_window_day_by_day() -> None:
@@ -258,8 +240,8 @@ def test_widening_stops_at_lookback_and_reports_it() -> None:
 
 
 def test_head_metrics_replace_only_the_first_period() -> None:
-    since = _mid(date(2026, 9, 1), UTC_Z) + timedelta(hours=9)
-    hw = plan_window(since=since, until=since + timedelta(days=4), zone=UTC_Z, now=FAR)
+    since = _mid(date(2026, 9, 1)) + timedelta(hours=9)
+    hw = plan_window(since=since, until=since + timedelta(days=4), now=FAR)
     whole, clipped = _m(users=1, delivered_tasks=5), _m(delivered_tasks=1)
 
     series = trend(_cells(hw, {b: whole for b in range(5)}), hw, head_metrics=clipped)

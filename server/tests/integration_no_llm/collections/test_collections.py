@@ -373,9 +373,8 @@ async def test_audit_filters_time_window_and_cursor_pagination(
                 AUDIT, params={"since": (datetime.now(UTC) + timedelta(days=1)).isoformat()}
             )
         ).json()["items"] == []
-        assert (
-            await governor.get(AUDIT, params={"since": datetime.now(UTC).date().isoformat()})
-        ).status_code == 200
+        for naive in (datetime.now(UTC).date().isoformat(), "2026-01-10T00:00:00"):
+            assert (await governor.get(AUDIT, params={"since": naive})).status_code == 422
 
         # Cursor pagination + bad cursor
         p1 = (await governor.get(AUDIT, params={"limit": 2})).json()

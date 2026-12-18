@@ -1,6 +1,7 @@
+import { businessParts, formatLocalClock } from '@/shared/lib/date-time'
 import { niceTicks } from '@/shared/ui/chart'
 import type { Metrics, Overview, OverviewBucket } from './audit.api'
-import { addDays, zonedParts } from './audit-time'
+import { addDays } from './audit-time'
 
 export const EMPTY = '—'
 
@@ -69,19 +70,17 @@ export function statParts(key: StatKey, metrics: Metrics): [string, string] {
 const pad2 = (value: number) => String(value).padStart(2, '0')
 
 export const monthDay = (at: Date): string => {
-  const { month, day } = zonedParts(at)
+  const { month, day } = businessParts(at)
   return `${month}月${day}日`
 }
 
-export const fmtMoment = (at: Date): string => {
-  const { hour, minute } = zonedParts(at)
-  return `${monthDay(at)} ${pad2(hour)}:${pad2(minute)}`
-}
+export const fmtLocalMoment = (at: Date): string =>
+  `${at.getMonth() + 1}月${at.getDate()}日 ${formatLocalClock(at)}`
 
 export const fmtDayRange = (since: Date, until: Date): string => {
   const last = new Date(until.getTime() - 1)
-  const from = zonedParts(since)
-  const to = zonedParts(last)
+  const from = businessParts(since)
+  const to = businessParts(last)
   if (from.year !== to.year || from.month !== to.month)
     return `${monthDay(since)}–${monthDay(last)}`
   return from.day === to.day ? monthDay(since) : `${monthDay(since)}–${to.day}日`
@@ -95,17 +94,17 @@ export const periodLabel = (
   bucket: OverviewBucket,
   window: { since: Date; until: Date },
 ): string => {
-  if (bucket === 'hour') return `${monthDay(start)} ${pad2(zonedParts(start).hour)}:00`
+  if (bucket === 'hour') return `${monthDay(start)} ${pad2(businessParts(start).hour)}:00`
   if (bucket === 'week') {
     const from = start < window.since ? window.since : start
     const next = addDays(start, 7)
     return fmtDayRange(from, next > window.until ? window.until : next)
   }
-  return `${monthDay(start)} 周${WEEKDAYS[zonedParts(start).weekday] ?? ''}`
+  return `${monthDay(start)} 周${WEEKDAYS[businessParts(start).weekday] ?? ''}`
 }
 
 export const tickLabel = (start: Date, bucket: OverviewBucket, first: boolean): string => {
-  const { month, day, hour } = zonedParts(start)
+  const { month, day, hour } = businessParts(start)
   const date = `${month}/${day}`
   if (bucket !== 'hour') return date
   return hour === 0 || first ? date : `${hour}时`

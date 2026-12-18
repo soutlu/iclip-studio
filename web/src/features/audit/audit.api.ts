@@ -8,7 +8,6 @@ import {
   type zExecutionsAuditExecutionsGetQuery,
   type zMetricsOut,
 } from '@/shared/api/generated/zod.gen'
-import { AUDIT_TIME_ZONE } from './audit-time'
 import { overviewWindow, type OverviewRange } from './overview-range'
 
 export type Metrics = z.output<typeof zMetricsOut>
@@ -41,7 +40,6 @@ export const overviewSearchParams = (
   const { since, until } = overviewWindow(range, now)
   return new URLSearchParams({
     since: since.toISOString(),
-    timezone: AUDIT_TIME_ZONE,
     until: until.toISOString(),
   })
 }

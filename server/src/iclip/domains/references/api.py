@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
 from iclip.common.final_cut import TargetLocale
+from iclip.common.time import UtcDatetime
 from iclip.domains.identity.public import (
     ActAs,
     Principal,
@@ -65,8 +65,8 @@ def create_reference_videos_router(
         tags: Annotated[list[uuid.UUID] | None, Query()] = None,
         user_name: Annotated[str | None, Query(alias="userName", max_length=150)] = None,
         q: Annotated[str | None, Query(max_length=100)] = None,
-        since: datetime | None = None,
-        until: datetime | None = None,
+        since: UtcDatetime | None = None,
+        until: UtcDatetime | None = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         cursor: str | None = None,
     ) -> ReferenceVideosOut:
@@ -236,8 +236,8 @@ def create_reference_audios_router(
         sfx_category: Annotated[list[SfxCategory] | None, Query(alias="sfxCategory")] = None,
         user_name: Annotated[str | None, Query(alias="userName", max_length=150)] = None,
         q: Annotated[str | None, Query(max_length=100)] = None,
-        since: datetime | None = None,
-        until: datetime | None = None,
+        since: UtcDatetime | None = None,
+        until: UtcDatetime | None = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
         cursor: str | None = None,
     ) -> ReferenceAudiosOut:

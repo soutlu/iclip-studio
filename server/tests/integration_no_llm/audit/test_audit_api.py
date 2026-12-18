@@ -33,10 +33,11 @@ async def test_audit_api_permissions_empty_responses_and_parameter_validation(
     await login_as(client, pg_url, "root")
 
     # Empty overview, people, and executions
-    overview_res = await client.get(OVERVIEW, params={**WEEK, "timezone": "Asia/Singapore"})
+    overview_res = await client.get(OVERVIEW, params=WEEK)
     assert overview_res.status_code == 200, overview_res.text
     body = overview_res.json()
-    assert body["window"]["bucket"] == "day"
+    assert (body["window"]["bucket"], body["window"]["since"]) == ("day", "2026-08-31T16:00:00Z")
+    assert "timezone" not in body["window"]
     assert body["window"]["previousUntil"] == body["window"]["since"]
     assert body["current"]["activeDays"] == 0 and body["current"]["metrics"]["runs"] == 0
     assert body["previous"]["metrics"]["activeCycleSeconds"] is None
@@ -45,7 +46,7 @@ async def test_audit_api_permissions_empty_responses_and_parameter_validation(
     assert ma7["deliveries"]["value"] is None and ma7["tokensPerDelivery"]["value"] is None
     assert body["attemptDistribution"] == [] and body["topShots"] == []
 
-    people = await client.get(PEOPLE, params={**WEEK, "timezone": "Asia/Singapore"})
+    people = await client.get(PEOPLE, params=WEEK)
     assert people.status_code == 200 and people.json() == {"bucket": "day", "items": []}
 
     executions = await client.get(
@@ -74,8 +75,11 @@ async def test_audit_api_permissions_empty_responses_and_parameter_validation(
             url, params={"since": "2025-01-01T00:00:00Z", "until": "2026-01-03T00:00:00Z"}
         )
         assert long_.status_code == 422 and "366" in long_.json()["detail"]
-        zone = await client.get(url, params={**WEEK, "timezone": "Mars/Olympus"})
-        assert zone.status_code == 422 and "timezone" in zone.json()["detail"]
+
+    # Time points without a timezone are rejected
+    for url in (OVERVIEW, PEOPLE, EXECUTIONS):
+        for naive in ({"since": "2026-09-01T00:00:00"}, {**WEEK, "until": "2026-09-08T00:00:00"}):
+            assert (await client.get(url, params=naive)).status_code == 422, (url, naive)
 
     # Executions parameter & cursor validation
     tokens_cursor = encode_execution_cursor(

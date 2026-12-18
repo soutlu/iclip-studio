@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -230,6 +230,72 @@ async def test_rebuilding_the_report_view_keeps_its_grants(migrated_pg: str) -> 
         command.upgrade(cfg, "head")
         async with connected(migrated_pg) as conn:
             await conn.execute(text("REVOKE ALL ON iclip.video_generation_report FROM PUBLIC"))
+            await conn.execute(text(f"DROP OWNED BY {quoted}"))
+            await conn.execute(text(f"DROP ROLE {quoted}"))
+
+
+_BEFORE_FIXED_OFFSET = "a3b4edfdac06"
+
+
+async def test_report_times_keep_values_types_and_grants_when_the_offset_becomes_fixed(
+    migrated_pg: str,
+) -> None:
+    role = f"Report Reader {uuid.uuid4().hex[:8]}"
+    quoted = '"' + role + '"'
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    owner, jobs = uuid.uuid4(), [uuid.uuid4(), uuid.uuid4()]
+    last_second = datetime(2026, 9, 6, 15, 59, 59, tzinfo=UTC)
+    midnight = datetime(2026, 9, 6, 16, tzinfo=UTC)
+    report = (
+        "SELECT * FROM iclip.video_generation_report WHERE job_id = ANY(:ids) ORDER BY started_at"
+    )
+    command.downgrade(cfg, _BEFORE_FIXED_OFFSET)
+    try:
+        async with connected(migrated_pg) as conn:
+            await conn.execute(text(f"CREATE ROLE {quoted}"))
+            await conn.execute(text(f"GRANT SELECT ON iclip.video_generation_report TO {quoted}"))
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.users (id, username, email, hashed_password, is_active,"
+                    " is_superuser, is_verified, display_name, avatar_url, roles,"
+                    " direct_permissions, city, job_title, departments)"
+                    " VALUES (:id, 'offset', 'offset@example.test', 'x', true, false,"
+                    " true, 'offset', '', '[]'::jsonb, '[]'::jsonb, '', '', '[]'::jsonb)"
+                ),
+                {"id": owner},
+            )
+            for job_id, created, finished in (
+                (jobs[0], last_second, midnight),
+                (jobs[1], midnight, midnight + timedelta(hours=1)),
+            ):
+                await conn.execute(
+                    text(
+                        "INSERT INTO iclip.generation_jobs (id, owner_user_id, kind, operation,"
+                        " request, status, created_at, finished_at)"
+                        " VALUES (:id, :owner, 'video', 'generate', '{\"model\": \"m\"}'::jsonb,"
+                        " 'completed', :created, :finished)"
+                    ),
+                    {"id": job_id, "owner": owner, "created": created, "finished": finished},
+                )
+        before_state = await _report_state(migrated_pg, role)
+        before_rows = await _rows(migrated_pg, report, ids=jobs)
+
+        command.upgrade(cfg, "head")
+
+        assert await _report_state(migrated_pg, role) == before_state
+        assert before_state == ({(role, "SELECT", False)}, _REPORT_HEAD_COLUMNS)
+        after_rows = await _rows(migrated_pg, report, ids=jobs)
+        assert after_rows == before_rows
+        assert [(row[3], row[4]) for row in after_rows] == [
+            (datetime(2026, 9, 6, 23, 59, 59), datetime(2026, 9, 7)),
+            (datetime(2026, 9, 7), datetime(2026, 9, 7, 1)),
+        ]
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": owner})
             await conn.execute(text(f"DROP OWNED BY {quoted}"))
             await conn.execute(text(f"DROP ROLE {quoted}"))
 

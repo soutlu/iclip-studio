@@ -164,7 +164,6 @@ class OverviewWindowOut(CamelModel):
     previous_since: datetime
     previous_until: datetime
     bucket: OverviewBucket
-    timezone: str
     generated_at: datetime
 
 

@@ -316,7 +316,13 @@ async def test_audio_list_filters_traits_and_pagination(
     assert await id_set(mood=["warm", "relaxed"], genre="piano") == {bpm_89}
     assert await id_set(sfxCategory="impact") == {impact}
     assert (await http.get(URL, params={"mood": "relaxed"})).json()["total"] == 2
-    for bad in ({"tempo": "quick"}, {"locale": "ja"}, {"scenario": "ads"}):
+    for bad in (
+        {"tempo": "quick"},
+        {"locale": "ja"},
+        {"scenario": "ads"},
+        {"since": "2026-01-10T00:00:00"},
+        {"until": "2026-01-10T00:00:00"},
+    ):
         assert (await http.get(URL, params=bad)).status_code == 422, bad
 
 
