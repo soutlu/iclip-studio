@@ -7,6 +7,7 @@ import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
 import { IconButton } from '@/shared/ui/button'
+import type { ComposerPart } from '@/shared/ui/composer'
 import { Tag } from '@/shared/ui/tag'
 import { useCachedConversationCollection } from '../conversations.api'
 import { ConversationTimeline } from './conversation-timeline'
@@ -16,12 +17,15 @@ type ConversationRouteProps = {
   backLink?: ReactNode
   onForked?: (conversationId: string) => void
   sourceLink?: (conversationId: string) => ReactNode
+  /** 每给一组新的内容，就用它整体替换输入框里的内容，不发送。 */
+  prefill?: readonly ComposerPart[] | undefined
 }
 
 export function ConversationRoute({
   conversationId,
   backLink,
   onForked,
+  prefill,
   sourceLink,
 }: ConversationRouteProps) {
   const { view } = useTranscript(conversationId)
@@ -88,6 +92,7 @@ export function ConversationRoute({
         connections={{ conversationId }}
         conversationId={conversationId}
         onForked={onForked}
+        prefill={prefill}
         readOnly={readOnly ? { backLink, note: readOnlyNote } : undefined}
         sourceLink={sourceLink}
       />

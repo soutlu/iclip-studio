@@ -218,7 +218,7 @@ describe('需求单在列表里展开', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(router.state.location.search).toEqual({ task: b.id })
 
-    await user.click(within(opened).getByRole('button', { name: '开始创作' }))
+    await user.click(within(opened).getByRole('button', { name: '更多操作' }))
     await screen.findByRole('menu')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())

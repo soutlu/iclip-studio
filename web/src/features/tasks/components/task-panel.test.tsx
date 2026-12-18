@@ -15,7 +15,7 @@ import {
 import { server } from '@/testing/mocks/server'
 import { mockDelivery, mockTaskProduct, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
-import type { TaskCreationStarter } from '../task-creation'
+import type { TaskConversationOptions, TaskCreationStarter } from '../task-creation'
 import { DEFAULT_TASK_LIST } from '../tasks.api'
 import { TasksRoute } from './tasks-route'
 
@@ -26,14 +26,17 @@ const me = () => mockTaskUser(mockAuthUser)
 const governor = () => mockTaskUser(mockGovernor)
 const wang = () => mockTaskUser(addMockUser('小王'))
 
-const fakeCreation = (): TaskCreationStarter => ({
-  agents: {
-    error: null,
-    items: [{ id: 'replica', name: '完全复刻' }],
-    pending: false,
-    retry: () => {},
-  },
-  start: vi.fn(() => Promise.resolve()),
+const NO_CONVERSATIONS: TaskConversationOptions = {
+  error: null,
+  items: [],
+  pending: false,
+  retry: () => {},
+}
+
+const fakeCreation = (conversations = NO_CONVERSATIONS) => ({
+  conversations: ((_taskId, render) =>
+    render(conversations)) satisfies TaskCreationStarter['conversations'],
+  open: vi.fn<TaskCreationStarter['open']>(),
 })
 
 function Harness({ creation, taskId }: { creation: TaskCreationStarter; taskId: string }) {
@@ -622,30 +625,87 @@ describe('开始创作', () => {
     ],
   })
 
-  it('选一个 Agent，把文字和全部产品图交给注入的开对话函数', async () => {
+  const changesRequested = (): Partial<MockTask> => ({
+    ...products(),
+    deliveries: [
+      mockDelivery({ outcome: 'changes_requested', feedback: '换背景', resolvedBy: governor() }),
+    ],
+  })
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+
+  it('不是待修改的单直接去首页新开对话，不弹菜单', async () => {
     const task = addMockTask('创作需求单', products())
-    const { creation, user } = await openPanel(task)
+    const creation = fakeCreation()
+    const { user } = await openPanel(task, { creation })
     await user.click(button('开始创作'))
-    await user.click(await screen.findByRole('menuitem', { name: '完全复刻' }))
-    await waitFor(() => expect(creation.start).toHaveBeenCalledTimes(1))
-    const [draft, agentId] = vi.mocked(creation.start).mock.calls[0] ?? []
-    expect(agentId).toBe('replica')
-    expect(draft?.taskId).toBe(task.id)
-    const [text, ...images] = draft?.content ?? []
-    expect(text).toMatchObject({ type: 'text' })
-    expect(text?.type === 'text' ? text.text : '').toContain('展示鞋面质感')
-    expect(text?.type === 'text' ? text.text : '').toContain('SDKB2307W')
-    expect(images).toEqual(
-      ['a', 'b', 'c'].map((name) => ({
-        source: { kind: 'url', url: `https://example.com/${name}.jpg` },
-        type: 'image',
-      })),
-    )
+    expect(creation.open).toHaveBeenCalledExactlyOnceWith(task.id, null)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('待修改且本人没有挂着的对话时直接新开', async () => {
+    const task = addMockTask('待修改无对话', changesRequested())
+    const creation = fakeCreation()
+    const { user } = await openPanel(task, { creation })
+    await user.click(button('开始创作'))
+    expect(creation.open).toHaveBeenCalledExactlyOnceWith(task.id, null)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('待修改且有本人的对话时选在哪段继续：最近更新的在前，行里有标题、时间、状态，末项新开对话', async () => {
+    const task = addMockTask('待修改有对话', changesRequested())
+    const creation = fakeCreation({
+      ...NO_CONVERSATIONS,
+      items: [
+        { id: 'older', status: 'idle', title: '第一次尝试', updatedAt: ago(180) },
+        { id: 'newer', status: 'completed', title: '第二次尝试', updatedAt: ago(5) },
+      ],
+    })
+    const { user } = await openPanel(task, { creation })
+    await user.click(button('开始创作'))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('选择继续修改的对话')).toBeVisible()
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['第二次尝试已完成5分钟前', '第一次尝试暂无运行记录3小时前', '新开对话'])
+    await user.click(within(menu).getByRole('menuitem', { name: /第一次尝试/ }))
+    expect(creation.open).toHaveBeenLastCalledWith(task.id, 'older')
+
+    await user.click(button('开始创作'))
+    await user.click(await screen.findByRole('menuitem', { name: '新开对话' }))
+    expect(creation.open).toHaveBeenLastCalledWith(task.id, null)
+    expect(creation.open).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['读取中', { pending: true }, '正在读取对话…', false],
+    ['读取失败', { error: new Error('网络中断') }, '读取对话失败', true],
+  ])('待修改的单对话%s时说明情况，仍可新开对话', async (_, state, message, failed) => {
+    const retry = vi.fn()
+    const task = addMockTask('待修改读取中', changesRequested())
+    const creation = fakeCreation({ ...NO_CONVERSATIONS, items: undefined, retry, ...state })
+    const { user } = await openPanel(task, { creation })
+    await user.click(button('开始创作'))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText(message)).toBeVisible()
+    const retryItem = within(menu).queryByRole('menuitem', { name: '重新读取' })
+    if (!failed) expect(retryItem).toBeNull()
+    else {
+      if (retryItem === null) throw new Error('缺「重新读取」')
+      await user.click(retryItem)
+      expect(retry).toHaveBeenCalledTimes(1)
+      await user.click(button('开始创作'))
+    }
+    await user.click(await screen.findByRole('menuitem', { name: '新开对话' }))
+    expect(creation.open).toHaveBeenCalledExactlyOnceWith(task.id, null)
   })
 
   it('没有 agent:run 时按钮不可用并说明原因', async () => {
     const task = addMockTask('无权创作', products())
-    const { creation, user } = await openPanel(task, {
+    const creation = fakeCreation()
+    const { user } = await openPanel(task, {
+      creation,
       permissions: mockAuthUser.permissions.filter((each) => each !== PERMISSION.agentRun),
     })
     const start = button('开始创作')
@@ -654,7 +714,7 @@ describe('开始创作', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('当前账号没有运行任务的权限')
     await user.click(start)
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(creation.start).not.toHaveBeenCalled()
+    expect(creation.open).not.toHaveBeenCalled()
   })
 })
 

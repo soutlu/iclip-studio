@@ -24,6 +24,8 @@ export type HomeComposerProps = {
   focusRequested?: boolean | undefined
   onFocusHandled?: (() => void) | undefined
   onSend?: ((submission: ComposerSubmission) => Promise<boolean>) | undefined
+  /** 每给一组新的内容，就用它整体替换输入框里的内容（包括草稿），不发送。 */
+  replaceParts?: readonly ComposerPart[] | undefined
   sameStyle?: boolean | undefined
   referenceUrl?: string | undefined
   onReferenceRemoved?: (() => void) | undefined
@@ -40,6 +42,7 @@ export function HomeComposer({
   onDraftChange,
   onFocusHandled,
   onSend,
+  replaceParts,
   sameStyle = false,
   referenceUrl,
   onReferenceRemoved,
@@ -62,6 +65,13 @@ export function HomeComposer({
       text: '',
     })
   }, [initialParts])
+
+  // 排在恢复草稿之后：挂载时两者都有，以替换的内容为准。走清空再追加，草稿跟着输入框的变化保存
+  useEffect(() => {
+    if (replaceParts === undefined) return
+    composerRef.current?.clear()
+    composerRef.current?.append(replaceParts)
+  }, [replaceParts])
 
   useEffect(() => {
     if (!focusRequested) return

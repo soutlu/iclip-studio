@@ -13,10 +13,7 @@ import type { TaskCreationStarter } from '../task-creation'
 import { DEFAULT_TASK_LIST } from '../tasks.api'
 import { TasksRoute } from './tasks-route'
 
-const creation = (): TaskCreationStarter => ({
-  agents: { error: null, items: [], pending: false, retry: () => {} },
-  start: vi.fn(() => Promise.resolve()),
-})
+const creation = (): TaskCreationStarter => ({ conversations: () => null, open: () => {} })
 
 function Harness({ taskId }: { taskId: string }) {
   const [list, setList] = useState(DEFAULT_TASK_LIST)

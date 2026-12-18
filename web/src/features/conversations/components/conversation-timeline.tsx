@@ -77,6 +77,8 @@ export type ConversationTimelineProps = {
   /** 对话旁没有工作台时用它打开工作区文件，同时不提供子代理面板入口；不传时文件链接进工作台。 */
   openFile?: ((path: string) => void) | undefined
   connections?: McpConnectionsScope | undefined
+  /** 每给一组新的内容，就用它整体替换输入框里的内容，不发送。 */
+  prefill?: readonly ComposerPart[] | undefined
 }
 
 type EditingTurn = {
@@ -94,6 +96,7 @@ export function ConversationTimeline({
   openFile,
   overlay,
   placeholder,
+  prefill,
   readOnly,
   sourceLink,
 }: ConversationTimelineProps) {
@@ -440,6 +443,7 @@ export function ConversationTimeline({
                     : () => onSession((id) => abortPrompt(id, running.promptId))
                 }
                 placeholder={placeholder}
+                prefill={prefill}
               />
             </>
           ) : (

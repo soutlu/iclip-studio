@@ -1,55 +1,37 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useLiveConversations } from '@/features/conversations'
-import { buildTaskCreationDraft, type Task } from '@/features/tasks'
-import { errorMessageOf } from '@/shared/api/client'
-import { mockConversations, mockVideoProgress } from '@/testing/mocks/conversations'
+import { routeTree } from '@/routeTree.gen'
+import { queryClient } from '@/shared/api/query-client'
+import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
+import { toast, Toaster } from '@/shared/ui/toast'
+import {
+  ArtifactRegistry,
+  WorkbenchOpenRequestProvider,
+  WorkbenchRegistryProvider,
+} from '@/shared/workbench'
+import { mockVideoProgress } from '@/testing/mocks/conversations'
 import {
   addMockConversation,
   addMockTask,
-  liveMockConversation,
   loginAs,
   mockAuthUser,
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { mockTaskOutput } from '@/testing/mocks/tasks'
-import { renderWithProviders } from '@/testing/render'
-import { SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
+import { mockDelivery, mockTaskProduct, mockTaskUser } from '@/testing/mocks/tasks'
+import { renderWithProviders, renderWithTooltip } from '@/testing/render'
+import { FakeSocket, SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
 import { TaskRelatedConversations } from './-task-related-conversations'
-import { useStartTaskCreation } from './-use-start-task-creation'
 
 function LiveFrames() {
   useLiveConversations()
   return null
 }
-// 发起创作的界面在需求单展开的面板里，这里只按面板的用法把整理好的需求单交给发起钩子
-function StartCreation({ task }: { task: Task }) {
-  const creation = useStartTaskCreation()
-  const [draft] = useState(() => buildTaskCreationDraft(task))
-  const [error, setError] = useState<string | null>(null)
-  const start = () =>
-    creation.start(draft, 'replica').then(
-      () => setError(null),
-      (cause: unknown) => setError(errorMessageOf(cause, '开始创作失败')),
-    )
-  return (
-    <>
-      <button
-        disabled={creation.agents.items === undefined}
-        onClick={() => void start()}
-        type="button"
-      >
-        开始创作
-      </button>
-      {error === null ? null : <p role="alert">{error}</p>}
-    </>
-  )
-}
-const live = () => mockConversations.filter((i) => i.deletedAt === null)
 const failJson = (detail: string, status = 503) => HttpResponse.json({ detail }, { status })
 const renderRelated = async (taskId: string, who = mockAuthUser) => {
   loginAs(who)
@@ -177,65 +159,146 @@ describe('需求单关联任务与实时同步', () => {
   })
 })
 
-describe('需求单发起创作', () => {
-  it('创建/回执丢/503 幂等复用，404 换新对话', async () => {
-    loginAs(mockAuthUser)
-    const task = addMockTask('短靴创作需求', { deadline: '2099-01-01', description: '保留原文。' })
-
-    const createIds: string[] = []
-    server.events.on('request:start', async ({ request }) => {
-      if (request.method === 'POST' && new URL(request.url).pathname === '/api/conversations')
-        createIds.push(((await request.clone().json()) as { id: string }).id)
+describe('需求单开始创作：填进输入框，确认后再发送', () => {
+  const renderAt = async (initialPath: string) => {
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: [initialPath] }),
+      routeTree,
     })
-    const prompts: { id: string; body: { prompt_id: string; content: unknown[] } }[] = []
-    server.use(
-      http.post(
-        '*/api/conversations',
-        async ({ request }) => {
-          const b = (await request.json()) as { id: string; taskId: string; title: string }
-          Object.assign(addMockConversation(b.title), { id: b.id, taskId: b.taskId })
-          return HttpResponse.error()
-        },
-        { once: true },
-      ),
-      http.post('*/api/conversations/:id/prompts', async ({ params, request }) => {
-        const id = String(params['id'])
-        const body = (await request.json()) as { prompt_id: string; content: unknown[] }
-        prompts.push({ body, id })
-        if (!liveMockConversation(id)) return failJson('对话已不存在', 404)
-        if (prompts.length === 1) return failJson('暂时无法发送')
-        return HttpResponse.json({
-          createdAt: new Date().toISOString(),
-          promptId: body.prompt_id,
-          status: 'queued',
-        })
-      }),
+    await router.load()
+    renderWithTooltip(
+      <QueryClientProvider client={queryClient}>
+        <TranscriptProvider createSocket={() => new FakeSocket() as unknown as WebSocket}>
+          <WorkbenchRegistryProvider registry={new ArtifactRegistry()}>
+            <WorkbenchOpenRequestProvider>
+              <RouterProvider router={router} />
+              <Toaster />
+            </WorkbenchOpenRequestProvider>
+          </WorkbenchRegistryProvider>
+        </TranscriptProvider>
+      </QueryClientProvider>,
     )
+    return { router, user: userEvent.setup({ delay: null }) }
+  }
+  afterEach(() => {
+    queryClient.clear()
+    toast.dismiss()
+    sessionStorage.clear()
+  })
 
-    const { router } = await renderWithProviders(<StartCreation task={mockTaskOutput(task)} />)
-    const user = userEvent.setup({ delay: null })
-    const submit = () => screen.getByRole('button', { name: '开始创作' })
+  type Sent = { method: string; path: string; body: Promise<unknown> }
+  const recordRequests = () => {
+    const sent: Sent[] = []
+    server.events.on('request:start', ({ request }) => {
+      sent.push({
+        body: request
+          .clone()
+          .text()
+          .then((text) => (text === '' ? null : (JSON.parse(text) as unknown))),
+        method: request.method,
+        path: new URL(request.url).pathname,
+      })
+    })
+    return sent
+  }
+  const conversationWrites = (sent: readonly Sent[]) =>
+    sent.filter((each) => each.method === 'POST' && each.path.startsWith('/api/conversations'))
+  const startFromPanel = async (user: ReturnType<typeof userEvent.setup>) => {
+    const panel = await screen.findByRole('region', { name: '需求详情' })
+    await user.click(within(panel).getByRole('button', { name: '开始创作' }))
+  }
+  const composer = () => screen.getByLabelText('输入消息')
+  const IMAGE = 'https://example.com/a.jpg'
+  const V1 = {
+    durationMs: null,
+    fileName: '户外改版_V1.mp4',
+    sizeBytes: 1024,
+    url: 'https://example.com/v1.mp4',
+  }
 
-    await waitFor(() => expect(submit()).toBeEnabled())
-    await user.click(submit())
-    await waitFor(() => expect(createIds).toHaveLength(1))
-    expect(prompts).toHaveLength(0)
+  it('不是待修改：到首页填完整消息，不读对话、发送前不建对话；发送时带上需求单与标题', async () => {
+    loginAs(mockAuthUser)
+    const task = addMockTask('夏季通勤', {
+      description: '展示鞋面质感',
+      products: [mockTaskProduct('SBLS2407M', 'Black', [IMAGE])],
+    })
+    const sent = recordRequests()
+    const { router, user } = await renderAt(`/tasks?task=${task.id}`)
+    await startFromPanel(user)
 
-    await user.click(submit())
-    expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法发送')
-    expect(createIds[1]).toBe(createIds[0])
-    expect(JSON.stringify(prompts[0]?.body)).toContain('保留原文。')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    await waitFor(() => expect(composer()).toHaveTextContent('创作要求展示鞋面质感视频规格'))
+    expect(within(composer()).getByText('a.jpg')).toBeVisible()
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(sent.some((each) => each.path.includes('/by-task/'))).toBe(false)
+    expect(conversationWrites(sent)).toEqual([])
 
-    const removed = mockConversations[0]
-    if (!removed) throw new Error('missing conversation')
-    await fetch(`/api/conversations/${removed.id}`, { method: 'DELETE' })
-    await user.click(submit())
-    expect(await screen.findByRole('alert')).toHaveTextContent('对话已不存在')
-    expect(prompts[1]?.body).toEqual(prompts[0]?.body)
-
-    await user.click(submit())
+    await screen.findByRole('button', { name: '分镜 Agent' })
+    await user.click(screen.getByRole('button', { name: '发送' }))
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/c\//))
-    expect(prompts[2]?.id).not.toBe(removed.id)
-    expect(live()[0]).toMatchObject({ agentId: 'replica', id: prompts[2]?.id, taskId: task.id })
+    const [created, prompt] = conversationWrites(sent)
+    expect(created?.path).toBe('/api/conversations')
+    expect(await created?.body).toMatchObject({ taskId: task.id, title: '夏季通勤' })
+    const { content } = (await prompt?.body) as { content: { type: string; text?: string }[] }
+    expect(content.map((part) => part.type)).toEqual(['text', 'image'])
+    expect(content[0]?.text).toMatch(
+      /^请根据以下要求创作视频，用中文回复。\n\n创作要求\n展示鞋面质感\n/,
+    )
+    expect(content[0]?.text).toMatch(/\n\n产品（Black）\n$/)
+  })
+
+  it('待修改：选已有对话只填修改意见与上一版视频，选新开对话到首页填完整消息，都不发送', async () => {
+    loginAs(mockAuthUser)
+    const task = addMockTask('户外改版', {
+      description: '展示鞋面质感',
+      products: [mockTaskProduct('SBLS2407M', 'Black', [IMAGE])],
+      deliveries: [
+        mockDelivery({
+          feedback: '换成户外场景',
+          outcome: 'changes_requested',
+          resolvedBy: mockTaskUser(mockGovernor),
+          video: V1,
+        }),
+      ],
+    })
+    const conversation = addMockConversation('第一次尝试')
+    conversation.taskId = task.id
+    const sent = recordRequests()
+    const { router, user } = await renderAt(`/tasks?task=${task.id}`)
+
+    await startFromPanel(user)
+    await user.click(await screen.findByRole('menuitem', { name: /第一次尝试/ }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${conversation.id}`))
+    await waitFor(() => expect(composer()).toHaveTextContent('修改意见换成户外场景上一版视频'))
+    expect(within(composer()).getByText('户外改版_V1.mp4')).toBeVisible()
+    expect(composer()).not.toHaveTextContent('原始创作要求')
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+
+    await router.navigate({ search: { task: task.id }, to: '/tasks' })
+    await startFromPanel(user)
+    await user.click(await screen.findByRole('menuitem', { name: '新开对话' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    await waitFor(() =>
+      expect(composer()).toHaveTextContent(
+        '修改意见换成户外场景上一版视频户外改版_V1.mp4原始创作要求展示鞋面质感',
+      ),
+    )
+    expect(conversationWrites(sent)).toEqual([])
+  })
+
+  it('对话页带上已不是待修改的单时不填，只清掉参数', async () => {
+    loginAs(mockAuthUser)
+    const task = addMockTask('进行中的单', { description: '展示鞋面质感' })
+    const conversation = addMockConversation('已有对话')
+    const sent = recordRequests()
+    const { router } = await renderAt(`/c/${conversation.id}?task=${task.id}`)
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+    await waitFor(() =>
+      expect(sent.some((each) => each.path === `/api/tasks/${task.id}`)).toBe(true),
+    )
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(composer()).not.toHaveTextContent(/创作|修改意见|鞋面/)
+    expect(conversationWrites(sent)).toEqual([])
   })
 })

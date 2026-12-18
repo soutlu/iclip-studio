@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/shared/api/client'
 import { zConversationsAuditOut, zConversationsPageOut } from '@/shared/api/generated/zod.gen'
 import { drainPages } from '@/shared/api/paging'
@@ -60,20 +60,9 @@ export const taskConversationsRefetchInterval = (
 export const taskConversationsQueryKey = (taskId: string, canAudit: boolean) =>
   [...conversationsQueryKeys.all, 'task', taskId, canAudit ? 'audit' : 'own'] as const
 
-export const useTaskConversations = (taskId: string, canAudit: boolean) => {
-  const queryClient = useQueryClient()
-  const rows = conversationRowsOf(queryClient)
-  const queryKey = taskConversationsQueryKey(taskId, canAudit)
-  const refetchInterval = () =>
-    taskConversationsRefetchInterval(
-      queryClient
-        .getQueryData<readonly Conversation[]>(queryKey)
-        ?.map((row) => rows.resolve(row) ?? row),
-      queryClient.getQueryData<VideoProgress>(conversationsQueryKeys.videoProgress),
-    )
-  useVideoProgress(refetchInterval)
-  return useQuery({
-    queryKey,
+const taskConversationsQuery = (taskId: string, canAudit: boolean) =>
+  queryOptions({
+    queryKey: taskConversationsQueryKey(taskId, canAudit),
     queryFn: ({ client, signal }) => {
       const rows = conversationRowsOf(client)
       return rows.track(
@@ -81,6 +70,21 @@ export const useTaskConversations = (taskId: string, canAudit: boolean) => {
         (found, book) => rows.mergeRows(found, book),
       )
     },
-    refetchInterval,
   })
+
+export const useTaskConversations = (taskId: string, canAudit: boolean) => {
+  const queryClient = useQueryClient()
+  const rows = conversationRowsOf(queryClient)
+  const query = taskConversationsQuery(taskId, canAudit)
+  const refetchInterval = () =>
+    taskConversationsRefetchInterval(
+      queryClient.getQueryData(query.queryKey)?.map((row) => rows.resolve(row) ?? row),
+      queryClient.getQueryData<VideoProgress>(conversationsQueryKeys.videoProgress),
+    )
+  useVideoProgress(refetchInterval)
+  return useQuery({ ...query, refetchInterval })
 }
+
+/** 当前账号自己挂在这张单下的对话，只走本人的接口、不读视频进度。 */
+export const useOwnTaskConversations = (taskId: string) =>
+  useQuery(taskConversationsQuery(taskId, false))

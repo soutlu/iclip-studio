@@ -9,15 +9,17 @@ import {
 } from '@/features/conversations'
 import { HomeRoute, useHomeDraft } from '@/features/home'
 import { useLibraryVideo, useReference } from '@/features/library'
+import { taskCreationMessage, taskNameOf } from '@/features/tasks'
 import { errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
 import { useShellChrome } from '@/shared/shell'
-import type { ComposerSubmission } from '@/shared/ui/composer'
+import type { ComposerPart, ComposerSubmission } from '@/shared/ui/composer'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 import { useLoginPrompt } from './-login-prompt'
+import { useRequestedTask } from './-use-requested-task'
 
 export function HomePage() {
   const { data: user } = useUser()
@@ -75,20 +77,41 @@ export function HomePage() {
       chooseAgent(null)
     }
   }
+  const requestedTask = useSearch({
+    select: (search) => search.task,
+    strict: false,
+  })
+  // 需求单内容整体替换输入框，发送时挂到这张单；挂哪张单随草稿保存
+  const [taskParts, setTaskParts] = useState<readonly ComposerPart[] | undefined>(undefined)
+  useRequestedTask(requestedTask, {
+    failureMessage: '读取需求单失败，无法开始创作',
+    onLoaded: (task) => {
+      setTaskParts(taskCreationMessage(task))
+      draft.bindTask({ id: task.id, title: taskNameOf(task) })
+    },
+    ready: user !== undefined,
+  })
   useEffect(() => {
     if (
       user === undefined ||
       (requestedCollection === undefined &&
         requestedSame === undefined &&
-        requestedReference === undefined)
+        requestedReference === undefined &&
+        requestedTask === undefined)
     )
       return
     void navigate({
       replace: true,
-      search: (prev) => ({ ...prev, collection: undefined, same: undefined, reference: undefined }),
+      search: (prev) => ({
+        ...prev,
+        collection: undefined,
+        same: undefined,
+        reference: undefined,
+        task: undefined,
+      }),
       to: '/',
     })
-  }, [navigate, requestedCollection, requestedSame, requestedReference, user])
+  }, [navigate, requestedCollection, requestedSame, requestedReference, requestedTask, user])
   const activeSameStyle =
     sameStyle !== null && sameStyle.ownerUserId === (user?.id ?? null) ? sameStyle : null
   const sameAs = activeSameStyle?.kind === 'video' ? activeSameStyle.id : null
@@ -159,6 +182,7 @@ export function HomePage() {
         collectionId,
         parts,
         ...(sameAs === null ? {} : { sameAs }),
+        ...(draft.task === null ? {} : { taskId: draft.task.id, title: draft.task.title }),
       })
       draft.clear()
       setSameStyle(null)
@@ -257,6 +281,7 @@ export function HomePage() {
         onFocusHandled={composerFocus?.consume}
         onDraftChange={draft.saveParts}
         onSend={send}
+        replaceParts={taskParts}
         sameStyle={
           activeSameStyle === null
             ? undefined

@@ -18,8 +18,11 @@ export type HomeDraftStore = {
   initialParts: readonly ComposerPart[]
   agentId: string | null
   collectionId: string | null
+  /** 发送时要挂到的需求单；发送后由 `clear` 一并清掉。 */
+  task: { id: string; title: string } | null
   chooseAgent: (id: string | null) => void
   chooseCollection: (id: string | null) => void
+  bindTask: (task: { id: string; title: string }) => void
   saveParts: (parts: readonly ComposerPart[]) => void
   clear: () => void
 }
@@ -35,6 +38,7 @@ export function useHomeDraft(userId: string | undefined): HomeDraftStore {
   const [initialParts] = useState(() => composerPartsOf(initial.draft.parts))
   const [agent, setAgent] = useState(initial.draft.agent)
   const [collection, setCollection] = useState(initial.draft.collection)
+  const [task, setTask] = useState(initial.draft.task)
   const draftRef = useRef<HomeDraft>(initial.draft)
   const writeFailedRef = useRef(false)
 
@@ -56,16 +60,19 @@ export function useHomeDraft(userId: string | undefined): HomeDraftStore {
 
   useEffect(() => {
     const current = draftRef.current
-    if (current.agent === agent && current.collection === collection) return
-    write({ ...current, agent, collection })
-  }, [agent, collection, write])
+    if (current.agent === agent && current.collection === collection && current.task === task)
+      return
+    write({ ...current, agent, collection, task })
+  }, [agent, collection, task, write])
 
   return {
     agentId: agent !== null && agent.ownerUserId === userId ? agent.id : null,
+    bindTask: ({ id, title }) => setTask({ id, ownerUserId: userId ?? null, title }),
     chooseAgent: (id) => setAgent(id === null ? null : { id, ownerUserId: userId ?? null }),
     chooseCollection: (id) => setCollection({ id, ownerUserId: userId ?? null }),
     clear: () => {
-      draftRef.current = { ...draftRef.current, parts: [] }
+      draftRef.current = { ...draftRef.current, parts: [], task: undefined }
+      setTask(undefined)
       try {
         sessionStorage.removeItem(HOME_DRAFT_KEY)
       } catch {
@@ -79,5 +86,7 @@ export function useHomeDraft(userId: string | undefined): HomeDraftStore {
       if (JSON.stringify(next) === JSON.stringify(draftRef.current.parts)) return
       write({ ...draftRef.current, parts: next })
     },
+    task:
+      task !== undefined && task.ownerUserId === userId ? { id: task.id, title: task.title } : null,
   }
 }
