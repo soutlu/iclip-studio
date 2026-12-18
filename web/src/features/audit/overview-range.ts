@@ -1,10 +1,5 @@
 import { z } from 'zod'
-import {
-  businessParts,
-  formatBusinessDate,
-  parseBusinessDate,
-  startOfBusinessDay,
-} from '@/shared/lib/date-time'
+import { businessParts, formatBusinessDate, parseBusinessDate } from '@/shared/lib/date-time'
 import { addDays, startOfBusinessMonth } from './audit-time'
 
 export const OVERVIEW_PRESETS = [
@@ -43,35 +38,60 @@ export const QUICK_PRESETS: readonly { preset: OverviewPreset; label: string }[]
 
 const LAST_DAYS = { '7d': 7, '30d': 30, '90d': 90 } as const
 
-export function overviewWindow(range: OverviewRange, now: Date): { since: Date; until: Date } {
-  const today = startOfBusinessDay(now)
+/** 截到今天的预设：时间窗的 `until` 取请求时的此刻。 */
+const UP_TO_NOW: ReadonlySet<OverviewRange['preset']> = new Set([
+  'today',
+  '7d',
+  '30d',
+  '90d',
+  'month',
+])
+
+/** `today`（UTC+8 的今天，`YYYY-MM-DD`）0 点的时刻。 */
+export const startOfToday = (today: string): Date => {
+  const start = parseBusinessDate(today)
+  if (start === null) throw new Error(`业务日期格式不对：${today}`)
+  return start
+}
+
+/** 范围的首尾两天（UTC+8 0 点），只由 `range` 与业务日 `today` 决定。 */
+export function overviewDays(range: OverviewRange, today: string): { first: Date; last: Date } {
+  const day = startOfToday(today)
   switch (range.preset) {
     case 'today':
-      return { since: today, until: now }
-    case 'yesterday':
-      return { since: addDays(today, -1), until: today }
+      return { first: day, last: day }
+    case 'yesterday': {
+      const yesterday = addDays(day, -1)
+      return { first: yesterday, last: yesterday }
+    }
     case '7d':
     case '30d':
     case '90d':
-      return { since: addDays(today, 1 - LAST_DAYS[range.preset]), until: now }
+      return { first: addDays(day, 1 - LAST_DAYS[range.preset]), last: day }
     case 'month':
-      return { since: startOfBusinessMonth(now), until: now }
+      return { first: startOfBusinessMonth(day), last: day }
     case 'lastMonth':
-      return { since: startOfBusinessMonth(now, -1), until: startOfBusinessMonth(now) }
-    case 'custom': {
-      const first = parseBusinessDate(range.first) ?? today
-      const last = parseBusinessDate(range.last) ?? today
-      return { since: first, until: addDays(last, 1) }
-    }
+      return { first: startOfBusinessMonth(day, -1), last: addDays(startOfBusinessMonth(day), -1) }
+    case 'custom':
+      return {
+        first: parseBusinessDate(range.first) ?? day,
+        last: parseBusinessDate(range.last) ?? day,
+      }
   }
 }
 
-export function overviewDays(range: OverviewRange, now: Date): { first: Date; last: Date } {
-  const { since, until } = overviewWindow(range, now)
-  return {
-    first: startOfBusinessDay(since),
-    last: startOfBusinessDay(new Date(until.getTime() - 1)),
-  }
+/**
+ * 请求的时间窗：日界按业务日 `today`，截到今天的预设 `until` 取 `now`。
+ * `now` 已过 `today` 的次日零点时（业务日还没跟上），`until` 停在那个零点，不混进次日的数据。
+ */
+export function overviewWindow(
+  range: OverviewRange,
+  today: string,
+  now: Date,
+): { since: Date; until: Date } {
+  const { first, last } = overviewDays(range, today)
+  const end = addDays(last, 1)
+  return { since: first, until: UP_TO_NOW.has(range.preset) && now < end ? now : end }
 }
 
 const monthDay = (at: Date, withYear: boolean) => {
@@ -79,9 +99,9 @@ const monthDay = (at: Date, withYear: boolean) => {
   return `${withYear ? `${year}年` : ''}${month}月${day}日`
 }
 
-export function overviewRangeLabel(range: OverviewRange, now: Date): string {
-  const { first, last } = overviewDays(range, now)
-  const thisYear = businessParts(now).year
+export function overviewRangeLabel(range: OverviewRange, today: string): string {
+  const { first, last } = overviewDays(range, today)
+  const thisYear = businessParts(startOfToday(today)).year
   const withYear = businessParts(first).year !== thisYear || businessParts(last).year !== thisYear
   if (first.getTime() === last.getTime()) return monthDay(first, withYear)
   return `${monthDay(first, withYear)} – ${monthDay(last, withYear)}`

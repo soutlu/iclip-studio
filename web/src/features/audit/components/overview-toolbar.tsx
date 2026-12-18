@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentPropsWithRef, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
-import { startOfBusinessDay } from '@/shared/lib/date-time'
+import { useBusinessToday } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
@@ -15,6 +15,7 @@ import {
   overviewRangeLabel,
   PRESET_LABELS,
   QUICK_PRESETS,
+  startOfToday,
   type OverviewPreset,
   type OverviewRange,
 } from '../overview-range'
@@ -47,7 +48,7 @@ export function PickButton({
 }
 
 export function OverviewToolbar({ range, onChange, children }: OverviewToolbarProps) {
-  const [now] = useState(() => new Date())
+  const today = useBusinessToday()
   const quick = QUICK_PRESETS.some((item) => item.preset === range.preset)
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -72,7 +73,7 @@ export function OverviewToolbar({ range, onChange, children }: OverviewToolbarPr
             </FilterChip>
           ))}
         </ChipGroup>
-        <RangePopover now={now} onApply={onChange} range={range} selected={!quick} />
+        <RangePopover onApply={onChange} range={range} selected={!quick} today={today} />
       </div>
       {children}
     </div>
@@ -81,17 +82,17 @@ export function OverviewToolbar({ range, onChange, children }: OverviewToolbarPr
 
 function RangePopover({
   range,
-  now,
+  today,
   onApply,
   selected,
 }: {
   range: OverviewRange
-  now: Date
+  today: string
   onApply: (next: OverviewRange) => void
   selected: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const label = overviewRangeLabel(range, now)
+  const label = overviewRangeLabel(range, today)
   return (
     <PopupRoot onOpenChange={setOpen} open={open}>
       <PopupTrigger asChild>
@@ -115,7 +116,7 @@ function RangePopover({
       >
         <RangePicker
           initial={range}
-          now={now}
+          today={today}
           onApply={(next) => {
             setOpen(false)
             onApply(next)
@@ -145,18 +146,18 @@ function useWide(): boolean {
 
 function RangePicker({
   initial,
-  now,
+  today,
   onApply,
   onCancel,
 }: {
   initial: OverviewRange
-  now: Date
+  today: string
   onApply: (next: OverviewRange) => void
   onCancel: () => void
 }) {
   const wide = useWide()
-  const today = startOfBusinessDay(now)
-  const start = overviewDays(initial, now)
+  const todayStart = startOfToday(today)
+  const start = overviewDays(initial, today)
   const [first, setFirst] = useState(start.first)
   const [last, setLast] = useState<Date | null>(start.last)
   const [hover, setHover] = useState<Date | null>(null)
@@ -170,7 +171,7 @@ function RangePicker({
   const high = last ?? (hover !== null && hover > first ? hover : first)
 
   const pickPreset = (key: OverviewPreset) => {
-    const days = overviewDays({ preset: key }, now)
+    const days = overviewDays({ preset: key }, today)
     setFirst(days.first)
     setLast(days.last)
     setHover(null)
@@ -201,7 +202,7 @@ function RangePicker({
   const calendar = {
     high: toCalendarDay(high),
     low: toCalendarDay(low),
-    today: toCalendarDay(today),
+    today: toCalendarDay(todayStart),
   }
 
   return (
@@ -230,7 +231,7 @@ function RangePicker({
       <div className="px-4 pt-3 pb-3.5">
         <RangeCalendar
           disabled={{ after: calendar.today }}
-          endMonth={toCalendarDay(startOfBusinessMonth(today))}
+          endMonth={toCalendarDay(startOfBusinessMonth(todayStart))}
           labelDay={(date) => monthDay(fromCalendarDay(date))}
           modifiers={{
             endpoint: [calendar.low, calendar.high],
