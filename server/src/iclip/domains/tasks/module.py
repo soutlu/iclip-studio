@@ -7,7 +7,7 @@ import procrastinate
 
 from iclip.domains.identity.public import ActAs
 from iclip.domains.tasks.api import create_tasks_router
-from iclip.domains.tasks.reference_queue import TaskReferenceQueue
+from iclip.domains.tasks.queue import TaskReferenceQueue
 from iclip.domains.tasks.reference_videos import ReferenceVideoSource, ReferenceVideoStore
 from iclip.domains.tasks.repository import TaskReferenceRepository, TaskRepository
 from iclip.domains.tasks.service import (

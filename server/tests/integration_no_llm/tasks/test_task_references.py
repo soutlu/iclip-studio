@@ -21,7 +21,7 @@ from iclip.app.task_reference_videos import (
     TikTokVideos,
 )
 from iclip.config import TikHubSection
-from iclip.domains.tasks.reference_queue import TaskReferenceQueue
+from iclip.domains.tasks.queue import TaskReferenceQueue
 from iclip.platform.tikhub.client import TikHubClient
 from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.fetch_url import all_own
@@ -449,7 +449,7 @@ def _streamed_too_large(
     tikhub: FakeTikHub, host: FakeVideoHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 答复没报大小，下载到一半才超限；上限调小，免得造 100 MB 的数据
-    monkeypatch.setattr("iclip.domains.tasks.reference_queue.MAX_REFERENCE_VIDEO_BYTES", 1000)
+    monkeypatch.setattr("iclip.domains.tasks.queue.MAX_REFERENCE_VIDEO_BYTES", 1000)
     host.redirects[SHORT_LINK] = VIDEO_PAGE
     tikhub.tiktok[VIDEO_PAGE] = tiktok_answer([CDN_VIDEO, CDN_DOWN], data_size=None)
     host.files[CDN_VIDEO] = b"x" * 2000
