@@ -234,6 +234,34 @@ describe('OverviewPanel', () => {
     }
     expect(section.queryByText(/^(HappyWan|SD2\.5 Flash)$/)).toBeNull()
   })
+
+  it('页面开着走过 UTC+8 零点，工具栏日期与请求的时间窗一起换到新的一天', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-17T15:59:59Z'))
+    const sinces: string[] = []
+    server.use(
+      http.get('*/api/audit/overview', ({ request }) => {
+        sinces.push(new URL(request.url).searchParams.get('since') ?? '')
+        return HttpResponse.json(overviewFixture())
+      }),
+    )
+    await renderWithProviders(
+      <OverviewPanel
+        nameOf={() => undefined}
+        onRangeChange={() => {}}
+        range={{ preset: 'today' }}
+      />,
+    )
+    expect(await screen.findByRole('button', { name: '自定义时间范围：12月17日' })).toBeVisible()
+    await waitFor(() => expect(sinces).toEqual(['2026-12-16T16:00:00.000Z']))
+
+    // 只假 Date：组件里真实的定时器按假时钟排到零点，改时间后下一次触发就翻到新的一天
+    vi.setSystemTime(new Date('2026-12-17T16:00:01Z'))
+    expect(
+      await screen.findByRole('button', { name: '自定义时间范围：12月18日' }, { timeout: 3000 }),
+    ).toBeVisible()
+    await waitFor(() => expect(sinces.at(-1)).toBe('2026-12-17T16:00:00.000Z'))
+  })
 })
 
 describe('DetailsPanel', () => {

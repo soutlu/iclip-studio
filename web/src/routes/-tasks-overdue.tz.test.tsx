@@ -69,4 +69,19 @@ describe.each(COMPUTER_ZONES)('电脑时区 $zone 看需求单', ({ offsetMinute
     expect(dueRow.getByText('12/18')).toBeVisible()
     expect(dueRow.queryByText('逾期')).toBeNull()
   })
+
+  it('页面开着走过 UTC+8 零点，昨天到期的单变成逾期', async () => {
+    vi.setSystemTime(new Date('2026-12-17T15:59:59Z'))
+    loginAs(mockAuthUser)
+    const creator = mockTaskUser(mockAuthUser)
+    const due = addMockTask('今天到期', { creator, deadline: '2026-12-17', status: 'submitted' })
+    await renderTasks()
+    expect(within(await rowOf(due)).queryByText('逾期')).toBeNull()
+
+    // 只假 Date：组件里真实的定时器按假时钟排到零点，改时间后下一次触发就翻到新的一天
+    vi.setSystemTime(new Date('2026-12-17T16:00:01Z'))
+    expect(
+      await within(await rowOf(due)).findByText('逾期', undefined, { timeout: 3000 }),
+    ).toBeVisible()
+  })
 })

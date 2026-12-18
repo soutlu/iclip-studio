@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import type { z } from 'zod'
 import { apiFetch } from '@/shared/api/client'
+import { useBusinessToday } from '@/shared/lib/date-time'
 import {
   zAuditExecutionsOut,
   zAuditPeopleOut,
@@ -33,11 +34,13 @@ export const DEFAULT_EXECUTION_SORT: ExecutionSort = { key: 'start', order: 'des
 
 const EXECUTIONS_PAGE = 50
 
+/** `today` 与查询键里的业务日相同，工具栏也按它显示；`now` 只用作截到此刻的 `until`。 */
 export const overviewSearchParams = (
   range: OverviewRange,
+  today: string,
   now: Date = new Date(),
 ): URLSearchParams => {
-  const { since, until } = overviewWindow(range, now)
+  const { since, until } = overviewWindow(range, today, now)
   return new URLSearchParams({
     since: since.toISOString(),
     until: until.toISOString(),
@@ -46,11 +49,12 @@ export const overviewSearchParams = (
 
 const executionsSearchParams = (
   range: OverviewRange,
+  today: string,
   userName: string | null,
   sort: ExecutionSort,
   cursor: string | null,
 ): URLSearchParams => {
-  const { since, until } = overviewWindow(range, new Date())
+  const { since, until } = overviewWindow(range, today, new Date())
   const params = new URLSearchParams({
     limit: String(EXECUTIONS_PAGE),
     order: sort.order,
@@ -65,49 +69,55 @@ const executionsSearchParams = (
 
 export const auditQueryKeys = {
   all: ['audit'] as const,
-  overview: (range: OverviewRange) => ['audit', 'overview', range] as const,
-  people: (range: OverviewRange) => ['audit', 'people', range] as const,
-  executions: (range: OverviewRange, userName: string | null, sort: ExecutionSort) =>
-    ['audit', 'executions', range, userName, sort] as const,
+  overview: (range: OverviewRange, today: string) => ['audit', 'overview', range, today] as const,
+  people: (range: OverviewRange, today: string) => ['audit', 'people', range, today] as const,
+  executions: (range: OverviewRange, today: string, userName: string | null, sort: ExecutionSort) =>
+    ['audit', 'executions', range, today, userName, sort] as const,
 }
 
-export const useAuditOverview = (range: OverviewRange) =>
-  useQuery({
+export const useAuditOverview = (range: OverviewRange) => {
+  const today = useBusinessToday()
+  return useQuery({
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
-      apiFetch(`/audit/overview?${overviewSearchParams(range).toString()}`, zOverviewOut, {
+      apiFetch(`/audit/overview?${overviewSearchParams(range, today).toString()}`, zOverviewOut, {
         fallbackErrorMessage: '读取审计总览失败',
         signal,
       }),
-    queryKey: auditQueryKeys.overview(range),
+    queryKey: auditQueryKeys.overview(range, today),
   })
+}
 
-export const useAuditPeople = (range: OverviewRange) =>
-  useQuery({
+export const useAuditPeople = (range: OverviewRange) => {
+  const today = useBusinessToday()
+  return useQuery({
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
-      apiFetch(`/audit/people?${overviewSearchParams(range).toString()}`, zAuditPeopleOut, {
+      apiFetch(`/audit/people?${overviewSearchParams(range, today).toString()}`, zAuditPeopleOut, {
         fallbackErrorMessage: '读取按人统计失败',
         signal,
       }),
-    queryKey: auditQueryKeys.people(range),
+    queryKey: auditQueryKeys.people(range, today),
   })
+}
 
 export const useAuditExecutions = (
   range: OverviewRange,
   userName: string | null,
   sort: ExecutionSort,
-) =>
-  useInfiniteQuery({
+) => {
+  const today = useBusinessToday()
+  return useInfiniteQuery({
     gcTime: 30 * 60_000,
     placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) =>
       apiFetch(
-        `/audit/executions?${executionsSearchParams(range, userName, sort, pageParam).toString()}`,
+        `/audit/executions?${executionsSearchParams(range, today, userName, sort, pageParam).toString()}`,
         zAuditExecutionsOut,
         { fallbackErrorMessage: '读取任务执行失败', signal },
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (last: ExecutionsPage) => last.nextCursor,
-    queryKey: auditQueryKeys.executions(range, userName, sort),
+    queryKey: auditQueryKeys.executions(range, today, userName, sort),
   })
+}

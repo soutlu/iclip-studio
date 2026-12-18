@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { formatLocalDate } from './date-range'
 import { recencyBucket } from './recency-group'
 
@@ -78,3 +79,34 @@ export const parseBusinessDate = (text: string): Date | null => {
 
 /** UTC+8 的今天，`YYYY-MM-DD`：需求单标题日期、期望交付日与逾期都按它，与后端一致。 */
 export const businessToday = (now: Date = new Date()): string => formatBusinessDate(now)
+
+/**
+ * 组件里用的 UTC+8 今天，`YYYY-MM-DD`：到下一个 UTC+8 零点时更新，页面切回前台时重新校准。
+ * 定时器在电脑休眠时会延后，所以每次触发都按当下时刻重新排到下个零点。
+ */
+export function useBusinessToday(): string {
+  const [today, setToday] = useState(() => businessToday())
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const arm = (now: Date) => {
+      const { year, month, day } = businessParts(now)
+      timer = setTimeout(sync, businessMidnight(year, month, day + 1).getTime() - now.getTime())
+    }
+    const sync = () => {
+      clearTimeout(timer)
+      const now = new Date()
+      setToday(businessToday(now))
+      arm(now)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') sync()
+    }
+    arm(new Date())
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+  return today
+}
