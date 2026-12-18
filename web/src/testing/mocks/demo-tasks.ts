@@ -34,7 +34,7 @@ type DemoReference = {
   url: string
   transfer?:
     | { status: 'ready'; seconds: number }
-    | { status: 'pending' }
+    | { status: 'pending'; seconds: number }
     | { status: 'failed'; error: string }
 }
 
@@ -96,7 +96,10 @@ const DEMO_TASKS: readonly DemoTask[] = [
         url: 'https://www.tiktok.com/@loafer.daily/video/7400000000000000001',
         transfer: { status: 'ready', seconds: 15 },
       },
-      { url: 'https://www.instagram.com/reel/C9demoReel01/', transfer: { status: 'pending' } },
+      {
+        url: 'https://www.instagram.com/reel/C9demoReel01/',
+        transfer: { status: 'pending', seconds: 12 },
+      },
       {
         url: 'https://www.tiktok.com/@loafer.daily/video/7400000000000000002',
         transfer: { status: 'failed', error: '链接已失效或不是视频' },
@@ -398,7 +401,7 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
     for (const { transfer, url } of demo.references ?? []) {
       if (transfer === undefined) continue
       setMockTransfer(task, url, {
-        durationMs: transfer.status === 'ready' ? transfer.seconds * 1000 : null,
+        durationMs: transfer.status === 'failed' ? null : transfer.seconds * 1000,
         error: transfer.status === 'failed' ? transfer.error : null,
         sizeBytes: null,
         status: transfer.status,

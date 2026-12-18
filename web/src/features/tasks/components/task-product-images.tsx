@@ -154,7 +154,7 @@ function CatalogPicker({ label, slot, styleNo }: CatalogPickerProps) {
           className="max-w-full data-[state=open]:bg-state-active"
           leadingIcon="search"
           size="md"
-          trailingIcon="dropdown"
+          trailingIcon="expand"
           variant="ghost"
         >
           图库选图

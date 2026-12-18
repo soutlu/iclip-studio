@@ -3,6 +3,7 @@ import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaLightbox } from '@/shared/ui/media-lightbox'
 import type { Task } from '../tasks.api'
+import { ProductColorText } from './task-product-color'
 import { ProductImagePicker } from './task-product-picker'
 import { ProductTab, ProductTabList } from './task-product-tabs'
 import { FallbackCover, ProductFacts, ProductWall, TILE, ZoomImage } from './task-product-wall'
@@ -197,17 +198,11 @@ function ProductGallery({
   )
 }
 
-/** 图墙右侧：「品牌 · CT」，有颜色时下面一个静态的颜色小标签（颜色选填，没填就不显示）。 */
 function ProductDetails({ product }: { product: TaskProduct }) {
-  const color = product.color.trim()
   return (
     <>
       <ProductFacts brandName={product.brand?.name} ctName={product.ct?.name} />
-      {color === '' ? null : (
-        <span className="inline-flex h-(--control-height-sm) items-center self-start rounded-full border border-chip-border px-3 text-body-sm text-on-surface-variant">
-          {color}
-        </span>
-      )}
+      <ProductColorText value={product.color} />
     </>
   )
 }

@@ -4,9 +4,15 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { Toaster } from '@/shared/ui/toast'
-import { addMockTask, loginAs, mockAuthUser, mockTasks } from '@/testing/mocks/handlers'
+import {
+  addMockTask,
+  loginAs,
+  mockAuthUser,
+  mockGovernor,
+  mockTasks,
+} from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { mockTaskOutput, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
+import { mockTaskOutput, mockTaskUser, setMockTransfer, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
 import { businessToday } from '../task-title'
 import type { Task } from '../tasks.api'
@@ -15,19 +21,19 @@ import { TaskEditorDialog } from './task-editor-dialog'
 type User = ReturnType<typeof userEvent.setup>
 type Sent = { method: string; path: string; body: Promise<unknown> }
 
-function Harness({ draft }: { draft: Task | undefined }) {
+function Harness({ draft, source }: { draft: Task | undefined; source?: Task | undefined }) {
   const [open, setOpen] = useState(true)
   return (
     <>
-      <TaskEditorDialog draft={draft} onOpenChange={setOpen} open={open} />
+      <TaskEditorDialog draft={draft} onOpenChange={setOpen} open={open} source={source} />
       <Toaster />
     </>
   )
 }
 
-const setup = async (draft?: Task) => {
+const setup = async (draft?: Task, source?: Task) => {
   loginAs(mockAuthUser)
-  await renderWithProviders(<Harness draft={draft} />)
+  await renderWithProviders(<Harness draft={draft} source={source} />)
   return userEvent.setup({ delay: null })
 }
 
@@ -58,6 +64,13 @@ const saveDraft = (user: User) => user.click(screen.getByRole('button', { name: 
 const submit = (user: User) => user.click(screen.getByRole('button', { name: '提交需求' }))
 const closed = (name = '新建需求单') =>
   waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
+const references = () => screen.getByRole('group', { name: '参考视频' })
+/** 弹窗里的错误提示行。 */
+const alerts = () =>
+  within(dialog())
+    .queryAllByRole('alert')
+    .map((line) => line.textContent)
+const video = (name: string, type = 'video/mp4') => new File(['mp4'], name, { type })
 
 /** 选下个月 15 号作期望交付日。 */
 const pickDeadline = async (user: User) => {
@@ -118,8 +131,9 @@ describe('新建需求单弹窗', () => {
   it('保存草稿：建单请求带客户端 id、款号去空格转大写、默认值，不带提交；成功后关闭', async () => {
     const sent = recordWrites()
     const user = await setup()
-    // 新建时第一款直接在输入款号
+    // 新建时第一款直接在输入款号；下单人是当前用户
     expect(textbox('第 1 款商品的款号')).toHaveFocus()
+    expect(await within(dialog()).findByText('测试用户')).toBeVisible()
     await user.type(textbox('第 1 款商品的款号'), ' sdls26012w ')
     await saveDraft(user)
 
@@ -192,7 +206,7 @@ describe('新建需求单弹窗', () => {
     ])
   })
 
-  it('两层校验：缺颜色、描述、交付日时只能存草稿；款号重复两样都不发', async () => {
+  it('两层校验：缺颜色、描述、交付日时只能存草稿，焦点落到第一处错误；款号重复两样都不发', async () => {
     const sent = recordWrites()
     const user = await setup()
     await user.type(textbox('第 1 款商品的款号'), 'SBLS2407M{Enter}')
@@ -205,16 +219,18 @@ describe('新建需求单弹窗', () => {
     expect(within(dialog()).getByText('请选择期望交付日期')).toBeVisible()
     await waitFor(() => expect(textbox('第 1 款商品的颜色')).toHaveFocus())
 
-    await user.click(screen.getByRole('button', { name: '添加商品' }))
+    await user.click(screen.getByRole('button', { name: '添加款号' }))
     await user.type(textbox('第 2 款商品的款号'), ' sbls2407m{Enter}')
     await saveDraft(user)
-    // 出错的款正在改款号，错误写在胶囊下面
+    // 出错的款切成当前款、回到输入款号，错误写在胶囊下面
     expect(within(dialog()).getByText('第 2 款商品：与第 1 款商品的款号重复')).toBeVisible()
+    await waitFor(() => expect(textbox('第 2 款商品的款号')).toHaveFocus())
     expect(textbox('第 2 款商品的款号')).toHaveAttribute('aria-invalid', 'true')
     expect(within(dialog()).queryByText('请填写需求描述')).toBeNull()
     await submit(user)
     expect(sent).toEqual([])
 
+    // 提交时第 1 款缺颜色，切回了第 1 款；回到第 2 款再移除
     await user.click(screen.getByRole('button', { name: /^SBLS2407M，第 2 款商品/ }))
     await user.click(screen.getByRole('button', { name: '移除第 2 款商品' }))
     await saveDraft(user)
@@ -222,7 +238,7 @@ describe('新建需求单弹窗', () => {
     expect(callsOf(sent)).toEqual(['POST /api/tasks'])
   })
 
-  it('款号查到品牌与 CT：图墙上方显示「品牌 · CT」，品牌全名进入自动标题', async () => {
+  it('款号查到品牌与 CT：图区上方显示「品牌 · CT」，品牌全名进入自动标题', async () => {
     const user = await setup()
     expect(within(dialog()).queryByText('自动标题')).toBeNull()
     await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
@@ -255,8 +271,144 @@ describe('新建需求单弹窗', () => {
   })
 })
 
+describe('参考视频', () => {
+  it('上传的视频传完成为参考项：传的时候显示进度、不能保存，传完能播放，保存时带存储地址', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.put('*/mock-oss/:uploadId', async () => {
+        await held
+        return new HttpResponse(null, { status: 200 })
+      }),
+    )
+    const sent = recordWrites()
+    const user = await setup()
+    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
+    await user.upload(within(dialog()).getByLabelText('上传参考视频'), video('通勤.mp4'))
+
+    expect(
+      await within(references()).findByRole('progressbar', { name: '通勤.mp4 上传进度' }),
+    ).toBeVisible()
+    expect(within(dialog()).getByText('视频上传中')).toBeVisible()
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled()
+
+    release()
+    expect(
+      await within(references()).findByRole('button', { name: '播放 参考视频 1' }),
+    ).toBeVisible()
+    await saveDraft(user)
+    await closed()
+    expect(await bodyOf(sent, 0)).toMatchObject({
+      referenceUrls: [expect.stringMatching(/^http:\/\/localhost\/mock-oss\//)],
+    })
+  })
+
+  it('上传失败写出原因，移除后才能保存', async () => {
+    const user = userEvent.setup({ applyAccept: false, delay: null })
+    loginAs(mockAuthUser)
+    await renderWithProviders(<Harness draft={undefined} />)
+    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
+    // 选文件框只收视频；拖进来的文件不经它过滤，这里关掉过滤模拟拖入一张图
+    await user.upload(
+      within(dialog()).getByLabelText('上传参考视频'),
+      video('封面.png', 'image/png'),
+    )
+
+    await waitFor(() =>
+      expect(alerts()).toEqual(['封面.png：文件格式不受支持，无法上传；请选择 MP4 或 MOV 视频']),
+    )
+    expect(within(references()).getByRole('img', { name: '封面.png 上传失败' })).toBeVisible()
+    expect(within(dialog()).getByText('请移除上传失败的视频')).toBeVisible()
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled()
+    await user.click(within(references()).getByRole('button', { name: '移除参考视频 1' }))
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeEnabled()
+    expect(alerts()).toEqual([])
+  })
+
+  it('粘贴的链接回车加入：不是 http(s) 或重复的不加并说明；框里没回车的链接保存时也算上', async () => {
+    const sent = recordWrites()
+    const user = await setup()
+    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
+    const link = textbox('参考视频链接')
+
+    await user.type(link, 'ftp://example.com/a.mp4{Enter}')
+    expect(alerts()).toEqual(['请填写 http 或 https 开头的链接'])
+    expect(link).toHaveAttribute('aria-invalid', 'true')
+    expect(within(references()).queryByRole('link')).toBeNull()
+
+    await user.clear(link)
+    await user.type(link, 'https://www.tiktok.com/@a/video/1{Enter}')
+    expect(
+      within(references()).getByRole('link', { name: 'www.tiktok.com/@a/video/1' }),
+    ).toHaveAttribute('target', '_blank')
+    expect(link).toHaveValue('')
+    expect(alerts()).toEqual([])
+
+    await user.type(link, 'https://www.tiktok.com/@a/video/1{Enter}')
+    expect(alerts()).toEqual(['这条链接已添加'])
+    await user.clear(link)
+    await user.type(link, 'https://example.com/b')
+    await saveDraft(user)
+
+    await closed()
+    expect(await bodyOf(sent, 0)).toMatchObject({
+      referenceUrls: ['https://www.tiktok.com/@a/video/1', 'https://example.com/b'],
+    })
+  })
+
+  it('框里没回车的链接不合格时拦下保存并说明', async () => {
+    const sent = recordWrites()
+    const user = await setup()
+    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
+    await user.type(textbox('参考视频链接'), 'example.com/a')
+    await saveDraft(user)
+
+    expect(alerts()).toEqual(['请填写 http 或 https 开头的链接'])
+    await waitFor(() => expect(textbox('参考视频链接')).toHaveFocus())
+    expect(sent).toEqual([])
+  })
+})
+
+describe('复制为新单', () => {
+  it('参考项照带：已转存的是能播放的视频、传回存储地址，链接照旧；期望交付日要重选', async () => {
+    const original = addMockTask('原单', {
+      referenceUrls: ['https://www.tiktok.com/@a/video/1', 'https://example.com/ref'],
+    })
+    setMockTransfer(original, 'https://www.tiktok.com/@a/video/1', {
+      durationMs: 15000,
+      error: null,
+      sizeBytes: 1024,
+      status: 'ready',
+      storedUrl: 'https://oss.test/ref-1.mp4',
+    })
+    const sent = recordWrites()
+    const user = await setup(undefined, mockTaskOutput(original))
+
+    expect(within(references()).getByRole('button', { name: '播放 参考视频 1' })).toBeVisible()
+    expect(within(references()).getByRole('link', { name: 'example.com/ref' })).toBeVisible()
+    expect(screen.getByRole('combobox', { name: '期望交付日期' })).toHaveTextContent('选择日期')
+    await saveDraft(user)
+
+    await closed()
+    expect(callsOf(sent)).toEqual(['POST /api/tasks'])
+    expect(await bodyOf(sent, 0)).toMatchObject({
+      deadline: null,
+      referenceUrls: ['https://oss.test/ref-1.mp4', 'https://example.com/ref'],
+    })
+  })
+})
+
 describe('继续编辑草稿', () => {
-  it('各项预填，编号进入标题；保存走整体替换，不建单', async () => {
+  it('下单人写草稿的创建人', async () => {
+    await setup(draftOf({ creator: mockTaskUser(mockGovernor) }))
+    const editor = dialog('编辑草稿')
+    expect(within(editor).getByText('治理者')).toBeVisible()
+    expect(within(editor).queryByText('测试用户')).toBeNull()
+  })
+
+  it('各项预填，编号进入标题；保存走整体替换，已有的颜色与参考链接原样带回', async () => {
     const draft = draftOf()
     const sent = recordWrites()
     const user = await setup(draft)
@@ -273,9 +425,7 @@ describe('继续编辑草稿', () => {
     )
     expect(within(editor).getByRole('textbox', { name: '使用平台' })).toHaveValue('TikTok')
     expect(within(editor).getByRole('textbox', { name: '视频时长' })).toHaveValue('15')
-    expect(within(editor).getByRole('textbox', { name: '参考链接 1' })).toHaveValue(
-      'https://example.com/ref',
-    )
+    expect(within(references()).getByRole('link', { name: 'example.com/ref' })).toBeVisible()
     expect(within(editor).getByRole('combobox', { name: '期望交付日期' })).toHaveTextContent(
       '2099/03/01',
     )

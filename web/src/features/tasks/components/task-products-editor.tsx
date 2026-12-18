@@ -1,7 +1,8 @@
 import { cn } from '@/shared/lib/utils'
-import { useCatalogImages } from '@/shared/style-images'
+import { colorOptionsOf, useCatalogImages } from '@/shared/style-images'
 import { emptyProduct, MAX_PRODUCTS, type ProductForm, type TaskFormErrors } from '../task-form'
 import { FieldLabel } from './task-field-controls'
+import { ProductColorField } from './task-product-color'
 import { ProductImagesField } from './task-product-images'
 import { ProductTab, ProductTabList } from './task-product-tabs'
 import { ProductFacts } from './task-product-wall'
@@ -28,7 +29,7 @@ const productName = (index: number) => `第 ${index + 1} 款商品`
 
 /**
  * 新建 / 编辑弹窗的「商品信息」：标题一行是款号胶囊（没填款号的一款直接是输入框）、「+」与当前款的
- * 「品牌 · CT」，多款时胶囊换到下一行；下面是当前款的产品图。
+ * 「品牌 · CT」，多款时胶囊换到下一行；下面是当前款的颜色与产品图。
  */
 export function TaskProductsEditor({
   current,
@@ -68,10 +69,13 @@ export function TaskProductsEditor({
     onProductsChange((prev) => prev.map((each) => (each.key === key ? { ...each, styleNo } : each)))
   }
 
-  // 款号的错误写在胶囊下面，看不见的款也能知道哪里不对
+  // 当前款的颜色错误标在颜色上；其余的错误写在胶囊下面，看不见的款也能知道哪里不对
   const lines = products.flatMap((_, at) => {
-    const message = errors?.[at]?.styleNo
-    return message === undefined ? [] : [`${productName(at)}：${message}`]
+    const own = errors?.[at]
+    const shown = [own?.styleNo, at === index ? undefined : own?.color].filter(
+      (each) => each !== undefined,
+    )
+    return shown.length === 0 ? [] : [`${productName(at)}：${shown.join('，')}`]
   })
 
   const tabs = (
@@ -84,7 +88,7 @@ export function TaskProductsEditor({
       {products.map((product, at) => (
         <EditorTab
           active={at === index}
-          error={errors?.[at]?.styleNo}
+          errors={errors?.[at]}
           index={at}
           key={product.key}
           onRemove={multiple ? () => remove(product.key) : undefined}
@@ -104,14 +108,35 @@ export function TaskProductsEditor({
 
   return (
     <section className="flex flex-col gap-2" data-products>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <FieldLabel required>商品信息</FieldLabel>
+      {/* 顶端对齐、标题与品牌一行占胶囊的高度：款号下面出错误提示时它们不跟着往下移 */}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="flex h-8 items-center">
+          <FieldLabel required>商品信息</FieldLabel>
+        </div>
         {multiple ? null : <div className="min-w-0 flex-1">{tabs}</div>}
-        <div className={cn('min-w-0', multiple ? 'flex-1' : 'ml-auto max-w-full')}>
+        <div
+          className={cn(
+            'flex h-8 min-w-0 items-center',
+            multiple ? 'flex-1' : 'ml-auto max-w-full',
+          )}
+        >
           <ProductFacts brandName={brandName} ctName={ctName} />
         </div>
         {multiple ? <div className="min-w-0 basis-full">{tabs}</div> : null}
       </div>
+      {active === undefined ? null : (
+        <ActiveColor
+          error={errors?.[index]?.color}
+          label={`${productName(index)}的颜色`}
+          onChange={(color) =>
+            onProductsChange((prev) =>
+              prev.map((each) => (each.key === active.key ? { ...each, color } : each)),
+            )
+          }
+          styleNo={active.styleNo}
+          value={active.color}
+        />
+      )}
       {active === undefined ? null : (
         <ProductImagesField
           // 换款时弹层、筛选与放大图都重来
@@ -131,11 +156,35 @@ export function TaskProductsEditor({
   )
 }
 
+type ActiveColorProps = {
+  label: string
+  styleNo: string
+  value: string
+  error: string | undefined
+  onChange: (color: string) => void
+}
+
+/** 当前款的颜色：选项来自这一款的商品图；查不到款号、没配置或读取失败时退化为输入框。 */
+function ActiveColor({ error, label, onChange, styleNo, value }: ActiveColorProps) {
+  const catalog = useCatalogImages(styleNo === '' ? null : styleNo)
+  const options =
+    styleNo === '' || catalog.isError ? [] : catalog.isPending ? null : colorOptionsOf(catalog.data)
+  return (
+    <ProductColorField
+      error={error}
+      label={label}
+      onChange={onChange}
+      options={options}
+      value={value}
+    />
+  )
+}
+
 type EditorTabProps = {
   product: ProductForm
   index: number
   active: boolean
-  error: string | undefined
+  errors: ProductErrors | undefined
   renaming: boolean
   onSelect: () => void
   onRenameStart: () => void
@@ -145,8 +194,9 @@ type EditorTabProps = {
 }
 
 /** 编辑时的胶囊：缩略图是第一张产品图，没有就用该款商品图里的第一张。 */
-function EditorTab({ error, product, ...props }: EditorTabProps) {
+function EditorTab({ errors, product, ...props }: EditorTabProps) {
   const images = useCatalogImages(product.styleNo === '' ? null : product.styleNo).data ?? []
+  const messages = [errors?.styleNo, errors?.color].filter((each) => each !== undefined)
   return (
     <ProductTab
       active={props.active}
@@ -157,9 +207,9 @@ function EditorTab({ error, product, ...props }: EditorTabProps) {
         onRenameConfirm: props.onRenameConfirm,
         onRenameStart: props.onRenameStart,
         renaming: props.renaming,
-        styleNoError: error,
+        styleNoError: errors?.styleNo,
       }}
-      error={error}
+      error={messages.length === 0 ? undefined : messages.join('，')}
       index={props.index}
       onSelect={props.onSelect}
       styleNo={product.styleNo}

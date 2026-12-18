@@ -82,8 +82,11 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   const [pending, setPending] = useState<SaveMode | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [current, setCurrent] = useState(() => form.products[0]?.key ?? '')
-  // 没填款号的一款本来就是输入框（打开即聚焦），这里只记改已有款号的那一款
-  const [renaming, setRenaming] = useState<string | null>(null)
+  // 正在输入款号的那一款，焦点会移进它的输入框；第一款还没填款号（新建）时一打开就在输入
+  const [renaming, setRenaming] = useState<string | null>(() => {
+    const first = form.products[0]
+    return first?.styleNo === '' ? first.key : null
+  })
   const bodyRef = useRef<HTMLDivElement>(null)
   const create = useCreateTask()
   const update = useSaveTaskDraft()
@@ -134,12 +137,14 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
     setAttempt(mode)
     const invalid = validateTaskForm(form, mode, today)
     if (invalid !== null) {
-      // 出错的款可能不是当前款：先切过去并打开款号输入框，渲染出来后再挪焦点
-      const at = invalid.products.findIndex((item) => item.styleNo !== undefined)
+      // 出错的款可能不是当前款：先切过去（款号不对时打开款号输入框），渲染出来后再挪焦点
+      const at = invalid.products.findIndex(
+        (item) => item.styleNo !== undefined || item.color !== undefined,
+      )
       const product = form.products[at]
       if (product !== undefined) {
         setCurrent(product.key)
-        setRenaming(product.key)
+        if (invalid.products[at]?.styleNo !== undefined) setRenaming(product.key)
       }
       focusFirstInvalid(bodyRef.current)
       return

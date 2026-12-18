@@ -6,6 +6,7 @@ export const MAX_PRODUCTS = 20
 export const MAX_PRODUCT_IMAGES = 16
 export const MAX_REFERENCE_URLS = 16
 export const MAX_STYLE_NO_CHARS = 64
+export const MAX_COLOR_CHARS = 50
 export const MAX_DESCRIPTION_CHARS = 4000
 export const MAX_PLATFORM_CHARS = 60
 export const MAX_URL_CHARS = 2000
@@ -13,11 +14,13 @@ export const MIN_DURATION_SECONDS = 3
 export const MAX_DURATION_SECONDS = 50
 export const DEFAULT_COUNTRY = 'US'
 
+/** 「不限颜色」就是把这四个字作为颜色存下去。 */
+export const ANY_COLOR = '不限颜色'
+
 export type ProductForm = {
   /** 只给列表渲染用的稳定标识，不进请求。 */
   key: string
   styleNo: string
-  /** 弹窗不再收集颜色：新的一款为空，草稿里已有的颜色原样带回去。 */
   color: string
   imageUrls: string[]
 }
@@ -53,7 +56,7 @@ export type TaskForm = {
 export type SaveMode = 'draft' | 'submit'
 
 export type TaskFormErrors = {
-  products: { styleNo?: string }[]
+  products: { styleNo?: string; color?: string }[]
   deadline?: string
   description?: string
   duration?: string
@@ -179,7 +182,7 @@ export const referenceLinkError = (
 }
 
 /**
- * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求描述非空、期望交付日已填且不早于今天。颜色选填，不查。
+ * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求每款有颜色、描述非空、期望交付日已填且不早于今天。
  * 全部通过返回 null。`today` 是北京时间的今天，`YYYY-MM-DD`。
  */
 export const validateTaskForm = (
@@ -190,14 +193,17 @@ export const validateTaskForm = (
   const submit = mode === 'submit'
   const styleNos = form.products.map((item) => normalizeStyleNo(item.styleNo))
   const errors: TaskFormErrors = {
-    products: form.products.map((_, index) => {
+    products: form.products.map((item, index) => {
       const styleNo = styleNos[index] ?? ''
       const first = styleNos.indexOf(styleNo)
-      return styleNo === ''
-        ? { styleNo: '请填写款号' }
-        : first < index
-          ? { styleNo: `与第 ${first + 1} 款商品的款号重复` }
-          : {}
+      return {
+        ...(styleNo === ''
+          ? { styleNo: '请填写款号' }
+          : first < index
+            ? { styleNo: `与第 ${first + 1} 款商品的款号重复` }
+            : {}),
+        ...(submit && item.color.trim() === '' ? { color: '请选择或填写颜色' } : {}),
+      }
     }),
   }
   const referenceDraft = referenceLinkError(form.referenceDraft, form.references)
@@ -210,7 +216,7 @@ export const validateTaskForm = (
     errors.deadline = '期望交付日期不能早于今天'
   }
   const failed =
-    errors.products.some((item) => item.styleNo !== undefined) ||
+    errors.products.some((item) => item.styleNo !== undefined || item.color !== undefined) ||
     errors.referenceDraft !== undefined ||
     errors.duration !== undefined ||
     errors.description !== undefined ||

@@ -124,6 +124,7 @@ export function ProductTab({
     return (
       <li className="flex shrink-0 items-center gap-0.5">
         <RenameInput
+          editing={renaming}
           error={edit.styleNoError}
           initial={styleNo}
           label={`${name}的款号`}
@@ -218,6 +219,8 @@ export function ProductTab({
 }
 
 type RenameInputProps = {
+  /** 正在改这一款的款号：挂上或改到这一款时把焦点移进来。 */
+  editing: boolean
   label: string
   initial: string
   error: string | undefined
@@ -229,7 +232,15 @@ type RenameInputProps = {
 }
 
 /** 原地改款号：胶囊换成一个同样大小的输入框。回车或失焦确认，Esc 取消；输入时转大写。 */
-function RenameInput({ error, initial, label, onCancel, onConfirm, onFocus }: RenameInputProps) {
+function RenameInput({
+  editing,
+  error,
+  initial,
+  label,
+  onCancel,
+  onConfirm,
+  onFocus,
+}: RenameInputProps) {
   const [value, setValue] = useState(initial)
   const errorId = useId()
   // 回车或 Esc 之后输入框卸下时还会失焦一次，不能再确认一遍；没填款号时输入框不卸下，再次聚焦重新算
@@ -241,9 +252,11 @@ function RenameInput({ error, initial, label, onCancel, onConfirm, onFocus }: Re
   }
   // 改已有款号时 Esc 只收起输入框，弹窗不关；还没填款号的输入框没有可收起的，Esc 照常关弹窗
   useEscapeAheadOfDialog(initial !== '', () => finish(onCancel))
-  // 打开就是为了输入，焦点直接进来
+  // 点开改款号、新加一款时焦点直接进来；草稿里本就没填款号的输入框不抢焦点
   const inputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => inputRef.current?.focus(), [])
+  useEffect(() => {
+    if (editing) inputRef.current?.focus()
+  }, [editing])
 
   return (
     <>

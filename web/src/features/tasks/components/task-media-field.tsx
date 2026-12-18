@@ -27,28 +27,29 @@ export function MediaField({ drop, entries, errors = [], label, tiles }: MediaFi
       <div
         aria-label={label}
         className={cn(
-          'min-w-0 rounded-xl border ui-motion-s',
+          'grid min-w-0 rounded-xl border ui-motion-s',
           filled
-            ? 'grid border-hairline sm:grid-cols-[minmax(0,1fr)_minmax(13rem,34%)]'
-            : 'grid min-h-19 grid-cols-2 border-dashed border-outline-variant',
+            ? 'border-hairline sm:grid-cols-[minmax(0,1fr)_minmax(13rem,34%)]'
+            : 'min-h-19 border-dashed border-outline-variant',
           drop.dragOver && 'border-outline bg-state-hover',
         )}
         role="group"
         {...drop.dragHandlers}
       >
+        {/* 小图一栏放在入口前面、入口那一格始终是同一个元素：第一张加进来时入口不重挂，开着的弹层不会被关掉 */}
         {filled ? (
-          <>
-            {/* 上下留出焦点环的位置，横向滚动会把溢出的部分裁掉 */}
-            <ul className="flex min-w-0 items-center gap-2 overflow-x-auto p-3">{tiles}</ul>
-            <div className="flex min-w-0 flex-col justify-center gap-1 border-t border-hairline p-2 sm:border-t-0 sm:border-l">
-              {entries}
-            </div>
-          </>
-        ) : (
-          <div className="col-span-2 grid grid-cols-2 items-stretch divide-x divide-hairline py-2">
-            {entries}
-          </div>
-        )}
+          <ul className="flex min-w-0 items-center gap-2 overflow-x-auto p-3">{tiles}</ul>
+        ) : null}
+        <div
+          className={cn(
+            'min-w-0',
+            filled
+              ? 'flex flex-col justify-center gap-1 border-t border-hairline p-2 sm:border-t-0 sm:border-l'
+              : 'grid grid-cols-2 items-stretch divide-x divide-hairline py-2',
+          )}
+        >
+          {entries}
+        </div>
       </div>
       {errors.map((line) => (
         <p className="text-caption break-all text-error" key={line} role="alert">
