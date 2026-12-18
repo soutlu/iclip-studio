@@ -159,7 +159,7 @@ _P = task_products_table.c
 Index("ix_task_products_style", _P.style_no)
 
 # 一次交付一行。上传台账属另一个模块，``upload_id`` 不设外键；视频地址与大小在交付时从台账抄过来，
-# 没带视频时视频的前四列为空。
+# 没带视频时视频五列都为空，带视频时只有 ``duration_ms`` 可以为空。
 task_deliveries_table = Table(
     "task_deliveries",
     metadata_obj,

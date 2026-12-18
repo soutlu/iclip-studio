@@ -1107,7 +1107,7 @@ def build_app(
     )
 
     app.state.generation = generation
-    # 发布记录还没有对外写接口，测试与录入脚本经这里拿到服务
+    # 测试经这里拿到发布服务
     app.state.publishing = publishing
     # 测试经这里拿到参考视频转存队列，直接执行排进去的任务
     app.state.tasks = tasks

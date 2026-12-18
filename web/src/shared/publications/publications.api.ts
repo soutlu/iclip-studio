@@ -132,11 +132,11 @@ export const useCancelPublication = () => {
   })
 }
 
-/** 待验收的那一版正在发布或已发布时，这张单就不能撤回交付；和后端的判定一致。 */
+/** 待验收的那一版正在发布、已排期或已发布时，这张单就不能撤回交付；和后端的判定一致。 */
 export const blocksWithdrawal = (
   publications: readonly Pick<Publication, 'deliveryId' | 'status'>[],
   deliveryId: string,
 ): boolean =>
   publications.some((item) => item.status !== 'failed' && item.deliveryId === deliveryId)
 
-export const WITHDRAW_BLOCKED = '视频已发布，不能撤回交付'
+export const WITHDRAW_BLOCKED = '视频正在发布、已排期或已发布，无法撤回交付'
