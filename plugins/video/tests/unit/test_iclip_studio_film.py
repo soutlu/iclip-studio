@@ -332,8 +332,8 @@ async def test_a_view_cited_before_it_has_an_image_is_reported_at_its_shot(
     _, *listed = _text(res).splitlines()
     assert res.metadata == {"chip": "1 处问题"} and media.asked == []
     assert listed == [
-        f"film.icml 第 {line_of(FILM, CITED_VIEW04)} 行：第 1 镜开头引用了机位图 view04，"
-        "但它还没有选用图片；在 film.icrun 补上它的 use，或去掉开头的「参考@{view04.image}，」"
+        f"film.icml 第 {line_of(FILM, CITED_VIEW04)} 行：video02 第 1 镜开头引用了机位图 view04，"
+        "但它还没有选用图片；去掉开头的「参考@{view04.image}，」，保留 view 属性"
     ]
 
 
@@ -346,7 +346,7 @@ async def test_a_chosen_view_its_shot_does_not_cite_is_reported_at_its_use(
     assert res.metadata == {"chip": "1 处问题"}
     assert listed == [
         f"film.icrun 第 {line_of(RUN, VIEW04_USE)} 行：机位图 view04 已选用图片，"
-        "但第 1 镜开头没有引用它；在第 1 镜开头写「参考@{view04.image}，」，或删掉这条 use"
+        "但 video02 第 1 镜开头没有引用它；在该镜开头补上「参考@{view04.image}，」"
     ]
 
 
@@ -540,7 +540,7 @@ async def test_one_failure_does_not_stop_the_others(
     )
 
     assert _text(partial).splitlines() == [
-        "生成结束：1 张成功，2 张失败，0 个没有生成。",
+        "生成结束：1 张成功，2 张失败，0 张等待超时，0 个没有生成。",
         "personB：生成失败，上游报告生成失败",
         f"view02：已生成，地址 {images.url_of('view02')}",
         "view05：生成失败，请求被拒：图片生成仅支持模型 nano_banana_pro",
@@ -578,9 +578,12 @@ async def test_a_job_that_outlasts_the_wait_is_reported_and_left_running(
     monkeypatch.setattr(studio, "IMAGE_WAIT_SECONDS", 0.0)
     images.pending_polls = 5
 
-    assert "personB：生成失败，等超时了" in _text(
-        await (await _ws(files, run=None, gen=images)).generate_images(ctx, ["personB"])
-    )
+    res = await (await _ws(files, run=None, gen=images)).generate_images(ctx, ["personB"])
+
+    assert _text(res).splitlines() == [
+        "生成结束：0 张成功，0 张失败，1 张等待超时，0 个没有生成。",
+        "personB：等待超时，可能仍在生成；不要重新生成，告诉用户稍后到制作页查看",
+    ]
 
 
 @pytest.mark.parametrize(

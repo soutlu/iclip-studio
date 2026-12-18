@@ -31,6 +31,7 @@ class PlacedView:
 
     image: str
     reference: str
+    video: str
     number: int
     shot: Node
 
@@ -49,7 +50,14 @@ def placed_views(film: Film) -> list[PlacedView]:
             if project.declared(project.nodes[image]).generation is None:
                 continue
             placed.append(
-                PlacedView(image, view, number, shot, shot.text.startswith(view_cite(view)))
+                PlacedView(
+                    image,
+                    view,
+                    video.attrs["id"],
+                    number,
+                    shot,
+                    shot.text.startswith(view_cite(view)),
+                )
             )
     return placed
 
@@ -88,8 +96,8 @@ def _view_problems(film: Film) -> list[str]:
                 _at(
                     FILM_PATH,
                     view.shot.line,
-                    f"第 {view.number} 镜开头引用了机位图 {view.image}，但它还没有选用图片；"
-                    f"在 {RUN_PATH} 补上它的 use，或去掉开头的「{cite}」",
+                    f"{view.video} 第 {view.number} 镜开头引用了机位图 {view.image}，"
+                    f"但它还没有选用图片；去掉开头的「{cite}」，保留 view 属性",
                 )
             )
         elif not view.cited and chosen is not None:
@@ -97,8 +105,8 @@ def _view_problems(film: Film) -> list[str]:
                 _at(
                     RUN_PATH,
                     chosen.line,
-                    f"机位图 {view.image} 已选用图片，但第 {view.number} 镜开头没有引用它；"
-                    f"在第 {view.number} 镜开头写「{cite}」，或删掉这条 use",
+                    f"机位图 {view.image} 已选用图片，但 {view.video} 第 {view.number} 镜开头"
+                    f"没有引用它；在该镜开头补上「{cite}」",
                 )
             )
     return problems
@@ -164,7 +172,7 @@ def _pace_problems(film: Film, videos: list[Node]) -> list[str]:
                         FILM_PATH,
                         shot.line,
                         f"{vid_id} 第 {number} 镜（{duration:.1f} 秒）台词按语速上限至少需 "
-                        f"{needed:.1f} 秒，请拉长该镜、匀到相邻镜头或精简台词",
+                        f"{needed:.1f} 秒，请拉长该镜或把部分台词匀到相邻镜头",
                     )
                 )
     return problems

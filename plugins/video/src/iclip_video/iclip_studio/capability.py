@@ -199,15 +199,22 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         results = await asyncio.gather(
             *(self._generate(images, deps, film, known[name]) for name in pending)
         )
+        failed = timed_out = 0
         for name, job in zip(pending, results, strict=True):
             if job.status == "completed" and job.output_url:
                 made.append((job.output_url, name))
                 outcome[name] = f"已生成，地址 {job.output_url}"
+            elif not job.finished:
+                timed_out += 1
+                outcome[name] = "等待超时，可能仍在生成；不要重新生成，告诉用户稍后到制作页查看"
             else:
+                failed += 1
                 outcome[name] = f"生成失败，{job.error_message or '没有说明原因'}"
-        failed = sum(1 for text in outcome.values() if text.startswith("生成失败"))
-        skipped = len(targets) - len(made) - failed
-        lines = [f"生成结束：{len(made)} 张成功，{failed} 张失败，{skipped} 个没有生成。"]
+        skipped = len(targets) - len(made) - failed - timed_out
+        lines = [
+            f"生成结束：{len(made)} 张成功，{failed} 张失败，{timed_out} 张等待超时，"
+            f"{skipped} 个没有生成。"
+        ]
         lines += [f"{name}：{outcome[name]}" for name in targets]
         return ToolReturn(
             return_value="\n".join(lines),
@@ -239,13 +246,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
             return NodeImageJob(uuid.UUID(int=0), "failed", error_message=f"请求被拒：{exc}")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + IMAGE_WAIT_SECONDS
-        while not job.finished:
-            if loop.time() >= deadline:
-                return NodeImageJob(
-                    job.job_id,
-                    "failed",
-                    error_message="等超时了；它可能还在后台跑，告诉用户稍后到制作页上看这张图",
-                )
+        while not job.finished and loop.time() < deadline:
             await asyncio.sleep(IMAGE_POLL_SECONDS)
             job = await images.get(deps.user_id, job.job_id)
         return job
@@ -254,7 +255,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         files, namespace = self._cap.space.store, self._cap.space.resolve(ctx)
         project = await files.read(namespace, FILM_PATH)
         if project is None:
-            raise ModelRetry(f"工作区里没有 {FILM_PATH}；先按规范把它写出来。")
+            raise ModelRetry(f"工作区里没有 {FILM_PATH}，请先按规范创建。")
         run = await files.read(namespace, RUN_PATH)
         return project.content, load_film(project.content, None if run is None else run.content)
 
