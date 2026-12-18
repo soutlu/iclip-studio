@@ -1,13 +1,9 @@
-import { useId, useRef } from 'react'
-import { Button, IconButton } from '@/shared/ui/button'
+import { useId } from 'react'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
-import { Input, Textarea } from '@/shared/ui/field'
+import { Textarea } from '@/shared/ui/field'
 import {
-  emptyLink,
   MAX_DESCRIPTION_CHARS,
   MAX_PLATFORM_CHARS,
-  MAX_REFERENCE_URLS,
-  MAX_URL_CHARS,
   type TaskForm,
   type TaskFormErrors,
 } from '../task-form'
@@ -33,7 +29,7 @@ const PRODUCTION_METHODS = Object.keys(PRODUCTION_METHOD_LABELS) as TaskForm['pr
 // 分段和输入框并排时同高
 const SEGMENTED_CLASS = 'h-(--control-height-xl)'
 
-/** 商品之后的需求内容：交付类型与期望交付日、描述、四项规格、参考链接。 */
+/** 商品之后的需求内容：交付类型与期望交付日、描述、四项规格。 */
 export function TaskEditorFields({
   errors,
   form,
@@ -163,68 +159,6 @@ export function TaskEditorFields({
           </ChipGroup>
         </div>
       </div>
-
-      <ReferenceLinks errors={errors} form={form} onChange={onChange} />
     </>
-  )
-}
-
-function ReferenceLinks({ errors, form, onChange }: FieldsProps) {
-  const listRef = useRef<HTMLUListElement>(null)
-  const links = form.referenceUrls
-  const change = (key: string, url: string) =>
-    onChange({ referenceUrls: links.map((each) => (each.key === key ? { key, url } : each)) })
-  const add = () => {
-    onChange({ referenceUrls: [...links, emptyLink()] })
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector<HTMLInputElement>('li:last-child input')?.focus(),
-    )
-  }
-  return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <FieldLabel>参考链接</FieldLabel>
-        <Button
-          className="-mr-2.5"
-          disabled={links.length >= MAX_REFERENCE_URLS}
-          leadingIcon="add"
-          onClick={add}
-          size="compact"
-          variant="ghost"
-        >
-          添加链接
-        </Button>
-      </div>
-      {links.length === 0 ? null : (
-        <ul aria-label="参考链接" className="flex flex-col gap-2" ref={listRef}>
-          {links.map(({ key, url }, index) => (
-            <li className="flex flex-col gap-1" key={key}>
-              <div className="flex items-center gap-2">
-                <Input
-                  aria-invalid={errors?.referenceUrls[index] !== undefined || undefined}
-                  aria-label={`参考链接 ${index + 1}`}
-                  autoComplete="off"
-                  leadingIcon="link"
-                  maxLength={MAX_URL_CHARS}
-                  onChange={(event) => change(key, event.target.value)}
-                  placeholder="粘贴视频、图片、脚本或文档链接"
-                  value={url}
-                  wrapperClassName="min-w-0 flex-1"
-                />
-                <IconButton
-                  label={`删除参考链接 ${index + 1}`}
-                  name="delete"
-                  onClick={() =>
-                    onChange({ referenceUrls: links.filter((each) => each.key !== key) })
-                  }
-                  size="lg"
-                />
-              </div>
-              <FieldError message={errors?.referenceUrls[index]} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   )
 }

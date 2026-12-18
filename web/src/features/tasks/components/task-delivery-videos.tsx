@@ -66,14 +66,17 @@ export function DeliveryThumb({
 
 export type DeliveryVideo = NonNullable<TaskDelivery['video']>
 
-/** 播放一版交付视频的大图层；`video` 为 null 时关着。 */
+/** 能播放的一个视频：交付视频与已转存的参考视频都给得出这两样。 */
+type PlayableVideo = Pick<DeliveryVideo, 'durationMs' | 'url'>
+
+/** 播放一个视频（交付视频、参考视频）的大图层；`video` 为 null 时关着。 */
 export function DeliveryPlayer({
   name,
   onClose,
   video,
 }: {
   name: string
-  video: DeliveryVideo | null
+  video: PlayableVideo | null
   onClose: () => void
 }) {
   const media: LightboxMedia | null =
@@ -83,7 +86,7 @@ export function DeliveryPlayer({
   return <MediaLightbox media={media} onClose={onClose} />
 }
 
-/** 能点开播放的交付视频封面，左下角写时长；点了在大图层里播放。 */
+/** 能点开播放的视频封面（交付视频、参考视频），左下角写时长，不知道时长时只有播放图标；点了在大图层里播放。 */
 export function PlayableDeliveryThumb({
   className,
   name,
@@ -93,7 +96,7 @@ export function PlayableDeliveryThumb({
   className: string
   /** 播放按钮与大图层上的名字。 */
   name: string
-  video: DeliveryVideo
+  video: PlayableVideo
 }) {
   const [playing, setPlaying] = useState(false)
   return (

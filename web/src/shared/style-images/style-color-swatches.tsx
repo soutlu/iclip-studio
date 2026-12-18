@@ -44,6 +44,63 @@ export function StyleColorSwatches({ onValueChange, options, value }: StyleColor
   )
 }
 
+// 「全部」在多选组里也是一项，按下它就是清空所选颜色
+const ALL = '\u0000all'
+
+type StyleColorFilterProps = {
+  options: readonly StyleColorOption[]
+  /** 选中的颜色（接口原值）；空数组即不按颜色筛。 */
+  value: readonly string[]
+  onValueChange: (colors: string[]) => void
+}
+
+/**
+ * 按颜色多选筛图的一排色卡，最前面是「全部」：没选颜色时「全部」亮着，选了颜色再点「全部」回到不筛。
+ * 色卡长相同 `StyleColorSwatches`，颜色名在提示和读屏里。
+ */
+export function StyleColorFilter({ onValueChange, options, value }: StyleColorFilterProps) {
+  return (
+    <ChipGroup
+      aria-label="按颜色筛选"
+      className="-mx-1 shrink-0"
+      onValueChange={(next) => {
+        const picked = next.filter((color) => color !== ALL)
+        onValueChange(next.includes(ALL) && value.length > 0 ? [] : picked)
+      }}
+      type="multiple"
+      value={value.length === 0 ? [ALL] : [...value]}
+      variant="swatch"
+    >
+      {/* 多选时 Radix 标的是 aria-pressed，色卡的选中底色要另外跟上 */}
+      <FilterChip
+        className="text-caption aria-pressed:bg-state-active aria-pressed:text-on-surface"
+        value={ALL}
+        variant="swatch"
+      >
+        全部
+      </FilterChip>
+      {options.map(({ color, url }) => {
+        const name = colorDisplayName(color)
+        return (
+          <TooltipRoot key={color}>
+            <TooltipTrigger asChild>
+              <FilterChip
+                aria-label={name}
+                className="aria-pressed:bg-state-active"
+                value={color}
+                variant="swatch"
+              >
+                <SwatchImage key={url} url={url} />
+              </FilterChip>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{name}</TooltipContent>
+          </TooltipRoot>
+        )
+      })}
+    </ChipGroup>
+  )
+}
+
 /** 色卡里的图：整张显示不裁切；读不到就只留空方块。按地址给 key，换了图失败状态跟着重置。 */
 function SwatchImage({ url }: { url: string }) {
   const [failed, setFailed] = useState(false)

@@ -1,9 +1,10 @@
 import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react'
-import { Button, IconButton } from '@/shared/ui/button'
+import { IconButton } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/field'
 import { StyleColorSwatches } from './style-color-swatches'
-import { StyleImageGrid, type StyleImageTileItem } from './style-image-grid'
-import { catalogReadError, colorOptionsOf, useCatalogImages } from './style-images.api'
+import type { StyleImageTileItem } from './style-image-grid'
+import { StyleImageResults } from './style-image-results'
+import { colorOptionsOf, useCatalogImages } from './style-images.api'
 
 /** 弹层关了再开要回到的样子：款号输入框里的字、查过的款号、选的颜色、量到的图片比例。 */
 export type StyleImagePanelMemory = {
@@ -106,47 +107,19 @@ export function StyleImagePanel({
           value={shownColor}
         />
       )}
-      {styleNo === null ? null : query.isPending ? (
-        <div className="-mx-1.5 grid shrink-0 grid-cols-3" role="status">
-          <span className="sr-only">正在读取商品图</span>
-          {['a', 'b', 'c', 'd', 'e', 'f'].map((key) => (
-            <div aria-hidden className="p-1.5" key={key}>
-              <div className="aspect-square rounded-xs bg-surface-container-low motion-safe:animate-pulse" />
-            </div>
-          ))}
-        </div>
-      ) : query.isError ? (
-        <div className="shrink-0 px-3 py-5 text-center">
-          <p className="text-body-sm text-error" role="alert">
-            {catalogReadError(query.error)}
-          </p>
-          <Button
-            className="mt-2"
-            onClick={() => {
-              void query.refetch()
-              inputRef.current?.focus()
-            }}
-            size="md"
-            variant="tonal"
-          >
-            重试
-          </Button>
-        </div>
-      ) : items.length === 0 ? (
-        <p
-          className="shrink-0 px-3 py-6 text-center text-body-sm text-on-surface-variant"
-          role="status"
-        >
-          暂无该款号的商品图
-        </p>
-      ) : (
-        <StyleImageGrid
+      {styleNo === null ? null : (
+        <StyleImageResults
           full={full}
-          inserted={selected}
           items={items}
           onMeasured={rememberRatios}
+          onRetry={() => {
+            void query.refetch()
+            inputRef.current?.focus()
+          }}
           onToggle={(item) => onToggle(item, styleNo)}
+          query={query}
           ratios={ratios}
+          selected={selected}
         />
       )}
     </>

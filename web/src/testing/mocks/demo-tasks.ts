@@ -11,6 +11,7 @@ import {
   mockDeliveryFileName,
   mockTaskUser,
   setMockStyleCover,
+  setMockTransfer,
   submitMockTask,
   type MockTask,
 } from './tasks'
@@ -28,6 +29,17 @@ type DemoVersion = {
   outcome?: 'accepted' | 'changes_requested' | 'withdrawn'
   feedback?: string
 }
+
+type DemoReference = {
+  url: string
+  transfer?:
+    | { status: 'ready'; seconds: number }
+    | { status: 'pending' }
+    | { status: 'failed'; error: string }
+}
+
+// 演示里正在转存的参考视频，单被单独读到之后过这么久转存好
+const DEMO_TRANSFER_MS = 6000
 
 // 演示需求描述很长的单：多段、带一个长链接
 const LONG_DESCRIPTION = [
@@ -57,6 +69,11 @@ type DemoTask = {
   >
   /** 挂到这张单上的已有对话，主人须是制作人。 */
   conversations?: readonly string[]
+  /**
+   * 参考项：不写 `transfer` 的是普通链接；`ready` 已转存（存的是演示视频），`pending` 在单被单独读到之后几秒
+   * 转存好，`failed` 写着失败原因、可以重试。
+   */
+  references?: readonly DemoReference[]
   /** 各版交付，按版本号升序；需求单的状态与最后一版的结论对得上。 */
   versions?: readonly DemoVersion[]
   /** 验收通过的那一版发布到 TikTok 的情况，见 `seedDemoPublication`。 */
@@ -73,6 +90,19 @@ const DEMO_TASKS: readonly DemoTask[] = [
     description: '复刻参考片的运镜和光线，以开箱、皮革细节与上脚展示突出乐福鞋的轻便和质感。',
     fields: { platform: 'TikTok', durationSeconds: 15 },
     conversations: ['乐福鞋 · 完全复刻'],
+    // 参考项的四种情况都在这张单上：测试用户是制作人，可以重试
+    references: [
+      {
+        url: 'https://www.tiktok.com/@loafer.daily/video/7400000000000000001',
+        transfer: { status: 'ready', seconds: 15 },
+      },
+      { url: 'https://www.instagram.com/reel/C9demoReel01/', transfer: { status: 'pending' } },
+      {
+        url: 'https://www.tiktok.com/@loafer.daily/video/7400000000000000002',
+        transfer: { status: 'failed', error: '链接已失效或不是视频' },
+      },
+      { url: 'https://drive.example.com/share/loafer-moodboard' },
+    ],
     // 待修改：两版都被提了修改意见
     versions: [
       {
@@ -358,12 +388,24 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
         imageUrls: item.image === undefined ? [] : [absolute(item.image)],
         styleNo: item.styleNo,
       })),
+      referenceUrls: (demo.references ?? []).map((reference) => reference.url),
       status: 'draft',
       submittedAt: null,
       updatedAt: createdAt.toISOString(),
       ...demo.fields,
     })
     task.title = null
+    for (const { transfer, url } of demo.references ?? []) {
+      if (transfer === undefined) continue
+      setMockTransfer(task, url, {
+        durationMs: transfer.status === 'ready' ? transfer.seconds * 1000 : null,
+        error: transfer.status === 'failed' ? transfer.error : null,
+        sizeBytes: null,
+        status: transfer.status,
+        storedUrl: absolute(sampleVideoUrl),
+        ...(transfer.status === 'pending' ? { settleAfterMs: DEMO_TRANSFER_MS } : {}),
+      })
+    }
     if (demo.status === 'draft') continue
 
     submitMockTask(task, createdAt)

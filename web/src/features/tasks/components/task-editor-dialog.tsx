@@ -22,6 +22,7 @@ import {
   taskFormOf,
   validateTaskForm,
   type ProductForm,
+  type ReferenceForm,
   type SaveMode,
   type TaskForm,
 } from '../task-form'
@@ -29,6 +30,8 @@ import { businessToday, taskTitlePreview } from '../task-title'
 import { useCreateTask, useSaveTaskDraft, useSubmitTask, type Task } from '../tasks.api'
 import { TaskEditorFields } from './task-editor-fields'
 import { TaskProductsEditor } from './task-products-editor'
+import { uploadReferences } from './reference-upload'
+import { TaskReferenceField } from './task-reference-field'
 import { useProductImageQueue } from './use-product-image-queue'
 import { useStyleLookup } from './use-style-lookup'
 
@@ -79,10 +82,8 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   const [pending, setPending] = useState<SaveMode | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [current, setCurrent] = useState(() => form.products[0]?.key ?? '')
-  // 新建时唯一的一款还没有款号，直接进入输入
-  const [renaming, setRenaming] = useState<string | null>(() =>
-    form.products[0]?.styleNo === '' ? (form.products[0]?.key ?? null) : null,
-  )
+  // 没填款号的一款本来就是输入框（打开即聚焦），这里只记改已有款号的那一款
+  const [renaming, setRenaming] = useState<string | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const create = useCreateTask()
   const update = useSaveTaskDraft()
@@ -92,6 +93,11 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   // 点过一次保存或提交后才提示，之后随改随更新
   const errors = attempt === null ? null : validateTaskForm(form, attempt, today)
   const firstBrand = useStyleLookup(form.products[0]?.styleNo ?? '').brandName
+  const requester = draft?.creator ?? {
+    avatarUrl: user?.avatarUrl ?? '',
+    departments: user?.departments.map((department) => department.name) ?? [],
+    name: user?.displayName ?? '',
+  }
   const title = taskTitlePreview({
     brandName: firstBrand,
     country: form.country,
@@ -117,23 +123,25 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
     imagesOf: (key) => form.products.find((item) => item.key === key)?.imageUrls ?? [],
     remove: (key, url) => changeImages(key, (urls) => urls.filter((each) => each !== url)),
   })
-  const uploading = queue.busy
+  const changeReferences = (update: (items: ReferenceForm[]) => ReferenceForm[]) =>
+    setForm((prev) => ({ ...prev, references: update(prev.references) }))
+  const referencesUploading = form.references.some((item) => item.upload?.error === null)
+  const referencesFailed = form.references.some((item) => item.upload?.error != null)
+  const blocked = queue.busy || referencesUploading || referencesFailed
 
   const save = async (mode: SaveMode) => {
-    if (pending !== null || uploading) return
+    if (pending !== null || blocked) return
     setAttempt(mode)
     const invalid = validateTaskForm(form, mode, today)
     if (invalid !== null) {
-      // 出错的款可能不是当前款：先切过去，它的字段渲染出来后再挪焦点
-      const at = invalid.products.findIndex(
-        (item) => item.styleNo !== undefined || item.color !== undefined,
-      )
+      // 出错的款可能不是当前款：先切过去并打开款号输入框，渲染出来后再挪焦点
+      const at = invalid.products.findIndex((item) => item.styleNo !== undefined)
       const product = form.products[at]
       if (product !== undefined) {
         setCurrent(product.key)
-        if (invalid.products[at]?.styleNo !== undefined) setRenaming(product.key)
+        setRenaming(product.key)
       }
-      focusFirstInvalid(bodyRef.current, product === undefined ? null : '[data-products]')
+      focusFirstInvalid(bodyRef.current)
       return
     }
     setPending(mode)
@@ -157,8 +165,8 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
 
   return (
     <>
-      <DialogBody className="flex flex-col gap-6 pt-3">
-        <div className="flex flex-col gap-6" ref={bodyRef}>
+      <DialogBody className="flex flex-col pt-3">
+        <div className="flex flex-col gap-5" ref={bodyRef}>
           <TaskProductsEditor
             current={current}
             errors={errors?.products}
@@ -170,34 +178,40 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
             slotOf={queue.slot}
           />
           <TaskEditorFields errors={errors} form={form} onChange={change} today={today} />
+          <TaskReferenceField
+            draft={form.referenceDraft}
+            draftError={errors?.referenceDraft}
+            onChange={changeReferences}
+            onDraftChange={(referenceDraft) => change({ referenceDraft })}
+            onUpload={(files) => uploadReferences(files, changeReferences)}
+            references={form.references}
+          />
         </div>
       </DialogBody>
       <DialogFooter>
         <div className="flex min-w-0 flex-1 flex-col gap-3">
-          {title === null ? null : (
-            <p className="flex min-w-0 items-baseline gap-3">
-              <span className="shrink-0 text-on-surface-muted">自动标题</span>
-              <span className="min-w-0 truncate text-on-surface" title={title}>
-                {title}
-              </span>
-            </p>
-          )}
           {failure === null ? null : <InlineAlert message={failure} />}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Requester
-              avatarUrl={user?.avatarUrl ?? ''}
-              departments={user?.departments.map((department) => department.name) ?? []}
-              name={user?.displayName ?? ''}
-            />
+            <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+              {title === null ? null : (
+                <p className="flex min-w-0 items-baseline gap-2 text-caption">
+                  <span className="shrink-0 text-on-surface-muted">自动标题</span>
+                  <span className="min-w-0 truncate text-on-surface" title={title}>
+                    {title}
+                  </span>
+                </p>
+              )}
+              <Requester person={requester} />
+            </div>
             <div className="ml-auto flex items-center gap-2">
-              {uploading ? (
-                <span className="text-caption text-on-surface-muted" role="status">
-                  产品图添加中
-                </span>
-              ) : null}
+              <BlockedHint
+                failed={referencesFailed}
+                images={queue.busy}
+                videos={referencesUploading}
+              />
               <Button
                 className="min-w-[74px]"
-                disabled={pending === 'submit' || uploading}
+                disabled={pending === 'submit' || blocked}
                 loading={pending === 'draft'}
                 onClick={() => void save('draft')}
                 variant="outlined"
@@ -206,7 +220,7 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
               </Button>
               <Button
                 className="min-w-[74px]"
-                disabled={pending === 'draft' || uploading}
+                disabled={pending === 'draft' || blocked}
                 loading={pending === 'submit'}
                 onClick={() => void save('submit')}
               >
@@ -220,49 +234,51 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   )
 }
 
-const FOCUS_WAIT_FRAMES = 30
-
-/**
- * 把焦点移到第一个出错的字段。`scope` 给了就先等这一块里出现出错的字段（刚切过去的款，颜色可能还在查），
- * 等不到再退回整张表单的第一个。出错的是一组单选小标签时，聚焦组里可停靠的那一项。
- */
-function focusFirstInvalid(root: HTMLElement | null, scope: string | null) {
-  let frames = 0
-  const attempt = () => {
-    if (root === null) return
-    const scoped = scope === null ? null : root.querySelector(scope)
-    const invalid =
-      scoped?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-      (scope === null || frames >= FOCUS_WAIT_FRAMES
-        ? root.querySelector<HTMLElement>('[aria-invalid="true"]')
-        : null)
-    if (invalid === null) {
-      frames += 1
-      if (frames <= FOCUS_WAIT_FRAMES) requestAnimationFrame(attempt)
-      return
-    }
-    const target = invalid.matches('input, textarea, button, [tabindex]')
-      ? invalid
-      : (invalid.querySelector<HTMLElement>('[tabindex="0"], button:not([disabled]), input') ??
-        invalid)
-    target.focus()
-  }
-  requestAnimationFrame(attempt)
+/** 不能保存时按钮旁的说明：先说在传的，再说要移除的。 */
+function BlockedHint({
+  failed,
+  images,
+  videos,
+}: {
+  images: boolean
+  videos: boolean
+  failed: boolean
+}) {
+  const text = images
+    ? '产品图添加中'
+    : videos
+      ? '视频上传中'
+      : failed
+        ? '请移除上传失败的视频'
+        : null
+  if (text === null) return null
+  return (
+    <span className="text-caption text-on-surface-muted" role="status">
+      {text}
+    </span>
+  )
 }
 
-function Requester({
-  avatarUrl,
-  departments,
-  name,
-}: {
-  avatarUrl: string
-  departments: readonly string[]
-  name: string
-}) {
+/**
+ * 把焦点移到第一个出错的控件并带进视野。等一帧：出错的款刚切过去、款号输入框刚打开，要等它渲染出来。
+ */
+function focusFirstInvalid(root: HTMLElement | null) {
+  requestAnimationFrame(() => {
+    const invalid = root?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    if (invalid == null) return
+    invalid.focus({ preventScroll: true })
+    invalid.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+type Person = { avatarUrl: string | null; departments: readonly string[]; name: string }
+
+/** 下单人：头像与「名字 · 部门」。 */
+function Requester({ person }: { person: Person }) {
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <UserAvatar avatarUrl={avatarUrl} className="size-6" name={name} />
-      <span className="min-w-0 truncate">{[name, ...departments].join(' · ')}</span>
+    <span className="flex min-w-0 items-center gap-2 text-body-sm">
+      <UserAvatar avatarUrl={person.avatarUrl ?? ''} className="size-5" name={person.name} />
+      <span className="min-w-0 truncate">{[person.name, ...person.departments].join(' · ')}</span>
     </span>
   )
 }
