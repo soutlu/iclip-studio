@@ -26,7 +26,7 @@ function LiveFrames() {
   useLiveConversations()
   return null
 }
-// 发起创作的界面在需求单详情里，这里只按详情的用法把整理好的需求单交给发起钩子
+// 发起创作的界面在需求单展开的面板里，这里只按面板的用法把整理好的需求单交给发起钩子
 function StartCreation({ task }: { task: Task }) {
   const creation = useStartTaskCreation()
   const [draft] = useState(() => buildTaskCreationDraft(task))

@@ -11,7 +11,8 @@ import {
 import { Textarea } from '@/shared/ui/field'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { toast } from '@/shared/ui/toast'
-import { useRequestTaskChanges, type Task } from '../tasks.api'
+import { useRequestTaskChanges, type Task, type TaskDelivery } from '../tasks.api'
+import { TaskDialogContext } from './task-dialog-context'
 import { FieldError, FieldLabel } from './task-field-controls'
 
 // 与后端的上限一致
@@ -19,18 +20,18 @@ const MAX_FEEDBACK_CHARS = 2000
 
 type TaskRequestChangesDialogProps = {
   task: Task
-  /** 待验收的那一版的版本号。 */
-  version: number
+  /** 待验收的那一版。 */
+  delivery: TaskDelivery
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 /** 下单人对待验收的那一版提修改意见，意见必填；已交付 → 进行中。 */
 export function TaskRequestChangesDialog({
+  delivery,
   onOpenChange,
   open,
   task,
-  version,
 }: TaskRequestChangesDialogProps) {
   const request = useRequestTaskChanges()
   return (
@@ -44,10 +45,10 @@ export function TaskRequestChangesDialog({
         <DialogHeader closeLabel="关闭" title="提修改意见" />
         {open ? (
           <ChangesForm
+            delivery={delivery}
             onClose={() => onOpenChange(false)}
             request={request}
             task={task}
-            version={version}
           />
         ) : null}
       </DialogSurface>
@@ -57,12 +58,12 @@ export function TaskRequestChangesDialog({
 
 type ChangesFormProps = {
   task: Task
-  version: number
+  delivery: TaskDelivery
   request: ReturnType<typeof useRequestTaskChanges>
   onClose: () => void
 }
 
-function ChangesForm({ onClose, request, task, version }: ChangesFormProps) {
+function ChangesForm({ delivery, onClose, request, task }: ChangesFormProps) {
   const fieldId = useId()
   const hintId = useId()
   const fieldRef = useRef<HTMLTextAreaElement>(null)
@@ -98,12 +99,7 @@ function ChangesForm({ onClose, request, task, version }: ChangesFormProps) {
       }}
     >
       <DialogBody className="flex flex-col gap-5">
-        <p className="text-body-sm wrap-break-word text-on-surface-variant">
-          <span className="mr-3 tabular-nums">
-            #{task.number} · V{version}
-          </span>
-          {task.title}
-        </p>
+        <TaskDialogContext delivery={delivery} task={task} />
         <div className="flex flex-col gap-2">
           <FieldLabel htmlFor={fieldId} required>
             修改意见

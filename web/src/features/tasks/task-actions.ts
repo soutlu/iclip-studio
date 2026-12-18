@@ -26,8 +26,8 @@ export type TaskAction =
   | 'republish'
 
 /**
- * 详情底部的动作：`secondary` 靠左，`primary` 靠右且最后一个是主按钮。`blocked` 里的动作照常显示但不能用，
- * 值是原因。
+ * 一张单当前能做的动作：`secondary` 是次要动作，`primary` 的最后一个是主按钮。`blocked` 里的动作照常显示但
+ * 不能用，值是原因。在面板里的位置由 `panelActionsOf` 分。
  */
 export type TaskActions = {
   secondary: readonly TaskAction[]
@@ -70,7 +70,7 @@ const publishActionOf = (
 }
 
 /**
- * 按角色和状态决定详情里有哪些动作。没有写权限（`canWrite` 为假）时没有动作。制作人有没保存的产品图
+ * 按角色和状态决定一张单有哪些动作。没有写权限（`canWrite` 为假）时没有动作。制作人有没保存的产品图
  * （`unsavedImages`）时，主按钮由「提交交付物」换成「保存产品图」。
  *
  * 已交付时制作人可以撤回交付（待验收的那一版正在发布或已发布时不能），下单人可以提修改意见或验收通过；
@@ -130,6 +130,47 @@ export function taskActionsOf(
     case 'withdrawn':
       return creator ? { ...none, primary: ['duplicate'] } : none
   }
+}
+
+// 放弃认领和复制为新单收在面板头部的「⋯」菜单里，其余动作在底部的动作行
+const MENU_ACTIONS: ReadonlySet<TaskAction> = new Set(['unclaim', 'duplicate'])
+
+/** 面板里的动作按位置分好：`menu` 进「⋯」菜单，`secondary` 与 `primary` 在底部动作行，规则同 `TaskActions`。 */
+export type TaskPanelActions = TaskActions & { menu: readonly TaskAction[] }
+
+/** 把 `taskActionsOf` 的结果分到菜单和动作行；动作行别无动作时，复制为新单改放在动作行，菜单里不再重复。 */
+export function panelActionsOf(actions: TaskActions): TaskPanelActions {
+  const all = [...actions.secondary, ...actions.primary]
+  const secondary = actions.secondary.filter((action) => !MENU_ACTIONS.has(action))
+  const primary = actions.primary.filter((action) => !MENU_ACTIONS.has(action))
+  const alone = secondary.length === 0 && primary.length === 0 && all.includes('duplicate')
+  return {
+    blocked: actions.blocked,
+    menu: all.filter((action) => MENU_ACTIONS.has(action) && !(alone && action === 'duplicate')),
+    primary: alone ? ['duplicate'] : primary,
+    secondary,
+  }
+}
+
+/** 列表一行「操作」列给的快捷操作；null 时那一列只有展开箭头。 */
+export type TaskQuickAction = 'deliver' | 'accept' | 'publish' | 'published' | null
+
+/**
+ * 这张单对当前用户的首要动作，依次取能用的：提交交付物、验收、发布（含重新发布）；都没有而单已发布时看发布数据。
+ * 规则与面板动作同源（`taskActionsOf`），列表上没有未保存的产品图。
+ */
+export function quickActionOf(
+  task: Pick<Task, 'status' | 'stage' | 'creator' | 'producer' | 'deliveries' | 'platform'>,
+  userId: string | null,
+  canWrite: boolean,
+  publish: PublishContext,
+): TaskQuickAction {
+  const { blocked, primary } = taskActionsOf(task, userId, canWrite, false, publish)
+  const can = (action: TaskAction) => primary.includes(action) && blocked[action] === undefined
+  if (can('deliver')) return 'deliver'
+  if (can('accept')) return 'accept'
+  if (can('publish') || can('republish')) return 'publish'
+  return task.stage === 'published' ? 'published' : null
 }
 
 /** 进行中需求单的制作人可以整组改各款产品图。 */

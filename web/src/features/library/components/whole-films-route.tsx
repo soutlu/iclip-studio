@@ -59,7 +59,7 @@ export function WholeFilmsRoute({
     query.data?.pages.map((page) =>
       page.items.flatMap((film) => (film.source === 'delivery' ? [film.face.deliveryId] : [])),
     ) ?? [],
-  )
+  ).byDelivery
   const total = query.data?.pages[0]?.total ?? undefined
   const selected = loaded.find((film) => film.id === filmId)
   const filtered = !isDefaultScope(scope)

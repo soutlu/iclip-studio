@@ -1,4 +1,5 @@
-export { FilterBarRoot, useFilterBar } from './filter-bar'
+export { FilterBarRoot, FilterPopup, useFilterBar } from './filter-bar'
+export type { FilterOption } from './filter-option'
 export { DateRangeFilter, PickerFilter } from './filter-pickers'
-export { MultiPickerFilter } from './multi-picker-filter'
+export { MultiPickerFilter, MultiPickerList } from './multi-picker-filter'
 export { SelectFilter } from './select-filter'

@@ -336,8 +336,9 @@ describe('WholeFilmsRoute', () => {
       '总观看时长30.5 小时',
       '平均观看时长8.8 秒',
     ])
-    expect(within(panel).getByText('每日新增播放')).toBeVisible()
-    expect(within(panel).getByText(/^数据截至 /)).toBeVisible()
+    expect(within(panel).getByText('播放趋势')).toBeVisible()
+    expect(within(panel).getByRole('radio', { name: '14 天' })).toBeChecked()
+    expect(within(panel).getByText(/^更新于 /)).toBeVisible()
 
     await user.click(btn('在 TikTok 打开', dlg))
     expect(opened).toHaveBeenCalledWith(

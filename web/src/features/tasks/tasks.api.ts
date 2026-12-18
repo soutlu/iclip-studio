@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   skipToken,
   useInfiniteQuery,
   useMutation,
@@ -6,6 +7,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import type { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import {
@@ -20,45 +22,84 @@ import {
   type zTaskDeliverIn,
   type zTaskDraftIn,
 } from '@/shared/api/generated/zod.gen'
+import { refreshPublications, type Publication } from '@/shared/publications'
 
 export type Task = z.output<typeof zTaskEnvelope>['task']
-export type TaskStatus = Task['status']
-export type TaskUser = Task['creator']
+export type TaskStage = Task['stage']
 export type TaskDelivery = Task['deliveries'][number]
 export type TaskDeliverIn = z.input<typeof zTaskDeliverIn>
 export type TaskPage = z.output<typeof zTaskListOut>
 export type TaskCounts = z.output<typeof zTaskCountsOut>
+export type TaskFilterOptions = z.output<typeof zTaskFilterOptionsOut>
 export type TaskCreateIn = z.input<typeof zTaskCreateIn>
 export type TaskDraftIn = z.input<typeof zTaskDraftIn>
 
 const listQuery = zListTasksTasksGetQuery.shape
 
 export type TaskScope = NonNullable<z.output<typeof zListTasksTasksGetQuery>['scope']>
-export const TASK_LISTED_STATUSES = listQuery.status.unwrap().unwrap().options
-export type TaskListedStatus = (typeof TASK_LISTED_STATUSES)[number]
+/** 可以按它筛的细分状态（草稿只在草稿箱里，不参与筛选），按后端的固定顺序。 */
+export const TASK_FILTER_STAGES = listQuery.stage.unwrap().unwrap().element.options
+export type TaskFilterStage = (typeof TASK_FILTER_STAGES)[number]
 export const TASK_SORTS = listQuery.sort.unwrap().unwrap().options
 export type TaskSort = (typeof TASK_SORTS)[number]
 
-/** 列表的一次查询：范围、筛选、搜索与排序；不按某项筛时为 null，`q` 为空串即不搜。 */
+/**
+ * 列表的一次查询：范围、筛选、搜索与排序。四类筛选各自多选，同类取并集、跨类取交集，空数组即不按这一类筛；
+ * `q` 为空串即不搜。
+ */
 export type TaskListQuery = {
   scope: TaskScope
-  brandId: number | null
-  ctCode: string | null
-  requester: string | null
-  status: TaskListedStatus | null
+  stages: readonly TaskFilterStage[]
+  brandIds: readonly number[]
+  ctCodes: readonly string[]
+  requesters: readonly string[]
   q: string
   sort: TaskSort
 }
 
 export const DEFAULT_TASK_LIST: TaskListQuery = {
   scope: 'all',
-  brandId: null,
-  ctCode: null,
-  requester: null,
-  status: null,
+  stages: [],
+  brandIds: [],
+  ctCodes: [],
+  requesters: [],
   q: '',
   sort: 'new',
 }
+
+/** 筛选面板的四类条件；地址、请求与面板都按这个名字认。 */
+export type TaskFilterCategory = 'stage' | 'brand' | 'ct' | 'requester'
+
+/**
+ * 各范围能按哪几类筛：我提交的、收到的交付、草稿箱都是自己下的单，不按下单人；草稿没有可筛的细分状态。
+ * 地址里写了本范围没有的类别时当没写，免得筛着看不见的条件。
+ */
+export const TASK_FILTERS_OF_SCOPE = {
+  all: ['stage', 'brand', 'ct', 'requester'],
+  todo: ['stage', 'brand', 'ct', 'requester'],
+  mine: ['stage', 'brand', 'ct'],
+  claimed: ['stage', 'brand', 'ct', 'requester'],
+  queue: ['stage', 'brand', 'ct', 'requester'],
+  published: ['stage', 'brand', 'ct', 'requester'],
+  drafts: ['brand', 'ct'],
+  deliveries: ['stage', 'brand', 'ct'],
+} as const satisfies Record<TaskScope, readonly TaskFilterCategory[]>
+
+/** 去掉本范围没有的筛选类别。 */
+export const withScopeFilters = (query: TaskListQuery): TaskListQuery => {
+  const allowed = new Set<TaskFilterCategory>(TASK_FILTERS_OF_SCOPE[query.scope])
+  return {
+    ...query,
+    stages: allowed.has('stage') ? query.stages : [],
+    brandIds: allowed.has('brand') ? query.brandIds : [],
+    ctCodes: allowed.has('ct') ? query.ctCodes : [],
+    requesters: allowed.has('requester') ? query.requesters : [],
+  }
+}
+
+/** 已选条件的个数：四类各选了几项加起来。 */
+export const taskFilterCount = (query: TaskListQuery): number =>
+  query.stages.length + query.brandIds.length + query.ctCodes.length + query.requesters.length
 
 const PAGE_LIMIT = 30
 // 侧栏改挂对话与审计页筛选只取第一页，够一个人手上进行中的单
@@ -68,7 +109,8 @@ export const tasksQueryKeys = {
   all: ['tasks'] as const,
   list: (query: TaskListQuery) => ['tasks', 'list', query] as const,
   counts: ['tasks', 'counts'] as const,
-  filterOptions: (scope: TaskScope) => ['tasks', 'filter-options', scope] as const,
+  filterOptions: (query: Omit<TaskListQuery, 'sort'>) =>
+    ['tasks', 'filter-options', query] as const,
   detail: (taskId: string) => ['tasks', 'detail', taskId] as const,
   byIds: (ids: readonly string[]) => ['tasks', 'by-ids', ids] as const,
   options: ['tasks', 'options'] as const,
@@ -94,15 +136,22 @@ const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`
 // 列表上显示的编号带「#」，照着输入也能搜到
 const searchTerm = (q: string) => q.trim().replace(/^#/, '').trim()
 
-const listParams = (query: TaskListQuery, cursor: string | null): URLSearchParams => {
-  const params = new URLSearchParams({ limit: String(PAGE_LIMIT) })
+/** 范围、搜索与四类筛选写成查询参数；列表与筛选项共用，多选的一类重复写同一个参数。 */
+const conditionParams = (query: Omit<TaskListQuery, 'sort'>): URLSearchParams => {
+  const params = new URLSearchParams()
   if (query.scope !== 'all') params.set('scope', query.scope)
-  if (query.brandId !== null) params.set('brandId', String(query.brandId))
-  if (query.ctCode !== null) params.set('ctCode', query.ctCode)
-  if (query.requester !== null) params.set('requester', query.requester)
-  if (query.status !== null) params.set('status', query.status)
+  for (const stage of query.stages) params.append('stage', stage)
+  for (const brandId of query.brandIds) params.append('brandId', String(brandId))
+  for (const ctCode of query.ctCodes) params.append('ctCode', ctCode)
+  for (const requester of query.requesters) params.append('requester', requester)
   const q = searchTerm(query.q)
   if (q !== '') params.set('q', q)
+  return params
+}
+
+const listParams = (query: TaskListQuery, cursor: string | null): URLSearchParams => {
+  const params = conditionParams(query)
+  params.set('limit', String(PAGE_LIMIT))
   if (query.sort !== 'new') params.set('sort', query.sort)
   if (cursor !== null) params.set('cursor', cursor)
   return params
@@ -115,11 +164,13 @@ const fetchTaskPage = (query: TaskListQuery, cursor: string | null, signal: Abor
     signal,
   })
 
+/** 换条件时先留着上一份列表，新的读回来再换，不闪成空白。 */
 export const useTaskList = (query: TaskListQuery) =>
   useInfiniteQuery({
     queryFn: ({ pageParam, signal }) => fetchTaskPage(query, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last: TaskPage) => last.nextCursor,
+    placeholderData: keepPreviousData,
     queryKey: tasksQueryKeys.list(query),
   })
 
@@ -135,17 +186,24 @@ export const useTaskCounts = () =>
     queryKey: tasksQueryKeys.counts,
   })
 
-/** 该范围内出现过的品牌、CT 与下单人。 */
-export const useTaskFilterOptions = (scope: TaskScope, enabled: boolean) =>
+/**
+ * 当前条件下的筛选项与各项单数（分面口径，由后端算），以及全部条件生效时的单数。换条件时先留着上一份；
+ * `enabled` 为 false（面板没打开）时不读。
+ */
+export const useTaskFilterOptions = (
+  { sort: _sort, ...conditions }: TaskListQuery,
+  enabled: boolean,
+) =>
   useQuery({
     enabled,
     queryFn: ({ signal }) =>
-      apiFetch(`/tasks/filter-options?scope=${scope}`, zTaskFilterOptionsOut, {
-        cache: 'no-store',
-        fallbackErrorMessage: '读取筛选项失败',
-        signal,
-      }),
-    queryKey: tasksQueryKeys.filterOptions(scope),
+      apiFetch(
+        `/tasks/filter-options?${conditionParams(conditions).toString()}`,
+        zTaskFilterOptionsOut,
+        { cache: 'no-store', fallbackErrorMessage: '读取筛选项失败', signal },
+      ),
+    placeholderData: keepPreviousData,
+    queryKey: tasksQueryKeys.filterOptions(conditions),
   })
 
 /** 不存在或是别人的草稿时后端答 404，前端统一当「看不到」处理。 */
@@ -234,6 +292,30 @@ const useTaskMutation = <TVariables>(mutationFn: (variables: TVariables) => Prom
       refreshTasks(queryClient)
     },
   })
+}
+
+/**
+ * 一张单的发布记录（由发布组件轮询）换了状态时，刷新需求单与各处的发布记录：发布有了结果，单的细分状态
+ * （如变为已发布）、列表、各范围单数和行上的发布数据都要跟上。`records` 还没读回来时为 undefined。
+ */
+export const useTasksFollowPublications = (
+  records: readonly Pick<Publication, 'id' | 'status'>[] | undefined,
+) => {
+  const queryClient = useQueryClient()
+  const seenRef = useRef<ReadonlyMap<string, Publication['status']> | null>(null)
+  useEffect(() => {
+    if (records === undefined) return
+    const seen = seenRef.current
+    seenRef.current = new Map(records.map((item) => [item.id, item.status]))
+    if (seen === null) return
+    const changed = records.some((item) => {
+      const before = seen.get(item.id)
+      return before !== undefined && before !== item.status
+    })
+    if (!changed) return
+    refreshTasks(queryClient)
+    void refreshPublications(queryClient)
+  }, [queryClient, records])
 }
 
 /** 建单。`id` 由调用方生成；同一 id 重发拿回已有的单，不会多建，也不会补提交。 */

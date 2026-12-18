@@ -1,4 +1,10 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
 import type { z } from 'zod'
 import { apiFetch } from '@/shared/api/client'
 import type { PublishIn } from '@/shared/api/generated/types.gen'
@@ -17,6 +23,10 @@ export type PublishingChannel = z.output<typeof zPublishingChannelListOut>['item
 
 const publicationsKey = ['publications'] as const
 const POLL_MS = 3000
+
+/** 重取全部发布记录，用于别处得知发布有了结果（如一张单的记录轮询到了新状态）。 */
+export const refreshPublications = (queryClient: QueryClient) =>
+  queryClient.invalidateQueries({ queryKey: publicationsKey })
 
 const fetchPublications = (params: URLSearchParams, signal: AbortSignal) =>
   apiFetch(`/publications?${params.toString()}`, zPublicationListOut, {
@@ -47,20 +57,27 @@ export const useTaskPublications = (taskId: string | null) =>
     select: (page) => page.items,
   })
 
-/**
- * 按交付版本 id 批量取发布记录，每组一个请求（一组不超过 100 个，比如列表的一页），空组不发请求。
- * 返回以交付版本 id 为键的发布记录；还没读回来的组不在里面。
- */
+/** 按交付版本批量取回的发布记录。 */
+export type PublicationsByDelivery = {
+  /** 以交付版本 id 为键的发布记录；还没读回来的组不在里面。 */
+  byDelivery: ReadonlyMap<string, Publication>
+  /** 还有组没读回来：这时不在 `byDelivery` 里不等于没发布过。 */
+  pending: boolean
+}
+
+/** 按交付版本 id 批量取发布记录，每组一个请求（一组不超过 100 个，比如列表的一页），空组不发请求。 */
 export const usePublicationsByDeliveries = (
   groups: readonly (readonly string[])[],
-): ReadonlyMap<string, Publication> =>
+): PublicationsByDelivery =>
   useQueries({
-    combine: (results) =>
-      new Map(
+    combine: (results) => ({
+      byDelivery: new Map(
         results.flatMap((result) =>
           (result.data?.items ?? []).map((item) => [item.deliveryId, item] as const),
         ),
       ),
+      pending: results.some((result) => result.isPending && result.fetchStatus !== 'idle'),
+    }),
     queries: groups.map((ids) => ({
       enabled: ids.length > 0,
       queryFn: ({ signal }: { signal: AbortSignal }) =>

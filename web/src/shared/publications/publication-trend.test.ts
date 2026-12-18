@@ -23,13 +23,22 @@ const snapshot = (capturedAt: string, views: number, added: number): Publication
   values: { views },
 })
 
+const ADDED = { mode: 'added' } as const
+const TOTAL = { mode: 'total' } as const
+const DAY_MS = 86_400_000
+
 describe('trendModel', () => {
   const FIRST = '2026-12-16T12:00:00Z'
   const THIRD = '2026-12-18T12:00:00Z'
 
   it('按读取时刻的本机日期连续排开，没有快照的日子留空，隔天的新增写明从哪天起', () => {
-    const { points } = trendModel([snapshot(FIRST, 100, 100), snapshot(THIRD, 160, 60)], 'views')
+    const { kind, points } = trendModel(
+      [snapshot(FIRST, 100, 100), snapshot(THIRD, 160, 60)],
+      'views',
+      ADDED,
+    )
 
+    expect(kind).toBe('bar')
     expect(points.map((point) => point.key)).toEqual([
       local(FIRST),
       local(new Date(Date.parse(FIRST) + 86_400_000).toISOString()),
@@ -49,19 +58,57 @@ describe('trendModel', () => {
   it('紧接前一天的新增只写日期；同一本机日期的两份只画后一份', () => {
     const SECOND = '2026-12-17T12:00:00Z'
     const LATER = '2026-12-17T12:05:00Z'
-    const next = trendModel([snapshot(FIRST, 100, 100), snapshot(SECOND, 130, 30)], 'views')
+    const next = trendModel([snapshot(FIRST, 100, 100), snapshot(SECOND, 130, 30)], 'views', ADDED)
     expect(next.points[1]?.title).toBe(label(SECOND))
 
     const { points } = trendModel(
       [snapshot(FIRST, 100, 100), snapshot(SECOND, 130, 30), snapshot(LATER, 131, 1)],
       'views',
+      ADDED,
     )
     expect(points.map((point) => point.key)).toEqual([local(FIRST), local(SECOND)])
     expect(points.map((point) => point.value)).toEqual([100, 1])
   })
 
-  it('只有一份快照时也画一格', () => {
-    const { points } = trendModel([snapshot(THIRD, 100, 100)], 'views')
+  it('累计画成折线，每格是当天的累计值，缺的日子留空', () => {
+    const { kind, points } = trendModel(
+      [snapshot(FIRST, 100, 100), snapshot(THIRD, 160, 60)],
+      'views',
+      TOTAL,
+    )
+    expect(kind).toBe('line')
+    expect(points.map((point) => point.value)).toEqual([100, null, 160])
+    expect(points[2]?.rows).toEqual([
+      { name: '新增播放', value: '+60' },
+      { name: '累计', value: '160' },
+    ])
+  })
+
+  it('给了天数只留最后这么多天，留下的第一格仍写明从哪天起', () => {
+    const at = (offset: number) => new Date(Date.parse(FIRST) + offset * DAY_MS).toISOString()
+    const daily = [
+      snapshot(at(0), 500, 500),
+      snapshot(at(1), 520, 20),
+      snapshot(at(3), 560, 40),
+      snapshot(at(4), 590, 30),
+    ]
+
+    const { points } = trendModel(daily, 'views', { days: 3, mode: 'total' })
+    expect(points.map((point) => point.key)).toEqual([local(at(2)), local(at(3)), local(at(4))])
+    expect(points.map((point) => point.value)).toEqual([null, 560, 590])
+    expect(points[1]?.title).toBe(`${label(at(3))}（自 ${label(at(1))} 起）`)
+
+    // 刻度只照留下的几天定，截掉的第一天的 500 不撑高纵轴
+    const added = trendModel(daily, 'views', { days: 3, mode: 'added' })
+    expect(added.points.map((point) => point.value)).toEqual([null, 40, 30])
+    expect(added.yTicks.at(-1)).toBeLessThan(100)
+
+    // 天数比数据长时照实画出全部
+    expect(trendModel(daily, 'views', { days: 14, mode: 'added' }).points).toHaveLength(5)
+  })
+
+  it.each([ADDED, TOTAL])('只有一份快照时也画一格（%o）', (options) => {
+    const { points } = trendModel([snapshot(THIRD, 100, 100)], 'views', options)
     expect(points.map((point) => [point.key, point.value])).toEqual([[local(THIRD), 100]])
   })
 })

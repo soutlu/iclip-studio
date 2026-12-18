@@ -13,15 +13,14 @@ import {
   mockGovernor,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { momentLabel } from '@/shared/publications/publication-format'
-import { addMockPublication } from '@/testing/mocks/publications'
 import { mockDelivery, mockTaskProduct, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
 import type { TaskCreationStarter } from '../task-creation'
-import type { TaskDetailTab } from '../task-labels'
-import { TaskDetail } from './task-detail'
+import { DEFAULT_TASK_LIST } from '../tasks.api'
+import { TasksRoute } from './tasks-route'
 
 type Sent = { method: string; path: string; body: Promise<unknown> }
+type User = ReturnType<typeof userEvent.setup>
 
 const me = () => mockTaskUser(mockAuthUser)
 const governor = () => mockTaskUser(mockGovernor)
@@ -38,35 +37,28 @@ const fakeCreation = (): TaskCreationStarter => ({
 })
 
 function Harness({ creation, taskId }: { creation: TaskCreationStarter; taskId: string }) {
-  const [tab, setTab] = useState<TaskDetailTab>('progress')
-  const [open, setOpen] = useState(true)
-  // 真实页面进来之前已经有登录用户（路由守卫），这里也等用户读回来再挂详情
+  const [list, setList] = useState(DEFAULT_TASK_LIST)
+  const [expanded, setExpanded] = useState<string | null>(taskId)
+  // 真实页面进来之前已经有登录用户（路由守卫），这里也等用户读回来再挂
   if (useUser().data === undefined) return null
   return (
     <>
-      {open ? (
-        <TaskDetail
-          creation={creation}
-          listed={undefined}
-          nextId={null}
-          onClose={() => setOpen(false)}
-          onStep={() => {}}
-          onTabChange={setTab}
-          previousId={null}
-          relatedContent={() => <p>关联对话内容</p>}
-          tab={tab}
-          taskId={taskId}
-        />
-      ) : (
-        <p>已回到列表</p>
-      )}
+      <TasksRoute
+        creation={creation}
+        expanded={expanded}
+        list={list}
+        onExpandedChange={setExpanded}
+        onListChange={setList}
+        relatedContent={() => <p>关联对话内容</p>}
+      />
+      <output aria-label="展开的单">{expanded ?? ''}</output>
       <Toaster />
     </>
   )
 }
 
-/** 以测试用户（或给定的权限）打开这张单的详情。 */
-const openDetail = async (
+/** 以测试用户（或给定的权限）在列表里展开这张单。 */
+const openPanel = async (
   task: MockTask,
   {
     creation = fakeCreation(),
@@ -75,7 +67,7 @@ const openDetail = async (
 ) => {
   loginAs(mockAuthUser, permissions === undefined ? {} : { permissions, roles: ['viewer'] })
   await renderWithProviders(<Harness creation={creation} taskId={task.id} />)
-  await screen.findByRole('heading', { level: 1 })
+  await screen.findByRole('region', { name: '需求详情' })
   return { creation, user: userEvent.setup({ delay: null }) }
 }
 
@@ -103,24 +95,48 @@ const lastWrite = (sent: readonly Sent[]) =>
 const file = (name: string, content = 'mp4', type = 'video/mp4') =>
   new File([content], name, { type })
 
-const statusLine = (task: MockTask) => screen.getByText(`#${task.number}`).parentElement
-const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement
-const button = (name: string) => screen.getByRole('button', { name })
+const panel = () => screen.getByRole('region', { name: '需求详情' })
+/** 行按钮的名称是「#编号 标题 状态」。 */
+const row = (task: MockTask) =>
+  screen.getByRole('button', { name: new RegExp(`^#${task.number} `), expanded: true })
+// 头部的人员一行：「下单人 某某 · 制作人 某某」
+const people = () => within(panel()).getByText('下单人').closest('p')
+const button = (name: string) => within(panel()).getByRole('button', { name })
 const toasts = () => screen.getByRole('region', { name: /Notifications/ })
+const timelineItems = () =>
+  within(within(panel()).getByRole('list', { name: '交付时间线' })).getAllByRole('listitem')
 
-const ALL_ACTIONS = [
-  '删除草稿',
-  '继续编辑',
-  '撤回需求',
-  '复制为新单',
-  '认领需求',
-  '放弃认领',
-  '开始创作',
-  '提交交付物',
-  '撤回交付',
-  '提修改意见',
-  '验收通过',
-]
+/** 面板里能做的动作：底部动作行的按钮加「⋯」菜单里的动作（复制编号、复制标题不算）。 */
+const panelActions = async (user: User) => {
+  const footer = within(panel()).queryByRole('group', { name: '需求单操作' })
+  const buttons =
+    footer === null
+      ? []
+      : within(footer)
+          .getAllByRole('button')
+          .map((each) => each.textContent)
+  await user.click(button('更多操作'))
+  const menu = await screen.findByRole('menu')
+  const items = within(menu)
+    .getAllByRole('menuitem')
+    .map((each) => each.textContent)
+    .filter((name) => name !== '复制编号' && name !== '复制完整标题')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  return [...buttons, ...items].sort()
+}
+
+/** 在菜单里的动作要先开「⋯」。 */
+const MENU_ACTIONS = new Set(['放弃认领', '复制为新单'])
+const trigger = async (user: User, name: string) => {
+  const direct = within(panel()).queryByRole('button', { name })
+  if (direct !== null || !MENU_ACTIONS.has(name)) {
+    await user.click(button(name))
+    return
+  }
+  await user.click(button('更多操作'))
+  await user.click(await screen.findByRole('menuitem', { name }))
+}
 
 /** 已交付：V1 有修改意见，V2 待验收。 */
 const sentBackV1 = () =>
@@ -210,18 +226,19 @@ const MATRIX: Row[] = [
   ['已撤回 · 旁人', () => ({ producer: null, status: 'withdrawn' }), []],
 ]
 
-const expectActions = (shown: readonly string[]) => {
-  for (const name of ALL_ACTIONS) {
-    if (shown.includes(name)) expect(button(name), name).toBeVisible()
-    else expect(screen.queryByRole('button', { name }), name).toBeNull()
-  }
-}
-
-describe('需求单详情的动作条', () => {
+describe('面板的动作', () => {
   // 测试用户默认是制作人、治理者是下单人，各行只改不同的地方
   it.each(MATRIX)('%s', async (_, overrides, shown) => {
-    await openDetail(addMockTask('动作需求单', overrides()))
-    expectActions(shown)
+    const { user } = await openPanel(addMockTask('动作需求单', overrides()))
+    expect(await panelActions(user)).toEqual([...shown].sort())
+  })
+
+  it('放弃认领在「⋯」里，其余动作在底部；只剩复制为新单时它放在底部', async () => {
+    const { user } = await openPanel(addMockTask('分处', {}))
+    const footer = within(panel()).getByRole('group', { name: '需求单操作' })
+    expect(within(footer).queryByRole('button', { name: '放弃认领' })).toBeNull()
+    await user.click(button('更多操作'))
+    expect(await screen.findByRole('menuitem', { name: '放弃认领' })).toBeVisible()
   })
 
   it.each([
@@ -233,12 +250,11 @@ describe('需求单详情的动作条', () => {
       ...overrides,
       products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
     })
-    const { user } = await openDetail(task, {
+    const { user } = await openPanel(task, {
       permissions: [PERMISSION.agentRead, PERMISSION.agentRun, PERMISSION.tasksRead],
     })
-    expectActions(shown)
-    await user.click(screen.getByRole('tab', { name: '需求信息' }))
-    expectImageEditing(false)
+    expect(await panelActions(user)).toEqual(shown)
+    await expectImageEditing(user, false)
   })
 
   it.each([
@@ -251,42 +267,47 @@ describe('需求单详情的动作条', () => {
       ...overrides,
       products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
     })
-    const { user } = await openDetail(task)
-    await user.click(screen.getByRole('tab', { name: '需求信息' }))
-    expectImageEditing(editable)
+    const { user } = await openPanel(task)
+    await expectImageEditing(user, editable)
   })
 })
 
-const expectImageEditing = (editable: boolean) => {
+const expectImageEditing = async (user: User, editable: boolean) => {
   expect(button('查看第 1 款商品的产品图 1')).toBeVisible()
+  const edit = within(panel()).queryByRole('button', { name: '编辑产品图' })
+  if (!editable) {
+    expect(edit).toBeNull()
+    return
+  }
+  if (edit === null) throw new Error('缺「编辑产品图」')
+  await user.click(edit)
   for (const name of [
     '添加第 1 款商品的产品图',
     '移除第 1 款商品的产品图 1',
     '清空第 1 款商品的产品图',
   ]) {
-    if (editable) expect(button(name), name).toBeVisible()
-    else expect(screen.queryByRole('button', { name }), name).toBeNull()
+    expect(button(name), name).toBeVisible()
   }
 }
 
-describe('需求单详情的动作', () => {
+describe('面板里跑动作', () => {
   it('认领成功后状态是进行中，制作人是当前用户', async () => {
     const first = addMockTask('先来的单', {
       creator: governor(),
       producer: null,
       status: 'submitted',
     })
-    const { user } = await openDetail(first)
+    const { user } = await openPanel(first)
     await user.click(button('认领需求'))
     expect(await screen.findByText('已认领')).toBeVisible()
-    await waitFor(() => expect(statusLine(first)).toHaveTextContent(/进行中$/))
-    expect(fact('制作人')).toHaveTextContent('测试用户')
-    expect(screen.queryByRole('button', { name: '认领需求' })).toBeNull()
+    await waitFor(() => expect(row(first)).toHaveAccessibleName(/进行中$/))
+    expect(people()).toHaveTextContent('制作人测试用户')
+    expect(within(panel()).queryByRole('button', { name: '认领需求' })).toBeNull()
   })
 
   it('认领撞上 409：显示后端文案，刷新出别人认领后的样子', async () => {
     const task = addMockTask('抢单', { creator: governor(), producer: null, status: 'submitted' })
-    const { user } = await openDetail(task)
+    const { user } = await openPanel(task)
     const rival = wang()
     Object.assign(task, {
       claimedAt: new Date().toISOString(),
@@ -295,19 +316,19 @@ describe('需求单详情的动作', () => {
     })
     await user.click(button('认领需求'))
     expect(await screen.findByText(/需求单不在待认领状态/)).toBeVisible()
-    await waitFor(() => expect(statusLine(task)).toHaveTextContent(/进行中$/))
-    expect(fact('制作人')).toHaveTextContent('小王')
-    expect(screen.queryByRole('button', { name: '认领需求' })).toBeNull()
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/进行中$/))
+    expect(people()).toHaveTextContent('制作人小王')
+    expect(within(panel()).queryByRole('button', { name: '认领需求' })).toBeNull()
   })
 
   it('提交交付物：只填链接也能交付；非法链接就地提示不发请求', async () => {
     const task = addMockTask('交付需求单')
     const sent = recordWrites()
-    const { user } = await openDetail(task)
+    const { user } = await openPanel(task)
     await user.click(button('提交交付物'))
     const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
     expect(dialog).toHaveTextContent(`#${task.number}`)
-    expect(within(dialog).getByText('本次交付为 V1')).toBeVisible()
+    expect(within(dialog).getByText('本次交付为第 1 版')).toBeVisible()
     expect(within(dialog).getByText('视频和交付链接至少填一项')).toBeVisible()
     const confirm = within(dialog).getByRole('button', { name: '确认交付' })
     expect(confirm).toBeDisabled()
@@ -327,14 +348,14 @@ describe('需求单详情的动作', () => {
       deliveryUrl: 'https://drive.example.com/final',
       video: null,
     })
-    expect(statusLine(task)).toHaveTextContent(/已交付$/)
-    const deliveries = screen.getByRole('region', { name: '交付物' })
-    const [row] = within(deliveries).getAllByRole('listitem')
-    expect(row).toHaveTextContent(/^V1待验收交付链接测试用户 · /)
-    const link = within(deliveries).getByRole('link', { name: 'https://drive.example.com/final' })
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/已交付$/))
+    const [item] = timelineItems()
+    if (item === undefined) throw new Error('缺版本')
+    expect(item).toHaveTextContent(/^第 1 版待验收测试用户 · \d\d\/\d\d \d\d:\d\d交付链接/)
+    const link = within(item).getByRole('link', { name: 'https://drive.example.com/final' })
     expect(link).toHaveAttribute('href', 'https://drive.example.com/final')
     expect(link).toHaveAttribute('target', '_blank')
-    expect(within(deliveries).queryByRole('button', { name: /^下载/ })).toBeNull()
+    expect(within(item).queryByRole('button', { name: /^下载/ })).toBeNull()
     expect(screen.getByText('已提交交付物')).toBeVisible()
   })
 
@@ -346,11 +367,11 @@ describe('需求单详情的动作', () => {
       ],
     })
     const sent = recordWrites()
-    const { user } = await openDetail(task)
+    const { user } = await openPanel(task)
     await user.click(button('提交交付物'))
     const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
     // 撤回的版本也占号
-    expect(within(dialog).getByText('本次交付为 V3')).toBeVisible()
+    expect(within(dialog).getByText('本次交付为第 3 版')).toBeVisible()
     const picker = within(dialog).getByLabelText('选择交付视频')
     await user.upload(picker, file('初剪.mp4', 'first-cut'))
     const chosen = within(dialog).getByRole('group', { name: '交付视频' })
@@ -370,11 +391,12 @@ describe('需求单详情的动作', () => {
       deliveryUrl: null,
       video: { fileName: '成片.MOV', uploadId: expect.any(String) },
     })
-    expect(statusLine(task)).toHaveTextContent(/已交付$/)
-    const deliveries = screen.getByRole('region', { name: '交付物' })
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/已交付$/))
+    const latest = timelineItems().at(-1)
+    if (latest === undefined) throw new Error('缺版本')
     // 交付后文件名由需求单标题与版本号生成，原名只取扩展名
-    expect(within(deliveries).getByRole('button', { name: '播放 视频交付_V3.mov' })).toBeVisible()
-    expect(within(deliveries).getByRole('button', { name: '下载 视频交付_V3.mov' })).toBeVisible()
+    expect(within(latest).getByRole('button', { name: '播放 视频交付_V3.mov' })).toBeVisible()
+    expect(within(latest).getByRole('button', { name: '下载 视频交付_V3.mov' })).toBeVisible()
   })
 
   it('提交交付物：视频没传完不能确认，失败的视频显示原因且要移除后才能确认', async () => {
@@ -389,7 +411,7 @@ describe('需求单详情的动作', () => {
       }),
     )
     const task = addMockTask('慢上传')
-    const { user } = await openDetail(task)
+    const { user } = await openPanel(task)
     await user.click(button('提交交付物'))
     const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
     await user.type(
@@ -425,32 +447,35 @@ describe('需求单详情的动作', () => {
     {
       name: '撤回需求',
       overrides: () => ({ creator: me(), producer: null, status: 'submitted' as const }),
-      title: (n: number) => `撤回需求 #${n}？`,
+      title: '撤回需求？',
+      context: /^#\d+$/,
       message: '撤回后，该需求会停止处理。需要重新提交时可以复制为新单。',
       confirm: '确认撤回',
       path: 'withdraw',
-      after: { status: '已撤回', producer: '待分配', actions: ['复制为新单'], version: null },
+      after: { status: '已撤回', producer: null, actions: ['复制为新单'], version: null },
       toast: '已撤回需求',
     },
     {
       name: '撤回交付',
       overrides: delivered,
-      title: (n: number) => `撤回交付 #${n}？`,
+      title: '撤回交付？',
+      context: /^#\d+ · 第 2 版 · 测试用户 · \d\d\/\d\d \d\d:\d\d$/,
       message: '撤回后，需求单回到进行中，这一版会标为已撤回。',
       confirm: '确认撤回',
       path: 'withdraw-delivery',
       after: {
-        status: '进行中',
+        status: '待重交',
         producer: '测试用户',
         actions: ['放弃认领', '开始创作', '提交交付物'],
-        version: /V2已撤回/,
+        version: '第 2 版已撤回',
       },
       toast: '已撤回交付',
     },
     {
       name: '验收通过',
       overrides: () => ({ ...delivered(), creator: me(), producer: governor() }),
-      title: (n: number) => `验收通过 #${n} V2？`,
+      title: '验收通过？',
+      context: /^#\d+ · 第 2 版 · 测试用户 · \d\d\/\d\d \d\d:\d\d$/,
       message: '验收后需求单完成，这一版可以发布，之后不能再提修改意见。',
       confirm: '确认验收',
       path: 'accept',
@@ -458,59 +483,64 @@ describe('需求单详情的动作', () => {
         status: '已验收',
         producer: '治理者',
         actions: ['复制为新单'],
-        version: /V2已验收/,
+        version: '第 2 版已验收',
       },
       toast: '已验收',
     },
     {
       name: '放弃认领',
       overrides: () => ({}),
-      title: (n: number) => `放弃认领 #${n}？`,
+      title: '放弃认领？',
+      context: /^#\d+$/,
       message: '放弃后，需求单将回到待认领，已关联的对话会保留。',
       confirm: '确认放弃',
       path: 'unclaim',
-      after: { status: '待认领', producer: '待分配', actions: ['认领需求'], version: null },
+      after: { status: '待认领', producer: null, actions: ['认领需求'], version: null },
       toast: '已放弃认领',
     },
   ])('$name：经确认弹窗后发出请求', async (each) => {
     const task = addMockTask('确认需求单', each.overrides())
     const sent = recordWrites()
-    const { user } = await openDetail(task)
-    await user.click(button(each.name))
-    const dialog = await screen.findByRole('dialog', { name: each.title(task.number) })
+    const { user } = await openPanel(task)
+    await trigger(user, each.name)
+    const dialog = await screen.findByRole('dialog', { name: each.title })
+    // 上下文行写明是哪一张单、哪一版
+    const context = within(dialog).getByRole('group', { name: '对象' })
+    expect(within(context).getByText('确认需求单')).toBeVisible()
+    expect(within(context).getByText(each.context)).toBeVisible()
     expect(within(dialog).getByText(each.message)).toBeVisible()
     expect(writesOf(sent)).toEqual([])
-    // 取消后焦点回到触发的按钮
     await user.click(within(dialog).getByRole('button', { name: '取消' }))
-    await waitFor(() => expect(button(each.name)).toHaveFocus())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // 不经菜单的按钮，取消后焦点回到触发的按钮
+    if (!MENU_ACTIONS.has(each.name)) {
+      await waitFor(() => expect(button(each.name)).toHaveFocus())
+    }
 
-    await user.click(button(each.name))
-    const again = await screen.findByRole('dialog', { name: each.title(task.number) })
+    await trigger(user, each.name)
+    const again = await screen.findByRole('dialog', { name: each.title })
     await user.click(within(again).getByRole('button', { name: each.confirm }))
-    await waitFor(() =>
-      expect(statusLine(task)).toHaveTextContent(new RegExp(`${each.after.status}$`)),
-    )
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(new RegExp(`${each.after.status}$`)))
     expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/${each.path}`])
-    expect(fact('制作人')).toHaveTextContent(each.after.producer)
-    expectActions(each.after.actions)
+    if (each.after.producer === null) expect(people()).not.toHaveTextContent('制作人')
+    else expect(people()).toHaveTextContent(`制作人${each.after.producer}`)
+    expect(await panelActions(user)).toEqual([...each.after.actions].sort())
     if (each.after.version !== null) {
       // 版本只增不删，这一版留着并标出结论
-      const [latest] = within(screen.getByRole('region', { name: '交付物' })).getAllByRole(
-        'listitem',
-      )
-      expect(latest).toHaveTextContent(each.after.version)
+      expect(timelineItems().at(-1)).toHaveTextContent(each.after.version)
     }
     expect(within(toasts()).getByText(each.toast)).toBeVisible()
   })
 
-  it('删除草稿：确认后 DELETE 并回到列表，不再读这张单', async () => {
+  it('删除草稿：确认后 DELETE 并收起，不再读这张单', async () => {
     const draft = addMockTask('', { creator: me(), producer: null, status: 'draft' })
     const sent = recordWrites()
-    const { user } = await openDetail(draft)
+    const { user } = await openPanel(draft)
     await user.click(button('删除草稿'))
     const dialog = await screen.findByRole('dialog', { name: '删除草稿？' })
     await user.click(within(dialog).getByRole('button', { name: '删除' }))
-    expect(await screen.findByText('已回到列表')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('region', { name: '需求详情' })).toBeNull())
+    expect(screen.getByRole('status', { name: '展开的单' })).toHaveTextContent('')
     const deleted = sent.findIndex((each) => each.method === 'DELETE')
     expect(sent[deleted]?.path).toBe(`/api/tasks/${draft.id}`)
     expect(
@@ -527,7 +557,7 @@ describe('需求单详情的动作', () => {
       status: 'draft',
     })
     const sent = recordWrites()
-    const { user } = await openDetail(draft)
+    const { user } = await openPanel(draft)
     await user.click(button('继续编辑'))
     const dialog = await screen.findByRole('dialog', { name: '编辑草稿' })
     expect(within(dialog).getByRole('button', { name: /^SDLS26012W，第 1 款商品/ })).toBeVisible()
@@ -552,8 +582,8 @@ describe('需求单详情的动作', () => {
       referenceUrls: ['https://example.com/ref'],
     })
     const sent = recordWrites()
-    const { user } = await openDetail(task)
-    await user.click(button('复制为新单'))
+    const { user } = await openPanel(task)
+    await trigger(user, '复制为新单')
     const dialog = await screen.findByRole('dialog', { name: '新建需求单' })
     expect(within(dialog).getByRole('button', { name: /^SBLS2407M，第 1 款商品/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue(
@@ -594,7 +624,7 @@ describe('开始创作', () => {
 
   it('选一个 Agent，把文字和全部产品图交给注入的开对话函数', async () => {
     const task = addMockTask('创作需求单', products())
-    const { creation, user } = await openDetail(task)
+    const { creation, user } = await openPanel(task)
     await user.click(button('开始创作'))
     await user.click(await screen.findByRole('menuitem', { name: '完全复刻' }))
     await waitFor(() => expect(creation.start).toHaveBeenCalledTimes(1))
@@ -615,7 +645,7 @@ describe('开始创作', () => {
 
   it('没有 agent:run 时按钮不可用并说明原因', async () => {
     const task = addMockTask('无权创作', products())
-    const { creation, user } = await openDetail(task, {
+    const { creation, user } = await openPanel(task, {
       permissions: mockAuthUser.permissions.filter((each) => each !== PERMISSION.agentRun),
     })
     const start = button('开始创作')
@@ -628,69 +658,7 @@ describe('开始创作', () => {
   })
 })
 
-describe('处理进度', () => {
-  it.each([
-    ['待认领', { producer: null, status: 'submitted' } as const, [true, false, false, false], null],
-    ['进行中', {}, [true, false, false, false], '进行中'],
-    // 被提了修改意见，回到进行中
-    ['回到进行中', { deliveries: [sentBackV1()] }, [true, false, false, false], '进行中'],
-    ['已交付', delivered(), [true, true, true, false], null],
-    ['已验收', accepted(), [true, true, true, true], null],
-  ])('四步进度（%s）：已完成的打勾，进行中的一步标为当前', async (_, overrides, done, current) => {
-    await openDetail(addMockTask('进度需求单', overrides))
-    const steps = within(screen.getByRole('list', { name: '进度' })).getAllByRole('listitem')
-    expect(
-      steps.map((step) => within(step).queryByRole('img', { name: '已完成' }) !== null),
-    ).toEqual(done)
-    const marked = steps.filter((step) => step.getAttribute('aria-current') === 'step')
-    expect(marked.map((step) => step.textContent?.slice(0, 3))).toEqual(
-      current === null ? [] : [current],
-    )
-  })
-
-  it('已交付取当前这一版的交付日，已验收取验收日；处理记录按版本写', async () => {
-    const { deliveries, status } = accepted(2)
-    await openDetail(
-      addMockTask('日期需求单', {
-        claimedAt: '2026-12-07T12:00:00Z',
-        deliveries: [sentBackV1(), ...deliveries],
-        status,
-        submittedAt: '2026-12-06T12:00:00Z',
-      }),
-    )
-    const steps = within(screen.getByRole('list', { name: '进度' })).getAllByRole('listitem')
-    expect(steps.slice(2).map((step) => step.textContent)).toEqual(['已交付12/10', '已验收12/11'])
-    const events = within(screen.getByRole('list', { name: '处理记录' })).getAllByRole('listitem')
-    expect(events.map((event) => event.textContent?.replace(/^\S/, ''))).toEqual([
-      expect.stringMatching(/^治理者验收通过 V2/),
-      expect.stringMatching(/^测试用户完成交付 V2/),
-      expect.stringMatching(/^治理者提出修改意见 V1/),
-      expect.stringMatching(/^测试用户完成交付 V1/),
-      expect.stringMatching(/认领需求/),
-      expect.stringMatching(/提交需求/),
-    ])
-  })
-
-  it.each([
-    [
-      '草稿',
-      { creator: me(), producer: null, status: 'draft' } as const,
-      '草稿尚未提交，制作团队暂不可见。',
-    ],
-    [
-      '已撤回',
-      { producer: null, status: 'withdrawn', withdrawnAt: '2026-12-11T12:00:00Z' } as const,
-      '已于 12 月 11 日 撤回。',
-    ],
-  ])('%s不显示三步，只有一句说明', async (_, overrides, text) => {
-    await openDetail(addMockTask('说明需求单', overrides))
-    expect(screen.getByText(text)).toBeVisible()
-    expect(screen.queryByRole('list', { name: '进度' })).toBeNull()
-    expect(fact('制作人')).toHaveTextContent('待分配')
-  })
-})
-
-describe('详情页签', () => {
+describe('面板头部', () => {
   it.each([
     ['草稿', { creator: me(), producer: null, status: 'draft' } as const, false],
     ['待认领', { producer: null, status: 'submitted' } as const, false],
@@ -698,135 +666,143 @@ describe('详情页签', () => {
     ['进行中', {}, true],
     ['已交付', delivered(), true],
     ['已验收', accepted(), true],
-  ])('「关联对话」只在有制作人时出现（%s），内容来自注入', async (_, overrides, related) => {
-    const task = addMockTask('页签需求单', overrides)
-    const { user } = await openDetail(task)
-    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabs).toEqual(related ? ['处理进度', '需求信息', '关联对话'] : ['处理进度', '需求信息'])
-    if (!related) return
-    await user.click(screen.getByRole('tab', { name: '关联对话' }))
-    expect(screen.getByText('关联对话内容')).toBeVisible()
+  ])('「关联对话」只在有制作人时出现（%s），弹窗内容来自注入', async (_, overrides, related) => {
+    const { user } = await openPanel(addMockTask('关联需求单', overrides))
+    const open = within(panel()).queryByRole('button', { name: '关联对话' })
+    if (!related) {
+      expect(open).toBeNull()
+      expect(people()).not.toHaveTextContent('制作人')
+      return
+    }
+    if (open === null) throw new Error('缺「关联对话」')
+    await user.click(open)
+    const dialog = await screen.findByRole('dialog', { name: '关联对话' })
+    expect(within(dialog).getByText('关联对话内容')).toBeVisible()
+  })
+
+  it('「⋯」复制编号与完整标题', async () => {
+    const task = addMockTask('一个很长的完整标题', {})
+    const { user } = await openPanel(task)
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText')
+    await user.click(button('更多操作'))
+    await user.click(await screen.findByRole('menuitem', { name: '复制编号' }))
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(`#${task.number}`))
+    expect(await within(toasts()).findByText('已复制编号')).toBeVisible()
+    await user.click(button('更多操作'))
+    await user.click(await screen.findByRole('menuitem', { name: '复制完整标题' }))
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('一个很长的完整标题'))
   })
 })
 
-describe('交付物的发布情况', () => {
-  const PUBLISHED_AT = '2026-12-16T09:27:32Z'
-  const CAPTURED_AT = '2026-12-18T06:31:32Z'
-  const SCHEDULED_AT = '2026-12-24T10:40:18Z'
-
-  /** 我是制作人的已交付单，两版；待验收的 V2 按 `status` 记一条发布，V1 不发布。 */
-  const deliveredWith = (
-    status: 'published' | 'publishing' | 'scheduled' | 'failed' | null,
-    snapshots: Parameters<typeof addMockPublication>[1] = [],
-  ) => {
-    const task = addMockTask('发布情况', { ...delivered(), creator: governor(), producer: me() })
-    const pending = task.deliveries.at(-1)
-    if (status !== null && pending !== undefined) {
-      addMockPublication(
-        {
-          deliveryId: pending.id,
-          error: status === 'failed' ? '账号连接已断开' : null,
-          externalUrl: status === 'published' ? 'https://social.example.test/p/1' : null,
-          publishedAt: status === 'published' ? PUBLISHED_AT : null,
-          scheduledAt: status === 'scheduled' ? SCHEDULED_AT : null,
-          status,
-          taskId: task.id,
-        },
-        snapshots,
-      )
-    }
-    return task
+describe('需求信息', () => {
+  // jsdom 不排版：让观察一开始就回调，用桩出来的高度决定描述是否被截断
+  const layOut = (clipped: boolean) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly callback: () => void
+        constructor(callback: () => void) {
+          this.callback = callback
+        }
+        observe() {
+          this.callback()
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    )
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(clipped ? 200 : 80)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(80)
+  }
+  const restore = () => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   }
 
-  const rows = () => within(screen.getByRole('region', { name: '交付物' })).getAllByRole('listitem')
-
-  it('已发布有数据：时间与账号、打开链接、四项数据与较上一份的新增、数据截至；点一格切换趋势', async () => {
-    const task = deliveredWith('published', [
-      {
-        capturedAt: '2026-12-16T23:00:00Z',
-        day: '2026-12-17',
-        values: { reactions: 10, views: 100 },
-      },
-      {
-        capturedAt: CAPTURED_AT,
-        day: '2026-12-18',
-        values: { comments: 4, reactions: 12, views: 160 },
-      },
-    ])
-    const { user } = await openDetail(task)
-    const [row, other] = rows()
-    if (row === undefined || other === undefined) throw new Error('缺交付物行')
-
-    expect(
-      await within(row).findByText(`已发布 · ${momentLabel(PUBLISHED_AT)} · iris_1017_`),
-    ).toBeVisible()
-    const link = within(row).getByRole('link', { name: '在 TikTok 打开' })
-    expect(link).toHaveAttribute('href', 'https://social.example.test/p/1')
-    expect(link).toHaveAttribute('target', '_blank')
-
-    const data = within(row).getByRole('group', { name: '发布数据' })
-    const cells = within(data)
-      .getAllByRole('button')
-      .map((cell) => cell.textContent)
-    expect(cells).toEqual(['播放160+60', '点赞12+2', '评论4', '分享暂无'])
-    expect(within(row).getByText(`数据截至 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
-
-    expect(within(row).getByText('每日新增播放')).toBeVisible()
-    await user.click(within(data).getByRole('button', { name: /^点赞/ }))
-    expect(within(data).getByRole('button', { name: /^点赞/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(within(row).getByText('每日新增点赞')).toBeVisible()
-
-    // 没有发布记录的版本保持原样
-    expect(within(other).queryByText(/发布|打开/)).toBeNull()
-  })
-
-  it('只有一份快照时不写新增', async () => {
-    const task = deliveredWith('published', [
-      { capturedAt: CAPTURED_AT, day: '2026-12-18', values: { views: 100 } },
-    ])
-    await openDetail(task)
-    const [row] = rows()
-    if (row === undefined) throw new Error('缺交付物行')
-    const data = await within(row).findByRole('group', { name: '发布数据' })
-    expect(within(data).getByRole('button', { name: /^播放/ })).toHaveTextContent(/^播放100$/)
-  })
-
-  it.each([
-    ['已发布暂无数据', 'published', '已发布，暂无数据'],
-    ['发布中', 'publishing', '正在发布到 TikTok…'],
-    ['已排期', 'scheduled', `已排期 · ${momentLabel(SCHEDULED_AT)} · iris_1017_`],
-    ['发布失败', 'failed', '发布失败：账号连接已断开'],
-  ] as const)('%s：照实写状态，不显示数据', async (_, status, text) => {
-    await openDetail(deliveredWith(status))
-    const [row] = rows()
-    if (row === undefined) throw new Error('缺交付物行')
-    expect(await within(row).findByText(text)).toBeVisible()
-    expect(within(row).queryByRole('group', { name: '发布数据' })).toBeNull()
-    expect(within(row).queryByText(/数据截至/)).toBeNull()
-  })
-
-  it.each([
-    ['已发布', 'published', true],
-    ['发布中', 'publishing', true],
-    ['已排期', 'scheduled', true],
-    ['发布失败', 'failed', false],
-    ['没有发布记录', null, false],
-  ] as const)('撤回交付（%s）', async (_, status, blocked) => {
-    const { user } = await openDetail(deliveredWith(status))
-    const withdraw = button('撤回交付')
-    if (!blocked) {
-      expect(withdraw).not.toHaveAttribute('aria-disabled')
-      await user.click(withdraw)
-      expect(await screen.findByRole('dialog', { name: /撤回交付/ })).toBeVisible()
-      return
+  it('描述没被截断时没有「查看全文」；规格一行与参考链接照写', async () => {
+    layOut(false)
+    try {
+      await openPanel(
+        addMockTask('短描述', {
+          country: 'US',
+          description: '一句话的需求',
+          referenceUrls: ['https://example.com/ref'],
+        }),
+      )
+      const brief = within(panel()).getByRole('region', { name: '需求信息' })
+      expect(within(brief).getByText('一句话的需求')).toBeVisible()
+      expect(within(brief).queryByRole('button', { name: '查看全文' })).toBeNull()
+      expect(within(brief).getByText(/^美国 · /)).toBeVisible()
+      const links = within(brief).getByRole('list', { name: '参考链接' })
+      expect(within(links).getByRole('link', { name: 'https://example.com/ref' })).toHaveAttribute(
+        'target',
+        '_blank',
+      )
+      expect(within(links).getByRole('button', { name: '复制链接' })).toBeVisible()
+    } finally {
+      restore()
     }
-    await waitFor(() => expect(button('撤回交付')).toHaveAttribute('aria-disabled', 'true'))
-    await user.hover(button('撤回交付'))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('视频已发布，不能撤回交付')
-    await user.click(button('撤回交付'))
-    expect(screen.queryByRole('dialog', { name: /撤回交付/ })).toBeNull()
+  })
+
+  it('描述被截断时给「查看全文」，弹窗里是完整描述，独占一行的时间段加粗', async () => {
+    layOut(true)
+    try {
+      const description = '开场先给鞋\n0–3 秒 · 站台\n人物走进站台'
+      const task = addMockTask('长描述', { description })
+      const { user } = await openPanel(task)
+      await user.click(button('查看全文'))
+      const dialog = await screen.findByRole('dialog', { name: new RegExp(`^长描述`) })
+      expect(dialog).toHaveTextContent(`#${task.number}`)
+      const body = within(dialog).getByRole('region', { name: '需求描述全文' })
+      expect(body.textContent).toBe(description)
+      expect(body).toHaveAttribute('tabindex', '0')
+      expect(within(body).getByRole('strong')).toHaveTextContent('0–3 秒 · 站台')
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(button('查看全文')).toHaveFocus())
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe('处理记录', () => {
+  it('还没有交付时右栏是处理记录，从旧到新', async () => {
+    await openPanel(
+      addMockTask('新认领', {
+        claimedAt: '2026-12-07T12:00:00Z',
+        submittedAt: '2026-12-06T12:00:00Z',
+      }),
+    )
+    const events = within(within(panel()).getByRole('list', { name: '处理记录' })).getAllByRole(
+      'listitem',
+    )
+    expect(events.map((event) => event.textContent)).toEqual([
+      expect.stringMatching(/^治理者 提交需求/),
+      expect.stringMatching(/^测试用户 认领需求/),
+    ])
+  })
+
+  it('「处理记录」弹窗：从旧到新，动作按版本写，提修改意见写原文，有视频的那一版能播放', async () => {
+    const { deliveries, status } = delivered()
+    const { user } = await openPanel(
+      addMockTask('记录需求单', {
+        claimedAt: '2026-12-07T12:00:00Z',
+        deliveries,
+        status,
+        submittedAt: '2026-12-06T12:00:00Z',
+      }),
+    )
+    await user.click(button('处理记录'))
+    const dialog = await screen.findByRole('dialog', { name: '处理记录' })
+    const events = within(dialog).getAllByRole('listitem')
+    expect(events.map((event) => event.textContent?.replace(/^\d\d\/\d\d \d\d:\d\d/, ''))).toEqual([
+      '治理者提交需求',
+      '测试用户认领需求',
+      '测试用户完成交付 · 第 1 版',
+      '治理者提出修改意见 · 第 1 版片头节奏偏慢',
+      '测试用户完成交付 · 第 2 版',
+    ])
+    await user.click(within(dialog).getByRole('button', { name: '播放第 2 版' }))
+    expect(await screen.findByRole('dialog', { name: '需求单_V2.mp4' })).toBeVisible()
   })
 })

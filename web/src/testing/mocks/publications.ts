@@ -233,50 +233,101 @@ export const publicationHandlers = (activeUser: () => typeof mockAuthUser) => {
   ]
 }
 
+const DAY_MS = 86_400_000
+const HOUR_MS = 3600_000
+
 // 照后端按北京时间（UTC+8）归日
-const dayOffset = (base: Date, days: number) =>
-  new Date(base.getTime() + days * 86_400_000 + 8 * 3600_000).toISOString().slice(0, 10)
+const beijingDay = (at: number) => new Date(at + 8 * HOUR_MS).toISOString().slice(0, 10)
+
+/** 演示发布的几种情况，见 `seedDemoPublication`。 */
+export type DemoPublication = 'data' | 'partial' | 'pending' | 'failed' | 'scheduled'
+
+/** 每天新增的播放，按天轮着取。 */
+const VIEW_GAINS = [1820, 2490, 1810, 1360, 1570, 1910, 1520, 1240, 980, 1130, 860, 720, 640, 590]
 
 /**
- * 演示用：一版验收通过的交付已发布，有 7 天数据。只有验收通过的版本能发布，一版最多一条发布记录。
+ * 发布后一小时取第一份，之后每天一份，取到现在为止；按每天的新增播放累加。`partial` 只有播放、点赞、评论；
+ * `data` 的第 5 份没有取到，留空，分享第 1 份还取不到。
+ */
+const demoSnapshots = (published: number, kind: 'data' | 'partial'): Snapshot[] => {
+  const snapshots: Snapshot[] = []
+  let views = 0
+  for (let index = 0; published + HOUR_MS + index * DAY_MS <= Date.now(); index += 1) {
+    const capturedAt = published + HOUR_MS + index * DAY_MS
+    views += VIEW_GAINS[index % VIEW_GAINS.length] ?? 0
+    if (kind === 'data' && index === 4) continue
+    const counts = {
+      comments: Math.round(views * 0.0069),
+      reactions: Math.round(views * 0.083),
+      views,
+    }
+    snapshots.push({
+      capturedAt: new Date(capturedAt).toISOString(),
+      day: beijingDay(capturedAt),
+      values:
+        kind === 'partial'
+          ? counts
+          : {
+              ...counts,
+              averageTimeWatched: 8.8,
+              engagementRate: 10.1,
+              reach: Math.round(views * 0.79),
+              totalTimeWatched: Number(((views * 8.8) / 60).toFixed(1)),
+              ...(index === 0 ? {} : { shares: Math.round(views * 0.0115) }),
+            },
+    })
+  }
+  return snapshots
+}
+
+/**
+ * 演示用：给一版验收通过的交付记一条发布，验收后一小时发出。只有验收通过的版本能发布，一版最多一条发布记录。
+ * `data` 每天有数据；`partial` 平台只给了部分指标；`pending` 平台还没给数据；`failed` 发布失败，可以重新发布；
+ * `scheduled` 已排期，两天后的整点发出（造数据的记录不会到点自己变成已发布），可以取消排期。
  */
 export const seedDemoPublication = ({
+  acceptedAt,
   deliveryId,
+  kind,
   taskId,
 }: {
+  /** 这一版验收通过的时刻。 */
+  acceptedAt: string
   deliveryId: string
+  kind: DemoPublication
   taskId: string
 }) => {
-  // 一周前发布，之后每天取一次，最后一份在三小时前
-  const published = new Date(Date.now() - 7 * 86_400_000 - 3 * 3600_000)
-  const views = [1820, 4310, 6120, 7480, 9050, 10_960, 12_480]
+  if (kind === 'failed') {
+    addMockPublication({
+      account: 'urban.pack.daily',
+      aiGenerated: false,
+      caption: 'Office to evening, one pair does it all. #workwear',
+      deliveryId,
+      error: 'TikTok 账号授权已过期，请在 Buffer 重新连接后再发布',
+      status: 'failed',
+      taskId,
+    })
+    return
+  }
+  if (kind === 'scheduled') {
+    addMockPublication({
+      caption: 'Soft leather, all-day comfort. Your new weekday loafers. #loafers',
+      deliveryId,
+      scheduledAt: new Date(Math.ceil((Date.now() + 2 * DAY_MS) / HOUR_MS) * HOUR_MS).toISOString(),
+      status: 'scheduled',
+      taskId,
+    })
+    return
+  }
+  const published = Date.parse(acceptedAt) + HOUR_MS
   addMockPublication(
     {
       deliveryId,
-      externalUrl: 'https://www.tiktok.com/@iris_1017_/video/7449000000000000001',
-      publishedAt: published.toISOString(),
+      externalUrl: `https://www.tiktok.com/@iris_1017_/video/${String(published).padStart(19, '7')}`,
+      publishedAt: new Date(published).toISOString(),
       status: 'published',
       taskId,
     },
-    views
-      .map((total, index) => {
-        const capturedAt = new Date(published.getTime() + (index + 1) * 86_400_000)
-        // 第 5 天没有取到数据，留空；分享在第 1 天还取不到
-        return {
-          capturedAt: capturedAt.toISOString(),
-          day: dayOffset(published, index + 1),
-          values: {
-            averageTimeWatched: 8.8,
-            comments: Math.round(total * 0.0069),
-            engagementRate: 10.1,
-            reach: Math.round(total * 0.79),
-            reactions: Math.round(total * 0.083),
-            totalTimeWatched: Number(((total * 8.8) / 60).toFixed(1)),
-            views: total,
-            ...(index === 0 ? {} : { shares: Math.round(total * 0.0115) }),
-          },
-        }
-      })
-      .filter((_, index) => index !== 4),
+    kind === 'pending' ? [] : demoSnapshots(published, kind),
   )
 }
