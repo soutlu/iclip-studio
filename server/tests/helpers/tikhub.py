@@ -46,63 +46,29 @@ def tiktok_answer(
     }
 
 
-def instagram_private_answer(
-    versions: list[tuple[str, int, int]], *, duration_seconds: float = 12.5
-) -> dict[str, Any]:
-    """Instagram 私有接口结构：``data.items[0]`` 下的 ``video_versions``（地址、宽、高）。"""
+def instagram_answer(*medias: tuple[str, str]) -> dict[str, Any]:
+    """按链接取 Instagram 帖子的成功答复，``medias`` 按顺序是帖子里每个媒体的（类型，地址），类型为
+    ``video`` 或 ``image``。"""
 
     return {
         "code": 200,
+        "router": INSTAGRAM_POST_PATH,
         "data": {
-            "items": [
-                {
-                    "media_type": 2,
-                    "code": "Cfake001",
-                    "video_duration": duration_seconds,
-                    "video_versions": [
-                        {"url": url, "width": width, "height": height}
-                        for url, width, height in versions
-                    ],
-                }
-            ]
-        },
-    }
-
-
-def instagram_web_answer(video_url: str, *, duration_seconds: float = 7.25) -> dict[str, Any]:
-    """Instagram 网页结构：``data.data.xdt_shortcode_media`` 下的 ``video_url``。"""
-
-    return {
-        "code": 200,
-        "data": {
+            "status": True,
+            "attempts": "0",
             "data": {
-                "xdt_shortcode_media": {
-                    "shortcode": "Cfake002",
-                    "is_video": True,
-                    "video_url": video_url,
-                    "video_duration": duration_seconds,
-                    "display_url": "https://media.example.test/cover.jpg",
-                }
-            }
-        },
-    }
-
-
-def instagram_image_answer() -> dict[str, Any]:
-    """一条图片帖子：认得出是帖子，但没有视频。"""
-
-    return {
-        "code": 200,
-        "data": {
-            "items": [
-                {
-                    "media_type": 1,
-                    "code": "Cfake003",
-                    "image_versions2": {
-                        "candidates": [{"url": "https://media.example.test/photo.jpg"}]
-                    },
-                }
-            ]
+                "full_name": "Fake Maker",
+                "username": "fake_maker",
+                "caption": "fake caption",
+                "like_count": 12,
+                "comment_count": 0,
+                "taken_at_timestamp": 1700000000,
+                "medias": [
+                    {"type": kind, "link": link}
+                    | ({"img": "https://ig.example.test/cover.jpg"} if kind == "video" else {})
+                    for kind, link in medias
+                ],
+            },
         },
     }
 
@@ -174,8 +140,6 @@ __all__ = [
     "FakeTikHub",
     "FakeVideoHost",
     "failure_answer",
-    "instagram_image_answer",
-    "instagram_private_answer",
-    "instagram_web_answer",
+    "instagram_answer",
     "tiktok_answer",
 ]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -133,114 +133,48 @@ def tiktok_video(body: object) -> TikHubVideo:
     return TikHubVideo(download_urls=urls, duration_ms=video.duration, size_bytes=play.data_size)
 
 
-# Instagram 帖子对象可能所在的位置，按顺序找；数字是列表下标
-_INSTAGRAM_POST_PATHS: Final[tuple[tuple[str | int, ...], ...]] = (
-    (),
-    ("items", 0),
-    ("xdt_shortcode_media",),
-    ("data",),
-    ("data", "items", 0),
-    ("data", "xdt_shortcode_media"),
-)
-
-# 有其中任一键就认为是一个帖子对象（视频、图片或图集）
-_INSTAGRAM_POST_KEYS: Final = frozenset(
-    {
-        "media_type",
-        "is_video",
-        "video_versions",
-        "video_url",
-        "image_versions2",
-        "display_url",
-        "carousel_media",
-        "edge_sidecar_to_children",
-    }
-)
+class _InstagramMedia(_Model):
+    type: str | None = None
+    link: str | None = None
 
 
-def _dig(value: object, path: tuple[str | int, ...]) -> object:
-    for step in path:
-        if isinstance(step, int):
-            if not isinstance(value, list) or len(value) <= step:
-                return None
-            value = value[step]
-        else:
-            if not isinstance(value, Mapping):
-                return None
-            value = value.get(step)
-    return value
+class _InstagramPost(_Model):
+    medias: list[_InstagramMedia]
 
 
-def _instagram_posts(data: object) -> Iterator[Mapping[str, object]]:
-    for path in _INSTAGRAM_POST_PATHS:
-        found = _dig(data, path)
-        if isinstance(found, Mapping) and _INSTAGRAM_POST_KEYS & found.keys():
-            yield found
+class _InstagramData(_Model):
+    data: _InstagramPost
 
 
-def _seconds_to_ms(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
-        return None
-    return round(value * 1000)
-
-
-def _area(version: Mapping[str, object]) -> int:
-    width, height = version.get("width"), version.get("height")
-    if isinstance(width, int) and isinstance(height, int):
-        return width * height
-    return 0
-
-
-def _private_api_video(post: Mapping[str, object]) -> TikHubVideo | None:
-    versions = post.get("video_versions")
-    if not isinstance(versions, list):
-        return None
-    playable = [
-        version
-        for version in versions
-        if isinstance(version, Mapping) and _http(version.get("url"))
-    ]
-    if not playable:
-        return None
-    best = max(playable, key=_area)
-    return TikHubVideo(
-        download_urls=(str(best["url"]),),
-        duration_ms=_seconds_to_ms(post.get("video_duration")),
-        size_bytes=None,
-    )
-
-
-def _web_video(post: Mapping[str, object]) -> TikHubVideo | None:
-    url = post.get("video_url")
-    if post.get("is_video") is not True or not _http(url):
-        return None
-    return TikHubVideo(
-        download_urls=(str(url),),
-        duration_ms=_seconds_to_ms(post.get("video_duration")),
-        size_bytes=None,
-    )
+class _InstagramAnswer(_Model):
+    data: _InstagramData
 
 
 def instagram_video(body: object) -> TikHubVideo:
-    """从「按链接取 Instagram 帖子」的答复里取视频。
+    """从「按链接取 Instagram 帖子」的答复里取视频：``data.data.medias`` 列出帖子里的每个媒体，视频是
+    ``{"type": "video", "link": 视频地址, "img": 封面}``，图片是 ``{"type": "image", "link": 图片地址}``；
+    取第一条视频的 ``link``，免登录可直接下载。答复里没有时长和文件大小，两者都为空。
 
-    结构未经实测，按 Instagram 通行结构实现：帖子对象在 ``data`` 下，或再包一层（``data.items[0]``、
-    ``data.data.xdt_shortcode_media`` 等，见 ``_INSTAGRAM_POST_PATHS``）。先认私有接口结构（``video_versions``，
-    取分辨率最高的一条），再认网页结构（``is_video`` 为真时的 ``video_url``）；时长 ``video_duration`` 以秒计。
-
-    认出是帖子但没有视频（图片、图集）抛 ``TikHubNoVideo``；两种结构都对不上抛 ``TikHubUnparsed``。
+    ``medias`` 里没有视频（图片帖、全是图片的合集）抛 ``TikHubNoVideo``；没有 ``data.data.medias`` 列表抛
+    ``TikHubUnparsed``。
     """
 
-    data = body.get("data") if isinstance(body, Mapping) else None
-    seen_post = False
-    for post in _instagram_posts(data):
-        seen_post = True
-        video = _private_api_video(post) or _web_video(post)
-        if video is not None:
-            return video
-    if seen_post:
+    try:
+        answer = _InstagramAnswer.model_validate(body)
+    except ValidationError:
+        # 不串上校验异常：它的消息里带着答复内容
+        raise _unparsed(body) from None
+    link = next(
+        (
+            media.link
+            for media in answer.data.data.medias
+            if media.type == "video" and _http(media.link)
+        ),
+        None,
+    )
+    if link is None:
         raise TikHubNoVideo()
-    raise _unparsed(body)
+    return TikHubVideo(download_urls=(link,), duration_ms=None, size_bytes=None)
 
 
 def _reason(response: httpx.Response) -> str | None:

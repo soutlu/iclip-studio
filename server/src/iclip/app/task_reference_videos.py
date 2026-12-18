@@ -175,9 +175,7 @@ _INSTAGRAM_POST_PATH: Final = re.compile(
 
 class InstagramVideos:
     """Instagram：帖子与 Reels（``/p/…``、``/reel/…``、``/reels/…``、``/tv/…``，前面可以带一段账号名或
-    ``share``），按原链接调 TikHub。
-
-    TikHub 这个接口的成功答复未经实测，解析见 ``iclip.platform.tikhub.client.instagram_video``。
+    ``share``），按原链接调 TikHub，解析见 ``iclip.platform.tikhub.client.instagram_video``。
     """
 
     def __init__(self, tikhub: TikHubClient) -> None:
