@@ -143,7 +143,7 @@ type StartCreationProps = {
   variant: ButtonVariant
 }
 
-/** 开始创作：选一个 Agent，用这张单的文字和全部产品图新开一段对话。 */
+/** 开始创作：选一个 Agent，用这张单的文字、产品图和已转存的参考视频新开一段对话。 */
 export function StartCreation({ blocked, creation, task, variant }: StartCreationProps) {
   const [starting, setStarting] = useState(false)
   const { agents } = creation
