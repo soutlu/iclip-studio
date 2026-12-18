@@ -367,15 +367,23 @@ async def test_granted_client_lists_only_own_tasks_and_refresh_rotates(
         for modern in (False, True):
             listed = _listed(await _call_list_tasks(site, granted["access_token"], modern=modern))
             assert listed["account"] == "张三"
-            assert [(task["id"], task["status"]) for task in listed["tasks"]] == [
-                (withdrawn["id"], "已撤回"),
-                (done["id"], "已交付"),
-                (in_progress["id"], "进行中"),
-                (queued["id"], "待认领"),
-                (draft["id"], "草稿"),
+            assert [(task["id"], task["status"], task["stage"]) for task in listed["tasks"]] == [
+                (withdrawn["id"], "已撤回", "已撤回"),
+                (done["id"], "已交付", "已交付"),
+                (in_progress["id"], "进行中", "进行中"),
+                (queued["id"], "待认领", "待认领"),
+                (draft["id"], "草稿", "草稿"),
             ]
             newest = listed["tasks"][0]
-            assert set(newest) == {"id", "number", "title", "status", "deadline", "created_at"}
+            assert set(newest) == {
+                "id",
+                "number",
+                "title",
+                "status",
+                "stage",
+                "deadline",
+                "created_at",
+            }
             assert (newest["number"], newest["title"], newest["deadline"]) == (
                 withdrawn["number"],
                 withdrawn["title"],
@@ -449,6 +457,7 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
             "number": number,
             "title": created["title"],
             "status": "待认领",
+            "stage": "待认领",
             "creator": "张三",
             "producer": None,
             "products": [
@@ -670,6 +679,30 @@ async def test_get_task_lists_each_delivered_version(
 
         await task_api.act(alice, task["id"], "accept")
         assert await deliveries() == ("已验收", [first, {**second, "outcome": "已验收"}])
+
+
+async def test_task_with_changes_requested_reads_as_pending_changes_while_still_producing(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        _site(mcp_app) as site,
+        _site(mcp_app) as alice,
+        _site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        sent_back = await task_api.delivered(alice, bob)
+        await task_api.act(alice, sent_back["id"], "request-changes", feedback="换个背景")
+        token = (await _grant(site, alice))["access_token"]
+
+        listed = _listed(await _call_list_tasks(site, token))["tasks"]
+        detail = _listed(await _call_tool(site, token, "get_task", {"number": sent_back["number"]}))
+
+    assert [(task["id"], task["status"], task["stage"]) for task in listed] == [
+        (sent_back["id"], "进行中", "待修改")
+    ]
+    assert (detail["status"], detail["stage"]) == ("进行中", "待修改")
 
 
 async def test_request_bound_for_another_host_is_not_marked_as_returning_to_this_device(

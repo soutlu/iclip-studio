@@ -35,6 +35,7 @@ from iclip.domains.tasks.public import (
     TaskDraftIn,
     TaskFilter,
     TaskService,
+    TaskStage,
     TaskStatus,
 )
 
@@ -51,6 +52,18 @@ _STATUS_LABELS: Final[Mapping[TaskStatus, str]] = {
     "producing": "进行中",
     "delivered": "已交付",
     "accepted": "已验收",
+    "withdrawn": "已撤回",
+}
+
+_STAGE_LABELS: Final[Mapping[TaskStage, str]] = {
+    "draft": "草稿",
+    "submitted": "待认领",
+    "producing": "进行中",
+    "changes_requested": "待修改",
+    "delivery_withdrawn": "待重交",
+    "delivered": "已交付",
+    "accepted": "已验收",
+    "published": "已发布",
     "withdrawn": "已撤回",
 }
 
@@ -142,7 +155,9 @@ def build_mcp_server(
         """列出当前账号创建的需求单（含草稿），按编号从新到旧，最多 50 条。
 
         返回当前账号的显示名（account），以及每张需求单的 id、编号（number）、标题（提交时生成，草稿为空）、
-        状态（草稿、待认领、进行中、已交付、已验收、已撤回）、期望交付日（deadline，没填为空）和创建时间。"""
+        状态（status：草稿、待认领、进行中、已交付、已验收、已撤回）与细分状态（stage：进行中的单最新一版被提修改意见为
+        待修改、被撤回为待重交，已验收的单视频已发布为已发布，其余与 status 相同）、期望交付日（deadline，没填为空）
+        和创建时间。"""
 
         with _domain_errors():
             principal = await caller()
@@ -158,6 +173,7 @@ def build_mcp_server(
                     number=task.number,
                     title=task.title,
                     status=_STATUS_LABELS[task.status],
+                    stage=_STAGE_LABELS[task.stage],
                     deadline=task.deadline,
                     created_at=task.created_at,
                 )
@@ -220,8 +236,11 @@ def build_mcp_server(
             except ValidationError as exc:
                 raise ToolError(validation_error_detail(exc.errors())) from exc
             task, _ = await tasks.create(principal, draft, task_id=uuid.uuid4(), submit=True)
+        # 这里是直接提交，提交时生成了标题
+        title = task.title
+        assert title is not None
         return CreatedTask(
-            id=task.id, number=task.number, title=task.title, status=_STATUS_LABELS[task.status]
+            id=task.id, number=task.number, title=title, status=_STATUS_LABELS[task.status]
         )
 
     @server.tool()
@@ -230,8 +249,9 @@ def build_mcp_server(
 
         number 是需求单编号，不带 # 的整数，例如 10023。
 
-        返回 id、编号（number）、标题（title，提交时生成，草稿为空）、状态（草稿、待认领、进行中、已交付、
-        已验收、已撤回）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的
+        返回 id、编号（number）、标题（title，提交时生成，草稿为空）、状态（status：草稿、待认领、进行中、已交付、
+        已验收、已撤回）与细分状态（stage：进行中的单最新一版被提修改意见为待修改、被撤回为待重交，已验收的单视频
+        已发布为已发布，其余与 status 相同）、下单人（creator）与制作人（producer，未认领为空）的显示名；各款商品（products）的
         款号、颜色、品牌名（brand）与 CT 名（ct），这两项提交时带出，查不到或草稿为空；交付类型（成片、素材、
         混剪、二次剪辑）、制作方式（AI、实拍）、期望交付日（deadline）、需求描述、国家、平台、时长（秒）、
         参考链接（reference_urls，TikTok 与 Instagram 的视频转存完成后是可直接下载的视频地址）；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号（version）、交付
@@ -254,6 +274,7 @@ def build_mcp_server(
             number=task.number,
             title=task.title,
             status=_STATUS_LABELS[task.status],
+            stage=_STAGE_LABELS[task.stage],
             creator=names[task.creator_user_id],
             producer=None if task.producer_user_id is None else names[task.producer_user_id],
             products=[
