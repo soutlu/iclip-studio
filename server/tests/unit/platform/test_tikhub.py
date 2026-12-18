@@ -21,15 +21,14 @@ from iclip.platform.tikhub.client import (
 from tests.helpers.tikhub import (
     TIKHUB_API_KEY,
     FakeTikHub,
-    instagram_image_answer,
-    instagram_private_answer,
-    instagram_web_answer,
+    instagram_answer,
     tiktok_answer,
 )
 
 PAGE = "https://www.tiktok.com/@maker/video/7000000000000000001"
 REEL = "https://www.instagram.com/reel/Cfake001/"
 LOW, HIGH = "https://ig.example.test/low.mp4", "https://ig.example.test/high.mp4"
+PHOTO = "https://ig.example.test/photo.jpg"
 
 
 def client_of(handler: Any) -> TikHubClient:
@@ -49,22 +48,23 @@ async def test_a_tiktok_video_is_read_with_the_key_and_keeps_every_address() -> 
     assert found == TikHubVideo(download_urls=(LOW, HIGH), duration_ms=5900, size_bytes=752761)
 
 
-async def test_instagram_takes_the_largest_private_version_or_the_web_video() -> None:
-    fake = FakeTikHub(
-        instagram={
-            REEL: instagram_private_answer([(LOW, 480, 854), (HIGH, 720, 1280)]),
-            "https://www.instagram.com/p/Cweb/": instagram_web_answer(LOW),
-        }
-    )
-    client = client_of(fake)
+async def test_an_instagram_video_post_gives_its_link_without_duration_or_size() -> None:
+    fake = FakeTikHub(instagram={REEL: instagram_answer(("video", HIGH))})
 
-    private = await client.instagram_video(REEL)
-    web = await client.instagram_video("https://www.instagram.com/p/Cweb/")
+    found = await client_of(fake).instagram_video(REEL)
 
-    assert fake.requests[0].url.path == INSTAGRAM_POST_PATH
-    assert fake.requests[0].url.params["post_url"] == REEL
-    assert private == TikHubVideo(download_urls=(HIGH,), duration_ms=12500, size_bytes=None)
-    assert web == TikHubVideo(download_urls=(LOW,), duration_ms=7250, size_bytes=None)
+    (request,) = fake.requests
+    assert request.url.path == INSTAGRAM_POST_PATH
+    assert request.url.params["post_url"] == REEL
+    assert found == TikHubVideo(download_urls=(HIGH,), duration_ms=None, size_bytes=None)
+
+
+async def test_an_instagram_carousel_gives_the_first_video_after_its_images() -> None:
+    answer = instagram_answer(("image", PHOTO), ("video", LOW), ("video", HIGH))
+
+    found = await client_of(FakeTikHub(instagram={REEL: answer})).instagram_video(REEL)
+
+    assert found.download_urls == (LOW,)
 
 
 @pytest.mark.parametrize(
@@ -118,17 +118,29 @@ async def test_a_tiktok_answer_without_a_video_is_no_video(answer: dict[str, Any
 
 
 async def test_an_instagram_image_post_is_no_video() -> None:
+    answer = instagram_answer(("image", PHOTO))
+
     with pytest.raises(TikHubNoVideo):
-        await client_of(FakeTikHub(instagram={REEL: instagram_image_answer()})).instagram_video(
-            REEL
-        )
+        await client_of(FakeTikHub(instagram={REEL: answer})).instagram_video(REEL)
 
 
 @pytest.mark.parametrize(
     ("answer", "keys", "data_keys"),
     [
         pytest.param(
-            {"code": 200, "data": {"node": {"x": 1}}}, ("code", "data"), ("node",), id="instagram"
+            {"code": 200, "data": {"status": True, "attempts": "0", "data": {"node": "x"}}},
+            ("code", "data"),
+            ("attempts", "data", "status"),
+            id="no-medias",
+        ),
+        pytest.param(
+            {"code": 200, "data": {"data": {"medias": {"type": "video"}}}},
+            ("code", "data"),
+            ("data",),
+            id="medias-not-a-list",
+        ),
+        pytest.param(
+            {"code": 200, "data": {"node": {"x": 1}}}, ("code", "data"), ("node",), id="no-post"
         ),
         pytest.param({"message": "ok"}, ("message",), (), id="no-data"),
     ],

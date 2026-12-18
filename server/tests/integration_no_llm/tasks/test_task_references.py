@@ -34,9 +34,7 @@ from tests.helpers.tikhub import (
     TIKHUB_API_KEY,
     FakeTikHub,
     FakeVideoHost,
-    instagram_image_answer,
-    instagram_private_answer,
-    instagram_web_answer,
+    instagram_answer,
     tiktok_answer,
 )
 
@@ -618,17 +616,18 @@ async def test_retrying_a_failed_reference_queues_it_once_for_the_creator_or_pro
     assert hidden.status_code == 404
 
 
-async def test_instagram_videos_in_both_known_shapes_are_transferred(
+async def test_instagram_videos_are_transferred_without_a_duration(
     people: People,
     bucket: MemoryObjectStore,
     tikhub: FakeTikHub,
     host: FakeVideoHost,
     queue: TaskReferenceQueue,
 ) -> None:
-    low, high, web = (f"https://ig.media.example.test/{name}.mp4" for name in ("low", "hi", "web"))
-    tikhub.instagram[REEL] = instagram_private_answer([(low, 480, 854), (high, 720, 1280)])
-    tikhub.instagram[POST] = instagram_web_answer(web)
-    host.files.update({low: b"low" * 10, high: b"high" * 10, web: b"web" * 10})
+    reel, carousel = (f"https://ig.media.example.test/{name}.mp4" for name in ("reel", "post"))
+    photo = "https://ig.media.example.test/photo.jpg"
+    tikhub.instagram[REEL] = instagram_answer(("video", reel))
+    tikhub.instagram[POST] = instagram_answer(("image", photo), ("video", carousel))
+    host.files.update({reel: b"reel" * 10, carousel: b"post" * 10})
 
     task = await drafted(people.creator, [REEL, POST])
     assert [item["status"] for item in task["references"]] == ["pending", "pending"]
@@ -641,11 +640,11 @@ async def test_instagram_videos_in_both_known_shapes_are_transferred(
         (item["url"], item["sourceUrl"], item["status"], item["sizeBytes"], item["durationMs"])
         for item in done["references"]
     ] == [
-        (stored(bucket, reel_id), REEL, "ready", 40, 12500),
-        (stored(bucket, post_id), POST, "ready", 30, 7250),
+        (stored(bucket, reel_id), REEL, "ready", 40, None),
+        (stored(bucket, post_id), POST, "ready", 40, None),
     ]
-    # 私有接口结构取分辨率最高的一条
-    assert host.asked == [high, web]
+    # 合集里只下视频，不下图片
+    assert host.asked == [reel, carousel]
     assert tikhub.asked == [REEL, POST]
     assert tikhub.requests[0].headers["Authorization"] == f"Bearer {TIKHUB_API_KEY}"
 
@@ -654,11 +653,15 @@ async def test_instagram_failures_say_what_went_wrong_and_log_only_key_names(
     people: People, tikhub: FakeTikHub, queue: TaskReferenceQueue
 ) -> None:
     image, odd, broke = (f"https://www.instagram.com/p/Cfake{n}/" for n in ("10", "11", "12"))
-    tikhub.instagram[image] = instagram_image_answer()
+    tikhub.instagram[image] = instagram_answer(("image", "https://ig.media.example.test/photo.jpg"))
     tikhub.instagram[odd] = {
         "code": 200,
         "router": "/api/v1/instagram/v1/fetch_post_by_url_v2",
-        "data": {"node": {"secret_marker": "should-not-be-logged"}, "status": "ok"},
+        "data": {
+            "status": True,
+            "attempts": "0",
+            "data": {"node": {"secret_marker": "should-not-be-logged"}},
+        },
     }
     tikhub.failures[broke] = 402
     task = await drafted(people.creator, [image, odd, broke])
@@ -676,7 +679,7 @@ async def test_instagram_failures_say_what_went_wrong_and_log_only_key_names(
     assert (unparsed["platform"], unparsed["keys"], unparsed["data_keys"]) == (
         "instagram",
         ["code", "data", "router"],
-        ["node", "status"],
+        ["attempts", "data", "status"],
     )
     assert "should-not-be-logged" not in repr(logs)
 
