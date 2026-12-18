@@ -3230,7 +3230,7 @@ export const zTaskImagesIn = z.object({
 /**
  * TaskProductIn
  *
- * 一款商品。款号去首尾空格并转大写；颜色选填。
+ * 一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。
  */
 export const zTaskProductIn = z.object({
   color: z.string().max(50).optional().default(''),
@@ -3264,7 +3264,7 @@ export const zTaskCreateIn = z.object({
 /**
  * TaskDraftIn
  *
- * 需求单的全部内容，存草稿与整体保存都用它；提交时另查描述与期望交付日是否齐全。
+ * 需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。
  */
 export const zTaskDraftIn = z.object({
   country: z.string().optional().default('US'),

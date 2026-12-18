@@ -13087,7 +13087,7 @@
       },
       "TaskDraftIn": {
         "additionalProperties": false,
-        "description": "需求单的全部内容，存草稿与整体保存都用它；提交时另查描述与期望交付日是否齐全。",
+        "description": "需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。",
         "properties": {
           "country": {
             "default": "US",
@@ -13583,7 +13583,7 @@
       },
       "TaskProductIn": {
         "additionalProperties": false,
-        "description": "一款商品。款号去首尾空格并转大写；颜色选填。",
+        "description": "一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。",
         "properties": {
           "color": {
             "default": "",

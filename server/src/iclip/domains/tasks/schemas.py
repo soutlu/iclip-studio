@@ -83,7 +83,7 @@ def _http_urls(urls: list[str]) -> list[str]:
 
 
 class TaskProductIn(CamelModel):
-    """一款商品。款号去首尾空格并转大写；颜色选填。"""
+    """一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。"""
 
     style_no: str
     color: Annotated[str, Field(max_length=MAX_COLOR_CHARS)] = ""
@@ -108,7 +108,7 @@ class TaskProductIn(CamelModel):
 
 
 class TaskDraftIn(CamelModel):
-    """需求单的全部内容，存草稿与整体保存都用它；提交时另查描述与期望交付日是否齐全。"""
+    """需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。"""
 
     products: Annotated[list[TaskProductIn], Field(min_length=1, max_length=MAX_PRODUCTS)]
     delivery_type: DeliveryType
