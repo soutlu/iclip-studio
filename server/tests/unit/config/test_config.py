@@ -437,6 +437,34 @@ def test_without_the_buffer_section_its_api_key_is_not_read(
     assert resolve_settings(cfg).buffer is None
 
 
+@pytest.mark.parametrize("missing", ["FEISHU_FEEDBACK_WEBHOOK_URL", "FEISHU_FEEDBACK_SECRET"])
+def test_the_feishu_feedback_section_needs_its_webhook_and_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    core_env(monkeypatch)
+    feishu_cfg = load_runtime_config(write(tmp_path, VALID + "\nfeishu_feedback: {}\n"))
+    monkeypatch.setenv("FEISHU_FEEDBACK_WEBHOOK_URL", "https://open.feishu.example/hook/test-token")
+    monkeypatch.setenv("FEISHU_FEEDBACK_SECRET", " test-secret ")
+    settings = resolve_settings(feishu_cfg)
+    assert settings.feishu_feedback is not None
+    assert (settings.feishu_feedback.webhook_url, settings.feishu_feedback.secret) == (
+        "https://open.feishu.example/hook/test-token",
+        "test-secret",
+    )
+    monkeypatch.delenv(missing)
+    with pytest.raises(ValidationError, match=missing):
+        resolve_settings(feishu_cfg)
+
+
+def test_without_the_feishu_feedback_section_it_is_off(
+    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core_env(monkeypatch)
+    monkeypatch.setenv("FEISHU_FEEDBACK_WEBHOOK_URL", "https://open.feishu.example/hook/test-token")
+    monkeypatch.setenv("FEISHU_FEEDBACK_SECRET", "test-secret")
+    assert resolve_settings(cfg).feishu_feedback is None
+
+
 @pytest.mark.parametrize(
     ("secs", "exp"),
     [

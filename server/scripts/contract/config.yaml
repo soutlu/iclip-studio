@@ -61,6 +61,10 @@ buffer:
 # 并在 .env 中设置 TIKHUB_API_KEY。未配置时这些链接按普通链接保存。
 tikhub: {}
 
+# 配置此段即把对话里的问题反馈推送到飞书群；须在 .env 中设置自定义机器人的 Webhook 地址 FEISHU_FEEDBACK_WEBHOOK_URL
+# 与签名密钥 FEISHU_FEEDBACK_SECRET。未配置时反馈只保存、不推送。
+feishu_feedback: {}
+
 # ===== 功能 =====
 
 # 配置此段即启用媒体生成路由与后台队列；须同时配置 object_store，并在 .env 中设置视频网关密钥 VIDEO_API_KEY

@@ -102,6 +102,9 @@ from iclip.domains.conversations.service import (
     CollectionInfo,
     ConversationActivity,
 )
+from iclip.domains.feedback.feishu import FeishuWebhook
+from iclip.domains.feedback.infra_sql import SqlFeedbackRepository
+from iclip.domains.feedback.module import FeedbackSetup, build_feedback_module
 from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
 from iclip.domains.generation.model_groups import ModelGroup, ModelGroups
 from iclip.domains.generation.models import InFlightPhase
@@ -413,6 +416,7 @@ def build_app(
     catalog_images_transport: httpx.AsyncBaseTransport | None = None,
     catalog_style_transport: httpx.AsyncBaseTransport | None = None,
     buffer_transport: httpx.AsyncBaseTransport | None = None,
+    feishu_transport: httpx.AsyncBaseTransport | None = None,
     publication_videos: DeliveryVideoFiles | None = None,
     task_reference_source: ReferenceVideoSource | None = None,
     task_reference_store: ReferenceVideoStore | None = None,
@@ -600,6 +604,7 @@ def build_app(
         or settings.iclip_studio is not None
         or settings.buffer is not None
         or settings.tikhub is not None
+        or settings.feishu_feedback is not None
     ):
         connector = (
             queue_connector
@@ -916,6 +921,39 @@ def build_app(
     )
     turn_naming = TurnNaming(conversations.service)
 
+    async def reporter_name(user_id: uuid.UUID) -> str:
+        return (await identity.users.display_names([user_id]))[user_id]
+
+    async def conversation_title(conversation_id: uuid.UUID) -> str:
+        found = await conversation_repo.get(conversation_id, owner=None, include_deleted=True)
+        return found.title
+
+    feishu_webhook: FeishuWebhook | None = None
+    feedback_setup: FeedbackSetup | None = None
+    if settings.feishu_feedback is not None:
+        if connector is None:
+            raise RuntimeError("飞书反馈推送已启用但队列连接器未初始化")
+        feishu_webhook = FeishuWebhook(
+            settings.feishu_feedback.webhook_url,
+            settings.feishu_feedback.secret,
+            transport=feishu_transport,
+        )
+        feedback_setup = FeedbackSetup(
+            feishu=feishu_webhook,
+            connector=connector,
+            reporter_name=reporter_name,
+            conversation_title=conversation_title,
+        )
+    else:
+        _logger.warning(
+            "未配置飞书反馈推送，对话里的问题反馈只保存、不推送", requires="feishu_feedback 配置段"
+        )
+    feedback = build_feedback_module(
+        SqlFeedbackRepository(active_engine),
+        conversation_writable=conversation_writable,
+        setup=feedback_setup,
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         try:
@@ -936,9 +974,13 @@ def build_app(
                     publishing.queue.start()
                 if tasks.reference_queue is not None:
                     tasks.reference_queue.start()
+                if feedback.queue is not None:
+                    feedback.queue.start()
                 try:
                     yield
                 finally:
+                    if feedback.queue is not None:
+                        await feedback.queue.stop()
                     if tasks.reference_queue is not None:
                         await tasks.reference_queue.stop()
                     if publishing.queue is not None:
@@ -967,6 +1009,8 @@ def build_app(
                 await buffer_client.aclose()
             if tikhub_client is not None:
                 await tikhub_client.aclose()
+            if feishu_webhook is not None:
+                await feishu_webhook.aclose()
             await public_fetcher.aclose()
             if owns_catalog_engine and catalog_engine is not None:
                 await catalog_engine.dispose()
@@ -1011,6 +1055,8 @@ def build_app(
     for router in tagging.routers:
         app.include_router(router)
     for router in tracking.routers:
+        app.include_router(router)
+    for router in feedback.routers:
         app.include_router(router)
     for router in skills.routers:
         app.include_router(router)
@@ -1111,6 +1157,8 @@ def build_app(
     app.state.publishing = publishing
     # 测试经这里拿到参考视频转存队列，直接执行排进去的任务
     app.state.tasks = tasks
+    # 测试经这里拿到反馈推送队列，直接执行排进去的任务
+    app.state.feedback = feedback
     return app
 
 

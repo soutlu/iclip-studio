@@ -2572,6 +2572,31 @@ export type FaceOut = {
 }
 
 /**
+ * FeedbackIn
+ *
+ * 对一轮回复的反馈。``turn`` 是第几轮，只用于展示；``tags`` 不能重复，「效果很好」不能与其他标签同时选；
+ * ``comment`` 去掉首尾空白后为空视为没写；``tags`` 为空时必须写 ``comment``。``error`` 是失败轮次的错误信息。
+ */
+export type FeedbackIn = {
+  /**
+   * Comment
+   */
+  comment?: string | null
+  /**
+   * Error
+   */
+  error?: string | null
+  /**
+   * Tags
+   */
+  tags: Array<'good' | 'misunderstood' | 'storyboard' | 'error' | 'suggestion'>
+  /**
+   * Turn
+   */
+  turn: number
+}
+
+/**
  * FilmAspectRatioIn
  *
  * 把整份工程的画幅改成 ``aspectRatio``：所有视频与机位图一起改。``filmVersion`` 是读到的工程文件
@@ -10810,6 +10835,42 @@ export type SetConversationCompletionConversationsConversationIdCompletionPutRes
 
 export type SetConversationCompletionConversationsConversationIdCompletionPutResponse =
   SetConversationCompletionConversationsConversationIdCompletionPutResponses[keyof SetConversationCompletionConversationsConversationIdCompletionPutResponses]
+
+export type PutFeedbackConversationsConversationIdFeedbackPromptIdPutData = {
+  body: FeedbackIn
+  path: {
+    /**
+     * Conversation Id
+     */
+    conversation_id: string
+    /**
+     * Prompt Id
+     */
+    prompt_id: string
+  }
+  query?: never
+  url: '/conversations/{conversation_id}/feedback/{prompt_id}'
+}
+
+export type PutFeedbackConversationsConversationIdFeedbackPromptIdPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type PutFeedbackConversationsConversationIdFeedbackPromptIdPutError =
+  PutFeedbackConversationsConversationIdFeedbackPromptIdPutErrors[keyof PutFeedbackConversationsConversationIdFeedbackPromptIdPutErrors]
+
+export type PutFeedbackConversationsConversationIdFeedbackPromptIdPutResponses = {
+  /**
+   * Successful Response
+   */
+  204: void
+}
+
+export type PutFeedbackConversationsConversationIdFeedbackPromptIdPutResponse =
+  PutFeedbackConversationsConversationIdFeedbackPromptIdPutResponses[keyof PutFeedbackConversationsConversationIdFeedbackPromptIdPutResponses]
 
 export type ReadConversationFilmConversationsConversationIdFilmGetData = {
   body?: never
