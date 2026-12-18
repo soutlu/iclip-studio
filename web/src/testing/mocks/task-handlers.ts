@@ -629,7 +629,7 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (error) return error
       const pending = task.deliveries.at(-1)
       if (pending !== undefined && mockHasLivePublication(pending.id)) {
-        return fail('视频已发布，不能撤回交付', 409)
+        return fail('视频正在发布、已排期或已发布，无法撤回交付', 409)
       }
       const at = new Date().toISOString()
       resolvePending(task, { outcome: 'withdrawn', resolvedAt: at, resolvedBy: me() })

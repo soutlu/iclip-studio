@@ -68,7 +68,7 @@ def create_publishing_router(
         body: PublishIn,
         principal: Annotated[Principal, require_permission(PUBLISH_PERMISSION)],
     ) -> PublicationEnvelope:
-        """经 Buffer 把一版交付发布到 TikTok，答记为发布中的发布记录；上传与建帖在后台进行。
+        """经 Buffer 把一版交付发布到 TikTok，答状态为发布中的发布记录；上传与建帖在后台进行。
 
         ``scheduledAt`` 不给即立即发布，给了则由 Buffer 到点发布，须晚于当前至少 15 分钟。这一版发布失败过时
         复用那条记录重新发布。交付版本不存在 404；需求单投放平台不是 TikTok、版本没有视频、没验收通过、视频

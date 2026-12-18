@@ -104,12 +104,12 @@ class DeliveryUploads(Protocol):
 
 
 class PublishedDeliveries(Protocol):
-    """这些交付版本里有没有正在发布或已发布的；发布失败或没有发布记录的不算。"""
+    """这些交付版本里有没有正在发布、已排期或已发布的；发布失败或没有发布记录的不算。"""
 
     async def __call__(self, delivery_ids: Sequence[uuid.UUID]) -> bool: ...
 
 
-VIDEO_PUBLISHED: Final = "视频已发布，不能撤回交付"
+VIDEO_PUBLISHED: Final = "视频正在发布、已排期或已发布，无法撤回交付"
 MISSING_FEEDBACK: Final = "请填写修改意见"
 MAX_FEEDBACK_CHARS: Final = 2000
 
@@ -692,7 +692,7 @@ class TaskService:
         return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
 
     async def withdraw_delivery(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """已交付 → 进行中，待验收的那一版记为已撤回，留在记录里。这一版的视频正在发布或已发布时答 409。"""
+        """已交付 → 进行中，待验收的那一版记为已撤回，留在记录里。这一版的视频正在发布、已排期或已发布时答 409。"""
 
         user_id = principal.user_id
         pending = _pending(_guard(await self._repo.get(task_id), user_id, "withdraw_delivery"))

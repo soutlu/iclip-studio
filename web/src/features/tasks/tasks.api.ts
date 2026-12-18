@@ -266,8 +266,8 @@ export const useTaskOptions = (enabled: boolean) =>
   })
 
 /**
- * 按款号查品牌（款号由调用方去空格转大写）；`styleNo` 为 null 时不查。查不到、未配置或读取失败都只是没有品牌，
- * 不重试：本机开发环境默认未配置，每次都是 409。
+ * 按款号查品牌与 CT（款号由调用方去空格转大写）；`styleNo` 为 null 时不查。查不到、未配置或读取失败都只是没有
+ * 品牌与 CT，不重试：本机开发环境默认未配置，每次都是 409。
  */
 export const useCatalogStyle = (styleNo: string | null) =>
   useQuery({

@@ -126,11 +126,12 @@ class StyleSnapshotService:
     async def snapshot(
         self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
     ) -> dict[str, StyleSnapshot]:
-        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号。不抛出上游失败。
+        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号。
 
         只有在 ``cover_for`` 里的款号才查商品图并把第一张原图以 ``principal`` 的名义转存为封面，其余款号
-        ``cover_url`` 为空且不查商品图。来源未配置、款号资料或商品图接口读不到、封面转存失败、整体超时，
-        都只记一条 warning 并让对应字段为空；超时时已完成的字段保留。
+        ``cover_url`` 为空且不查商品图。来源未配置、款号资料或商品图接口读不到、封面下载失败或不是受支持的
+        图片、整体超时，都只记一条 warning 并让对应字段为空；超时时已完成的字段保留。写入本系统对象存储失败
+        等其他故障原样抛出。
         """
 
         unique = tuple(dict.fromkeys(style_nos))

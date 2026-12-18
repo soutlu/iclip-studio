@@ -327,7 +327,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
         """制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号
-        接着往后排。这一版的视频正在发布或已发布时答 409；发布失败或没有发布记录的不影响。"""
+        接着往后排。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的不影响。"""
 
         return await envelope(await service.withdraw_delivery(principal, task_id))
 

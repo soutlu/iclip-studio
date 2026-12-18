@@ -124,7 +124,7 @@ export const mockDeliveryPublished = (deliveryId: string) => {
   )
 }
 
-/** 这一版交付有没有正在发布或已发布的记录；撤回交付的守卫用。 */
+/** 这一版交付有没有正在发布、已排期或已发布的记录；撤回交付的守卫用。 */
 export const mockHasLivePublication = (deliveryId: string) =>
   mockPublications.some((item) => item.status !== 'failed' && item.deliveryId === deliveryId)
 

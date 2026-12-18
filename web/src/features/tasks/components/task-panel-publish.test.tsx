@@ -669,7 +669,9 @@ describe('待验收那一版的发布情况', () => {
     }
     await waitFor(() => expect(button('撤回交付')).toHaveAttribute('aria-disabled', 'true'))
     await user.hover(button('撤回交付'))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('视频已发布，不能撤回交付')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      '视频正在发布、已排期或已发布，无法撤回交付',
+    )
     await user.click(button('撤回交付'))
     expect(screen.queryByRole('dialog', { name: '撤回交付？' })).toBeNull()
   })
