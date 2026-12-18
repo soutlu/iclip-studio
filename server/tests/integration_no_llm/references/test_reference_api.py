@@ -224,9 +224,12 @@ async def test_video_reference_permissions_tags_retagging_and_viewer(
     assert replaced.status_code == 200 and set(replaced.json()["tagIds"]) == {str(runner), str(amz)}
     filtered = await http.get("/references/videos", params={"tags": [str(dimension), str(amz)]})
     assert [item["id"] for item in filtered.json()["items"]] == [str(planted)]
-    assert (
-        await http.get("/references/videos", params={"tags": [str(uuid.uuid4())]})
-    ).status_code == 422
+    for bad in (
+        {"tags": [str(uuid.uuid4())]},
+        {"since": "2026-01-10T00:00:00"},
+        {"until": "2026-01-10T00:00:00"},
+    ):
+        assert (await http.get("/references/videos", params=bad)).status_code == 422, bad
 
     retagged = await http.post(f"{tpath}/tagging")
     assert (retagged.status_code, retagged.json()["tagStatus"], retagged.json()["tagError"]) == (

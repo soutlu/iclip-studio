@@ -31,6 +31,8 @@ async def test_api_key_issue_bearer_revoke_guards_and_isolation(
     assert (
         await client.post("/api-keys", json={"name": "empty", "permissions": []})
     ).status_code == 422
+    naive = {"name": "naive", "permissions": ["agent:read"], "expiresAt": "2999-01-01T00:00:00"}
+    assert (await client.post("/api-keys", json=naive)).status_code == 422
     assert (await client.delete(f"/api-keys/{uuid.uuid4()}")).status_code == 404
 
     # Issue, list without token, bearer auth, revoke
@@ -82,11 +84,17 @@ async def test_api_key_issue_bearer_revoke_guards_and_isolation(
             await viewer.post("/api-keys", json={"name": "k", "permissions": ["collections:write"]})
         ).status_code == 403
         capped = await viewer.post(
-            "/api-keys", json={"name": "k", "permissions": ["collections:read"]}
+            "/api-keys",
+            json={
+                "name": "k",
+                "permissions": ["collections:read"],
+                "expiresAt": "2999-01-01T08:00:00+08:00",
+            },
         )
         assert capped.status_code == 201 and capped.json()["apiKey"]["permissions"] == [
             "collections:read"
         ]
+        assert capped.json()["apiKey"]["expiresAt"] == "2999-01-01T00:00:00Z"
 
 
 async def test_expired_inactive_owner_custom_and_invalid_tokens(

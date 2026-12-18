@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { Icon, type IconName } from '@/shared/icons'
 import { formatLocalDate, parseLocalDate } from '@/shared/lib/date-range'
+import { formatLocalClock } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import {
   usePublish,
@@ -91,13 +92,11 @@ export function TaskPublishDialog({
   )
 }
 
-const pad = (value: number) => String(value).padStart(2, '0')
-
 /** 定时发布的默认时间：当前加 1 小时，向上取整到 5 分钟，按本机时区拆成日期与时刻。 */
 const defaultSchedule = (now: number) => {
   const step = 5 * MINUTE
   const at = new Date(Math.ceil((now + 60 * MINUTE) / step) * step)
-  return { date: formatLocalDate(at), time: `${pad(at.getHours())}:${pad(at.getMinutes())}` }
+  return { date: formatLocalDate(at), time: formatLocalClock(at) }
 }
 
 /** 本机时区的日期（`YYYY-MM-DD`）与时刻（`HH:MM`）合成的时间；填得不全为 null。 */

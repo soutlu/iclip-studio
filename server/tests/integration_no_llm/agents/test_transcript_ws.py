@@ -225,6 +225,7 @@ def test_governor_and_stranger_visibility_for_live_and_deleted_conversations(
             assert renamed.status_code == 200, renamed.text
             title = until(gov_ws, "session.meta.updated")
             assert (title["session_id"], title["payload"]) == (conversation_id, {"title": "改了名"})
+            assert title["timestamp"].endswith("Z")
 
             written = tc.put(
                 f"/conversations/{conversation_id}/workspace/file",
@@ -242,6 +243,8 @@ def test_governor_and_stranger_visibility_for_live_and_deleted_conversations(
             assert (frame["type"], frame["id"]) == ("ack", "w-mine")
 
         assert tc.delete(f"/conversations/{conversation_id}", headers=owner).status_code == 204
+        page = tc.get(f"/conversations/{conversation_id}/transcript", headers=governor)
+        assert page.status_code == 200 and page.json()["deleted_at"].endswith("Z")
         with (
             tc.websocket_connect("/ws", headers=governor) as gov_ws,
             tc.websocket_connect("/ws", headers=owner) as owner_ws,

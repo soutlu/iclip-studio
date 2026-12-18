@@ -7,6 +7,7 @@ from typing import TypedDict
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from iclip.common.time import UtcDatetime
 from iclip.domains.publishing.buffer import BufferChannel
 from iclip.domains.publishing.models import MetricValues, PublicationStatus
 from iclip.domains.publishing.service import PublicationView
@@ -42,7 +43,7 @@ class PublicationDailyOut(CamelModel):
 
     ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
 
-    ``day`` 与 ``since`` 是存储归日用的日期（按北京时间，一天一份）；显示日期以 ``capturedAt`` 为准。"""
+    ``day`` 与 ``since`` 是按 UTC+8 归日的日期，一天一份。"""
 
     day: date
     values: PublicationMetricValues
@@ -81,7 +82,7 @@ class PublishIn(CamelModel):
     channel_id: str
     caption: str
     ai_generated: bool
-    scheduled_at: datetime | None = None
+    scheduled_at: UtcDatetime | None = None
 
 
 class PublicationEnvelope(CamelModel):

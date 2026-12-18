@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { TranscriptUsage } from '@/shared/transcript/vendor'
+import { formatLocalClock } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
@@ -15,7 +16,7 @@ const isSameDay = (a: Date, b: Date): boolean => a.toDateString() === b.toDateSt
 const messageTime = (iso: string, now: Date): string => {
   const then = new Date(iso)
   if (Number.isNaN(then.getTime())) return ''
-  const time = `${pad2(then.getHours())}:${pad2(then.getMinutes())}`
+  const time = formatLocalClock(then)
   if (isSameDay(then, now)) return time
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)

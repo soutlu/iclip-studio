@@ -92,10 +92,10 @@ class FreshReports(PgAuditReports):
             return await snapshot.by_user(scope)
 
     async def by_period(
-        self, scope: Scope, *, bucket: OverviewBucket, timezone: str
+        self, scope: Scope, *, bucket: OverviewBucket
     ) -> Sequence[PeriodMetricsOut]:
         async with self.snapshot(scope) as snapshot:
-            return await snapshot.by_period(scope, bucket=bucket, timezone=timezone)
+            return await snapshot.by_period(scope, bucket=bucket)
 
     async def attempt_distribution(self, scope: Scope) -> Sequence[AttemptBucketOut]:
         async with self.snapshot(scope) as snapshot:

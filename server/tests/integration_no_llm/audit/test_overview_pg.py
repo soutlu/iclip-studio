@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
 
 import pytest
 from agent_runtime.harness.jobs import JobQueue
@@ -13,6 +12,7 @@ from pydantic_ai.messages import ModelMessage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.common.time import BUSINESS_TIMEZONE
 from iclip.domains.audit.models import Scope
 from iclip.domains.audit.reports_pg import PgAuditReports
 from iclip.domains.audit.runtime_facts import RuntimeStats
@@ -39,7 +39,6 @@ DEREK = "Derek.Lam"
 EVA = "Eva.Lin"
 IAN = "Ian.Wen"
 FELIX = "Felix.Quan"
-SINGAPORE = ZoneInfo("Asia/Singapore")
 T0 = datetime(2026, 6, 1, 2, tzinfo=UTC)
 DAY0 = date(2026, 8, 3)
 WRITER = "shot-writer"
@@ -50,7 +49,7 @@ def minutes(count: float) -> datetime:
 
 
 def local(day: date, hour: int = 0, minute: int = 0) -> datetime:
-    return datetime.combine(day, time(hour, minute), tzinfo=SINGAPORE).astimezone(UTC)
+    return datetime.combine(day, time(hour, minute), tzinfo=BUSINESS_TIMEZONE).astimezone(UTC)
 
 
 def delegating_runner(engine: AsyncEngine) -> tuple[ConversationRunner, PgStepStore, JobQueue]:
@@ -385,11 +384,11 @@ async def test_daily_overview_dedupes_deliveries_and_fetches_each_runtime_fact_o
     since, until = local(DAY0), local(DAY0 + timedelta(days=7))
     async with audit_runtime_client(engine) as client:
         svc = AuditService(PgAuditReports(engine, RuntimeStats(client)))
-        overview = await svc.overview(since=since, until=until, timezone="Asia/Singapore")
+        overview = await svc.overview(since=since, until=until)
         assert client.stats_calls == {"prompts": 1, "usage": 1, "runs": 2, "sessions": 1}
-        clipped = await svc.overview(since=local(DAY0, 6), until=until, timezone="Asia/Singapore")
+        clipped = await svc.overview(since=local(DAY0, 6), until=until)
 
-    assert (overview.window.bucket, overview.window.timezone) == ("day", "Asia/Singapore")
+    assert overview.window.bucket == "day"
     assert (overview.window.previous_since, overview.window.previous_until) == (
         since - timedelta(days=7),
         since,
@@ -453,9 +452,7 @@ async def test_same_style_counts_only_conversations_opened_from_a_sample(
             None, owner=sara, shot=None, created_at=local(DAY0, 14), finished_at=local(DAY0, 15)
         )
 
-    overview = await service.overview(
-        since=local(DAY0), until=local(DAY0 + timedelta(days=7)), timezone="Asia/Singapore"
-    )
+    overview = await service.overview(since=local(DAY0), until=local(DAY0 + timedelta(days=7)))
 
     def shots(found: MetricsOut) -> tuple[int, int, int, float | None, int]:
         return (
@@ -503,9 +500,7 @@ async def test_video_models_count_completed_videos_of_the_window_by_model(
                 finished_at=at + timedelta(minutes=5),
             )
 
-    overview = await service.overview(
-        since=local(DAY0), until=local(DAY0 + timedelta(days=7)), timezone="Asia/Singapore"
-    )
+    overview = await service.overview(since=local(DAY0), until=local(DAY0 + timedelta(days=7)))
 
     assert [(row.model, row.videos, row.same_style_videos) for row in overview.video_models] == [
         (seedance, 2, 1),
@@ -594,9 +589,7 @@ async def test_shot_landing_hourly_clipping_weekly_buckets_and_post_window_runne
 
     first_day = Scope(since=local(day1), until=local(day2))
     second_day = Scope(since=local(day2), until=local(day3))
-    days = await reports.by_period(
-        Scope(since=local(day1), until=local(day3)), bucket="day", timezone="Asia/Singapore"
-    )
+    days = await reports.by_period(Scope(since=local(day1), until=local(day3)), bucket="day")
     assert [(r.metrics.shots, r.metrics.attempts) for r in days] == [(0, 0), (1, 2)]
     assert (await reports.overall(first_day)).shots == 0
     sec = await reports.overall(second_day)
@@ -614,14 +607,10 @@ async def test_shot_landing_hourly_clipping_weekly_buckets_and_post_window_runne
     assert (by_user_landing[DEREK].shots, by_user_landing[DEREK].attempts) == (1, 2)
     assert (by_user_landing[SARA].shots, by_user_landing[SARA].attempts) == (0, 0)
 
-    post_ov = await service.overview(
-        since=local(DAY0 + timedelta(days=5)), until=post_until, timezone="Asia/Singapore"
-    )
+    post_ov = await service.overview(since=local(DAY0 + timedelta(days=5)), until=post_until)
     assert [(s.shot, s.user_name) for s in post_ov.top_shots] == [(1, DEREK)]
 
-    hourly = await service.overview(
-        since=local(hourly_day, 0, 30), until=local(hourly_day, 3), timezone="Asia/Singapore"
-    )
+    hourly = await service.overview(since=local(hourly_day, 0, 30), until=local(hourly_day, 3))
     assert hourly.window.bucket == "hour"
     assert [p.period_start for p in hourly.series] == [local(hourly_day, h) for h in range(3)]
     assert [p.metrics.runs for p in hourly.series] == [1, 0, 1]
@@ -638,11 +627,10 @@ async def test_shot_landing_hourly_clipping_weekly_buckets_and_post_window_runne
     weekly = await service.overview(
         since=local(monday) + timedelta(hours=9),
         until=local(monday + timedelta(days=130)),
-        timezone="Asia/Singapore",
     )
     starts = [p.period_start for p in weekly.series]
     assert weekly.window.bucket == "week" and starts[0] == local(monday) and len(starts) == 19
-    assert all(s.astimezone(SINGAPORE).weekday() == 0 for s in starts)
+    assert all(s.astimezone(BUSINESS_TIMEZONE).weekday() == 0 for s in starts)
     assert all(p.ma7 is None and p.ma30 is None and not p.inactive for p in weekly.series)
     assert sum(p.metrics.runs for p in weekly.series) == 1
 
@@ -651,7 +639,7 @@ async def test_daily_and_hourly_people_rank_dedupe_and_window_filter(
     engine: AsyncEngine, service: AuditService
 ) -> None:
     def p_local(day: int, hour: int = 0, minute: int = 0) -> datetime:
-        return datetime.combine(DAY0 + timedelta(days=day), time(hour, minute), tzinfo=SINGAPORE)
+        return local(DAY0 + timedelta(days=day), hour, minute)
 
     async with engine.begin() as conn:
         plant = Plant(conn)
@@ -688,7 +676,7 @@ async def test_daily_and_hourly_people_rank_dedupe_and_window_filter(
             finished_at=p_local(0, 10, 31),
         )
 
-    daily = await service.people(since=p_local(0), until=p_local(7), timezone="Asia/Singapore")
+    daily = await service.people(since=p_local(0), until=p_local(7))
     assert daily.bucket == "day"
     assert [p.user_name for p in daily.items] == [SARA, DEREK, EVA, IAN]
     assert [(p.metrics.deliveries, p.metrics.runs) for p in daily.items] == [
@@ -705,9 +693,7 @@ async def test_daily_and_hourly_people_rank_dedupe_and_window_filter(
     assert [pt.deliveries for pt in by_name[EVA].trend] == [0, 0, 0, 0, 1, 0, 0]
     assert [pt.deliveries for pt in by_name[IAN].trend] == [0] * 7
 
-    hourly = await service.people(
-        since=p_local(0, 10), until=p_local(0, 14), timezone="Asia/Singapore"
-    )
+    hourly = await service.people(since=p_local(0, 10), until=p_local(0, 14))
     assert hourly.bucket == "hour"
     [only_sara] = hourly.items
     assert (only_sara.user_name, only_sara.metrics.deliveries, only_sara.metrics.runs) == (
@@ -734,9 +720,7 @@ async def test_usage_lands_on_the_day_of_each_call(
         ):
             await plant.usage(chat, tokens=tokens, at=at, requests=requests)
 
-    days = await reports.by_period(
-        Scope(since=local(day1), until=local(day3)), bucket="day", timezone="Asia/Singapore"
-    )
+    days = await reports.by_period(Scope(since=local(day1), until=local(day3)), bucket="day")
     assert [
         (d.period_start, d.metrics.usage.total_tokens, d.metrics.usage.requests) for d in days
     ] == [

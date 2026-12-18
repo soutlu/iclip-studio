@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
-from zoneinfo import ZoneInfo
+
+from iclip.common.time import business_date
 
 TaskStatus = Literal["draft", "submitted", "producing", "delivered", "accepted", "withdrawn"]
 
@@ -51,9 +52,6 @@ STATUS_WITHDRAWN: Final = "withdrawn"
 OUTCOME_ACCEPTED: Final = "accepted"
 OUTCOME_CHANGES_REQUESTED: Final = "changes_requested"
 OUTCOME_WITHDRAWN: Final = "withdrawn"
-
-BUSINESS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
-"""标题里的日期与「期望交付日不早于今天」都按这个时区算。"""
 
 TIKTOK_MAX_VIDEO_BYTES: Final = 100 * 1024 * 1024
 """投放平台为 TikTok 的需求单，交付视频的大小上限；发布到 TikTok 也按这个上限。"""
@@ -438,13 +436,13 @@ def task_events(task: Task) -> tuple[TaskEvent, ...]:
 def task_title(
     *, submitted_at: datetime, number: int, first: TaskProduct, platform: str | None, country: str
 ) -> str:
-    """``提交日YYYYMMDD_品牌全名_款号_平台_编号_国家``，日期按北京时间，空的段跳过。
+    """``提交日YYYYMMDD_品牌全名_款号_平台_编号_国家``，日期按 UTC+8，空的段跳过。
 
     只用第一款商品的品牌与款号。
     """
 
     parts = [
-        submitted_at.astimezone(BUSINESS_TIMEZONE).strftime("%Y%m%d"),
+        business_date(submitted_at).strftime("%Y%m%d"),
         first.brand.name if first.brand is not None else "",
         first.style_no,
         platform or "",
@@ -466,7 +464,6 @@ def delivery_file_name(title: str, version: int, original: str) -> str:
 
 
 __all__ = [
-    "BUSINESS_TIMEZONE",
     "MAX_REFERENCE_VIDEO_BYTES",
     "OUTCOME_ACCEPTED",
     "OUTCOME_CHANGES_REQUESTED",

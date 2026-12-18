@@ -414,8 +414,8 @@ async def test_audit_counts_the_report_takes_and_scopes_each_metric_to_what_it_c
     assert (overall.delivered_tasks, overall.delivered_orphan_conversations) == (2, 2)
 
     async with reports.snapshot(Scope(since=EVER)) as snapshot:
-        units = await snapshot.delivery_units(Scope(since=EVER), bucket="day", timezone="UTC")
-        per_user = await snapshot.user_deliveries(Scope(since=EVER), bucket="day", timezone="UTC")
+        units = await snapshot.delivery_units(Scope(since=EVER), bucket="day")
+        per_user = await snapshot.user_deliveries(Scope(since=EVER), bucket="day")
     assert set().union(*units.values()) == {
         str(new_task),
         str(key_task),

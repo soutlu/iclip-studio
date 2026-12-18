@@ -10,9 +10,9 @@ from typing import Final, Literal, Protocol
 import structlog
 
 from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
+from iclip.common.time import business_today
 from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.tasks.models import (
-    BUSINESS_TIMEZONE,
     REFERENCE_LINK,
     REFERENCE_PENDING,
     REFERENCE_QUEUE_FAILED,
@@ -240,10 +240,6 @@ def _pending(task: Task) -> TaskDelivery:
     return pending
 
 
-def _today() -> date:
-    return datetime.now(UTC).astimezone(BUSINESS_TIMEZONE).date()
-
-
 def _require_complete(
     colors: Iterable[str], description: str, deadline: date | None, *, today: date
 ) -> None:
@@ -432,7 +428,7 @@ class TaskService:
                 [(product.style_no, product.color) for product in draft.products],
                 draft.description,
                 draft.deadline,
-                today=_today(),
+                today=business_today(),
             )
         task, created = await self._repo.create_if_absent(
             task_id,
@@ -526,7 +522,7 @@ class TaskService:
             [(product.style_no, product.color) for product in task.products],
             task.description,
             task.deadline,
-            today=_today(),
+            today=business_today(),
         )
         return await self._finish_submit(principal, task)
 

@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator, Mapping
-from datetime import datetime
+from datetime import date, datetime
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.common.time import business_date
 from iclip.config import CatalogImagesSection, CatalogStyleSection
 from iclip.domains.products.service import CATALOG_IMAGE_NAMESPACE
-from iclip.domains.tasks.models import BUSINESS_TIMEZONE
 from iclip.platform.object_store.store import ObjectStoreUnavailable
 from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.catalog import (
@@ -166,8 +166,8 @@ async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
         yield found
 
 
-def _local_day(stamp: str) -> datetime:
-    return datetime.fromisoformat(stamp).astimezone(BUSINESS_TIMEZONE)
+def _business_day(stamp: str) -> date:
+    return business_date(datetime.fromisoformat(stamp))
 
 
 async def test_submit_fills_brand_ct_cover_and_title_from_the_first_product(
@@ -188,7 +188,7 @@ async def test_submit_fills_brand_ct_cover_and_title_from_the_first_product(
         None,
         stored(SANDAL),
     )
-    day = _local_day(task["submittedAt"])
+    day = _business_day(task["submittedAt"])
     assert task["title"] == f"{day:%Y%m%d}_DREAM PAIRS_A1001_TikTok_{task['number']}_US"
     assert {request.url.params["code"] for request in images.requests} == {"A1001", "B2002"}
     # 建单即提交：每个款号的颜色只查一次
@@ -218,7 +218,7 @@ async def test_unknown_style_leaves_fields_empty_and_title_skips_brand(people: P
         "ct": None,
         "coverUrl": None,
     }
-    day = _local_day(task["submittedAt"])
+    day = _business_day(task["submittedAt"])
     assert task["title"] == f"{day:%Y%m%d}_C9999_{task['number']}_US"
 
 

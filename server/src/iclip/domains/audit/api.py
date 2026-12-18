@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from iclip.common.time import UtcDatetime
 from iclip.domains.audit.models import ExecutionSort, SortOrder
 from iclip.domains.audit.schemas import AuditExecutionsOut, AuditPeopleOut, OverviewOut
 from iclip.domains.audit.service import AuditService
@@ -12,7 +12,6 @@ from iclip.domains.identity.public import MANAGE_PERMISSION, Principal, require_
 from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 
 UserNameQuery = Annotated[str | None, Query(alias="userName", max_length=150)]
-TimezoneQuery = Annotated[str, Query(max_length=64)]
 
 
 def create_audit_router(service: AuditService) -> APIRouter:
@@ -21,36 +20,34 @@ def create_audit_router(service: AuditService) -> APIRouter:
     @router.get("/overview", response_model=OverviewOut)
     async def overview(
         _: Annotated[Principal, require_permission(MANAGE_PERMISSION)],
-        since: datetime,
-        until: datetime | None = None,
-        timezone: TimezoneQuery = "UTC",
+        since: UtcDatetime,
+        until: UtcDatetime | None = None,
     ) -> OverviewOut:
         """审计总览：本期与上一期的整段指标、按粒度分期的趋势与 7 / 30 日均线、出片次数分布。
 
-        ``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。
+        ``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。日、周按 UTC+8 划分，周从周一起。
         """
 
-        return await service.overview(since=since, until=until, timezone=timezone)
+        return await service.overview(since=since, until=until)
 
     @router.get("/people", response_model=AuditPeopleOut)
     async def people(
         _: Annotated[Principal, require_permission(MANAGE_PERMISSION)],
-        since: datetime,
-        until: datetime | None = None,
-        timezone: TimezoneQuery = "UTC",
+        since: UtcDatetime,
+        until: UtcDatetime | None = None,
     ) -> AuditPeopleOut:
         """按人：时间窗里出过片或跑过的每个人一行指标，外加每期出片数；一次全给。
 
         时间窗与粒度规则同总览。
         """
 
-        return await service.people(since=since, until=until, timezone=timezone)
+        return await service.people(since=since, until=until)
 
     @router.get("/executions", response_model=AuditExecutionsOut)
     async def executions(
         _: Annotated[Principal, require_permission(MANAGE_PERMISSION)],
-        since: datetime,
-        until: datetime | None = None,
+        since: UtcDatetime,
+        until: UtcDatetime | None = None,
         user_name: UserNameQuery = None,
         sort: ExecutionSort = "start",
         order: SortOrder = "desc",

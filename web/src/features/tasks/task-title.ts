@@ -1,15 +1,4 @@
-/** 标题里的日期与「期望交付日不早于今天」都按北京时间算，与后端一致。 */
-const BUSINESS_TIME_ZONE = 'Asia/Shanghai'
-
-const businessDate = new Intl.DateTimeFormat('en-CA', {
-  day: '2-digit',
-  month: '2-digit',
-  timeZone: BUSINESS_TIME_ZONE,
-  year: 'numeric',
-})
-
-/** 北京时间的今天，`YYYY-MM-DD`。 */
-export const businessToday = (now: Date = new Date()): string => businessDate.format(now)
+import { businessToday } from '@/shared/lib/date-time'
 
 type TitleParts = {
   /** 各款商品的款号（已去空格转大写），按商品顺序。 */

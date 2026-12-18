@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import type { z } from 'zod'
 import { zPublishIn, type zPublicationOut } from '@/shared/api/generated/zod.gen'
 import { PERMISSION } from '@/shared/auth/permissions'
+import { formatBusinessDate } from '@/shared/lib/date-time'
 import {
   TIKTOK_MAX_VIDEO_BYTES,
   TIKTOK_MAX_VIDEO_SIZE,
@@ -236,9 +237,6 @@ export const publicationHandlers = (activeUser: () => typeof mockAuthUser) => {
 const DAY_MS = 86_400_000
 const HOUR_MS = 3600_000
 
-// 照后端按北京时间（UTC+8）归日
-const beijingDay = (at: number) => new Date(at + 8 * HOUR_MS).toISOString().slice(0, 10)
-
 /** 演示发布的几种情况，见 `seedDemoPublication`。 */
 export type DemoPublication = 'data' | 'partial' | 'pending' | 'failed' | 'scheduled'
 
@@ -263,7 +261,7 @@ const demoSnapshots = (published: number, kind: 'data' | 'partial'): Snapshot[] 
     }
     snapshots.push({
       capturedAt: new Date(capturedAt).toISOString(),
-      day: beijingDay(capturedAt),
+      day: formatBusinessDate(new Date(capturedAt)),
       values:
         kind === 'partial'
           ? counts

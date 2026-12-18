@@ -1,11 +1,12 @@
 import { useEffect, useState, type ComponentPropsWithRef, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
+import { startOfBusinessDay } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { RangeCalendar } from '@/shared/ui/date-range-picker'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
-import { fromCalendarDay, startOfZonedDay, startOfZonedMonth, toCalendarDay } from '../audit-time'
+import { fromCalendarDay, startOfBusinessMonth, toCalendarDay } from '../audit-time'
 import { monthDay } from '../overview-format'
 import {
   customRange,
@@ -154,7 +155,7 @@ function RangePicker({
   onCancel: () => void
 }) {
   const wide = useWide()
-  const today = startOfZonedDay(now)
+  const today = startOfBusinessDay(now)
   const start = overviewDays(initial, now)
   const [first, setFirst] = useState(start.first)
   const [last, setLast] = useState<Date | null>(start.last)
@@ -162,7 +163,7 @@ function RangePicker({
   const [preset, setPreset] = useState<OverviewPreset | null>(
     initial.preset === 'custom' ? null : initial.preset,
   )
-  const monthFor = (day: Date) => startOfZonedMonth(day, wide ? -1 : 0)
+  const monthFor = (day: Date) => startOfBusinessMonth(day, wide ? -1 : 0)
   const [month, setMonth] = useState(() => monthFor(start.last))
 
   const low = last === null && hover !== null && hover < first ? hover : first
@@ -229,7 +230,7 @@ function RangePicker({
       <div className="px-4 pt-3 pb-3.5">
         <RangeCalendar
           disabled={{ after: calendar.today }}
-          endMonth={toCalendarDay(startOfZonedMonth(today))}
+          endMonth={toCalendarDay(startOfBusinessMonth(today))}
           labelDay={(date) => monthDay(fromCalendarDay(date))}
           modifiers={{
             endpoint: [calendar.low, calendar.high],

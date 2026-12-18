@@ -9076,10 +9076,6 @@
             "title": "Since",
             "type": "string"
           },
-          "timezone": {
-            "title": "Timezone",
-            "type": "string"
-          },
           "until": {
             "format": "date-time",
             "title": "Until",
@@ -9092,7 +9088,6 @@
           "previousSince",
           "previousUntil",
           "bucket",
-          "timezone",
           "generatedAt"
         ],
         "title": "OverviewWindowOut",
@@ -9555,7 +9550,7 @@
       },
       "PublicationDailyOut": {
         "additionalProperties": false,
-        "description": "一天的累计值，与较上一份快照（``since`` 那天）的新增；第一份的新增就是它的累计值。\n\n``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。\n\n``day`` 与 ``since`` 是存储归日用的日期（按北京时间，一天一份）；显示日期以 ``capturedAt`` 为准。",
+        "description": "一天的累计值，与较上一份快照（``since`` 那天）的新增；第一份的新增就是它的累计值。\n\n``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。\n\n``day`` 与 ``since`` 是按 UTC+8 归日的日期，一天一份。",
         "properties": {
           "added": {
             "$ref": "#/components/schemas/PublicationMetricValues"
@@ -18747,7 +18742,7 @@
     },
     "/audit/overview": {
       "get": {
-        "description": "审计总览：本期与上一期的整段指标、按粒度分期的趋势与 7 / 30 日均线、出片次数分布。\n\n``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。",
+        "description": "审计总览：本期与上一期的整段指标、按粒度分期的趋势与 7 / 30 日均线、出片次数分布。\n\n``until`` 不给或晚于此刻都按此刻算；时间窗最长 366 天。日、周按 UTC+8 划分，周从周一起。",
         "operationId": "overview_audit_overview_get",
         "parameters": [
           {
@@ -18775,17 +18770,6 @@
                 }
               ],
               "title": "Until"
-            }
-          },
-          {
-            "in": "query",
-            "name": "timezone",
-            "required": false,
-            "schema": {
-              "default": "UTC",
-              "maxLength": 64,
-              "title": "Timezone",
-              "type": "string"
             }
           }
         ],
@@ -18859,17 +18843,6 @@
                 }
               ],
               "title": "Until"
-            }
-          },
-          {
-            "in": "query",
-            "name": "timezone",
-            "required": false,
-            "schema": {
-              "default": "UTC",
-              "maxLength": 64,
-              "title": "Timezone",
-              "type": "string"
             }
           }
         ],

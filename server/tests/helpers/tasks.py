@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from iclip.domains.tasks.models import BUSINESS_TIMEZONE
+from iclip.common.time import business_today
 from tests.helpers.app import make_client
 from tests.helpers.auth import login_as_editor
 
@@ -21,12 +21,8 @@ STYLE_NO = "DEMO24001W"
 URL = "/tasks"
 
 
-def today() -> date:
-    return datetime.now(UTC).astimezone(BUSINESS_TIMEZONE).date()
-
-
 def future(days: int = 7) -> date:
-    return today() + timedelta(days=days)
+    return business_today() + timedelta(days=days)
 
 
 def draft_body(**overrides: Any) -> dict[str, Any]:
@@ -165,5 +161,4 @@ __all__ = [
     "people_of",
     "producing",
     "submitted",
-    "today",
 ]

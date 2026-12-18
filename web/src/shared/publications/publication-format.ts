@@ -1,3 +1,4 @@
+import { formatLocalClock } from '@/shared/lib/date-time'
 import type { MetricKey, Publication } from './publications.api'
 
 type MetricLook = { label: string; additive: boolean; format: (value: number) => string }
@@ -58,12 +59,10 @@ const PLATFORM_LABELS: Readonly<Record<string, string>> = { tiktok: 'TikTok' }
 export const platformLabel = (publication: Pick<Publication, 'platform'>) =>
   PLATFORM_LABELS[publication.platform.toLowerCase()] ?? publication.platform
 
-const pad = (value: number) => String(value).padStart(2, '0')
-
 /** `12 月 16 日 17:27`，按本机时区。 */
 export const momentLabel = (iso: string) => {
   const at = new Date(iso)
-  return `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${pad(at.getHours())}:${pad(at.getMinutes())}`
+  return `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${formatLocalClock(at)}`
 }
 
 /** `YYYY-MM-DD` 的月与日，不经本机时区换算。 */

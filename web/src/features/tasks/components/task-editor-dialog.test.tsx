@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
+import { businessToday } from '@/shared/lib/date-time'
 import { Toaster } from '@/shared/ui/toast'
 import {
   addMockTask,
@@ -14,7 +15,6 @@ import {
 import { server } from '@/testing/mocks/server'
 import { mockTaskOutput, mockTaskUser, setMockTransfer, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
-import { businessToday } from '../task-title'
 import type { Task } from '../tasks.api'
 import { TaskEditorDialog } from './task-editor-dialog'
 

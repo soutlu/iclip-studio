@@ -17,9 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from structlog.contextvars import merge_contextvars
 from structlog.testing import capture_logs
 
+from iclip.common.time import business_date
 from iclip.config import CatalogImagesSection, CatalogStyleSection, SsoSection
 from iclip.domains.products.service import CATALOG_IMAGE_NAMESPACE
-from iclip.domains.tasks.models import BUSINESS_TIMEZONE
 from tests.helpers import tasks as task_api
 from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.auth import (
@@ -450,7 +450,7 @@ async def test_editor_creates_a_submitted_task_and_reads_it_back(
         assert [(task["id"], task["number"]) for task in listed] == [(created["id"], number)]
 
         detail = _listed(await _call_tool(site, token, "get_task", {"number": number}))
-        submitted = datetime.fromisoformat(detail["submitted_at"]).astimezone(BUSINESS_TIMEZONE)
+        submitted = business_date(datetime.fromisoformat(detail["submitted_at"]))
         assert created["title"] == f"{submitted:%Y%m%d}_DREAM PAIRS_A1001_TikTok_{number}_US"
         assert {key: detail[key] for key in detail if not key.endswith("_at")} == {
             "id": created["id"],

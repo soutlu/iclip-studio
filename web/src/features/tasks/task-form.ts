@@ -182,7 +182,7 @@ export const referenceLinkError = (
 
 /**
  * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求每款有颜色、描述非空、期望交付日已填且不早于今天。
- * 颜色是否是这款商品库里的颜色由后端在提交时校验。全部通过返回 null。`today` 是北京时间的今天，`YYYY-MM-DD`。
+ * 颜色是否是这款商品库里的颜色由后端在提交时校验。全部通过返回 null。`today` 是 UTC+8 的今天，`YYYY-MM-DD`。
  */
 export const validateTaskForm = (
   form: TaskForm,

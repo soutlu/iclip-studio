@@ -7,12 +7,12 @@ from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.common.time import BUSINESS_TIMEZONE, business_date
 from iclip.domains.audit.models import Scope
 from iclip.domains.audit.schemas import ExecutionOut
 from iclip.domains.audit.service import AuditService
@@ -563,14 +563,11 @@ class TestReadOnlyReports:
             None,
         )
 
-        singapore = ZoneInfo("Asia/Singapore")
         since = ago(days=3)
-        period_rows = await ro_reports.by_period(
-            Scope(since=since), bucket="day", timezone="Asia/Singapore"
-        )
-        starts = [row.period_start.astimezone(singapore) for row in period_rows]
+        period_rows = await ro_reports.by_period(Scope(since=since), bucket="day")
+        starts = [row.period_start.astimezone(BUSINESS_TIMEZONE) for row in period_rows]
         assert len(starts) == 4 and all(s.hour == 0 for s in starts)
-        assert starts[0].date() == since.astimezone(singapore).date()
+        assert starts[0].date() == business_date(since)
         assert all(later - earlier == timedelta(days=1) for earlier, later in pairwise(starts))
         assert (
             sum(r.metrics.completed_videos for r in period_rows),

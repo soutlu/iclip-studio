@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Final
 
 from iclip.common.errors import NotFound, ValidationFailed
@@ -32,16 +32,9 @@ from iclip.domains.tagging.public import KIND_HIT_CASE, EntryKey, TaggingService
 from iclip.platform.paging import check_limit, decode_cursor, encode_cursor
 
 
-def _as_utc(moment: datetime | None) -> datetime | None:
-    if moment is None or moment.tzinfo is not None:
-        return moment
-    return moment.replace(tzinfo=UTC)
-
-
 def _window(
     since: datetime | None, until: datetime | None
 ) -> tuple[datetime | None, datetime | None]:
-    since, until = _as_utc(since), _as_utc(until)
     if since is not None and until is not None and since >= until:
         raise ValidationFailed("since 必须早于 until")
     return since, until

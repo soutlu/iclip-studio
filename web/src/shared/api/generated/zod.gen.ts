@@ -2118,7 +2118,6 @@ export const zOverviewWindowOut = z.object({
   previousSince: z.iso.datetime(),
   previousUntil: z.iso.datetime(),
   since: z.iso.datetime(),
-  timezone: z.string(),
   until: z.iso.datetime(),
 })
 
@@ -2259,7 +2258,7 @@ export const zPublicationMetricValues = z.object({
  *
  * ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
  *
- * ``day`` 与 ``since`` 是存储归日用的日期（按北京时间，一天一份）；显示日期以 ``capturedAt`` 为准。
+ * ``day`` 与 ``since`` 是按 UTC+8 归日的日期，一天一份。
  */
 export const zPublicationDailyOut = z.object({
   added: zPublicationMetricValues,
@@ -4863,7 +4862,6 @@ export const zExecutionsAuditExecutionsGetResponse = zAuditExecutionsOut
 export const zOverviewAuditOverviewGetQuery = z.object({
   since: z.iso.datetime(),
   until: z.iso.datetime().nullish(),
-  timezone: z.string().max(64).optional().default('UTC'),
 })
 
 /**
@@ -4874,7 +4872,6 @@ export const zOverviewAuditOverviewGetResponse = zOverviewOut
 export const zPeopleAuditPeopleGetQuery = z.object({
   since: z.iso.datetime(),
   until: z.iso.datetime().nullish(),
-  timezone: z.string().max(64).optional().default('UTC'),
 })
 
 /**

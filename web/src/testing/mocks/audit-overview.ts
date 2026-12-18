@@ -7,6 +7,12 @@ import {
   type zMovingAveragesOut,
   type zTrendPointOut,
 } from '@/shared/api/generated/zod.gen'
+import {
+  businessMidnight,
+  businessParts,
+  formatBusinessDate,
+  startOfBusinessDay,
+} from '@/shared/lib/date-time'
 import { VIDEO_CLIP_MODELS } from '../video-models'
 import { mockAuthUser, mockGovernor } from './auth-user'
 
@@ -38,21 +44,20 @@ const CLIP_SECONDS = [5, 8, 10, 12, 15]
 const [FLASH, SEEDANCE, HAPPYWAN, WAN] = VIDEO_CLIP_MODELS.map((model) => model.id)
 const MODEL_TURNS = [SEEDANCE, WAN, SEEDANCE, FLASH, SEEDANCE, WAN, HAPPYWAN, SEEDANCE]
 
-const OFFSET_MS = 8 * HOUR_MS
 const DAY_MS = 24 * HOUR_MS
 
-const dayNumber = (at: number): number => Math.floor((at + OFFSET_MS) / DAY_MS)
+const dayNumber = (at: number): number => Date.parse(formatBusinessDate(new Date(at))) / DAY_MS
 
-const startOfDay = (at: number): number => dayNumber(at) * DAY_MS - OFFSET_MS
+const startOfDay = (at: number): number => startOfBusinessDay(new Date(at)).getTime()
 
 const addDays = (at: number, days: number): number => at + days * DAY_MS
 
 const startOfMonth = (at: number): number => {
-  const shifted = new Date(at + OFFSET_MS)
-  return Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1) - OFFSET_MS
+  const { year, month } = businessParts(new Date(at))
+  return businessMidnight(year, month, 1).getTime()
 }
 
-const weekdayOf = (at: number): number => new Date(at + OFFSET_MS).getUTCDay()
+const weekdayOf = (at: number): number => businessParts(new Date(at)).weekday
 
 const iso = (at: number) => new Date(at).toISOString()
 
@@ -628,7 +633,6 @@ export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now())
       previousSince: iso(previousSince),
       previousUntil: iso(previousUntil),
       since: iso(since),
-      timezone: query.get('timezone') ?? 'UTC',
       until: iso(until),
     },
   }
@@ -768,7 +772,6 @@ export const overviewFixture = ({
       previousSince: iso(addDays(since, -span)),
       previousUntil: iso(since),
       since: iso(since),
-      timezone: 'Asia/Singapore',
       until: iso(until),
     },
   }

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Final, Literal, get_args
-from zoneinfo import ZoneInfo
 
 PublicationStatus = Literal["publishing", "scheduled", "published", "failed"]
 
@@ -91,9 +90,6 @@ ADDITIVE_METRICS: Final[tuple[str, ...]] = (
 )
 """相邻两份快照相减才有意义的指标；互动率与平均观看时长不算新增。"""
 
-METRICS_TIMEZONE: Final = ZoneInfo("Asia/Shanghai")
-"""快照归到哪一天按这个时区算。"""
-
 METRICS_REFRESH_DAYS: Final = 30
 """发布后这么多天内的帖子才定时读取数据。"""
 
@@ -140,7 +136,7 @@ class MetricSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class DailyMetrics:
-    """一天的累计值与较上一份快照的新增。``day`` 与 ``since``（上一份快照的日期，第一份为 None）是按北京时间
+    """一天的累计值与较上一份快照的新增。``day`` 与 ``since``（上一份快照的日期，第一份为 None）是按 UTC+8
     归日的日期；``captured_at`` 是这份快照的读取时刻。"""
 
     day: date
@@ -202,7 +198,6 @@ __all__ = [
     "LIVE_STATUSES",
     "MAX_CAPTION_CHARS",
     "METRICS_REFRESH_DAYS",
-    "METRICS_TIMEZONE",
     "METRIC_KEYS",
     "MIN_SCHEDULE_LEAD",
     "PLATFORM_TIKTOK",

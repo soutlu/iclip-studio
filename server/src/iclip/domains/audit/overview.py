@@ -5,9 +5,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Final, Literal
-from zoneinfo import ZoneInfo
 
 from iclip.common.errors import ValidationFailed
+from iclip.common.time import BUSINESS_TIMEZONE, business_date
 from iclip.domains.audit.models import OverviewBucket
 from iclip.domains.audit.schemas import (
     MetricsOut,
@@ -42,7 +42,6 @@ class OverviewWindow:
     previous_since: datetime
     previous_until: datetime
     bucket: OverviewBucket
-    zone: ZoneInfo
     days: int
     lookback: datetime
 
@@ -59,64 +58,53 @@ class Cell:
     units: frozenset[str]
 
 
-def _local_day(moment: datetime, zone: ZoneInfo) -> date:
-    return moment.astimezone(zone).date()
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, time(), tzinfo=BUSINESS_TIMEZONE).astimezone(UTC)
 
 
-def _midnight(day: date, zone: ZoneInfo) -> datetime:
-    return datetime.combine(day, time(), tzinfo=zone).astimezone(UTC)
-
-
-def _shift_days(moment: datetime, days: int, zone: ZoneInfo) -> datetime:
-    return (moment.astimezone(zone) + timedelta(days=days)).astimezone(UTC)
-
-
-def plan_window(
-    *, since: datetime, until: datetime | None, zone: ZoneInfo, now: datetime
-) -> OverviewWindow:
+def plan_window(*, since: datetime, until: datetime | None, now: datetime) -> OverviewWindow:
     since = since.astimezone(UTC)
     end = (now if until is None or until > now else until).astimezone(UTC)
     if since >= end:
         raise ValidationFailed("since 必须早于 until")
-    days = (_local_day(end - _TICK, zone) - _local_day(since, zone)).days + 1
+    days = (business_date(end - _TICK) - business_date(since)).days + 1
     if days > MAX_SPAN_DAYS:
         raise ValidationFailed(f"时间范围最长 {MAX_SPAN_DAYS} 天，当前所选范围共 {days} 天")
     bucket: OverviewBucket = (
         "hour" if days <= HOURLY_SPAN_DAYS else "day" if days <= DAILY_SPAN_DAYS else "week"
     )
-    previous_since = _shift_days(since, -days, zone)
-    earliest = min(previous_since, _shift_days(since, -LOOKBACK_DAYS, zone))
+    previous_since = since - timedelta(days=days)
+    earliest = min(previous_since, since - timedelta(days=LOOKBACK_DAYS))
     return OverviewWindow(
         since=since,
         until=end,
         previous_since=previous_since,
-        previous_until=_shift_days(end, -days, zone),
+        previous_until=end - timedelta(days=days),
         bucket=bucket,
-        zone=zone,
         days=days,
-        lookback=_midnight(_local_day(earliest, zone), zone),
+        lookback=_midnight(business_date(earliest)),
     )
 
 
-def period_start(moment: datetime, bucket: OverviewBucket, zone: ZoneInfo) -> datetime:
+def period_start(moment: datetime, bucket: OverviewBucket) -> datetime:
     if bucket == "hour":
-        local = moment.astimezone(zone)
+        local = moment.astimezone(BUSINESS_TIMEZONE)
         return local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
-    day = _local_day(moment, zone)
+    day = business_date(moment)
     if bucket == "week":
         day -= timedelta(days=day.weekday())
-    return _midnight(day, zone)
+    return _midnight(day)
 
 
 def period_starts(window: OverviewWindow) -> list[datetime]:
     starts: list[datetime] = []
-    current = period_start(window.since, window.bucket, window.zone)
+    current = period_start(window.since, window.bucket)
     while current < window.until:
         starts.append(current)
         if window.bucket == "hour":
-            current = period_start(current + timedelta(hours=1), "hour", window.zone)
+            current += timedelta(hours=1)
         else:
-            current = _shift_days(current, 7 if window.bucket == "week" else 1, window.zone)
+            current += timedelta(days=7 if window.bucket == "week" else 1)
     return starts
 
 
@@ -188,12 +176,9 @@ def _moving_averages(
     days: int,
     window: OverviewWindow,
 ) -> MovingAveragesOut:
-    zone = window.zone
     until = cells[index].end
-    nominal = _midnight(_local_day(until - _TICK, zone) - timedelta(days=days - 1), zone)
-    base = _widen_to_active_days(
-        cells, starts, min(bisect_left(starts, nominal), index), index, zone
-    )
+    nominal = _midnight(business_date(until - _TICK) - timedelta(days=days - 1))
+    base = _widen_to_active_days(cells, starts, min(bisect_left(starts, nominal), index), index)
 
     def average(lo: int, value: float | None) -> MovingAverageOut:
         return MovingAverageOut(value=value, since=cells[lo].start, until=until)
@@ -259,16 +244,14 @@ def _moving_averages(
 
 
 def _widen_to_active_days(
-    cells: Sequence[Cell], starts: Sequence[datetime], lo: int, hi: int, zone: ZoneInfo
+    cells: Sequence[Cell], starts: Sequence[datetime], lo: int, hi: int
 ) -> int:
-    active = {
-        _local_day(cell.start, zone) for cell in cells[lo : hi + 1] if cell.metrics.active_users
-    }
+    active = {business_date(cell.start) for cell in cells[lo : hi + 1] if cell.metrics.active_users}
     while len(active) < MIN_ACTIVE_DAYS and lo > 0:
-        previous_day = _midnight(_local_day(cells[lo].start, zone) - timedelta(days=1), zone)
+        previous_day = _midnight(business_date(cells[lo].start) - timedelta(days=1))
         widened = min(bisect_left(starts, previous_day), lo - 1)
         active.update(
-            _local_day(cell.start, zone) for cell in cells[widened:lo] if cell.metrics.active_users
+            business_date(cell.start) for cell in cells[widened:lo] if cell.metrics.active_users
         )
         lo = widened
     return lo

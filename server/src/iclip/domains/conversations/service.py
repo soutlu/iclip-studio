@@ -282,12 +282,6 @@ class WorkspaceDocumentValidator(Protocol):
     ) -> None: ...
 
 
-def _as_utc(moment: datetime | None) -> datetime | None:
-    if moment is None or moment.tzinfo is not None:
-        return moment
-    return moment.replace(tzinfo=UTC)
-
-
 def _fork_title(source_title: str, turn: int) -> str:
     suffix = f"（分叉 · 第 {turn} 轮）"
     return source_title[: MAX_TITLE_CHARS - len(suffix)] + suffix
@@ -911,8 +905,8 @@ class ConversationService:
         scope = AuditFilter(
             owner=owner_user_id,
             task_id=task_id,
-            since=_as_utc(since),
-            until=_as_utc(until),
+            since=since,
+            until=until,
             deleted=deleted,
         )
         busy = await self._busy_conversation_ids(owner_user_id)

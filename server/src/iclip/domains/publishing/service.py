@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from typing import Final
 
 from iclip.common.errors import Conflict, NotFound, ValidationFailed
+from iclip.common.time import business_date
 from iclip.domains.publishing.models import (
     COUNT_METRICS,
     METRIC_KEYS,
-    METRICS_TIMEZONE,
     PUBLICATION_STATUSES,
     DailyMetrics,
     MetricSnapshot,
@@ -128,7 +128,7 @@ class PublicationService:
         metrics: Mapping[str, int | float],
         captured_at: datetime,
     ) -> MetricSnapshot:
-        """记一次累计值快照。日期取 ``captured_at`` 在北京时间的那一天，同一天再记覆盖当天那条。
+        """记一次累计值快照。日期取 ``captured_at`` 在 UTC+8 的那一天，同一天再记覆盖当天那条。
 
         取不到的指标不要传，不要写 0；未知指标、非数字或负数抛 ``ValidationFailed``。
         """
@@ -138,7 +138,7 @@ class PublicationService:
         if await self._repo.get(publication_id) is None:
             raise NotFound("发布记录不存在")
         snapshot = MetricSnapshot(
-            day=captured_at.astimezone(METRICS_TIMEZONE).date(),
+            day=business_date(captured_at),
             values=_checked_metrics(metrics),
             captured_at=captured_at,
         )

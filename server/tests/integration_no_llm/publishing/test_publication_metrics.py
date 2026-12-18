@@ -14,9 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from structlog.testing import capture_logs
 
+from iclip.common.time import business_date
 from iclip.config import BufferSection
 from iclip.domains.publishing.infra_sql import SqlPublicationRepository
-from iclip.domains.publishing.models import METRICS_TIMEZONE, Publication, PublicationStatus
+from iclip.domains.publishing.models import Publication, PublicationStatus
 from iclip.domains.publishing.queue import PublishingQueue
 from tests.helpers.app import make_client, make_runtime_config
 from tests.helpers.auth import login_as_editor
@@ -187,9 +188,7 @@ async def test_new_buffer_data_becomes_a_snapshot_taken_at_its_refresh_time(
         "averageTimeWatched": 7.25,
     }
     assert all(type(values[key]) is int for key in ("reactions", "comments", "views", "shares"))
-    assert [day["day"] for day in item["daily"]] == [
-        updated.astimezone(METRICS_TIMEZONE).date().isoformat()
-    ]
+    assert [day["day"] for day in item["daily"]] == [business_date(updated).isoformat()]
 
 
 async def test_the_same_refresh_time_is_not_stored_again_and_a_later_one_is(

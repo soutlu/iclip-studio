@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from iclip.common.time import UtcDatetime
 from iclip.domains.identity.models import ApiKeyRecord, PmsDepartment, Principal, UserAccount
 from iclip.domains.identity.rbac import Permission, effective_permissions
 
@@ -71,7 +72,7 @@ class UserModelGroupIn(CamelModel):
 class ApiKeyCreateIn(CamelModel):
     name: str
     permissions: list[Permission]
-    expires_at: datetime | None = None
+    expires_at: UtcDatetime | None = None
 
 
 class ApiKeyOut(CamelModel):

@@ -220,14 +220,21 @@ def _spread_columns(alias: str, prefix: str) -> str:
     return ", ".join(f"{alias}.{prefix}_{name}" for name in ("avg", "median", "p90", "count"))
 
 
-_PERIOD_AXIS: Final = """
-    UNION SELECT axis FROM generate_series(
-        date_trunc(CAST(:bucket AS text), CAST(:since AS timestamptz), CAST(:timezone AS text)),
+# 固定偏移只能写 INTERVAL：文本 '+08'、'UTC+8' 按 POSIX 规则是 UTC-8。
+_LOCAL: Final = "AT TIME ZONE INTERVAL '+08:00'"
+
+
+def _bucket(anchor: str, unit: str = "CAST(:bucket AS text)") -> str:
+    return f"date_trunc({unit}, ({anchor}) {_LOCAL}) {_LOCAL}"
+
+
+_PERIOD_AXIS: Final = f"""
+    UNION SELECT generate_series(
+        date_trunc(CAST(:bucket AS text), CAST(:since AS timestamptz) {_LOCAL}),
         date_trunc(CAST(:bucket AS text),
-                   COALESCE(CAST(:until AS timestamptz), now()) - interval '1 microsecond',
-                   CAST(:timezone AS text)),
-        CAST('1 ' || CAST(:bucket AS text) AS interval),
-        CAST(:timezone AS text)) AS axis"""
+                   (COALESCE(CAST(:until AS timestamptz), now()) - interval '1 microsecond')
+                   {_LOCAL}),
+        CAST('1 ' || CAST(:bucket AS text) AS interval)) {_LOCAL}"""
 
 _METRICS: Final = f"""
 WITH takes AS ({_TAKES}),
@@ -364,19 +371,17 @@ def _same(column: str) -> _Dimension:
     )
 
 
-_BUCKET: Final = "date_trunc(CAST(:bucket AS text), {anchor}, CAST(:timezone AS text))"
-
 _DIMENSIONS: Final[Mapping[str, _Dimension]] = {
     "overall": _Dimension("'all'", "'all'", "'all'", "'all'", "'all'", "'all'"),
     "user": _same("user_name"),
     "conversation": _same("conversation_id"),
     "period": _Dimension(
-        _BUCKET.format(anchor="v.finished_at"),
-        _BUCKET.format(anchor="s.first_at"),
-        _BUCKET.format(anchor="r.created_at"),
-        _BUCKET.format(anchor="a.started_at"),
-        _BUCKET.format(anchor="y.delivered_at"),
-        _BUCKET.format(anchor="u.hour"),
+        _bucket("v.finished_at"),
+        _bucket("s.first_at"),
+        _bucket("r.created_at"),
+        _bucket("a.started_at"),
+        _bucket("y.delivered_at"),
+        _bucket("u.hour"),
         axis=_PERIOD_AXIS,
     ),
 }
@@ -406,7 +411,7 @@ ORDER BY videos DESC, v.model NULLS LAST
 """)
 
 _ACTIVE_DAYS: Final = text(f"""
-SELECT count(DISTINCT date_trunc('day', r.created_at, CAST(:timezone AS text))) AS days
+SELECT count(DISTINCT {_bucket("r.created_at", "'day'")}) AS days
 FROM runs r
 WHERE TRUE
 {_WINDOW.format(anchor="r.created_at")}
@@ -414,7 +419,7 @@ WHERE TRUE
 """)
 
 _DELIVERY_UNITS: Final = text(f"""
-SELECT {_BUCKET.format(anchor="v.finished_at")} AS k,
+SELECT {_bucket("v.finished_at")} AS k,
        array_agg(DISTINCT COALESCE(CAST(v.task_id AS text), 'c:' || CAST(v.conversation_id AS text)))
            AS units
 FROM videos v
@@ -427,7 +432,7 @@ ORDER BY 1
 """)
 
 _USER_DELIVERIES: Final = text(f"""
-SELECT v.user_name, {_BUCKET.format(anchor="v.finished_at")} AS k,
+SELECT v.user_name, {_bucket("v.finished_at")} AS k,
        count(DISTINCT v.task_id)
            + count(DISTINCT v.conversation_id) FILTER (WHERE v.task_id IS NULL) AS deliveries
 FROM videos v
@@ -716,26 +721,25 @@ class PgAuditSnapshot:
         return {str(row["k"]): _metrics_of(row) for row in rows}
 
     async def by_period(
-        self, scope: Scope, *, bucket: OverviewBucket, timezone: str
+        self, scope: Scope, *, bucket: OverviewBucket
     ) -> Sequence[PeriodMetricsOut]:
-        rows = await self._metrics("period", scope, bucket=bucket, timezone=timezone)
+        rows = await self._metrics("period", scope, bucket=bucket)
         return [PeriodMetricsOut(period_start=row["k"], metrics=_metrics_of(row)) for row in rows]
 
-    async def active_days(self, scope: Scope, *, timezone: str) -> int:
-        params = {**self._params(scope), "timezone": timezone}
-        return int((await self._conn.execute(_ACTIVE_DAYS, params)).scalar_one())
+    async def active_days(self, scope: Scope) -> int:
+        return int((await self._conn.execute(_ACTIVE_DAYS, self._params(scope))).scalar_one())
 
     async def delivery_units(
-        self, scope: Scope, *, bucket: OverviewBucket, timezone: str
+        self, scope: Scope, *, bucket: OverviewBucket
     ) -> Mapping[datetime, frozenset[str]]:
-        params = {**self._params(scope), "bucket": bucket, "timezone": timezone}
+        params = {**self._params(scope), "bucket": bucket}
         rows = (await self._conn.execute(_DELIVERY_UNITS, params)).mappings().all()
         return {row["k"]: frozenset(row["units"]) for row in rows}
 
     async def user_deliveries(
-        self, scope: Scope, *, bucket: OverviewBucket, timezone: str
+        self, scope: Scope, *, bucket: OverviewBucket
     ) -> Mapping[str, Mapping[datetime, int]]:
-        params = {**self._params(scope), "bucket": bucket, "timezone": timezone}
+        params = {**self._params(scope), "bucket": bucket}
         rows = (await self._conn.execute(_USER_DELIVERIES, params)).mappings().all()
         found: dict[str, dict[datetime, int]] = {}
         for row in rows:

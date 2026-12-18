@@ -14,6 +14,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from iclip.common.errors import DomainError
 from iclip.common.generation_vocab import GenerationKind, GenerationOperation, GenerationStatus
+from iclip.common.time import utc_isoformat
 from iclip.domains.identity.public import (
     MANAGE_PERMISSION,
     ActAs,
@@ -474,7 +475,7 @@ def create_transcript_router(
             **dict(page),
             title=header.title,
             owner_user_id=str(header.owner_user_id),
-            deleted_at=None if header.deleted_at is None else header.deleted_at.isoformat(),
+            deleted_at=None if header.deleted_at is None else utc_isoformat(header.deleted_at),
             forked_from=None if header.forked_from is None else str(header.forked_from),
             fork_turn=header.fork_turn,
         )

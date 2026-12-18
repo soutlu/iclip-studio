@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal
 
+from iclip.common.time import utc_isoformat
 from iclip.platform.runtime_api.transcript.wire import (
     Envelope,
     OpsPayload,
@@ -12,7 +13,7 @@ from iclip.platform.runtime_api.transcript.wire import (
 
 
 def timestamp_now() -> str:
-    return datetime.now(UTC).isoformat()
+    return utc_isoformat(datetime.now(UTC))
 
 
 class SessionWorkChanged(Envelope):
