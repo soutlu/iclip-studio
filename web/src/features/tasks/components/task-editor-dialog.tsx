@@ -146,7 +146,7 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
         setCurrent(product.key)
         if (invalid.products[at]?.styleNo !== undefined) setRenaming(product.key)
       }
-      focusFirstInvalid(bodyRef.current)
+      focusFirstInvalid(bodyRef.current, product === undefined ? null : '[data-products]')
       return
     }
     setPending(mode)
@@ -264,16 +264,32 @@ function BlockedHint({
   )
 }
 
+const FOCUS_WAIT_FRAMES = 30
+
 /**
- * 把焦点移到第一个出错的控件并带进视野。等一帧：出错的款刚切过去、款号输入框刚打开，要等它渲染出来。
+ * 把焦点移到第一个出错的控件并带进视野。`scope` 给了就先等这一块里出现出错的控件（出错的款刚切过去，
+ * 款号输入框刚打开、颜色可能还在查），等不到再退回整张表单的第一个。
  */
-function focusFirstInvalid(root: HTMLElement | null) {
-  requestAnimationFrame(() => {
-    const invalid = root?.querySelector<HTMLElement>('[aria-invalid="true"]')
-    if (invalid == null) return
+function focusFirstInvalid(root: HTMLElement | null, scope: string | null) {
+  let frames = 0
+  const attempt = () => {
+    if (root === null) return
+    const invalid =
+      (scope === null ? null : root.querySelector(scope))?.querySelector<HTMLElement>(
+        '[aria-invalid="true"]',
+      ) ??
+      (scope === null || frames >= FOCUS_WAIT_FRAMES
+        ? root.querySelector<HTMLElement>('[aria-invalid="true"]')
+        : null)
+    if (invalid === null) {
+      frames += 1
+      if (frames <= FOCUS_WAIT_FRAMES) requestAnimationFrame(attempt)
+      return
+    }
     invalid.focus({ preventScroll: true })
     invalid.scrollIntoView({ block: 'nearest' })
-  })
+  }
+  requestAnimationFrame(attempt)
 }
 
 type Person = { avatarUrl: string | null; departments: readonly string[]; name: string }
