@@ -62,8 +62,8 @@ def test_card_lists_reporter_task_tags_comment_and_error_as_plain_text() -> None
     )
 
     assert card["header"] == {
-        "template": "orange",
-        "title": {"tag": "plain_text", "content": "iClip 对话反馈"},
+        "template": "green",
+        "title": {"tag": "plain_text", "content": "iClip 问题反馈"},
     }
     assert texts(card) == [
         "反馈人：陈一",

@@ -14,8 +14,8 @@ from iclip.domains.feedback.models import TAG_LABELS, Feedback
 
 REQUEST_TIMEOUT_SECONDS: Final = 5.0
 
-CARD_TITLE: Final = "iClip 对话反馈"
-CARD_TEMPLATE: Final = "orange"
+CARD_TITLE: Final = "iClip 问题反馈"
+CARD_TEMPLATE: Final = "green"
 MAX_CARD_ERROR_CHARS: Final = 500
 
 
