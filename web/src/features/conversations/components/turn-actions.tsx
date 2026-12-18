@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { TranscriptUsage } from '@/shared/transcript/vendor'
 import { formatLocalClock } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
@@ -82,6 +82,7 @@ type TurnActionsProps = {
   regenerateDisabled?: boolean | undefined
   onFork?: (() => void) | undefined
   forkDisabled?: boolean | undefined
+  feedback?: ReactNode
   revealed?: boolean | undefined
   className?: string | undefined
 }
@@ -90,6 +91,7 @@ export function TurnActions({
   className,
   copyText,
   endedAt,
+  feedback,
   forkDisabled = false,
   onFork,
   onRegenerate,
@@ -131,6 +133,7 @@ export function TurnActions({
             variant="standard"
           />
         )}
+        {feedback}
       </div>
       {endedAt === undefined ? null : <TurnTime endedAt={endedAt} usage={usage} />}
     </div>

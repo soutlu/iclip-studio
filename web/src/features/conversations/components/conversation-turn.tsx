@@ -1,14 +1,16 @@
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import type {
   TranscriptInteraction,
   TranscriptTask,
   TranscriptTurn,
 } from '@/shared/transcript/vendor'
+import type { FeedbackIn } from '../feedback.api'
 import { ActivityCard } from './activity-card'
 import { groupActivityCards, groupTurnEntries, type TurnEntry } from './activity-group'
 import { ActivityRun } from './activity-run'
 import { RunFailedNotice, TurnFrame } from './turn-frame'
 import { TurnActions } from './turn-actions'
+import { TurnFeedback } from './turn-feedback'
 import { TurnResultList } from './turn-result-list'
 import { turnResults } from './turn-results'
 import { UserBubble } from './user-bubble'
@@ -26,6 +28,8 @@ type ConversationTurnProps = {
   forkDisabled?: boolean | undefined
   onEdit?: ((turn: TranscriptTurn) => void) | undefined
   editDisabled?: boolean | undefined
+  /** 给了就在这一轮结束后显示反馈入口；只交给最新、可写的一轮。 */
+  onFeedback?: ((promptId: string, body: FeedbackIn) => Promise<void>) | undefined
   hiddenFrameIds?: ReadonlySet<string> | undefined
 }
 
@@ -40,6 +44,7 @@ export const ConversationTurn = memo(function ConversationTurn({
   latest = false,
   onContinue,
   onEdit,
+  onFeedback,
   onFork,
   onRegenerate,
   regenerateDisabled,
@@ -70,6 +75,41 @@ export const ConversationTurn = memo(function ConversationTurn({
   const fork = onFork === undefined ? undefined : () => onFork(turn)
   const regenerate = onRegenerate === undefined ? undefined : () => onRegenerate(turn)
   const continueRun = onContinue === undefined ? undefined : () => onContinue(turn)
+  const failed = turn.error !== undefined
+  const promptId = turn.triggerPromptId
+  const submitFeedback =
+    settled && onFeedback !== undefined && promptId !== undefined
+      ? (body: FeedbackIn) => onFeedback(promptId, body)
+      : undefined
+
+  const actionRows = (feedback?: ReactNode) => (
+    <>
+      {settled && copyText !== '' ? (
+        <TurnActions
+          className={
+            latest ? undefined : 'absolute inset-x-0 top-full pt-0.5 touch:static touch:pt-0'
+          }
+          copyText={copyText}
+          endedAt={turn.endedAt}
+          feedback={failed ? undefined : feedback}
+          forkDisabled={forkDisabled}
+          onFork={fork}
+          onRegenerate={failed ? undefined : regenerate}
+          regenerateDisabled={regenerateDisabled}
+          revealed={latest}
+          usage={turn.usage}
+        />
+      ) : null}
+      {turn.error !== undefined && latest ? (
+        <RunFailedNotice
+          continueDisabled={continueDisabled}
+          error={turn.error}
+          feedback={feedback}
+          onContinue={continueRun}
+        />
+      ) : null}
+    </>
+  )
 
   const frameOf = ({ frame }: TurnEntry) => (
     <TurnFrame
@@ -109,27 +149,12 @@ export const ConversationTurn = memo(function ConversationTurn({
         ),
       )}
       {results.length === 0 ? null : <TurnResultList results={results} />}
-      {settled && copyText !== '' ? (
-        <TurnActions
-          className={
-            latest ? undefined : 'absolute inset-x-0 top-full pt-0.5 touch:static touch:pt-0'
-          }
-          copyText={copyText}
-          endedAt={turn.endedAt}
-          forkDisabled={forkDisabled}
-          onFork={fork}
-          onRegenerate={turn.error === undefined ? regenerate : undefined}
-          regenerateDisabled={regenerateDisabled}
-          revealed={latest}
-          usage={turn.usage}
-        />
-      ) : null}
-      {turn.error === undefined || !latest ? null : (
-        <RunFailedNotice
-          continueDisabled={continueDisabled}
-          error={turn.error}
-          onContinue={continueRun}
-        />
+      {submitFeedback === undefined ? (
+        actionRows()
+      ) : (
+        <TurnFeedback key={promptId} onSubmit={submitFeedback} turn={turn}>
+          {actionRows}
+        </TurnFeedback>
       )}
       {turn.state === 'queued' ? (
         <p className="text-body-sm text-chat-muted-text">排队中，等待上一条完成</p>

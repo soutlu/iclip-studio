@@ -235,6 +235,112 @@ describe('ConversationRoute', () => {
     expect(regenerated).toBe(false)
   })
 
+  it('反馈只在最新一轮：好评直接送出、补充一句聚焦输入框，选标签写说明按 Enter 提交', async () => {
+    const user = userEvent.setup()
+    const sent: { promptId: string; body: unknown }[] = []
+    server.use(
+      http.put('*/api/conversations/c1/feedback/:promptId', async ({ params, request }) => {
+        sent.push({ body: await request.json(), promptId: String(params['promptId']) })
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await renderWithProviders(
+      <>
+        <ConversationRoute conversationId="c1" />
+        <Toaster />
+      </>,
+    )
+    await screen.findByText(TAIL)
+    const turn2 = screen.getByLabelText('第 2 轮')
+    expect(qBtn('反馈', screen.getByLabelText('第 1 轮'))).toBeNull()
+
+    await user.click(btn('反馈', turn2))
+    expect(btn('反馈', turn2)).toHaveAttribute('aria-expanded', 'true')
+    const field = within(turn2).getByRole('textbox', { name: '补充说明' })
+    expect(btn('一键提交', turn2)).toBeDisabled()
+    await user.type(field, '  {Enter}')
+    expect(sent).toEqual([])
+
+    await user.clear(field)
+    await user.click(btn('效果很好', turn2))
+    await waitFor(() =>
+      expect(sent).toEqual([{ body: { tags: ['good'], turn: 2 }, promptId: 'p_t2' }]),
+    )
+    expect(await within(turn2).findByRole('button', { name: '已反馈' })).toBeVisible()
+    expect(within(turn2).queryByRole('group', { name: '反馈' })).toBeNull()
+
+    await user.click(await screen.findByRole('button', { name: '补充一句' }))
+    const again = within(turn2).getByRole('textbox', { name: '补充说明' })
+    await waitFor(() => expect(again).toHaveFocus())
+    await user.click(btn('分镜不满意', turn2))
+    await user.type(again, '第三镜节奏太快{Enter}')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]?.body).toEqual({ comment: '第三镜节奏太快', tags: ['storyboard'], turn: 2 })
+    expect(await screen.findByText('反馈已提交，感谢协助改进')).toBeVisible()
+    expect(btn('已反馈', turn2)).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('失败轮次的反馈入口在失败那一行，默认选「报错/卡顿」并带错误信息；提交失败保留已填内容', async () => {
+    const user = userEvent.setup()
+    const p = mockTranscriptPage()
+    let fail = true
+    let sent: unknown = null
+    server.use(
+      http.get('*/api/conversations/c1/transcript', () =>
+        HttpResponse.json({
+          ...p,
+          items: p.items.map((item) =>
+            item.turnId === 't2' ? { ...item, error: '模型调用超时', state: 'failed' } : item,
+          ),
+        }),
+      ),
+      http.put('*/api/conversations/c1/feedback/:promptId', async ({ request }) => {
+        if (fail) return HttpResponse.json({ detail: '服务繁忙' }, { status: 503 })
+        sent = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await renderWithProviders(
+      <>
+        <ConversationRoute conversationId="c1" />
+        <Toaster />
+      </>,
+    )
+    await screen.findByText(TAIL)
+    const turn2 = screen.getByLabelText('第 2 轮')
+    expect(within(turn2).getAllByRole('button', { name: '反馈' })).toHaveLength(1)
+    expect(btn('继续', turn2).parentElement).toContainElement(btn('反馈', turn2))
+
+    await user.click(btn('反馈', turn2))
+    expect(btn('报错/卡顿', turn2)).toHaveAttribute('aria-pressed', 'true')
+    expect(qBtn('效果很好', turn2)).toBeNull()
+    const field = within(turn2).getByRole('textbox', { name: '补充说明' })
+    await user.type(field, '点了继续也不动')
+    await user.click(btn('一键提交', turn2))
+    expect(await screen.findByText(/反馈提交失败，请重试/)).toBeVisible()
+    expect(within(turn2).getByRole('group', { name: '反馈' })).toBeVisible()
+    expect(field).toHaveValue('点了继续也不动')
+    expect(btn('报错/卡顿', turn2)).toHaveAttribute('aria-pressed', 'true')
+
+    await user.keyboard('{Escape}')
+    expect(within(turn2).queryByRole('group', { name: '反馈' })).toBeNull()
+    expect(btn('反馈', turn2)).toHaveFocus()
+
+    fail = false
+    await user.click(btn('反馈', turn2))
+    expect(within(turn2).getByRole('textbox', { name: '补充说明' })).toHaveValue('点了继续也不动')
+    await user.click(btn('一键提交', turn2))
+    await waitFor(() =>
+      expect(sent).toEqual({
+        comment: '点了继续也不动',
+        error: '模型调用超时',
+        tags: ['error'],
+        turn: 2,
+      }),
+    )
+    expect(await within(turn2).findByRole('button', { name: '已反馈' })).toBeVisible()
+  })
+
   it('重新生成（409、运行禁用与 beforeSend 拦截）及审批浮层 409 与内嵌全周期', async () => {
     const user = userEvent.setup()
     let regenerated = ''
@@ -348,6 +454,7 @@ describe('ConversationRoute', () => {
     expect(await screen.findByText('只读 · 小王 的任务')).toBeVisible()
     expect(screen.queryByLabelText('输入消息')).toBeNull()
     const forkBtns = await screen.findAllByRole('button', { name: '从此处另开任务' })
+    expect(qBtn('反馈')).toBeNull()
     await user.dblClick(forkBtns[forkBtns.length - 1] as HTMLElement)
     await waitFor(() => expect(forked).toHaveBeenCalledWith(copy.id))
     expect([forkCalls, forkTurn]).toEqual([1, 2])

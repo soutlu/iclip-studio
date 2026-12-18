@@ -4508,6 +4508,61 @@
         "title": "FaceOut",
         "type": "object"
       },
+      "FeedbackIn": {
+        "additionalProperties": false,
+        "description": "对一轮回复的反馈。``turn`` 是第几轮，只用于展示；``tags`` 不能重复，「效果很好」不能与其他标签同时选；\n``comment`` 去掉首尾空白后为空视为没写；``tags`` 为空时必须写 ``comment``。``error`` 是失败轮次的错误信息。",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "tags": {
+            "items": {
+              "enum": [
+                "good",
+                "misunderstood",
+                "storyboard",
+                "error",
+                "suggestion"
+              ],
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "turn": {
+            "minimum": 1.0,
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "tags"
+        ],
+        "title": "FeedbackIn",
+        "type": "object"
+      },
       "FilmAspectRatioIn": {
         "additionalProperties": false,
         "description": "把整份工程的画幅改成 ``aspectRatio``：所有视频与机位图一起改。``filmVersion`` 是读到的工程文件\n版本号，对不上是 409；能写哪些画幅由后端按视频的档位查，不合规矩是 422。",
@@ -20508,6 +20563,76 @@
         "summary": "Set Conversation Completion",
         "tags": [
           "conversations"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/feedback/{prompt_id}": {
+      "put": {
+        "description": "对一轮回复提交反馈。``prompt_id`` 是这轮回复的触发消息编号；同一轮再提交覆盖原来的标签、说明、报错与\n轮次。\n\n只有对话属主可以提交：对话不存在或无权查看是 ``404``，看得见但不是属主是 ``403``；已删除的对话属主看不到，\n是 ``404``。",
+        "operationId": "put_feedback_conversations__conversation_id__feedback__prompt_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "prompt_id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Prompt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "agent:run"
+            ]
+          },
+          {
+            "BearerToken": [
+              "agent:run"
+            ]
+          }
+        ],
+        "summary": "Put Feedback",
+        "tags": [
+          "feedback"
         ]
       }
     },

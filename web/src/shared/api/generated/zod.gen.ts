@@ -1158,6 +1158,19 @@ export const zFaceOut = z.object({
 })
 
 /**
+ * FeedbackIn
+ *
+ * 对一轮回复的反馈。``turn`` 是第几轮，只用于展示；``tags`` 不能重复，「效果很好」不能与其他标签同时选；
+ * ``comment`` 去掉首尾空白后为空视为没写；``tags`` 为空时必须写 ``comment``。``error`` 是失败轮次的错误信息。
+ */
+export const zFeedbackIn = z.object({
+  comment: z.string().max(500).nullish(),
+  error: z.string().max(2000).nullish(),
+  tags: z.array(z.enum(['good', 'misunderstood', 'storyboard', 'error', 'suggestion'])),
+  turn: z.int().gte(1),
+})
+
+/**
  * FilmAspectRatioIn
  *
  * 把整份工程的画幅改成 ``aspectRatio``：所有视频与机位图一起改。``filmVersion`` 是读到的工程文件
@@ -5113,6 +5126,18 @@ export const zSetConversationCompletionConversationsConversationIdCompletionPutP
  */
 export const zSetConversationCompletionConversationsConversationIdCompletionPutResponse =
   zConversationEnvelope
+
+export const zPutFeedbackConversationsConversationIdFeedbackPromptIdPutBody = zFeedbackIn
+
+export const zPutFeedbackConversationsConversationIdFeedbackPromptIdPutPath = z.object({
+  conversation_id: z.uuid(),
+  prompt_id: z.string().min(1).max(128),
+})
+
+/**
+ * Successful Response
+ */
+export const zPutFeedbackConversationsConversationIdFeedbackPromptIdPutResponse = z.void()
 
 export const zReadConversationFilmConversationsConversationIdFilmGetPath = z.object({
   conversation_id: z.uuid(),

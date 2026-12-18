@@ -10,6 +10,8 @@ PLACEHOLDER_ENV = {
     "AUTH_SECRET": "openapi-dump-placeholder-secret-0123456789",
     "BUFFER_API_KEY": "openapi-dump-placeholder",
     "DATABASE_URL": "postgresql+asyncpg://placeholder:placeholder@127.0.0.1:5432/placeholder",
+    "FEISHU_FEEDBACK_SECRET": "openapi-dump-placeholder",
+    "FEISHU_FEEDBACK_WEBHOOK_URL": "https://placeholder.invalid/feishu-hook",
     "OSS_ACCESS_KEY_ID": "placeholder",
     "OSS_ACCESS_KEY_SECRET": "placeholder",
     "PRODUCT_CATALOG_DATABASE_URL": "postgresql+asyncpg://placeholder:placeholder@127.0.0.1:5432/placeholder",

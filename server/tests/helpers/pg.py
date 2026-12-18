@@ -31,6 +31,7 @@ APP_TABLES = (
     "iclip.group_video_models",
     "iclip.media_uploads",
     "iclip.tracking_events",
+    "iclip.conversation_feedback",
     "iclip.inspiration_videos",
     "iclip.references",
     "iclip.reference_videos",

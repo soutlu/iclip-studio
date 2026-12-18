@@ -77,6 +77,7 @@ type TurnOpts = {
   interactions?: ReadonlyMap<string, TranscriptInteraction>
   latest?: boolean
   onContinue?: () => void
+  onFeedback?: (promptId: string, body: unknown) => Promise<void>
   onRegenerate?: () => void
   toolTasks?: ReadonlyMap<string, TranscriptTask>
 }
@@ -86,6 +87,7 @@ const turnEl = (turn: TranscriptTurn, opts: TurnOpts = {}) => (
     interactions={opts.interactions ?? new Map()}
     latest={opts.latest}
     onContinue={opts.onContinue}
+    onFeedback={opts.onFeedback}
     onRegenerate={opts.onRegenerate}
     toolTasks={opts.toolTasks ?? new Map()}
     turn={turn}
@@ -351,5 +353,30 @@ describe('ConversationTurn', () => {
     expect(screen.queryByText('该轮未完成')).toBeNull()
     expect(qBtn('继续')).toBeNull()
     expect(qBtn('复制错误信息')).toBeNull()
+  })
+
+  it('反馈入口要有 triggerPromptId，刚展开按 Esc 收起；换了 triggerPromptId 后「已反馈」回到「反馈」', async () => {
+    const user = userEvent.setup()
+    const onFeedback = vi.fn<(promptId: string, body: unknown) => Promise<void>>()
+    onFeedback.mockResolvedValue(undefined)
+    const reply = turnOf([{ frameId: 'f1', kind: 'text', role: 'assistant', text: '好了' }])
+    const done = { ...reply, triggerPromptId: 'p1' }
+    const { rerender } = await renderTurn(reply, { latest: true, onFeedback })
+    expect(btn('复制')).toBeInTheDocument()
+    expect(qBtn('反馈')).toBeNull()
+
+    rerender(turnEl(done, { latest: true, onFeedback }))
+    await user.click(btn('反馈'))
+    expect(screen.getByRole('group', { name: '反馈' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: '反馈' })).toBeNull()
+    await user.click(btn('反馈'))
+    await user.click(btn('效果很好'))
+    expect(await screen.findByRole('button', { name: '已反馈' })).toBeInTheDocument()
+    expect(onFeedback).toHaveBeenCalledWith('p1', { tags: ['good'], turn: 1 })
+
+    rerender(turnEl({ ...done, triggerPromptId: 'p2' }, { latest: true, onFeedback }))
+    expect(btn('反馈')).toHaveAttribute('aria-expanded', 'false')
+    expect(qBtn('已反馈')).toBeNull()
   })
 })

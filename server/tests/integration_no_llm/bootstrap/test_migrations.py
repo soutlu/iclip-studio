@@ -11,6 +11,7 @@ from sqlalchemy import Column, MetaData, inspect, text
 
 from iclip.domains.collections.infra_sql import metadata_obj as collections_metadata
 from iclip.domains.conversations.infra_sql import metadata_obj as conversations_metadata
+from iclip.domains.feedback.infra_sql import metadata_obj as feedback_metadata
 from iclip.domains.generation.infra_sql import generation_jobs_table
 from iclip.domains.generation.infra_sql import metadata_obj as generation_metadata
 from iclip.domains.identity.infra_sql import DB_SCHEMA, Base
@@ -40,6 +41,7 @@ _MODULE_METADATA: tuple[MetaData, ...] = (
     uploads_metadata,
     mcp_endpoint_metadata,
     publishing_metadata,
+    feedback_metadata,
 )
 
 

@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type { UserModelGroupIn, UserPatchIn } from '@/shared/api/generated/types.gen'
-import { zConversationIn } from '@/shared/api/generated/zod.gen'
+import { zConversationIn, zFeedbackIn } from '@/shared/api/generated/zod.gen'
 import { PERMISSION } from '@/shared/auth/permissions'
 import { agentConfigHandlers, mockMcpServerUsage, mockModelUsage } from './agent-config'
 import { agentPreviewHandlers, mockAgentPreview } from './agent-previews'
@@ -373,6 +373,11 @@ export const handlers = [
     const body = (await request.json()) as { title: string }
     Object.assign(conversation, { title: body.title, updatedAt: new Date().toISOString() })
     return HttpResponse.json({ conversation })
+  }),
+
+  http.put('*/api/conversations/:conversationId/feedback/:promptId', async ({ request }) => {
+    zFeedbackIn.parse(await request.json())
+    return new HttpResponse(null, { status: 204 })
   }),
 
   http.get('*/api/conversations/:conversationId', ({ params }) => {

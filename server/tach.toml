@@ -123,6 +123,11 @@ depends_on = [
 path = "iclip.domains.tracking"
 depends_on = ["iclip.common", "iclip.domains.identity"]
 
+# 对话反馈：读对话的权限与推送卡片上的显示名、对话标题都是端口，由组合根接到 conversations 与 identity 上。
+[[modules]]
+path = "iclip.domains.feedback"
+depends_on = ["iclip.common", "iclip.domains.identity"]
+
 [[modules]]
 path = "iclip.domains.uploads"
 depends_on = [
@@ -222,6 +227,7 @@ depends_on = [
     "iclip.domains.references",
     "iclip.domains.tagging",
     "iclip.domains.tracking",
+    "iclip.domains.feedback",
     "iclip.domains.skills",
     "iclip.domains.model_providers",
     "iclip.domains.mcp_servers",

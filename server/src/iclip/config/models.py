@@ -111,6 +111,11 @@ class TikHubEnv(EnvSettings):
     api_key: RequiredEnv = Field(validation_alias="TIKHUB_API_KEY")
 
 
+class FeishuFeedbackEnv(EnvSettings):
+    webhook_url: RequiredEnv = Field(validation_alias="FEISHU_FEEDBACK_WEBHOOK_URL")
+    secret: RequiredEnv = Field(validation_alias="FEISHU_FEEDBACK_SECRET")
+
+
 class RuntimeInternalEnv(EnvSettings):
     token: RequiredEnv = Field(validation_alias="RUNTIME_INTERNAL_TOKEN")
 
@@ -346,6 +351,11 @@ class TikHubSection(ConfigSection):
     密钥取自环境变量 ``TIKHUB_API_KEY``。"""
 
 
+class FeishuFeedbackSection(ConfigSection):
+    """配置此段即把对话里的问题反馈推送到飞书群；Webhook 地址与签名密钥取自环境变量
+    ``FEISHU_FEEDBACK_WEBHOOK_URL``、``FEISHU_FEEDBACK_SECRET``。"""
+
+
 class FinalCutSection(ConfigSection):
     render_url: NonEmptyText | None = None
     preview_origin: NonEmptyText | None = None
@@ -396,6 +406,7 @@ class RuntimeConfig(BaseSettings):
     catalog_style: CatalogStyleSection | None = None
     buffer: BufferSection | None = None
     tikhub: TikHubSection | None = None
+    feishu_feedback: FeishuFeedbackSection | None = None
     final_cut: FinalCutSection = FinalCutSection()
     model_groups: dict[str, ModelGroupSection] | None = None
     runtime: RuntimeServiceSection
@@ -581,6 +592,12 @@ class ResolvedTikHub:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedFeishuFeedback:
+    webhook_url: str
+    secret: str
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedFinalCutRender:
     url: str
 
@@ -609,6 +626,7 @@ class ResolvedSettings:
     catalog_style: ResolvedCatalogStyle | None
     buffer: ResolvedBuffer | None
     tikhub: ResolvedTikHub | None
+    feishu_feedback: ResolvedFeishuFeedback | None
     final_cut_render: ResolvedFinalCutRender | None
     final_cut_preview_origin: str | None
     runtime_internal_token: str
@@ -867,6 +885,11 @@ def _resolve_final_cut_render(
     return ResolvedFinalCutRender(url=render_url)
 
 
+def _resolve_feishu_feedback() -> ResolvedFeishuFeedback:
+    env = _from_env(FeishuFeedbackEnv)
+    return ResolvedFeishuFeedback(webhook_url=env.webhook_url, secret=env.secret)
+
+
 def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
     _reject_moved_env()
     core = _from_env(CoreEnv)
@@ -910,6 +933,7 @@ def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
         tikhub=None
         if config.tikhub is None
         else ResolvedTikHub(api_key=_from_env(TikHubEnv).api_key),
+        feishu_feedback=None if config.feishu_feedback is None else _resolve_feishu_feedback(),
         final_cut_render=_resolve_final_cut_render(
             config.final_cut.render_url,
             object_store_on=object_store is not None,
