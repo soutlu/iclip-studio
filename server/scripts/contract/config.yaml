@@ -1,5 +1,9 @@
 # OpenAPI 合同导出（scripts/dump_openapi.py）使用的占位配置：启用全部可选段以导出完整路由；真实配置不入库。
 # 服务地址、名称与功能开关均在此维护，配置对应段或字段即启用相应功能；.env 仅存放敏感凭证。
+# 新增配置段时放进对应的分组：基础、外部服务（地址与账号）、功能（开关与参数）。
+
+# ===== 基础 =====
+
 app:
   name: iclip-studio
 
@@ -10,6 +14,15 @@ security:
   session_lifetime_seconds: 604800
   cookie_secure: false
   cors_allow_origins: []
+
+ops:
+  log_level: INFO
+
+# ===== 外部服务 =====
+
+# 运行时服务地址（必填）；鉴权密钥取自 .env 的 RUNTIME_APP_KEY。
+runtime:
+  url: https://placeholder.invalid/runtime
 
 # 配置此段即挂载 /auth/sso/* 路由。
 sso:
@@ -26,6 +39,29 @@ object_store:
   endpoint: https://placeholder.invalid
   public_url_base: https://placeholder.invalid/public
   internal_endpoint: https://placeholder-internal.invalid # 可选；同地域内网读写地址，仅填写 scheme 与 host
+
+# 配置此段即启用产品资料库查询（爆款视频按款号降级）；须在 .env 中设置只读连接串 PRODUCT_CATALOG_DATABASE_URL。
+product_catalog: {}
+
+# 配置此段即启用按款号查商品图（输入框「+」里选商品图），url 填商品图接口的完整地址；须同时配置 object_store 段。
+# 配置后提交需求单时按这款的颜色校验商品颜色。
+catalog_images:
+  url: https://placeholder.invalid/catalog-images
+
+# 配置此段即启用按款号查品牌与 CT，url 填款号资料接口的完整地址。
+catalog_style:
+  url: https://placeholder.invalid/catalog-style
+
+# 配置此段即每小时从 Buffer 读取近 30 天已发布帖子的数据并存为每日快照；须在 .env 中设置 BUFFER_API_KEY。
+# 同时配置了 object_store 时，管理员可把验收通过的交付视频经 Buffer 发布到 TikTok。
+buffer:
+  organization_id: placeholder-organization # Buffer 的组织 id
+
+# 配置此段即经 TikHub 把需求单参考链接里的 TikTok、Instagram 视频转存到对象存储；须同时配置 object_store 段，
+# 并在 .env 中设置 TIKHUB_API_KEY。未配置时这些链接按普通链接保存。
+tikhub: {}
+
+# ===== 功能 =====
 
 # 配置此段即启用媒体生成路由与后台队列；须同时配置 object_store，并在 .env 中设置视频网关密钥 VIDEO_API_KEY
 # （出片、编辑、衔接、样片转出与视频超分共用）。
@@ -100,6 +136,13 @@ model_groups:
     music_api_key_env: QWEN_MUSIC_API_KEY
     speech_api_key_env: QWEN_SPEECH_API_KEY
 
+# 配置此段即启用 final-cut 编辑器的成片导出与预览。
+final_cut:
+  # 配置后即启用成片导出（转发至该地址的渲染服务）；须同时配置 object_store 与 media_generation。
+  render_url: https://placeholder.invalid/render
+  # 配置 final-cut 独立预览域名（格式 http(s)://主机[:端口]，不含路径）；未配置时编辑器预览无法加载。
+  preview_origin: https://preview.placeholder.invalid
+
 # 配置此段即启用视频拆解（video_breakdown 与参考视频后台拆解）及资料库 AI 打标；须同时配置 object_store 段
 # 且 PATH 中存在 ffmpeg，并在管理后台启用对应固定模型（拆解用阿里云百炼的模型，打标用火山方舟的模型）。
 # breakdown_concurrency 为单进程参考视频拆解并发数（多进程按进程数倍增；省略时硬件 4、软件 2）。
@@ -108,37 +151,3 @@ iclip_studio: {}
 # 配置此段即向运行时 shot_video 插件开放抽帧与生图内部接口；须同时启用 media_generation、object_store
 # 且 PATH 中存在 ffmpeg（出图重试策略位于运行时配置 plugins.config.shot_video）。
 shot_video: {}
-
-# 配置此段即启用产品资料库查询（爆款视频按款号降级）；须在 .env 中设置只读连接串 PRODUCT_CATALOG_DATABASE_URL。
-product_catalog: {}
-
-# 配置此段即启用按款号查商品图（输入框「+」里选商品图），url 填商品图接口的完整地址；须同时配置 object_store 段。
-# 配置后提交需求单时按这款的颜色校验商品颜色。
-catalog_images:
-  url: https://placeholder.invalid/catalog-images
-
-# 配置此段即启用按款号查品牌与 CT，url 填款号资料接口的完整地址。
-catalog_style:
-  url: https://placeholder.invalid/catalog-style
-
-# 配置此段即每小时从 Buffer 读取近 30 天已发布帖子的数据并存为每日快照；须在 .env 中设置 BUFFER_API_KEY。
-# 同时配置了 object_store 时，管理员可把验收通过的交付视频经 Buffer 发布到 TikTok。
-buffer:
-  organization_id: placeholder-organization # Buffer 的组织 id
-
-# 配置此段即经 TikHub 把需求单参考链接里的 TikTok、Instagram 视频转存到对象存储；须同时配置 object_store 段，
-# 并在 .env 中设置 TIKHUB_API_KEY。未配置时这些链接按普通链接保存。
-tikhub: {}
-
-final_cut:
-  # 配置后即启用成片导出（转发至该地址的渲染服务）；须同时配置 object_store 与 media_generation。
-  render_url: https://placeholder.invalid/render
-  # 配置 final-cut 独立预览域名（格式 http(s)://主机[:端口]，不含路径）；未配置时编辑器预览无法加载。
-  preview_origin: https://preview.placeholder.invalid
-
-# 运行时服务地址（必填）；鉴权密钥取自 .env 的 RUNTIME_APP_KEY。
-runtime:
-  url: https://placeholder.invalid/runtime
-
-ops:
-  log_level: INFO
