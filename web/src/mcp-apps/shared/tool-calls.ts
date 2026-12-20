@@ -3,15 +3,15 @@ import type { z } from 'zod'
 
 /** 卡片能调用的工具；出卡工具只给模型调用，卡片刷新走对应的视图工具。 */
 type CardTool =
-  | 'app_get_drafts_view'
-  | 'app_list_tasks_view'
-  | 'app_get_task_view'
-  | 'lookup_style'
-  | 'update_task_draft'
-  | 'delete_task_draft'
-  | 'submit_task_drafts'
-  | 'accept_task'
-  | 'request_task_changes'
+  | 'app_get_video_task_drafts_view'
+  | 'app_list_video_tasks_view'
+  | 'app_get_video_task_view'
+  | 'lookup_video_task_style'
+  | 'update_video_task_draft'
+  | 'delete_video_task_draft'
+  | 'submit_video_task_drafts'
+  | 'accept_video_task'
+  | 'request_video_task_changes'
 
 type CallResult = Awaited<ReturnType<App['callServerTool']>>
 

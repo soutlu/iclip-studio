@@ -51,7 +51,7 @@ const SOURCE: CardSource<TaskListView> = {
       ...(limit === undefined ? {} : { limit }),
     }
   },
-  viewTool: 'app_list_tasks_view',
+  viewTool: 'app_list_video_tasks_view',
 }
 
 /** 需求查询卡：按四种状态筛选已提交的需求单，行内展开详情与验收。 */
@@ -84,7 +84,7 @@ function TaskListBoard({ initial, status }: { initial: TaskListView; status: Sta
     setFailure(null)
     const result = await callCardTool(
       app,
-      'app_list_tasks_view',
+      'app_list_video_tasks_view',
       { status: next, ...(from === null ? {} : { cursor: from }) },
       taskListViewSchema,
     )

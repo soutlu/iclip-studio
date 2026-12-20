@@ -61,7 +61,7 @@ test.describe(() => {
     const card = await openCard(page, {
       card: 'drafts',
       respond: (name) =>
-        name === 'submit_task_drafts'
+        name === 'submit_video_task_drafts'
           ? textResult({
               tasks: [
                 { number: 1205, stage: 'submitted', stage_label: '待认领', status: 'submitted' },
@@ -73,6 +73,8 @@ test.describe(() => {
 
     await expect
       .poll(async () => (await hostLog(page)).rejected)
-      .toEqual([{ name: 'submit_task_drafts', reason: expect.stringContaining('tasks[0].title') }])
+      .toEqual([
+        { name: 'submit_video_task_drafts', reason: expect.stringContaining('tasks[0].title') },
+      ])
   })
 })

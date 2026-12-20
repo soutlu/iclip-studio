@@ -73,7 +73,12 @@ export function DraftEditor({ blocked, draft, onBusyChange, onCancel, onSaved }:
   }
 
   const fetchStyle = async (styleNo: string) => {
-    const found = await callCardTool(app, 'lookup_style', { style_no: styleNo }, styleOutSchema)
+    const found = await callCardTool(
+      app,
+      'lookup_video_task_style',
+      { style_no: styleNo },
+      styleOutSchema,
+    )
     if (!found.ok) {
       setChoices((current) => ({
         ...current,
@@ -115,7 +120,7 @@ export function DraftEditor({ blocked, draft, onBusyChange, onCancel, onSaved }:
     setFailure(null)
     const result = await callCardTool(
       app,
-      'update_task_draft',
+      'update_video_task_draft',
       { changes, number: draft.number },
       draftUpdatedSchema,
     )

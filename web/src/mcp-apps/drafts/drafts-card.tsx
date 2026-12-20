@@ -17,7 +17,7 @@ const SOURCE: CardSource<DraftsView> = {
     const numbers = numbersIn(structured) ?? numbersIn(input)
     return numbers === undefined ? {} : { numbers }
   },
-  viewTool: 'app_get_drafts_view',
+  viewTool: 'app_get_video_task_drafts_view',
 }
 
 /** 需求草稿卡：核对、原位修改、删除草稿，勾选后一次提交。 */
@@ -52,7 +52,12 @@ function DraftsBoard({ initial }: { initial: DraftView[] }) {
 
   /** 重新取这几张，按编号替换，返回是否取到；取不到时在卡片上说明，免得照着旧内容再操作。 */
   const refresh = async (numbers: number[]) => {
-    const loaded = await callCardTool(app, 'app_get_drafts_view', { numbers }, draftsViewSchema)
+    const loaded = await callCardTool(
+      app,
+      'app_get_video_task_drafts_view',
+      { numbers },
+      draftsViewSchema,
+    )
     setStale(loaded.ok ? null : loaded.message)
     if (!loaded.ok) return false
     const fresh = new Map(loaded.data.drafts.map((draft) => [draft.number, draft]))
@@ -74,7 +79,7 @@ function DraftsBoard({ initial }: { initial: DraftView[] }) {
     setRejection(null)
     const result = await callCardTool(
       app,
-      'submit_task_drafts',
+      'submit_video_task_drafts',
       { numbers: picked },
       submittedSchema,
     )

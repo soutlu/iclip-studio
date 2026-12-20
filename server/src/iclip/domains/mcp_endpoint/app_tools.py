@@ -22,15 +22,15 @@ _APP_ONLY: Final[dict[str, Any]] = {"ui": {"visibility": ["app"]}}
 
 def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> None:
     @server.tool(meta=_APP_ONLY)
-    async def app_get_drafts_view(
+    async def app_get_video_task_drafts_view(
         numbers: Numbers | None = None,
         cursor: str | None = None,
     ) -> Annotated[CallToolResult, DraftsView]:
         """仅供卡片界面调用：取需求草稿卡要呈现的完整数据。
 
-        参数同 get_task_drafts：numbers 可选，1～20 个不重复的需求单编号，按给的顺序返回这几张，其中已提交的单
-        如实返回，不分页；cursor 可选，是上一页返回的翻页游标。都不传时返回当前账号尚未提交草稿的第一页，
-        numbers 与 cursor 不能同时传。"""
+        参数同 get_video_task_drafts：numbers 可选，1～20 个不重复的需求单编号，按给的顺序返回这几张，其中已
+        提交的单如实返回，不分页；cursor 可选，是上一页返回的翻页游标。都不传时返回当前账号尚未提交草稿的
+        第一页，numbers 与 cursor 不能同时传。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -41,14 +41,15 @@ def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> N
         return await answer(run())
 
     @server.tool(meta=_APP_ONLY)
-    async def app_list_tasks_view(
+    async def app_list_video_tasks_view(
         status: StatusFilter = "all",
         cursor: str | None = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskListView]:
         """仅供卡片界面调用：取需求查询卡要呈现的一页已提交需求单。
 
-        参数同 list_tasks：status 按主状态筛选，cursor 是上一页返回的翻页游标，limit 是每页条数（1～50，默认 20）。"""
+        参数同 list_video_tasks：status 按主状态筛选，cursor 是上一页返回的翻页游标，limit 是每页条数
+        （1～50，默认 20）。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -58,10 +59,10 @@ def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> N
         return await answer(run())
 
     @server.tool(meta=_APP_ONLY)
-    async def app_get_task_view(number: int) -> Annotated[CallToolResult, TaskDetailView]:
+    async def app_get_video_task_view(number: int) -> Annotated[CallToolResult, TaskDetailView]:
         """仅供卡片界面调用：取需求详情及验收反馈卡要呈现的一张已提交需求单。
 
-        参数 number：需求单编号，不带 # 的整数；给的是草稿编号时报错，同 get_task。"""
+        参数 number：需求单编号，不带 # 的整数；给的是草稿编号时报错，同 get_video_task。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")

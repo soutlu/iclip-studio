@@ -8,7 +8,7 @@ const SOURCE: CardSource<TaskDetailView> = {
   name: 'video-tasks-task-review',
   schema: taskDetailViewSchema,
   viewArgs: (structured, input) => ({ number: numberIn(structured) ?? numberIn(input) }),
-  viewTool: 'app_get_task_view',
+  viewTool: 'app_get_video_task_view',
 }
 
 /** 需求详情及验收反馈卡：一张需求单的交付各版与验收，以及下单内容。 */

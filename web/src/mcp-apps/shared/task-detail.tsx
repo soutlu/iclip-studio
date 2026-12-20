@@ -81,7 +81,12 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
 
   /** 重新取详情，返回是否取到。 */
   const refresh = async (): Promise<boolean> => {
-    const loaded = await callCardTool(app, 'app_get_task_view', { number }, taskDetailViewSchema)
+    const loaded = await callCardTool(
+      app,
+      'app_get_video_task_view',
+      { number },
+      taskDetailViewSchema,
+    )
     if (loaded.ok) onRefreshed(loaded.data)
     return loaded.ok
   }
@@ -95,7 +100,7 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
         : { expected_version: version, feedback, number }
     const result = await callCardTool(
       app,
-      kind === 'accept' ? 'accept_task' : 'request_task_changes',
+      kind === 'accept' ? 'accept_video_task' : 'request_video_task_changes',
       args,
       resolvedSchema,
     )

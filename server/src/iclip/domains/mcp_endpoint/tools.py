@@ -70,13 +70,13 @@ _DESCRIPTION: Final = (
 )
 _INSTRUCTIONS: Final = """本服务由 AI设计中心-视频制作部提供，用于向视频制作部提报和管理当前账号的商品视频需求单，区别于飞书待办任务，也不直接在对话中生成视频文件。
 
-1. 商品查询：使用 lookup_style 查询商品款号对应的品牌、CT 编码及可选颜色。颜色存在歧义时先向用户确认，不猜测补填。只有用户明确表示不限颜色时，才能填写「不限颜色」。
+1. 商品查询：使用 lookup_video_task_style 查询商品款号对应的品牌、CT 编码及可选颜色。颜色存在歧义时先向用户确认，不猜测补填。只有用户明确表示不限颜色时，才能填写「不限颜色」。
 
-2. 起草需求：先收齐商品款号与颜色、交付类型、期望交付日、需求描述，调用 create_task_drafts 创建草稿。必填项缺失时集中追问。多款商品属于同一个视频需求时放在同一张草稿中，分别制作独立视频时创建多张草稿。创建结果不明时先用 get_task_drafts 查询，不重复创建。
+2. 起草需求：先收齐商品款号与颜色、交付类型、期望交付日、需求描述，调用 create_video_task_drafts 创建草稿。必填项缺失时集中追问。多款商品属于同一个视频需求时放在同一张草稿中，分别制作独立视频时创建多张草稿。创建结果不明时先用 get_video_task_drafts 查询，不重复创建。
 
-3. 草稿的查看、修改与提交：使用 get_task_drafts 查看尚未提交的草稿；使用 update_task_draft 修改草稿，只传需要变更的字段；使用 delete_task_draft 删除用户明确要求移除的草稿。经用户核对并明确确认后，再调用 submit_task_drafts 正式提交至视频制作部待认领。
+3. 草稿的查看、修改与提交：使用 get_video_task_drafts 查看尚未提交的草稿；使用 update_video_task_draft 修改草稿，只传需要变更的字段；使用 delete_video_task_draft 删除用户明确要求移除的草稿。经用户核对并明确确认后，再调用 submit_video_task_drafts 正式提交至视频制作部待认领。
 
-4. 正式需求单的查询与验收：已提交的需求单使用 list_tasks 查询列表及制作进度，使用 get_task 按编号查看单张详情及历次交付记录，这两个工具不含草稿。已交付的需求单经用户确认后，使用 accept_task 验收通过，或使用 request_task_changes 提交修改意见。
+4. 正式需求单的查询与验收：已提交的需求单使用 list_video_tasks 查询列表及制作进度，使用 get_video_task 按编号查看单张详情及历次交付记录，这两个工具不含草稿。已交付的需求单经用户确认后，使用 accept_video_task 验收通过，或使用 request_video_task_changes 提交修改意见。
 
 5. 交付版本：验收和提修改意见使用用户实际查看过的交付版本号。提示交付内容已更新时，重新查询并等待用户确认，不自动操作其他版本。
 
@@ -105,17 +105,18 @@ def build_mcp_server(
     apps = Apps()
     add_card_pages(apps, ui_dir, media_origins)
 
-    @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY)
-    async def create_task_drafts(
+    @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY, title="创建视频需求草稿")
+    async def create_video_task_drafts(
         drafts: Annotated[list[DraftIn], Field(min_length=1, max_length=MAX_BATCH)],
     ) -> Annotated[CallToolResult, DraftsCreated]:
         """为当前账号创建需求单草稿，草稿尚未提交给视频制作部。收齐必填信息后调用，必填项缺失时先向用户
-        追问；正式提交另用 submit_task_drafts。创建结果不明（如超时）时先用 get_task_drafts 查询，不要重新创建。
+        追问；正式提交另用 submit_video_task_drafts。创建结果不明（如超时）时先用 get_video_task_drafts
+        查询，不要重新创建。
 
         参数 drafts：1～20 张草稿，每张：
         - products：必填，1～20 款商品，同一张草稿里款号不能重复。每款给 style_no（款号，系统去掉首尾空格
-          并转为大写）和 color（颜色，须是 lookup_style 查到的这款的颜色之一，不分大小写；用户明确表示不限
-          颜色时填「不限颜色」）。
+          并转为大写）和 color（颜色，须是 lookup_video_task_style 查到的这款的颜色之一，不分大小写；用户
+          明确表示不限颜色时填「不限颜色」）。
         - delivery_type：必填，交付类型，可选「成片」「素材」「混剪」「二次剪辑」。
         - deadline：必填，期望交付日，格式 YYYY-MM-DD，不能早于 UTC+8 的今天。
         - description：必填，需求描述，最长 4000 个字符。
@@ -149,8 +150,8 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY)
-    async def get_task_drafts(
+    @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY, title="查看视频需求草稿")
+    async def get_video_task_drafts(
         numbers: Numbers | None = None,
         cursor: str | None = None,
     ) -> Annotated[CallToolResult, DraftsOut]:
@@ -184,13 +185,14 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @apps.tool(resource_uri=TASK_LIST_CARD, visibility=_CARD_VISIBILITY)
-    async def list_tasks(
+    @apps.tool(resource_uri=TASK_LIST_CARD, visibility=_CARD_VISIBILITY, title="查询视频需求单列表")
+    async def list_video_tasks(
         status: StatusFilter = "all",
         cursor: str | None = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskList]:
-        """列出当前账号已提交的需求单及制作进度，不含草稿（草稿用 get_task_drafts 查看），按编号从新到旧。
+        """列出当前账号已提交的需求单及制作进度，不含草稿（草稿用 get_video_task_drafts 查看），按编号从新
+        到旧。
 
         参数：
         - status：按主状态筛选，默认 all。可选 all（全部）、submitted（待认领）、producing（进行中，含待修改、
@@ -217,10 +219,12 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @apps.tool(resource_uri=TASK_REVIEW_CARD, visibility=_CARD_VISIBILITY)
-    async def get_task(number: int) -> Annotated[CallToolResult, TaskDetail]:
+    @apps.tool(
+        resource_uri=TASK_REVIEW_CARD, visibility=_CARD_VISIBILITY, title="查看视频需求单详情"
+    )
+    async def get_video_task(number: int) -> Annotated[CallToolResult, TaskDetail]:
         """按编号查看当前账号的一张已提交需求单的详情与历次交付记录。草稿不在这里查看，给的是草稿编号时
-        报错，请改用 get_task_drafts。
+        报错，请改用 get_video_task_drafts。
 
         参数 number：需求单编号，不带 # 的整数。
 
@@ -252,8 +256,8 @@ def build_mcp_server(
         extensions=[apps],
     )
 
-    @server.tool(meta=_SHARED)
-    async def lookup_style(style_no: str) -> Annotated[CallToolResult, StyleOut]:
+    @server.tool(title="查询商品款号与可选颜色", meta=_SHARED)
+    async def lookup_video_task_style(style_no: str) -> Annotated[CallToolResult, StyleOut]:
         """查询一款商品在商品库里的品牌、CT 编码与全部可选颜色，起草或修改草稿前用它确认颜色。
 
         参数 style_no：商品款号，系统去掉首尾空格并转为大写后查询。
@@ -274,17 +278,17 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(meta=_SHARED)
-    async def update_task_draft(
+    @server.tool(title="修改视频需求草稿", meta=_SHARED)
+    async def update_video_task_draft(
         number: int, changes: DraftChanges
     ) -> Annotated[CallToolResult, DraftUpdated]:
         """修改当前账号的一张草稿，只传需要变更的字段。
 
         参数：
         - number：草稿编号，不带 # 的整数。
-        - changes：要修改的字段，至少一项，取值规则同 create_task_drafts 的草稿字段；没传的字段保持原值。
-          platform 或 duration_seconds 传 null 表示清空，reference_urls 传 [] 表示清空。传 products 时整体
-          替换商品列表，款号相同的商品保留已上传的产品图。
+        - changes：要修改的字段，至少一项，取值规则同 create_video_task_drafts 的草稿字段；没传的字段保持
+          原值。platform 或 duration_seconds 传 null 表示清空，reference_urls 传 [] 表示清空。传 products 时
+          整体替换商品列表，款号相同的商品保留已上传的产品图。
 
         修改时不检查内容是否齐全，颜色与齐全在提交时检查。
 
@@ -316,8 +320,8 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(meta=_SHARED)
-    async def delete_task_draft(number: int) -> Annotated[CallToolResult, DraftDeleted]:
+    @server.tool(title="删除视频需求草稿", meta=_SHARED)
+    async def delete_video_task_draft(number: int) -> Annotated[CallToolResult, DraftDeleted]:
         """删除当前账号的一张未提交草稿，删除后不能恢复。仅在用户明确要求删除这张草稿时调用。
 
         参数 number：草稿编号，不带 # 的整数。已提交的需求单不能删除。
@@ -332,8 +336,10 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(meta=_SHARED)
-    async def submit_task_drafts(numbers: Numbers) -> Annotated[CallToolResult, TasksSubmitted]:
+    @server.tool(title="提交视频需求单", meta=_SHARED)
+    async def submit_video_task_drafts(
+        numbers: Numbers,
+    ) -> Annotated[CallToolResult, TasksSubmitted]:
         """把当前账号的草稿正式提交给视频制作部，提交后状态为「待认领」，等待制作人认领，不能再修改或删除。
         仅在用户核对草稿内容并明确确认提交后调用。
 
@@ -352,8 +358,8 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(meta=_SHARED)
-    async def accept_task(
+    @server.tool(title="验收通过视频需求单", meta=_SHARED)
+    async def accept_video_task(
         number: int, expected_version: int
     ) -> Annotated[CallToolResult, DeliveryResolved]:
         """验收通过一张已交付需求单的待验收版本，验收后状态为「已验收」，不能撤销。仅在用户查看交付内容并
@@ -361,8 +367,8 @@ def build_mcp_server(
 
         参数：
         - number：需求单编号，不带 # 的整数。
-        - expected_version：用户查看过的交付版本号，即 get_task 或 list_tasks 返回的 version。待验收的已不是
-          这一版时报错并提示最新版本号，这时重新查询并等待用户确认，不自动改用其他版本。
+        - expected_version：用户查看过的交付版本号，即 get_video_task 或 list_video_tasks 返回的 version。
+          待验收的已不是这一版时报错并提示最新版本号，这时重新查询并等待用户确认，不自动改用其他版本。
 
         返回编号（number）、验收的版本号（version）、状态（status、stage、stage_label）与 outcome（固定为
         accepted）。"""
@@ -375,8 +381,8 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(meta=_SHARED)
-    async def request_task_changes(
+    @server.tool(title="提交视频修改意见", meta=_SHARED)
+    async def request_video_task_changes(
         number: int, expected_version: int, feedback: str
     ) -> Annotated[CallToolResult, DeliveryResolved]:
         """对一张已交付需求单的待验收版本提修改意见，需求单回到「进行中」（细分状态「待修改」），由制作人修改
@@ -384,7 +390,7 @@ def build_mcp_server(
 
         参数：
         - number：需求单编号，不带 # 的整数。
-        - expected_version：用户查看过的交付版本号，规则同 accept_task。
+        - expected_version：用户查看过的交付版本号，规则同 accept_video_task。
         - feedback：修改意见，最长 2000 个字。
 
         返回编号（number）、提意见的版本号（version）、状态（status、stage、stage_label）与 outcome（固定为

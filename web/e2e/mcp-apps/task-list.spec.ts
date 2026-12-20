@@ -47,7 +47,7 @@ test('切换筛选查询失败时，仍选中原来那一项，列表不变并�
   const card = await openCard(page, {
     card: 'task-list',
     respond: (name, args) =>
-      name === 'app_list_tasks_view' && args['status'] === 'accepted'
+      name === 'app_list_video_tasks_view' && args['status'] === 'accepted'
         ? errorResult('服务暂时不可用')
         : null,
   })
@@ -62,7 +62,7 @@ test('切换筛选查询失败时，仍选中原来那一项，列表不变并�
   )
   await expect(card.getByRole('button', { name: '加载更多' })).toBeVisible()
   expect(await callsOf(page)).toEqual([
-    { arguments: { status: 'accepted' }, name: 'app_list_tasks_view' },
+    { arguments: { status: 'accepted' }, name: 'app_list_video_tasks_view' },
   ])
 })
 
@@ -76,7 +76,7 @@ test('按待认领出卡时四格都不选中；视图过期时按调用参数�
   await expect(row(card, 1112)).toBeVisible()
   await expect(card.getByRole('radio', { checked: true })).toHaveCount(0)
   expect(await callsOf(page)).toEqual([
-    { arguments: { status: 'submitted' }, name: 'app_list_tasks_view' },
+    { arguments: { status: 'submitted' }, name: 'app_list_video_tasks_view' },
   ])
 })
 
@@ -84,7 +84,7 @@ test('加载更多带游标续查，结果接在后面', async ({ page }) => {
   const card = await openCard(page, {
     card: 'task-list',
     respond: (name, args) =>
-      name === 'app_list_tasks_view' && args['cursor'] !== undefined
+      name === 'app_list_video_tasks_view' && args['cursor'] !== undefined
         ? textResult({
             account: '张三',
             generated_at: new Date().toISOString(),
@@ -103,7 +103,7 @@ test('加载更多带游标续查，结果接在后面', async ({ page }) => {
   await expect(row(card, 1001)).toBeVisible()
   await expect(card.getByRole('button', { name: '加载更多' })).toBeHidden()
   expect(await callsOf(page)).toEqual([
-    { arguments: { cursor: LIST.next_cursor, status: 'all' }, name: 'app_list_tasks_view' },
+    { arguments: { cursor: LIST.next_cursor, status: 'all' }, name: 'app_list_video_tasks_view' },
   ])
 })
 
@@ -112,8 +112,8 @@ test('点开一行才取详情；在行内验收后刷新详情与这一行的�
   const card = await openCard(page, {
     card: 'task-list',
     respond: (name, args) => {
-      if (name === 'accept_task') accepted = true
-      if (name !== 'app_get_task_view' || !accepted) return null
+      if (name === 'accept_video_task') accepted = true
+      if (name !== 'app_get_video_task_view' || !accepted) return null
       return textResult({
         ...DETAIL,
         deliveries: (DETAIL['deliveries'] as { version: number }[]).map((each) =>
@@ -140,9 +140,9 @@ test('点开一行才取详情；在行内验收后刷新详情与这一行的�
   await expect(delivered.getByRole('button', { name: '验收通过' })).toBeHidden()
   const log = await hostLog(page)
   expect(log.calls).toEqual([
-    { arguments: { number: 1108 }, name: 'app_get_task_view' },
-    { arguments: { expected_version: 2, number: 1108 }, name: 'accept_task' },
-    { arguments: { number: 1108 }, name: 'app_get_task_view' },
+    { arguments: { number: 1108 }, name: 'app_get_video_task_view' },
+    { arguments: { expected_version: 2, number: 1108 }, name: 'accept_video_task' },
+    { arguments: { number: 1108 }, name: 'app_get_video_task_view' },
   ])
   expect(log.contexts).toEqual(['用户在卡片上完成了以下操作：\n#1108 第 2 版已验收'])
 })

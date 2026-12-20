@@ -35,7 +35,7 @@ export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRo
     setDetail({ kind: 'loading' })
     const loaded = await callCardTool(
       app,
-      'app_get_task_view',
+      'app_get_video_task_view',
       { number: row.number },
       taskDetailViewSchema,
     )

@@ -28,10 +28,10 @@ from tests.helpers.mcp_endpoint import (
 from tests.helpers.pg import connected
 
 
-async def _list_tasks(
+async def _list_video_tasks(
     client: httpx.AsyncClient, token: str, *, modern: bool = False
 ) -> httpx.Response:
-    return await call_tool(client, token, "list_tasks", {}, modern=modern)
+    return await call_tool(client, token, "list_video_tasks", {}, modern=modern)
 
 
 async def _deactivate(pg_url: str, user_id: str) -> None:
@@ -134,7 +134,9 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
         assert initialized.json()["result"]["serverInfo"]["name"] == "video-tasks"
 
         for modern in (False, True):
-            listed = answered(await _list_tasks(client, granted["access_token"], modern=modern))
+            listed = answered(
+                await _list_video_tasks(client, granted["access_token"], modern=modern)
+            )
             assert listed["account"] == "张三"
             assert listed["next_cursor"] is None
             # 草稿不在列表里
@@ -164,9 +166,10 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
         )
         assert reused.status_code == 400 and reused.json()["error"] == "invalid_grant"
         assert (
-            answered(await _list_tasks(client, rotated.json()["access_token"]))["account"] == "张三"
+            answered(await _list_video_tasks(client, rotated.json()["access_token"]))["account"]
+            == "张三"
         )
-        assert (await _list_tasks(client, granted["access_token"])).status_code == 401
+        assert (await _list_video_tasks(client, granted["access_token"])).status_code == 401
 
 
 async def test_request_bound_for_another_host_is_not_marked_as_returning_to_this_device(
@@ -241,7 +244,9 @@ async def test_each_credential_only_works_where_it_belongs(
         assert issued.status_code == 201, issued.text
         granted = await grant(client, user)
 
-        assert (await _list_tasks(client, issued.json()["apiKey"]["token"])).status_code == 401
+        assert (
+            await _list_video_tasks(client, issued.json()["apiKey"]["token"])
+        ).status_code == 401
         me = await client.get(
             "/users/me", headers={"Authorization": f"Bearer {granted['access_token']}"}
         )
@@ -266,7 +271,7 @@ async def test_desktop_client_with_its_own_origin_reaches_mcp_on_the_real_host(
         await login_as_editor(user, migrated_pg)
         granted = await grant(client, user)
 
-        listed = answered(await _list_tasks(desktop, granted["access_token"]))
+        listed = answered(await _list_video_tasks(desktop, granted["access_token"]))
 
     assert listed["tasks"] == []
 
@@ -282,7 +287,7 @@ async def test_endpoint_logs_one_line_per_request_with_client_and_user_but_no_se
         user_id = await login_as_editor(user, migrated_pg)
         with capture_logs(processors=[merge_contextvars]) as logs:
             granted = await grant(client, user)
-            assert (await _list_tasks(client, granted["access_token"])).status_code == 200
+            assert (await _list_video_tasks(client, granted["access_token"])).status_code == 200
 
     lines = {line["path"]: line for line in logs if line["event"] == "MCP 入口请求"}
     assert {path: lines[path]["status"] for path in ("/token", "/mcp")} == {
@@ -307,11 +312,11 @@ async def test_tokens_stop_working_once_the_user_is_deactivated(
     ):
         user_id = await login_as_editor(user, migrated_pg)
         granted = await grant(client, user)
-        assert (await _list_tasks(client, granted["access_token"])).status_code == 200
+        assert (await _list_video_tasks(client, granted["access_token"])).status_code == 200
 
         await _deactivate(migrated_pg, user_id)
 
-        assert (await _list_tasks(client, granted["access_token"])).status_code == 401
+        assert (await _list_video_tasks(client, granted["access_token"])).status_code == 401
 
 
 async def test_paths_outside_the_endpoint_keep_the_main_app_404(mcp_app: FastAPI) -> None:

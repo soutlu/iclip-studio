@@ -64,7 +64,7 @@ export function DraftItem({
     setFailure(null)
     const result = await callCardTool(
       app,
-      'delete_task_draft',
+      'delete_video_task_draft',
       { number: draft.number },
       deletedSchema,
     )

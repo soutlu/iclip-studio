@@ -38,20 +38,36 @@ DRAFTS: Final = "ui://video-tasks/drafts.html"
 TASK_LIST: Final = "ui://video-tasks/task-list.html"
 TASK_REVIEW: Final = "ui://video-tasks/task-review.html"
 CARD_TOOLS: Final = {
-    "create_task_drafts": DRAFTS,
-    "get_task_drafts": DRAFTS,
-    "list_tasks": TASK_LIST,
-    "get_task": TASK_REVIEW,
+    "create_video_task_drafts": DRAFTS,
+    "get_video_task_drafts": DRAFTS,
+    "list_video_tasks": TASK_LIST,
+    "get_video_task": TASK_REVIEW,
 }
 SHARED_TOOLS: Final = {
-    "lookup_style",
-    "update_task_draft",
-    "delete_task_draft",
-    "submit_task_drafts",
-    "accept_task",
-    "request_task_changes",
+    "lookup_video_task_style",
+    "update_video_task_draft",
+    "delete_video_task_draft",
+    "submit_video_task_drafts",
+    "accept_video_task",
+    "request_video_task_changes",
 }
-VIEW_TOOLS: Final = {"app_get_drafts_view", "app_list_tasks_view", "app_get_task_view"}
+VIEW_TOOLS: Final = {
+    "app_get_video_task_drafts_view",
+    "app_list_video_tasks_view",
+    "app_get_video_task_view",
+}
+TITLES: Final = {
+    "lookup_video_task_style": "查询商品款号与可选颜色",
+    "create_video_task_drafts": "创建视频需求草稿",
+    "get_video_task_drafts": "查看视频需求草稿",
+    "update_video_task_draft": "修改视频需求草稿",
+    "delete_video_task_draft": "删除视频需求草稿",
+    "submit_video_task_drafts": "提交视频需求单",
+    "list_video_tasks": "查询视频需求单列表",
+    "get_video_task": "查看视频需求单详情",
+    "accept_video_task": "验收通过视频需求单",
+    "request_video_task_changes": "提交视频修改意见",
+}
 BRIEF: Final = "https://example.com/brief.pdf"
 VIEW_ONLY_KEYS: Final = (
     "image_urls",
@@ -111,12 +127,15 @@ async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
 
         listed = {tool["name"]: tool for tool in (await tools.rpc("tools/list"))["result"]["tools"]}
         assert listed.keys() == CARD_TOOLS.keys() | SHARED_TOOLS | VIEW_TOOLS
+        assert TITLES.keys() == CARD_TOOLS.keys() | SHARED_TOOLS
+        assert {name: listed[name]["title"] for name in TITLES} == TITLES
         for name, uri in CARD_TOOLS.items():
             assert listed[name]["_meta"] == {"ui": {"resourceUri": uri, "visibility": ["model"]}}
         for name in SHARED_TOOLS:
             assert listed[name]["_meta"] == {"ui": {"visibility": ["model", "app"]}}, name
         for name in VIEW_TOOLS:
             assert listed[name]["_meta"] == {"ui": {"visibility": ["app"]}}, name
+            assert "title" not in listed[name], name
             assert "generated_at" in listed[name]["outputSchema"]["properties"], name
 
         ui = {
@@ -167,7 +186,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         tools = Tools(client, granted["access_token"])
 
         created, view = await tools.card(
-            "create_task_drafts",
+            "create_video_task_drafts",
             drafts=[
                 _draft(
                     products=[
@@ -238,7 +257,9 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
 
         # 2026-07-28 协议下 _meta 另有库加的键，视图照样在
         drafts, modern_view = with_view(
-            await call_tool(client, granted["access_token"], "get_task_drafts", {}, modern=True)
+            await call_tool(
+                client, granted["access_token"], "get_video_task_drafts", {}, modern=True
+            )
         )
         _model_sees_no_view_data(drafts)
         assert drafts["drafts"][0]["reference_urls"] == [BRIEF]
@@ -246,7 +267,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         assert _steady(modern_view) == _steady(view)
 
         task = await task_api.delivered(alice, bob, referenceUrls=[BRIEF])
-        listed, list_view = await tools.card("list_tasks")
+        listed, list_view = await tools.card("list_video_tasks")
         _model_sees_no_view_data(listed)
         (item,) = listed["tasks"]
         assert (item["number"], item["version"], "producer" in item) == (task["number"], 1, False)
@@ -267,7 +288,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
             "producer": "李四",
         }
 
-        detail, detail_view = await tools.card("get_task", number=task["number"])
+        detail, detail_view = await tools.card("get_video_task", number=task["number"])
         _model_sees_no_view_data(detail)
         assert detail["reference_urls"] == [BRIEF]
         assert (detail_view["creator"], detail_view["producer"]) == ("张三", "李四")
@@ -301,41 +322,45 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
         await login_as_editor(bob, migrated_pg, username="bob")
         await register_and_login(viewer, username="vera", email="vera@example.com")
         tools = await _tools(client, alice)
-        (draft,) = (await tools.ok("create_task_drafts", drafts=[_draft()]))["drafts"]
+        (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
         delivered = (await task_api.delivered(alice, bob))["number"]
         foreign_draft = (await task_api.drafted(bob))["number"]
         foreign_delivered = (await task_api.delivered(bob, alice))["number"]
 
         for card, view_tool, arguments in (
-            ("get_task_drafts", "app_get_drafts_view", {}),
-            ("get_task_drafts", "app_get_drafts_view", {"numbers": [delivered, draft["number"]]}),
-            ("list_tasks", "app_list_tasks_view", {"status": "delivered", "limit": 5}),
-            ("get_task", "app_get_task_view", {"number": delivered}),
+            ("get_video_task_drafts", "app_get_video_task_drafts_view", {}),
+            (
+                "get_video_task_drafts",
+                "app_get_video_task_drafts_view",
+                {"numbers": [delivered, draft["number"]]},
+            ),
+            ("list_video_tasks", "app_list_video_tasks_view", {"status": "delivered", "limit": 5}),
+            ("get_video_task", "app_get_video_task_view", {"number": delivered}),
         ):
             _, shown = await tools.card(card, **arguments)
             assert _steady(await tools.view(view_tool, **arguments)) == _steady(shown), view_tool
 
         for number in (foreign_draft, foreign_delivered, 2**63, draft["number"]):
-            assert await tools.error("app_get_task_view", number=number) == await tools.error(
-                "get_task", number=number
+            assert await tools.error("app_get_video_task_view", number=number) == await tools.error(
+                "get_video_task", number=number
             ), number
         for number in (foreign_draft, foreign_delivered):
-            assert await tools.error("app_get_drafts_view", numbers=[number]) == await tools.error(
-                "get_task_drafts", numbers=[number]
-            )
-        assert (await tools.error("app_get_task_view", number=draft["number"]))[1] == {
+            assert await tools.error(
+                "app_get_video_task_drafts_view", numbers=[number]
+            ) == await tools.error("get_video_task_drafts", numbers=[number])
+        assert (await tools.error("app_get_video_task_view", number=draft["number"]))[1] == {
             "code": "task_is_draft"
         }
 
         # 查看者能看不能写：视图工具与查看类业务工具一样放行，草稿卡标明不能写
         reader = await _tools(client, viewer)
-        empty = await reader.view("app_get_drafts_view")
+        empty = await reader.view("app_get_video_task_drafts_view")
         assert (empty["drafts"], empty["can_write"]) == ([], False)
-        assert (await reader.card("get_task_drafts"))[1]["can_write"] is False
-        assert (await reader.view("app_list_tasks_view"))["tasks"] == []
-        assert await reader.error("app_get_task_view", number=delivered) == await reader.error(
-            "get_task", number=delivered
-        )
+        assert (await reader.card("get_video_task_drafts"))[1]["can_write"] is False
+        assert (await reader.view("app_list_video_tasks_view"))["tasks"] == []
+        assert await reader.error(
+            "app_get_video_task_view", number=delivered
+        ) == await reader.error("get_video_task", number=delivered)
 
 
 async def _deliver_video(
@@ -401,7 +426,7 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         tools = await _tools(client, alice)
 
         async def row() -> dict[str, Any]:
-            (found,) = (await tools.view("app_list_tasks_view"))["tasks"]
+            (found,) = (await tools.view("app_list_video_tasks_view"))["tasks"]
             return found
 
         # 最近一版已撤回，文件名取上一版的；封面按商品顺序，只取前三款有封面的
@@ -409,7 +434,7 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         assert shown["cover_urls"] == [front, stored_cover(BOOT), side]
         assert shown["latest_delivery_file_name"] == f"{task['title']}_V1.mp4"
 
-        detail = await tools.view("app_get_task_view", number=number)
+        detail = await tools.view("app_get_video_task_view", number=number)
         assert detail["can_resolve"] is True
         changes_at, withdrawn_at = (
             datetime.fromisoformat(delivery["resolved_at"]) for delivery in detail["deliveries"]
@@ -420,13 +445,13 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         # 新交的一版没带视频时没有文件名，不回退到更早的版本；还没有结论的一版没有结论时刻
         await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v3.mp4")
         assert (await row())["latest_delivery_file_name"] is None
-        detail = await tools.view("app_get_task_view", number=number)
+        detail = await tools.view("app_get_video_task_view", number=number)
         assert detail["deliveries"][-1]["resolved_at"] is None
         assert detail["can_resolve"] is True
 
         # 下单人只剩查看权限后不能再验收与提修改意见
         await set_roles_in_db(migrated_pg, "alice@example.com", ["viewer"])
-        assert (await tools.view("app_get_task_view", number=number))["can_resolve"] is False
+        assert (await tools.view("app_get_video_task_view", number=number))["can_resolve"] is False
 
 
 async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadable(
@@ -439,7 +464,7 @@ async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadabl
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         tools = await _tools(client, alice)
-        style, style_view = await tools.card("lookup_style", style_no=" a1001 ")
+        style, style_view = await tools.card("lookup_video_task_style", style_no=" a1001 ")
         assert style == {
             "style_no": "A1001",
             "brand": "DREAM PAIRS",
@@ -452,10 +477,10 @@ async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadabl
             "ct": "EXC",
             "colors": [{"color": "BLACK", "image_url": original_url(BOOT)}],
         }
-        (draft,) = (await tools.ok("create_task_drafts", drafts=[_draft()]))["drafts"]
+        (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
 
         catalog.failure = "status"
-        _, view = await tools.card("get_task_drafts", numbers=[draft["number"]])
+        _, view = await tools.card("get_video_task_drafts", numbers=[draft["number"]])
         (product,) = view["drafts"][0]["products"]
         assert product == {
             "style_no": "A1001",
@@ -465,7 +490,7 @@ async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadabl
             "image_urls": [],
             "colors": None,
         }
-        assert await tools.error("lookup_style", style_no="A1001") == (
+        assert await tools.error("lookup_video_task_style", style_no="A1001") == (
             "商品资料读取失败，请稍后重试",
             {"code": "style_lookup_unavailable"},
         )

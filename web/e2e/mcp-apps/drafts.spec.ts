@@ -62,7 +62,7 @@ test('出卡结果没带视图时，按结果里的编号取草稿视图', async
   })
   await expect(draftItem(card, 1205)).toBeVisible()
   expect(await callsOf(page)).toEqual([
-    { arguments: { numbers: [1205, 1204, 1203] }, name: 'app_get_drafts_view' },
+    { arguments: { numbers: [1205, 1204, 1203] }, name: 'app_get_video_task_drafts_view' },
   ])
 })
 
@@ -83,9 +83,9 @@ test('编辑只发改动过的字段，清空视频时长传 null，成功后刷
         changes: { description: '开场给鞋面特写', duration_seconds: null },
         number: 1205,
       },
-      name: 'update_task_draft',
+      name: 'update_video_task_draft',
     },
-    { arguments: { numbers: [1205] }, name: 'app_get_drafts_view' },
+    { arguments: { numbers: [1205] }, name: 'app_get_video_task_drafts_view' },
   ])
   expect((await hostLog(page)).contexts).toEqual([
     '用户在卡片上完成了以下操作：\n#1205 已修改：需求描述「开场给鞋面特写」，视频时长 未填',
@@ -108,9 +108,9 @@ test('有草稿在编辑时不能整卡提交，其他草稿不能编辑或删�
   await expect(card.getByRole('button', { name: '提交 2 条需求' })).toBeEnabled()
   const calls = await callsOf(page)
   expect(calls.map((call) => call.name)).toEqual([
-    'lookup_style',
-    'update_task_draft',
-    'app_get_drafts_view',
+    'lookup_video_task_style',
+    'update_video_task_draft',
+    'app_get_video_task_drafts_view',
   ])
   expect(calls[1]?.arguments).toEqual({ changes: { duration_seconds: 30 }, number: 1204 })
 })
@@ -130,10 +130,10 @@ test('编辑时补查没读到的颜色；添加款号后从它的颜色里选�
 
   const calls = await callsOf(page)
   expect(calls.map((call) => call.name)).toEqual([
-    'lookup_style',
-    'lookup_style',
-    'update_task_draft',
-    'app_get_drafts_view',
+    'lookup_video_task_style',
+    'lookup_video_task_style',
+    'update_video_task_draft',
+    'app_get_video_task_drafts_view',
   ])
   expect(calls[1]?.arguments).toEqual({ style_no: 'D4004' })
   expect(calls[2]?.arguments).toEqual({
@@ -158,7 +158,7 @@ test('删除要原位确认第二步；成功后移除；同步上下文失败�
   await expect(item).toBeHidden()
   await expect(card.getByRole('button', { name: '提交 1 条需求' })).toBeVisible()
   const log = await hostLog(page)
-  expect(log.calls).toEqual([{ arguments: { number: 1204 }, name: 'delete_task_draft' }])
+  expect(log.calls).toEqual([{ arguments: { number: 1204 }, name: 'delete_video_task_draft' }])
   expect(log.contexts).toEqual(['用户在卡片上完成了以下操作：\n#1204 已删除'])
 })
 
@@ -166,7 +166,7 @@ test('勾选的草稿一次提交，成功后变为只读行并同步各单结�
   const card = await openCard(page, {
     card: 'drafts',
     respond: (name, args) =>
-      name === 'app_get_drafts_view'
+      name === 'app_get_video_task_drafts_view'
         ? textResult(submittedView(args['numbers'] as number[]))
         : null,
   })
@@ -179,8 +179,8 @@ test('勾选的草稿一次提交，成功后变为只读行并同步各单结�
   await expect(draftItem(card, 1204)).toBeVisible()
   const log = await hostLog(page)
   expect(log.calls).toEqual([
-    { arguments: { numbers: [1205] }, name: 'submit_task_drafts' },
-    { arguments: { numbers: [1205] }, name: 'app_get_drafts_view' },
+    { arguments: { numbers: [1205] }, name: 'submit_video_task_drafts' },
+    { arguments: { numbers: [1205] }, name: 'app_get_video_task_drafts_view' },
   ])
   expect(log.contexts).toEqual([
     '用户在卡片上完成了以下操作：\n#1205 已提交，标题 20261215_DREAM PAIRS_A1001_TikTok_1205_US，状态 待认领',
@@ -190,7 +190,8 @@ test('勾选的草稿一次提交，成功后变为只读行并同步各单结�
 test('提交成功但没取到新视图时，按提交结果显示只读行并如实说明', async ({ page }) => {
   const card = await openCard(page, {
     card: 'drafts',
-    respond: (name) => (name === 'app_get_drafts_view' ? errorResult('服务暂时不可用') : null),
+    respond: (name) =>
+      name === 'app_get_video_task_drafts_view' ? errorResult('服务暂时不可用') : null,
   })
   await draftItem(card, 1204).getByRole('checkbox', { name: '选择 #1204' }).click()
   await card.getByRole('button', { name: '提交 1 条需求' }).click()
@@ -206,14 +207,14 @@ test('整批被拒时报错原样常驻，并重新取视图；关闭后才消�
   const rejection = '以下需求单未提交：\n#1204：期望交付日期不能早于今天'
   const card = await openCard(page, {
     card: 'drafts',
-    respond: (name) => (name === 'submit_task_drafts' ? errorResult(rejection) : null),
+    respond: (name) => (name === 'submit_video_task_drafts' ? errorResult(rejection) : null),
   })
   await card.getByRole('button', { name: '提交 2 条需求' }).click()
   const alert = card.getByRole('alert')
   await expect(alert).toContainText(rejection)
   await expect
     .poll(async () => (await callsOf(page)).map((call) => call.name))
-    .toEqual(['submit_task_drafts', 'app_get_drafts_view'])
+    .toEqual(['submit_video_task_drafts', 'app_get_video_task_drafts_view'])
   // 刷新之后仍在，等用户处理
   await expect(card.getByRole('button', { name: '提交 2 条需求' })).toBeEnabled()
   await expect(alert).toContainText(rejection)
