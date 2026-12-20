@@ -1,7 +1,7 @@
 {
   "bare-hex-color": 0,
   "bare-rgb-color": 0,
-  "primitive-palette-ref": 37,
+  "primitive-palette-ref": 28,
   "tailwind-palette-class": 0,
   "tailwind-default-text-size": 0,
   "tailwind-default-shadow": 0,
@@ -26,6 +26,10 @@
   "off-grid-spacing-css": 0,
   "invalid-design-allow": 0,
   "globals-feature-css-imports": 7,
+  "ui-copy-informal-pronoun": 0,
+  "ui-copy-exclamation": 0,
+  "ui-copy-final-cut-casing": 0,
+  "ui-copy-final-cut-spacing": 0,
   "css-file-max-lines": {
     "src/features/storyboard/image-edit/image-edit.css": 555,
     "src/features/storyboard/storyboard.css": 1328,
