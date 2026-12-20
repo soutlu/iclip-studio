@@ -23,6 +23,18 @@
   {
     "inputSchema": {
       "properties": {
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
         "numbers": {
           "anyOf": [
             {

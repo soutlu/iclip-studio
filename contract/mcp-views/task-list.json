@@ -10,7 +10,8 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": null,
+      "cover_urls": [],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -35,7 +36,10 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1111.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1111.png"
+      ],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -60,7 +64,10 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1110.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1110.png"
+      ],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -85,7 +92,10 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1109.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1109.png"
+      ],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -110,7 +120,10 @@
       "deadline": "2026-12-28",
       "version": 1,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1108.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1108.png"
+      ],
+      "latest_delivery_file_name": "20261215_DREAM PAIRS_A1001_TikTok_1108_US_V1.mp4",
       "products": [
         {
           "style_no": "A1001",
@@ -135,7 +148,10 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1107.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1107.png"
+      ],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -160,7 +176,10 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1106.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1106.png"
+      ],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -185,7 +204,10 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1105.png",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1105.png"
+      ],
+      "latest_delivery_file_name": null,
       "products": [
         {
           "style_no": "A1001",
@@ -200,8 +222,62 @@
       "platform": null,
       "duration_seconds": null,
       "producer": null
+    },
+    {
+      "number": 1104,
+      "status": "producing",
+      "stage": "delivery_withdrawn",
+      "stage_label": "待重交",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1104_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/cover-1104.png",
+        "https://cdn.example.test/iclip/agent/uploads/c3003-front.png",
+        "https://cdn.example.test/iclip/agent/uploads/d4004.png"
+      ],
+      "latest_delivery_file_name": "20261215_DREAM PAIRS_A1001_TikTok_1104_US_V1.mp4",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        },
+        {
+          "style_no": "B2002",
+          "color": "不限颜色",
+          "brand": null,
+          "ct": null
+        },
+        {
+          "style_no": "C3003",
+          "color": "RED",
+          "brand": null,
+          "ct": null
+        },
+        {
+          "style_no": "D4004",
+          "color": "WHITE",
+          "brand": null,
+          "ct": null
+        },
+        {
+          "style_no": "E5005",
+          "color": "NAVY",
+          "brand": null,
+          "ct": null
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
     }
   ],
-  "next_cursor": "new|2026-12-28|1105",
+  "next_cursor": "new|2026-12-28|1104",
   "generated_at": "2026-12-18T08:00:00Z"
 }

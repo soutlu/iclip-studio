@@ -7,7 +7,9 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Final
 
+from iclip.common.errors import ValidationFailed
 from iclip.domains.identity.public import Principal
 from iclip.domains.mcp_endpoint.calls import TaskIsDraft
 from iclip.domains.mcp_endpoint.tool_schemas import StatusFilter
@@ -20,9 +22,28 @@ from iclip.domains.mcp_endpoint.views import (
     task_detail_view,
     task_list_view,
 )
-from iclip.domains.tasks.public import MAX_BATCH, ProductFacts, Task, TaskFilter, TaskService
+from iclip.domains.tasks.public import (
+    MAX_BATCH,
+    ProductFacts,
+    Task,
+    TaskFilter,
+    TaskService,
+    can_resolve,
+)
 
 DisplayNames = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, str]]]
+
+_NUMBERS_WITH_CURSOR: Final = (
+    "numbers 与 cursor 不能同时传：按编号查询时不传 cursor，继续翻页时不传 numbers"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FoundDrafts:
+    """一次草稿查询的结果；``next_cursor`` 在按编号查询或没有下一页时为 ``None``。"""
+
+    tasks: tuple[Task, ...]
+    next_cursor: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,10 +58,12 @@ class TaskListing:
 
 @dataclass(frozen=True, slots=True)
 class SubmittedTask:
-    """一张已提交的单；``names`` 含下单人、制作人与各版交付人的显示名。"""
+    """一张已提交的单；``names`` 含下单人、制作人与各版交付人的显示名，``can_resolve`` 是调用者能否验收与
+    提修改意见：有写权限且担任这两个操作的角色。"""
 
     task: Task
     names: Mapping[uuid.UUID, str]
+    can_resolve: bool
 
 
 class TaskReads:
@@ -48,14 +71,23 @@ class TaskReads:
         self._tasks = tasks
         self._display_names = display_names
 
-    async def drafts(self, principal: Principal, numbers: Sequence[int] | None) -> tuple[Task, ...]:
-        """不给编号时是调用者全部草稿，按编号从新到旧，最多 ``MAX_BATCH`` 张；给了编号按给的顺序取调用者的这几张
-        （含已提交的），不存在或属于他人时 ``NotFound``。"""
+    async def drafts(
+        self, principal: Principal, numbers: Sequence[int] | None, cursor: str | None
+    ) -> FoundDrafts:
+        """不给编号时按编号从新到旧分页取调用者的草稿，每页最多 ``MAX_BATCH`` 张，``cursor`` 是上一页的游标；
+        给了编号按给的顺序取调用者的这几张（含已提交的），不分页，不存在或属于他人时 ``NotFound``。
 
-        if numbers is None:
-            page = await self._tasks.list(principal, TaskFilter(scope="drafts"), limit=MAX_BATCH)
-            return page.items
-        return await self._tasks.own_by_numbers(principal, numbers)
+        同时给编号与游标、或游标无效时 ``ValidationFailed``。
+        """
+
+        if numbers is not None:
+            if cursor is not None:
+                raise ValidationFailed(_NUMBERS_WITH_CURSOR)
+            return FoundDrafts(await self._tasks.own_by_numbers(principal, numbers), None)
+        page = await self._tasks.list(
+            principal, TaskFilter(scope="drafts"), cursor=cursor, limit=MAX_BATCH
+        )
+        return FoundDrafts(page.items, page.next_cursor)
 
     async def live_facts(
         self, principal: Principal, found: Collection[Task]
@@ -66,7 +98,7 @@ class TaskReads:
         return {} if not style_nos else await self._tasks.style_facts(principal, style_nos)
 
     async def shown_drafts(
-        self, principal: Principal, found: Sequence[Task]
+        self, principal: Principal, found: Sequence[Task], next_cursor: str | None
     ) -> tuple[Mapping[str, ProductFacts], DraftsView]:
         """其中草稿各款此刻的品牌与 CT，以及带商品库颜色及图的视图；读不到的款颜色为空。
 
@@ -77,7 +109,15 @@ class TaskReads:
             self.live_facts(principal, found),
             self._tasks.style_colors(draft_style_nos(found)),
         )
-        return facts, drafts_view(found, facts, colors, generated_at=datetime.now(UTC))
+        view = drafts_view(
+            found,
+            facts,
+            colors,
+            next_cursor=next_cursor,
+            can_write=principal.has("tasks:write"),
+            generated_at=datetime.now(UTC),
+        )
+        return facts, view
 
     async def listing(
         self, principal: Principal, status: StatusFilter, cursor: str | None, limit: int
@@ -119,10 +159,19 @@ class TaskReads:
         if task.producer_user_id is not None:
             people.add(task.producer_user_id)
         people.update(delivery.producer_user_id for delivery in task.deliveries)
-        return SubmittedTask(task=task, names=await self._display_names(people))
+        return SubmittedTask(
+            task=task,
+            names=await self._display_names(people),
+            can_resolve=principal.has("tasks:write") and can_resolve(task, principal.user_id),
+        )
 
     def detail_view(self, found: SubmittedTask) -> TaskDetailView:
-        return task_detail_view(found.task, found.names, generated_at=datetime.now(UTC))
+        return task_detail_view(
+            found.task,
+            found.names,
+            can_resolve=found.can_resolve,
+            generated_at=datetime.now(UTC),
+        )
 
 
-__all__ = ["DisplayNames", "TaskReads"]
+__all__ = ["DisplayNames", "FoundDrafts", "TaskReads"]

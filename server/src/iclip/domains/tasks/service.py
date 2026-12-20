@@ -295,6 +295,22 @@ _RULES: Final[Mapping[Action, _Rule]] = {
 }
 
 
+def _plays(task: Task, user_id: uuid.UUID, action: Action) -> bool:
+    """``user_id`` 是否担任 ``action`` 要求的角色。"""
+
+    return {
+        "anyone": True,
+        "creator": task.creator_user_id == user_id,
+        "producer": task.producer_user_id == user_id,
+    }[_RULES[action].role]
+
+
+def can_resolve(task: Task, user_id: uuid.UUID) -> bool:
+    """``user_id`` 是否担任验收与提修改意见的角色；不看当前状态与交付版本，这两项在执行时另行判定。"""
+
+    return _plays(task, user_id, "accept") and _plays(task, user_id, "request_changes")
+
+
 def _guard(
     task: Task | None, user_id: uuid.UUID, action: Action, *, position: int | None = None
 ) -> Task:
@@ -305,12 +321,7 @@ def _guard(
     if position is not None and all(product.position != position for product in task.products):
         raise NotFound(MISSING_PRODUCT)
     rule = _RULES[action]
-    allowed = {
-        "anyone": True,
-        "creator": task.creator_user_id == user_id,
-        "producer": task.producer_user_id == user_id,
-    }[rule.role]
-    if not allowed:
+    if not _plays(task, user_id, action):
         raise PermissionDenied(rule.wrong_role)
     if rule.status is not None and task.status != rule.status:
         raise Conflict(rule.wrong_status)
@@ -1152,6 +1163,7 @@ __all__ = [
     "TaskFilterOptions",
     "TaskPage",
     "TaskService",
+    "can_resolve",
     "decode_task_cursor",
     "encode_task_cursor",
     "same_color",

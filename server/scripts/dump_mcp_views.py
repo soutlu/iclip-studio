@@ -240,17 +240,66 @@ def drafts_sample() -> BaseModel:
         "C3003": None,
     }
     return drafts_view(
-        [two_products, unreadable, submitted], facts, colors, generated_at=GENERATED_AT
+        [two_products, unreadable, submitted],
+        facts,
+        colors,
+        next_cursor=f"new|{DEADLINE.isoformat()}|1204",
+        can_write=True,
+        generated_at=GENERATED_AT,
+    )
+
+
+def _video(number: int, version: int) -> DeliveryVideo:
+    """第 ``version`` 版交付的视频，文件名按交付时的规则生成。"""
+
+    return DeliveryVideo(
+        upload_id=_id(f"video-{number}-{version}"),
+        url=f"{CDN}/iclip/agent/uploads/final-{number}-v{version}.mp4",
+        file_name=f"{_title(number)}_V{version}.mp4",
+        size_bytes=9_000_000,
+        duration_ms=30_000,
     )
 
 
 def task_list_sample() -> BaseModel:
-    video = DeliveryVideo(
-        upload_id=_id("video"),
-        url=f"{CDN}/iclip/agent/uploads/final.mp4",
-        file_name="final.mp4",
-        size_bytes=9_000_000,
-        duration_ms=30_000,
+    # 五款商品，四款有封面（产品图或转存的封面），行上只带前三款的；最近一版交付已撤回，文件名取上一版的
+    many_products = _claimed(
+        1104,
+        "producing",
+        products=(
+            _product(
+                0, "A1001", "BLACK", cover=f"{CDN}/iclip/agent/uploads/cover-1104.png", stored=True
+            ),
+            _product(1, "B2002", ANY_COLOR),
+            _product(
+                2,
+                "C3003",
+                "RED",
+                images=(
+                    f"{CDN}/iclip/agent/uploads/c3003-front.png",
+                    f"{CDN}/iclip/agent/uploads/c3003-side.png",
+                ),
+            ),
+            _product(3, "D4004", "WHITE", cover=f"{CDN}/iclip/agent/uploads/d4004.png"),
+            _product(4, "E5005", "NAVY", cover=f"{CDN}/iclip/agent/uploads/e5005.png"),
+        ),
+        deliveries=(
+            _delivery(
+                1,
+                video=_video(1104, 1),
+                outcome="changes_requested",
+                feedback="换一双模特的鞋码再拍一次。",
+                resolved_by=ME,
+                resolved_at=datetime(2026, 12, 17, 12, 0, tzinfo=UTC),
+            ),
+            _delivery(
+                2,
+                video=_video(1104, 2),
+                outcome="withdrawn",
+                resolved_by=PRODUCER,
+                resolved_at=datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+            ),
+        ),
     )
     tasks = [
         _submitted(1112, products=(_product(0, "A1001", "BLACK", stored=True),)),
@@ -261,12 +310,13 @@ def task_list_sample() -> BaseModel:
             deliveries=(_delivery(1, outcome="changes_requested", feedback="背景换成白色"),),
         ),
         _claimed(1109, "producing", deliveries=(_delivery(1, outcome="withdrawn"),)),
-        _claimed(1108, "delivered", deliveries=(_delivery(1, video=video),)),
+        _claimed(1108, "delivered", deliveries=(_delivery(1, video=_video(1108, 1)),)),
         _claimed(1107, "accepted", deliveries=(_delivery(1, outcome="accepted"),)),
         _claimed(1106, "accepted", deliveries=(_delivery(1, outcome="accepted"),), published=True),
         _submitted(1105, status="withdrawn", withdrawn_at=CLAIMED_AT, platform=None),
+        many_products,
     ]
-    return task_list_view("张三", tasks, "new|2026-12-28|1105", NAMES, generated_at=GENERATED_AT)
+    return task_list_view("张三", tasks, "new|2026-12-28|1104", NAMES, generated_at=GENERATED_AT)
 
 
 def task_detail_sample() -> BaseModel:
@@ -327,7 +377,7 @@ def task_detail_sample() -> BaseModel:
             ),
         ),
     )
-    return task_detail_view(task, NAMES, generated_at=GENERATED_AT)
+    return task_detail_view(task, NAMES, can_resolve=True, generated_at=GENERATED_AT)
 
 
 def style_sample() -> BaseModel:

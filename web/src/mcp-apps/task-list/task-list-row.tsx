@@ -58,7 +58,12 @@ export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRo
         }}
         type="button"
       >
-        <CardImage className="size-12" name={`${title} 的封面`} thumb url={row.cover_url} />
+        <CardImage
+          className="size-12"
+          name={`${title} 的封面`}
+          thumb
+          url={row.cover_urls[0] ?? null}
+        />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate font-medium" title={title}>

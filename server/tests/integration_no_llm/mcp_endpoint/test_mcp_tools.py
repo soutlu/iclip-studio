@@ -253,6 +253,49 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
         )
 
 
+async def test_drafts_are_read_a_page_at_a_time_or_by_number(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+        numbers: list[int] = []
+        for size in (20, 1):
+            created = await tools.ok("create_task_drafts", drafts=[_draft() for _ in range(size)])
+            numbers += [draft["number"] for draft in created["drafts"]]
+        newest_first = sorted(numbers, reverse=True)
+
+        def shown(page: dict[str, Any]) -> tuple[list[int], str | None]:
+            return [draft["number"] for draft in page["drafts"]], page["next_cursor"]
+
+        first, first_view = await tools.card("get_task_drafts")
+        cursor = first["next_cursor"]
+        assert cursor is not None
+        assert shown(first) == shown(first_view) == (newest_first[:20], cursor)
+        rest, rest_view = await tools.card("get_task_drafts", cursor=cursor)
+        assert shown(rest) == shown(rest_view) == (newest_first[20:], None)
+        # 卡片的视图工具同样分页
+        assert shown(await tools.view("app_get_drafts_view")) == (newest_first[:20], cursor)
+        assert shown(await tools.view("app_get_drafts_view", cursor=cursor)) == (
+            newest_first[20:],
+            None,
+        )
+
+        # 按编号查询按给的顺序返回，不分页
+        picked = [numbers[0], numbers[20], numbers[5]]
+        assert shown(await tools.ok("get_task_drafts", numbers=picked)) == (picked, None)
+
+        for name in ("get_task_drafts", "app_get_drafts_view"):
+            assert await tools.error(name, numbers=picked, cursor=cursor) == (
+                "numbers 与 cursor 不能同时传：按编号查询时不传 cursor，继续翻页时不传 numbers",
+                {"code": "invalid"},
+            ), name
+
+
 async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -8,8 +9,14 @@ import httpx
 from fastapi import FastAPI
 
 from tests.helpers import tasks as task_api
-from tests.helpers.auth import login_as_editor, register_and_login, set_display_name_in_db
+from tests.helpers.auth import (
+    login_as_editor,
+    register_and_login,
+    set_display_name_in_db,
+    set_roles_in_db,
+)
 from tests.helpers.catalog import FakeCatalog, original_url
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import (
     BOOT,
     BUCKET_BASE,
@@ -46,7 +53,17 @@ SHARED_TOOLS: Final = {
 }
 VIEW_TOOLS: Final = {"app_get_drafts_view", "app_list_tasks_view", "app_get_task_view"}
 BRIEF: Final = "https://example.com/brief.pdf"
-VIEW_ONLY_KEYS: Final = ("image_urls", "references", "generated_at", "cover_url", "colors")
+VIEW_ONLY_KEYS: Final = (
+    "image_urls",
+    "references",
+    "generated_at",
+    "cover_urls",
+    "colors",
+    "latest_delivery_file_name",
+    "resolved_at",
+    "can_write",
+    "can_resolve",
+)
 
 
 def _draft(**overrides: Any) -> dict[str, Any]:
@@ -177,6 +194,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         _model_sees_no_view_data(created)
         (shown,) = view["drafts"]
         assert view["generated_at"]
+        assert (view["next_cursor"], view["can_write"]) == (None, True)
         # 没上传产品图时取商品库里所选颜色的图（颜色不分大小写），「不限颜色」取这款的第一张图；
         # 商品库里没有的款没有颜色也没有图
         assert _steady(shown["products"]) == [
@@ -224,6 +242,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         )
         _model_sees_no_view_data(drafts)
         assert drafts["drafts"][0]["reference_urls"] == [BRIEF]
+        assert drafts["next_cursor"] is None
         assert _steady(modern_view) == _steady(view)
 
         task = await task_api.delivered(alice, bob, referenceUrls=[BRIEF])
@@ -235,7 +254,8 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         (row,) = list_view["tasks"]
         assert {key: row[key] for key in item} == item
         assert {key: row[key] for key in row if key not in item} == {
-            "cover_url": stored_cover(DEMO_IMAGE),
+            "cover_urls": [stored_cover(DEMO_IMAGE)],
+            "latest_delivery_file_name": None,
             "products": [
                 {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
             ],
@@ -261,7 +281,10 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
             }
         ]
         assert detail_view["references"] == shown["references"]
-        assert detail_view["deliveries"] == [{**detail["deliveries"][0], "producer": "李四"}]
+        assert detail_view["deliveries"] == [
+            {**detail["deliveries"][0], "producer": "李四", "resolved_at": None}
+        ]
+        assert detail_view["can_resolve"] is True
 
 
 async def test_view_tools_give_the_same_views_under_the_same_access_rules(
@@ -304,13 +327,106 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
             "code": "task_is_draft"
         }
 
-        # 查看者能看不能写：视图工具与查看类业务工具一样放行
+        # 查看者能看不能写：视图工具与查看类业务工具一样放行，草稿卡标明不能写
         reader = await _tools(client, viewer)
-        assert (await reader.view("app_get_drafts_view"))["drafts"] == []
+        empty = await reader.view("app_get_drafts_view")
+        assert (empty["drafts"], empty["can_write"]) == ([], False)
+        assert (await reader.card("get_task_drafts"))[1]["can_write"] is False
         assert (await reader.view("app_list_tasks_view"))["tasks"] == []
         assert await reader.error("app_get_task_view", number=delivered) == await reader.error(
             "get_task", number=delivered
         )
+
+
+async def _deliver_video(
+    producer: httpx.AsyncClient, bucket: MemoryObjectStore, task_id: str, file_name: str
+) -> None:
+    """制作人上传一段视频并作为新一版交付。"""
+
+    signed = await producer.post(
+        "/uploads/sign", json={"contentType": "video/mp4", "width": 1080, "height": 1920}
+    )
+    upload_id = signed.json()["uploadId"]
+    await bucket.put_public_object(
+        object_key=f"iclip/agent/uploads/{upload_id}.mp4",
+        content=b"final-cut",
+        content_type="video/mp4",
+    )
+    confirmed = await producer.post(f"/uploads/{upload_id}/confirm")
+    assert confirmed.status_code == 200, confirmed.text
+    await task_api.act(
+        producer,
+        task_id,
+        "deliver",
+        video={"uploadId": upload_id, "fileName": file_name, "durationMs": 15000},
+    )
+
+
+async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versions_were_resolved(
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        front, side, back, sole = (
+            f"{BUCKET_BASE}/iclip/agent/uploads/{name}.png"
+            for name in ("front", "side", "back", "sole")
+        )
+        # 第一款没有封面；第三款提交时转存商品库的图为封面；有产品图的款以第一张产品图为封面
+        task = await task_api.producing(
+            alice,
+            bob,
+            products=[
+                {"styleNo": "ZZ1", "color": "不限颜色"},
+                {"styleNo": "ZZ2", "color": "不限颜色", "imageUrls": [front]},
+                {"styleNo": "A1001", "color": "BLACK"},
+                {"styleNo": "ZZ3", "color": "不限颜色", "imageUrls": [side, back]},
+                {"styleNo": "ZZ4", "color": "不限颜色", "imageUrls": [sole]},
+            ],
+        )
+        number = task["number"]
+        await _deliver_video(bob, bucket, task["id"], "成片-A.mp4")
+        before_changes = datetime.now(UTC)
+        await task_api.act(alice, task["id"], "request-changes", feedback="背景换成白色")
+        after_changes = datetime.now(UTC)
+        await _deliver_video(bob, bucket, task["id"], "成片-B.mp4")
+        before_withdrawal = datetime.now(UTC)
+        await task_api.act(bob, task["id"], "withdraw-delivery")
+        after_withdrawal = datetime.now(UTC)
+        tools = await _tools(client, alice)
+
+        async def row() -> dict[str, Any]:
+            (found,) = (await tools.view("app_list_tasks_view"))["tasks"]
+            return found
+
+        # 最近一版已撤回，文件名取上一版的；封面按商品顺序，只取前三款有封面的
+        shown = await row()
+        assert shown["cover_urls"] == [front, stored_cover(BOOT), side]
+        assert shown["latest_delivery_file_name"] == f"{task['title']}_V1.mp4"
+
+        detail = await tools.view("app_get_task_view", number=number)
+        assert detail["can_resolve"] is True
+        changes_at, withdrawn_at = (
+            datetime.fromisoformat(delivery["resolved_at"]) for delivery in detail["deliveries"]
+        )
+        assert before_changes <= changes_at <= after_changes
+        assert before_withdrawal <= withdrawn_at <= after_withdrawal
+
+        # 新交的一版没带视频时没有文件名，不回退到更早的版本；还没有结论的一版没有结论时刻
+        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v3.mp4")
+        assert (await row())["latest_delivery_file_name"] is None
+        detail = await tools.view("app_get_task_view", number=number)
+        assert detail["deliveries"][-1]["resolved_at"] is None
+        assert detail["can_resolve"] is True
+
+        # 下单人只剩查看权限后不能再验收与提修改意见
+        await set_roles_in_db(migrated_pg, "alice@example.com", ["viewer"])
+        assert (await tools.view("app_get_task_view", number=number))["can_resolve"] is False
 
 
 async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadable(

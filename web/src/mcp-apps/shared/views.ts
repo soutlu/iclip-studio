@@ -70,6 +70,8 @@ export const draftsViewSchema = z.object({
       created_at: isoDateTime,
     }),
   ),
+  next_cursor: z.string().nullable(),
+  can_write: z.boolean(),
   generated_at: isoDateTime,
 })
 
@@ -83,7 +85,8 @@ export const taskListViewSchema = z.object({
       deadline: isoDate.nullable(),
       version: z.int().nullable(),
       submitted_at: isoDateTime.nullable(),
-      cover_url: z.string().nullable(),
+      cover_urls: z.array(z.string()),
+      latest_delivery_file_name: z.string().nullable(),
       products: z.array(product),
       producer: z.string().nullable(),
     }),
@@ -119,11 +122,13 @@ export const taskDetailViewSchema = z.object({
       outcome: z.enum(DELIVERY_OUTCOMES).nullable(),
       feedback: z.string().nullable(),
       producer: z.string(),
+      resolved_at: isoDateTime.nullable(),
     }),
   ),
   created_at: isoDateTime,
   submitted_at: isoDateTime.nullable(),
   claimed_at: isoDateTime.nullable(),
+  can_resolve: z.boolean(),
   generated_at: isoDateTime,
 })
 

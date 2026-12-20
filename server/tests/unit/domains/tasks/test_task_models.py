@@ -15,6 +15,7 @@ from iclip.domains.tasks.models import (
     delivery_file_name,
     task_events,
 )
+from iclip.domains.tasks.service import can_resolve
 
 TITLE = "20261216_DREAM PAIRS_SDFA24014W-2_TikTok_10087_US"
 
@@ -126,6 +127,12 @@ def test_the_pending_delivery_is_the_newest_version_of_a_delivered_task() -> Non
 
     reopened = _task("producing", (first,), producer=PETER, claimed=5)
     assert reopened.pending_delivery is None
+
+
+@pytest.mark.parametrize("status", ["delivered", "producing"])
+def test_only_the_creator_may_resolve_deliveries_whatever_the_status(status: str) -> None:
+    task = _task(status, (), producer=PETER, claimed=5)
+    assert [can_resolve(task, user) for user in (CREATOR, PETER, SAM)] == [True, False, False]
 
 
 def _reference(source: str | None, status: str, url: str | None = None) -> TaskReference:
