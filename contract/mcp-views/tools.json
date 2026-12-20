@@ -18,7 +18,68 @@
       "title": "accept_taskArguments",
       "type": "object"
     },
-    "name": "accept_task"
+    "name": "accept_task",
+    "outputSchema": {
+      "properties": {
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "outcome": {
+          "enum": [
+            "accepted",
+            "changes_requested"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "changes_requested",
+            "delivery_withdrawn",
+            "delivered",
+            "accepted",
+            "published",
+            "withdrawn"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "stage_label": {
+          "title": "Stage Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "delivered",
+            "accepted",
+            "withdrawn"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "status",
+        "stage",
+        "stage_label",
+        "version",
+        "outcome"
+      ],
+      "title": "DeliveryResolved",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -56,7 +117,339 @@
       "title": "app_get_drafts_viewArguments",
       "type": "object"
     },
-    "name": "app_get_drafts_view"
+    "name": "app_get_drafts_view",
+    "outputSchema": {
+      "$defs": {
+        "DraftProductView": {
+          "properties": {
+            "brand": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand"
+            },
+            "color": {
+              "title": "Color",
+              "type": "string"
+            },
+            "colors": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/StyleColorView"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Colors"
+            },
+            "ct": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ct"
+            },
+            "image_urls": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Image Urls",
+              "type": "array"
+            },
+            "style_no": {
+              "title": "Style No",
+              "type": "string"
+            }
+          },
+          "required": [
+            "style_no",
+            "color",
+            "brand",
+            "ct",
+            "image_urls",
+            "colors"
+          ],
+          "title": "DraftProductView",
+          "type": "object"
+        },
+        "DraftView": {
+          "properties": {
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "deadline": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deadline"
+            },
+            "delivery_type": {
+              "enum": [
+                "成片",
+                "素材",
+                "混剪",
+                "二次剪辑"
+              ],
+              "title": "Delivery Type",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "duration_seconds": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Seconds"
+            },
+            "number": {
+              "title": "Number",
+              "type": "integer"
+            },
+            "platform": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            },
+            "production_method": {
+              "enum": [
+                "AI",
+                "实拍"
+              ],
+              "title": "Production Method",
+              "type": "string"
+            },
+            "products": {
+              "items": {
+                "$ref": "#/$defs/DraftProductView"
+              },
+              "title": "Products",
+              "type": "array"
+            },
+            "references": {
+              "items": {
+                "$ref": "#/$defs/ReferenceView"
+              },
+              "title": "References",
+              "type": "array"
+            },
+            "stage": {
+              "enum": [
+                "draft",
+                "submitted",
+                "producing",
+                "changes_requested",
+                "delivery_withdrawn",
+                "delivered",
+                "accepted",
+                "published",
+                "withdrawn"
+              ],
+              "title": "Stage",
+              "type": "string"
+            },
+            "stage_label": {
+              "title": "Stage Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "draft",
+                "submitted",
+                "producing",
+                "delivered",
+                "accepted",
+                "withdrawn"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title"
+            }
+          },
+          "required": [
+            "number",
+            "status",
+            "stage",
+            "stage_label",
+            "title",
+            "products",
+            "delivery_type",
+            "production_method",
+            "deadline",
+            "description",
+            "country",
+            "platform",
+            "duration_seconds",
+            "references",
+            "created_at"
+          ],
+          "title": "DraftView",
+          "type": "object"
+        },
+        "ReferenceView": {
+          "properties": {
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Url"
+            },
+            "status": {
+              "enum": [
+                "link",
+                "pending",
+                "ready",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "source_url",
+            "status",
+            "duration_ms",
+            "error"
+          ],
+          "title": "ReferenceView",
+          "type": "object"
+        },
+        "StyleColorView": {
+          "properties": {
+            "color": {
+              "title": "Color",
+              "type": "string"
+            },
+            "image_url": {
+              "title": "Image Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "color",
+            "image_url"
+          ],
+          "title": "StyleColorView",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "can_write": {
+          "title": "Can Write",
+          "type": "boolean"
+        },
+        "drafts": {
+          "items": {
+            "$ref": "#/$defs/DraftView"
+          },
+          "title": "Drafts",
+          "type": "array"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "drafts",
+        "next_cursor",
+        "can_write",
+        "generated_at"
+      ],
+      "title": "DraftsView",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -72,7 +465,460 @@
       "title": "app_get_task_viewArguments",
       "type": "object"
     },
-    "name": "app_get_task_view"
+    "name": "app_get_task_view",
+    "outputSchema": {
+      "$defs": {
+        "DeliveryVideoOut": {
+          "properties": {
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "file_name": {
+              "title": "File Name",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "file_name",
+            "url",
+            "size_bytes",
+            "duration_ms"
+          ],
+          "title": "DeliveryVideoOut",
+          "type": "object"
+        },
+        "DeliveryView": {
+          "properties": {
+            "delivered_at": {
+              "format": "date-time",
+              "title": "Delivered At",
+              "type": "string"
+            },
+            "delivery_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Delivery Url"
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Feedback"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            },
+            "producer": {
+              "title": "Producer",
+              "type": "string"
+            },
+            "resolved_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resolved At"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            },
+            "video": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DeliveryVideoOut"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "version",
+            "delivered_at",
+            "delivery_url",
+            "video",
+            "outcome",
+            "feedback",
+            "producer",
+            "resolved_at"
+          ],
+          "title": "DeliveryView",
+          "type": "object"
+        },
+        "ProductView": {
+          "properties": {
+            "brand": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand"
+            },
+            "color": {
+              "title": "Color",
+              "type": "string"
+            },
+            "ct": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ct"
+            },
+            "image_urls": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Image Urls",
+              "type": "array"
+            },
+            "style_no": {
+              "title": "Style No",
+              "type": "string"
+            }
+          },
+          "required": [
+            "style_no",
+            "color",
+            "brand",
+            "ct",
+            "image_urls"
+          ],
+          "title": "ProductView",
+          "type": "object"
+        },
+        "ReferenceView": {
+          "properties": {
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Url"
+            },
+            "status": {
+              "enum": [
+                "link",
+                "pending",
+                "ready",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "source_url",
+            "status",
+            "duration_ms",
+            "error"
+          ],
+          "title": "ReferenceView",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "can_resolve": {
+          "title": "Can Resolve",
+          "type": "boolean"
+        },
+        "claimed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Claimed At"
+        },
+        "country": {
+          "title": "Country",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "creator": {
+          "title": "Creator",
+          "type": "string"
+        },
+        "deadline": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deadline"
+        },
+        "deliveries": {
+          "items": {
+            "$ref": "#/$defs/DeliveryView"
+          },
+          "title": "Deliveries",
+          "type": "array"
+        },
+        "delivery_type": {
+          "enum": [
+            "成片",
+            "素材",
+            "混剪",
+            "二次剪辑"
+          ],
+          "title": "Delivery Type",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Seconds"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Platform"
+        },
+        "producer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Producer"
+        },
+        "production_method": {
+          "enum": [
+            "AI",
+            "实拍"
+          ],
+          "title": "Production Method",
+          "type": "string"
+        },
+        "products": {
+          "items": {
+            "$ref": "#/$defs/ProductView"
+          },
+          "title": "Products",
+          "type": "array"
+        },
+        "references": {
+          "items": {
+            "$ref": "#/$defs/ReferenceView"
+          },
+          "title": "References",
+          "type": "array"
+        },
+        "stage": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "changes_requested",
+            "delivery_withdrawn",
+            "delivered",
+            "accepted",
+            "published",
+            "withdrawn"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "stage_label": {
+          "title": "Stage Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "delivered",
+            "accepted",
+            "withdrawn"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "submitted_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Submitted At"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        }
+      },
+      "required": [
+        "number",
+        "status",
+        "stage",
+        "stage_label",
+        "title",
+        "creator",
+        "producer",
+        "products",
+        "delivery_type",
+        "production_method",
+        "deadline",
+        "description",
+        "country",
+        "platform",
+        "duration_seconds",
+        "references",
+        "version",
+        "deliveries",
+        "created_at",
+        "submitted_at",
+        "claimed_at",
+        "can_resolve",
+        "generated_at"
+      ],
+      "title": "TaskDetailView",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -113,7 +959,276 @@
       "title": "app_list_tasks_viewArguments",
       "type": "object"
     },
-    "name": "app_list_tasks_view"
+    "name": "app_list_tasks_view",
+    "outputSchema": {
+      "$defs": {
+        "ProductOut": {
+          "properties": {
+            "brand": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand"
+            },
+            "color": {
+              "title": "Color",
+              "type": "string"
+            },
+            "ct": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ct"
+            },
+            "style_no": {
+              "title": "Style No",
+              "type": "string"
+            }
+          },
+          "required": [
+            "style_no",
+            "color",
+            "brand",
+            "ct"
+          ],
+          "title": "ProductOut",
+          "type": "object"
+        },
+        "TaskRowView": {
+          "properties": {
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "cover_urls": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Cover Urls",
+              "type": "array"
+            },
+            "deadline": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deadline"
+            },
+            "delivery_type": {
+              "enum": [
+                "成片",
+                "素材",
+                "混剪",
+                "二次剪辑"
+              ],
+              "title": "Delivery Type",
+              "type": "string"
+            },
+            "duration_seconds": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Seconds"
+            },
+            "latest_delivery_file_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Latest Delivery File Name"
+            },
+            "number": {
+              "title": "Number",
+              "type": "integer"
+            },
+            "platform": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            },
+            "producer": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Producer"
+            },
+            "production_method": {
+              "enum": [
+                "AI",
+                "实拍"
+              ],
+              "title": "Production Method",
+              "type": "string"
+            },
+            "products": {
+              "items": {
+                "$ref": "#/$defs/ProductOut"
+              },
+              "title": "Products",
+              "type": "array"
+            },
+            "stage": {
+              "enum": [
+                "draft",
+                "submitted",
+                "producing",
+                "changes_requested",
+                "delivery_withdrawn",
+                "delivered",
+                "accepted",
+                "published",
+                "withdrawn"
+              ],
+              "title": "Stage",
+              "type": "string"
+            },
+            "stage_label": {
+              "title": "Stage Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "draft",
+                "submitted",
+                "producing",
+                "delivered",
+                "accepted",
+                "withdrawn"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "submitted_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submitted At"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          "required": [
+            "number",
+            "status",
+            "stage",
+            "stage_label",
+            "title",
+            "deadline",
+            "version",
+            "submitted_at",
+            "cover_urls",
+            "latest_delivery_file_name",
+            "products",
+            "delivery_type",
+            "production_method",
+            "country",
+            "platform",
+            "duration_seconds",
+            "producer"
+          ],
+          "title": "TaskRowView",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "account": {
+          "title": "Account",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/TaskRowView"
+          },
+          "title": "Tasks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "account",
+        "tasks",
+        "next_cursor",
+        "generated_at"
+      ],
+      "title": "TaskListView",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -129,7 +1244,26 @@
       "title": "delete_task_draftArguments",
       "type": "object"
     },
-    "name": "delete_task_draft"
+    "name": "delete_task_draft",
+    "outputSchema": {
+      "properties": {
+        "deleted": {
+          "const": true,
+          "title": "Deleted",
+          "type": "boolean"
+        },
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "deleted"
+      ],
+      "title": "DraftDeleted",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -145,7 +1279,52 @@
       "title": "lookup_styleArguments",
       "type": "object"
     },
-    "name": "lookup_style"
+    "name": "lookup_style",
+    "outputSchema": {
+      "properties": {
+        "brand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Brand"
+        },
+        "colors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Colors",
+          "type": "array"
+        },
+        "ct": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ct"
+        },
+        "style_no": {
+          "title": "Style No",
+          "type": "string"
+        }
+      },
+      "required": [
+        "style_no",
+        "brand",
+        "ct",
+        "colors"
+      ],
+      "title": "StyleOut",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -171,7 +1350,68 @@
       "title": "request_task_changesArguments",
       "type": "object"
     },
-    "name": "request_task_changes"
+    "name": "request_task_changes",
+    "outputSchema": {
+      "properties": {
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "outcome": {
+          "enum": [
+            "accepted",
+            "changes_requested"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "changes_requested",
+            "delivery_withdrawn",
+            "delivered",
+            "accepted",
+            "published",
+            "withdrawn"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "stage_label": {
+          "title": "Stage Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "delivered",
+            "accepted",
+            "withdrawn"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "status",
+        "stage",
+        "stage_label",
+        "version",
+        "outcome"
+      ],
+      "title": "DeliveryResolved",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -192,7 +1432,77 @@
       "title": "submit_task_draftsArguments",
       "type": "object"
     },
-    "name": "submit_task_drafts"
+    "name": "submit_task_drafts",
+    "outputSchema": {
+      "$defs": {
+        "TaskSubmitted": {
+          "properties": {
+            "number": {
+              "title": "Number",
+              "type": "integer"
+            },
+            "stage": {
+              "enum": [
+                "draft",
+                "submitted",
+                "producing",
+                "changes_requested",
+                "delivery_withdrawn",
+                "delivered",
+                "accepted",
+                "published",
+                "withdrawn"
+              ],
+              "title": "Stage",
+              "type": "string"
+            },
+            "stage_label": {
+              "title": "Stage Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "draft",
+                "submitted",
+                "producing",
+                "delivered",
+                "accepted",
+                "withdrawn"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "number",
+            "status",
+            "stage",
+            "stage_label",
+            "title"
+          ],
+          "title": "TaskSubmitted",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/TaskSubmitted"
+          },
+          "title": "Tasks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "title": "TasksSubmitted",
+      "type": "object"
+    }
   },
   {
     "inputSchema": {
@@ -311,6 +1621,112 @@
       "title": "update_task_draftArguments",
       "type": "object"
     },
-    "name": "update_task_draft"
+    "name": "update_task_draft",
+    "outputSchema": {
+      "$defs": {
+        "ProductOut": {
+          "properties": {
+            "brand": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand"
+            },
+            "color": {
+              "title": "Color",
+              "type": "string"
+            },
+            "ct": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ct"
+            },
+            "style_no": {
+              "title": "Style No",
+              "type": "string"
+            }
+          },
+          "required": [
+            "style_no",
+            "color",
+            "brand",
+            "ct"
+          ],
+          "title": "ProductOut",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "products": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ProductOut"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Products"
+        },
+        "stage": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "changes_requested",
+            "delivery_withdrawn",
+            "delivered",
+            "accepted",
+            "published",
+            "withdrawn"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "stage_label": {
+          "title": "Stage Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "submitted",
+            "producing",
+            "delivered",
+            "accepted",
+            "withdrawn"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "status",
+        "stage",
+        "stage_label"
+      ],
+      "title": "DraftUpdated",
+      "type": "object"
+    }
   }
 ]

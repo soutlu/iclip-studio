@@ -29,7 +29,7 @@ export type HostScenario = {
 export type HostLog = {
   /** 卡片发起的、通过了入参校验的工具调用。 */
   calls: { name: string; arguments: Record<string, unknown> }[]
-  /** 工具名不在卡片可调清单里或入参不合 schema 的调用。 */
+  /** 工具名不在卡片可调清单里、入参不合 schema 或成功应答不合输出 schema 的调用。 */
   rejected: { name: string; reason: string }[]
   /** 每次 updateModelContext 的全文。 */
   contexts: string[]

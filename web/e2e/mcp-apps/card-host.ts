@@ -73,11 +73,18 @@ export const horizontalOverflow = (page: Page) => {
 
 export type Card = FrameLocator
 
+type HostOptions = {
+  /** 用例故意让假宿主拒绝调用或应答时设为真，收尾不再因此判失败。 */
+  expectRejections: boolean
+}
+
 /**
- * 每个用例：样例里的假域名媒体由本地素材应答；页面（含卡片）出现任何 CSP 违规或未捕获的异常即判失败。
+ * 每个用例：样例里的假域名媒体由本地素材应答；页面（含卡片）出现任何 CSP 违规或未捕获的异常，
+ * 或假宿主拒绝了卡片的工具调用或给卡片的应答（见 `HostLog.rejected`），即判失败。
  */
-export const test = base.extend({
-  page: async ({ page }, provide) => {
+export const test = base.extend<HostOptions>({
+  expectRejections: [false, { option: true }],
+  page: async ({ expectRejections, page }, provide) => {
     const problems: string[] = []
     page.on('console', (message) => {
       if (/Content Security Policy|Refused to/i.test(message.text())) problems.push(message.text())
@@ -93,6 +100,10 @@ export const test = base.extend({
     )
     await provide(page)
     expect(problems, '卡片页出现 CSP 违规或未捕获的异常').toEqual([])
+    if (!expectRejections) {
+      const rejected = await page.evaluate(() => window.hostLog?.rejected ?? [])
+      expect(rejected, '假宿主拒绝了卡片的工具调用或给卡片的应答').toEqual([])
+    }
   },
 })
 

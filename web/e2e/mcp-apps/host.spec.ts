@@ -1,4 +1,4 @@
-import { expect, horizontalOverflow, hostLog, openCard, test } from './card-host'
+import { expect, horizontalOverflow, hostLog, openCard, test, textResult } from './card-host'
 
 for (const name of ['drafts', 'task-list', 'task-review'] as const) {
   test(`${name}：360 宽时没有横向滚动`, async ({ page }) => {
@@ -47,4 +47,27 @@ test('宿主支持全屏时先切到全屏再开放大层；关闭后切回内�
   await expect(lightbox).toBeVisible()
   await page.evaluate(() => window.hostControl?.exitFullscreen())
   await expect(lightbox).toBeHidden()
+})
+
+test.describe(() => {
+  test.use({ expectRejections: true })
+
+  test('成功应答不合工具的输出 schema 时，宿主记下工具与不符的位置', async ({ page }) => {
+    const card = await openCard(page, {
+      card: 'drafts',
+      respond: (name) =>
+        name === 'submit_task_drafts'
+          ? textResult({
+              tasks: [
+                { number: 1205, stage: 'submitted', stage_label: '待认领', status: 'submitted' },
+              ],
+            })
+          : null,
+    })
+    await card.getByRole('button', { name: '提交 2 条需求' }).click()
+
+    await expect
+      .poll(async () => (await hostLog(page)).rejected)
+      .toEqual([{ name: 'submit_task_drafts', reason: expect.stringContaining('tasks[0].title') }])
+  })
 })
