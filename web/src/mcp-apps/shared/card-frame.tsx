@@ -4,6 +4,12 @@ import { cn } from '@/shared/lib/utils'
 import { CardRuntimeProvider } from './card-runtime'
 import type { useCard } from './use-card'
 
+/**
+ * 卡片里各个浅色块（规格、修改意见、确认步骤等）的底色：画在卡片底上是浅灰；在列表行展开的浅灰区
+ * （带 `data-sunken` 的祖先，底是 `surface-container-low`）里换成最低一档，浅色、深色下都分得出层次。
+ */
+export const BLOCK_SURFACE = 'bg-surface-container in-data-[sunken]:bg-surface-container-lowest'
+
 /** 卡片自己画的底：浮起卡片材质，发丝线描边，宽度变化时按容器宽度排版。 */
 export function CardSurface({
   children,
@@ -27,11 +33,25 @@ export function CardSurface({
   )
 }
 
-/** 卡片头部一行：标题在左，其余（条数、筛选、操作）跟在后面，窄时折行。 */
-export function CardHeader({ children, title }: { title: ReactNode; children?: ReactNode }) {
+/**
+ * 卡片头部一行：标题在左，紧跟着 `meta`（如翻页条），其余（筛选、操作）排在右边，窄时折行；
+ * 折到两行时 `meta` 靠右。
+ */
+export function CardHeader({
+  children,
+  meta,
+  title,
+}: {
+  title: ReactNode
+  meta?: ReactNode
+  children?: ReactNode
+}) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline px-4 py-3.5 @lg:px-5">
-      <h1 className="flex min-w-0 items-baseline gap-2 text-title font-semibold">{title}</h1>
+      <div className="flex min-w-0 grow items-center justify-between gap-3 @2xl:grow-0 @2xl:justify-start">
+        <h1 className="flex min-w-0 items-baseline gap-2 text-title font-semibold">{title}</h1>
+        {meta}
+      </div>
       {children}
     </header>
   )

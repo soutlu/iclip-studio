@@ -1,4 +1,5 @@
 import { TASK_COUNTRIES } from '@/features/tasks/task-labels'
+import type { Resolution } from './delivery-actions'
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
@@ -14,6 +15,12 @@ export const countryLabel = (code: string): string => TASK_COUNTRIES[code] ?? co
 export const durationLabel = (seconds: number | null): string | null =>
   seconds === null ? null : `${seconds} 秒`
 
+/** 验收通过或提修改意见成功后的说法。 */
+export const RESOLVED_TEXT = {
+  accept: '已验收通过',
+  changes: '修改意见已提交',
+} as const satisfies Record<Resolution, string>
+
 /** 版本的短写法，用在意见标题、跳转入口与验收确认上，如「V2」。 */
 export const shortVersion = (version: number): string => `V${version}`
 
@@ -22,6 +29,18 @@ export const shortVersion = (version: number): string => `V${version}`
  */
 export const taskNameOf = (fileName: string | null, title: string | null, number: number) =>
   fileName === null ? (title ?? `#${number}`) : fileName.replace(/\.[A-Za-z0-9]{1,5}$/, '')
+
+/** 名称下一行的「#编号 · 品牌 · CT」：多款时品牌、CT 各自去重后用顿号连起，没有的项跳过。 */
+export const taskIdLine = (
+  number: number,
+  products: readonly { brand: string | null; ct: string | null }[],
+): string => {
+  const distinct = (values: (string | null)[]) =>
+    [...new Set(values.filter((value) => value !== null && value !== ''))].join('、')
+  const brands = distinct(products.map((product) => product.brand))
+  const cts = distinct(products.map((product) => product.ct))
+  return [`#${number}`, brands, cts].filter((part) => part !== '').join(' · ')
+}
 
 /** 「品牌 · CT」：没有的项跳过。 */
 export const brandLine = (product: { brand: string | null; ct: string | null }): string =>

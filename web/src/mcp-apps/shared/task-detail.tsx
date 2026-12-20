@@ -6,14 +6,21 @@ import { DeliveryStatusTag } from '@/shared/deliveries'
 import { Icon } from '@/shared/icons'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { useCardRuntime } from './card-runtime-context'
-import { AcceptActions, type Pending, type StepKind } from './delivery-actions'
+import { AcceptActions, type Pending, type Resolution, type StepKind } from './delivery-actions'
 import { DeliveryNotes } from './delivery-notes'
 import { LinkText } from './link-text'
 import { DeliveryVideo } from './media'
 import { changesRequestedLine, deliveryAcceptedLine } from './model-context'
 import { ProductGroups } from './product-groups'
-import { ReferenceList, type Spec, SpecGrid, TaskDescription } from './task-facts'
-import { deadlineLabel, durationLabel, shortVersion, taskNameOf } from './task-format'
+import { ReferenceList, type Spec, SpecGrid, TaskDescription, TaskProgress } from './task-facts'
+import {
+  deadlineLabel,
+  durationLabel,
+  RESOLVED_TEXT,
+  shortVersion,
+  taskIdLine,
+  taskNameOf,
+} from './task-format'
 import { CoverStack, TaskName } from './task-name'
 import { callCardTool } from './tool-calls'
 import { VersionPicker } from './version-picker'
@@ -40,6 +47,13 @@ type DetailProps = {
   view: TaskDetailView
   /** 验收或提修改意见之后（成功或失败）重新取到的视图。 */
   onRefreshed: (view: TaskDetailView) => void
+  /** 验收或提修改意见成功、并重新取过详情（不论取没取到）之后调用。 */
+  onResolved?: (resolution: Resolution) => void
+  /**
+   * 嵌在查询卡展开的行里：行上已有封面、名称与状态，不画头部；交付过的单在视频上方只留一行交付概要、
+   * 这一版的状态与版本选择。
+   */
+  embedded?: boolean
 }
 
 /** 打开的验收确认或意见框，绑定在打开时的需求单与交付版本上。 */
@@ -47,13 +61,13 @@ type OpenStep = { kind: StepKind; number: number; version: number }
 
 /**
  * 一张需求单的详情（详情卡与查询卡展开的行共用）：头部（封面、名称、这一版的状态、版本选择），交付视频与链接，
- * 修改意见与上一轮要求，商品、规格、需求描述、参考视频，最后是验收操作或这一版的结论。
+ * 修改意见与上一轮要求，商品、规格、需求描述、参考视频；还没有交付时最后是当前进度，交付过的最后是验收操作或这一版的结论。
  *
  * 默认看最新一版；切换版本时名称、视频、时长、制作人、交付时间、状态、意见与可用操作一起换，需求单的整体状态不变。
  * 视图允许处理（`can_resolve`）、需求单已交付、看的是视图里的待验收版本且这一版还没有结论时才有验收通过与提修改意见，
  * 提交的期望版本就是正在看的这一版；其余版本只读。
  */
-export function TaskDetail({ onRefreshed, view }: DetailProps) {
+export function TaskDetail({ embedded = false, onRefreshed, onResolved, view }: DetailProps) {
   const { app, feedbackOf, keepFeedback, recordResult } = useCardRuntime()
   const [picked, setPicked] = useState<number | null>(null)
   const [step, setStep] = useState<OpenStep | null>(null)
@@ -91,7 +105,7 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
     return loaded.ok
   }
 
-  const resolve = async (version: number, kind: 'accept' | 'changes', feedback: string) => {
+  const resolve = async (version: number, kind: Resolution, feedback: string) => {
     setPending(kind)
     setFailure(null)
     const args =
@@ -122,9 +136,10 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
       setFailure(result.message)
     } else if (!refreshed) {
       setHandled(version)
-      setFailure(`${kind === 'accept' ? '已验收通过' : '修改意见已提交'}，暂时没有取到最新状态`)
+      setFailure(`${RESOLVED_TEXT[kind]}，暂时没有取到最新状态`)
     }
     setPending(null)
+    if (result.ok) onResolved?.(kind)
   }
 
   const conclusion =
@@ -150,18 +165,24 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
     </p>
   )
 
+  const versions = view.deliveries.map((each) => each.version)
   return (
     <div className="flex min-w-0 flex-col">
-      <DetailHead
-        locked={locked}
-        onPick={setPicked}
-        shown={shown ?? null}
-        versions={view.deliveries.map((each) => each.version)}
-        view={view}
-      />
+      {embedded ? null : (
+        <DetailHead
+          locked={locked}
+          onPick={setPicked}
+          shown={shown ?? null}
+          versions={versions}
+          view={view}
+        />
+      )}
       <div className="flex min-w-0 flex-col gap-5 px-4 py-4 @lg:px-5">
         {shown === undefined ? null : (
           <>
+            {embedded ? (
+              <DeliveryLine locked={locked} onPick={setPicked} shown={shown} versions={versions} />
+            ) : null}
             <DeliveryMedia delivery={shown} key={shown.version} />
             <DeliveryNotes
               deliveries={view.deliveries}
@@ -175,6 +196,7 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
         <SpecGrid extra={extraSpecsOf(view)} task={view} />
         <TaskDescription text={view.description} />
         <ReferenceList references={view.references} />
+        {shown === undefined ? <TaskProgress status={view.status} /> : null}
       </div>
       {footer === null && failure === null ? null : (
         <div className="flex min-w-0 flex-col gap-2 border-t border-hairline px-4 py-3 @lg:px-5">
@@ -186,17 +208,43 @@ export function TaskDetail({ onRefreshed, view }: DetailProps) {
   )
 }
 
-type DetailHeadProps = {
-  view: TaskDetailView
-  /** 正在看的那一版；还没有交付时为 null。 */
-  shown: Delivery | null
+type VersionStateProps = {
+  /** 正在看的那一版。 */
+  shown: Delivery
   versions: readonly number[]
   onPick: (version: number) => void
   locked: boolean
 }
 
+/** 这一版的状态与版本选择（只有一版时不选）。 */
+function VersionState({ locked, onPick, shown, versions }: VersionStateProps) {
+  return (
+    <>
+      {shown.outcome === null ? (
+        <span />
+      ) : (
+        <DeliveryStatusTag status={OUTCOME_STATUS[shown.outcome]} />
+      )}
+      {versions.length < 2 ? null : (
+        <VersionPicker
+          disabled={locked}
+          onChange={onPick}
+          value={shown.version}
+          versions={versions}
+        />
+      )}
+    </>
+  )
+}
+
+type DetailHeadProps = Omit<VersionStateProps, 'shown'> & {
+  view: TaskDetailView
+  /** 正在看的那一版；还没有交付时为 null。 */
+  shown: Delivery | null
+}
+
 /**
- * 头部：封面、名称与「N 款」，下一行概要；右边是这一版的状态与版本选择（只有一版时不选）。
+ * 详情卡的头部：封面、名称与「N 款」，下一行概要；右边是这一版的状态与版本选择。
  * 已交付：名称取这一版的交付文件名，概要是编号、交付时间、制作人与视频实际时长；还没有交付：名称是正式标题，
  * 状态是需求单的阶段，概要是编号、品牌与 CT。
  */
@@ -208,46 +256,55 @@ function DetailHead({ locked, onPick, shown, versions, view }: DetailHeadProps) 
   const covers = view.products.flatMap((product) => product.image_urls.slice(0, 1))
   const summary =
     shown === null
-      ? [
-          `#${view.number}`,
-          ...new Set(view.products.map((product) => product.brand)),
-          ...new Set(view.products.map((product) => product.ct)),
-        ]
+      ? taskIdLine(view.number, view.products)
       : [
           `#${view.number}`,
           `${momentShortLabel(shown.delivered_at)} 交付`,
           shown.producer,
           actualDuration(shown),
         ]
+          .filter((part) => part !== null && part !== '')
+          .join(' · ')
   return (
     <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline px-4 py-3.5 @lg:px-5">
       <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
         <CoverStack name={name} urls={covers} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TaskName name={name} styles={view.products.length} />
-          <p className="truncate text-label text-on-surface-muted tabular-nums">
-            {summary.filter((part) => part !== null && part !== '').join(' · ')}
-          </p>
+          <p className="truncate text-label text-on-surface-muted tabular-nums">{summary}</p>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-between">
         {shown === null ? (
           <TaskStatusTag stage={view.stage} />
-        ) : shown.outcome === null ? (
-          <span />
         ) : (
-          <DeliveryStatusTag status={OUTCOME_STATUS[shown.outcome]} />
-        )}
-        {shown === null || versions.length < 2 ? null : (
-          <VersionPicker
-            disabled={locked}
-            onChange={onPick}
-            value={shown.version}
-            versions={versions}
-          />
+          <VersionState locked={locked} onPick={onPick} shown={shown} versions={versions} />
         )}
       </div>
     </header>
+  )
+}
+
+/**
+ * 嵌在列表行里时交付视频上方的一行：交付的是什么、制作人、交付时间与视频实际时长，右边是这一版的状态与版本选择。
+ */
+function DeliveryLine(props: VersionStateProps) {
+  const { shown } = props
+  const summary = [
+    shown.video === null ? '交付' : '交付视频',
+    shown.producer,
+    momentShortLabel(shown.delivered_at),
+    actualDuration(shown),
+  ]
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <p className="min-w-0 text-on-surface-variant tabular-nums">
+        {summary.filter((part) => part !== null).join(' · ')}
+      </p>
+      <div className="flex shrink-0 items-center gap-3">
+        <VersionState {...props} />
+      </div>
+    </div>
   )
 }
 

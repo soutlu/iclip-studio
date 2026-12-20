@@ -4,6 +4,7 @@ import { useElementSize } from '@/shared/lib/use-element-size'
 import { cn } from '@/shared/lib/utils'
 import { colorDisplayName } from '@/shared/style-images/color-name'
 import { MediaGallery } from '@/shared/ui/media-lightbox'
+import { BLOCK_SURFACE } from './card-frame'
 import { useCardRuntime } from './card-runtime-context'
 import { CardImage } from './media'
 import { brandLine } from './task-format'
@@ -59,7 +60,7 @@ function ProductGroup({ product }: { product: Product }) {
       <ImageRow images={images} onOpen={open} styleNo={product.style_no} />
       {browsing === null ? null : (
         <MediaGallery
-          className="rounded-md bg-surface-container p-3 text-on-surface"
+          className={cn('rounded-md p-3 text-on-surface', BLOCK_SURFACE)}
           closeLabel="收起"
           images={images}
           index={browsing}

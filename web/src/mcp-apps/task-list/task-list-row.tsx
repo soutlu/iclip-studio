@@ -4,11 +4,47 @@ import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { useCardRuntime } from '../shared/card-runtime-context'
 import { CardNotice } from '../shared/card-frame'
-import { CardImage } from '../shared/media'
-import { countryLabel, deadlineLabel, durationLabel } from '../shared/task-format'
+import type { Resolution } from '../shared/delivery-actions'
 import { TaskDetail } from '../shared/task-detail'
+import {
+  countryLabel,
+  deadlineLabel,
+  durationLabel,
+  taskIdLine,
+  taskNameOf,
+} from '../shared/task-format'
+import { CoverStack, TaskName } from '../shared/task-name'
 import { callCardTool } from '../shared/tool-calls'
 import { type TaskDetailView, type TaskRow, taskDetailViewSchema } from '../shared/views'
+
+// 列头与各行共用的列：窄时是 需求 | 状态与期望交付（上下叠放）| 展开标记；中等宽度加上投放，状态与期望交付分成两列；
+// 宽时再加交付内容与制作人
+const COLUMNS =
+  'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 @lg:px-5 @2xl:gap-x-4 @2xl:grid-cols-[minmax(0,1fr)_6rem_4.5rem_5.5rem_1rem] @4xl:grid-cols-[minmax(0,1fr)_6rem_6rem_4.5rem_4.5rem_5.5rem_1rem]'
+
+const WIDE_ONLY = 'hidden @4xl:flex'
+const MID_UP = 'hidden @2xl:flex'
+
+/** 列头；窄时各行收成两行，不显示列头。 */
+export function TaskListHead() {
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        COLUMNS,
+        'hidden border-b border-hairline py-2 text-label text-on-surface-muted @2xl:grid',
+      )}
+    >
+      <span>需求</span>
+      <span className={WIDE_ONLY}>交付内容</span>
+      <span>投放</span>
+      <span className={WIDE_ONLY}>制作人</span>
+      <span>状态</span>
+      <span>期望交付</span>
+      <span />
+    </div>
+  )
+}
 
 type Detail =
   | { kind: 'loading' }
@@ -19,15 +55,15 @@ type TaskListRowProps = {
   row: TaskRow
   expanded: boolean
   onToggle: () => void
-  /** 详情里验收或提修改意见后，用取回的详情更新这一行。 */
-  onRowChange: (patch: Partial<TaskRow>) => void
+  /** 在展开的详情里验收或提修改意见成功之后。 */
+  onResolved: (resolution: Resolution) => void
 }
 
 /**
- * 一行需求单：封面、标题与状态，下面一行编号 · CT、规格、平台与国家、制作人、期望交付日，窄时折行。
- * 点开时才取这张单的详情，在行下原位展开。
+ * 一行需求单：封面、名称与「N 款」，下一行编号、品牌与 CT；随宽度依次加上投放、交付内容与制作人，后面是状态与期望交付日。
+ * 点开时才取这张单的详情，在行下原位展开（详情不再重复行上已有的封面、名称与状态）。
  */
-export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRowProps) {
+export function TaskListRow({ expanded, onResolved, onToggle, row }: TaskListRowProps) {
   const { app } = useCardRuntime()
   const [detail, setDetail] = useState<Detail>({ kind: 'loading' })
 
@@ -46,39 +82,57 @@ export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRo
     )
   }
 
-  const title = row.title ?? `#${row.number}`
+  const name = taskNameOf(row.latest_delivery_file_name, row.title, row.number)
+  const brief = [row.production_method, durationLabel(row.duration_seconds)]
   return (
-    <li className="border-b border-hairline last:border-b-0">
+    <li
+      className={cn(
+        'border-b border-hairline last:border-b-0',
+        expanded && 'bg-surface-container-low',
+      )}
+    >
       <button
         aria-expanded={expanded}
-        className="flex w-full ui-state cursor-pointer items-center gap-3 ui-focus-row px-4 py-3 text-left ui-focus @lg:px-5"
+        className={cn(
+          COLUMNS,
+          'w-full ui-state cursor-pointer ui-focus-row py-3 text-left ui-focus',
+        )}
         onClick={() => {
           onToggle()
           if (!expanded) void open()
         }}
         type="button"
       >
-        <CardImage
-          className="size-12"
-          name={`${title} 的封面`}
-          thumb
-          url={row.cover_urls[0] ?? null}
-        />
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate font-medium" title={title}>
-              {title}
-            </span>
-            <span className="ml-auto shrink-0">
-              <TaskStatusTag stage={row.stage} />
+        <span className="flex min-w-0 items-center gap-3">
+          <CoverStack dense name={name} urls={row.cover_urls} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <TaskName heading={false} name={name} styles={row.products.length} />
+            <span className="truncate text-label text-on-surface-muted tabular-nums">
+              {taskIdLine(row.number, row.products)}
             </span>
           </span>
-          <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-label text-on-surface-muted tabular-nums">
-            {metaOf(row).map((part) => (
-              <span className="whitespace-nowrap" key={part}>
-                {part}
-              </span>
-            ))}
+        </span>
+        <span className={cn(WIDE_ONLY, 'min-w-0 flex-col gap-0.5')}>
+          <span className="truncate">{row.delivery_type}</span>
+          <span className="truncate text-label text-on-surface-muted tabular-nums">
+            {brief.filter((part) => part !== null).join(' · ')}
+          </span>
+        </span>
+        <span className={cn(MID_UP, 'min-w-0 flex-col gap-0.5')}>
+          {row.platform === null ? null : <span className="truncate">{row.platform}</span>}
+          <span className="truncate text-label text-on-surface-muted">
+            {countryLabel(row.country)}
+          </span>
+        </span>
+        <span className={cn(WIDE_ONLY, 'min-w-0')}>
+          <span className="truncate">{row.producer ?? '—'}</span>
+        </span>
+        <span className="flex flex-col items-end gap-1 @2xl:contents">
+          <span className="flex">
+            <TaskStatusTag stage={row.stage} />
+          </span>
+          <span className="text-label whitespace-nowrap text-on-surface-variant tabular-nums @2xl:text-body @2xl:text-on-surface">
+            {row.deadline === null ? '—' : deadlineLabel(row.deadline)}
           </span>
         </span>
         <Icon
@@ -89,24 +143,17 @@ export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRo
         />
       </button>
       {expanded ? (
-        <div className="border-t border-hairline bg-surface-container-lowest">
+        // 展开区是浅灰底，里面的浅色块换一档底色（见 BLOCK_SURFACE）
+        <div className="border-t border-hairline" data-sunken>
           {detail.kind === 'loading' ? (
             <CardNotice tone="pending">正在读取…</CardNotice>
           ) : detail.kind === 'failed' ? (
             <CardNotice tone="error">{detail.message}</CardNotice>
           ) : (
             <TaskDetail
-              onRefreshed={(view) => {
-                setDetail({ kind: 'ready', view })
-                onRowChange({
-                  producer: view.producer,
-                  stage: view.stage,
-                  stage_label: view.stage_label,
-                  status: view.status,
-                  title: view.title,
-                  version: view.version,
-                })
-              }}
+              embedded
+              onRefreshed={(view) => setDetail({ kind: 'ready', view })}
+              onResolved={onResolved}
               view={detail.view}
             />
           )}
@@ -114,18 +161,4 @@ export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRo
       ) : null}
     </li>
   )
-}
-
-/** 行上的次要信息，每段一个整体，窄时按段折行。 */
-const metaOf = (row: TaskRow): string[] => {
-  const cts = [...new Set(row.products.map((product) => product.ct).filter((ct) => ct !== null))]
-  const spec = [row.delivery_type, row.production_method, durationLabel(row.duration_seconds)]
-  const place = [row.platform, countryLabel(row.country)]
-  return [
-    [`#${row.number}`, ...cts].join(' · '),
-    spec.filter((part) => part !== null).join(' · '),
-    place.filter((part) => part !== null).join(' · '),
-    row.producer === null ? null : `制作人 ${row.producer}`,
-    row.deadline === null ? null : `期望交付 ${deadlineLabel(row.deadline)}`,
-  ].filter((part) => part !== null)
 }
