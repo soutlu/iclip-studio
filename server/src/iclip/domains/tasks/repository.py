@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Literal, Protocol
+from typing import Protocol
 
 from iclip.domains.tasks.models import (
     Task,
@@ -17,9 +17,6 @@ from iclip.domains.tasks.models import (
     TaskStatus,
 )
 from iclip.domains.tasks.schemas import ListedStage, TaskScope, TaskSort
-
-ListScope = TaskScope | Literal["own"]
-"""``own`` 是本人建的全部需求单（含草稿），只在服务内部用，HTTP 不开放。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +31,7 @@ class TaskFilter:
     """列表与筛选项共用的条件。品牌、CT、下单人、细分状态各自为多选：同一项内任一命中即可，不同项之间须同时
     满足；为空即不按该项筛。"""
 
-    scope: ListScope = "all"
+    scope: TaskScope = "all"
     brand_ids: tuple[int, ...] = ()
     ct_codes: tuple[str, ...] = ()
     requesters: tuple[uuid.UUID, ...] = ()
@@ -99,6 +96,17 @@ NewReference = Callable[[str], TaskReference]
 
 
 @dataclass(frozen=True, slots=True)
+class TaskSubmission:
+    """提交一张草稿时要写入的内容：标题与带出品牌、CT、封面后的各款商品；``expect_updated_at`` 是校验时读到的
+    更新时间。"""
+
+    task_id: uuid.UUID
+    expect_updated_at: datetime
+    title: str
+    products: tuple[TaskProduct, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ReferenceClaim:
     """领取到的一条待转存参考项；``requested_at`` 是领取时记下的「已请求」时刻，收尾的写回以它为条件。"""
 
@@ -122,9 +130,24 @@ class TaskRepository(Protocol):
         """新建时参考项全部用 ``fresh`` 建；id 已存在时不写，返回已有的单。"""
         ...
 
+    async def create_drafts(
+        self,
+        drafts: Sequence[tuple[uuid.UUID, TaskDraft]],
+        *,
+        creator: uuid.UUID,
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task, ...]:
+        """在一个事务里建好全部草稿 ``(id, 内容)``，参考项全部用 ``fresh`` 建；按传入顺序返回。"""
+        ...
+
     async def get(self, task_id: uuid.UUID) -> Task | None: ...
 
     async def get_by_number(self, number: int) -> Task | None: ...
+
+    async def get_by_numbers(self, numbers: Sequence[int]) -> tuple[Task, ...]:
+        """按编号批量取，不存在的略过，顺序不定；编号须在 bigint 范围内。"""
+        ...
 
     async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]: ...
 
@@ -168,16 +191,13 @@ class TaskRepository(Protocol):
     async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool: ...
 
     async def submit(
-        self,
-        task_id: uuid.UUID,
-        *,
-        creator: uuid.UUID,
-        expect_updated_at: datetime,
-        title: str,
-        products: Sequence[TaskProduct],
-        now: datetime,
-    ) -> Task | None:
-        """只在仍是草稿、且自 ``expect_updated_at`` 起没被改过时提交，并写入各款带出的品牌、CT 与封面。"""
+        self, submissions: Sequence[TaskSubmission], *, creator: uuid.UUID, now: datetime
+    ) -> tuple[Task, ...] | None:
+        """在一个事务里逐张提交并写入各款带出的品牌、CT 与封面，按传入顺序返回。
+
+        每张都须仍是 ``creator`` 的草稿、且自 ``expect_updated_at`` 起没被改过；任何一张不满足时整个事务回滚，
+        返回 ``None``。
+        """
         ...
 
     async def claim(
@@ -298,7 +318,6 @@ class TaskReferenceRepository(Protocol):
 __all__ = [
     "BrandOption",
     "CtOption",
-    "ListScope",
     "NewReference",
     "ReferenceClaim",
     "RequesterOption",
@@ -309,4 +328,5 @@ __all__ = [
     "TaskFilterValues",
     "TaskReferenceRepository",
     "TaskRepository",
+    "TaskSubmission",
 ]

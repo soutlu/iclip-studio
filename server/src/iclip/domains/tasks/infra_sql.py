@@ -66,7 +66,6 @@ from iclip.domains.tasks.models import (
 from iclip.domains.tasks.repository import (
     BrandOption,
     CtOption,
-    ListScope,
     NewReference,
     ReferenceClaim,
     RequesterOption,
@@ -75,8 +74,9 @@ from iclip.domains.tasks.repository import (
     TaskCursor,
     TaskFilter,
     TaskFilterValues,
+    TaskSubmission,
 )
-from iclip.domains.tasks.schemas import LISTED_STAGES, ListedStage, TaskSort
+from iclip.domains.tasks.schemas import LISTED_STAGES, ListedStage, TaskScope, TaskSort
 
 DB_SCHEMA: Final = "iclip"
 
@@ -359,7 +359,7 @@ def _requested(requested_at: datetime | None) -> ColumnElement[bool]:
 
 
 class _Stale(Exception):
-    """要下结论的那一版在事务里已不是待处理状态，回滚整个事务。"""
+    """条件更新在事务中途落空（要下结论的那一版已不是待处理状态，或批量提交里有一张已变），回滚整个事务。"""
 
 
 def _task(
@@ -408,6 +408,19 @@ def _draft_values(draft: TaskDraft) -> dict[str, Any]:
     }
 
 
+def _new_draft_row(
+    task_id: uuid.UUID, creator: uuid.UUID, draft: TaskDraft, now: datetime
+) -> dict[str, Any]:
+    return {
+        "id": task_id,
+        "status": STATUS_DRAFT,
+        "creator_user_id": creator,
+        "created_at": now,
+        "updated_at": now,
+        **_draft_values(draft),
+    }
+
+
 def _product_rows(task_id: uuid.UUID, draft: TaskDraft) -> list[dict[str, Any]]:
     return [
         {
@@ -419,6 +432,20 @@ def _product_rows(task_id: uuid.UUID, draft: TaskDraft) -> list[dict[str, Any]]:
         }
         for position, product in enumerate(draft.products)
     ]
+
+
+async def _fill_draft(
+    conn: AsyncConnection,
+    task_id: uuid.UUID,
+    draft: TaskDraft,
+    *,
+    now: datetime,
+    fresh: NewReference,
+) -> None:
+    """给刚插入的草稿写商品与参考项，参考项全部新建。"""
+
+    await conn.execute(insert(task_products_table), _product_rows(task_id, draft))
+    await _place_references(conn, task_id, (), draft.reference_urls, fresh=fresh, now=now)
 
 
 PublishedDeliveryIds = Select[tuple[uuid.UUID]]
@@ -462,7 +489,7 @@ def _stage_condition(stage: ListedStage, published: ColumnElement[bool]) -> Colu
 
 
 def _scope(
-    viewer: uuid.UUID, scope: ListScope, published: ColumnElement[bool]
+    viewer: uuid.UUID, scope: TaskScope, published: ColumnElement[bool]
 ) -> ColumnElement[bool]:
     mine = _T.creator_user_id == viewer
     match scope:
@@ -486,8 +513,6 @@ def _scope(
             )
         case "published":
             return _stage_condition("published", published)
-        case "own":
-            return mine
 
 
 def _has_product(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -665,29 +690,39 @@ class SqlTaskRepository:
     ) -> tuple[Task, bool]:
         statement = (
             pg_insert(tasks_table)
-            .values(
-                id=task_id,
-                status=STATUS_DRAFT,
-                creator_user_id=creator,
-                created_at=now,
-                updated_at=now,
-                **_draft_values(draft),
-            )
+            .values(**_new_draft_row(task_id, creator, draft, now))
             .on_conflict_do_nothing(index_elements=[_T.id])
             .returning(*tasks_table.c)
         )
         async with self._engine.begin() as conn:
             row = (await conn.execute(statement)).mappings().one_or_none()
             if row is not None:
-                await conn.execute(insert(task_products_table), _product_rows(task_id, draft))
-                await _place_references(
-                    conn, task_id, (), draft.reference_urls, fresh=fresh, now=now
-                )
+                await _fill_draft(conn, task_id, draft, now=now, fresh=fresh)
                 return (await self._hydrate(conn, [row]))[0], True
         existing = await self.get(task_id)
         if existing is None:
             raise RuntimeError("需求单 id 冲突后读不到已有记录")
         return existing, False
+
+    async def create_drafts(
+        self,
+        drafts: Sequence[tuple[uuid.UUID, TaskDraft]],
+        *,
+        creator: uuid.UUID,
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task, ...]:
+        rows: list[RowMapping] = []
+        async with self._engine.begin() as conn:
+            for task_id, draft in drafts:
+                statement = (
+                    insert(tasks_table)
+                    .values(**_new_draft_row(task_id, creator, draft, now))
+                    .returning(*tasks_table.c)
+                )
+                rows.append((await conn.execute(statement)).mappings().one())
+                await _fill_draft(conn, task_id, draft, now=now, fresh=fresh)
+            return await self._hydrate(conn, rows)
 
     async def get(self, task_id: uuid.UUID) -> Task | None:
         async with self._engine.connect() as conn:
@@ -706,6 +741,14 @@ class SqlTaskRepository:
                 .one_or_none()
             )
             return await self._one(conn, row)
+
+    async def get_by_numbers(self, numbers: Sequence[int]) -> tuple[Task, ...]:
+        if not numbers:
+            return ()
+        statement = select(tasks_table).where(_T.number.in_(list(numbers)))
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(statement)).mappings().all()
+            return await self._hydrate(conn, rows)
 
     async def get_many(self, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]:
         if not task_ids:
@@ -741,7 +784,7 @@ class SqlTaskRepository:
             return await self._hydrate(conn, rows)
 
     async def counts(self, viewer: uuid.UUID) -> TaskCounts:
-        scopes: tuple[ListScope, ...] = (
+        scopes: tuple[TaskScope, ...] = (
             "all",
             "mine",
             "claimed",
@@ -901,46 +944,48 @@ class SqlTaskRepository:
             return (await conn.execute(statement)).first() is not None
 
     async def submit(
-        self,
-        task_id: uuid.UUID,
-        *,
-        creator: uuid.UUID,
-        expect_updated_at: datetime,
-        title: str,
-        products: Sequence[TaskProduct],
-        now: datetime,
-    ) -> Task | None:
-        async with self._engine.begin() as conn:
-            row = await self._update(
-                conn,
-                task_id,
-                (
-                    _T.status == STATUS_DRAFT,
-                    _T.creator_user_id == creator,
-                    _T.updated_at == expect_updated_at,
-                ),
-                {
-                    "status": STATUS_SUBMITTED,
-                    "title": title,
-                    "submitted_at": now,
-                    "updated_at": now,
-                },
-            )
-            if row is None:
-                return None
-            for product in products:
-                await conn.execute(
-                    update(task_products_table)
-                    .where(_P.task_id == task_id, _P.position == product.position)
-                    .values(
-                        brand_id=None if product.brand is None else product.brand.id,
-                        brand_name=None if product.brand is None else product.brand.name,
-                        ct_code=None if product.ct is None else product.ct.code,
-                        ct_name=None if product.ct is None else product.ct.name,
-                        cover_url=product.cover_url,
+        self, submissions: Sequence[TaskSubmission], *, creator: uuid.UUID, now: datetime
+    ) -> tuple[Task, ...] | None:
+        try:
+            async with self._engine.begin() as conn:
+                rows: list[RowMapping] = []
+                for submission in submissions:
+                    row = await self._update(
+                        conn,
+                        submission.task_id,
+                        (
+                            _T.status == STATUS_DRAFT,
+                            _T.creator_user_id == creator,
+                            _T.updated_at == submission.expect_updated_at,
+                        ),
+                        {
+                            "status": STATUS_SUBMITTED,
+                            "title": submission.title,
+                            "submitted_at": now,
+                            "updated_at": now,
+                        },
                     )
-                )
-            return await self._one(conn, row)
+                    if row is None:
+                        raise _Stale
+                    rows.append(row)
+                    for product in submission.products:
+                        await conn.execute(
+                            update(task_products_table)
+                            .where(
+                                _P.task_id == submission.task_id,
+                                _P.position == product.position,
+                            )
+                            .values(
+                                brand_id=None if product.brand is None else product.brand.id,
+                                brand_name=None if product.brand is None else product.brand.name,
+                                ct_code=None if product.ct is None else product.ct.code,
+                                ct_name=None if product.ct is None else product.ct.name,
+                                cover_url=product.cover_url,
+                            )
+                        )
+                return await self._hydrate(conn, rows)
+        except _Stale:
+            return None
 
     async def claim(self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime) -> Task | None:
         return await self._transition(

@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.publishing.infra_sql import published_delivery_ids
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
+from iclip.domains.tasks.repository import TaskSubmission
 from tests.helpers.app import make_client
 from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.fork_lineage import make_user
@@ -516,6 +518,43 @@ async def test_racing_conditional_claims_leave_exactly_one_producer(engine: Asyn
     winners = [result for result in results if result is not None]
     assert len(winners) == 1
     assert (await repo.get(task_id)) == winners[0]
+
+
+async def test_batch_submit_writes_nothing_when_one_draft_changed_after_it_was_read(
+    engine: AsyncEngine,
+) -> None:
+    creator = await make_user(engine)
+    async with engine.begin() as conn:
+        task_ids = [await insert_task(conn, creator=creator) for _ in range(3)]
+    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    submissions = [
+        TaskSubmission(
+            task_id=task.id,
+            expect_updated_at=task.updated_at,
+            title=f"T{index}",
+            products=task.products,
+        )
+        for index, task in enumerate(await repo.get_many(task_ids))
+    ]
+    # 最后一张在读出之后被保存过：前两张的条件更新已经执行，须随整个事务回滚
+    stale = replace(
+        submissions[2], expect_updated_at=submissions[2].expect_updated_at - timedelta(seconds=1)
+    )
+
+    assert (
+        await repo.submit([*submissions[:2], stale], creator=creator, now=datetime.now(UTC)) is None
+    )
+    assert [(task.status, task.title) for task in await repo.get_many(task_ids)] == [
+        ("draft", None)
+    ] * 3
+
+    submitted = await repo.submit(submissions, creator=creator, now=datetime.now(UTC))
+    assert submitted is not None
+    assert [(task.status, task.title) for task in submitted] == [
+        ("submitted", "T0"),
+        ("submitted", "T1"),
+        ("submitted", "T2"),
+    ]
 
 
 async def test_api_key_creates_on_behalf_of_a_named_user(app: FastAPI, pg_url: str) -> None:

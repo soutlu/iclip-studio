@@ -9,7 +9,13 @@ from typing import Final, Literal, Protocol
 
 import structlog
 
-from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
+from iclip.common.errors import (
+    Conflict,
+    DomainError,
+    NotFound,
+    PermissionDenied,
+    ValidationFailed,
+)
 from iclip.common.time import business_today
 from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.tasks.models import (
@@ -24,10 +30,14 @@ from iclip.domains.tasks.models import (
     TIKTOK_MAX_VIDEO_BYTES,
     DeliveryVideo,
     DeliveryVideoChoice,
+    ProductDraft,
     ProductFacts,
     Task,
+    TaskBrand,
+    TaskCt,
     TaskDelivery,
     TaskDraft,
+    TaskProduct,
     TaskReference,
     TaskStatus,
     UploadedVideo,
@@ -43,8 +53,9 @@ from iclip.domains.tasks.repository import (
     TaskCursor,
     TaskFilter,
     TaskRepository,
+    TaskSubmission,
 )
-from iclip.domains.tasks.schemas import TaskSort
+from iclip.domains.tasks.schemas import TaskSort, normalize_style_no
 from iclip.platform.paging import BAD_CURSOR, MAX_LIST_LIMIT, check_limit
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -90,6 +101,60 @@ ANY_COLOR: Final = "不限颜色"
 COLORS_READ_FAILED: Final = "商品颜色读取失败，请稍后重试"
 # 提交时同时在途的颜色查询数
 COLOR_CONCURRENCY: Final = 4
+
+MAX_BATCH: Final = 20
+"""一次批量起草、提交或按编号查看的需求单张数上限。"""
+
+STYLE_LOOKUP_FAILED: Final = "商品资料读取失败，请稍后重试"
+
+
+class StyleLookupUnavailable(Conflict):
+    """商品库的颜色读不到，或没有配置颜色来源，查不出一款的可选颜色。"""
+
+    code = "style_lookup_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class StyleLookup:
+    """一款商品此刻在商品库里的资料；``style_no`` 是标准化后的款号，查不到这款时其余各项为空。"""
+
+    style_no: str
+    brand: TaskBrand | None
+    ct: TaskCt | None
+    colors: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class BatchProblem:
+    """一批需求单里一张的问题。起草时 ``draft`` 是第几张草稿（从 1 起），提交时 ``number`` 是编号，只给其一。"""
+
+    error: DomainError
+    draft: int | None = None
+    number: int | None = None
+
+    @property
+    def where(self) -> str:
+        return f"#{self.number}" if self.number is not None else f"第 {self.draft} 张草稿"
+
+
+class TaskBatchRefused(ValidationFailed):
+    """一批需求单里有通不过的，整批都没有执行。``problems`` 按传入顺序逐张列出；消息首行说明整批没有执行，
+    其后每行一张。"""
+
+    code = "task_batch_refused"
+
+    def __init__(self, headline: str, problems: Sequence[BatchProblem]) -> None:
+        lines = (headline, *(f"{problem.where}：{problem.error}" for problem in problems))
+        super().__init__("\n".join(lines))
+        self.problems = tuple(problems)
+
+    @classmethod
+    def not_created(cls, problems: Sequence[BatchProblem]) -> TaskBatchRefused:
+        return cls("本批需求单未创建，请处理提示的问题后重试", problems)
+
+    @classmethod
+    def not_submitted(cls, problems: Sequence[BatchProblem]) -> TaskBatchRefused:
+        return cls("本批需求单未提交，请处理提示的问题后重试", problems)
 
 
 Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
@@ -139,6 +204,7 @@ class TaskDeliveryChanged(Conflict):
 
 
 DRAFT_CHANGED: Final = "草稿内容已在其他位置更新，请重新核对后保存"
+BATCH_CHANGED: Final = "草稿内容在提交期间有改动，本批需求单未提交，请重新核对后提交"
 
 
 EnqueueReference = Callable[[uuid.UUID], Awaitable[None]]
@@ -276,21 +342,14 @@ def _same_color(a: str, b: str) -> bool:
     return a.strip().casefold() == b.strip().casefold()
 
 
-async def _require_known_colors(
-    colors: StyleColors | None, products: Sequence[tuple[str, str]]
-) -> None:
-    """每款的颜色须是「不限颜色」或商品库里这款的颜色之一；``products`` 是按顺序的 ``(款号, 颜色)``。
+async def _catalog_colors(
+    colors: StyleColors, style_nos: Iterable[str]
+) -> dict[str, tuple[str, ...]]:
+    """按款号取商品库里的颜色，同一款号只查一次；读不到时抛 ``StyleColorsUnavailable``。"""
 
-    没配置颜色来源时不查。只查颜色不是「不限颜色」的款号，同一款号只查一次；读不到时提交失败，不放行。
-    """
-
-    if colors is None:
-        return
-    wanted = tuple(
-        dict.fromkeys(style_no for style_no, color in products if not _same_color(color, ANY_COLOR))
-    )
+    wanted = tuple(dict.fromkeys(style_nos))
     if not wanted:
-        return
+        return {}
     gate = asyncio.Semaphore(COLOR_CONCURRENCY)
 
     async def one(style_no: str) -> tuple[str, ...]:
@@ -299,14 +358,20 @@ async def _require_known_colors(
 
     lookups = [asyncio.create_task(one(style_no)) for style_no in wanted]
     try:
-        found = dict(zip(wanted, await asyncio.gather(*lookups), strict=True))
-    except StyleColorsUnavailable as exc:
-        raise ValidationFailed(COLORS_READ_FAILED) from exc
+        return dict(zip(wanted, await asyncio.gather(*lookups), strict=True))
     finally:
         # 一个款号读不到就不再等其余的；对已完成的查询是空操作
         for lookup in lookups:
             lookup.cancel()
-    for index, (style_no, color) in enumerate(products, start=1):
+
+
+def _require_known_colors(
+    found: Mapping[str, tuple[str, ...]], products: Sequence[ProductDraft | TaskProduct]
+) -> None:
+    """每款的颜色须是「不限颜色」或 ``found`` 里这款的颜色之一；``found`` 含全部颜色不是「不限颜色」的款号。"""
+
+    for index, product in enumerate(products, start=1):
+        style_no, color = product.style_no, product.color
         if _same_color(color, ANY_COLOR):
             continue
         options = found[style_no]
@@ -320,6 +385,11 @@ async def _require_known_colors(
             f"第 {index} 款商品 {style_no} 没有颜色「{color}」，"
             f"可选颜色：{'、'.join((*options, ANY_COLOR))}"
         )
+
+
+def _require_batch_size(count: int) -> None:
+    if not 1 <= count <= MAX_BATCH:
+        raise ValidationFailed(f"一次须给 1 到 {MAX_BATCH} 张需求单")
 
 
 def encode_task_cursor(cursor: TaskCursor) -> str:
@@ -441,12 +511,7 @@ class TaskService:
         """
 
         if submit:
-            await self._require_submittable(
-                [(product.style_no, product.color) for product in draft.products],
-                draft.description,
-                draft.deadline,
-                today=business_today(),
-            )
+            await self._require_submittable(draft)
         task, created = await self._repo.create_if_absent(
             task_id,
             creator=principal.user_id,
@@ -463,6 +528,38 @@ class TaskService:
             task = await self._finish_submit(principal, task)
         return task, True
 
+    async def create_drafts(
+        self, principal: Principal, drafts: Sequence[TaskDraft]
+    ) -> tuple[Task, ...]:
+        """一次建 1～``MAX_BATCH`` 张草稿，按传入顺序返回。
+
+        建之前每张都按提交时的规则校验（内容齐全、颜色是商品库里这款的颜色）；有任何一张通不过时
+        ``TaskBatchRefused`` 逐张列出，一张都不建。颜色读不到时 ``ValidationFailed``。全部草稿在一个事务里写入，
+        写入之后把新的待转存参考项排进队列。
+        """
+
+        _require_batch_size(len(drafts))
+        checked = await self._submission_problems(drafts)
+        problems = [
+            BatchProblem(problem, draft=index)
+            for index, problem in enumerate(checked, start=1)
+            if problem is not None
+        ]
+        if problems:
+            raise TaskBatchRefused.not_created(problems)
+        created = await self._repo.create_drafts(
+            [(uuid.uuid4(), draft) for draft in drafts],
+            creator=principal.user_id,
+            now=datetime.now(UTC),
+            fresh=self._fresh_reference,
+        )
+        return tuple(
+            [
+                await self._start_transfers(task, {reference.id for reference in task.references})
+                for task in created
+            ]
+        )
+
     async def get(self, principal: Principal, task_id: uuid.UUID) -> Task:
         return _guard(await self._repo.get(task_id), principal.user_id, "read")
 
@@ -474,6 +571,59 @@ class TaskService:
         if task is None or task.creator_user_id != principal.user_id:
             raise NotFound(MISSING_TASK)
         return task
+
+    async def own_by_numbers(
+        self, principal: Principal, numbers: Sequence[int]
+    ) -> tuple[Task, ...]:
+        """按编号批量取调用者自己创建的单（含草稿），按传入顺序返回。
+
+        编号须 1～``MAX_BATCH`` 个且不重复，否则 ``ValidationFailed``；有不存在或属于他人的编号时 ``NotFound``，
+        消息列出这些编号。
+        """
+
+        found = await self._own_by_numbers(principal, numbers)
+        missing = [number for number in numbers if number not in found]
+        if missing:
+            raise NotFound(f"{MISSING_TASK}：{'、'.join(f'#{number}' for number in missing)}")
+        return tuple(found[number] for number in numbers)
+
+    async def _own_by_numbers(
+        self, principal: Principal, numbers: Sequence[int]
+    ) -> dict[int, Task]:
+        _require_batch_size(len(numbers))
+        if len(set(numbers)) != len(numbers):
+            raise ValidationFailed("需求单编号不能重复")
+        found = await self._repo.get_by_numbers(
+            [number for number in numbers if 0 < number <= _MAX_NUMBER]
+        )
+        return {task.number: task for task in found if task.creator_user_id == principal.user_id}
+
+    async def style_facts(
+        self, principal: Principal, style_nos: Sequence[str]
+    ) -> Mapping[str, ProductFacts]:
+        """一次查出这些款号此刻在商品库里的品牌与 CT，不转存封面；读不到的字段为空（见 ``StyleFacts``）。"""
+
+        return await self._styles(principal, style_nos, cover_for=())
+
+    async def lookup_style(self, principal: Principal, style_no: str) -> StyleLookup:
+        """查一款商品的品牌、CT 与全部可选颜色；款号先去首尾空格并转大写。
+
+        款号为空或超长 ``ValidationFailed``。颜色来自提交校验用的同一个来源：读不到或没有配置时
+        ``StyleLookupUnavailable``，不当成没有颜色。商品库里查不到这款时品牌、CT 为空，颜色为空。
+        """
+
+        try:
+            key = normalize_style_no(style_no)
+        except ValueError as exc:
+            raise ValidationFailed(str(exc)) from exc
+        if self._colors is None:
+            raise StyleLookupUnavailable(STYLE_LOOKUP_FAILED)
+        try:
+            colors = await self._colors(key)
+        except StyleColorsUnavailable as exc:
+            raise StyleLookupUnavailable(STYLE_LOOKUP_FAILED) from exc
+        facts = (await self.style_facts(principal, [key]))[key]
+        return StyleLookup(style_no=key, brand=facts.brand, ct=facts.ct, colors=colors)
 
     async def update(
         self,
@@ -546,31 +696,116 @@ class TaskService:
         """
 
         task = _guard(await self._repo.get(task_id), principal.user_id, "submit")
-        await self._require_submittable(
-            [(product.style_no, product.color) for product in task.products],
-            task.description,
-            task.deadline,
-            today=business_today(),
-        )
+        await self._require_submittable(task)
         return await self._finish_submit(principal, task)
 
-    async def _require_submittable(
-        self,
-        products: Sequence[tuple[str, str]],
-        description: str,
-        deadline: date | None,
-        *,
-        today: date,
-    ) -> None:
-        """提交前的校验：先查不花钱的内容齐全，再按商品库查颜色。``products`` 是 ``(款号, 颜色)``。"""
+    async def submit_drafts(self, principal: Principal, numbers: Sequence[int]) -> tuple[Task, ...]:
+        """把调用者自己的一批草稿正式提交为待认领，按传入顺序返回。
 
-        _require_complete((color for _, color in products), description, deadline, today=today)
-        await _require_known_colors(self._colors, products)
+        编号须 1～``MAX_BATCH`` 个且不重复，否则 ``ValidationFailed``。逐张判定不存在或属于他人、不是草稿、
+        内容不齐全或颜色不对，有任何一张通不过时 ``TaskBatchRefused`` 逐张列出，一张都不提交；颜色读不到时
+        ``ValidationFailed``。款号资料与封面在事务之外查；落库时有一张在此期间被改过则整批不提交，答 409。
+        """
+
+        user_id = principal.user_id
+        found = await self._own_by_numbers(principal, numbers)
+        problems: dict[int, DomainError] = {}
+        drafts: list[Task] = []
+        for number in numbers:
+            try:
+                task = found.get(number)
+                if task is None:
+                    raise NotFound(MISSING_TASK)
+                drafts.append(_guard(task, user_id, "submit"))
+            except DomainError as exc:
+                problems[number] = exc
+        checked = await self._submission_problems(drafts)
+        for task, problem in zip(drafts, checked, strict=True):
+            if problem is not None:
+                problems[task.number] = problem
+        if problems:
+            raise TaskBatchRefused.not_submitted(
+                [
+                    BatchProblem(problems[number], number=number)
+                    for number in numbers
+                    if number in problems
+                ]
+            )
+        submitted = await self._submit_all(principal, drafts)
+        if submitted is None:
+            raise TaskDraftChanged(BATCH_CHANGED)
+        return submitted
+
+    async def _require_submittable(self, content: TaskDraft | Task) -> None:
+        (problem,) = await self._submission_problems([content])
+        if problem is not None:
+            raise problem
+
+    async def _submission_problems(
+        self, contents: Sequence[TaskDraft | Task]
+    ) -> list[ValidationFailed | None]:
+        """提交前的校验，按传入顺序给出每份内容通不过的原因，通过的为 ``None``。
+
+        先查不花钱的内容齐全，齐全的再按商品库查颜色，所有款号合起来每个只查一次；没配置颜色来源时不查颜色。
+        颜色读不到时直接抛 ``ValidationFailed``，不放行。
+        """
+
+        today = business_today()
+        problems: list[ValidationFailed | None] = []
+        for content in contents:
+            try:
+                _require_complete(
+                    (product.color for product in content.products),
+                    content.description,
+                    content.deadline,
+                    today=today,
+                )
+            except ValidationFailed as exc:
+                problems.append(exc)
+            else:
+                problems.append(None)
+        if self._colors is None:
+            return problems
+        wanted = (
+            product.style_no
+            for content, problem in zip(contents, problems, strict=True)
+            if problem is None
+            for product in content.products
+            if not _same_color(product.color, ANY_COLOR)
+        )
+        try:
+            found = await _catalog_colors(self._colors, wanted)
+        except StyleColorsUnavailable as exc:
+            raise ValidationFailed(COLORS_READ_FAILED) from exc
+        for index, content in enumerate(contents):
+            if problems[index] is not None:
+                continue
+            try:
+                _require_known_colors(found, content.products)
+            except ValidationFailed as exc:
+                problems[index] = exc
+        return problems
 
     async def _finish_submit(self, principal: Principal, task: Task) -> Task:
-        """校验已通过：带出款号资料、生成标题并落库。"""
+        """校验已通过的单张提交；落库时草稿已被改过，按 ``_lost_race`` 给出原因。"""
+
+        submitted = await self._submit_all(principal, [task])
+        if submitted is None:
+            return await self._lost_race(task.id, principal.user_id, "submit")
+        return submitted[0]
+
+    async def _submit_all(
+        self, principal: Principal, tasks: Sequence[Task]
+    ) -> tuple[Task, ...] | None:
+        """校验已通过：逐张带出款号资料、生成标题，再在一个事务里落库；有一张已被改过时整批不写，返回 ``None``。"""
 
         now = datetime.now(UTC)
+        submissions = [await self._submission(principal, task, now) for task in tasks]
+        return await self._repo.submit(submissions, creator=principal.user_id, now=now)
+
+    async def _submission(self, principal: Principal, task: Task, now: datetime) -> TaskSubmission:
+        """一张草稿提交时要写入的内容：各款带出品牌、CT，没有产品图的款转存封面，并生成标题。"""
+
         facts = await self._styles(
             principal,
             [product.style_no for product in task.products],
@@ -585,9 +820,8 @@ class TaskService:
             )
             for product in task.products
         )
-        submitted = await self._repo.submit(
-            task.id,
-            creator=principal.user_id,
+        return TaskSubmission(
+            task_id=task.id,
             expect_updated_at=task.updated_at,
             title=task_title(
                 submitted_at=now,
@@ -597,9 +831,7 @@ class TaskService:
                 country=task.country,
             ),
             products=products,
-            now=now,
         )
-        return submitted or await self._lost_race(task.id, principal.user_id, "submit")
 
     async def claim(self, principal: Principal, task_id: uuid.UUID) -> Task:
         user_id = principal.user_id
@@ -858,6 +1090,7 @@ __all__ = [
     "ANY_COLOR",
     "COLORS_READ_FAILED",
     "COLOR_CONCURRENCY",
+    "MAX_BATCH",
     "MAX_FEEDBACK_CHARS",
     "MISSING_FEEDBACK",
     "MISSING_REFERENCE",
@@ -867,6 +1100,7 @@ __all__ = [
     "REFERENCE_WRONG_ROLE",
     "VIDEO_PUBLISHED",
     "AttachVerdict",
+    "BatchProblem",
     "DeliveryUploads",
     "DeliveryUploadsUnconfigured",
     "EnqueueReference",
@@ -877,6 +1111,9 @@ __all__ = [
     "StyleColors",
     "StyleColorsUnavailable",
     "StyleFacts",
+    "StyleLookup",
+    "StyleLookupUnavailable",
+    "TaskBatchRefused",
     "TaskDeliveryChanged",
     "TaskDraftChanged",
     "TaskFilterOptions",

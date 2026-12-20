@@ -83,6 +83,17 @@ def _http_urls(urls: list[str]) -> list[str]:
     return cleaned
 
 
+def normalize_style_no(value: str) -> str:
+    """款号去首尾空格并转大写；为空或超长抛 ``ValueError``，消息是给用户看的一句话。"""
+
+    style_no = value.strip().upper()
+    if not style_no:
+        raise ValueError("商品款号不能为空")
+    if len(style_no) > MAX_STYLE_NO_CHARS:
+        raise ValueError(f"商品款号最长 {MAX_STYLE_NO_CHARS} 个字符")
+    return style_no
+
+
 class TaskProductIn(CamelModel):
     """一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。"""
 
@@ -91,16 +102,7 @@ class TaskProductIn(CamelModel):
     image_urls: list[str] = Field(default_factory=list)
 
     _check_images = field_validator("image_urls")(_http_urls)
-
-    @field_validator("style_no")
-    @classmethod
-    def normalize_style_no(cls, value: str) -> str:
-        style_no = value.strip().upper()
-        if not style_no:
-            raise ValueError("商品款号不能为空")
-        if len(style_no) > MAX_STYLE_NO_CHARS:
-            raise ValueError(f"商品款号最长 {MAX_STYLE_NO_CHARS} 个字符")
-        return style_no
+    _check_style_no = field_validator("style_no")(normalize_style_no)
 
     @field_validator("color")
     @classmethod
@@ -589,6 +591,7 @@ __all__ = [
     "TaskSort",
     "TaskStageOptionOut",
     "TaskUserOut",
+    "normalize_style_no",
     "task_out",
     "user_out",
 ]
