@@ -45,6 +45,9 @@ scripts/dev-up.sh
 web/.env.local
 web/.tanstack/
 
+# MCP 卡片页面，由卡片前端构建产出
+server/src/iclip/domains/mcp_endpoint/ui/*.html
+
 # 模型表、agent、skill 只存在于服务器与本机，仓库只放代码
 server/configs/
 server/agents/

@@ -1,28 +1,29 @@
 from __future__ import annotations
 
 import dataclasses
-import json
-import uuid
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping
-from typing import Annotated, Any, Final, Literal
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Annotated, Any, Final
 
-from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.apps import Apps
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
-from mcp_types import CallToolResult, TextContent
-from pydantic import BaseModel, Field
+from mcp_types import CallToolResult
+from pydantic import Field
 
-from iclip.common.errors import (
-    AuthenticationFailed,
-    Conflict,
-    DomainError,
-    NotFound,
-    PermissionDenied,
-    ValidationFailed,
+from iclip.common.errors import ValidationFailed
+from iclip.domains.mcp_endpoint.app_tools import register_app_tools
+from iclip.domains.mcp_endpoint.calls import Caller, answer, success
+from iclip.domains.mcp_endpoint.reads import DisplayNames, TaskReads
+from iclip.domains.mcp_endpoint.resources import (
+    DRAFTS_CARD,
+    TASK_LIST_CARD,
+    TASK_REVIEW_CARD,
+    add_card_pages,
 )
-from iclip.domains.identity.public import Principal
 from iclip.domains.mcp_endpoint.service import AuthorizationServer, PrincipalOf
 from iclip.domains.mcp_endpoint.tool_schemas import (
+    DEFAULT_LIMIT,
     DeliveryResolved,
     DraftChanges,
     DraftDeleted,
@@ -30,6 +31,8 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     DraftsCreated,
     DraftsOut,
     DraftUpdated,
+    ListLimit,
+    Numbers,
     StatusFilter,
     StyleOut,
     TaskDetail,
@@ -44,21 +47,18 @@ from iclip.domains.mcp_endpoint.tool_views import (
     draft_created,
     draft_fields,
     draft_out,
-    draft_style_nos,
     draft_updated,
     task_detail,
     task_item,
     task_submitted,
     to_draft,
 )
+from iclip.domains.mcp_endpoint.views import style_view
 from iclip.domains.tasks.public import (
     MAX_BATCH,
     BatchProblem,
-    ProductFacts,
-    Task,
     TaskBatchRefused,
     TaskDraft,
-    TaskFilter,
     TaskService,
 )
 
@@ -82,84 +82,9 @@ _INSTRUCTIONS: Final = """本服务由 AI设计中心-视频制作部提供，�
 
 6. 回复规范：默认简明概括操作结果（说明需求单编号、商品款号、当前状态及待用户确认事项），不堆砌重复字段；当用户需要核对完整信息或主动查看详情时，再完整列出。"""
 
-_TOOL_PERMISSIONS: Final = frozenset({"tasks:read", "tasks:write"})
-
-Permission = Literal["tasks:read", "tasks:write"]
-
-_DENIED: Final[Mapping[Permission, str]] = {
-    "tasks:read": "当前账号没有查看需求单的权限",
-    "tasks:write": "当前账号是查看者，不能执行该操作，请联系管理员调整角色",
-}
-
-_LIST_LIMIT: Final = 50
-_DEFAULT_LIMIT: Final = 20
-
-_DEFAULT_CODES: Final[tuple[tuple[type[DomainError], str], ...]] = (
-    (NotFound, "not_found"),
-    (PermissionDenied, "forbidden"),
-    (Conflict, "conflict"),
-    (ValidationFailed, "invalid"),
-    (AuthenticationFailed, "unauthenticated"),
-)
-
-Numbers = Annotated[list[int], Field(min_length=1, max_length=MAX_BATCH)]
-
-DisplayNames = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, str]]]
-
-
-class TaskIsDraft(Conflict):
-    """按编号查看正式需求单时给的是草稿。"""
-
-    code = "task_is_draft"
-
-
-def _error_code(exc: DomainError) -> str:
-    if exc.code is not None:
-        return exc.code
-    for kind, code in _DEFAULT_CODES:
-        if isinstance(exc, kind):
-            return code
-    raise TypeError(f"{type(exc).__name__} 没有对应的错误码")
-
-
-def _failure(exc: DomainError) -> CallToolResult:
-    """领域报错原样交给客户端：文本是那句话，``_meta.error.code`` 是错误码；批量报错另带逐项的问题。"""
-
-    error: dict[str, Any] = {"code": _error_code(exc)}
-    if isinstance(exc, TaskBatchRefused):
-        error["problems"] = [
-            {
-                **(
-                    {"draft": problem.draft}
-                    if problem.number is None
-                    else {"number": problem.number}
-                ),
-                "code": _error_code(problem.error),
-                "message": str(problem.error),
-            }
-            for problem in exc.problems
-        ]
-    return CallToolResult(
-        content=[TextContent(type="text", text=str(exc))], is_error=True, _meta={"error": error}
-    )
-
-
-def _success(out: BaseModel) -> CallToolResult:
-    # 只有没给值的可选字段不输出（如没改商品时修改草稿的 products）
-    data = out.model_dump(mode="json", exclude_unset=True)
-    return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
-        structured_content=data,
-    )
-
-
-async def _answer(work: Coroutine[Any, Any, BaseModel]) -> CallToolResult:
-    # 抛出的异常会被库加上英文前缀、丢掉 _meta，所以业务报错由这里转成 isError 结果返回。
-    try:
-        out = await work
-    except DomainError as exc:
-        return _failure(exc)
-    return _success(out)
+# 出卡工具只给模型调用，卡片刷新走对应的视图工具；Agent 与卡片共用的工具两边都可调用。
+_CARD_VISIBILITY: Final = ("model",)
+_SHARED: Final[dict[str, Any]] = {"ui": {"visibility": ["model", "app"]}}
 
 
 def build_mcp_server(
@@ -169,56 +94,18 @@ def build_mcp_server(
     tasks: TaskService,
     principal_of: PrincipalOf,
     display_names: DisplayNames,
+    ui_dir: Path,
+    media_origins: Sequence[str],
 ) -> MCPServer:
-    server = MCPServer(
-        name=_NAME,
-        title=_TITLE,
-        description=_DESCRIPTION,
-        instructions=_INSTRUCTIONS,
-        auth=auth,
-        auth_server_provider=provider,
-    )
+    """``ui_dir`` 是卡片页面所在的绝对路径；``media_origins`` 是卡片可加载图片与视频的源。"""
 
-    async def caller(permission: Permission) -> Principal:
-        token = get_access_token()
-        if token is None or token.subject is None:
-            raise AuthenticationFailed("缺少登录凭证")
-        principal = await principal_of(uuid.UUID(token.subject))
-        principal = dataclasses.replace(
-            principal, permissions=principal.permissions & _TOOL_PERMISSIONS
-        )
-        if not principal.has(permission):
-            raise PermissionDenied(_DENIED[permission])
-        return principal
+    caller = Caller(principal_of)
+    reads = TaskReads(tasks, display_names)
+    # 库在构造 MCPServer 时收下扩展里的工具与资源，所以出卡工具与卡片页面要先登记到 apps 上
+    apps = Apps()
+    add_card_pages(apps, ui_dir, media_origins)
 
-    async def live_facts(
-        principal: Principal, found: Collection[Task]
-    ) -> Mapping[str, ProductFacts]:
-        style_nos = draft_style_nos(found)
-        return {} if not style_nos else await tasks.style_facts(principal, style_nos)
-
-    @server.tool()
-    async def lookup_style(style_no: str) -> Annotated[CallToolResult, StyleOut]:
-        """查询一款商品在商品库里的品牌、CT 编码与全部可选颜色，起草或修改草稿前用它确认颜色。
-
-        参数 style_no：商品款号，系统去掉首尾空格并转为大写后查询。
-
-        返回 style_no（标准化后的款号）、brand（品牌名）、ct（CT 编码）与 colors（可选颜色）。商品库里查不到
-        这款时 brand、ct 为空，colors 为空列表，这时颜色只能填「不限颜色」。商品库暂时读不到时报错，稍后重试。"""
-
-        async def run() -> StyleOut:
-            principal = await caller("tasks:write")
-            found = await tasks.lookup_style(principal, style_no)
-            return StyleOut(
-                style_no=found.style_no,
-                brand=brand_name(found.brand),
-                ct=ct_code(found.ct),
-                colors=list(found.colors),
-            )
-
-        return await _answer(run())
-
-    @server.tool()
+    @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY)
     async def create_task_drafts(
         drafts: Annotated[list[DraftIn], Field(min_length=1, max_length=MAX_BATCH)],
     ) -> Annotated[CallToolResult, DraftsCreated]:
@@ -243,7 +130,7 @@ def build_mcp_server(
         返回 drafts：按传入顺序，每张有编号（number）、状态（status、stage、stage_label）与各款商品
         （products：style_no、color、brand 品牌名、ct CT 编码，取商品库此刻的资料）。"""
 
-        async def run() -> DraftsCreated:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:write")
             parsed: list[TaskDraft] = []
             problems: list[BatchProblem] = []
@@ -255,12 +142,14 @@ def build_mcp_server(
             if problems:
                 raise TaskBatchRefused.not_created(problems)
             created = await tasks.create_drafts(principal, parsed)
-            facts = await live_facts(principal, created)
-            return DraftsCreated(drafts=[draft_created(task, facts) for task in created])
+            facts, view = await reads.shown_drafts(principal, created)
+            return success(
+                DraftsCreated(drafts=[draft_created(task, facts) for task in created]), view=view
+            )
 
-        return await _answer(run())
+        return await answer(run())
 
-    @server.tool()
+    @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY)
     async def get_task_drafts(
         numbers: Numbers | None = None,
     ) -> Annotated[CallToolResult, DraftsOut]:
@@ -276,19 +165,105 @@ def build_mcp_server(
         （deadline）、需求描述（description）、国家（country）、平台（platform）、时长（duration_seconds，秒）、
         参考链接（reference_urls）与创建时间（created_at）。"""
 
-        async def run() -> DraftsOut:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:read")
-            if numbers is None:
-                page = await tasks.list(principal, TaskFilter(scope="drafts"), limit=MAX_BATCH)
-                found = page.items
-            else:
-                found = await tasks.own_by_numbers(principal, numbers)
-            facts = await live_facts(principal, found)
-            return DraftsOut(drafts=[draft_out(task, facts) for task in found])
+            found = await reads.drafts(principal, numbers)
+            facts, view = await reads.shown_drafts(principal, found)
+            return success(DraftsOut(drafts=[draft_out(task, facts) for task in found]), view=view)
 
-        return await _answer(run())
+        return await answer(run())
 
-    @server.tool()
+    @apps.tool(resource_uri=TASK_LIST_CARD, visibility=_CARD_VISIBILITY)
+    async def list_tasks(
+        status: StatusFilter = "all",
+        cursor: str | None = None,
+        limit: ListLimit = DEFAULT_LIMIT,
+    ) -> Annotated[CallToolResult, TaskList]:
+        """列出当前账号已提交的需求单及制作进度，不含草稿（草稿用 get_task_drafts 查看），按编号从新到旧。
+
+        参数：
+        - status：按主状态筛选，默认 all。可选 all（全部）、submitted（待认领）、producing（进行中，含待修改、
+          待重交）、delivered（已交付）、accepted（已验收，含已发布）、withdrawn（已撤回）。
+        - cursor：翻页游标，传上一页返回的 next_cursor；不传从第一页开始。
+        - limit：每页条数，1～50，默认 20。
+
+        返回当前账号的显示名（account）、需求单列表（tasks）与下一页游标（next_cursor，没有下一页为空）。每张
+        有编号（number）、标题（title）、主状态（status）、细分状态（stage）及其中文（stage_label：待认领、
+        进行中、待修改、待重交、已交付、已验收、已发布、已撤回）、期望交付日（deadline）、待验收的交付版本号
+        （version，只在已交付时有）与提交时间（submitted_at）。"""
+
+        async def run() -> CallToolResult:
+            principal = await caller("tasks:read")
+            listing = await reads.listing(principal, status, cursor, limit)
+            return success(
+                TaskList(
+                    account=listing.account,
+                    tasks=[task_item(task) for task in listing.tasks],
+                    next_cursor=listing.next_cursor,
+                ),
+                view=reads.listing_view(listing),
+            )
+
+        return await answer(run())
+
+    @apps.tool(resource_uri=TASK_REVIEW_CARD, visibility=_CARD_VISIBILITY)
+    async def get_task(number: int) -> Annotated[CallToolResult, TaskDetail]:
+        """按编号查看当前账号的一张已提交需求单的详情与历次交付记录。草稿不在这里查看，给的是草稿编号时
+        报错，请改用 get_task_drafts。
+
+        参数 number：需求单编号，不带 # 的整数。
+
+        返回编号（number）、标题（title）、状态（status、stage、stage_label）、下单人（creator）与制作人
+        （producer，未认领为空）的显示名、各款商品（products：style_no、color、brand 品牌名、ct CT 编码，提交时
+        存下，查不到为空）、交付类型（delivery_type）、制作方式（production_method）、期望交付日（deadline）、
+        需求描述（description）、国家（country）、平台（platform）、时长（duration_seconds，秒）、参考链接
+        （reference_urls，TikTok 与 Instagram 的视频转存完成后是可直接下载的视频地址）、待验收的交付版本号
+        （version，只在已交付时有）；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号
+        （version）、交付时间（delivered_at）、交付链接（delivery_url，没填为空）、视频（video，没传视频为空）
+        的文件名（file_name）、地址（url）、大小（size_bytes，字节）与时长（duration_ms，毫秒，没有记录为空）、
+        结论（outcome：待验收、已验收、有修改意见、已撤回，没有结论为空）与修改意见（feedback，只在有修改意见
+        时有）；以及创建、提交、认领的时间（created_at、submitted_at、claimed_at，未认领为空）。"""
+
+        async def run() -> CallToolResult:
+            principal = await caller("tasks:read")
+            found = await reads.submitted(principal, number)
+            return success(task_detail(found.task, found.names), view=reads.detail_view(found))
+
+        return await answer(run())
+
+    server = MCPServer(
+        name=_NAME,
+        title=_TITLE,
+        description=_DESCRIPTION,
+        instructions=_INSTRUCTIONS,
+        auth=auth,
+        auth_server_provider=provider,
+        extensions=[apps],
+    )
+
+    @server.tool(meta=_SHARED)
+    async def lookup_style(style_no: str) -> Annotated[CallToolResult, StyleOut]:
+        """查询一款商品在商品库里的品牌、CT 编码与全部可选颜色，起草或修改草稿前用它确认颜色。
+
+        参数 style_no：商品款号，系统去掉首尾空格并转为大写后查询。
+
+        返回 style_no（标准化后的款号）、brand（品牌名）、ct（CT 编码）与 colors（可选颜色）。商品库里查不到
+        这款时 brand、ct 为空，colors 为空列表，这时颜色只能填「不限颜色」。商品库暂时读不到时报错，稍后重试。"""
+
+        async def run() -> CallToolResult:
+            principal = await caller("tasks:write")
+            found = await tasks.lookup_style(principal, style_no)
+            out = StyleOut(
+                style_no=found.style_no,
+                brand=brand_name(found.brand),
+                ct=ct_code(found.ct),
+                colors=[color.name for color in found.colors],
+            )
+            return success(out, view=style_view(found))
+
+        return await answer(run())
+
+    @server.tool(meta=_SHARED)
     async def update_task_draft(
         number: int, changes: DraftChanges
     ) -> Annotated[CallToolResult, DraftUpdated]:
@@ -305,7 +280,7 @@ def build_mcp_server(
         返回编号（number）与状态（status、stage、stage_label）；修改了 products 时另返回各款商品（products：
         style_no、color、brand 品牌名、ct CT 编码，取商品库此刻的资料）。"""
 
-        async def run() -> DraftUpdated:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:write")
             changed = changes.model_fields_set
             if not changed:
@@ -325,12 +300,12 @@ def build_mcp_server(
             saved = await tasks.update(
                 principal, task.id, draft, expected_updated_at=task.updated_at
             )
-            facts = await live_facts(principal, [saved]) if "products" in changed else None
-            return draft_updated(saved, facts)
+            facts = await reads.live_facts(principal, [saved]) if "products" in changed else None
+            return success(draft_updated(saved, facts))
 
-        return await _answer(run())
+        return await answer(run())
 
-    @server.tool()
+    @server.tool(meta=_SHARED)
     async def delete_task_draft(number: int) -> Annotated[CallToolResult, DraftDeleted]:
         """删除当前账号的一张未提交草稿，删除后不能恢复。仅在用户明确要求删除这张草稿时调用。
 
@@ -338,15 +313,15 @@ def build_mcp_server(
 
         返回编号（number）与 deleted（固定为 true）。"""
 
-        async def run() -> DraftDeleted:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:write")
             task = await tasks.own_by_number(principal, number)
             await tasks.delete(principal, task.id)
-            return DraftDeleted(number=number, deleted=True)
+            return success(DraftDeleted(number=number, deleted=True))
 
-        return await _answer(run())
+        return await answer(run())
 
-    @server.tool()
+    @server.tool(meta=_SHARED)
     async def submit_task_drafts(numbers: Numbers) -> Annotated[CallToolResult, TasksSubmitted]:
         """把当前账号的草稿正式提交给视频制作部，提交后状态为「待认领」，等待制作人认领，不能再修改或删除。
         仅在用户核对草稿内容并明确确认提交后调用。
@@ -359,80 +334,14 @@ def build_mcp_server(
 
         返回 tasks：按传入顺序，每张有编号（number）、标题（title）与状态（status、stage、stage_label）。"""
 
-        async def run() -> TasksSubmitted:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:write")
             submitted = await tasks.submit_drafts(principal, numbers)
-            return TasksSubmitted(tasks=[task_submitted(task) for task in submitted])
+            return success(TasksSubmitted(tasks=[task_submitted(task) for task in submitted]))
 
-        return await _answer(run())
+        return await answer(run())
 
-    @server.tool()
-    async def list_tasks(
-        status: StatusFilter = "all",
-        cursor: str | None = None,
-        limit: Annotated[int, Field(ge=1, le=_LIST_LIMIT)] = _DEFAULT_LIMIT,
-    ) -> Annotated[CallToolResult, TaskList]:
-        """列出当前账号已提交的需求单及制作进度，不含草稿（草稿用 get_task_drafts 查看），按编号从新到旧。
-
-        参数：
-        - status：按主状态筛选，默认 all。可选 all（全部）、submitted（待认领）、producing（进行中，含待修改、
-          待重交）、delivered（已交付）、accepted（已验收，含已发布）、withdrawn（已撤回）。
-        - cursor：翻页游标，传上一页返回的 next_cursor；不传从第一页开始。
-        - limit：每页条数，1～50，默认 20。
-
-        返回当前账号的显示名（account）、需求单列表（tasks）与下一页游标（next_cursor，没有下一页为空）。每张
-        有编号（number）、标题（title）、主状态（status）、细分状态（stage）及其中文（stage_label：待认领、
-        进行中、待修改、待重交、已交付、已验收、已发布、已撤回）、期望交付日（deadline）、待验收的交付版本号
-        （version，只在已交付时有）与提交时间（submitted_at）。"""
-
-        async def run() -> TaskList:
-            principal = await caller("tasks:read")
-            page = await tasks.list(
-                principal,
-                TaskFilter(scope="mine", status=None if status == "all" else status),
-                cursor=cursor,
-                limit=limit,
-            )
-            names = await display_names([principal.user_id])
-            return TaskList(
-                account=names[principal.user_id],
-                tasks=[task_item(task) for task in page.items],
-                next_cursor=page.next_cursor,
-            )
-
-        return await _answer(run())
-
-    @server.tool()
-    async def get_task(number: int) -> Annotated[CallToolResult, TaskDetail]:
-        """按编号查看当前账号的一张已提交需求单的详情与历次交付记录。草稿不在这里查看，给的是草稿编号时
-        报错，请改用 get_task_drafts。
-
-        参数 number：需求单编号，不带 # 的整数。
-
-        返回编号（number）、标题（title）、状态（status、stage、stage_label）、下单人（creator）与制作人
-        （producer，未认领为空）的显示名、各款商品（products：style_no、color、brand 品牌名、ct CT 编码，提交时
-        存下，查不到为空）、交付类型（delivery_type）、制作方式（production_method）、期望交付日（deadline）、
-        需求描述（description）、国家（country）、平台（platform）、时长（duration_seconds，秒）、参考链接
-        （reference_urls，TikTok 与 Instagram 的视频转存完成后是可直接下载的视频地址）、待验收的交付版本号
-        （version，只在已交付时有）；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号
-        （version）、交付时间（delivered_at）、交付链接（delivery_url，没填为空）、视频（video，没传视频为空）
-        的文件名（file_name）、地址（url）、大小（size_bytes，字节）与时长（duration_ms，毫秒，没有记录为空）、
-        结论（outcome：待验收、已验收、有修改意见、已撤回，没有结论为空）与修改意见（feedback，只在有修改意见
-        时有）；以及创建、提交、认领的时间（created_at、submitted_at、claimed_at，未认领为空）。"""
-
-        async def run() -> TaskDetail:
-            principal = await caller("tasks:read")
-            task = await tasks.own_by_number(principal, number)
-            if task.status == "draft":
-                raise TaskIsDraft(f"#{number} 是尚未提交的草稿，请使用 get_task_drafts 查看")
-            people = [task.creator_user_id]
-            if task.producer_user_id is not None:
-                people.append(task.producer_user_id)
-            return task_detail(task, await display_names(people))
-
-        return await _answer(run())
-
-    @server.tool()
+    @server.tool(meta=_SHARED)
     async def accept_task(
         number: int, expected_version: int
     ) -> Annotated[CallToolResult, DeliveryResolved]:
@@ -447,15 +356,15 @@ def build_mcp_server(
         返回编号（number）、验收的版本号（version）、状态（status、stage、stage_label）与 outcome（固定为
         accepted）。"""
 
-        async def run() -> DeliveryResolved:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:write")
             task = await tasks.own_by_number(principal, number)
             accepted = await tasks.accept(principal, task.id, expected_version=expected_version)
-            return delivery_resolved(accepted, "accepted")
+            return success(delivery_resolved(accepted, "accepted"))
 
-        return await _answer(run())
+        return await answer(run())
 
-    @server.tool()
+    @server.tool(meta=_SHARED)
     async def request_task_changes(
         number: int, expected_version: int, feedback: str
     ) -> Annotated[CallToolResult, DeliveryResolved]:
@@ -470,17 +379,18 @@ def build_mcp_server(
         返回编号（number）、提意见的版本号（version）、状态（status、stage、stage_label）与 outcome（固定为
         changes_requested）。"""
 
-        async def run() -> DeliveryResolved:
+        async def run() -> CallToolResult:
             principal = await caller("tasks:write")
             task = await tasks.own_by_number(principal, number)
             reopened = await tasks.request_changes(
                 principal, task.id, feedback, expected_version=expected_version
             )
-            return delivery_resolved(reopened, "changes_requested")
+            return success(delivery_resolved(reopened, "changes_requested"))
 
-        return await _answer(run())
+        return await answer(run())
 
+    register_app_tools(server, caller, reads)
     return server
 
 
-__all__ = ["DisplayNames", "build_mcp_server"]
+__all__ = ["build_mcp_server"]

@@ -1,0 +1,207 @@
+{
+  "account": "张三",
+  "tasks": [
+    {
+      "number": 1112,
+      "status": "submitted",
+      "stage": "submitted",
+      "stage_label": "待认领",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1112_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": null,
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": null
+    },
+    {
+      "number": 1111,
+      "status": "producing",
+      "stage": "producing",
+      "stage_label": "进行中",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1111_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1111.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
+    },
+    {
+      "number": 1110,
+      "status": "producing",
+      "stage": "changes_requested",
+      "stage_label": "待修改",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1110_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1110.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
+    },
+    {
+      "number": 1109,
+      "status": "producing",
+      "stage": "delivery_withdrawn",
+      "stage_label": "待重交",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1109_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1109.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
+    },
+    {
+      "number": 1108,
+      "status": "delivered",
+      "stage": "delivered",
+      "stage_label": "已交付",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1108_US",
+      "deadline": "2026-12-28",
+      "version": 1,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1108.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
+    },
+    {
+      "number": 1107,
+      "status": "accepted",
+      "stage": "accepted",
+      "stage_label": "已验收",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1107_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1107.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
+    },
+    {
+      "number": 1106,
+      "status": "accepted",
+      "stage": "published",
+      "stage_label": "已发布",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1106_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1106.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "producer": "李四"
+    },
+    {
+      "number": 1105,
+      "status": "withdrawn",
+      "stage": "withdrawn",
+      "stage_label": "已撤回",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1105_US",
+      "deadline": "2026-12-28",
+      "version": null,
+      "submitted_at": "2026-12-15T03:00:00Z",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1105.png",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC"
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "country": "US",
+      "platform": null,
+      "duration_seconds": null,
+      "producer": null
+    }
+  ],
+  "next_cursor": "new|2026-12-28|1105",
+  "generated_at": "2026-12-18T08:00:00Z"
+}

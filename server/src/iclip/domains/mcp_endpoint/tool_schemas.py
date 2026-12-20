@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from iclip.domains.tasks.public import DEFAULT_COUNTRY, TaskStage, TaskStatus
+from iclip.domains.tasks.public import DEFAULT_COUNTRY, MAX_BATCH, TaskStage, TaskStatus
 
 DeliveryLabel = Literal["成片", "素材", "混剪", "二次剪辑"]
 MethodLabel = Literal["AI", "实拍"]
 StatusFilter = Literal["all", "submitted", "producing", "delivered", "accepted", "withdrawn"]
+Numbers = Annotated[list[int], Field(min_length=1, max_length=MAX_BATCH)]
+ListLimit = Annotated[int, Field(ge=1, le=50)]
+DEFAULT_LIMIT: Final = 20
 
 _NOT_GIVEN: Any = None
 
@@ -190,6 +193,7 @@ class DeliveryResolved(TaskHead):
 
 
 __all__ = [
+    "DEFAULT_LIMIT",
     "DeliveryLabel",
     "DeliveryOut",
     "DeliveryResolved",
@@ -202,7 +206,9 @@ __all__ = [
     "DraftUpdated",
     "DraftsCreated",
     "DraftsOut",
+    "ListLimit",
     "MethodLabel",
+    "Numbers",
     "ProductIn",
     "ProductOut",
     "StatusFilter",

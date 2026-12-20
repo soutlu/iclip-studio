@@ -270,7 +270,7 @@ export default tseslint.config(
   },
   // 业务目录的输入控件统一走契约组件；画布上直接改字的那一处本来就不该套输入框外观
   {
-    files: ['src/{features,routes}/**/*.{ts,tsx}'],
+    files: ['src/{features,routes,mcp-apps}/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/features/storyboard/final-cut/canvas-text.tsx'],
     rules: {
       'no-restricted-syntax': [
@@ -299,7 +299,7 @@ export default tseslint.config(
   },
   // ── 文件名 kebab-case（routes/ 按 TanStack 约定用 _ 前缀与 . 分段，不在此列） ──
   {
-    files: ['src/{app,features,shared,testing}/**/*.{ts,tsx}'],
+    files: ['src/{app,features,shared,testing,mcp-apps}/**/*.{ts,tsx}'],
     plugins: { 'check-file': checkFile },
     rules: {
       'check-file/filename-naming-convention': [
@@ -344,6 +344,7 @@ export default tseslint.config(
         { type: 'feature', pattern: 'src/features/*', capture: ['featureName'] },
         { type: 'shared', pattern: 'src/shared' },
         { type: 'testing', pattern: 'src/testing' },
+        { type: 'mcp-app', pattern: 'src/mcp-apps' },
         { type: 'app', pattern: ['src/app', 'src/routes', 'src'] },
       ],
       'import/resolver': {
@@ -385,6 +386,31 @@ export default tseslint.config(
             {
               from: { element: { type: 'shared' } },
               allow: { to: { element: { type: 'shared' } } },
+            },
+            // MCP 卡片是独立的单文件入口：feature 的 index.ts 会带进请求客户端与路由，所以只许直接用
+            // 需求单的纯规则模块与展示组件
+            {
+              from: { element: { type: 'mcp-app' } },
+              allow: {
+                to: [
+                  { element: { type: 'mcp-app' } },
+                  { element: { type: 'shared' } },
+                  {
+                    element: {
+                      type: 'feature',
+                      captured: { featureName: 'tasks' },
+                      fileInternalPath: [
+                        'task-dates.ts',
+                        'task-form.ts',
+                        'task-labels.ts',
+                        'components/task-editor-fields.tsx',
+                        'components/task-field-controls.tsx',
+                        'components/task-status-tag.tsx',
+                      ],
+                    },
+                  },
+                ],
+              },
             },
           ],
         },

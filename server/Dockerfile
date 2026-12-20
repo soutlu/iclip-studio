@@ -10,6 +10,23 @@ COPY server/pyproject.toml server/uv.lock ./
 RUN uv export --frozen --no-dev --no-emit-local --no-header --no-annotate \
     --format requirements.txt --output-file /requirements.txt --quiet
 
+# MCP 卡片页面：用前端的卡片配置构建出三份自包含的 HTML，写到 /app/server/src/iclip/domains/mcp_endpoint/ui/。
+# 安装 pnpm 与依赖的写法同 web/Dockerfile。
+FROM node:22-alpine AS mcp-cards
+
+# 本机网络到 npm 官方源慢时可换镜像源：--build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
+ENV NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY \
+    PNPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY
+
+WORKDIR /app/web
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml web/.npmrc ./
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")" \
+    && pnpm install --frozen-lockfile
+
+COPY web/ ./
+RUN pnpm build:mcp-apps
+
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /bin/uv
@@ -50,6 +67,12 @@ COPY --chown=iclip:iclip plugins/video/src /plugins/video/src
 COPY --chown=iclip:iclip server/pyproject.toml server/uv.lock ./
 COPY --chown=iclip:iclip server/alembic.ini ./
 COPY --chown=iclip:iclip server/src ./src
+# 卡片页面只来自上面的 Node 阶段（本机构建的由 dockerignore 挡在外面）；缺一份或为空时镜像构建失败
+COPY --from=mcp-cards --chown=iclip:iclip /app/server/src/iclip/domains/mcp_endpoint/ui/ ./src/iclip/domains/mcp_endpoint/ui/
+RUN for card in drafts task-list task-review; do \
+        test -s "src/iclip/domains/mcp_endpoint/ui/$card.html" \
+            || { echo "缺少卡片页面 $card.html" >&2; exit 1; }; \
+    done
 COPY --chown=iclip:iclip server/migrations ./migrations
 COPY --chown=iclip:iclip server/scripts ./scripts
 RUN uv sync --frozen --no-dev

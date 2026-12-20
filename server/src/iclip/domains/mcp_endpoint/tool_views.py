@@ -85,11 +85,19 @@ def ct_code(ct: TaskCt | None) -> str | None:
     return None if ct is None else ct.code
 
 
+def delivery_type_label(task: Task) -> DeliveryLabel:
+    return _DELIVERY_TYPE_LABELS[task.delivery_type]
+
+
+def production_method_label(task: Task) -> MethodLabel:
+    return _PRODUCTION_METHOD_LABELS[task.production_method]
+
+
 def _product(style_no: str, color: str, brand: TaskBrand | None, ct: TaskCt | None) -> ProductOut:
     return ProductOut(style_no=style_no, color=color, brand=brand_name(brand), ct=ct_code(ct))
 
 
-def _products(task: Task, facts: Mapping[str, ProductFacts]) -> list[ProductOut]:
+def products_out(task: Task, facts: Mapping[str, ProductFacts]) -> list[ProductOut]:
     """草稿用 ``facts`` 里此刻商品库的品牌与 CT（须含草稿的各款），已提交的单用提交时存下的。"""
 
     if task.status == "draft":
@@ -116,7 +124,9 @@ def draft_style_nos(tasks: Iterable[Task]) -> list[str]:
     ]
 
 
-def _head(task: Task) -> dict[str, Any]:
+def head(task: Task) -> dict[str, Any]:
+    """``TaskHead`` 的四个字段。"""
+
     return {
         "number": task.number,
         "status": task.status,
@@ -125,22 +135,24 @@ def _head(task: Task) -> dict[str, Any]:
     }
 
 
-def _version(task: Task) -> int | None:
+def pending_version(task: Task) -> int | None:
+    """待验收的交付版本号，只在已交付时有。"""
+
     pending = task.pending_delivery
     return None if pending is None else pending.version
 
 
 def draft_created(task: Task, facts: Mapping[str, ProductFacts]) -> DraftCreated:
-    return DraftCreated(**_head(task), products=_products(task, facts))
+    return DraftCreated(**head(task), products=products_out(task, facts))
 
 
 def draft_out(task: Task, facts: Mapping[str, ProductFacts]) -> DraftOut:
     return DraftOut(
-        **_head(task),
+        **head(task),
         title=task.title,
-        products=_products(task, facts),
-        delivery_type=_DELIVERY_TYPE_LABELS[task.delivery_type],
-        production_method=_PRODUCTION_METHOD_LABELS[task.production_method],
+        products=products_out(task, facts),
+        delivery_type=delivery_type_label(task),
+        production_method=production_method_label(task),
         deadline=task.deadline,
         description=task.description,
         country=task.country,
@@ -155,28 +167,28 @@ def draft_updated(task: Task, facts: Mapping[str, ProductFacts] | None) -> Draft
     """``facts`` 只在这次修改了商品时给出，这时输出带上商品。"""
 
     if facts is None:
-        return DraftUpdated(**_head(task))
-    return DraftUpdated(**_head(task), products=_products(task, facts))
+        return DraftUpdated(**head(task))
+    return DraftUpdated(**head(task), products=products_out(task, facts))
 
 
 def task_submitted(task: Task) -> TaskSubmitted:
     # 刚提交的单，标题在这次提交里生成
     title = task.title
     assert title is not None
-    return TaskSubmitted(**_head(task), title=title)
+    return TaskSubmitted(**head(task), title=title)
 
 
 def task_item(task: Task) -> TaskItem:
     return TaskItem(
-        **_head(task),
+        **head(task),
         title=task.title,
         deadline=task.deadline,
-        version=_version(task),
+        version=pending_version(task),
         submitted_at=task.submitted_at,
     )
 
 
-def _delivery(task: Task, delivery: TaskDelivery) -> DeliveryOut:
+def delivery_out(task: Task, delivery: TaskDelivery) -> DeliveryOut:
     pending = task.pending_delivery
     video = delivery.video
     if delivery.outcome is not None:
@@ -206,21 +218,21 @@ def task_detail(task: Task, names: Mapping[uuid.UUID, str]) -> TaskDetail:
     """一张已提交的单；``names`` 须含下单人与制作人的显示名。"""
 
     return TaskDetail(
-        **_head(task),
+        **head(task),
         title=task.title,
         creator=names[task.creator_user_id],
         producer=None if task.producer_user_id is None else names[task.producer_user_id],
-        products=_products(task, {}),
-        delivery_type=_DELIVERY_TYPE_LABELS[task.delivery_type],
-        production_method=_PRODUCTION_METHOD_LABELS[task.production_method],
+        products=products_out(task, {}),
+        delivery_type=delivery_type_label(task),
+        production_method=production_method_label(task),
         deadline=task.deadline,
         description=task.description,
         country=task.country,
         platform=task.platform,
         duration_seconds=task.duration_seconds,
         reference_urls=list(task.reference_urls),
-        version=_version(task),
-        deliveries=[_delivery(task, delivery) for delivery in task.deliveries],
+        version=pending_version(task),
+        deliveries=[delivery_out(task, delivery) for delivery in task.deliveries],
         created_at=task.created_at,
         submitted_at=task.submitted_at,
         claimed_at=task.claimed_at,
@@ -232,7 +244,7 @@ def delivery_resolved(
 ) -> DeliveryResolved:
     """刚下了结论的单：``version`` 是下结论的那一版，即版本号最大的一版。"""
 
-    return DeliveryResolved(**_head(task), version=task.deliveries[-1].version, outcome=outcome)
+    return DeliveryResolved(**head(task), version=task.deliveries[-1].version, outcome=outcome)
 
 
 def draft_fields(task: Task) -> dict[str, Any]:
@@ -282,12 +294,18 @@ __all__ = [
     "brand_name",
     "coded",
     "ct_code",
+    "delivery_out",
     "delivery_resolved",
+    "delivery_type_label",
     "draft_created",
     "draft_fields",
     "draft_out",
     "draft_style_nos",
     "draft_updated",
+    "head",
+    "pending_version",
+    "production_method_label",
+    "products_out",
     "task_detail",
     "task_item",
     "task_submitted",

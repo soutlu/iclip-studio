@@ -22,6 +22,8 @@ export default defineConfig({
   // CI 机器 4 核；用例之间靠各自的浏览器上下文与 MSW 隔离，跑满 4 worker。
   workers: CI ? 4 : undefined,
   testDir: 'e2e',
+  // 卡片用例测构建产物，由 playwright.mcp-apps.config.ts 单独跑
+  testIgnore: 'mcp-apps/**',
   // CI 机器负载不稳，断言等待放宽；失败用例保留 trace 供下载排查。
   expect: { timeout: CI ? 10_000 : 5_000 },
   use: { baseURL: BASE_URL, trace: 'retain-on-failure' },

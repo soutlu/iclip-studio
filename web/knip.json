@@ -4,6 +4,8 @@
     "src/testing/main.development.ts",
     "src/testing/design-gallery/entry.tsx",
     "src/features/storyboard/final-cut/preview-page-entry.ts",
+    "src/mcp-apps/*/main.tsx",
+    "src/testing/mcp-host/host.ts",
     "scripts/*.mjs"
   ],
   "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs", "vite/**/*.ts"],

@@ -88,18 +88,26 @@ class StyleColorsUnavailable(Exception):
     """商品库的颜色读不到（接口连不上或答复不合法）；不等于这款没有颜色。"""
 
 
+@dataclass(frozen=True, slots=True)
+class StyleColor:
+    """商品库里一款商品的一个颜色：颜色名与这个颜色在商品库顺序里的第一张图（限时缩略图地址）。"""
+
+    name: str
+    image_url: str
+
+
 class StyleColors(Protocol):
-    """按款号取商品库里这款的颜色名，不重复、保持商品库的顺序；查不到这款返回空。
+    """按款号取商品库里这款的颜色，颜色名不重复、保持商品库的顺序；查不到这款返回空。
 
     读不到抛 ``StyleColorsUnavailable``。
     """
 
-    async def __call__(self, style_no: str) -> tuple[str, ...]: ...
+    async def __call__(self, style_no: str) -> tuple[StyleColor, ...]: ...
 
 
 ANY_COLOR: Final = "不限颜色"
 COLORS_READ_FAILED: Final = "商品颜色读取失败，请稍后重试"
-# 提交时同时在途的颜色查询数
+# 一次批量查颜色时同时在途的查询数
 COLOR_CONCURRENCY: Final = 4
 
 MAX_BATCH: Final = 20
@@ -121,7 +129,7 @@ class StyleLookup:
     style_no: str
     brand: TaskBrand | None
     ct: TaskCt | None
-    colors: tuple[str, ...]
+    colors: tuple[StyleColor, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,45 +345,46 @@ def _require_complete(
         raise ValidationFailed("期望交付日不能早于今天")
 
 
-def _same_color(a: str, b: str) -> bool:
-    # 与前端 sameColor 一致：去首尾空格、不分大小写
+def same_color(a: str, b: str) -> bool:
+    """两个颜色名是不是同一个颜色：去首尾空格、不分大小写（与前端 sameColor 一致）。"""
+
     return a.strip().casefold() == b.strip().casefold()
 
 
-async def _catalog_colors(
-    colors: StyleColors, style_nos: Iterable[str]
-) -> dict[str, tuple[str, ...]]:
-    """按款号取商品库里的颜色，同一款号只查一次；读不到时抛 ``StyleColorsUnavailable``。"""
+async def _per_style[T](
+    style_nos: Iterable[str], lookup: Callable[[str], Awaitable[T]]
+) -> dict[str, T]:
+    """按款号逐个查，同一款号只查一次，同时在途的不超过 ``COLOR_CONCURRENCY`` 个；有一个抛错就取消其余的。"""
 
     wanted = tuple(dict.fromkeys(style_nos))
     if not wanted:
         return {}
     gate = asyncio.Semaphore(COLOR_CONCURRENCY)
 
-    async def one(style_no: str) -> tuple[str, ...]:
+    async def one(style_no: str) -> T:
         async with gate:
-            return await colors(style_no)
+            return await lookup(style_no)
 
     lookups = [asyncio.create_task(one(style_no)) for style_no in wanted]
     try:
         return dict(zip(wanted, await asyncio.gather(*lookups), strict=True))
     finally:
         # 一个款号读不到就不再等其余的；对已完成的查询是空操作
-        for lookup in lookups:
-            lookup.cancel()
+        for pending in lookups:
+            pending.cancel()
 
 
 def _require_known_colors(
-    found: Mapping[str, tuple[str, ...]], products: Sequence[ProductDraft | TaskProduct]
+    found: Mapping[str, tuple[StyleColor, ...]], products: Sequence[ProductDraft | TaskProduct]
 ) -> None:
     """每款的颜色须是「不限颜色」或 ``found`` 里这款的颜色之一；``found`` 含全部颜色不是「不限颜色」的款号。"""
 
     for index, product in enumerate(products, start=1):
         style_no, color = product.style_no, product.color
-        if _same_color(color, ANY_COLOR):
+        if same_color(color, ANY_COLOR):
             continue
-        options = found[style_no]
-        if any(_same_color(color, option) for option in options):
+        options = [option.name for option in found[style_no]]
+        if any(same_color(color, option) for option in options):
             continue
         if not options:
             raise ValidationFailed(
@@ -625,6 +634,29 @@ class TaskService:
         facts = (await self.style_facts(principal, [key]))[key]
         return StyleLookup(style_no=key, brand=facts.brand, ct=facts.ct, colors=colors)
 
+    async def style_colors(
+        self, style_nos: Iterable[str]
+    ) -> Mapping[str, tuple[StyleColor, ...] | None]:
+        """按款号批量取商品库此刻的颜色及图，供展示；返回的键是去重后的款号，查不到这款为空元组。
+
+        没有配置颜色来源时全部为 ``None``（启动时已告警）；某款读不到时这款为 ``None`` 并记告警日志，不影响
+        其余款号。
+        """
+
+        wanted = tuple(dict.fromkeys(style_nos))
+        colors = self._colors
+        if colors is None:
+            return dict.fromkeys(wanted)
+
+        async def readable(style_no: str) -> tuple[StyleColor, ...] | None:
+            try:
+                return await colors(style_no)
+            except StyleColorsUnavailable:
+                _logger.warning("商品库颜色读取失败，这款不展示颜色", style_no=style_no)
+                return None
+
+        return await _per_style(wanted, readable)
+
     async def update(
         self,
         principal: Principal,
@@ -771,10 +803,10 @@ class TaskService:
             for content, problem in zip(contents, problems, strict=True)
             if problem is None
             for product in content.products
-            if not _same_color(product.color, ANY_COLOR)
+            if not same_color(product.color, ANY_COLOR)
         )
         try:
-            found = await _catalog_colors(self._colors, wanted)
+            found = await _per_style(wanted, self._colors)
         except StyleColorsUnavailable as exc:
             raise ValidationFailed(COLORS_READ_FAILED) from exc
         for index, content in enumerate(contents):
@@ -1108,6 +1140,7 @@ __all__ = [
     "PublishedDeliveries",
     "ReferenceTransfers",
     "ReferenceTransfersUnconfigured",
+    "StyleColor",
     "StyleColors",
     "StyleColorsUnavailable",
     "StyleFacts",
@@ -1121,4 +1154,5 @@ __all__ = [
     "TaskService",
     "decode_task_cursor",
     "encode_task_cursor",
+    "same_color",
 ]

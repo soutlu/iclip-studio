@@ -1,0 +1,152 @@
+{
+  "drafts": [
+    {
+      "number": 1205,
+      "status": "draft",
+      "stage": "draft",
+      "stage_label": "草稿",
+      "title": null,
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC",
+          "image_urls": [
+            "https://images.example.test/catalog/A1001/black.webp?Expires=1797000000&Signature=fake"
+          ],
+          "colors": [
+            {
+              "color": "BLACK",
+              "image_url": "https://images.example.test/catalog/A1001/black.webp?Expires=1797000000&Signature=fake"
+            },
+            {
+              "color": "WHITE",
+              "image_url": "https://images.example.test/catalog/A1001/white.webp?Expires=1797000000&Signature=fake"
+            },
+            {
+              "color": "NAVY",
+              "image_url": "https://images.example.test/catalog/A1001/navy.webp?Expires=1797000000&Signature=fake"
+            },
+            {
+              "color": "BEIGE",
+              "image_url": "https://images.example.test/catalog/A1001/beige.webp?Expires=1797000000&Signature=fake"
+            }
+          ]
+        },
+        {
+          "style_no": "B2002",
+          "color": "不限颜色",
+          "brand": null,
+          "ct": null,
+          "image_urls": [
+            "https://images.example.test/catalog/B2002/grey.webp?Expires=1797000000&Signature=fake"
+          ],
+          "colors": [
+            {
+              "color": "GREY",
+              "image_url": "https://images.example.test/catalog/B2002/grey.webp?Expires=1797000000&Signature=fake"
+            },
+            {
+              "color": "BROWN",
+              "image_url": "https://images.example.test/catalog/B2002/brown.webp?Expires=1797000000&Signature=fake"
+            }
+          ]
+        }
+      ],
+      "delivery_type": "混剪",
+      "production_method": "AI",
+      "deadline": "2026-12-28",
+      "description": "三十秒的上身效果，突出鞋底的缓震。",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": 30,
+      "references": [
+        {
+          "url": "https://brief.example.test/brief.pdf",
+          "source_url": "https://brief.example.test/brief.pdf",
+          "status": "link",
+          "duration_ms": null,
+          "error": null
+        },
+        {
+          "url": "https://video.example.test/@shop/video/1001",
+          "source_url": "https://video.example.test/@shop/video/1001",
+          "status": "pending",
+          "duration_ms": null,
+          "error": null
+        },
+        {
+          "url": "https://cdn.example.test/iclip/agent/task-references/ready.mp4",
+          "source_url": "https://video.example.test/@shop/video/1002",
+          "status": "ready",
+          "duration_ms": 15000,
+          "error": null
+        },
+        {
+          "url": "https://video.example.test/@shop/video/1003",
+          "source_url": "https://video.example.test/@shop/video/1003",
+          "status": "failed",
+          "duration_ms": null,
+          "error": "链接已失效或不是视频"
+        }
+      ],
+      "created_at": "2026-12-15T02:30:00Z"
+    },
+    {
+      "number": 1204,
+      "status": "draft",
+      "stage": "draft",
+      "stage_label": "草稿",
+      "title": null,
+      "products": [
+        {
+          "style_no": "C3003",
+          "color": "RED",
+          "brand": null,
+          "ct": null,
+          "image_urls": [],
+          "colors": null
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "实拍",
+      "deadline": "2026-12-28",
+      "description": "三十秒的上身效果，突出鞋底的缓震。",
+      "country": "US",
+      "platform": null,
+      "duration_seconds": null,
+      "references": [],
+      "created_at": "2026-12-15T02:30:00Z"
+    },
+    {
+      "number": 1203,
+      "status": "submitted",
+      "stage": "submitted",
+      "stage_label": "待认领",
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1203_US",
+      "products": [
+        {
+          "style_no": "A1001",
+          "color": "BLACK",
+          "brand": "DREAM PAIRS",
+          "ct": "EXC",
+          "image_urls": [
+            "https://cdn.example.test/iclip/agent/uploads/cover-1203.png"
+          ],
+          "colors": null
+        }
+      ],
+      "delivery_type": "成片",
+      "production_method": "AI",
+      "deadline": "2026-12-28",
+      "description": "三十秒的上身效果，突出鞋底的缓震。",
+      "country": "US",
+      "platform": "TikTok",
+      "duration_seconds": null,
+      "references": [],
+      "created_at": "2026-12-15T02:30:00Z"
+    }
+  ],
+  "generated_at": "2026-12-18T08:00:00Z"
+}

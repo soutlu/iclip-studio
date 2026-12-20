@@ -1,0 +1,17 @@
+/* 卡片样式：沿用整份全局样式（Token、组件样式），工具类只按卡片代码与它用到的组件生成。
+   网页字体由卡片构建配置去掉，回落到 Token 里的系统字体栈。 */
+@import '../../app/globals.css';
+
+@source '..';
+@source '../../shared/ui';
+@source '../../shared/deliveries';
+@source '../../features/tasks/components/task-status-tag.tsx';
+@source '../../features/tasks/components/task-editor-fields.tsx';
+@source '../../features/tasks/components/task-field-controls.tsx';
+
+/* 卡片在宿主的 iframe 里随内容定高、自己画底：页面不撑满视口，也不铺页面底色。 */
+html,
+body {
+  height: auto;
+  background-color: transparent;
+}

@@ -1,9 +1,22 @@
-# 后端以仓库根为构建上下文，只发送后端与它依赖的 plugins/video/ 源码；运行时、前端、渲染服务与 .git 都不发送。
+# 后端以仓库根为构建上下文，只发送后端与它依赖的 plugins/video/ 源码，以及构建 MCP 卡片要用的前端源码与配置；
+# 运行时、前端的其余部分、渲染服务与 .git 都不发送。
 **
 !server/
 !server/**
 !plugins/video/
 !plugins/video/**
+!web/package.json
+!web/pnpm-lock.yaml
+!web/pnpm-workspace.yaml
+!web/.npmrc
+!web/tsconfig*.json
+!web/vite.mcp-apps.config.ts
+!web/vite/
+!web/vite/**
+!web/mcp-apps/
+!web/mcp-apps/**
+!web/src/
+!web/src/**
 # 本机 venv 是 macOS 的，进了镜像既不能用又撑大上下文。
 **/.venv/
 **/node_modules/
@@ -20,3 +33,9 @@ server/agents/
 server/skills/
 server/Dockerfile
 server/Dockerfile.dockerignore
+# 卡片页面只取镜像里 Node 阶段的构建产物，本机构建的不发送：Node 阶段坏了时镜像构建跟着失败
+server/src/iclip/domains/mcp_endpoint/ui/*.html
+# 卡片构建用不到前端的测试与假宿主
+web/src/**/*.test.ts
+web/src/**/*.test.tsx
+web/src/testing/

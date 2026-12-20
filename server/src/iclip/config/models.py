@@ -318,14 +318,26 @@ class ProductCatalogSection(ConfigSection):
 
 
 class CatalogImagesSection(ConfigSection):
-    """按款号查商品图的接口地址（完整地址，不带查询参数）。"""
+    """按款号查商品图的接口地址（完整地址，不带查询参数）；``image_origins`` 是商品图实际所在的源，
+    MCP 卡片按它放行商品图的加载。"""
 
     url: NonEmptyText
+    image_origins: tuple[str, ...] = ()
 
     @field_validator("url")
     @classmethod
     def _url_is_http(cls, value: str) -> str:
         return _http_address(value, "catalog_images.url")
+
+    @field_validator("image_origins")
+    @classmethod
+    def _bare_origins(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        origins = tuple(origin.strip().removesuffix("/") for origin in value)
+        if not all(is_http_origin(origin) for origin in origins):
+            raise ValueError(
+                "catalog_images.image_origins 每项须是 http(s)://主机[:端口]，不带路径"
+            )
+        return _require_distinct(origins, "catalog_images.image_origins")
 
 
 class CatalogStyleSection(ConfigSection):
@@ -573,6 +585,7 @@ class ResolvedProductCatalog:
 @dataclass(frozen=True, slots=True)
 class ResolvedCatalogImages:
     url: str
+    image_origins: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -864,7 +877,7 @@ def _resolve_catalog_images(
             "已配置 catalog_images 段但缺失 object_store 段：选中的商品图要转存为本系统公开对象。"
             "请补充 object_store 配置段"
         )
-    return ResolvedCatalogImages(url=section.url)
+    return ResolvedCatalogImages(url=section.url, image_origins=section.image_origins)
 
 
 def _resolve_final_cut_render(

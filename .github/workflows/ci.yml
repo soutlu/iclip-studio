@@ -274,9 +274,11 @@ jobs:
       - name: Run integration tests
         run: uv run pytest ${{ matrix.tests }} -m integration_no_llm -n 4 --dist ${{ matrix.dist }} --durations=10
       # 合同导出会装配媒体能力，需要本 job 已安装的 ffmpeg。
-      - name: Check OpenAPI contract
+      - name: Check OpenAPI contract and MCP view samples
         if: matrix.group == 'media'
-        run: uv run python scripts/dump_openapi.py --check
+        run: |
+          uv run python scripts/dump_openapi.py --check
+          uv run python scripts/dump_mcp_views.py --check
 
   # 运行时镜像按 deploy/runtime-video/uv.lock 安装，上面几组测的是 server/uv.lock 的版本。后端检查选中时
   # runtime.ref、plugins/video/、server/ 都可能改了依赖，deploy/ 下的改动按 all 也会选中它。
@@ -388,6 +390,13 @@ jobs:
       # 每片自行构建 mock 并启动 preview；生产构建由 web-build 独立验证。
       - name: Run end-to-end tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+      # MCP 卡片测的是构建出的单文件，只在第一片里构建并跑一次；前面的用例失败也照跑
+      - name: Build MCP cards
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: pnpm build:mcp-apps
+      - name: Run MCP card end-to-end tests
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: pnpm test:e2e:mcp-apps
       - name: Upload Playwright traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -534,7 +543,7 @@ jobs:
             printf '| web-static | %s | %s |\n' "$WEB_REQUIRED" "$WEB_STATIC_RESULT"
             printf '| web-build | %s | %s |\n' "$WEB_REQUIRED" "$WEB_BUILD_RESULT"
             printf '| web-unit（3 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_UNIT_RESULT"
-            printf '| web-e2e（2 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
+            printf '| web-e2e（2 片，含 MCP 卡片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
             printf '| web-format | %s | %s |\n' "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT"
             printf '| render-static | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT"
             printf '| render-unit | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT"
