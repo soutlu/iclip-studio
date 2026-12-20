@@ -1,29 +1,28 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
+import { z } from 'zod'
+import { TaskStatusTag } from '@/features/tasks/components/task-status-tag'
 import { momentShortLabel } from '@/features/tasks/task-dates'
-import { versionLabel } from '@/features/tasks/task-labels'
 import { DeliveryStatusTag } from '@/shared/deliveries'
 import { Icon } from '@/shared/icons'
-import { Button } from '@/shared/ui/button'
-import { ChipGroup, FilterChip } from '@/shared/ui/chip'
-import { Textarea } from '@/shared/ui/field'
 import { InlineAlert } from '@/shared/ui/inline-alert'
-import { z } from 'zod'
 import { useCardRuntime } from './card-runtime-context'
-import { ConfirmStep } from './confirm-step'
+import { AcceptActions, type Pending, type StepKind } from './delivery-actions'
+import { DeliveryNotes } from './delivery-notes'
 import { LinkText } from './link-text'
-import { CardVideo } from './media'
+import { DeliveryVideo } from './media'
 import { changesRequestedLine, deliveryAcceptedLine } from './model-context'
-import { FactSection, ProductList, ReferenceList, SpecGrid, TaskDescription } from './task-facts'
+import { ProductGroups } from './product-groups'
+import { ReferenceList, type Spec, SpecGrid, TaskDescription } from './task-facts'
+import { deadlineLabel, durationLabel, shortVersion, taskNameOf } from './task-format'
+import { CoverStack, TaskName } from './task-name'
 import { callCardTool } from './tool-calls'
+import { VersionPicker } from './version-picker'
 import {
   type Delivery,
   type DeliveryOutcome,
   type TaskDetailView,
   taskDetailViewSchema,
 } from './views'
-
-// 与需求单页「提修改意见」的上限一致
-const MAX_FEEDBACK_CHARS = 2000
 
 type DeliveryStatus = Parameters<typeof DeliveryStatusTag>[0]['status']
 
@@ -43,37 +42,18 @@ type DetailProps = {
   onRefreshed: (view: TaskDetailView) => void
 }
 
-/**
- * 需求详情的正文（详情卡与查询卡展开的行共用）：交付各版与验收，然后是商品、规格、需求描述与参考视频。
- */
-export function TaskDetailBody({ onRefreshed, view }: DetailProps) {
-  return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <DeliverySection onRefreshed={onRefreshed} view={view} />
-      <FactSection title="商品">
-        <ProductList products={view.products} />
-      </FactSection>
-      <SpecGrid task={view} />
-      <FactSection title="需求描述">
-        <TaskDescription text={view.description} />
-      </FactSection>
-      <ReferenceList references={view.references} />
-    </div>
-  )
-}
-
-type Pending = null | 'accept' | 'changes'
-
-type StepKind = 'confirm' | 'changes'
-
 /** 打开的验收确认或意见框，绑定在打开时的需求单与交付版本上。 */
 type OpenStep = { kind: StepKind; number: number; version: number }
 
 /**
- * 交付：版本切换（默认最新一版）、视频、交付链接、交付人与时刻、这一版的结论与修改意见。需求单已交付、看的是视图里的
- * 待验收版本且这一版还没有结论时才有验收通过与提修改意见，提交的期望版本就是正在看的这一版。
+ * 一张需求单的详情（详情卡与查询卡展开的行共用）：头部（封面、名称、这一版的状态、版本选择），交付视频与链接，
+ * 修改意见与上一轮要求，商品、规格、需求描述、参考视频，最后是验收操作或这一版的结论。
+ *
+ * 默认看最新一版；切换版本时名称、视频、时长、制作人、交付时间、状态、意见与可用操作一起换，需求单的整体状态不变。
+ * 视图允许处理（`can_resolve`）、需求单已交付、看的是视图里的待验收版本且这一版还没有结论时才有验收通过与提修改意见，
+ * 提交的期望版本就是正在看的这一版；其余版本只读。
  */
-function DeliverySection({ onRefreshed, view }: DetailProps) {
+export function TaskDetail({ onRefreshed, view }: DetailProps) {
   const { app, feedbackOf, keepFeedback, recordResult } = useCardRuntime()
   const [picked, setPicked] = useState<number | null>(null)
   const [step, setStep] = useState<OpenStep | null>(null)
@@ -86,6 +66,7 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
   const shown = view.deliveries.find((each) => each.version === picked) ?? latest
   const actionable =
     shown !== undefined &&
+    view.can_resolve &&
     view.status === 'delivered' &&
     shown.version === view.version &&
     shown.outcome === '待验收' &&
@@ -95,30 +76,17 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
   // 刷新或换版后，看的已不是打开时那一版、或那一版已不待验收，就关掉，免得对另一版生效
   if (step !== null && !bound) setStep(null)
 
-  if (shown === undefined) {
-    return (
-      <FactSection title="交付">
-        <p className="text-body-sm text-on-surface-muted">还没有交付</p>
-      </FactSection>
-    )
-  }
+  const { number } = view
+  const locked = pending !== null
 
   /** 重新取详情，返回是否取到。 */
   const refresh = async (): Promise<boolean> => {
-    const loaded = await callCardTool(
-      app,
-      'app_get_task_view',
-      { number: view.number },
-      taskDetailViewSchema,
-    )
+    const loaded = await callCardTool(app, 'app_get_task_view', { number }, taskDetailViewSchema)
     if (loaded.ok) onRefreshed(loaded.data)
     return loaded.ok
   }
 
-  const { number } = view
-  const { version } = shown
-
-  const resolve = async (kind: 'accept' | 'changes', feedback: string) => {
+  const resolve = async (version: number, kind: 'accept' | 'changes', feedback: string) => {
     setPending(kind)
     setFailure(null)
     const args =
@@ -154,208 +122,186 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
     setPending(null)
   }
 
-  return (
-    <section aria-label="交付" className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-label text-on-surface-muted">交付</h3>
-        {view.deliveries.length > 1 ? (
-          <ChipGroup
-            aria-label="交付版本"
-            onValueChange={(value) => {
-              if (value !== '') setPicked(Number(value))
-            }}
-            size="compact"
-            type="single"
-            value={String(shown.version)}
-            variant="segmented"
-          >
-            {view.deliveries.map((each) => (
-              <FilterChip key={each.version} value={String(each.version)} variant="segmented">
-                {versionLabel(each.version)}
-              </FilterChip>
-            ))}
-          </ChipGroup>
-        ) : null}
-      </div>
-      <DeliveryVersion delivery={shown} />
-      {failure === null ? null : <InlineAlert message={failure} />}
-      {actionable ? (
-        <AcceptActions
-          keptFeedback={feedbackOf(number, version)}
-          key={`${number}:${version}`}
-          onAccept={() => void resolve('accept', '')}
-          onFeedbackChange={(text) => keepFeedback(number, version, text)}
-          onRequestChanges={(feedback) => void resolve('changes', feedback)}
-          onStepChange={(kind) => setStep(kind === null ? null : { kind, number, version })}
-          pending={pending}
-          step={bound ? step.kind : null}
-        />
-      ) : null}
-    </section>
+  const conclusion =
+    shown === undefined || actionable ? null : conclusionOf(shown, shown === latest, view)
+  const footer = actionable ? (
+    <AcceptActions
+      confirmTitle={`确认验收 #${number} · ${shortVersion(shown.version)}？`}
+      keptFeedback={feedbackOf(number, shown.version)}
+      key={`${number}:${shown.version}`}
+      onAccept={() => void resolve(shown.version, 'accept', '')}
+      onFeedbackChange={(text) => keepFeedback(number, shown.version, text)}
+      onRequestChanges={(feedback) => void resolve(shown.version, 'changes', feedback)}
+      onStepChange={(kind) =>
+        setStep(kind === null ? null : { kind, number, version: shown.version })
+      }
+      pending={pending}
+      step={bound ? step.kind : null}
+    />
+  ) : conclusion === null ? null : (
+    <p className="flex items-center gap-1.5 text-body-sm text-on-surface-variant tabular-nums">
+      {conclusion.accepted ? <Icon decorative name="check" size="sm" /> : null}
+      {conclusion.text}
+    </p>
   )
-}
 
-function DeliveryVersion({ delivery }: { delivery: Delivery }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 @lg:flex-row @lg:items-start">
-      {delivery.video === null ? null : (
-        <CardVideo
-          className="aspect-video w-full shrink-0 overflow-hidden rounded-md @lg:w-80"
-          label={delivery.video.file_name}
-          url={delivery.video.url}
-        />
+    <div className="flex min-w-0 flex-col">
+      <DetailHead
+        locked={locked}
+        onPick={setPicked}
+        shown={shown ?? null}
+        versions={view.deliveries.map((each) => each.version)}
+        view={view}
+      />
+      <div className="flex min-w-0 flex-col gap-5 px-4 py-4 @lg:px-5">
+        {shown === undefined ? null : (
+          <>
+            <DeliveryMedia delivery={shown} key={shown.version} />
+            <DeliveryNotes
+              deliveries={view.deliveries}
+              locked={locked}
+              onPick={setPicked}
+              shown={shown}
+            />
+          </>
+        )}
+        <ProductGroups products={view.products} />
+        <SpecGrid extra={extraSpecsOf(view)} task={view} />
+        <TaskDescription text={view.description} />
+        <ReferenceList references={view.references} />
+      </div>
+      {footer === null && failure === null ? null : (
+        <div className="flex min-w-0 flex-col gap-2 border-t border-hairline px-4 py-3 @lg:px-5">
+          {failure === null ? null : <InlineAlert message={failure} />}
+          {footer}
+        </div>
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-semibold tabular-nums">{versionLabel(delivery.version)}</span>
-          {delivery.outcome === null ? null : (
-            <DeliveryStatusTag status={OUTCOME_STATUS[delivery.outcome]} />
-          )}
-        </p>
-        <p className="text-label text-on-surface-muted tabular-nums">
-          {delivery.producer} · {momentShortLabel(delivery.delivered_at)}
-        </p>
-        {delivery.delivery_url === null ? null : (
-          <p className="flex min-w-0 items-center gap-2 text-body-sm">
-            <span className="shrink-0 text-on-surface-muted">交付链接</span>
-            <LinkText url={delivery.delivery_url} />
-          </p>
-        )}
-        {delivery.feedback === null ? null : (
-          <p className="flex min-w-0 items-start gap-1.5 text-body-sm text-on-surface-variant">
-            <Icon className="mt-0.5 shrink-0" label="修改意见" name="message" size="sm" />
-            <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{delivery.feedback}</span>
-          </p>
-        )}
-      </div>
     </div>
   )
 }
 
-type AcceptActionsProps = {
-  step: StepKind | null
-  onStepChange: (step: StepKind | null) => void
-  pending: Pending
-  /** 这一版之前没提交的修改意见，打开意见框时填回。 */
-  keptFeedback: string
-  /** 意见框每次输入后的全文，由上层按版本留存。 */
-  onFeedbackChange: (text: string) => void
-  onAccept: () => void
-  onRequestChanges: (feedback: string) => void
+type DetailHeadProps = {
+  view: TaskDetailView
+  /** 正在看的那一版；还没有交付时为 null。 */
+  shown: Delivery | null
+  versions: readonly number[]
+  onPick: (version: number) => void
+  locked: boolean
 }
 
-/** 待验收那一版的两个动作：验收通过（原位二次确认）、提修改意见（原位展开意见框）。 */
-function AcceptActions({
-  keptFeedback,
-  onAccept,
-  onFeedbackChange,
-  onRequestChanges,
-  onStepChange,
-  pending,
-  step,
-}: AcceptActionsProps) {
-  if (step === 'confirm') {
-    return (
-      <ConfirmStep
-        confirmLabel="验收通过"
-        message="验收后需求单完成，这一版可以发布，之后不能再提修改意见。"
-        onCancel={() => onStepChange(null)}
-        onConfirm={onAccept}
-        pending={pending === 'accept'}
-      />
-    )
-  }
-  if (step === 'changes') {
-    return (
-      <ChangesPanel
-        initial={keptFeedback}
-        onCancel={() => onStepChange(null)}
-        onChange={onFeedbackChange}
-        onSubmit={onRequestChanges}
-        pending={pending === 'changes'}
-      />
-    )
-  }
+/**
+ * 头部：封面、名称与「N 款」，下一行概要；右边是这一版的状态与版本选择（只有一版时不选）。
+ * 已交付：名称取这一版的交付文件名，概要是编号、交付时间、制作人与视频实际时长；还没有交付：名称是正式标题，
+ * 状态是需求单的阶段，概要是编号、品牌与 CT。
+ */
+function DetailHead({ locked, onPick, shown, versions, view }: DetailHeadProps) {
+  const name =
+    shown === null
+      ? taskNameOf(null, view.title, view.number)
+      : taskNameOf(shown.video?.file_name ?? null, view.title, view.number)
+  const covers = view.products.flatMap((product) => product.image_urls.slice(0, 1))
+  const summary =
+    shown === null
+      ? [
+          `#${view.number}`,
+          ...new Set(view.products.map((product) => product.brand)),
+          ...new Set(view.products.map((product) => product.ct)),
+        ]
+      : [
+          `#${view.number}`,
+          `${momentShortLabel(shown.delivered_at)} 交付`,
+          shown.producer,
+          actualDuration(shown),
+        ]
   return (
-    <div className="flex flex-wrap justify-end gap-2">
-      <Button onClick={() => onStepChange('changes')} size="md" variant="outlined">
-        提修改意见
-      </Button>
-      <Button onClick={() => onStepChange('confirm')} size="md" variant="inverted">
-        验收通过
-      </Button>
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline px-4 py-3.5 @lg:px-5">
+      <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+        <CoverStack name={name} urls={covers} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <TaskName name={name} styles={view.products.length} />
+          <p className="truncate text-label text-on-surface-muted tabular-nums">
+            {summary.filter((part) => part !== null && part !== '').join(' · ')}
+          </p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-between">
+        {shown === null ? (
+          <TaskStatusTag stage={view.stage} />
+        ) : shown.outcome === null ? (
+          <span />
+        ) : (
+          <DeliveryStatusTag status={OUTCOME_STATUS[shown.outcome]} />
+        )}
+        {shown === null || versions.length < 2 ? null : (
+          <VersionPicker
+            disabled={locked}
+            onChange={onPick}
+            value={shown.version}
+            versions={versions}
+          />
+        )}
+      </div>
+    </header>
+  )
+}
+
+/** 这一版视频的实际时长（不是下单时的期望时长）；没读到就不写。 */
+const actualDuration = (delivery: Delivery): string | null => {
+  const ms = delivery.video?.duration_ms ?? null
+  return ms === null ? null : durationLabel(Math.round(ms / 1000))
+}
+
+/** 规格块里接在固定几项后面的：期望交付日；还没有交付时再加制作人、提交与认领时间。 */
+const extraSpecsOf = (view: TaskDetailView): Spec[] => [
+  { label: '期望交付日', value: view.deadline === null ? null : deadlineLabel(view.deadline) },
+  ...(view.deliveries.length > 0
+    ? []
+    : [
+        { label: '制作人', value: view.producer },
+        {
+          label: '提交时间',
+          value: view.submitted_at === null ? null : momentShortLabel(view.submitted_at),
+        },
+        {
+          label: '认领时间',
+          value: view.claimed_at === null ? null : momentShortLabel(view.claimed_at),
+        },
+      ]),
+]
+
+/** 交付视频（按原始比例居中）与交付链接；同一版两样都有时都显示。 */
+function DeliveryMedia({ delivery }: { delivery: Delivery }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {delivery.video === null ? null : (
+        <DeliveryVideo label={delivery.video.file_name} url={delivery.video.url} />
+      )}
+      {delivery.delivery_url === null ? null : (
+        <p className="flex min-w-0 items-center justify-center gap-2 text-body-sm">
+          <span className="shrink-0 text-on-surface-muted">交付链接</span>
+          <LinkText url={delivery.delivery_url} />
+        </p>
+      )}
     </div>
   )
 }
 
-function ChangesPanel({
-  initial,
-  onCancel,
-  onChange,
-  onSubmit,
-  pending,
-}: {
-  initial: string
-  pending: boolean
-  onCancel: () => void
-  onChange: (feedback: string) => void
-  onSubmit: (feedback: string) => void
-}) {
-  const fieldId = useId()
-  const fieldRef = useRef<HTMLTextAreaElement>(null)
-  // 点「提修改意见」后按钮换成面板，焦点接着落到意见框
-  useEffect(() => fieldRef.current?.focus(), [])
-  const [feedback, setFeedback] = useState(initial)
-  const [checked, setChecked] = useState(false)
-  const trimmed = feedback.trim()
-  const missing = checked && trimmed === ''
-  const submit = () => {
-    setChecked(true)
-    if (pending || trimmed === '') return
-    onSubmit(trimmed)
+/**
+ * 没有验收操作时操作区的位置写的这一版结论：已验收写验收时间；最新一版有修改意见且需求单在制作中时写等待新版交付。
+ * 其余情况为 null，不占位。
+ */
+const conclusionOf = (
+  delivery: Delivery,
+  latest: boolean,
+  view: TaskDetailView,
+): { accepted: boolean; text: string } | null => {
+  if (delivery.outcome === '已验收') {
+    const at = delivery.resolved_at === null ? '' : ` · ${momentShortLabel(delivery.resolved_at)}`
+    return { accepted: true, text: `${shortVersion(delivery.version)} 已验收${at}` }
   }
-  // 宿主的沙箱不放行表单提交（没有 allow-forms），submit 事件不会触发，提交走按钮点击
-  return (
-    <section
-      aria-label="提修改意见"
-      className="flex flex-col gap-2 rounded-md bg-surface-container-low p-3"
-    >
-      <label className="text-label font-medium text-on-surface" htmlFor={fieldId}>
-        修改意见
-      </label>
-      <div className="relative">
-        <Textarea
-          aria-invalid={missing || undefined}
-          className="block min-h-28 pb-8"
-          id={fieldId}
-          maxLength={MAX_FEEDBACK_CHARS}
-          onChange={(event) => {
-            setFeedback(event.target.value)
-            onChange(event.target.value)
-          }}
-          placeholder="写明需要修改的地方"
-          ref={fieldRef}
-          rows={4}
-          value={feedback}
-        />
-        <span className="pointer-events-none absolute right-3.5 bottom-2.5 text-caption text-on-surface-faint tabular-nums">
-          {feedback.length} / {MAX_FEEDBACK_CHARS}
-        </span>
-      </div>
-      {missing ? <p className="text-caption text-error">请填写修改意见</p> : null}
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-        <p className="min-w-0 flex-1 basis-48 text-caption text-on-surface-muted">
-          提交后需求单回到进行中，制作人修改后交付下一版。
-        </p>
-        <span className="flex items-center gap-2">
-          <Button disabled={pending} onClick={onCancel} size="md" variant="outlined">
-            取消
-          </Button>
-          <Button loading={pending} onClick={submit} size="md" variant="inverted">
-            提交意见
-          </Button>
-        </span>
-      </div>
-    </section>
-  )
+  if (latest && delivery.outcome === '有修改意见' && view.status === 'producing') {
+    return { accepted: false, text: '等待新版交付' }
+  }
+  return null
 }

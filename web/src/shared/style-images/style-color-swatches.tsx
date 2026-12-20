@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { colorDisplayName, type StyleColorOption } from './style-images.api'
+import { colorDisplayName } from './color-name'
+import type { StyleColorOption } from './style-images.api'
 
 type StyleColorSwatchesProps = {
   options: readonly StyleColorOption[]

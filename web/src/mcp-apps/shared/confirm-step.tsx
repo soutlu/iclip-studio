@@ -1,6 +1,8 @@
 import { Button } from '@/shared/ui/button'
 
 type ConfirmStepProps = {
+  /** 确认的对象，如「确认验收 #10018 · V2？」；不给时只有后果说明。 */
+  title?: string
   /** 确认前写明的后果，如「删除后无法恢复这份草稿。」 */
   message: string
   confirmLabel: string
@@ -21,14 +23,20 @@ export function ConfirmStep({
   onCancel,
   onConfirm,
   pending,
+  title,
 }: ConfirmStepProps) {
   return (
     <div
-      className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 rounded-md bg-surface-container-low px-3 py-2"
+      className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 rounded-md bg-surface-container px-3 py-2"
       role="group"
       aria-label={confirmLabel}
     >
-      <p className="min-w-0 flex-1 basis-48 text-body-sm text-on-surface-variant">{message}</p>
+      <p className="min-w-0 flex-1 basis-48 text-body-sm text-on-surface-variant">
+        {title === undefined ? null : (
+          <span className="mr-2 font-semibold text-on-surface tabular-nums">{title}</span>
+        )}
+        {message}
+      </p>
       <span className="flex items-center gap-2">
         <Button disabled={pending} onClick={onCancel} size="md" variant="outlined">
           取消

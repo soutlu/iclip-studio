@@ -3,7 +3,6 @@ import type { AnimationItem } from 'lottie-web'
 import { cn } from '@/shared/lib/utils'
 
 const CLAPPER_VIEW_BOX = '71 65 299 275'
-const ANIMATION_PATH = '/lottie/clapper-thinking.json'
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -35,14 +34,19 @@ export function ClapperMascot({ still = false, className, onReady }: ClapperMasc
       onReadyRef.current?.()
     }
 
-    void import('lottie-web/build/player/lottie_light').then(({ default: lottie }) => {
+    // 动画数据随代码分块加载，不按地址另取：MCP 卡片的 CSP 不放行任何网络请求（connect-src 'none'）
+    void Promise.all([
+      import('lottie-web/build/player/lottie_light'),
+      import('./clapper-thinking.json'),
+    ]).then(([{ default: lottie }, { default: data }]) => {
       if (cancelled) return
 
       animation = lottie.loadAnimation({
+        // Lottie 会就地改写传入的数据，每个实例用一份副本
+        animationData: structuredClone(data),
         autoplay: !stillRef.current && !prefersReducedMotion(),
         container: host,
         loop: true,
-        path: ANIMATION_PATH,
         renderer: 'svg',
       })
       animation.addEventListener('DOMLoaded', drawn)

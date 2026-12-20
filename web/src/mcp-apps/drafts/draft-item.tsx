@@ -8,13 +8,8 @@ import { InlineAlert } from '@/shared/ui/inline-alert'
 import { useCardRuntime } from '../shared/card-runtime-context'
 import { ConfirmStep } from '../shared/confirm-step'
 import { draftDeletedLine } from '../shared/model-context'
-import {
-  FactSection,
-  ProductList,
-  ReferenceList,
-  SpecGrid,
-  TaskDescription,
-} from '../shared/task-facts'
+import { ProductGroups } from '../shared/product-groups'
+import { FactSection, ReferenceList, SpecGrid, TaskDescription } from '../shared/task-facts'
 import { deadlineLabel } from '../shared/task-format'
 import { callCardTool } from '../shared/tool-calls'
 import type { DraftView } from '../shared/views'
@@ -182,7 +177,7 @@ export function DraftItem({
 function DraftFacts({ draft }: { draft: DraftView }) {
   return (
     <>
-      <ProductList products={draft.products} />
+      <ProductGroups products={draft.products} />
       <SpecGrid task={draft} />
       <FactSection title="需求描述">
         <TaskDescription text={draft.description} />
