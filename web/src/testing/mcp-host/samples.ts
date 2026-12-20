@@ -85,6 +85,7 @@ export const sampleResponse = (name: string, args: Record<string, unknown>): Too
       return json({
         tasks: numbers.map((number) => ({
           ...head(number, 'submitted', '待认领'),
+          style_nos: ['A1001'],
           title: `20261215_DREAM PAIRS_A1001_TikTok_${String(number)}_US`,
         })),
       })

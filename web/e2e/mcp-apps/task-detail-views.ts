@@ -8,7 +8,8 @@ export type Delivery = {
   delivered_at: string
   delivery_url: string | null
   video: { file_name: string; url: string; size_bytes: number; duration_ms: number | null } | null
-  outcome: string | null
+  outcome: 'accepted' | 'changes_requested' | 'withdrawn' | null
+  outcome_label: string | null
   feedback: string | null
   producer: string
   resolved_at: string | null
@@ -61,7 +62,13 @@ export const changesRequestedView = (feedback = '片尾的多色同框再延长�
   detailView({
     deliveries: [
       V1,
-      { ...V2, feedback, outcome: '有修改意见', resolved_at: '2026-12-20T10:00:00Z' },
+      {
+        ...V2,
+        feedback,
+        outcome: 'changes_requested',
+        outcome_label: '有修改意见',
+        resolved_at: '2026-12-20T10:00:00Z',
+      },
     ],
     stage: 'changes_requested',
     stage_label: '待修改',
@@ -72,7 +79,10 @@ export const changesRequestedView = (feedback = '片尾的多色同框再延长�
 /** V2 验收通过。 */
 export const acceptedView = () =>
   detailView({
-    deliveries: [V1, { ...V2, outcome: '已验收', resolved_at: '2026-12-20T10:00:00Z' }],
+    deliveries: [
+      V1,
+      { ...V2, outcome: 'accepted', outcome_label: '已验收', resolved_at: '2026-12-20T10:00:00Z' },
+    ],
     stage: 'accepted',
     stage_label: '已验收',
     status: 'accepted',
@@ -84,8 +94,14 @@ export const redeliveredView = () =>
   detailView({
     deliveries: [
       V1,
-      { ...V2, outcome: '已撤回' },
-      { ...V2, delivered_at: '2026-12-19T09:00:00Z', outcome: '待验收', version: 3 },
+      { ...V2, outcome: 'withdrawn', outcome_label: '已撤回' },
+      {
+        ...V2,
+        delivered_at: '2026-12-19T09:00:00Z',
+        outcome: null,
+        outcome_label: '待验收',
+        version: 3,
+      },
     ],
     version: 3,
   })

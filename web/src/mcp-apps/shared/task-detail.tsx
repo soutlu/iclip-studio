@@ -24,22 +24,16 @@ import {
 import { CoverStack, TaskName } from './task-name'
 import { callCardTool } from './tool-calls'
 import { VersionPicker } from './version-picker'
-import {
-  type Delivery,
-  type DeliveryOutcome,
-  type TaskDetailView,
-  taskDetailViewSchema,
-} from './views'
+import { type Delivery, type TaskDetailView, taskDetailViewSchema } from './views'
 
 type DeliveryStatus = Parameters<typeof DeliveryStatusTag>[0]['status']
 
-// 视图给的是结论的中文，标签按状态取
-const OUTCOME_STATUS = {
-  待验收: 'pending',
-  已验收: 'accepted',
-  有修改意见: 'changes_requested',
-  已撤回: 'withdrawn',
-} as const satisfies Record<DeliveryOutcome, DeliveryStatus>
+/** 这一版的状态：有结论取结论；没有结论且是视图里的待验收版本（`pendingVersion`）为待验收；其余为 null。 */
+const deliveryStatusOf = (
+  delivery: Delivery,
+  pendingVersion: number | null,
+): DeliveryStatus | null =>
+  delivery.outcome ?? (delivery.version === pendingVersion ? 'pending' : null)
 
 const resolvedSchema = z.object({ number: z.int(), version: z.int() })
 
@@ -83,7 +77,7 @@ export function TaskDetail({ embedded = false, onRefreshed, onResolved, view }: 
     view.can_resolve &&
     view.status === 'delivered' &&
     shown.version === view.version &&
-    shown.outcome === '待验收' &&
+    shown.outcome === null &&
     handled !== shown.version
   const bound =
     step !== null && actionable && step.number === view.number && step.version === shown.version
@@ -181,7 +175,13 @@ export function TaskDetail({ embedded = false, onRefreshed, onResolved, view }: 
         {shown === undefined ? null : (
           <>
             {embedded ? (
-              <DeliveryLine locked={locked} onPick={setPicked} shown={shown} versions={versions} />
+              <DeliveryLine
+                locked={locked}
+                onPick={setPicked}
+                pendingVersion={view.version}
+                shown={shown}
+                versions={versions}
+              />
             ) : null}
             <DeliveryMedia delivery={shown} key={shown.version} />
             <DeliveryNotes
@@ -211,20 +211,19 @@ export function TaskDetail({ embedded = false, onRefreshed, onResolved, view }: 
 type VersionStateProps = {
   /** 正在看的那一版。 */
   shown: Delivery
+  /** 视图里的待验收版本号；没有待验收的版本时为 null。 */
+  pendingVersion: number | null
   versions: readonly number[]
   onPick: (version: number) => void
   locked: boolean
 }
 
 /** 这一版的状态与版本选择（只有一版时不选）。 */
-function VersionState({ locked, onPick, shown, versions }: VersionStateProps) {
+function VersionState({ locked, onPick, pendingVersion, shown, versions }: VersionStateProps) {
+  const status = deliveryStatusOf(shown, pendingVersion)
   return (
     <>
-      {shown.outcome === null ? (
-        <span />
-      ) : (
-        <DeliveryStatusTag status={OUTCOME_STATUS[shown.outcome]} />
-      )}
+      {status === null ? <span /> : <DeliveryStatusTag status={status} />}
       {versions.length < 2 ? null : (
         <VersionPicker
           disabled={locked}
@@ -237,7 +236,7 @@ function VersionState({ locked, onPick, shown, versions }: VersionStateProps) {
   )
 }
 
-type DetailHeadProps = Omit<VersionStateProps, 'shown'> & {
+type DetailHeadProps = Omit<VersionStateProps, 'shown' | 'pendingVersion'> & {
   view: TaskDetailView
   /** 正在看的那一版；还没有交付时为 null。 */
   shown: Delivery | null
@@ -278,7 +277,13 @@ function DetailHead({ locked, onPick, shown, versions, view }: DetailHeadProps) 
         {shown === null ? (
           <StageTag label={view.stage_label} stage={view.stage} />
         ) : (
-          <VersionState locked={locked} onPick={onPick} shown={shown} versions={versions} />
+          <VersionState
+            locked={locked}
+            onPick={onPick}
+            pendingVersion={view.version}
+            shown={shown}
+            versions={versions}
+          />
         )}
       </div>
     </header>
@@ -358,11 +363,11 @@ const conclusionOf = (
   latest: boolean,
   view: TaskDetailView,
 ): { accepted: boolean; text: string } | null => {
-  if (delivery.outcome === '已验收') {
+  if (delivery.outcome === 'accepted') {
     const at = delivery.resolved_at === null ? '' : ` · ${momentShortLabel(delivery.resolved_at)}`
     return { accepted: true, text: `${shortVersion(delivery.version)} 已验收${at}` }
   }
-  if (latest && delivery.outcome === '有修改意见' && view.status === 'producing') {
+  if (latest && delivery.outcome === 'changes_requested' && view.status === 'producing') {
     return { accepted: false, text: '等待新版交付' }
   }
   return null

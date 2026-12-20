@@ -13,10 +13,10 @@ import type { Delivery } from './views'
 const notesOf = (deliveries: readonly Delivery[], shown: Delivery) => {
   const own = shown.feedback === null ? null : shown
   const previous =
-    shown.outcome === '已撤回'
+    shown.outcome === 'withdrawn'
       ? undefined
       : deliveries
-          .filter((each) => each.version < shown.version && each.outcome !== '已撤回')
+          .filter((each) => each.version < shown.version && each.outcome !== 'withdrawn')
           .at(-1)
   const inherited = previous === undefined || previous.feedback === null ? null : previous
   return { inherited, own }

@@ -63,7 +63,8 @@
         "size_bytes": 9000000,
         "duration_ms": 30000
       },
-      "outcome": "有修改意见",
+      "outcome": "changes_requested",
+      "outcome_label": "有修改意见",
       "feedback": "背景换成白色，结尾加上品牌标识。",
       "producer": "李四",
       "resolved_at": "2026-12-17T12:00:00Z"
@@ -78,7 +79,8 @@
         "size_bytes": 9500000,
         "duration_ms": null
       },
-      "outcome": "待验收",
+      "outcome": null,
+      "outcome_label": "待验收",
       "feedback": null,
       "producer": "李四",
       "resolved_at": null

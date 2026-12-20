@@ -57,16 +57,33 @@ VIEW_TOOLS: Final = {
     "app_get_video_task_view",
 }
 TITLES: Final = {
-    "lookup_video_task_style": "查询商品款号与可选颜色",
-    "create_video_task_drafts": "创建视频需求草稿",
-    "get_video_task_drafts": "查看视频需求草稿",
-    "update_video_task_draft": "修改视频需求草稿",
-    "delete_video_task_draft": "删除视频需求草稿",
-    "submit_video_task_drafts": "提交视频需求单",
-    "list_video_tasks": "查询视频需求单列表",
-    "get_video_task": "查看视频需求单详情",
+    "lookup_video_task_style": "查询视频需求单商品款号与颜色",
+    "create_video_task_drafts": "创建视频需求单草稿",
+    "get_video_task_drafts": "查询视频需求单草稿",
+    "update_video_task_draft": "修改视频需求单草稿",
+    "delete_video_task_draft": "删除视频需求单草稿",
+    "submit_video_task_drafts": "正式提交视频需求单",
+    "list_video_tasks": "查询视频需求单列表与制作进度",
+    "get_video_task": "查看视频需求单详情与交付视频",
     "accept_video_task": "验收通过视频需求单",
-    "request_video_task_changes": "提交视频修改意见",
+    "request_video_task_changes": "提交视频需求单修改意见",
+}
+READ_ONLY: Final = {"readOnlyHint": True}
+DESTRUCTIVE: Final = {"readOnlyHint": False, "destructiveHint": True}
+ANNOTATIONS: Final = {
+    "lookup_video_task_style": READ_ONLY,
+    "create_video_task_drafts": {"readOnlyHint": False, "destructiveHint": False},
+    "get_video_task_drafts": READ_ONLY,
+    "update_video_task_draft": DESTRUCTIVE,
+    "delete_video_task_draft": DESTRUCTIVE,
+    "submit_video_task_drafts": DESTRUCTIVE,
+    "list_video_tasks": READ_ONLY,
+    "get_video_task": READ_ONLY,
+    "accept_video_task": DESTRUCTIVE,
+    "request_video_task_changes": DESTRUCTIVE,
+    "app_get_video_task_drafts_view": READ_ONLY,
+    "app_list_video_tasks_view": READ_ONLY,
+    "app_get_video_task_view": READ_ONLY,
 }
 BRIEF: Final = "https://example.com/brief.pdf"
 VIEW_ONLY_KEYS: Final = (
@@ -131,6 +148,7 @@ async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
         assert listed.keys() == CARD_TOOLS.keys() | SHARED_TOOLS | VIEW_TOOLS
         assert TITLES.keys() == CARD_TOOLS.keys() | SHARED_TOOLS
         assert {name: listed[name]["title"] for name in TITLES} == TITLES
+        assert {name: tool["annotations"] for name, tool in listed.items()} == ANNOTATIONS
         for name, uri in CARD_TOOLS.items():
             assert listed[name]["_meta"] == {"ui": {"resourceUri": uri, "visibility": ["model"]}}
         for name in SHARED_TOOLS:
@@ -272,7 +290,12 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         listed, list_view = await tools.card("list_video_tasks")
         _model_sees_no_view_data(listed)
         (item,) = listed["tasks"]
-        assert (item["number"], item["version"], "producer" in item) == (task["number"], 1, False)
+        assert {key: item[key] for key in ("number", "style_nos", "producer", "version")} == {
+            "number": task["number"],
+            "style_nos": [task_api.STYLE_NO],
+            "producer": "李四",
+            "version": 1,
+        }
         assert list_view["account"] == "张三" and list_view["next_cursor"] is None
         (row,) = list_view["tasks"]
         assert {key: row[key] for key in item} == item
@@ -282,12 +305,10 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
             "products": [
                 {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
             ],
-            "delivery_type": "成片",
             "production_method": "AI",
             "country": "US",
             "platform": "TikTok",
             "duration_seconds": 30,
-            "producer": "李四",
         }
 
         detail, detail_view = await tools.card("get_video_task", number=task["number"])

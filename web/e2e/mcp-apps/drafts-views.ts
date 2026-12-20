@@ -147,11 +147,12 @@ export const draftStore = (all: Draft[]) => {
         const done = (numbers ?? []).flatMap((number) => items.get(number) ?? []).map(submittedOf)
         for (const draft of done) items.set(draft.number, draft)
         return textResult({
-          tasks: done.map(({ number, stage, stage_label, status, title }) => ({
+          tasks: done.map(({ number, products, stage, stage_label, status, title }) => ({
             number,
             stage,
             stage_label,
             status,
+            style_nos: products.map((product) => product.style_no),
             title,
           })),
         })

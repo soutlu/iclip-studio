@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 from pydantic import ValidationError
 
 from iclip.common.errors import ValidationFailed, validation_error_detail
 from iclip.domains.mcp_endpoint.tool_schemas import (
+    ChangesRequested,
+    DeliveryAccepted,
     DeliveryLabel,
     DeliveryOut,
-    DeliveryResolved,
     DeliveryVideoOut,
     DraftCreated,
     DraftOut,
@@ -171,17 +172,30 @@ def draft_updated(task: Task, facts: Mapping[str, ProductFacts] | None) -> Draft
     return DraftUpdated(**head(task), products=products_out(task, facts))
 
 
+def _style_nos(task: Task) -> list[str]:
+    return [product.style_no for product in task.products]
+
+
+def _producer(task: Task, names: Mapping[uuid.UUID, str]) -> str | None:
+    return None if task.producer_user_id is None else names[task.producer_user_id]
+
+
 def task_submitted(task: Task) -> TaskSubmitted:
     # 刚提交的单，标题在这次提交里生成
     title = task.title
     assert title is not None
-    return TaskSubmitted(**head(task), title=title)
+    return TaskSubmitted(**head(task), title=title, style_nos=_style_nos(task))
 
 
-def task_item(task: Task) -> TaskItem:
+def task_item(task: Task, names: Mapping[uuid.UUID, str]) -> TaskItem:
+    """一张已提交的单；``names`` 须含它制作人的显示名。"""
+
     return TaskItem(
         **head(task),
         title=task.title,
+        style_nos=_style_nos(task),
+        producer=_producer(task, names),
+        delivery_type=delivery_type_label(task),
         deadline=task.deadline,
         version=pending_version(task),
         submitted_at=task.submitted_at,
@@ -192,11 +206,11 @@ def delivery_out(task: Task, delivery: TaskDelivery) -> DeliveryOut:
     pending = task.pending_delivery
     video = delivery.video
     if delivery.outcome is not None:
-        outcome: str | None = _OUTCOME_LABELS[delivery.outcome]
+        label: str | None = _OUTCOME_LABELS[delivery.outcome]
     elif pending is not None and pending.id == delivery.id:
-        outcome = _PENDING_LABEL
+        label = _PENDING_LABEL
     else:
-        outcome = None
+        label = None
     return DeliveryOut(
         version=delivery.version,
         delivered_at=delivery.delivered_at,
@@ -209,7 +223,8 @@ def delivery_out(task: Task, delivery: TaskDelivery) -> DeliveryOut:
             size_bytes=video.size_bytes,
             duration_ms=video.duration_ms,
         ),
-        outcome=outcome,
+        outcome=delivery.outcome,
+        outcome_label=label,
         feedback=delivery.feedback,
     )
 
@@ -221,7 +236,7 @@ def task_detail(task: Task, names: Mapping[uuid.UUID, str]) -> TaskDetail:
         **head(task),
         title=task.title,
         creator=names[task.creator_user_id],
-        producer=None if task.producer_user_id is None else names[task.producer_user_id],
+        producer=_producer(task, names),
         products=products_out(task, {}),
         delivery_type=delivery_type_label(task),
         production_method=production_method_label(task),
@@ -239,12 +254,18 @@ def task_detail(task: Task, names: Mapping[uuid.UUID, str]) -> TaskDetail:
     )
 
 
-def delivery_resolved(
-    task: Task, outcome: Literal["accepted", "changes_requested"]
-) -> DeliveryResolved:
-    """刚下了结论的单：``version`` 是下结论的那一版，即版本号最大的一版。"""
+def delivery_accepted(task: Task) -> DeliveryAccepted:
+    """刚验收通过的单：``version`` 是下结论的那一版，即版本号最大的一版。"""
 
-    return DeliveryResolved(**head(task), version=task.deliveries[-1].version, outcome=outcome)
+    return DeliveryAccepted(**head(task), version=task.deliveries[-1].version, outcome="accepted")
+
+
+def changes_requested(task: Task) -> ChangesRequested:
+    """刚提了修改意见的单：``version`` 是下结论的那一版，即版本号最大的一版。"""
+
+    return ChangesRequested(
+        **head(task), version=task.deliveries[-1].version, outcome="changes_requested"
+    )
 
 
 def draft_fields(task: Task) -> dict[str, Any]:
@@ -292,10 +313,11 @@ def to_draft(fields: Mapping[str, Any]) -> TaskDraft:
 
 __all__ = [
     "brand_name",
+    "changes_requested",
     "coded",
     "ct_code",
+    "delivery_accepted",
     "delivery_out",
-    "delivery_resolved",
     "delivery_type_label",
     "draft_created",
     "draft_fields",

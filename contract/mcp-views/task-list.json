@@ -3,10 +3,15 @@
   "tasks": [
     {
       "number": 1112,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1112_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": null,
+      "delivery_type": "成片",
       "status": "submitted",
       "stage": "submitted",
       "stage_label": "待认领",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1112_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -20,19 +25,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": null
+      "duration_seconds": null
     },
     {
       "number": 1111,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1111_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "producing",
       "stage": "producing",
       "stage_label": "进行中",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1111_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -48,19 +56,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     },
     {
       "number": 1110,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1110_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "producing",
       "stage": "changes_requested",
       "stage_label": "待修改",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1110_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -76,19 +87,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     },
     {
       "number": 1109,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1109_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "producing",
       "stage": "delivery_withdrawn",
       "stage_label": "待重交",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1109_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -104,19 +118,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     },
     {
       "number": 1108,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1108_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "delivered",
       "stage": "delivered",
       "stage_label": "待验收",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1108_US",
       "deadline": "2026-12-28",
       "version": 1,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -132,19 +149,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     },
     {
       "number": 1107,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1107_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "accepted",
       "stage": "accepted",
       "stage_label": "已验收",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1107_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -160,19 +180,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     },
     {
       "number": 1106,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1106_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "accepted",
       "stage": "published",
       "stage_label": "已发布",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1106_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -188,19 +211,22 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     },
     {
       "number": 1105,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1105_US",
+      "style_nos": [
+        "A1001"
+      ],
+      "producer": null,
+      "delivery_type": "成片",
       "status": "withdrawn",
       "stage": "withdrawn",
       "stage_label": "已撤回",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1105_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -216,19 +242,26 @@
           "ct": "EXC"
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": null,
-      "duration_seconds": null,
-      "producer": null
+      "duration_seconds": null
     },
     {
       "number": 1104,
+      "title": "20261215_DREAM PAIRS_A1001_TikTok_1104_US",
+      "style_nos": [
+        "A1001",
+        "B2002",
+        "C3003",
+        "D4004",
+        "E5005"
+      ],
+      "producer": "李四",
+      "delivery_type": "成片",
       "status": "producing",
       "stage": "delivery_withdrawn",
       "stage_label": "待重交",
-      "title": "20261215_DREAM PAIRS_A1001_TikTok_1104_US",
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
@@ -270,12 +303,10 @@
           "ct": null
         }
       ],
-      "delivery_type": "成片",
       "production_method": "AI",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null,
-      "producer": "李四"
+      "duration_seconds": null
     }
   ],
   "offset": 0,

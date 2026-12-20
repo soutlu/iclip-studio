@@ -1,6 +1,7 @@
 import { expect, openCard, test } from './card-host'
 import {
   DETAIL,
+  type Delivery,
   V1,
   V2,
   acceptedView,
@@ -106,10 +107,11 @@ test('切换版本时名称、实际时长、制作人、交付时间一起变�
 
 test('版本下拉的菜单完整落在卡片里', async ({ page }) => {
   // 最矮的情形：各版只有交付链接，商品没有图，没有参考视频
-  const deliveries = Array.from({ length: 6 }, (_, at) => ({
+  const deliveries = Array.from({ length: 6 }, (_, at): Delivery => ({
     ...V2,
     delivery_url: `https://drive.example.test/share/v${at + 1}`,
-    outcome: at < 5 ? '已撤回' : '待验收',
+    outcome: at < 5 ? 'withdrawn' : null,
+    outcome_label: at < 5 ? '已撤回' : '待验收',
     version: at + 1,
     video: null,
   }))

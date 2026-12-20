@@ -3,10 +3,14 @@
     "inputSchema": {
       "properties": {
         "expected_version": {
+          "description": "用户实际查看过的交付版本号，即 get_video_task 或 list_video_tasks 返回的 version。",
+          "minimum": 1,
           "title": "Expected Version",
           "type": "integer"
         },
         "number": {
+          "description": "需求单编号，不带 # 的正整数。",
+          "minimum": 1,
           "title": "Number",
           "type": "integer"
         }
@@ -22,49 +26,35 @@
     "outputSchema": {
       "properties": {
         "number": {
+          "description": "需求单编号。",
           "title": "Number",
           "type": "integer"
         },
         "outcome": {
-          "enum": [
-            "accepted",
-            "changes_requested"
-          ],
+          "const": "accepted",
           "title": "Outcome",
           "type": "string"
         },
         "stage": {
-          "enum": [
-            "draft",
-            "submitted",
-            "producing",
-            "changes_requested",
-            "delivery_withdrawn",
-            "delivered",
-            "accepted",
-            "published",
-            "withdrawn"
-          ],
+          "const": "accepted",
+          "description": "细分状态，表示当前的具体进度。",
           "title": "Stage",
           "type": "string"
         },
         "stage_label": {
+          "const": "已验收",
+          "description": "细分状态的中文名称，用于向用户展示。",
           "title": "Stage Label",
           "type": "string"
         },
         "status": {
-          "enum": [
-            "draft",
-            "submitted",
-            "producing",
-            "delivered",
-            "accepted",
-            "withdrawn"
-          ],
+          "const": "accepted",
+          "description": "主状态，用于筛选和业务判断。",
           "title": "Status",
           "type": "string"
         },
         "version": {
+          "description": "下结论的交付版本号。",
           "title": "Version",
           "type": "integer"
         }
@@ -77,7 +67,7 @@
         "version",
         "outcome"
       ],
-      "title": "DeliveryResolved",
+      "title": "DeliveryAccepted",
       "type": "object"
     }
   },
@@ -94,23 +84,27 @@
             }
           ],
           "default": null,
+          "description": "翻页游标，传上一页返回的 next_cursor；不传从第一页开始。",
           "title": "Cursor"
         },
         "numbers": {
           "anyOf": [
             {
               "items": {
+                "minimum": 1,
                 "type": "integer"
               },
               "maxItems": 20,
               "minItems": 1,
-              "type": "array"
+              "type": "array",
+              "uniqueItems": true
             },
             {
               "type": "null"
             }
           ],
           "default": null,
+          "description": "需求单编号，1～20 个不重复的正整数。指定时按给定顺序返回、不分页，不能与 cursor 同时传。",
           "title": "Numbers"
         }
       },
@@ -131,6 +125,7 @@
                   "type": "null"
                 }
               ],
+              "description": "品牌名；为空表示未取得对应资料。",
               "title": "Brand"
             },
             "color": {
@@ -160,6 +155,7 @@
                   "type": "null"
                 }
               ],
+              "description": "CT 编码；为空表示未取得对应资料。",
               "title": "Ct"
             },
             "image_urls": {
@@ -170,6 +166,7 @@
               "type": "array"
             },
             "style_no": {
+              "description": "标准化后的商品款号。",
               "title": "Style No",
               "type": "string"
             }
@@ -234,6 +231,7 @@
               "title": "Duration Seconds"
             },
             "number": {
+              "description": "需求单编号。",
               "title": "Number",
               "type": "integer"
             },
@@ -271,6 +269,7 @@
               "type": "array"
             },
             "stage": {
+              "description": "细分状态，表示当前的具体进度。",
               "enum": [
                 "draft",
                 "submitted",
@@ -286,10 +285,12 @@
               "type": "string"
             },
             "stage_label": {
+              "description": "细分状态的中文名称，用于向用户展示。",
               "title": "Stage Label",
               "type": "string"
             },
             "status": {
+              "description": "主状态，用于筛选和业务判断。",
               "enum": [
                 "draft",
                 "submitted",
@@ -472,6 +473,8 @@
     "inputSchema": {
       "properties": {
         "number": {
+          "description": "需求单编号，不带 # 的正整数。",
+          "minimum": 1,
           "title": "Number",
           "type": "integer"
         }
@@ -496,6 +499,7 @@
                   "type": "null"
                 }
               ],
+              "description": "视频时长（毫秒）；没有记录为空。",
               "title": "Duration Ms"
             },
             "file_name": {
@@ -503,6 +507,7 @@
               "type": "string"
             },
             "size_bytes": {
+              "description": "文件大小（字节）。",
               "title": "Size Bytes",
               "type": "integer"
             },
@@ -536,6 +541,7 @@
                   "type": "null"
                 }
               ],
+              "description": "交付链接；没填为空。",
               "title": "Delivery Url"
             },
             "feedback": {
@@ -547,9 +553,27 @@
                   "type": "null"
                 }
               ],
+              "description": "修改意见；只在有修改意见时有值。",
               "title": "Feedback"
             },
             "outcome": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "accepted",
+                    "changes_requested",
+                    "withdrawn"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "这一版的结论：accepted 已验收，changes_requested 有修改意见，withdrawn 已撤回；为空表示还没有结论。",
+              "title": "Outcome"
+            },
+            "outcome_label": {
               "anyOf": [
                 {
                   "type": "string"
@@ -558,7 +582,8 @@
                   "type": "null"
                 }
               ],
-              "title": "Outcome"
+              "description": "结论的中文名称；当前待验收的版本为「待验收」，没有结论且不是当前待验收版本时为空。",
+              "title": "Outcome Label"
             },
             "producer": {
               "title": "Producer",
@@ -588,7 +613,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "交付的视频；没传视频为空。"
             }
           },
           "required": [
@@ -597,6 +623,7 @@
             "delivery_url",
             "video",
             "outcome",
+            "outcome_label",
             "feedback",
             "producer",
             "resolved_at"
@@ -615,6 +642,7 @@
                   "type": "null"
                 }
               ],
+              "description": "品牌名；为空表示未取得对应资料。",
               "title": "Brand"
             },
             "color": {
@@ -630,6 +658,7 @@
                   "type": "null"
                 }
               ],
+              "description": "CT 编码；为空表示未取得对应资料。",
               "title": "Ct"
             },
             "image_urls": {
@@ -640,6 +669,7 @@
               "type": "array"
             },
             "style_no": {
+              "description": "标准化后的商品款号。",
               "title": "Style No",
               "type": "string"
             }
@@ -795,6 +825,7 @@
           "type": "string"
         },
         "number": {
+          "description": "需求单编号。",
           "title": "Number",
           "type": "integer"
         },
@@ -843,6 +874,7 @@
           "type": "array"
         },
         "stage": {
+          "description": "细分状态，表示当前的具体进度。",
           "enum": [
             "draft",
             "submitted",
@@ -858,10 +890,12 @@
           "type": "string"
         },
         "stage_label": {
+          "description": "细分状态的中文名称，用于向用户展示。",
           "title": "Stage Label",
           "type": "string"
         },
         "status": {
+          "description": "主状态，用于筛选和业务判断。",
           "enum": [
             "draft",
             "submitted",
@@ -950,10 +984,12 @@
             }
           ],
           "default": null,
+          "description": "翻页游标，传上一页返回的 next_cursor；不传从第一页开始。",
           "title": "Cursor"
         },
         "limit": {
           "default": 20,
+          "description": "每页条数。",
           "maximum": 50,
           "minimum": 1,
           "title": "Limit",
@@ -961,6 +997,7 @@
         },
         "status": {
           "default": "all",
+          "description": "按主状态筛选：all 全部，submitted 待认领，producing 进行中（含待修改、待重交），delivered 待验收，accepted 已验收（含已发布），withdrawn 已撤回。",
           "enum": [
             "all",
             "submitted",
@@ -990,6 +1027,7 @@
                   "type": "null"
                 }
               ],
+              "description": "品牌名；为空表示未取得对应资料。",
               "title": "Brand"
             },
             "color": {
@@ -1005,9 +1043,11 @@
                   "type": "null"
                 }
               ],
+              "description": "CT 编码；为空表示未取得对应资料。",
               "title": "Ct"
             },
             "style_no": {
+              "description": "标准化后的商品款号。",
               "title": "Style No",
               "type": "string"
             }
@@ -1079,6 +1119,7 @@
               "title": "Latest Delivery File Name"
             },
             "number": {
+              "description": "需求单编号。",
               "title": "Number",
               "type": "integer"
             },
@@ -1102,6 +1143,7 @@
                   "type": "null"
                 }
               ],
+              "description": "制作人的显示名；未认领为空。",
               "title": "Producer"
             },
             "production_method": {
@@ -1120,6 +1162,7 @@
               "type": "array"
             },
             "stage": {
+              "description": "细分状态，表示当前的具体进度。",
               "enum": [
                 "draft",
                 "submitted",
@@ -1135,10 +1178,12 @@
               "type": "string"
             },
             "stage_label": {
+              "description": "细分状态的中文名称，用于向用户展示。",
               "title": "Stage Label",
               "type": "string"
             },
             "status": {
+              "description": "主状态，用于筛选和业务判断。",
               "enum": [
                 "draft",
                 "submitted",
@@ -1149,6 +1194,14 @@
               ],
               "title": "Status",
               "type": "string"
+            },
+            "style_nos": {
+              "description": "全部商品款号，按商品顺序。",
+              "items": {
+                "type": "string"
+              },
+              "title": "Style Nos",
+              "type": "array"
             },
             "submitted_at": {
               "anyOf": [
@@ -1182,27 +1235,29 @@
                   "type": "null"
                 }
               ],
+              "description": "当前待验收的交付版本号。仅在需求单处于待验收状态时有值，验收或提交修改意见时须使用用户实际查看过的版本号。",
               "title": "Version"
             }
           },
           "required": [
             "number",
+            "title",
+            "style_nos",
+            "producer",
+            "delivery_type",
             "status",
             "stage",
             "stage_label",
-            "title",
             "deadline",
             "version",
             "submitted_at",
             "cover_urls",
             "latest_delivery_file_name",
             "products",
-            "delivery_type",
             "production_method",
             "country",
             "platform",
-            "duration_seconds",
-            "producer"
+            "duration_seconds"
           ],
           "title": "TaskRowView",
           "type": "object"
@@ -1268,6 +1323,8 @@
     "inputSchema": {
       "properties": {
         "number": {
+          "description": "草稿编号，不带 # 的正整数。",
+          "minimum": 1,
           "title": "Number",
           "type": "integer"
         }
@@ -1287,6 +1344,7 @@
           "type": "boolean"
         },
         "number": {
+          "description": "需求单编号。",
           "title": "Number",
           "type": "integer"
         }
@@ -1303,6 +1361,9 @@
     "inputSchema": {
       "properties": {
         "style_no": {
+          "description": "商品款号，去掉首尾空格并转为大写后查询。",
+          "maxLength": 64,
+          "minLength": 1,
           "title": "Style No",
           "type": "string"
         }
@@ -1325,9 +1386,11 @@
               "type": "null"
             }
           ],
+          "description": "品牌名；为空表示未取得对应资料，不能据此判断商品不存在。",
           "title": "Brand"
         },
         "colors": {
+          "description": "可选颜色名称列表，空数组表示没有可供选择的具体颜色。",
           "items": {
             "type": "string"
           },
@@ -1343,9 +1406,11 @@
               "type": "null"
             }
           ],
+          "description": "CT 编码；为空表示未取得对应资料，不能据此判断商品不存在。",
           "title": "Ct"
         },
         "style_no": {
+          "description": "标准化后的商品款号。",
           "title": "Style No",
           "type": "string"
         }
@@ -1364,14 +1429,21 @@
     "inputSchema": {
       "properties": {
         "expected_version": {
+          "description": "用户实际查看过的交付版本号，即 get_video_task 或 list_video_tasks 返回的 version。",
+          "minimum": 1,
           "title": "Expected Version",
           "type": "integer"
         },
         "feedback": {
+          "description": "修改意见，去掉首尾空白后 1～2000 个字符。",
+          "maxLength": 2000,
+          "minLength": 1,
           "title": "Feedback",
           "type": "string"
         },
         "number": {
+          "description": "需求单编号，不带 # 的正整数。",
+          "minimum": 1,
           "title": "Number",
           "type": "integer"
         }
@@ -1388,49 +1460,35 @@
     "outputSchema": {
       "properties": {
         "number": {
+          "description": "需求单编号。",
           "title": "Number",
           "type": "integer"
         },
         "outcome": {
-          "enum": [
-            "accepted",
-            "changes_requested"
-          ],
+          "const": "changes_requested",
           "title": "Outcome",
           "type": "string"
         },
         "stage": {
-          "enum": [
-            "draft",
-            "submitted",
-            "producing",
-            "changes_requested",
-            "delivery_withdrawn",
-            "delivered",
-            "accepted",
-            "published",
-            "withdrawn"
-          ],
+          "const": "changes_requested",
+          "description": "细分状态，表示当前的具体进度。",
           "title": "Stage",
           "type": "string"
         },
         "stage_label": {
+          "const": "待修改",
+          "description": "细分状态的中文名称，用于向用户展示。",
           "title": "Stage Label",
           "type": "string"
         },
         "status": {
-          "enum": [
-            "draft",
-            "submitted",
-            "producing",
-            "delivered",
-            "accepted",
-            "withdrawn"
-          ],
+          "const": "producing",
+          "description": "主状态，用于筛选和业务判断。",
           "title": "Status",
           "type": "string"
         },
         "version": {
+          "description": "下结论的交付版本号。",
           "title": "Version",
           "type": "integer"
         }
@@ -1443,7 +1501,7 @@
         "version",
         "outcome"
       ],
-      "title": "DeliveryResolved",
+      "title": "ChangesRequested",
       "type": "object"
     }
   },
@@ -1451,13 +1509,16 @@
     "inputSchema": {
       "properties": {
         "numbers": {
+          "description": "要提交的草稿编号，1～20 个不重复的正整数。",
           "items": {
+            "minimum": 1,
             "type": "integer"
           },
           "maxItems": 20,
           "minItems": 1,
           "title": "Numbers",
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
@@ -1472,51 +1533,49 @@
         "TaskSubmitted": {
           "properties": {
             "number": {
+              "description": "需求单编号。",
               "title": "Number",
               "type": "integer"
             },
             "stage": {
-              "enum": [
-                "draft",
-                "submitted",
-                "producing",
-                "changes_requested",
-                "delivery_withdrawn",
-                "delivered",
-                "accepted",
-                "published",
-                "withdrawn"
-              ],
+              "const": "submitted",
+              "description": "细分状态，表示当前的具体进度。",
               "title": "Stage",
               "type": "string"
             },
             "stage_label": {
+              "const": "待认领",
+              "description": "细分状态的中文名称，用于向用户展示。",
               "title": "Stage Label",
               "type": "string"
             },
             "status": {
-              "enum": [
-                "draft",
-                "submitted",
-                "producing",
-                "delivered",
-                "accepted",
-                "withdrawn"
-              ],
+              "const": "submitted",
+              "description": "主状态，用于筛选和业务判断。",
               "title": "Status",
               "type": "string"
             },
+            "style_nos": {
+              "description": "全部商品款号，按商品顺序。",
+              "items": {
+                "type": "string"
+              },
+              "title": "Style Nos",
+              "type": "array"
+            },
             "title": {
+              "description": "提交时生成的需求单标题。",
               "title": "Title",
               "type": "string"
             }
           },
           "required": [
             "number",
+            "title",
+            "style_nos",
             "status",
             "stage",
-            "stage_label",
-            "title"
+            "stage_label"
           ],
           "title": "TaskSubmitted",
           "type": "object"
@@ -1543,18 +1602,23 @@
       "$defs": {
         "DraftChanges": {
           "additionalProperties": false,
-          "description": "草稿要修改的字段，没传的保持原值；platform、duration_seconds 传 null 表示清空。",
+          "description": "草稿要修改的字段。",
+          "minProperties": 1,
           "properties": {
             "country": {
+              "description": "投放国家的两位大写字母代码，如 US、GB。",
+              "pattern": "^[A-Z]{2}$",
               "title": "Country",
               "type": "string"
             },
             "deadline": {
+              "description": "期望交付日，格式 YYYY-MM-DD，不能早于 UTC+8 的今天。",
               "format": "date",
               "title": "Deadline",
               "type": "string"
             },
             "delivery_type": {
+              "description": "交付类型。",
               "enum": [
                 "成片",
                 "素材",
@@ -1565,12 +1629,16 @@
               "type": "string"
             },
             "description": {
+              "description": "需求描述，最长 4000 个字符。",
+              "maxLength": 4000,
               "title": "Description",
               "type": "string"
             },
             "duration_seconds": {
               "anyOf": [
                 {
+                  "maximum": 50,
+                  "minimum": 3,
                   "type": "integer"
                 },
                 {
@@ -1578,11 +1646,13 @@
                 }
               ],
               "default": null,
+              "description": "期望时长（秒），3～50 的整数；传 null 清空。",
               "title": "Duration Seconds"
             },
             "platform": {
               "anyOf": [
                 {
+                  "maxLength": 60,
                   "type": "string"
                 },
                 {
@@ -1590,9 +1660,11 @@
                 }
               ],
               "default": null,
+              "description": "投放平台，最长 60 个字符；传 null 清空。",
               "title": "Platform"
             },
             "production_method": {
+              "description": "制作方式。",
               "enum": [
                 "AI",
                 "实拍"
@@ -1601,14 +1673,19 @@
               "type": "string"
             },
             "products": {
+              "description": "整体替换商品列表，只传 style_no 和 color；款号相同的商品保留已上传的产品图。",
               "items": {
                 "$ref": "#/$defs/ProductIn"
               },
+              "maxItems": 20,
+              "minItems": 1,
               "title": "Products",
               "type": "array"
             },
             "reference_urls": {
+              "description": "整体替换参考链接，传 [] 清空。",
               "items": {
+                "maxLength": 2000,
                 "type": "string"
               },
               "title": "Reference Urls",
@@ -1623,10 +1700,15 @@
           "description": "一款商品：款号与颜色。",
           "properties": {
             "color": {
+              "description": "颜色，须是 lookup_video_task_style 查到的这款的颜色之一，不分大小写；用户明确表示不限颜色时填「不限颜色」。",
+              "maxLength": 50,
               "title": "Color",
               "type": "string"
             },
             "style_no": {
+              "description": "商品款号，去掉首尾空格并转为大写，最长 64 个字符；同一张草稿里不能重复。",
+              "maxLength": 64,
+              "minLength": 1,
               "title": "Style No",
               "type": "string"
             }
@@ -1641,9 +1723,12 @@
       },
       "properties": {
         "changes": {
-          "$ref": "#/$defs/DraftChanges"
+          "$ref": "#/$defs/DraftChanges",
+          "description": "要修改的字段，至少一项；没传的字段保持原值。"
         },
         "number": {
+          "description": "草稿编号，不带 # 的正整数。",
+          "minimum": 1,
           "title": "Number",
           "type": "integer"
         }
@@ -1669,6 +1754,7 @@
                   "type": "null"
                 }
               ],
+              "description": "品牌名；为空表示未取得对应资料。",
               "title": "Brand"
             },
             "color": {
@@ -1684,9 +1770,11 @@
                   "type": "null"
                 }
               ],
+              "description": "CT 编码；为空表示未取得对应资料。",
               "title": "Ct"
             },
             "style_no": {
+              "description": "标准化后的商品款号。",
               "title": "Style No",
               "type": "string"
             }
@@ -1703,6 +1791,7 @@
       },
       "properties": {
         "number": {
+          "description": "需求单编号。",
           "title": "Number",
           "type": "integer"
         },
@@ -1719,36 +1808,24 @@
             }
           ],
           "default": null,
+          "description": "只在这次修改了商品时返回。",
           "title": "Products"
         },
         "stage": {
-          "enum": [
-            "draft",
-            "submitted",
-            "producing",
-            "changes_requested",
-            "delivery_withdrawn",
-            "delivered",
-            "accepted",
-            "published",
-            "withdrawn"
-          ],
+          "const": "draft",
+          "description": "细分状态，表示当前的具体进度。",
           "title": "Stage",
           "type": "string"
         },
         "stage_label": {
+          "const": "草稿",
+          "description": "细分状态的中文名称，用于向用户展示。",
           "title": "Stage Label",
           "type": "string"
         },
         "status": {
-          "enum": [
-            "draft",
-            "submitted",
-            "producing",
-            "delivered",
-            "accepted",
-            "withdrawn"
-          ],
+          "const": "draft",
+          "description": "主状态，用于筛选和业务判断。",
           "title": "Status",
           "type": "string"
         }

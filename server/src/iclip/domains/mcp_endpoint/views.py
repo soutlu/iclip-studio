@@ -114,12 +114,10 @@ class TaskRowView(TaskItem):
     # 最近一次未撤回的交付里视频的文件名；没有这样的交付或它没带视频时为 None
     latest_delivery_file_name: str | None
     products: list[ProductOut]
-    delivery_type: DeliveryLabel
     production_method: MethodLabel
     country: str
     platform: str | None
     duration_seconds: int | None
-    producer: str | None
 
 
 class TaskListView(BaseModel):
@@ -292,16 +290,14 @@ def task_list_view(
         account=account,
         tasks=[
             TaskRowView(
-                **task_item(task).model_dump(),
+                **task_item(task, names).model_dump(),
                 cover_urls=_row_covers(task),
                 latest_delivery_file_name=_latest_delivery_file_name(task),
                 products=products_out(task, {}),
-                delivery_type=delivery_type_label(task),
                 production_method=production_method_label(task),
                 country=task.country,
                 platform=task.platform,
                 duration_seconds=task.duration_seconds,
-                producer=None if task.producer_user_id is None else names[task.producer_user_id],
             )
             for task in tasks
         ],
