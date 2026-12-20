@@ -115,7 +115,7 @@ def build_mcp_server(
     async def create_video_task_drafts(
         drafts: DraftsParam,
     ) -> Annotated[CallToolResult, DraftsCreated]:
-        """为当前账号起草视频需求单，用于新建视频需求、发起视频提需，支持批量创建 1～20 张草稿。先收齐必填信息，缺失时一次性询问。创建后保存在草稿箱，尚未正式提交。整批校验通过才创建。结果不明时先查询草稿，不重复创建。"""
+        """为当前账号起草视频需求单，用于新建视频需求、发起视频提需，支持批量创建 1～20 张草稿。先收齐必填信息，缺失时一次性询问。整批校验通过才创建，按传入顺序返回草稿编号、状态及商品信息。创建后尚未正式提交，结果不明时先查询草稿，不重复创建。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -173,7 +173,7 @@ def build_mcp_server(
         cursor: Cursor = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskList]:
-        """查询我已提交的视频需求单、制作进度、交付状态及待验收任务。支持按状态筛选和分页查询，不含未提交草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
+        """查询当前账号已提交的视频需求单、制作进度、交付状态及待验收任务。返回需求单编号、标题、全部商品款号、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态筛选和分页查询。款号、制作人、交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -196,7 +196,7 @@ def build_mcp_server(
         annotations=_READ_ONLY,
     )
     async def get_video_task(number: TaskNumber) -> Annotated[CallToolResult, TaskDetail]:
-        """按编号查看已提交的视频需求单详情，包括商品信息、制作人、需求描述、参考链接、交付视频、历次交付版本及修改意见。查看未提交草稿请使用草稿查询工具。当前待验收版本由顶层 version 表示。"""
+        """按编号查看已提交的视频需求单详情，包括商品信息、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付可能包含上传的视频、外部交付链接或两者兼有。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -219,7 +219,7 @@ def build_mcp_server(
     async def lookup_video_task_style(
         style_no: LookupStyleNo,
     ) -> Annotated[CallToolResult, StyleOut]:
-        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。起草需求或修改商品前使用。颜色存在歧义或查询结果为空时，先向用户确认，不自行填写「不限颜色」。"""
+        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。起草需求或修改商品前使用。品牌或 CT 为空表示未取得对应资料，不能据此判断商品不存在。颜色存在歧义或未查到可选颜色时，先向用户确认，不自行填写「不限颜色」。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -238,7 +238,7 @@ def build_mcp_server(
     async def update_video_task_draft(
         number: DraftNumber, changes: ChangesParam
     ) -> Annotated[CallToolResult, DraftUpdated]:
-        """修改一张未提交的视频需求单草稿，可调整商品款号、颜色、交付日期、视频时长、需求描述及参考链接。只传需要修改的字段。商品列表和参考链接均为整体替换，增删单项前先查询原内容并保留其他项。修改已交付的视频请使用交付反馈工具。"""
+        """修改一张未提交的视频需求单草稿，可调整商品款号、颜色、交付日期、视频时长、需求描述及参考链接。只传需要修改的字段。商品列表和参考链接均为整体替换，增删单项前先查询原内容并保留其他项。修改成功后仍为草稿，需要核对完整内容或重新展示草稿卡时再调用 get_video_task_drafts。修改已交付的视频请使用 request_video_task_changes。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -310,7 +310,7 @@ def build_mcp_server(
     async def request_video_task_changes(
         number: TaskNumber, expected_version: ExpectedVersion, feedback: Feedback
     ) -> Annotated[CallToolResult, ChangesRequested]:
-        """对待验收的视频需求单提出修改意见，将交付视频退回制作人修改并重新交付。仅在用户已查看对应版本并确认具体修改意见后调用。修改未提交的需求草稿请使用草稿修改工具。"""
+        """对待验收的视频需求单提出修改意见，将交付视频退回制作人修改并重新交付。仅在用户已查看对应版本并确认具体修改意见后调用。修改未提交的需求草稿请使用 update_video_task_draft。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
