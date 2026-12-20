@@ -12,6 +12,7 @@ import {
 import { Button, IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
+import { ColorSwatch } from '../shared/product-groups'
 import { brandLine } from '../shared/task-format'
 import type { StyleColor } from '../shared/views'
 
@@ -194,7 +195,9 @@ function ColorPicker({ choices, error, label, onChange, onRetry, value }: ColorP
             key={option.color}
             value={option.color}
           >
-            {option.image_url === '' ? null : <Swatch url={option.image_url} />}
+            {option.image_url === '' ? null : (
+              <ColorSwatch className="size-5" url={option.image_url} />
+            )}
             {option.color}
           </FilterChip>
         ))}
@@ -212,17 +215,5 @@ function ColorPicker({ choices, error, label, onChange, onRetry, value }: ColorP
       ) : null}
       <FieldError message={message} />
     </div>
-  )
-}
-
-/** 色样：这个颜色的商品图，读不到就留空圆。 */
-function Swatch({ url }: { url: string }) {
-  const [failed, setFailed] = useState(false)
-  return (
-    <span className="block size-5 shrink-0 overflow-hidden rounded-full border-[0.5px] border-border bg-surface-container">
-      {failed ? null : (
-        <img alt="" className="size-full object-cover" onError={() => setFailed(true)} src={url} />
-      )}
-    </span>
   )
 }

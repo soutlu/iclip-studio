@@ -21,18 +21,23 @@ test('主题跟随宿主的浅色 / 深色', async ({ page }) => {
   expect(light).not.toBe(dark)
 })
 
-test('宿主不支持全屏时没有放大入口，视频在卡片里播放', async ({ page }) => {
+test('宿主不支持全屏时不请求全屏：播放器没有放大，视频在卡片里播放，图片在卡片里原位浏览', async ({
+  page,
+}) => {
   const card = await openCard(page, { card: 'task-review', fullscreen: false })
-  await expect(card.getByRole('button', { name: /^放大查看/ })).toHaveCount(0)
-  await expect(card.getByRole('button', { name: /放大|全屏/ })).toHaveCount(0)
-  await expect(card.locator('video').first()).toBeVisible()
+  await expect(card.getByRole('group', { name: /^播放器/ }).first()).toBeVisible()
+  await expect(card.getByRole('button', { name: '放大' })).toHaveCount(0)
+  await card.getByRole('button', { name: /^查看 A1001 的商品图 1/ }).click()
+  await expect(card.getByRole('group', { name: 'A1001 的图片' })).toBeVisible()
+  await expect(card.getByRole('dialog')).toHaveCount(0)
+  expect((await hostLog(page)).displayModes).toEqual([])
 })
 
 test('宿主支持全屏时先切到全屏再开放大层；关闭后切回内嵌，宿主退出全屏也同步关闭', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'task-review' })
-  await card.getByRole('button', { name: /^放大查看 A1001 的商品图 1/ }).click()
+  await card.getByRole('button', { name: /^查看 A1001 的商品图 1/ }).click()
   const lightbox = card.getByRole('dialog')
   await expect(lightbox).toBeVisible()
   expect((await hostLog(page)).displayModes).toEqual(['fullscreen'])
@@ -43,7 +48,7 @@ test('宿主支持全屏时先切到全屏再开放大层；关闭后切回内�
     .poll(async () => (await hostLog(page)).displayModes)
     .toEqual(['fullscreen', 'inline'])
 
-  await card.getByRole('button', { name: /^放大查看 A1001 的商品图 1/ }).click()
+  await card.getByRole('button', { name: /^查看 A1001 的商品图 1/ }).click()
   await expect(lightbox).toBeVisible()
   await page.evaluate(() => window.hostControl?.exitFullscreen())
   await expect(lightbox).toBeHidden()

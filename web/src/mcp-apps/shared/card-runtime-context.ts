@@ -1,13 +1,14 @@
 import type { App } from '@modelcontextprotocol/ext-apps/react'
 import { createContext, use } from 'react'
-import type { LightboxMedia } from '@/shared/ui/media-lightbox'
+import type { LightboxGallery, LightboxMedia } from '@/shared/ui/media-lightbox'
 
 /** 卡片里各处要用到的宿主能力，由 `CardRuntimeProvider` 提供。 */
 export type CardRuntime = {
   app: App
   /** 宿主支持全屏显示时才能放大看图、看视频。 */
   canExpand: boolean
-  expand: (media: LightboxMedia) => void
+  /** 先请宿主切到全屏，切过去了再打开放大层。 */
+  expand: (media: LightboxMedia | LightboxGallery) => void
   /** 宿主能替卡片打开外部链接；不能时只显示可选中的地址。 */
   canOpenLinks: boolean
   openLink: (url: string) => void

@@ -132,8 +132,8 @@ test('点开一行才取详情；在行内验收后刷新详情与这一行的�
   await delivered.getByRole('button', { expanded: false }).click()
   await delivered.getByRole('button', { name: '验收通过' }).click()
   await delivered
-    .getByRole('group', { name: '验收通过' })
-    .getByRole('button', { name: '验收通过' })
+    .getByRole('group', { name: '确认验收' })
+    .getByRole('button', { name: '确认验收' })
     .click()
 
   await expect(delivered.getByRole('button', { expanded: true })).toContainText('已验收')

@@ -6,7 +6,7 @@ import { useCardRuntime } from '../shared/card-runtime-context'
 import { CardNotice } from '../shared/card-frame'
 import { CardImage } from '../shared/media'
 import { countryLabel, deadlineLabel, durationLabel } from '../shared/task-format'
-import { TaskDetailBody } from '../shared/task-detail'
+import { TaskDetail } from '../shared/task-detail'
 import { callCardTool } from '../shared/tool-calls'
 import { type TaskDetailView, type TaskRow, taskDetailViewSchema } from '../shared/views'
 
@@ -89,13 +89,13 @@ export function TaskListRow({ expanded, onRowChange, onToggle, row }: TaskListRo
         />
       </button>
       {expanded ? (
-        <div className="border-t border-hairline bg-surface-container-lowest px-4 py-4 @lg:px-5">
+        <div className="border-t border-hairline bg-surface-container-lowest">
           {detail.kind === 'loading' ? (
             <CardNotice tone="pending">正在读取…</CardNotice>
           ) : detail.kind === 'failed' ? (
             <CardNotice tone="error">{detail.message}</CardNotice>
           ) : (
-            <TaskDetailBody
+            <TaskDetail
               onRefreshed={(view) => {
                 setDetail({ kind: 'ready', view })
                 onRowChange({

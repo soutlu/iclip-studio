@@ -1,7 +1,7 @@
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
 import type { App } from '@modelcontextprotocol/ext-apps/react'
 import { useRef, useState, type ReactNode } from 'react'
-import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
+import { type LightboxGallery, type LightboxMedia, MediaLightbox } from '@/shared/ui/media-lightbox'
 import { type CardRuntime, CardRuntimeContext } from './card-runtime-context'
 import { modelContextText, withResult } from './model-context'
 
@@ -17,7 +17,7 @@ type CardRuntimeProviderProps = {
  * 没提交的修改意见按编号与版本存在内存里，卡片关掉即丢。
  */
 export function CardRuntimeProvider({ app, children, host }: CardRuntimeProviderProps) {
-  const [media, setMedia] = useState<LightboxMedia | null>(null)
+  const [media, setMedia] = useState<LightboxMedia | LightboxGallery | null>(null)
   const fullscreen = host.displayMode === 'fullscreen'
   const [wasFullscreen, setWasFullscreen] = useState(fullscreen)
   if (wasFullscreen !== fullscreen) {
