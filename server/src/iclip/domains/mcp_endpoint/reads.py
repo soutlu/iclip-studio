@@ -154,7 +154,7 @@ class TaskReads:
 
         task = await self._tasks.own_by_number(principal, number)
         if task.status == "draft":
-            raise TaskIsDraft(f"#{number} 是尚未提交的草稿，请使用 get_task_drafts 查看")
+            raise TaskIsDraft(f"#{number} 是尚未提交的草稿，请使用 get_video_task_drafts 查看")
         people = {task.creator_user_id}
         if task.producer_user_id is not None:
             people.add(task.producer_user_id)

@@ -11,7 +11,7 @@ const draftOf = (number: number): DraftView => {
   return found
 }
 
-describe('表单到 update_task_draft 的 changes', () => {
+describe('表单到 update_video_task_draft 的 changes', () => {
   it('没改动时为空', () => {
     for (const draft of DRAFTS) expect(draftChangesOf(draft, formOfDraft(draft))).toEqual({})
   })

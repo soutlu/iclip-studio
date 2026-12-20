@@ -17,7 +17,8 @@ export type CardState<V> =
   | { kind: 'failed'; message: string }
   | { kind: 'cancelled' }
 
-type ViewTool = 'app_get_drafts_view' | 'app_list_tasks_view' | 'app_get_task_view'
+type ViewTool =
+  'app_get_video_task_drafts_view' | 'app_list_video_tasks_view' | 'app_get_video_task_view'
 
 export type CardSource<V> = {
   /** 卡片自报的名字。 */

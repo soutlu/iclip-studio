@@ -15,10 +15,10 @@
         "number",
         "expected_version"
       ],
-      "title": "accept_taskArguments",
+      "title": "accept_video_taskArguments",
       "type": "object"
     },
-    "name": "accept_task",
+    "name": "accept_video_task",
     "outputSchema": {
       "properties": {
         "number": {
@@ -114,10 +114,10 @@
           "title": "Numbers"
         }
       },
-      "title": "app_get_drafts_viewArguments",
+      "title": "app_get_video_task_drafts_viewArguments",
       "type": "object"
     },
-    "name": "app_get_drafts_view",
+    "name": "app_get_video_task_drafts_view",
     "outputSchema": {
       "$defs": {
         "DraftProductView": {
@@ -462,10 +462,10 @@
       "required": [
         "number"
       ],
-      "title": "app_get_task_viewArguments",
+      "title": "app_get_video_task_viewArguments",
       "type": "object"
     },
-    "name": "app_get_task_view",
+    "name": "app_get_video_task_view",
     "outputSchema": {
       "$defs": {
         "DeliveryVideoOut": {
@@ -956,10 +956,10 @@
           "type": "string"
         }
       },
-      "title": "app_list_tasks_viewArguments",
+      "title": "app_list_video_tasks_viewArguments",
       "type": "object"
     },
-    "name": "app_list_tasks_view",
+    "name": "app_list_video_tasks_view",
     "outputSchema": {
       "$defs": {
         "ProductOut": {
@@ -1241,10 +1241,10 @@
       "required": [
         "number"
       ],
-      "title": "delete_task_draftArguments",
+      "title": "delete_video_task_draftArguments",
       "type": "object"
     },
-    "name": "delete_task_draft",
+    "name": "delete_video_task_draft",
     "outputSchema": {
       "properties": {
         "deleted": {
@@ -1276,10 +1276,10 @@
       "required": [
         "style_no"
       ],
-      "title": "lookup_styleArguments",
+      "title": "lookup_video_task_styleArguments",
       "type": "object"
     },
-    "name": "lookup_style",
+    "name": "lookup_video_task_style",
     "outputSchema": {
       "properties": {
         "brand": {
@@ -1347,10 +1347,10 @@
         "expected_version",
         "feedback"
       ],
-      "title": "request_task_changesArguments",
+      "title": "request_video_task_changesArguments",
       "type": "object"
     },
-    "name": "request_task_changes",
+    "name": "request_video_task_changes",
     "outputSchema": {
       "properties": {
         "number": {
@@ -1429,10 +1429,10 @@
       "required": [
         "numbers"
       ],
-      "title": "submit_task_draftsArguments",
+      "title": "submit_video_task_draftsArguments",
       "type": "object"
     },
-    "name": "submit_task_drafts",
+    "name": "submit_video_task_drafts",
     "outputSchema": {
       "$defs": {
         "TaskSubmitted": {
@@ -1618,10 +1618,10 @@
         "number",
         "changes"
       ],
-      "title": "update_task_draftArguments",
+      "title": "update_video_task_draftArguments",
       "type": "object"
     },
-    "name": "update_task_draft",
+    "name": "update_video_task_draft",
     "outputSchema": {
       "$defs": {
         "ProductOut": {

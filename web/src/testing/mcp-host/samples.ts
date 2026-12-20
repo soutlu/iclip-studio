@@ -54,24 +54,24 @@ const head = (number: unknown, stage: string, label: string, status = stage) => 
 /** 卡片可调的九个工具的样例应答。 */
 export const sampleResponse = (name: string, args: Record<string, unknown>): ToolResultJson => {
   switch (name) {
-    case 'app_get_drafts_view': {
+    case 'app_get_video_task_drafts_view': {
       const view = draftsView(args['numbers'], args['cursor'])
       return json(view)
     }
-    case 'app_list_tasks_view':
+    case 'app_list_video_tasks_view':
       return json(listView(args['status'], args['cursor']))
-    case 'app_get_task_view':
+    case 'app_get_video_task_view':
       return json({ ...taskDetail, generated_at: now(), number: args['number'] })
-    case 'lookup_style': {
+    case 'lookup_video_task_style': {
       const styleNo = String(args['style_no']).trim().toUpperCase()
       const view = { ...style, style_no: styleNo }
       return json({ ...view, colors: view.colors.map((color) => color.color) }, { view: view })
     }
-    case 'update_task_draft':
+    case 'update_video_task_draft':
       return json(head(args['number'], 'draft', '草稿'))
-    case 'delete_task_draft':
+    case 'delete_video_task_draft':
       return json({ deleted: true, number: args['number'] })
-    case 'submit_task_drafts': {
+    case 'submit_video_task_drafts': {
       const numbers = Array.isArray(args['numbers']) ? args['numbers'] : []
       return json({
         tasks: numbers.map((number) => ({
@@ -80,13 +80,13 @@ export const sampleResponse = (name: string, args: Record<string, unknown>): Too
         })),
       })
     }
-    case 'accept_task':
+    case 'accept_video_task':
       return json({
         ...head(args['number'], 'accepted', '已验收'),
         outcome: 'accepted',
         version: args['expected_version'],
       })
-    case 'request_task_changes':
+    case 'request_video_task_changes':
       return json({
         ...head(args['number'], 'changes_requested', '待修改', 'producing'),
         outcome: 'changes_requested',

@@ -87,7 +87,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
 
         first, second, third = (
             await tools.ok(
-                "create_task_drafts",
+                "create_video_task_drafts",
                 drafts=[
                     _draft(
                         products=[
@@ -136,7 +136,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             )
         references = await _references(migrated_pg, number)
 
-        drafts = (await tools.ok("get_task_drafts"))["drafts"]
+        drafts = (await tools.ok("get_video_task_drafts"))["drafts"]
         assert [draft["number"] for draft in drafts] == [third["number"], second["number"], number]
         assert drafts[2].pop("created_at")
         assert drafts[2] == {
@@ -158,7 +158,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
 
         # 只改一个字段：产品图与参考项原样保留，参考项不重建、不重新转存
         updated = await tools.ok(
-            "update_task_draft", number=number, changes={"description": "改成四十五秒"}
+            "update_video_task_draft", number=number, changes={"description": "改成四十五秒"}
         )
         assert updated == {
             "number": number,
@@ -171,7 +171,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
 
         # 整体替换商品：款号相同的保留产品图，新款号不继承别的款的图
         replaced = await tools.ok(
-            "update_task_draft",
+            "update_video_task_draft",
             number=number,
             changes={
                 "products": [
@@ -186,24 +186,26 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
         ]
         assert await _images(migrated_pg, number) == [[], [IMAGE]]
 
-        assert await tools.ok("delete_task_draft", number=third["number"]) == {
+        assert await tools.ok("delete_video_task_draft", number=third["number"]) == {
             "number": third["number"],
             "deleted": True,
         }
-        assert [draft["number"] for draft in (await tools.ok("get_task_drafts"))["drafts"]] == [
+        assert [
+            draft["number"] for draft in (await tools.ok("get_video_task_drafts"))["drafts"]
+        ] == [
             second["number"],
             number,
         ]
 
         # 草稿不算正式需求单
-        assert (await tools.ok("list_tasks"))["tasks"] == []
-        sentence, error = await tools.error("get_task", number=number)
+        assert (await tools.ok("list_video_tasks"))["tasks"] == []
+        sentence, error = await tools.error("get_video_task", number=number)
         assert error == {"code": "task_is_draft"}
-        assert "get_task_drafts" in sentence
+        assert "get_video_task_drafts" in sentence
 
-        submitted = (await tools.ok("submit_task_drafts", numbers=[number, second["number"]]))[
-            "tasks"
-        ]
+        submitted = (
+            await tools.ok("submit_video_task_drafts", numbers=[number, second["number"]])
+        )["tasks"]
         title = submitted[0]["title"]
         assert [
             (task["number"], task["status"], task["stage_label"], task["title"])
@@ -213,13 +215,13 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             (second["number"], "submitted", "待认领", submitted[1]["title"]),
         ]
 
-        listed = (await tools.ok("list_tasks"))["tasks"]
+        listed = (await tools.ok("list_video_tasks"))["tasks"]
         assert [task["number"] for task in listed] == [second["number"], number]
-        # 没有产品图的款提交时以缩小权限后的调用者名义转存了封面；get_task 不给图片地址，经 HTTP 核对
+        # 没有产品图的款提交时以缩小权限后的调用者名义转存了封面；get_video_task 不给图片地址，经 HTTP 核对
         mine = (await alice.get(task_api.URL, params={"scope": "mine"})).json()["items"]
         assert [task["products"][0]["coverUrl"] for task in mine] == [stored_cover(BOOT), None]
 
-        detail = await tools.ok("get_task", number=number)
+        detail = await tools.ok("get_video_task", number=number)
         day = business_date(datetime.fromisoformat(detail["submitted_at"]))
         assert title == f"{day:%Y%m%d}_B2002_TikTok_{number}_US"
         assert {key: detail[key] for key in detail if not key.endswith("_at")} == {
@@ -245,7 +247,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
         assert detail["claimed_at"] is None
 
         # 按编号查草稿时，已提交的单如实给出当前状态与标题
-        (again,) = (await tools.ok("get_task_drafts", numbers=[number]))["drafts"]
+        (again,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
         assert (again["status"], again["stage_label"], again["title"]) == (
             "submitted",
             "待认领",
@@ -265,31 +267,36 @@ async def test_drafts_are_read_a_page_at_a_time_or_by_number(
         tools = await _tools(client, alice)
         numbers: list[int] = []
         for size in (20, 1):
-            created = await tools.ok("create_task_drafts", drafts=[_draft() for _ in range(size)])
+            created = await tools.ok(
+                "create_video_task_drafts", drafts=[_draft() for _ in range(size)]
+            )
             numbers += [draft["number"] for draft in created["drafts"]]
         newest_first = sorted(numbers, reverse=True)
 
         def shown(page: dict[str, Any]) -> tuple[list[int], str | None]:
             return [draft["number"] for draft in page["drafts"]], page["next_cursor"]
 
-        first, first_view = await tools.card("get_task_drafts")
+        first, first_view = await tools.card("get_video_task_drafts")
         cursor = first["next_cursor"]
         assert cursor is not None
         assert shown(first) == shown(first_view) == (newest_first[:20], cursor)
-        rest, rest_view = await tools.card("get_task_drafts", cursor=cursor)
+        rest, rest_view = await tools.card("get_video_task_drafts", cursor=cursor)
         assert shown(rest) == shown(rest_view) == (newest_first[20:], None)
         # 卡片的视图工具同样分页
-        assert shown(await tools.view("app_get_drafts_view")) == (newest_first[:20], cursor)
-        assert shown(await tools.view("app_get_drafts_view", cursor=cursor)) == (
+        assert shown(await tools.view("app_get_video_task_drafts_view")) == (
+            newest_first[:20],
+            cursor,
+        )
+        assert shown(await tools.view("app_get_video_task_drafts_view", cursor=cursor)) == (
             newest_first[20:],
             None,
         )
 
         # 按编号查询按给的顺序返回，不分页
         picked = [numbers[0], numbers[20], numbers[5]]
-        assert shown(await tools.ok("get_task_drafts", numbers=picked)) == (picked, None)
+        assert shown(await tools.ok("get_video_task_drafts", numbers=picked)) == (picked, None)
 
-        for name in ("get_task_drafts", "app_get_drafts_view"):
+        for name in ("get_video_task_drafts", "app_get_video_task_drafts_view"):
             assert await tools.error(name, numbers=picked, cursor=cursor) == (
                 "numbers 与 cursor 不能同时传：按编号查询时不传 cursor，继续翻页时不传 numbers",
                 {"code": "invalid"},
@@ -308,7 +315,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
         tools = await _tools(client, alice)
 
         sentence, error = await tools.error(
-            "create_task_drafts",
+            "create_video_task_drafts",
             drafts=[_draft(), _draft(products=[{"style_no": "a1001", "color": "RED"}])],
         )
         problem = "第 1 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色"
@@ -324,7 +331,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
             {"style_no": " A1001 ", "color": "BLACK"},
         ]
         sentence, _ = await tools.error(
-            "create_task_drafts", drafts=[_draft(), _draft(products=duplicated)]
+            "create_video_task_drafts", drafts=[_draft(), _draft(products=duplicated)]
         )
         assert sentence == (
             "本批需求单未创建，请处理提示的问题后重试\n"
@@ -333,7 +340,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
 
         # 商品里多传的字段（如产品图）要报错，不能丢掉后照常建单
         with_images = [{"style_no": "A1001", "color": "BLACK", "image_urls": [IMAGE]}]
-        await tools.error("create_task_drafts", drafts=[_draft(products=with_images)])
+        await tools.error("create_video_task_drafts", drafts=[_draft(products=with_images)])
 
         assert await _tasks_created_by(migrated_pg, alice_id) == 0
 
@@ -356,8 +363,8 @@ async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
         number = task["number"]
 
         for name, arguments in (
-            ("accept_task", {}),
-            ("request_task_changes", {"feedback": "再亮一点"}),
+            ("accept_video_task", {}),
+            ("request_video_task_changes", {"feedback": "再亮一点"}),
         ):
             sentence, error = await tools.error(
                 name, number=number, expected_version=1, **arguments
@@ -368,7 +375,7 @@ async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
             )
 
         sent_back = await tools.ok(
-            "request_task_changes", number=number, expected_version=2, feedback="再亮一点"
+            "request_video_task_changes", number=number, expected_version=2, feedback="再亮一点"
         )
         assert sent_back == {
             "number": number,
@@ -380,7 +387,7 @@ async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
         }
 
         await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v3.mp4")
-        assert await tools.ok("accept_task", number=number, expected_version=3) == {
+        assert await tools.ok("accept_video_task", number=number, expected_version=3) == {
             "number": number,
             "status": "accepted",
             "stage": "accepted",
@@ -409,14 +416,14 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
 
         for number in (foreign_draft["number"], foreign_delivered["number"], 2**63):
             for name, arguments in (
-                ("get_task", {"number": number}),
-                ("get_task_drafts", {"numbers": [number]}),
-                ("update_task_draft", {"number": number, "changes": {"description": "改"}}),
-                ("delete_task_draft", {"number": number}),
-                ("submit_task_drafts", {"numbers": [number]}),
-                ("accept_task", {"number": number, "expected_version": 1}),
+                ("get_video_task", {"number": number}),
+                ("get_video_task_drafts", {"numbers": [number]}),
+                ("update_video_task_draft", {"number": number, "changes": {"description": "改"}}),
+                ("delete_video_task_draft", {"number": number}),
+                ("submit_video_task_drafts", {"numbers": [number]}),
+                ("accept_video_task", {"number": number, "expected_version": 1}),
                 (
-                    "request_task_changes",
+                    "request_video_task_changes",
                     {"number": number, "expected_version": 1, "feedback": "改"},
                 ),
             ):
@@ -432,16 +439,16 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         ] == "delivered"
 
         reader = await _tools(client, viewer)
-        assert (await reader.ok("list_tasks"))["tasks"] == []
-        assert (await reader.ok("get_task_drafts"))["drafts"] == []
+        assert (await reader.ok("list_video_tasks"))["tasks"] == []
+        assert (await reader.ok("get_video_task_drafts"))["drafts"] == []
         for name, arguments in (
-            ("lookup_style", {"style_no": "A1001"}),
-            ("create_task_drafts", {"drafts": [_draft()]}),
-            ("update_task_draft", {"number": 1, "changes": {"description": "改"}}),
-            ("delete_task_draft", {"number": 1}),
-            ("submit_task_drafts", {"numbers": [1]}),
-            ("accept_task", {"number": 1, "expected_version": 1}),
-            ("request_task_changes", {"number": 1, "expected_version": 1, "feedback": "改"}),
+            ("lookup_video_task_style", {"style_no": "A1001"}),
+            ("create_video_task_drafts", {"drafts": [_draft()]}),
+            ("update_video_task_draft", {"number": 1, "changes": {"description": "改"}}),
+            ("delete_video_task_draft", {"number": 1}),
+            ("submit_video_task_drafts", {"numbers": [1]}),
+            ("accept_video_task", {"number": 1, "expected_version": 1}),
+            ("request_video_task_changes", {"number": 1, "expected_version": 1, "feedback": "改"}),
         ):
             assert await reader.error(name, **arguments) == (
                 VIEWER_REFUSED,
@@ -450,7 +457,7 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         assert await _tasks_created_by(migrated_pg, viewer_id) == 0
 
 
-async def test_lookup_style_gives_brand_ct_and_colors_and_fails_when_colors_are_unreadable(
+async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_colors_are_unreadable(
     mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
 ) -> None:
     async with (
@@ -461,13 +468,13 @@ async def test_lookup_style_gives_brand_ct_and_colors_and_fails_when_colors_are_
         await login_as_editor(alice, migrated_pg, username="alice")
         tools = await _tools(client, alice)
 
-        assert await tools.ok("lookup_style", style_no=" a1001 ") == {
+        assert await tools.ok("lookup_video_task_style", style_no=" a1001 ") == {
             "style_no": "A1001",
             "brand": "DREAM PAIRS",
             "ct": "EXC",
             "colors": ["BLACK"],
         }
-        assert await tools.ok("lookup_style", style_no="zz9") == {
+        assert await tools.ok("lookup_video_task_style", style_no="zz9") == {
             "style_no": "ZZ9",
             "brand": None,
             "ct": None,
@@ -475,13 +482,13 @@ async def test_lookup_style_gives_brand_ct_and_colors_and_fails_when_colors_are_
         }
 
         catalog.failure = "status"
-        assert await tools.error("lookup_style", style_no="A1001") == (
+        assert await tools.error("lookup_video_task_style", style_no="A1001") == (
             "商品资料读取失败，请稍后重试",
             {"code": "style_lookup_unavailable"},
         )
 
 
-async def test_get_task_lists_each_delivered_version(
+async def test_get_video_task_lists_each_delivered_version(
     mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
@@ -514,7 +521,7 @@ async def test_get_task_lists_each_delivered_version(
         tools = await _tools(client, alice)
 
         async def deliveries() -> tuple[str, int | None, list[dict[str, Any]]]:
-            detail = await tools.ok("get_task", number=task["number"])
+            detail = await tools.ok("get_video_task", number=task["number"])
             for item in detail["deliveries"]:
                 assert item.pop("delivered_at")
             return detail["status"], detail["version"], detail["deliveries"]
@@ -559,7 +566,7 @@ async def test_producing_filter_includes_tasks_sent_back_for_changes(
         await task_api.submitted(alice)
         tools = await _tools(client, alice)
 
-        listed = (await tools.ok("list_tasks", status="producing"))["tasks"]
+        listed = (await tools.ok("list_video_tasks", status="producing"))["tasks"]
 
     assert [
         (task["number"], task["status"], task["stage"], task["stage_label"]) for task in listed

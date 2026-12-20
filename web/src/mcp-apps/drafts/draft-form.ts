@@ -40,7 +40,7 @@ const sameList = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boo
   a.length === b.length && a.every((item, index) => same(item, b[index] as T))
 
 /**
- * 表单相对草稿原值改了哪些字段，写成 `update_task_draft` 的 `changes`；没改的字段不出现。
+ * 表单相对草稿原值改了哪些字段，写成 `update_video_task_draft` 的 `changes`；没改的字段不出现。
  * 使用平台、视频时长清空时为 `null`；参考链接给保留项的地址加新地址，顺序变化也算改动。
  */
 export const draftChangesOf = (before: DraftView, form: TaskForm): DraftChanges => {

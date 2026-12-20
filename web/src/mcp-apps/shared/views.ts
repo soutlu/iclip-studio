@@ -139,7 +139,7 @@ export const styleViewSchema = z.object({
   colors: z.array(styleColor),
 })
 
-/** `lookup_style` 给模型的结果：颜色只有名字，带图的在 `_meta.view`（`StyleView`）。 */
+/** `lookup_video_task_style` 给模型的结果：颜色只有名字，带图的在 `_meta.view`（`StyleView`）。 */
 export const styleOutSchema = z.object({
   style_no: z.string(),
   brand: z.string().nullable(),

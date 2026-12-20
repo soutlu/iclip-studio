@@ -33,7 +33,9 @@ test('出卡结果没带视图时按编号取详情视图', async ({ page }) => 
     toolResult: textResult({ number: 1101, status: 'delivered' }),
   })
   await expect(card.getByRole('button', { name: '验收通过' })).toBeVisible()
-  expect(await callsOf(page)).toEqual([{ arguments: { number: 1101 }, name: 'app_get_task_view' }])
+  expect(await callsOf(page)).toEqual([
+    { arguments: { number: 1101 }, name: 'app_get_video_task_view' },
+  ])
 })
 
 test('视图不允许处理时没有验收与提修改意见', async ({ page }) => {
@@ -50,8 +52,8 @@ test('验收通过原位确认，写明编号与版本；成功后操作区写�
   const card = await openCard(page, {
     card: 'task-review',
     respond: (name) => {
-      if (name === 'accept_task') accepted = true
-      return name === 'app_get_task_view' && accepted ? textResult(acceptedView()) : null
+      if (name === 'accept_video_task') accepted = true
+      return name === 'app_get_video_task_view' && accepted ? textResult(acceptedView()) : null
     },
   })
   await card.getByRole('button', { name: '验收通过' }).click()
@@ -65,8 +67,8 @@ test('验收通过原位确认，写明编号与版本；成功后操作区写�
   await expect(card.getByRole('button', { name: '验收通过' })).toHaveCount(0)
   const log = await hostLog(page)
   expect(log.calls).toEqual([
-    { arguments: { expected_version: 2, number: 1101 }, name: 'accept_task' },
-    { arguments: { number: 1101 }, name: 'app_get_task_view' },
+    { arguments: { expected_version: 2, number: 1101 }, name: 'accept_video_task' },
+    { arguments: { number: 1101 }, name: 'app_get_video_task_view' },
   ])
   expect(log.contexts).toEqual(['用户在卡片上完成了以下操作：\n#1101 第 2 版已验收'])
 })
@@ -78,7 +80,7 @@ test('请求进行中只有确认按钮转圈，版本选择与跳到别的版�
   })
   const card = await openCard(page, {
     card: 'task-review',
-    respond: (name) => (name === 'accept_task' ? gate : null),
+    respond: (name) => (name === 'accept_video_task' ? gate : null),
   })
   await card.getByRole('button', { name: '验收通过' }).click()
   const confirm = card.getByRole('group', { name: '确认验收' })
@@ -95,7 +97,7 @@ test('请求进行中只有确认按钮转圈，版本选择与跳到别的版�
 test('验收已成功但没取到新状态时如实说明，不再给这一版验收操作', async ({ page }) => {
   const card = await openCard(page, {
     card: 'task-review',
-    respond: (name) => (name === 'app_get_task_view' ? errorResult('服务暂时不可用') : null),
+    respond: (name) => (name === 'app_get_video_task_view' ? errorResult('服务暂时不可用') : null),
   })
   await card.getByRole('button', { name: '验收通过' }).click()
   await card
@@ -107,8 +109,8 @@ test('验收已成功但没取到新状态时如实说明，不再给这一版�
   await expect(card.getByRole('button', { name: '验收通过' })).toBeHidden()
   await expect(card.getByRole('button', { name: '提修改意见' })).toBeHidden()
   expect((await callsOf(page)).map((call) => call.name)).toEqual([
-    'accept_task',
-    'app_get_task_view',
+    'accept_video_task',
+    'app_get_video_task_view',
   ])
 })
 
@@ -119,8 +121,8 @@ test('提修改意见：空着提交原位提示；填写后带版本号提交�
   const card = await openCard(page, {
     card: 'task-review',
     respond: (name) => {
-      if (name === 'request_task_changes') requested = true
-      return name === 'app_get_task_view' && requested
+      if (name === 'request_video_task_changes') requested = true
+      return name === 'app_get_video_task_view' && requested
         ? textResult(changesRequestedView('片头节奏偏慢'))
         : null
     },
@@ -143,7 +145,7 @@ test('提修改意见：空着提交原位提示；填写后带版本号提交�
   const log = await hostLog(page)
   expect(log.calls[0]).toEqual({
     arguments: { expected_version: 2, feedback: '片头节奏偏慢', number: 1101 },
-    name: 'request_task_changes',
+    name: 'request_video_task_changes',
   })
   expect(log.contexts).toEqual([
     '用户在卡片上完成了以下操作：\n#1101 第 2 版已提修改意见：片头节奏偏慢',
@@ -154,8 +156,8 @@ test('验收时版本冲突：显示那句话并重新取视图，换到新版�
   const card = await openCard(page, {
     card: 'task-review',
     respond: (name) => {
-      if (name === 'accept_task') return errorResult(CONFLICT)
-      return name === 'app_get_task_view' ? textResult(redeliveredView()) : null
+      if (name === 'accept_video_task') return errorResult(CONFLICT)
+      return name === 'app_get_video_task_view' ? textResult(redeliveredView()) : null
     },
   })
   await card.getByRole('button', { name: '验收通过' }).click()
@@ -168,8 +170,8 @@ test('验收时版本冲突：显示那句话并重新取视图，换到新版�
   await expect(card.getByRole('group', { name: '确认验收' })).toBeHidden()
   await expect(card.getByRole('button', { name: '验收通过' })).toBeVisible()
   expect(await callsOf(page)).toEqual([
-    { arguments: { expected_version: 2, number: 1101 }, name: 'accept_task' },
-    { arguments: { number: 1101 }, name: 'app_get_task_view' },
+    { arguments: { expected_version: 2, number: 1101 }, name: 'accept_video_task' },
+    { arguments: { number: 1101 }, name: 'app_get_video_task_view' },
   ])
   expect((await hostLog(page)).contexts).toEqual([])
 })
@@ -178,8 +180,8 @@ test('提修改意见时版本冲突：意见框关闭，换到新版后意见�
   const card = await openCard(page, {
     card: 'task-review',
     respond: (name) => {
-      if (name === 'request_task_changes') return errorResult(CONFLICT)
-      return name === 'app_get_task_view' ? textResult(redeliveredView()) : null
+      if (name === 'request_video_task_changes') return errorResult(CONFLICT)
+      return name === 'app_get_video_task_view' ? textResult(redeliveredView()) : null
     },
   })
   // 手动选回第 2 版再操作：换版后也要跟到最新一版
@@ -198,9 +200,9 @@ test('提修改意见时版本冲突：意见框关闭，换到新版后意见�
   expect(await callsOf(page)).toEqual([
     {
       arguments: { expected_version: 2, feedback: '片头节奏偏慢', number: 1101 },
-      name: 'request_task_changes',
+      name: 'request_video_task_changes',
     },
-    { arguments: { number: 1101 }, name: 'app_get_task_view' },
+    { arguments: { number: 1101 }, name: 'app_get_video_task_view' },
   ])
 })
 

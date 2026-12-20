@@ -1,6 +1,6 @@
 import { versionLabel } from '@/features/tasks/task-labels'
 
-/** `update_task_draft` 的 `changes`：只带改动过的字段，字段与后端 `DraftChanges` 一致。 */
+/** `update_video_task_draft` 的 `changes`：只带改动过的字段，字段与后端 `DraftChanges` 一致。 */
 export type DraftChanges = {
   products?: { style_no: string; color: string }[]
   delivery_type?: string
