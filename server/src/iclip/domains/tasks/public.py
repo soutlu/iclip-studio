@@ -37,6 +37,7 @@ from iclip.domains.tasks.service import (
     StyleLookup,
     TaskBatchRefused,
     TaskService,
+    can_resolve,
     same_color,
 )
 
@@ -77,5 +78,6 @@ __all__ = [
     "TaskStage",
     "TaskStatus",
     "UploadedVideo",
+    "can_resolve",
     "same_color",
 ]

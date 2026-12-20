@@ -15,11 +15,15 @@ const json = (data: Record<string, unknown>, meta?: Record<string, unknown>): To
   ...(meta === undefined ? {} : { _meta: meta }),
 })
 
-const draftsView = (numbers?: unknown) => ({
+// 按编号查询不分页；带游标续查的是最后一页。两种情况都没有下一页游标
+const draftsView = (numbers?: unknown, cursor?: unknown) => ({
+  ...drafts,
   drafts: Array.isArray(numbers)
     ? drafts.drafts.filter((draft) => numbers.includes(draft.number))
     : drafts.drafts.filter((draft) => draft.status === 'draft'),
   generated_at: now(),
+  next_cursor:
+    Array.isArray(numbers) || (cursor !== undefined && cursor !== null) ? null : drafts.next_cursor,
 })
 
 const STATUS_GROUPS: Record<string, string[]> = {
@@ -51,7 +55,7 @@ const head = (number: unknown, stage: string, label: string, status = stage) => 
 export const sampleResponse = (name: string, args: Record<string, unknown>): ToolResultJson => {
   switch (name) {
     case 'app_get_drafts_view': {
-      const view = draftsView(args['numbers'])
+      const view = draftsView(args['numbers'], args['cursor'])
       return json(view)
     }
     case 'app_list_tasks_view':
@@ -109,7 +113,10 @@ export const sampleOpening = (card: CardName): CardOpening => {
         stage_label,
         status,
       }))
-      return { toolInput: { numbers }, toolResult: json({ drafts: shown }, { view }) }
+      return {
+        toolInput: { numbers },
+        toolResult: json({ drafts: shown, next_cursor: view.next_cursor }, { view }),
+      }
     }
     case 'task-list': {
       const view = listView('all', undefined)

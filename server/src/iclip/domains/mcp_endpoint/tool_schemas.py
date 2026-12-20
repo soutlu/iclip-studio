@@ -117,6 +117,7 @@ class DraftOut(TaskHead):
 
 class DraftsOut(BaseModel):
     drafts: list[DraftOut]
+    next_cursor: str | None
 
 
 class DraftUpdated(TaskHead):

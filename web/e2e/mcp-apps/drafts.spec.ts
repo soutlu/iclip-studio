@@ -31,6 +31,8 @@ const submittedView = (numbers: number[]) => ({
     status: 'submitted',
     title: `20261215_DREAM PAIRS_A1001_TikTok_${draft.number}_US`,
   })),
+  next_cursor: null,
+  can_write: true,
   generated_at: new Date().toISOString(),
 })
 

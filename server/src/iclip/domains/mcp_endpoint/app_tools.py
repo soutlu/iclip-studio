@@ -24,16 +24,18 @@ def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> N
     @server.tool(meta=_APP_ONLY)
     async def app_get_drafts_view(
         numbers: Numbers | None = None,
+        cursor: str | None = None,
     ) -> Annotated[CallToolResult, DraftsView]:
         """仅供卡片界面调用：取需求草稿卡要呈现的完整数据。
 
-        参数 numbers：同 get_task_drafts，可选，1～20 个不重复的需求单编号；不传时是当前账号的全部草稿，传了按给的
-        顺序返回这几张，其中已提交的单如实返回。"""
+        参数同 get_task_drafts：numbers 可选，1～20 个不重复的需求单编号，按给的顺序返回这几张，其中已提交的单
+        如实返回，不分页；cursor 可选，是上一页返回的翻页游标。都不传时返回当前账号尚未提交草稿的第一页，
+        numbers 与 cursor 不能同时传。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
-            found = await reads.drafts(principal, numbers)
-            _, view = await reads.shown_drafts(principal, found)
+            found = await reads.drafts(principal, numbers, cursor)
+            _, view = await reads.shown_drafts(principal, found.tasks, found.next_cursor)
             return view_result(view, f"已读取 {len(view.drafts)} 张需求单")
 
         return await answer(run())

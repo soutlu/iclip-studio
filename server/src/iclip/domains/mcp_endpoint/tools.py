@@ -142,7 +142,7 @@ def build_mcp_server(
             if problems:
                 raise TaskBatchRefused.not_created(problems)
             created = await tasks.create_drafts(principal, parsed)
-            facts, view = await reads.shown_drafts(principal, created)
+            facts, view = await reads.shown_drafts(principal, created, None)
             return success(
                 DraftsCreated(drafts=[draft_created(task, facts) for task in created]), view=view
             )
@@ -152,24 +152,35 @@ def build_mcp_server(
     @apps.tool(resource_uri=DRAFTS_CARD, visibility=_CARD_VISIBILITY)
     async def get_task_drafts(
         numbers: Numbers | None = None,
+        cursor: str | None = None,
     ) -> Annotated[CallToolResult, DraftsOut]:
-        """查看当前账号尚未提交的需求单草稿，供用户核对。
+        """查询当前账号的需求草稿。未指定编号时，按需求单编号从新到旧分页返回尚未提交的草稿，每页最多 20 张。
+        指定编号时，按给定顺序返回对应需求单，已经提交的需求单返回当前实际状态。需要继续查询时使用上一页返回的
+        翻页游标。
 
-        参数 numbers：可选，1～20 个不重复的需求单编号（不带 # 的整数）。不传时返回全部草稿，按编号从新到旧，
-        最多 20 张；传了按给的顺序返回这几张，其中已提交的单如实返回当前状态与标题，不存在或不属于当前账号的
-        编号报错。
+        参数：
+        - numbers：可选，1～20 个不重复的需求单编号（不带 # 的整数）。指定时不分页，不存在或不属于当前账号的
+          编号报错。
+        - cursor：可选，翻页游标，传上一页返回的 next_cursor；不传从第一页开始。不能与 numbers 同时传。
 
-        返回 drafts，每张有编号（number）、标题（title，提交时生成，草稿为空）、状态（status、stage、
-        stage_label）、各款商品（products：style_no、color、brand 品牌名、ct CT 编码；草稿取商品库此刻的资料，
-        已提交的单取提交时存下的）、交付类型（delivery_type）、制作方式（production_method）、期望交付日
-        （deadline）、需求描述（description）、国家（country）、平台（platform）、时长（duration_seconds，秒）、
-        参考链接（reference_urls）与创建时间（created_at）。"""
+        返回 drafts 与下一页游标（next_cursor，没有下一页或指定了编号时为空）。drafts 每张有编号（number）、
+        标题（title，提交时生成，草稿为空）、状态（status、stage、stage_label）、各款商品（products：style_no、
+        color、brand 品牌名、ct CT 编码；草稿取商品库此刻的资料，已提交的单取提交时存下的）、交付类型
+        （delivery_type）、制作方式（production_method）、期望交付日（deadline）、需求描述（description）、
+        国家（country）、平台（platform）、时长（duration_seconds，秒）、参考链接（reference_urls）与创建时间
+        （created_at）。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
-            found = await reads.drafts(principal, numbers)
-            facts, view = await reads.shown_drafts(principal, found)
-            return success(DraftsOut(drafts=[draft_out(task, facts) for task in found]), view=view)
+            found = await reads.drafts(principal, numbers, cursor)
+            facts, view = await reads.shown_drafts(principal, found.tasks, found.next_cursor)
+            return success(
+                DraftsOut(
+                    drafts=[draft_out(task, facts) for task in found.tasks],
+                    next_cursor=found.next_cursor,
+                ),
+                view=view,
+            )
 
         return await answer(run())
 
