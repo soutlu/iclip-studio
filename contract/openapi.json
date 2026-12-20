@@ -30029,7 +30029,7 @@
     },
     "/tasks/{task_id}/claim": {
       "post": {
-        "description": "认领待认领的需求单，成为唯一的制作人；不能认领自己提交的单。",
+        "description": "认领待认领的需求单，成为唯一的制作人；自己提交的单也可以认领。",
         "operationId": "claim_task_tasks__task_id__claim_post",
         "parameters": [
           {

@@ -68,7 +68,7 @@ const product = (
 })
 
 /**
- * 登录为测试用户；全部 5、待处理 2（认领的、交付的）、我提交的 2、我认领的 1、待认领 1、已发布 0、
+ * 登录为测试用户；全部 5、待处理 2（认领的、交付的）、我提交的 2、我认领的 1、待认领 2、已发布 0、
  * 草稿 1、收到的交付 1。
  */
 const seed = () => {
@@ -166,7 +166,7 @@ describe('需求单列表页', () => {
         '待处理2',
         '我提交的2',
         '我认领的1',
-        '待认领1',
+        '待认领2',
         '已发布0',
       ]),
     )
@@ -446,7 +446,7 @@ describe('需求单列表页', () => {
     await expectRows([t.draft])
     await user.click(screen.getByRole('tab', { name: /^待认领/ }))
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'queue' }))
-    await expectRows([t.queued])
+    await expectRows([t.mine, t.queued])
 
     await user.click(rowOf(t.queued))
     await waitFor(() =>

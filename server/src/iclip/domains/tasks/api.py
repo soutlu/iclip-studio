@@ -258,7 +258,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         task_id: uuid.UUID,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """认领待认领的需求单，成为唯一的制作人；不能认领自己提交的单。"""
+        """认领待认领的需求单，成为唯一的制作人；自己提交的单也可以认领。"""
 
         return await envelope(await service.claim(principal, task_id))
 

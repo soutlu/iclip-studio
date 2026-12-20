@@ -116,7 +116,7 @@ async def test_scopes_and_counts(board: Board) -> None:
         ],
         "mine": ["carol_delivered", "boots"],
         "claimed": [],
-        "queue": ["sam_queue"],
+        "queue": ["sam_queue", "boots"],
         "drafts": ["carol_draft"],
         "deliveries": ["carol_delivered"],
         "todo": ["carol_delivered"],

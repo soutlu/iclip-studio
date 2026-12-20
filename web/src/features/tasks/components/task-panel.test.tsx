@@ -195,7 +195,7 @@ const MATRIX: Row[] = [
   [
     '待认领 · 下单人',
     () => ({ creator: me(), producer: null, status: 'submitted' }),
-    ['撤回需求', '复制为新单'],
+    ['撤回需求', '复制为新单', '认领需求'],
   ],
   ['待认领 · 旁人', () => ({ producer: null, status: 'submitted' }), ['认领需求']],
   ['进行中 · 制作人', () => ({}), ['放弃认领', '开始创作', '提交交付物']],
@@ -207,7 +207,7 @@ const MATRIX: Row[] = [
     () => ({ ...delivered(), creator: me(), producer: governor() }),
     ['复制为新单', '提修改意见', '验收通过'],
   ],
-  // 存量数据里有下单人也是制作人的单，两组动作都给
+  // 下单人也是制作人时两组动作都给
   [
     '已交付 · 下单人兼制作人',
     () => ({ ...delivered(), creator: me(), producer: me() }),

@@ -473,7 +473,7 @@ def _scope(
         case "claimed":
             return _T.producer_user_id == viewer
         case "queue":
-            return and_(_T.status == STATUS_SUBMITTED, _T.creator_user_id != viewer)
+            return _T.status == STATUS_SUBMITTED
         case "drafts":
             return and_(mine, _T.status == STATUS_DRAFT)
         case "deliveries":
@@ -940,7 +940,7 @@ class SqlTaskRepository:
     async def claim(self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime) -> Task | None:
         return await self._transition(
             task_id,
-            (_T.status == STATUS_SUBMITTED, _T.creator_user_id != producer),
+            (_T.status == STATUS_SUBMITTED,),
             {
                 "status": STATUS_PRODUCING,
                 "producer_user_id": producer,

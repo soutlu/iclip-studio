@@ -119,18 +119,24 @@ const tabCounts = () =>
     .map((tab) => tab.textContent)
 const view = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 
+/** 登录为测试用户并挂出测试台；`act` 点一个动作按钮并等到它的结果，`status` 是 A 的状态。 */
+const start = async () => {
+  loginAs(mockAuthUser)
+  await renderWithProviders(<Harness />)
+  const user = userEvent.setup({ delay: null })
+  const act = async (label: string, expected: string) => {
+    await user.click(screen.getByRole('button', { name: label }))
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: '动作结果' })).toHaveTextContent(expected),
+    )
+  }
+  const status = () => screen.getByRole('status', { name: 'A 的状态' })
+  return { act, status }
+}
+
 describe('需求单动作', () => {
   it('草稿到交付、撤回交付、提修改意见再到验收，每步刷新各范围单数、列表与详情；看不到 404，角色不对 403，状态不对 409', async () => {
-    loginAs(mockAuthUser)
-    await renderWithProviders(<Harness />)
-    const user = userEvent.setup({ delay: null })
-    const act = async (label: string, expected: string) => {
-      await user.click(screen.getByRole('button', { name: label }))
-      await waitFor(() =>
-        expect(screen.getByRole('status', { name: '动作结果' })).toHaveTextContent(expected),
-      )
-    }
-    const status = () => screen.getByRole('status', { name: 'A 的状态' })
+    const { act, status } = await start()
     await waitFor(() =>
       expect(tabCounts()).toEqual([
         '全部0',
@@ -154,7 +160,7 @@ describe('需求单动作', () => {
         '待处理0',
         '我提交的1',
         '我认领的0',
-        '待认领0',
+        '待认领1',
         '已发布0',
       ]),
     )
@@ -163,7 +169,6 @@ describe('需求单动作', () => {
     const list = screen.getByRole('list', { name: '需求单' })
     expect(await within(list).findByText('SBLS2407M')).toBeVisible()
     expect(within(list).getByText('待认领')).toBeVisible()
-    await act('认领A', '认领失败：不能认领自己提交的需求单')
 
     loginAs(mockGovernor)
     await act('认领A', '认领A完成')
@@ -228,5 +233,38 @@ describe('需求单动作', () => {
     loginAs(mockAuthUser)
     await act('删除C', '删除C完成')
     await waitFor(() => expect(view('草稿箱')).toHaveTextContent('草稿箱0'))
+  })
+
+  it('同一账号提交、认领、交付、验收自己的需求单', async () => {
+    const { act, status } = await start()
+    await act('建草稿A', '建草稿A完成')
+    await act('补全A', '补全A完成')
+    await act('提交A', '提交A完成')
+    await waitFor(() =>
+      expect(tabCounts()).toEqual([
+        '全部1',
+        '待处理0',
+        '我提交的1',
+        '我认领的0',
+        '待认领1',
+        '已发布0',
+      ]),
+    )
+
+    await act('认领A', '认领A完成')
+    await waitFor(() =>
+      expect(tabCounts()).toEqual([
+        '全部1',
+        '待处理1',
+        '我提交的1',
+        '我认领的1',
+        '待认领0',
+        '已发布0',
+      ]),
+    )
+    await act('交付A', '交付A完成')
+    await waitFor(() => expect(status()).toHaveTextContent('已交付'))
+    await act('验收A', '验收A完成')
+    await waitFor(() => expect(status()).toHaveTextContent('已验收'))
   })
 })
