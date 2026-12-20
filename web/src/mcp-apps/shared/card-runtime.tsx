@@ -13,7 +13,8 @@ type CardRuntimeProviderProps = {
 
 /**
  * 卡片的宿主能力：放大层只在宿主切到全屏后打开，关闭时切回内嵌，宿主自己退出全屏时同步关闭；
- * 操作结果按编号汇总，每次整份发给模型（宿主只保留最后一次），同步失败只记一条警告。
+ * 操作结果按编号汇总，每次整份发给模型（宿主只保留最后一次），同步失败只记一条警告；
+ * 没提交的修改意见按编号与版本存在内存里，卡片关掉即丢。
  */
 export function CardRuntimeProvider({ app, children, host }: CardRuntimeProviderProps) {
   const [media, setMedia] = useState<LightboxMedia | null>(null)
@@ -24,6 +25,8 @@ export function CardRuntimeProvider({ app, children, host }: CardRuntimeProvider
     if (!fullscreen) setMedia(null)
   }
   const resultsRef = useRef<ReadonlyMap<number, string>>(new Map())
+  // 放在运行时这一层：查询卡的行收起时详情整个卸载，意见仍要留着
+  const feedbackRef = useRef(new Map<string, string>())
   const capabilities = app.getHostCapabilities()
 
   const runtime: CardRuntime = {
@@ -53,6 +56,12 @@ export function CardRuntimeProvider({ app, children, host }: CardRuntimeProvider
       app
         .updateModelContext({ content: [{ text, type: 'text' }] })
         .catch((error: unknown) => console.warn('卡片操作结果没有同步给模型', error))
+    },
+    feedbackOf: (number, version) => feedbackRef.current.get(`${number}:${version}`) ?? '',
+    keepFeedback: (number, version, text) => {
+      const key = `${number}:${version}`
+      if (text === '') feedbackRef.current.delete(key)
+      else feedbackRef.current.set(key, text)
     },
   }
 

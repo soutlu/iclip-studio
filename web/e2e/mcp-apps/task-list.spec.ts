@@ -1,6 +1,7 @@
 import {
   type Card,
   callsOf,
+  errorResult,
   expect,
   hostLog,
   openCard,
@@ -39,6 +40,29 @@ test('四格筛选各自带对应状态重新查询', async ({ page }) => {
     { status: 'producing' },
     { status: 'accepted' },
     { status: 'all' },
+  ])
+})
+
+test('切换筛选查询失败时，仍选中原来那一项，列表不变并显示那句话', async ({ page }) => {
+  const card = await openCard(page, {
+    card: 'task-list',
+    respond: (name, args) =>
+      name === 'app_list_tasks_view' && args['status'] === 'accepted'
+        ? errorResult('服务暂时不可用')
+        : null,
+  })
+  const filters = card.getByRole('radiogroup', { name: '按状态筛选' })
+  await filters.getByRole('radio', { name: '已验收' }).click()
+
+  await expect(card.getByRole('alert')).toHaveText('服务暂时不可用')
+  await expect(filters.getByRole('radio', { name: '全部' })).toBeChecked()
+  await expect(filters.getByRole('radio', { name: '已验收' })).not.toBeChecked()
+  await expect(card.getByRole('list', { name: '需求单列表' }).getByRole('button')).toHaveCount(
+    LIST.tasks.length,
+  )
+  await expect(card.getByRole('button', { name: '加载更多' })).toBeVisible()
+  expect(await callsOf(page)).toEqual([
+    { arguments: { status: 'accepted' }, name: 'app_list_tasks_view' },
   ])
 })
 

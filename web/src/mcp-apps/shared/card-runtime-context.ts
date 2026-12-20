@@ -13,6 +13,10 @@ export type CardRuntime = {
   openLink: (url: string) => void
   /** 记下一张单的最新操作结果，并把整张卡片的汇总同步给模型。 */
   recordResult: (number: number, line: string) => void
+  /** 一张单某一版没提交的修改意见，没有时为空串。 */
+  feedbackOf: (number: number, version: number) => string
+  /** 记下一张单某一版没提交的修改意见（只在内存里）；传空串即清掉。 */
+  keepFeedback: (number: number, version: number, text: string) => void
 }
 
 export const CardRuntimeContext = createContext<CardRuntime | null>(null)

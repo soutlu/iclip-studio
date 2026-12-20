@@ -77,6 +77,7 @@ function TaskListBoard({ initial, status }: { initial: TaskListView; status: Sta
   // 连着切换筛选时只认最后一次查询的结果
   const latestRef = useRef(0)
 
+  /** 按筛选查一页；成功后筛选项、列表与游标一起更新，失败时都保持上一次成功的样子。 */
   const load = async (next: StatusFilter, from: string | null) => {
     const request = ++latestRef.current
     setLoading(from === null ? 'filter' : 'more')
@@ -95,7 +96,10 @@ function TaskListBoard({ initial, status }: { initial: TaskListView; status: Sta
     }
     setRows((current) => (from === null ? result.data.tasks : [...current, ...result.data.tasks]))
     setCursor(result.data.next_cursor)
-    if (from === null) setExpanded(null)
+    if (from === null) {
+      setFilter(next)
+      setExpanded(null)
+    }
   }
 
   const replaceRow = (number: number, patch: Partial<TaskRow>) =>
@@ -117,7 +121,6 @@ function TaskListBoard({ initial, status }: { initial: TaskListView; status: Sta
           onValueChange={(value) => {
             const picked = SEGMENTS.find((each) => each.value === value)
             if (picked === undefined) return
-            setFilter(picked.value)
             void load(picked.value, null)
           }}
           type="single"

@@ -90,6 +90,29 @@ test('编辑只发改动过的字段，清空视频时长传 null，成功后刷
   ])
 })
 
+test('有草稿在编辑时不能整卡提交，其他草稿不能编辑或删除；保存后恢复提交', async ({ page }) => {
+  const card = await openCard(page, { card: 'drafts' })
+  const item = draftItem(card, 1204)
+  await item.getByRole('button', { name: '编辑' }).click()
+  await item.getByLabel('视频时长').fill('30')
+
+  await expect(card.getByRole('button', { name: /^提交/ })).toHaveCount(0)
+  const other = draftItem(card, 1205)
+  await expect(other.getByRole('button', { name: '编辑' })).toBeDisabled()
+  await expect(other.getByRole('button', { name: '删除' })).toBeDisabled()
+  await expect(other.getByRole('checkbox', { name: '选择 #1205' })).toBeEnabled()
+
+  await item.getByRole('button', { name: '保存修改' }).click()
+  await expect(card.getByRole('button', { name: '提交 2 条需求' })).toBeEnabled()
+  const calls = await callsOf(page)
+  expect(calls.map((call) => call.name)).toEqual([
+    'lookup_style',
+    'update_task_draft',
+    'app_get_drafts_view',
+  ])
+  expect(calls[1]?.arguments).toEqual({ changes: { duration_seconds: 30 }, number: 1204 })
+})
+
 test('编辑时补查没读到的颜色；添加款号后从它的颜色里选，保存带上新商品', async ({ page }) => {
   const card = await openCard(page, { card: 'drafts' })
   const item = draftItem(card, 1204)
