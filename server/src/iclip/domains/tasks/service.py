@@ -126,6 +126,21 @@ class ReferenceTransfersUnconfigured(Conflict):
     code = "task_references_unconfigured"
 
 
+class TaskDraftChanged(Conflict):
+    """草稿在调用方读取之后已被保存过，这次保存没有写入。"""
+
+    code = "task_draft_changed"
+
+
+class TaskDeliveryChanged(Conflict):
+    """待验收的那一版不是调用方看到的版本，这次验收、提修改意见或撤回交付没有执行。"""
+
+    code = "task_delivery_changed"
+
+
+DRAFT_CHANGED: Final = "草稿内容已在其他位置更新，请重新核对后保存"
+
+
 EnqueueReference = Callable[[uuid.UUID], Awaitable[None]]
 """把一条参考项排进转存队列。"""
 
@@ -228,12 +243,17 @@ def _guard(
     return task
 
 
-def _pending(task: Task) -> TaskDelivery:
-    """已通过「已交付」判定的单上待验收的那一版。"""
+def _pending(task: Task, expected_version: int) -> TaskDelivery:
+    """已通过「已交付」判定的单上待验收的那一版；不是调用方看到的 ``expected_version`` 时抛
+    ``TaskDeliveryChanged``。"""
 
     pending = task.pending_delivery
     # 已交付的单至少有一版
     assert pending is not None
+    if pending.version != expected_version:
+        raise TaskDeliveryChanged(
+            f"交付内容已更新至第 {pending.version} 版，请查看最新版本后重新确认"
+        )
     return pending
 
 
@@ -455,8 +475,16 @@ class TaskService:
             raise NotFound(MISSING_TASK)
         return task
 
-    async def update(self, principal: Principal, task_id: uuid.UUID, draft: TaskDraft) -> Task:
-        """整体替换草稿内容。
+    async def update(
+        self,
+        principal: Principal,
+        task_id: uuid.UUID,
+        draft: TaskDraft,
+        *,
+        expected_updated_at: datetime,
+    ) -> Task:
+        """整体替换草稿内容，只在草稿的更新时间仍是调用方读到的 ``expected_updated_at`` 时写入，否则
+        ``TaskDraftChanged``。
 
         参考地址与已有参考项逐条对应（见 ``arrange_references``）：对应上的原样保留，原样再保存不会重新转存；
         新的受支持平台视频链接排进转存队列。
@@ -467,12 +495,15 @@ class TaskService:
         saved = await self._repo.save_draft(
             task_id,
             creator=user_id,
+            expect_updated_at=expected_updated_at,
             draft=draft,
             now=datetime.now(UTC),
             fresh=self._fresh_reference,
         )
         if saved is None:
-            return await self._lost_race(task_id, user_id, "edit")
+            # 重读后按同样的顺序给出原因；仍然可以编辑说明内容在此期间被保存过
+            _guard(await self._repo.get(task_id), user_id, "edit")
+            raise TaskDraftChanged(DRAFT_CHANGED)
         task, added = saved
         return await self._start_transfers(task, added)
 
@@ -648,26 +679,34 @@ class TaskService:
             duration_ms=video.duration_ms,
         )
 
-    async def accept(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """已交付 → 已验收，待验收的那一版记为验收通过。已验收是终态。"""
+    async def accept(
+        self, principal: Principal, task_id: uuid.UUID, *, expected_version: int
+    ) -> Task:
+        """已交付 → 已验收，待验收的那一版记为验收通过。已验收是终态。
+
+        待验收的不是第 ``expected_version`` 版时 ``TaskDeliveryChanged``。
+        """
 
         user_id = principal.user_id
-        pending = _pending(_guard(await self._repo.get(task_id), user_id, "accept"))
+        task = _guard(await self._repo.get(task_id), user_id, "accept")
+        pending = _pending(task, expected_version)
         accepted = await self._repo.accept(
             task_id, delivery_id=pending.id, creator=user_id, now=datetime.now(UTC)
         )
         return accepted or await self._lost_race(task_id, user_id, "accept")
 
     async def request_changes(
-        self, principal: Principal, task_id: uuid.UUID, feedback: str
+        self, principal: Principal, task_id: uuid.UUID, feedback: str, *, expected_version: int
     ) -> Task:
         """已交付 → 进行中，待验收的那一版记下修改意见；制作人再交付即下一版。
 
-        意见去掉首尾空白后为空或超过 ``MAX_FEEDBACK_CHARS`` 个字答 ``ValidationFailed``。
+        待验收的不是第 ``expected_version`` 版时 ``TaskDeliveryChanged``；意见去掉首尾空白后为空或超过
+        ``MAX_FEEDBACK_CHARS`` 个字答 ``ValidationFailed``。
         """
 
         user_id = principal.user_id
-        pending = _pending(_guard(await self._repo.get(task_id), user_id, "request_changes"))
+        task = _guard(await self._repo.get(task_id), user_id, "request_changes")
+        pending = _pending(task, expected_version)
         text = feedback.strip()
         if not text:
             raise ValidationFailed(MISSING_FEEDBACK)
@@ -684,11 +723,18 @@ class TaskService:
         withdrawn = await self._repo.withdraw(task_id, creator=user_id, now=datetime.now(UTC))
         return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
 
-    async def withdraw_delivery(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """已交付 → 进行中，待验收的那一版记为已撤回，留在记录里。这一版的视频正在发布、已排期或已发布时答 409。"""
+    async def withdraw_delivery(
+        self, principal: Principal, task_id: uuid.UUID, *, expected_version: int
+    ) -> Task:
+        """已交付 → 进行中，待验收的那一版记为已撤回，留在记录里。
+
+        待验收的不是第 ``expected_version`` 版时 ``TaskDeliveryChanged``；这一版的视频正在发布、已排期或
+        已发布时答 409。
+        """
 
         user_id = principal.user_id
-        pending = _pending(_guard(await self._repo.get(task_id), user_id, "withdraw_delivery"))
+        task = _guard(await self._repo.get(task_id), user_id, "withdraw_delivery")
+        pending = _pending(task, expected_version)
         if pending.video is not None and await self._published([pending.id]):
             raise Conflict(VIDEO_PUBLISHED)
         reopened = await self._repo.withdraw_delivery(
@@ -831,6 +877,8 @@ __all__ = [
     "StyleColors",
     "StyleColorsUnavailable",
     "StyleFacts",
+    "TaskDeliveryChanged",
+    "TaskDraftChanged",
     "TaskFilterOptions",
     "TaskPage",
     "TaskService",

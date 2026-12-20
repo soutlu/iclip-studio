@@ -157,21 +157,36 @@ AFTER_SUCCESS: dict[str, str | None] = {
 }
 
 
-async def _perform(client: httpx.AsyncClient, action: str, task_id: str) -> httpx.Response:
-    path = f"{URL}/{task_id}"
+async def _perform(client: httpx.AsyncClient, action: str, task: dict[str, Any]) -> httpx.Response:
+    """以 ``task``（调用方读到的这张单）的更新时间与待验收版本为条件做一个动作。"""
+
+    path = f"{URL}/{task['id']}"
+    # 没有交付过的单随便给一个版本号，判定在版本之前就已给出结果
+    version = task["deliveries"][-1]["version"] if task["deliveries"] else 1
     match action:
         case "read":
             return await client.get(path)
         case "edit":
-            return await client.put(path, json=draft_body(description="改过的描述"))
+            return await client.put(
+                path,
+                json={
+                    **draft_body(description="改过的描述"),
+                    "expectedUpdatedAt": task["updatedAt"],
+                },
+            )
         case "delete":
             return await client.delete(path)
         case "deliver":
             return await client.post(
                 f"{path}/deliver", json={"deliveryUrl": "https://example.com/v.mp4"}
             )
+        case "accept" | "withdraw-delivery":
+            return await client.post(f"{path}/{action}", json={"expectedVersion": version})
         case "request-changes":
-            return await client.post(f"{path}/request-changes", json={"feedback": "换个背景"})
+            return await client.post(
+                f"{path}/request-changes",
+                json={"expectedVersion": version, "feedback": "换个背景"},
+            )
         case "images":
             return await client.put(
                 f"{path}/products/0/images", json={"imageUrls": ["https://example.com/p.png"]}
@@ -194,15 +209,14 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
         "producer": people.producer,
         "stranger": people.stranger,
     }
-    fresh: dict[Status, str] = {}
+    fresh: dict[Status, dict[str, Any]] = {}
     mismatches: list[str] = []
     for action, by_status in EXPECTED.items():
         for status, codes in by_status.items():
             for (actor, client), expected in zip(actors.items(), codes, strict=True):
                 if status not in fresh:
-                    fresh[status] = (await makers[status]())["id"]
-                task_id = fresh[status]
-                response = await _perform(client, action, task_id)
+                    fresh[status] = await makers[status]()
+                response = await _perform(client, action, fresh[status])
                 if response.status_code != expected:
                     mismatches.append(
                         f"{action} by {actor} on {status}: {response.status_code} != {expected}"
@@ -214,7 +228,11 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
                         assert response.json()["task"]["status"] == AFTER_SUCCESS[action]
     assert not mismatches, "\n".join(mismatches)
 
-    missing = str(uuid.uuid4())
+    missing = {
+        "id": str(uuid.uuid4()),
+        "updatedAt": datetime.now(UTC).isoformat(),
+        "deliveries": [],
+    }
     for action in EXPECTED:
         assert (await _perform(people.creator, action, missing)).status_code == 404, action
 
@@ -396,7 +414,7 @@ async def test_viewer_reads_tasks_but_every_write_is_refused(app: FastAPI, peopl
             "withdraw-delivery",
             "images",
         ):
-            writes.append(await _perform(viewer, action, task["id"]))
+            writes.append(await _perform(viewer, action, task))
         for response in writes:
             assert (response.status_code, response.json()["detail"]) == (
                 403,
@@ -444,6 +462,27 @@ async def test_resending_an_id_returns_the_original_and_hides_other_owners(
     submitted_id = uuid.uuid4()
     assert (await create(people.creator, task_id=submitted_id, submit=True)).status_code == 201
     assert (await create(people.stranger, task_id=submitted_id)).status_code == 404
+
+
+async def test_saving_a_draft_requires_the_updated_at_the_caller_read(people: People) -> None:
+    draft = await drafted(people.creator)
+    path = f"{URL}/{draft['id']}"
+
+    async def save(description: str, updated_at: str) -> httpx.Response:
+        body = {**draft_body(description=description), "expectedUpdatedAt": updated_at}
+        return await people.creator.put(path, json=body)
+
+    first = await save("第一次", draft["updatedAt"])
+    assert first.status_code == 200, first.text
+    # 旧表单仍带着建单时读到的更新时间
+    stale = await save("旧表单", draft["updatedAt"])
+    assert (stale.status_code, stale.json()["code"]) == (409, "task_draft_changed")
+    assert (await people.creator.get(path)).json()["task"]["description"] == "第一次"
+
+    # 答复里的 updatedAt 原样传回，与库里的值逐位相等
+    again = await save("核对后", first.json()["task"]["updatedAt"])
+    assert again.status_code == 200, again.text
+    assert again.json()["task"]["description"] == "核对后"
 
 
 async def test_numbers_start_at_10001_and_increase(people: People) -> None:

@@ -18,13 +18,14 @@ from iclip.domains.tasks.schemas import (
     TaskCreateIn,
     TaskCtOptionOut,
     TaskDeliverIn,
-    TaskDraftIn,
+    TaskDeliveryVersionIn,
     TaskEnvelope,
     TaskFilterOptionsOut,
     TaskImagesIn,
     TaskListOut,
     TaskRequestChangesIn,
     TaskRequesterOptionOut,
+    TaskSaveIn,
     TaskScope,
     TaskSort,
     TaskStageOptionOut,
@@ -225,14 +226,19 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     @router.put("/{task_id}", response_model=TaskEnvelope)
     async def save_task(
         task_id: uuid.UUID,
-        body: TaskDraftIn,
+        body: TaskSaveIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
         """下单人整体替换草稿内容；提交后不能再改。
 
-        ``referenceUrls`` 里与已有参考项的原链接或转存后地址相同的，原样保留，不会重新转存。"""
+        ``expectedUpdatedAt`` 原样回传调用方读到的 ``updatedAt``；草稿在此之后已被保存过时不写入，答 409
+        （``code`` 为 ``task_draft_changed``），重新读取后再保存。``referenceUrls`` 里与已有参考项的原链接或
+        转存后地址相同的，原样保留，不会重新转存。"""
 
-        return await envelope(await service.update(principal, task_id, body.to_draft()))
+        task = await service.update(
+            principal, task_id, body.to_draft(), expected_updated_at=body.expected_updated_at
+        )
+        return await envelope(task)
 
     @router.delete("/{task_id}", status_code=204)
     async def delete_task(
@@ -291,14 +297,17 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     @router.post("/{task_id}/accept", response_model=TaskEnvelope)
     async def accept_task(
         task_id: uuid.UUID,
+        body: TaskDeliveryVersionIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
         """下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。
 
-        待验收的那一版是已交付时版本号最大的一版。已验收是终态，之后不能再交付、撤回交付、验收或提修改
-        意见；只有验收通过的版本可以发布。"""
+        待验收的那一版是已交付时版本号最大的一版。``expectedVersion`` 是调用方看到的待验收版本号；待验收的
+        已不是这一版时不验收，答 409（``code`` 为 ``task_delivery_changed``）。已验收是终态，之后不能再交付、
+        撤回交付、验收或提修改意见；只有验收通过的版本可以发布。"""
 
-        return await envelope(await service.accept(principal, task_id))
+        task = await service.accept(principal, task_id, expected_version=body.expected_version)
+        return await envelope(task)
 
     @router.post("/{task_id}/request-changes", response_model=TaskEnvelope)
     async def request_task_changes(
@@ -308,9 +317,13 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     ) -> TaskEnvelope:
         """下单人对待验收的那一版提修改意见：需求单回到进行中，这一版记下意见，制作人再交付即下一版。
 
-        意见去掉首尾空白后为空或超过 2000 个字答 422。版本与意见只增不删。"""
+        ``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不记意见，答 409（``code`` 为
+        ``task_delivery_changed``）。意见去掉首尾空白后为空或超过 2000 个字答 422。版本与意见只增不删。"""
 
-        return await envelope(await service.request_changes(principal, task_id, body.feedback))
+        task = await service.request_changes(
+            principal, task_id, body.feedback, expected_version=body.expected_version
+        )
+        return await envelope(task)
 
     @router.post("/{task_id}/withdraw", response_model=TaskEnvelope)
     async def withdraw_task(
@@ -324,12 +337,20 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     @router.post("/{task_id}/withdraw-delivery", response_model=TaskEnvelope)
     async def withdraw_task_delivery(
         task_id: uuid.UUID,
+        body: TaskDeliveryVersionIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
         """制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号
-        接着往后排。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的不影响。"""
+        接着往后排。
 
-        return await envelope(await service.withdraw_delivery(principal, task_id))
+        ``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不撤回，答 409（``code`` 为
+        ``task_delivery_changed``）。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的
+        不影响。"""
+
+        task = await service.withdraw_delivery(
+            principal, task_id, expected_version=body.expected_version
+        )
+        return await envelope(task)
 
     @router.post("/{task_id}/references/{reference_id}/retry", response_model=TaskEnvelope)
     async def retry_task_reference(

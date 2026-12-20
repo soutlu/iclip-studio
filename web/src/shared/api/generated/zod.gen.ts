@@ -3193,6 +3193,15 @@ export const zTaskCtOut = z.object({
 })
 
 /**
+ * TaskDeliveryVersionIn
+ *
+ * 验收或撤回交付：``expectedVersion`` 是调用方看到的待验收那一版的版本号。
+ */
+export const zTaskDeliveryVersionIn = z.object({
+  expectedVersion: z.int(),
+})
+
+/**
  * TaskDeliveryVideoIn
  *
  * 这一版的视频：``uploadId`` 须是调用者本人上传的视频。
@@ -3274,23 +3283,6 @@ export const zTaskCreateIn = z.object({
 })
 
 /**
- * TaskDraftIn
- *
- * 需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。
- */
-export const zTaskDraftIn = z.object({
-  country: z.string().optional().default('US'),
-  deadline: z.iso.date().nullish(),
-  deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
-  description: z.string().max(4000).optional().default(''),
-  durationSeconds: z.int().gte(3).lte(50).nullish(),
-  platform: z.string().max(60).nullish(),
-  productionMethod: z.enum(['ai', 'live']),
-  products: z.array(zTaskProductIn).min(1).max(20),
-  referenceUrls: z.array(z.string()).optional(),
-})
-
-/**
  * TaskProductOut
  *
  * ``coverUrl``：第一张产品图；没有产品图时取提交时从商品图库转存的封面；都没有为空。
@@ -3326,9 +3318,11 @@ export const zTaskReferenceOut = z.object({
 /**
  * TaskRequestChangesIn
  *
- * 修改意见：去掉首尾空白后不能为空，最长 2000 个字。
+ * 修改意见：去掉首尾空白后不能为空，最长 2000 个字；``expectedVersion`` 是调用方看到的待验收那一版的
+ * 版本号。
  */
 export const zTaskRequestChangesIn = z.object({
+  expectedVersion: z.int(),
   feedback: z.string(),
 })
 
@@ -3341,6 +3335,24 @@ export const zTaskRequesterOptionOut = z.object({
   departments: z.array(z.string()),
   id: z.uuid(),
   name: z.string(),
+})
+
+/**
+ * TaskSaveIn
+ *
+ * 整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。
+ */
+export const zTaskSaveIn = z.object({
+  country: z.string().optional().default('US'),
+  deadline: z.iso.date().nullish(),
+  deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
+  description: z.string().max(4000).optional().default(''),
+  durationSeconds: z.int().gte(3).lte(50).nullish(),
+  expectedUpdatedAt: z.iso.datetime(),
+  platform: z.string().max(60).nullish(),
+  productionMethod: z.enum(['ai', 'live']),
+  products: z.array(zTaskProductIn).min(1).max(20),
+  referenceUrls: z.array(z.string()).optional(),
 })
 
 /**
@@ -6599,7 +6611,7 @@ export const zGetTaskTasksTaskIdGetPath = z.object({
  */
 export const zGetTaskTasksTaskIdGetResponse = zTaskEnvelope
 
-export const zSaveTaskTasksTaskIdPutBody = zTaskDraftIn
+export const zSaveTaskTasksTaskIdPutBody = zTaskSaveIn
 
 export const zSaveTaskTasksTaskIdPutPath = z.object({
   task_id: z.uuid(),
@@ -6609,6 +6621,8 @@ export const zSaveTaskTasksTaskIdPutPath = z.object({
  * Successful Response
  */
 export const zSaveTaskTasksTaskIdPutResponse = zTaskEnvelope
+
+export const zAcceptTaskTasksTaskIdAcceptPostBody = zTaskDeliveryVersionIn
 
 export const zAcceptTaskTasksTaskIdAcceptPostPath = z.object({
   task_id: z.uuid(),
@@ -6698,6 +6712,8 @@ export const zWithdrawTaskTasksTaskIdWithdrawPostPath = z.object({
  * Successful Response
  */
 export const zWithdrawTaskTasksTaskIdWithdrawPostResponse = zTaskEnvelope
+
+export const zWithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostBody = zTaskDeliveryVersionIn
 
 export const zWithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostPath = z.object({
   task_id: z.uuid(),

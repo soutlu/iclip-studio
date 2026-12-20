@@ -329,7 +329,9 @@ async def test_withdrawing_a_delivery_is_blocked_while_its_video_is_publishing_o
     if status is not None:
         await plant_publication(engine, people, task, status)
 
-    response = await people.producer.post(f"{URL}/{task['id']}/withdraw-delivery")
+    response = await people.producer.post(
+        f"{URL}/{task['id']}/withdraw-delivery", json={"expectedVersion": 1}
+    )
     if blocked:
         assert (response.status_code, response.json()["detail"]) == (409, WITHDRAW_BLOCKED)
         detail = (await people.stranger.get(f"{URL}/{task['id']}")).json()["task"]
@@ -344,5 +346,7 @@ async def test_strangers_still_get_403_before_the_publication_guard(
 ) -> None:
     task = await delivered_with_video(people, bucket)
     await plant_publication(engine, people, task, "published")
-    response = await people.stranger.post(f"{URL}/{task['id']}/withdraw-delivery")
+    response = await people.stranger.post(
+        f"{URL}/{task['id']}/withdraw-delivery", json={"expectedVersion": 1}
+    )
     assert response.status_code == 403

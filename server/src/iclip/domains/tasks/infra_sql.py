@@ -861,6 +861,7 @@ class SqlTaskRepository:
         task_id: uuid.UUID,
         *,
         creator: uuid.UUID,
+        expect_updated_at: datetime,
         draft: TaskDraft,
         now: datetime,
         fresh: NewReference,
@@ -871,7 +872,11 @@ class SqlTaskRepository:
             row = await self._update(
                 conn,
                 task_id,
-                (_T.status == STATUS_DRAFT, _T.creator_user_id == creator),
+                (
+                    _T.status == STATUS_DRAFT,
+                    _T.creator_user_id == creator,
+                    _T.updated_at == expect_updated_at,
+                ),
                 {**_draft_values(draft), "updated_at": now},
             )
             if row is None:

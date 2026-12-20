@@ -20,7 +20,7 @@ const MAX_FEEDBACK_CHARS = 2000
 
 type TaskRequestChangesDialogProps = {
   task: Task
-  /** 待验收的那一版。 */
+  /** 打开时待验收的那一版；意见只记在这一版上，待验收的已换成别的版本时后端拒绝。 */
   delivery: TaskDelivery
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -87,7 +87,7 @@ function ChangesForm({ delivery, onClose, request, task }: ChangesFormProps) {
         }
         setFailure(null)
         request.mutate(
-          { feedback: trimmed, taskId: task.id },
+          { expectedVersion: delivery.version, feedback: trimmed, taskId: task.id },
           {
             onError: (cause) => setFailure(errorMessageOf(cause, '提交修改意见失败')),
             onSuccess: () => {

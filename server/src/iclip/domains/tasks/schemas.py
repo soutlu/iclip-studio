@@ -8,6 +8,7 @@ from typing import Annotated, Final, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
+from iclip.common.time import UtcDatetime
 from iclip.common.urls import is_http_url
 from iclip.domains.identity.public import UserProfile
 from iclip.domains.tasks.models import (
@@ -173,6 +174,12 @@ class TaskDraftIn(CamelModel):
         )
 
 
+class TaskSaveIn(TaskDraftIn):
+    """整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。"""
+
+    expected_updated_at: UtcDatetime
+
+
 class TaskCreateIn(TaskDraftIn):
     """建一张需求单。
 
@@ -236,9 +243,17 @@ class TaskDeliverIn(CamelModel):
         )
 
 
-class TaskRequestChangesIn(CamelModel):
-    """修改意见：去掉首尾空白后不能为空，最长 2000 个字。"""
+class TaskDeliveryVersionIn(CamelModel):
+    """验收或撤回交付：``expectedVersion`` 是调用方看到的待验收那一版的版本号。"""
 
+    expected_version: int
+
+
+class TaskRequestChangesIn(CamelModel):
+    """修改意见：去掉首尾空白后不能为空，最长 2000 个字；``expectedVersion`` 是调用方看到的待验收那一版的
+    版本号。"""
+
+    expected_version: int
     feedback: str
 
 
@@ -554,6 +569,7 @@ __all__ = [
     "TaskCtOut",
     "TaskDeliverIn",
     "TaskDeliveryOut",
+    "TaskDeliveryVersionIn",
     "TaskDeliveryVideoIn",
     "TaskDeliveryVideoOut",
     "TaskDraftIn",
@@ -568,6 +584,7 @@ __all__ = [
     "TaskReferenceOut",
     "TaskRequestChangesIn",
     "TaskRequesterOptionOut",
+    "TaskSaveIn",
     "TaskScope",
     "TaskSort",
     "TaskStageOptionOut",

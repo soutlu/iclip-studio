@@ -13064,6 +13064,21 @@
         "title": "TaskDeliveryOut",
         "type": "object"
       },
+      "TaskDeliveryVersionIn": {
+        "additionalProperties": false,
+        "description": "验收或撤回交付：``expectedVersion`` 是调用方看到的待验收那一版的版本号。",
+        "properties": {
+          "expectedVersion": {
+            "title": "Expectedversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "title": "TaskDeliveryVersionIn",
+        "type": "object"
+      },
       "TaskDeliveryVideoIn": {
         "additionalProperties": false,
         "description": "这一版的视频：``uploadId`` 须是调用者本人上传的视频。\n\n``fileName`` 是所选文件的原名，只取扩展名，交付后的文件名按需求单标题与版本号生成；时长只用于展示，\n量不出来就不给。",
@@ -13133,101 +13148,6 @@
           "durationMs"
         ],
         "title": "TaskDeliveryVideoOut",
-        "type": "object"
-      },
-      "TaskDraftIn": {
-        "additionalProperties": false,
-        "description": "需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。",
-        "properties": {
-          "country": {
-            "default": "US",
-            "title": "Country",
-            "type": "string"
-          },
-          "deadline": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deadline"
-          },
-          "deliveryType": {
-            "enum": [
-              "finished_video",
-              "raw_footage",
-              "remix",
-              "re_edit"
-            ],
-            "title": "Deliverytype",
-            "type": "string"
-          },
-          "description": {
-            "default": "",
-            "maxLength": 4000,
-            "title": "Description",
-            "type": "string"
-          },
-          "durationSeconds": {
-            "anyOf": [
-              {
-                "maximum": 50.0,
-                "minimum": 3.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Durationseconds"
-          },
-          "platform": {
-            "anyOf": [
-              {
-                "maxLength": 60,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Platform"
-          },
-          "productionMethod": {
-            "enum": [
-              "ai",
-              "live"
-            ],
-            "title": "Productionmethod",
-            "type": "string"
-          },
-          "products": {
-            "items": {
-              "$ref": "#/components/schemas/TaskProductIn"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Products",
-            "type": "array"
-          },
-          "referenceUrls": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Referenceurls",
-            "type": "array"
-          }
-        },
-        "required": [
-          "products",
-          "deliveryType",
-          "productionMethod"
-        ],
-        "title": "TaskDraftIn",
         "type": "object"
       },
       "TaskEnvelope": {
@@ -13803,14 +13723,19 @@
       },
       "TaskRequestChangesIn": {
         "additionalProperties": false,
-        "description": "修改意见：去掉首尾空白后不能为空，最长 2000 个字。",
+        "description": "修改意见：去掉首尾空白后不能为空，最长 2000 个字；``expectedVersion`` 是调用方看到的待验收那一版的\n版本号。",
         "properties": {
+          "expectedVersion": {
+            "title": "Expectedversion",
+            "type": "integer"
+          },
           "feedback": {
             "title": "Feedback",
             "type": "string"
           }
         },
         "required": [
+          "expectedVersion",
           "feedback"
         ],
         "title": "TaskRequestChangesIn",
@@ -13859,6 +13784,107 @@
           "count"
         ],
         "title": "TaskRequesterOptionOut",
+        "type": "object"
+      },
+      "TaskSaveIn": {
+        "additionalProperties": false,
+        "description": "整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。",
+        "properties": {
+          "country": {
+            "default": "US",
+            "title": "Country",
+            "type": "string"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
+          "deliveryType": {
+            "enum": [
+              "finished_video",
+              "raw_footage",
+              "remix",
+              "re_edit"
+            ],
+            "title": "Deliverytype",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "durationSeconds": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 3.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationseconds"
+          },
+          "expectedUpdatedAt": {
+            "format": "date-time",
+            "title": "Expectedupdatedat",
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "productionMethod": {
+            "enum": [
+              "ai",
+              "live"
+            ],
+            "title": "Productionmethod",
+            "type": "string"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/TaskProductIn"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Products",
+            "type": "array"
+          },
+          "referenceUrls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Referenceurls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "products",
+          "deliveryType",
+          "productionMethod",
+          "expectedUpdatedAt"
+        ],
+        "title": "TaskSaveIn",
         "type": "object"
       },
       "TaskStageOptionOut": {
@@ -29907,7 +29933,7 @@
         ]
       },
       "put": {
-        "description": "下单人整体替换草稿内容；提交后不能再改。\n\n``referenceUrls`` 里与已有参考项的原链接或转存后地址相同的，原样保留，不会重新转存。",
+        "description": "下单人整体替换草稿内容；提交后不能再改。\n\n``expectedUpdatedAt`` 原样回传调用方读到的 ``updatedAt``；草稿在此之后已被保存过时不写入，答 409\n（``code`` 为 ``task_draft_changed``），重新读取后再保存。``referenceUrls`` 里与已有参考项的原链接或\n转存后地址相同的，原样保留，不会重新转存。",
         "operationId": "save_task_tasks__task_id__put",
         "parameters": [
           {
@@ -29925,7 +29951,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TaskDraftIn"
+                "$ref": "#/components/schemas/TaskSaveIn"
               }
             }
           },
@@ -29973,7 +29999,7 @@
     },
     "/tasks/{task_id}/accept": {
       "post": {
-        "description": "下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。\n\n待验收的那一版是已交付时版本号最大的一版。已验收是终态，之后不能再交付、撤回交付、验收或提修改\n意见；只有验收通过的版本可以发布。",
+        "description": "下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。\n\n待验收的那一版是已交付时版本号最大的一版。``expectedVersion`` 是调用方看到的待验收版本号；待验收的\n已不是这一版时不验收，答 409（``code`` 为 ``task_delivery_changed``）。已验收是终态，之后不能再交付、\n撤回交付、验收或提修改意见；只有验收通过的版本可以发布。",
         "operationId": "accept_task_tasks__task_id__accept_post",
         "parameters": [
           {
@@ -29987,6 +30013,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskDeliveryVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -30292,7 +30328,7 @@
     },
     "/tasks/{task_id}/request-changes": {
       "post": {
-        "description": "下单人对待验收的那一版提修改意见：需求单回到进行中，这一版记下意见，制作人再交付即下一版。\n\n意见去掉首尾空白后为空或超过 2000 个字答 422。版本与意见只增不删。",
+        "description": "下单人对待验收的那一版提修改意见：需求单回到进行中，这一版记下意见，制作人再交付即下一版。\n\n``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不记意见，答 409（``code`` 为\n``task_delivery_changed``）。意见去掉首尾空白后为空或超过 2000 个字答 422。版本与意见只增不删。",
         "operationId": "request_task_changes_tasks__task_id__request_changes_post",
         "parameters": [
           {
@@ -30526,7 +30562,7 @@
     },
     "/tasks/{task_id}/withdraw-delivery": {
       "post": {
-        "description": "制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号\n接着往后排。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的不影响。",
+        "description": "制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号\n接着往后排。\n\n``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不撤回，答 409（``code`` 为\n``task_delivery_changed``）。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的\n不影响。",
         "operationId": "withdraw_task_delivery_tasks__task_id__withdraw_delivery_post",
         "parameters": [
           {
@@ -30540,6 +30576,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskDeliveryVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

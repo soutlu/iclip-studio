@@ -1,5 +1,5 @@
 import { momentLabel } from '@/shared/publications'
-import { acceptedDeliveryOf, pendingDeliveryOf, type Task } from '../tasks.api'
+import { acceptedDeliveryOf, type Task } from '../tasks.api'
 import { CONFIRMS } from './task-action-looks'
 import { TaskConfirmDialog } from './task-confirm-dialog'
 import { TaskDeliverDialog } from './task-deliver-dialog'
@@ -11,14 +11,11 @@ import type { TaskActionRunner } from './use-task-action-runner'
 
 /** 面板动作的各个弹窗，按 `runner` 里的开关状态画出来，每个面板挂一次。 */
 export function TaskActionDialogs({ runner, task }: { task: Task; runner: TaskActionRunner }) {
-  const pending = pendingDeliveryOf(task)
   const accepted = acceptedDeliveryOf(task)
   const { cancel, confirm, delivering, editor, publishing, requestingChanges } = runner
   const look = confirm.kind === null ? null : CONFIRMS[confirm.kind]
-  // 验收、撤回交付说的是待验收的那一版；其余说的是整张单
-  const confirmDelivery =
-    confirm.kind === 'accept' || confirm.kind === 'withdrawDelivery' ? pending : null
   const scheduled = cancel.state?.scheduled
+  const changes = requestingChanges.state
   return (
     <>
       {publishing.state === null || accepted?.video == null ? null : (
@@ -51,7 +48,7 @@ export function TaskActionDialogs({ runner, task }: { task: Task; runner: TaskAc
       {look === null ? null : (
         <TaskConfirmDialog
           confirmLabel={look.confirmLabel}
-          context={<TaskDialogContext delivery={confirmDelivery} task={task} />}
+          context={<TaskDialogContext delivery={confirm.delivery} task={task} />}
           danger={look.danger}
           message={look.message}
           onConfirm={confirm.run}
@@ -66,11 +63,11 @@ export function TaskActionDialogs({ runner, task }: { task: Task; runner: TaskAc
       {task.status === 'producing' ? (
         <TaskDeliverDialog onOpenChange={delivering.setOpen} open={delivering.open} task={task} />
       ) : null}
-      {pending === null ? null : (
+      {changes === null ? null : (
         <TaskRequestChangesDialog
-          delivery={pending}
+          delivery={changes.delivery}
           onOpenChange={requestingChanges.setOpen}
-          open={requestingChanges.open}
+          open={changes.open}
           task={task}
         />
       )}

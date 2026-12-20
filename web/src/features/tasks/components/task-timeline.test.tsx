@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
@@ -8,7 +8,7 @@ import { addMockTask, loginAs, mockAuthUser, mockGovernor } from '@/testing/mock
 import { server } from '@/testing/mocks/server'
 import { mockDelivery, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
-import { DEFAULT_TASK_LIST } from '../tasks.api'
+import { DEFAULT_TASK_LIST, tasksQueryKeys } from '../tasks.api'
 import { TasksRoute } from './tasks-route'
 
 const me = () => mockTaskUser(mockAuthUser)
@@ -36,9 +36,9 @@ function Harness({ taskId }: { taskId: string }) {
 /** 以测试用户展开这张单。 */
 const openPanel = async (task: MockTask) => {
   loginAs(mockAuthUser)
-  await renderWithProviders(<Harness taskId={task.id} />)
+  const { queryClient } = await renderWithProviders(<Harness taskId={task.id} />)
   await screen.findByRole('region', { name: '需求详情' })
-  return userEvent.setup({ delay: null })
+  return { queryClient, user: userEvent.setup({ delay: null }) }
 }
 
 const panel = () => screen.getByRole('region', { name: '需求详情' })
@@ -94,7 +94,7 @@ describe('交付时间线', () => {
       producer: governor(),
       status: 'delivered',
     })
-    const user = await openPanel(task)
+    const { user } = await openPanel(task)
     expect(within(panel()).getByRole('heading', { name: /^交付时间线/ })).toHaveTextContent(
       '交付时间线3 版',
     )
@@ -130,7 +130,7 @@ describe('交付时间线', () => {
     server.events.on('request:start', ({ request }) => {
       if (request.method === 'POST') writes.push(new URL(request.url).pathname)
     })
-    const user = await openPanel(task)
+    const { user } = await openPanel(task)
 
     await user.click(button('提修改意见'))
     const dialog = await screen.findByRole('dialog', { name: '提修改意见' })
@@ -175,5 +175,44 @@ describe('交付时间线', () => {
     // 回到进行中后下单人不能再验收或提意见
     expect(within(panel()).queryByRole('button', { name: '验收通过' })).toBeNull()
     expect(within(panel()).queryByRole('button', { name: '提修改意见' })).toBeNull()
+  })
+
+  it('验收弹窗按打开时的版本发出：其间制作人撤回并交付了第 2 版，确认后被拒并提示，单不变', async () => {
+    const task = addMockTask('换版需求单', {
+      creator: me(),
+      deliveries: [mockDelivery({ producer: governor(), url: 'https://drive.example.com/v1' })],
+      producer: governor(),
+      status: 'delivered',
+    })
+    const bodies: Promise<unknown>[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST') bodies.push(request.clone().json())
+    })
+    const { queryClient, user } = await openPanel(task)
+    await user.click(button('验收通过'))
+    const dialog = await screen.findByRole('dialog', { name: '验收通过？' })
+    const context = within(dialog).getByRole('group', { name: '对象' })
+    expect(context).toHaveTextContent('第 1 版')
+
+    // 制作人在别处撤回第 1 版、交付第 2 版；弹窗背后的面板刷新到第 2 版
+    const [v1] = task.deliveries
+    if (v1 === undefined) throw new Error('缺第 1 版')
+    task.deliveries = [
+      { ...v1, outcome: 'withdrawn', resolvedAt: new Date().toISOString(), resolvedBy: governor() },
+      mockDelivery({ producer: governor(), url: 'https://drive.example.com/v2', version: 2 }),
+    ]
+    await act(() => queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all }))
+    const behind = screen.getByRole('region', { hidden: true, name: '需求详情' })
+    await waitFor(() => expect(behind).toHaveTextContent('第 2 版待验收'))
+    expect(context).toHaveTextContent('第 1 版')
+    expect(context).not.toHaveTextContent('第 2 版')
+
+    await user.click(within(dialog).getByRole('button', { name: '确认验收' }))
+    expect(
+      await screen.findByText('验收失败：交付内容已更新至第 2 版，请查看最新版本后重新确认'),
+    ).toBeVisible()
+    expect(await Promise.all(bodies)).toEqual([{ expectedVersion: 1 }])
+    expect(task.status).toBe('delivered')
+    expect(task.deliveries.at(-1)?.outcome).toBeNull()
   })
 })

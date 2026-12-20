@@ -3,9 +3,10 @@ import type { z } from 'zod'
 import {
   zTaskCreateIn,
   zTaskDeliverIn,
-  zTaskDraftIn,
+  zTaskDeliveryVersionIn,
   zTaskImagesIn,
   zTaskRequestChangesIn,
+  zTaskSaveIn,
   zTaskStageOptionOut,
 } from '@/shared/api/generated/zod.gen'
 import { businessToday } from '@/shared/lib/date-time'
@@ -41,6 +42,23 @@ import { mockUploadOf } from './uploads'
 type MockAccount = typeof mockAuthUser
 
 const fail = (detail: string, status: number) => HttpResponse.json({ detail }, { status })
+const conflict = (code: string, detail: string) =>
+  HttpResponse.json({ code, detail }, { status: 409 })
+
+/** 待验收的那一版（已交付单的最新一版）不是调用方看到的 `expectedVersion` 时，照后端答 409。 */
+const versionConflict = (task: MockTask, expectedVersion: number) => {
+  const current = task.deliveries.at(-1)?.version
+  return current === expectedVersion
+    ? null
+    : conflict(
+        'task_delivery_changed',
+        `交付内容已更新至第 ${current} 版，请查看最新版本后重新确认`,
+      )
+}
+
+/** 新的更新时间：比上一次至少晚 1 毫秒，同一毫秒里连续保存也不重复。 */
+const touched = (previous: string) =>
+  new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString()
 
 const MISSING_TASK = '需求单不存在'
 // 重试转存后过这么久转存好
@@ -276,7 +294,10 @@ const urlListError = (urls: readonly string[]) => {
   return bad < 0 ? null : `[${bad}] 必须是 http:// 或 https:// 地址`
 }
 
-const contentError = (draft: z.output<typeof zTaskDraftIn>) => {
+/** 需求单的全部内容，建单与整体保存共用。 */
+type DraftBody = Omit<z.output<typeof zTaskSaveIn>, 'expectedUpdatedAt'>
+
+const contentError = (draft: DraftBody) => {
   const styles = draft.products.map((item) => item.styleNo.trim().toUpperCase())
   if (styles.some((styleNo) => styleNo === '')) return '商品款号不能为空'
   if (new Set(styles).size !== styles.length) return '同一张需求单里的商品款号不能重复'
@@ -287,7 +308,7 @@ const contentError = (draft: z.output<typeof zTaskDraftIn>) => {
   )
 }
 
-const applyDraft = (task: MockTask, draft: z.output<typeof zTaskDraftIn>) => {
+const applyDraft = (task: MockTask, draft: DraftBody) => {
   Object.assign(task, {
     country: draft.country,
     deadline: draft.deadline ?? null,
@@ -305,7 +326,7 @@ const applyDraft = (task: MockTask, draft: z.output<typeof zTaskDraftIn>) => {
     referenceUrls: [
       ...new Set((draft.referenceUrls ?? []).map((url) => mockReferenceSourceOf(task, url))),
     ],
-    updatedAt: new Date().toISOString(),
+    updatedAt: touched(task.updatedAt),
   })
 }
 
@@ -496,10 +517,13 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
     http.put('*/api/tasks/:taskId', async ({ params, request }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.edit)
       if (error) return error
-      const parsed = zTaskDraftIn.safeParse(await request.json())
+      const parsed = zTaskSaveIn.safeParse(await request.json())
       if (!parsed.success) return fail('需求单内容不合格', 422)
       const invalid = contentError(parsed.data)
       if (invalid !== null) return fail(invalid, 422)
+      if (parsed.data.expectedUpdatedAt !== task.updatedAt) {
+        return conflict('task_draft_changed', '草稿内容已在其他位置更新，请重新核对后保存')
+      }
       applyDraft(task, parsed.data)
       return envelope(task)
     }),
@@ -589,9 +613,13 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       return envelope(task)
     }),
 
-    http.post('*/api/tasks/:taskId/accept', ({ params }) => {
+    http.post('*/api/tasks/:taskId/accept', async ({ params, request }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.accept)
       if (error) return error
+      const parsed = zTaskDeliveryVersionIn.safeParse(await request.json())
+      if (!parsed.success) return fail('缺少 expectedVersion', 422)
+      const changed = versionConflict(task, parsed.data.expectedVersion)
+      if (changed !== null) return changed
       const at = new Date().toISOString()
       resolvePending(task, { outcome: 'accepted', resolvedAt: at, resolvedBy: me() })
       Object.assign(task, { status: 'accepted', updatedAt: at })
@@ -602,7 +630,10 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.requestChanges)
       if (error) return error
       const parsed = zTaskRequestChangesIn.safeParse(await request.json())
-      const feedback = parsed.success ? parsed.data.feedback.trim() : ''
+      if (!parsed.success) return fail('修改意见不合格', 422)
+      const changed = versionConflict(task, parsed.data.expectedVersion)
+      if (changed !== null) return changed
+      const feedback = parsed.data.feedback.trim()
       if (feedback === '') return fail('请填写修改意见', 422)
       if (feedback.length > 2000) return fail('修改意见最长 2000 个字', 422)
       const at = new Date().toISOString()
@@ -624,9 +655,13 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       return envelope(task)
     }),
 
-    http.post('*/api/tasks/:taskId/withdraw-delivery', ({ params }) => {
+    http.post('*/api/tasks/:taskId/withdraw-delivery', async ({ params, request }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdrawDelivery)
       if (error) return error
+      const parsed = zTaskDeliveryVersionIn.safeParse(await request.json())
+      if (!parsed.success) return fail('缺少 expectedVersion', 422)
+      const changed = versionConflict(task, parsed.data.expectedVersion)
+      if (changed !== null) return changed
       const pending = task.deliveries.at(-1)
       if (pending !== undefined && mockHasLivePublication(pending.id)) {
         return fail('视频正在发布、已排期或已发布，无法撤回交付', 409)
