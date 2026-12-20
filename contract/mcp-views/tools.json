@@ -439,10 +439,27 @@
             }
           ],
           "title": "Next Cursor"
+        },
+        "offset": {
+          "title": "Offset",
+          "type": "integer"
+        },
+        "previous_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Cursor"
         }
       },
       "required": [
         "drafts",
+        "offset",
+        "previous_cursor",
         "next_cursor",
         "can_write",
         "generated_at"
@@ -1212,6 +1229,21 @@
           ],
           "title": "Next Cursor"
         },
+        "offset": {
+          "title": "Offset",
+          "type": "integer"
+        },
+        "previous_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Cursor"
+        },
         "tasks": {
           "items": {
             "$ref": "#/$defs/TaskRowView"
@@ -1223,6 +1255,8 @@
       "required": [
         "account",
         "tasks",
+        "offset",
+        "previous_cursor",
         "next_cursor",
         "generated_at"
       ],

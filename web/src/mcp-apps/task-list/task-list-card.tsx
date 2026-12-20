@@ -61,41 +61,37 @@ const SOURCE: CardSource<TaskListView> = {
 }
 
 /**
- * 走过的一页：取它用的游标（第一页为 null），以及它之前已经翻过的条数；出卡调用自带游标时不知道前面有多少条，
- * 条数为 null，范围就不写。
+ * 卡片上正在看的一页：筛选、取本页用的游标（第一页为 null），以及视图给的位置（本页之前的条数、上一页与下一页的
+ * 游标）与本页的单。
  */
-type Stop = { cursor: string | null; offset: number | null }
-
-/** 卡片上正在看的一页：筛选、从第一页走到这一页的各页（最后一项是本页）、本页的单与下一页的游标。 */
 type Page = {
   status: StatusFilter
-  trail: readonly Stop[]
-  tasks: TaskRow[]
+  cursor: string | null
+  offset: number
+  previous: string | null
   next: string | null
+  tasks: TaskRow[]
 }
 
-const FIRST: Stop = { cursor: null, offset: 0 }
+const pageOf = (status: StatusFilter, cursor: string | null, view: TaskListView): Page => ({
+  cursor,
+  next: view.next_cursor,
+  offset: view.offset,
+  previous: view.previous_cursor,
+  status,
+  tasks: view.tasks,
+})
 
 /**
  * 需求查询卡：按六种状态筛选已提交的需求单，标题旁翻页，行内展开详情与验收。
- * 出卡调用带了游标时，那一页就是卡片上的第一页。
+ * 出卡调用带了游标时，照视图给的位置显示范围，也能往前翻。
  */
 export function TaskListCard() {
   const card = useCard(SOURCE)
   const { cursor = null, limit, status = 'all' } = inputOf(card.input)
   return (
     <CardShell card={card} title="我的需求">
-      {(view) => (
-        <TaskListBoard
-          initial={{
-            next: view.next_cursor,
-            status,
-            tasks: view.tasks,
-            trail: [{ cursor, offset: cursor === null ? 0 : null }],
-          }}
-          limit={limit}
-        />
-      )}
+      {(view) => <TaskListBoard initial={pageOf(status, cursor, view)} limit={limit} />}
     </CardShell>
   )
 }
@@ -118,37 +114,32 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
   // 连着查询时只认最后一次的结果
   const latestRef = useRef(0)
 
-  const fetchPage = (status: StatusFilter, trail: readonly Stop[]) =>
+  const fetchPage = (status: StatusFilter, cursor: string | null) =>
     callCardTool(
       app,
       'app_list_video_tasks_view',
-      listArgs(status, (trail.at(-1) ?? FIRST).cursor, limit),
+      listArgs(status, cursor, limit),
       taskListViewSchema,
     )
 
   /**
-   * 取 `trail` 的最后一页；它空了而前面还有页时退回上一页，直到有内容或回到第一页。成功后筛选项、本页与游标一起换上，
-   * 已不在本页的展开行收起；失败时都保持原样。被后来的查询取代时什么都不换。
+   * 用 `cursor` 取一页；它空了而前面还有（`offset` 大于 0）时退回上一页，直到有内容或回到第一页。成功后筛选项、
+   * 本页与位置一起换上，已不在本页的展开行收起；失败时都保持原样。被后来的查询取代时什么都不换。
    */
-  const load = async (status: StatusFilter, trail: readonly Stop[]): Promise<Loaded> => {
+  const load = async (status: StatusFilter, cursor: string | null): Promise<Loaded> => {
     const request = ++latestRef.current
     setLoading(true)
-    let stops = trail
-    let result = await fetchPage(status, stops)
-    while (result.ok && result.data.tasks.length === 0 && stops.length > 1) {
+    let used = cursor
+    let result = await fetchPage(status, used)
+    while (result.ok && result.data.tasks.length === 0 && result.data.offset > 0) {
       if (request !== latestRef.current) return { kind: 'superseded' }
-      stops = stops.slice(0, -1)
-      result = await fetchPage(status, stops)
+      used = result.data.previous_cursor
+      result = await fetchPage(status, used)
     }
     if (request !== latestRef.current) return { kind: 'superseded' }
     setLoading(false)
     if (!result.ok) return { kind: 'failed', message: result.message }
-    const shown: Page = {
-      next: result.data.next_cursor,
-      status,
-      tasks: result.data.tasks,
-      trail: stops,
-    }
+    const shown = pageOf(status, used, result.data)
     pageRef.current = shown
     setPage(shown)
     setExpanded((open) => (shown.tasks.some((task) => task.number === open) ? open : null))
@@ -156,10 +147,10 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
   }
 
   /** 切换筛选或翻页：成功后收起展开的行，失败时显示那句话；上一次处理的结果说明不再留着。 */
-  const go = async (status: StatusFilter, trail: readonly Stop[]) => {
+  const go = async (status: StatusFilter, cursor: string | null) => {
     setFailure(null)
     setHandled(null)
-    const loaded = await load(status, trail)
+    const loaded = await load(status, cursor)
     if (loaded.kind === 'done') setExpanded(null)
     if (loaded.kind === 'failed') setFailure(loaded.message)
   }
@@ -168,13 +159,12 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
   const reread = async (number: number, text: string) => {
     setFailure(null)
     setHandled({ number, stale: false, text })
-    const { status, trail } = pageRef.current
-    const loaded = await load(status, trail)
+    const { cursor, status } = pageRef.current
+    const loaded = await load(status, cursor)
     if (loaded.kind === 'failed') setHandled({ number, stale: true, text })
   }
 
-  const { next, status, tasks, trail } = page
-  const here = trail.at(-1) ?? FIRST
+  const { next, offset, previous, status, tasks } = page
   // 处理过的单离开了本页才写结果说明；还在本页时行上与展开的详情已经说明了
   const outcome =
     handled === null
@@ -192,14 +182,11 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
             count={tasks.length}
             disabled={loading}
             hasNext={next !== null}
-            hasPrevious={trail.length > 1}
-            offset={here.offset}
+            offset={offset}
             onNext={() => {
-              if (next === null) return
-              const offset = here.offset === null ? null : here.offset + tasks.length
-              void go(status, [...trail, { cursor: next, offset }])
+              if (next !== null) void go(status, next)
             }}
-            onPrevious={() => void go(status, trail.slice(0, -1))}
+            onPrevious={() => void go(status, previous)}
           />
         }
         title="我的需求"
@@ -210,7 +197,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
           onValueChange={(value) => {
             const picked = STATUS_FILTERS.find((each) => each === value)
             if (picked === undefined || loading) return
-            void go(picked, [FIRST])
+            void go(picked, null)
           }}
           type="single"
           value={status}

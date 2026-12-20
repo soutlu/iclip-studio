@@ -11,6 +11,10 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import CatalogStyleSection
+from iclip.domains.publishing.infra_sql import published_delivery_ids
+from iclip.domains.tasks.infra_sql import SqlTaskRepository
+from iclip.domains.tasks.repository import TaskCursor, TaskFilter
+from iclip.domains.tasks.schemas import TaskScope, TaskSort
 from tests.helpers.app import make_runtime_config
 from tests.helpers.catalog import CATALOG_STYLE_URL, FakeCatalogStyle, style_found
 from tests.helpers.runtime_backed import build_backed_app
@@ -401,6 +405,28 @@ async def test_each_sort_pages_to_the_end_without_gaps_or_repeats(board: Board) 
         for limit in (1, 2, 3):
             walked = await _walk(carol, limit=limit, scope=scope, sort=sort)
             assert [named[task_id] for task_id in walked] == names, (scope, sort, limit)
+
+
+async def test_position_of_each_cursor_holds_under_the_other_sorts(
+    board: Board, engine: AsyncEngine
+) -> None:
+    carol = board.people.creator
+    # 草稿箱里有没填日期与同一天的草稿，覆盖按期望交付日排时的空值与同日
+    for deadline in (future(3), None, future(3), future(9)):
+        await drafted(carol, deadline=None if deadline is None else deadline.isoformat())
+    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    viewer = uuid.UUID(board.people.creator_id)
+    sorts: tuple[tuple[TaskScope, TaskSort], ...] = (("all", "old"), ("drafts", "due"))
+    for scope, sort in sorts:
+        where = TaskFilter(scope=scope)
+        rows = await repo.list(viewer, where, sort=sort, after=None, limit=50)
+        cursors = [TaskCursor(sort=sort, deadline=row.deadline, number=row.number) for row in rows]
+        assert len(cursors) == 5, scope
+        for index, at in enumerate(cursors):
+            for limit in (1, 2):
+                found = await repo.position(viewer, where, at=at, limit=limit)
+                expected = None if index < limit else cursors[index - limit]
+                assert (found.offset, found.previous) == (index + 1, expected), (sort, index, limit)
 
 
 async def test_cursor_must_match_sort_and_be_well_formed(board: Board) -> None:

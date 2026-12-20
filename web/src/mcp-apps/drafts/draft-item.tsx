@@ -203,7 +203,7 @@ export function SubmittedRow({ draft }: { draft: DraftView }) {
         </span>
         <span className="text-label text-on-surface-muted tabular-nums">#{draft.number}</span>
       </span>
-      <TaskStatusTag stage={draft.stage} />
+      <TaskStatusTag label={draft.stage_label} stage={draft.stage} />
     </li>
   )
 }

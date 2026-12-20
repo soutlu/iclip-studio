@@ -26,7 +26,7 @@ const sampleRow = (number: number): ListRow => {
   return found
 }
 
-/** 样例里的几行：待认领、进行中、已交付、已撤回、五款。 */
+/** 样例里的几行：待认领、进行中、待验收、已撤回、五款。 */
 export const SUBMITTED = sampleRow(1112)
 export const PRODUCING = sampleRow(1111)
 export const DELIVERED = sampleRow(1108)
@@ -42,33 +42,40 @@ export const rowOf = (number: number, from: ListRow = SUBMITTED): ListRow => ({
   title: from.title?.replace(`_${from.number}_`, `_${number}_`) ?? null,
 })
 
-export const listResult = (tasks: ListRow[], next: string | null = null) =>
-  textResult({
-    account: LIST.account,
-    generated_at: new Date().toISOString(),
-    next_cursor: next,
-    tasks,
-  })
+/** 一页的位置，同视图：本页之前的条数、上一页与下一页的游标；不给的按第一页、没有下一页。 */
+export type Position = { offset?: number; previous?: string | null; next?: string | null }
 
-type OpenOptions = Omit<Parameters<typeof openCard>[1], 'card' | 'toolInput' | 'toolResult'> & {
-  input?: Record<string, unknown>
-  tasks: ListRow[]
-  next?: string | null
-}
+const listView = (tasks: ListRow[], { next = null, offset = 0, previous = null }: Position) => ({
+  account: LIST.account,
+  generated_at: new Date().toISOString(),
+  next_cursor: next,
+  offset,
+  previous_cursor: previous,
+  tasks,
+})
+
+export const listResult = (tasks: ListRow[], position: Position = {}) =>
+  textResult(listView(tasks, position))
+
+type OpenOptions = Omit<Parameters<typeof openCard>[1], 'card' | 'toolInput' | 'toolResult'> &
+  Position & {
+    input?: Record<string, unknown>
+    tasks: ListRow[]
+  }
 
 /** 带着这一页的新鲜视图出查询卡。 */
 export const openList = (
   page: Page,
-  { input = { status: 'all' }, next = null, tasks, ...options }: OpenOptions,
+  { input = { status: 'all' }, next, offset, previous, tasks, ...options }: OpenOptions,
 ) => {
-  const view = { account: LIST.account, generated_at: new Date().toISOString(), next_cursor: next }
+  const view = listView(tasks, { next, offset, previous })
   return openCard(page, {
     ...options,
     card: 'task-list',
     toolInput: input,
     toolResult: textResult(
-      { account: LIST.account, next_cursor: next, tasks },
-      { view: { ...view, tasks } },
+      { account: view.account, next_cursor: view.next_cursor, tasks },
+      { view },
     ),
   })
 }

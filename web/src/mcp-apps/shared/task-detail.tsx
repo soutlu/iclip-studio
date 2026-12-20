@@ -276,7 +276,7 @@ function DetailHead({ locked, onPick, shown, versions, view }: DetailHeadProps) 
       </div>
       <div className="flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-between">
         {shown === null ? (
-          <TaskStatusTag stage={view.stage} />
+          <TaskStatusTag label={view.stage_label} stage={view.stage} />
         ) : (
           <VersionState locked={locked} onPick={onPick} shown={shown} versions={versions} />
         )}

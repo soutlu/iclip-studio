@@ -146,7 +146,7 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
             ]
             assert rows == [
                 (withdrawn["number"], "withdrawn", "已撤回", None),
-                (done["number"], "delivered", "已交付", 1),
+                (done["number"], "delivered", "待验收", 1),
                 (in_progress["number"], "producing", "进行中", None),
                 (queued["number"], "submitted", "待认领", None),
             ]

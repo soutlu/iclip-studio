@@ -14,7 +14,7 @@ from pydantic import Field
 from iclip.common.errors import ValidationFailed
 from iclip.domains.mcp_endpoint.app_tools import register_app_tools
 from iclip.domains.mcp_endpoint.calls import Caller, answer, success
-from iclip.domains.mcp_endpoint.reads import DisplayNames, TaskReads
+from iclip.domains.mcp_endpoint.reads import DisplayNames, FoundDrafts, TaskReads
 from iclip.domains.mcp_endpoint.resources import (
     DRAFTS_CARD,
     TASK_LIST_CARD,
@@ -76,7 +76,7 @@ _INSTRUCTIONS: Final = """本服务由 AI设计中心-视频制作部提供，�
 
 3. 草稿的查看、修改与提交：使用 get_video_task_drafts 查看尚未提交的草稿；使用 update_video_task_draft 修改草稿，只传需要变更的字段；使用 delete_video_task_draft 删除用户明确要求移除的草稿。经用户核对并明确确认后，再调用 submit_video_task_drafts 正式提交至视频制作部待认领。
 
-4. 正式需求单的查询与验收：已提交的需求单使用 list_video_tasks 查询列表及制作进度，使用 get_video_task 按编号查看单张详情及历次交付记录，这两个工具不含草稿。已交付的需求单经用户确认后，使用 accept_video_task 验收通过，或使用 request_video_task_changes 提交修改意见。
+4. 正式需求单的查询与验收：已提交的需求单使用 list_video_tasks 查询列表及制作进度，使用 get_video_task 按编号查看单张详情及历次交付记录，这两个工具不含草稿。待验收的需求单经用户确认后，使用 accept_video_task 验收通过，或使用 request_video_task_changes 提交修改意见。
 
 5. 交付版本：验收和提修改意见使用用户实际查看过的交付版本号。提示交付内容已更新时，重新查询并等待用户确认，不自动操作其他版本。
 
@@ -143,7 +143,7 @@ def build_mcp_server(
             if problems:
                 raise TaskBatchRefused.not_created(problems)
             created = await tasks.create_drafts(principal, parsed)
-            facts, view = await reads.shown_drafts(principal, created, None)
+            facts, view = await reads.shown_drafts(principal, FoundDrafts(created))
             return success(
                 DraftsCreated(drafts=[draft_created(task, facts) for task in created]), view=view
             )
@@ -174,7 +174,7 @@ def build_mcp_server(
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
             found = await reads.drafts(principal, numbers, cursor)
-            facts, view = await reads.shown_drafts(principal, found.tasks, found.next_cursor)
+            facts, view = await reads.shown_drafts(principal, found)
             return success(
                 DraftsOut(
                     drafts=[draft_out(task, facts) for task in found.tasks],
@@ -196,14 +196,14 @@ def build_mcp_server(
 
         参数：
         - status：按主状态筛选，默认 all。可选 all（全部）、submitted（待认领）、producing（进行中，含待修改、
-          待重交）、delivered（已交付）、accepted（已验收，含已发布）、withdrawn（已撤回）。
+          待重交）、delivered（待验收）、accepted（已验收，含已发布）、withdrawn（已撤回）。
         - cursor：翻页游标，传上一页返回的 next_cursor；不传从第一页开始。
         - limit：每页条数，1～50，默认 20。
 
         返回当前账号的显示名（account）、需求单列表（tasks）与下一页游标（next_cursor，没有下一页为空）。每张
         有编号（number）、标题（title）、主状态（status）、细分状态（stage）及其中文（stage_label：待认领、
-        进行中、待修改、待重交、已交付、已验收、已发布、已撤回）、期望交付日（deadline）、待验收的交付版本号
-        （version，只在已交付时有）与提交时间（submitted_at）。"""
+        进行中、待修改、待重交、待验收、已验收、已发布、已撤回）、期望交付日（deadline）、待验收的交付版本号
+        （version，只在待验收时有）与提交时间（submitted_at）。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -233,7 +233,7 @@ def build_mcp_server(
         存下，查不到为空）、交付类型（delivery_type）、制作方式（production_method）、期望交付日（deadline）、
         需求描述（description）、国家（country）、平台（platform）、时长（duration_seconds，秒）、参考链接
         （reference_urls，TikTok 与 Instagram 的视频转存完成后是可直接下载的视频地址）、待验收的交付版本号
-        （version，只在已交付时有）；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号
+        （version，只在待验收时有）；各版交付（deliveries，按版本号从小到大，没交付过为空列表），每版有版本号
         （version）、交付时间（delivered_at）、交付链接（delivery_url，没填为空）、视频（video，没传视频为空）
         的文件名（file_name）、地址（url）、大小（size_bytes，字节）与时长（duration_ms，毫秒，没有记录为空）、
         结论（outcome：待验收、已验收、有修改意见、已撤回，没有结论为空）与修改意见（feedback，只在有修改意见
@@ -362,7 +362,7 @@ def build_mcp_server(
     async def accept_video_task(
         number: int, expected_version: int
     ) -> Annotated[CallToolResult, DeliveryResolved]:
-        """验收通过一张已交付需求单的待验收版本，验收后状态为「已验收」，不能撤销。仅在用户查看交付内容并
+        """验收通过一张待验收需求单的交付版本，验收后状态为「已验收」，不能撤销。仅在用户查看交付内容并
         明确确认验收通过后调用。
 
         参数：
@@ -385,7 +385,7 @@ def build_mcp_server(
     async def request_video_task_changes(
         number: int, expected_version: int, feedback: str
     ) -> Annotated[CallToolResult, DeliveryResolved]:
-        """对一张已交付需求单的待验收版本提修改意见，需求单回到「进行中」（细分状态「待修改」），由制作人修改
+        """对一张待验收需求单的交付版本提修改意见，需求单回到「进行中」（细分状态「待修改」），由制作人修改
         后重新交付。仅在用户确认修改意见后调用。
 
         参数：

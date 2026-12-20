@@ -27,6 +27,15 @@ class TaskCursor:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskPosition:
+    """一个游标在列表里的位置：``offset`` 是不在它之后的条数；``previous`` 是往前翻一页所用的游标，即第
+    ``offset − limit − 1`` 条（从 0 数），下标小于 0（上一页是第一页或没有上一页）时为 ``None``。"""
+
+    offset: int
+    previous: TaskCursor | None
+
+
+@dataclass(frozen=True, slots=True)
 class TaskFilter:
     """列表与筛选项共用的条件。品牌、CT、下单人、细分状态各自为多选：同一项内任一命中即可，不同项之间须同时
     满足；为空即不按该项筛。"""
@@ -164,6 +173,13 @@ class TaskRepository(Protocol):
         after: TaskCursor | None,
         limit: int,
     ) -> tuple[Task, ...]: ...
+
+    async def position(
+        self, viewer: uuid.UUID, where: TaskFilter, *, at: TaskCursor, limit: int
+    ) -> TaskPosition:
+        """``at`` 在同一筛选、按它的排序方式排的列表里的位置，每页 ``limit`` 条；口径见 ``TaskPosition``。
+        游标之后没有行时照样给出。"""
+        ...
 
     async def counts(self, viewer: uuid.UUID) -> TaskCounts: ...
 
@@ -326,6 +342,7 @@ __all__ = [
     "TaskCursor",
     "TaskFilter",
     "TaskFilterValues",
+    "TaskPosition",
     "TaskReferenceRepository",
     "TaskRepository",
     "TaskSubmission",

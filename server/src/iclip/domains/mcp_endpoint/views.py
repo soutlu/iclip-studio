@@ -97,6 +97,10 @@ class DraftView(TaskHead):
 
 class DraftsView(BaseModel):
     drafts: list[DraftView]
+    # 这一页之前的条数，第一页与按编号查询时是 0
+    offset: int
+    # 取上一页的游标；上一页是第一页、没有上一页或按编号查询时为 None
+    previous_cursor: str | None
     # 按编号查询时、没有下一页时为 None
     next_cursor: str | None
     # 当前账号能否修改、删除与提交草稿
@@ -121,6 +125,10 @@ class TaskRowView(TaskItem):
 class TaskListView(BaseModel):
     account: str
     tasks: list[TaskRowView]
+    # 这一页之前的条数，第一页是 0
+    offset: int
+    # 取上一页的游标；上一页是第一页或没有上一页时为 None
+    previous_cursor: str | None
     next_cursor: str | None
     generated_at: datetime
 
@@ -222,6 +230,8 @@ def drafts_view(
     facts: Mapping[str, ProductFacts],
     colors: _StyleColorsOf,
     *,
+    offset: int,
+    previous_cursor: str | None,
     next_cursor: str | None,
     can_write: bool,
     generated_at: datetime,
@@ -246,6 +256,8 @@ def drafts_view(
             )
             for task in found
         ],
+        offset=offset,
+        previous_cursor=previous_cursor,
         next_cursor=next_cursor,
         can_write=can_write,
         generated_at=generated_at,
@@ -267,9 +279,11 @@ def _latest_delivery_file_name(task: Task) -> str | None:
 def task_list_view(
     account: str,
     tasks: Sequence[Task],
-    next_cursor: str | None,
     names: Mapping[uuid.UUID, str],
     *,
+    offset: int,
+    previous_cursor: str | None,
+    next_cursor: str | None,
     generated_at: datetime,
 ) -> TaskListView:
     """一页已提交的单；``names`` 须含各单制作人的显示名。"""
@@ -291,6 +305,8 @@ def task_list_view(
             )
             for task in tasks
         ],
+        offset=offset,
+        previous_cursor=previous_cursor,
         next_cursor=next_cursor,
         generated_at=generated_at,
     )
