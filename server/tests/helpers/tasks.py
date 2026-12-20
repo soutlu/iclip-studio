@@ -63,7 +63,16 @@ async def submitted(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
     return task
 
 
+# 以调用方看到的待验收版本为条件的动作
+_VERSIONED = frozenset({"accept", "request-changes", "withdraw-delivery"})
+
+
 async def act(client: httpx.AsyncClient, task_id: str, action: str, **body: Any) -> dict[str, Any]:
+    """做一个动作并要求成功；交付版本上的动作没给 ``expectedVersion`` 时先读出当前待验收的版本号。"""
+
+    if action in _VERSIONED and "expectedVersion" not in body:
+        current = (await client.get(f"{URL}/{task_id}")).json()["task"]
+        body["expectedVersion"] = current["deliveries"][-1]["version"]
     response = await client.post(f"{URL}/{task_id}/{action}", json=body or None)
     assert response.status_code == 200, response.text
     return response.json()["task"]

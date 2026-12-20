@@ -18,6 +18,12 @@ from tests.helpers.tasks import URL, People, act, people_of, producing
 
 NOTHING = "请上传视频或填写交付链接"
 FEEDBACK = "背景换成白色，结尾加上品牌标志"
+# 交付版本上的动作以调用方看到的待验收版本为条件
+V1 = {"expectedVersion": 1}
+
+
+def _changes(feedback: str, version: int = 1) -> dict[str, Any]:
+    return {"expectedVersion": version, "feedback": feedback}
 
 
 @pytest.fixture
@@ -203,15 +209,15 @@ async def test_changes_requested_reopen_the_task_and_the_next_delivery_is_v2(
     await act(people.producer, task["id"], "deliver", video=await _video(people, bucket))
 
     for outsider in (people.producer, people.stranger):
-        refused = await _post(outsider, task["id"], "request-changes", {"feedback": FEEDBACK})
+        refused = await _post(outsider, task["id"], "request-changes", _changes(FEEDBACK))
         assert (refused.status_code, refused.json()["detail"]) == (
             403,
             "只有下单人可以提修改意见",
         )
     for blank in ("", "  \n "):
-        refused = await _post(people.creator, task["id"], "request-changes", {"feedback": blank})
+        refused = await _post(people.creator, task["id"], "request-changes", _changes(blank))
         assert (refused.status_code, refused.json()["detail"]) == (422, "请填写修改意见")
-    too_long = await _post(people.creator, task["id"], "request-changes", {"feedback": "改" * 2001})
+    too_long = await _post(people.creator, task["id"], "request-changes", _changes("改" * 2001))
     assert too_long.status_code == 422
 
     reopened = await act(people.creator, task["id"], "request-changes", feedback=f"  {FEEDBACK} ")
@@ -224,7 +230,7 @@ async def test_changes_requested_reopen_the_task_and_the_next_delivery_is_v2(
     )
     assert first["resolvedAt"] is not None
 
-    again = await _post(people.creator, task["id"], "request-changes", {"feedback": FEEDBACK})
+    again = await _post(people.creator, task["id"], "request-changes", _changes(FEEDBACK))
     assert (again.status_code, again.json()["detail"]) == (
         409,
         "只有已交付的需求单可以提修改意见",
@@ -248,7 +254,7 @@ async def test_an_accepted_task_is_final(people: People, bucket: MemoryObjectSto
     task = await producing(people.creator, people.producer)
     await act(people.producer, task["id"], "deliver", video=await _video(people, bucket))
     for outsider in (people.producer, people.stranger):
-        refused = await _post(outsider, task["id"], "accept")
+        refused = await _post(outsider, task["id"], "accept", V1)
         assert (refused.status_code, refused.json()["detail"]) == (403, "只有下单人可以验收")
 
     accepted = await act(people.creator, task["id"], "accept")
@@ -262,9 +268,9 @@ async def test_an_accepted_task_is_final(people: People, bucket: MemoryObjectSto
 
     attempts = [
         await _post(people.producer, task["id"], "deliver", {"deliveryUrl": "https://e.com/2"}),
-        await _post(people.producer, task["id"], "withdraw-delivery"),
-        await _post(people.creator, task["id"], "accept"),
-        await _post(people.creator, task["id"], "request-changes", {"feedback": FEEDBACK}),
+        await _post(people.producer, task["id"], "withdraw-delivery", V1),
+        await _post(people.creator, task["id"], "accept", V1),
+        await _post(people.creator, task["id"], "request-changes", _changes(FEEDBACK)),
     ]
     assert [response.status_code for response in attempts] == [409, 409, 409, 409]
     assert (await people.creator.get(f"{URL}/{task['id']}")).json()["task"] == accepted
@@ -317,6 +323,40 @@ async def test_events_show_each_version_and_its_outcome_newest_first(
     ]
     moments = [event["at"] for event in done["events"]]
     assert moments == sorted(moments, reverse=True)
+
+
+async def test_delivery_actions_apply_only_to_the_version_the_caller_saw(people: People) -> None:
+    task = await producing(people.creator, people.producer)
+    await act(people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/1")
+    await act(people.producer, task["id"], "withdraw-delivery", expectedVersion=1)
+    await act(people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/2")
+
+    # 页面停在第 1 版的人，其间制作人撤回并交付了第 2 版
+    stale = [
+        await _post(people.creator, task["id"], "accept", V1),
+        await _post(people.creator, task["id"], "request-changes", _changes(FEEDBACK)),
+        await _post(people.producer, task["id"], "withdraw-delivery", V1),
+    ]
+    for response in stale:
+        body = response.json()
+        assert (response.status_code, body["code"]) == (409, "task_delivery_changed")
+        assert "第 2 版" in body["detail"]
+    detail = (await people.creator.get(f"{URL}/{task['id']}")).json()["task"]
+    assert (detail["status"], [item["outcome"] for item in detail["deliveries"]]) == (
+        "delivered",
+        ["withdrawn", None],
+    )
+
+    reopened = await act(people.producer, task["id"], "withdraw-delivery", expectedVersion=2)
+    assert reopened["deliveries"][-1]["outcome"] == "withdrawn"
+    await act(people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/3")
+    sent_back = await act(
+        people.creator, task["id"], "request-changes", **_changes(FEEDBACK, version=3)
+    )
+    assert sent_back["deliveries"][-1]["outcome"] == "changes_requested"
+    await act(people.producer, task["id"], "deliver", deliveryUrl="https://drive.example.com/4")
+    done = await act(people.creator, task["id"], "accept", expectedVersion=4)
+    assert (done["status"], done["deliveries"][-1]["outcome"]) == ("accepted", "accepted")
 
 
 async def test_without_object_store_only_links_are_delivered(app: FastAPI, pg_url: str) -> None:

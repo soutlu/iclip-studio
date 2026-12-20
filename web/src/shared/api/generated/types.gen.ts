@@ -7023,6 +7023,18 @@ export type TaskDeliveryOut = {
 }
 
 /**
+ * TaskDeliveryVersionIn
+ *
+ * 验收或撤回交付：``expectedVersion`` 是调用方看到的待验收那一版的版本号。
+ */
+export type TaskDeliveryVersionIn = {
+  /**
+   * Expectedversion
+   */
+  expectedVersion: number
+}
+
+/**
  * TaskDeliveryVideoIn
  *
  * 这一版的视频：``uploadId`` 须是调用者本人上传的视频。
@@ -7068,50 +7080,6 @@ export type TaskDeliveryVideoOut = {
    * Url
    */
   url: string
-}
-
-/**
- * TaskDraftIn
- *
- * 需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。
- */
-export type TaskDraftIn = {
-  /**
-   * Country
-   */
-  country?: string
-  /**
-   * Deadline
-   */
-  deadline?: string | null
-  /**
-   * Deliverytype
-   */
-  deliveryType: 'finished_video' | 'raw_footage' | 'remix' | 're_edit'
-  /**
-   * Description
-   */
-  description?: string
-  /**
-   * Durationseconds
-   */
-  durationSeconds?: number | null
-  /**
-   * Platform
-   */
-  platform?: string | null
-  /**
-   * Productionmethod
-   */
-  productionMethod: 'ai' | 'live'
-  /**
-   * Products
-   */
-  products: Array<TaskProductIn>
-  /**
-   * Referenceurls
-   */
-  referenceUrls?: Array<string>
 }
 
 /**
@@ -7418,9 +7386,14 @@ export type TaskReferenceOut = {
 /**
  * TaskRequestChangesIn
  *
- * 修改意见：去掉首尾空白后不能为空，最长 2000 个字。
+ * 修改意见：去掉首尾空白后不能为空，最长 2000 个字；``expectedVersion`` 是调用方看到的待验收那一版的
+ * 版本号。
  */
 export type TaskRequestChangesIn = {
+  /**
+   * Expectedversion
+   */
+  expectedVersion: number
   /**
    * Feedback
    */
@@ -7451,6 +7424,54 @@ export type TaskRequesterOptionOut = {
    * Name
    */
   name: string
+}
+
+/**
+ * TaskSaveIn
+ *
+ * 整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。
+ */
+export type TaskSaveIn = {
+  /**
+   * Country
+   */
+  country?: string
+  /**
+   * Deadline
+   */
+  deadline?: string | null
+  /**
+   * Deliverytype
+   */
+  deliveryType: 'finished_video' | 'raw_footage' | 'remix' | 're_edit'
+  /**
+   * Description
+   */
+  description?: string
+  /**
+   * Durationseconds
+   */
+  durationSeconds?: number | null
+  /**
+   * Expectedupdatedat
+   */
+  expectedUpdatedAt: string
+  /**
+   * Platform
+   */
+  platform?: string | null
+  /**
+   * Productionmethod
+   */
+  productionMethod: 'ai' | 'live'
+  /**
+   * Products
+   */
+  products: Array<TaskProductIn>
+  /**
+   * Referenceurls
+   */
+  referenceUrls?: Array<string>
 }
 
 /**
@@ -15483,7 +15504,7 @@ export type GetTaskTasksTaskIdGetResponse =
   GetTaskTasksTaskIdGetResponses[keyof GetTaskTasksTaskIdGetResponses]
 
 export type SaveTaskTasksTaskIdPutData = {
-  body: TaskDraftIn
+  body: TaskSaveIn
   path: {
     /**
      * Task Id
@@ -15515,7 +15536,7 @@ export type SaveTaskTasksTaskIdPutResponse =
   SaveTaskTasksTaskIdPutResponses[keyof SaveTaskTasksTaskIdPutResponses]
 
 export type AcceptTaskTasksTaskIdAcceptPostData = {
-  body?: never
+  body: TaskDeliveryVersionIn
   path: {
     /**
      * Task Id
@@ -15811,7 +15832,7 @@ export type WithdrawTaskTasksTaskIdWithdrawPostResponse =
   WithdrawTaskTasksTaskIdWithdrawPostResponses[keyof WithdrawTaskTasksTaskIdWithdrawPostResponses]
 
 export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostData = {
-  body?: never
+  body: TaskDeliveryVersionIn
   path: {
     /**
      * Task Id

@@ -153,11 +153,13 @@ class TaskRepository(Protocol):
         task_id: uuid.UUID,
         *,
         creator: uuid.UUID,
+        expect_updated_at: datetime,
         draft: TaskDraft,
         now: datetime,
         fresh: NewReference,
     ) -> tuple[Task, frozenset[uuid.UUID]] | None:
-        """仍是 ``creator`` 的草稿时整体替换内容；参考项先锁住需求单再按 ``arrange_references`` 对应。
+        """仍是 ``creator`` 的草稿、且自 ``expect_updated_at`` 起没被改过时整体替换内容；参考项先锁住需求单
+        再按 ``arrange_references`` 对应。
 
         返回 ``(需求单, 新建的参考项 id)``。
         """

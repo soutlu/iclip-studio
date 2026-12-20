@@ -450,6 +450,35 @@ describe('继续编辑草稿', () => {
     })
   })
 
+  it('草稿已在别处保存过：保存被拒，填的内容留着并就地提示；再点保存以弹窗里的内容为准', async () => {
+    const draft = draftOf()
+    const sent = recordWrites()
+    const user = await setup(draft)
+    const editor = dialog('编辑草稿')
+    const description = within(editor).getByRole('textbox', { name: '需求描述' })
+    await user.clear(description)
+    await user.type(description, '改成实拍开场')
+    const stored = mockTasks.find((task) => task.id === draft.id)
+    if (stored === undefined) throw new Error('缺草稿')
+    // 别处保存过：更新时间带微秒，原样传回才对得上
+    const elsewhere = '2099-01-01T00:00:00.123456Z'
+    Object.assign(stored, { description: '别处改过的描述', updatedAt: elsewhere })
+
+    await saveDraft(user)
+    expect(await within(editor).findByRole('alert')).toHaveTextContent(
+      '草稿内容已在其他位置更新，请重新核对后保存',
+    )
+    expect(description).toHaveValue('改成实拍开场')
+    expect(stored.description).toBe('别处改过的描述')
+
+    await saveDraft(user)
+    await closed('编辑草稿')
+    expect(callsOf(sent)).toEqual([`PUT /api/tasks/${draft.id}`, `PUT /api/tasks/${draft.id}`])
+    expect(await bodyOf(sent, 0)).toMatchObject({ expectedUpdatedAt: draft.updatedAt })
+    expect(await bodyOf(sent, 1)).toMatchObject({ expectedUpdatedAt: elsewhere })
+    expect(stored.description).toBe('改成实拍开场')
+  })
+
   it('已存的颜色不在商品库里：提示重新选择；照样提交时后端拒并列出可选颜色，重选后能提交', async () => {
     const product = { brand: null, color: 'Red', coverUrl: null, ct: null, imageUrls: [] }
     const draft = draftOf({ products: [{ ...product, styleNo: 'SDKB2307W' }] })

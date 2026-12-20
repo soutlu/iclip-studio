@@ -20,7 +20,7 @@ import {
   zTaskListOut,
   type zTaskCreateIn,
   type zTaskDeliverIn,
-  type zTaskDraftIn,
+  type zTaskSaveIn,
 } from '@/shared/api/generated/zod.gen'
 import { refreshPublications, type Publication } from '@/shared/publications'
 
@@ -32,7 +32,8 @@ export type TaskPage = z.output<typeof zTaskListOut>
 export type TaskCounts = z.output<typeof zTaskCountsOut>
 export type TaskFilterOptions = z.output<typeof zTaskFilterOptionsOut>
 export type TaskCreateIn = z.input<typeof zTaskCreateIn>
-export type TaskDraftIn = z.input<typeof zTaskDraftIn>
+/** 需求单的全部内容，建单与整体保存草稿共用。 */
+export type TaskDraftIn = Omit<z.input<typeof zTaskSaveIn>, 'expectedUpdatedAt'>
 
 const listQuery = zListTasksTasksGetQuery.shape
 
@@ -210,6 +211,25 @@ export const useTaskFilterOptions = (
 export const isTaskMissing = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 404
 
+/**
+ * 草稿保存被拒：草稿在调用方读取之后已在别处保存过（`409 task_draft_changed`），重新读取后再保存。
+ */
+export const isTaskDraftChanged = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  error.status === 409 &&
+  typeof error.body === 'object' &&
+  error.body !== null &&
+  'code' in error.body &&
+  error.body.code === 'task_draft_changed'
+
+/** 读一张单的最新内容。 */
+export const fetchTask = (taskId: string, signal?: AbortSignal) =>
+  apiFetch(taskPath(taskId), taskSchema, {
+    cache: 'no-store',
+    fallbackErrorMessage: '读取需求单失败',
+    signal: signal ?? null,
+  })
+
 // 参考视频在后台转存时，展开的单隔这么久重读一次
 const REFERENCE_POLL_MS = 3000
 
@@ -221,12 +241,7 @@ export const useTask = (taskId: string | null, placeholder?: Task) =>
   useQuery({
     enabled: taskId !== null,
     ...(placeholder === undefined ? {} : { placeholderData: placeholder }),
-    queryFn: ({ signal }) =>
-      apiFetch(taskPath(taskId ?? ''), taskSchema, {
-        cache: 'no-store',
-        fallbackErrorMessage: '读取需求单失败',
-        signal,
-      }),
+    queryFn: ({ signal }) => fetchTask(taskId ?? '', signal),
     queryKey: tasksQueryKeys.detail(taskId ?? ''),
     refetchInterval: ({ state }) =>
       state.data?.references.some((item) => item.status === 'pending') === true
@@ -332,14 +347,26 @@ export const useTasksFollowPublications = (
 export const useCreateTask = () =>
   useTaskMutation((body: TaskCreateIn) => post('/tasks', '新建需求单失败', body))
 
-/** 下单人整体替换草稿内容。 */
+/**
+ * 下单人整体替换草稿内容。`expectedUpdatedAt` 是上次读到或保存后答复里这张单的 `updatedAt`，原样传回、
+ * 不经 `Date` 转换（`Date` 只到毫秒）；草稿此后已在别处保存过时被拒，见 `isTaskDraftChanged`。
+ */
 export const useSaveTaskDraft = () =>
-  useTaskMutation(({ taskId, body }: { taskId: string; body: TaskDraftIn }) =>
-    apiFetch(taskPath(taskId), taskSchema, {
+  useTaskMutation(
+    ({
       body,
-      fallbackErrorMessage: '保存草稿失败',
-      method: 'PUT',
-    }),
+      expectedUpdatedAt,
+      taskId,
+    }: {
+      taskId: string
+      body: TaskDraftIn
+      expectedUpdatedAt: string
+    }) =>
+      apiFetch(taskPath(taskId), taskSchema, {
+        body: { ...body, expectedUpdatedAt },
+        fallbackErrorMessage: '保存草稿失败',
+        method: 'PUT',
+      }),
   )
 
 export const useDeleteTaskDraft = () => {
@@ -370,23 +397,36 @@ export const useDeliverTask = () =>
     post(`${taskPath(taskId)}/deliver`, '交付失败', body),
   )
 
-/** 下单人验收待验收的那一版：已交付 → 已验收（终态）。 */
-export const useAcceptTask = () =>
-  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/accept`, '验收失败'))
+/**
+ * 交付版本上的动作（验收、提修改意见、撤回交付）都带 `expectedVersion`：调用方看到的待验收版本号。
+ * 待验收的已换成别的版本时后端拒绝，答复说明现在是第几版。
+ */
+type DeliveryVersion = { taskId: string; expectedVersion: number }
 
-/** 下单人对待验收的那一版提修改意见：已交付 → 进行中，制作人再交付即下一版。 */
+/** 下单人验收第 `expectedVersion` 版：已交付 → 已验收（终态）。 */
+export const useAcceptTask = () =>
+  useTaskMutation(({ expectedVersion, taskId }: DeliveryVersion) =>
+    post(`${taskPath(taskId)}/accept`, '验收失败', { expectedVersion }),
+  )
+
+/** 下单人对第 `expectedVersion` 版提修改意见：已交付 → 进行中，制作人再交付即下一版。 */
 export const useRequestTaskChanges = () =>
-  useTaskMutation(({ taskId, feedback }: { taskId: string; feedback: string }) =>
-    post(`${taskPath(taskId)}/request-changes`, '提交修改意见失败', { feedback }),
+  useTaskMutation(({ expectedVersion, feedback, taskId }: DeliveryVersion & { feedback: string }) =>
+    post(`${taskPath(taskId)}/request-changes`, '提交修改意见失败', {
+      expectedVersion,
+      feedback,
+    }),
   )
 
 /** 下单人撤回待认领的单。 */
 export const useWithdrawTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
 
-/** 制作人撤回交付：已交付 → 进行中，待验收的那一版标为已撤回。 */
+/** 制作人撤回第 `expectedVersion` 版：已交付 → 进行中，这一版标为已撤回。 */
 export const useWithdrawTaskDelivery = () =>
-  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败'))
+  useTaskMutation(({ expectedVersion, taskId }: DeliveryVersion) =>
+    post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败', { expectedVersion }),
+  )
 
 /** 制作人放弃认领：进行中 → 待认领，制作人清空，已挂的对话保留。 */
 export const useUnclaimTask = () =>

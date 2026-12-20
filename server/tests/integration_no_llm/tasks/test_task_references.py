@@ -195,7 +195,12 @@ async def read(client: httpx.AsyncClient, task_id: str) -> dict[str, Any]:
 
 
 async def save(client: httpx.AsyncClient, task_id: str, urls: list[str]) -> dict[str, Any]:
-    response = await client.put(f"{URL}/{task_id}", json=draft_body(referenceUrls=urls))
+    """以此刻读到的更新时间为条件整体保存草稿。"""
+
+    updated_at = (await read(client, task_id))["updatedAt"]
+    response = await client.put(
+        f"{URL}/{task_id}", json={**draft_body(referenceUrls=urls), "expectedUpdatedAt": updated_at}
+    )
     assert response.status_code == 200, response.text
     return response.json()["task"]
 

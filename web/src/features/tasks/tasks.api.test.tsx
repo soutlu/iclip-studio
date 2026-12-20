@@ -58,9 +58,12 @@ function Harness() {
   const requestChanges = useRequestTaskChanges()
   const accept = useAcceptTask()
   const images = useReplaceTaskProductImages()
+  // 按详情里读到的这张单带保存条件与待验收的版本号
+  const updatedAt = detail.data?.updatedAt ?? ''
+  const version = { expectedVersion: detail.data?.deliveries.at(-1)?.version ?? 0, taskId: A }
   const actions: Record<string, () => Promise<unknown>> = {
     建草稿A: () => create.mutateAsync({ ...body({ products: [{ styleNo: 'x1' }] }), id: A }),
-    补全A: () => save.mutateAsync({ body: body(), taskId: A }),
+    补全A: () => save.mutateAsync({ body: body(), expectedUpdatedAt: updatedAt, taskId: A }),
     提交A: () => submit.mutateAsync(A),
     认领A: () => claim.mutateAsync(A),
     换第4款图A: () => images.mutateAsync({ imageUrls: [], position: 3, taskId: A }),
@@ -71,9 +74,9 @@ function Harness() {
         body: { deliveryUrl: 'https://drive.example.com/1', video: null },
         taskId: A,
       }),
-    撤回交付A: () => withdrawDelivery.mutateAsync(A),
-    提意见A: () => requestChanges.mutateAsync({ feedback: '换个背景', taskId: A }),
-    验收A: () => accept.mutateAsync(A),
+    撤回交付A: () => withdrawDelivery.mutateAsync(version),
+    提意见A: () => requestChanges.mutateAsync({ ...version, feedback: '换个背景' }),
+    验收A: () => accept.mutateAsync(version),
     建并提交B: () => create.mutateAsync({ ...body(), id: B, submit: true }),
     撤回B: () => withdraw.mutateAsync(B),
     删除B: () => remove.mutateAsync(B),

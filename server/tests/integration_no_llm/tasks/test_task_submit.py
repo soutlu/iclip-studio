@@ -384,6 +384,7 @@ async def test_draft_images_save_with_the_form_and_freeze_for_the_creator(
             "productionMethod": "live",
             "description": "换了图",
             "deadline": draft["deadline"],
+            "expectedUpdatedAt": draft["updatedAt"],
         },
     )
     assert saved.status_code == 200, saved.text

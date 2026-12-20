@@ -28,7 +28,14 @@ import {
   type TaskForm,
 } from '../task-form'
 import { taskTitlePreview } from '../task-title'
-import { useCreateTask, useSaveTaskDraft, useSubmitTask, type Task } from '../tasks.api'
+import {
+  fetchTask,
+  isTaskDraftChanged,
+  useCreateTask,
+  useSaveTaskDraft,
+  useSubmitTask,
+  type Task,
+} from '../tasks.api'
 import { TaskEditorFields } from './task-editor-fields'
 import { TaskProductsEditor } from './task-products-editor'
 import { uploadReferences } from './reference-upload'
@@ -77,7 +84,8 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
         : emptyTaskForm(),
   )
   const [taskId] = useState(() => draft?.id ?? mintUuid())
-  // 存过一次（建单成功或本来就是草稿）之后一律整体替换：同一个 id 再建单只会拿回原草稿，不会更新内容
+  // 存过一次（建单成功或本来就是草稿）之后一律整体替换：同一个 id 再建单只会拿回原草稿，不会更新内容。
+  // 整体替换以它的 updatedAt 为条件，后台刷新不换它
   const [saved, setSaved] = useState<Task | null>(draft ?? null)
   const [attempt, setAttempt] = useState<SaveMode | null>(null)
   const [pending, setPending] = useState<SaveMode | null>(null)
@@ -157,13 +165,21 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
       setSaved(
         saved === null
           ? await create.mutateAsync({ ...body, id: taskId })
-          : await update.mutateAsync({ body, taskId }),
+          : await update.mutateAsync({ body, expectedUpdatedAt: saved.updatedAt, taskId }),
       )
       if (mode === 'submit') await submit.mutateAsync(taskId)
       toast.success(mode === 'submit' ? '已提交需求' : '已保存草稿')
       onDone()
     } catch (cause) {
       setFailure(errorMessageOf(cause, mode === 'submit' ? '提交需求单失败' : '保存草稿失败'))
+      // 草稿已在别处保存过：只换成最新的保存依据、不动表单，核对后再保存即以表单内容为准
+      if (isTaskDraftChanged(cause)) {
+        try {
+          setSaved(await fetchTask(taskId))
+        } catch (reread) {
+          setFailure(errorMessageOf(reread, '读取需求单失败'))
+        }
+      }
     } finally {
       setPending(null)
     }
