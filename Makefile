@@ -26,15 +26,9 @@ setup: runtime
 	cd render && pnpm install
 
 # 启动后端（7788）与运行时（7790），Ctrl-C 一并停止。
-# 运行时启动期会向后端核对插件服务，故须等待后端 /healthz 就绪（最长 60 秒，超时连同后端监督进程一并退出）。
 # 两者共用后端虚拟环境（dev 依赖组已可编辑安装 runtime/ 与 plugins/video/），各自按源码目录热重载。
 dev:
-	@trap 'kill 0' INT TERM EXIT; \
-	(cd server && uv run --env-file ../.env python -m iclip.main --config configs/config.yaml --reload --reload-dir src --reload-dir ../plugins/video/src) & \
-	for _ in $$(seq 1 60); do curl -sf http://localhost:7788/healthz >/dev/null && break; sleep 1; done; \
-	curl -sf http://localhost:7788/healthz >/dev/null || { echo '后端 60 秒内没能通过 /healthz，往上翻它打出来的报错' >&2; exit 1; }; \
-	(cd server && uv run --env-file ../.env python -m agent_runtime.main --config configs/runtime.yaml --reload --reload-dir ../runtime/src --reload-dir ../plugins/video/src) & \
-	wait
+	@cd server && exec uv run --env-file ../.env python -m scripts.dev
 
 up:
 	bash scripts/dev-up.sh
