@@ -11,6 +11,7 @@ import {
 } from '@/features/tasks/task-form'
 import { Button, IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
+import { colorDisplayName } from '@/shared/style-images/color-name'
 import { Input } from '@/shared/ui/field'
 import { ColorSwatch } from '../shared/product-groups'
 import { brandLine } from '../shared/task-format'
@@ -198,7 +199,7 @@ function ColorPicker({ choices, error, label, onChange, onRetry, value }: ColorP
             {option.image_url === '' ? null : (
               <ColorSwatch className="size-5" url={option.image_url} />
             )}
-            {option.color}
+            {colorDisplayName(option.color)}
           </FilterChip>
         ))}
         <FilterChip value={ANY_COLOR}>{ANY_COLOR}</FilterChip>

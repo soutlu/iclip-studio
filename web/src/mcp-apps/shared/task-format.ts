@@ -15,6 +15,15 @@ export const countryLabel = (code: string): string => TASK_COUNTRIES[code] ?? co
 export const durationLabel = (seconds: number | null): string | null =>
   seconds === null ? null : `${seconds} 秒`
 
+/** 列表行上交付内容的第二行「制作方式 · 时长」，没填时长时只有制作方式。 */
+export const briefLine = (task: {
+  production_method: string
+  duration_seconds: number | null
+}): string =>
+  [task.production_method, durationLabel(task.duration_seconds)]
+    .filter((part) => part !== null)
+    .join(' · ')
+
 /** 验收通过或提修改意见成功后的说法。 */
 export const RESOLVED_TEXT = {
   accept: '已验收通过',

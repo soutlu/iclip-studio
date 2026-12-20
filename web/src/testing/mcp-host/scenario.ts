@@ -3,6 +3,9 @@
 
 export type CardName = 'drafts' | 'task-list' | 'task-review'
 
+/** 草稿卡的三种出卡调用：新建（`create_video_task_drafts`）、按编号核对、列出全部（`get_video_task_drafts`）。 */
+export type DraftsEntry = 'create' | 'check' | 'list'
+
 /** 一次工具调用的结果，形状同 MCP 的 CallToolResult。 */
 export type ToolResultJson = {
   content: { type: 'text'; text: string }[]
@@ -21,6 +24,8 @@ export type HostScenario = {
   openLinks: boolean
   /** 模型上下文：宿主声明并接受、声明但每次都拒绝、不声明。 */
   modelContext: 'accept' | 'reject' | 'absent'
+  /** 草稿卡按哪种入口出卡（取对应的样例出卡调用）；直接给了 `toolInput` 与 `toolResult` 时不看它。 */
+  entry: DraftsEntry
   /** 出卡的那次工具调用：参数与结果。 */
   toolInput: Record<string, unknown>
   toolResult: ToolResultJson

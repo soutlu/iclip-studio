@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { TaskStatusTag } from '@/features/tasks/components/task-status-tag'
 import { momentShortLabel } from '@/features/tasks/task-dates'
 import { DeliveryStatusTag } from '@/shared/deliveries'
 import { Icon } from '@/shared/icons'
@@ -12,6 +11,7 @@ import { LinkText } from './link-text'
 import { DeliveryVideo } from './media'
 import { changesRequestedLine, deliveryAcceptedLine } from './model-context'
 import { ProductGroups } from './product-groups'
+import { StageTag } from './stage-tag'
 import { ReferenceList, type Spec, SpecGrid, TaskDescription, TaskProgress } from './task-facts'
 import {
   deadlineLabel,
@@ -276,7 +276,7 @@ function DetailHead({ locked, onPick, shown, versions, view }: DetailHeadProps) 
       </div>
       <div className="flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-between">
         {shown === null ? (
-          <TaskStatusTag label={view.stage_label} stage={view.stage} />
+          <StageTag label={view.stage_label} stage={view.stage} />
         ) : (
           <VersionState locked={locked} onPick={onPick} shown={shown} versions={versions} />
         )}
