@@ -240,7 +240,7 @@ describe('新建需求单弹窗', () => {
     expect(within(dialog()).queryByText('自动标题')).toBeNull()
     await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
 
-    expect(await within(dialog()).findByText('DREAM PAIRS · Dream Pairs Comfort')).toBeVisible()
+    expect(await within(dialog()).findByText('DREAM PAIRS · DPC')).toBeVisible()
     const title = within(dialog()).getByText(/_DREAM PAIRS_SDLS26012W_US$/)
     expect(title.textContent).toMatch(/^\d{8}_DREAM PAIRS_SDLS26012W_US$/)
   })
@@ -260,7 +260,7 @@ describe('新建需求单弹窗', () => {
     await waitFor(() => expect(looked).toBe(true))
     expect(await within(dialog()).findByText(/^\d{8}_SDLS26012W_US$/)).toBeVisible()
     expect(within(dialog()).queryByText(/DREAM PAIRS/)).toBeNull()
-    expect(within(dialog()).queryByText(/Dream Pairs Comfort/)).toBeNull()
+    expect(within(dialog()).queryByText(/DPC/)).toBeNull()
     expect(within(dialog()).queryByRole('alert')).toBeNull()
     await saveDraft(user)
     await closed()

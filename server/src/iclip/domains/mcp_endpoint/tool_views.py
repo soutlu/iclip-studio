@@ -74,19 +74,15 @@ _PRODUCTION_METHODS: Final[Mapping[MethodLabel, ProductionMethod]] = {
     label: code for code, label in _PRODUCTION_METHOD_LABELS.items()
 }
 
-# 商品库用这些值表示没有 CT
-_NO_CT: Final = frozenset({"", "EMPTY", "/"})
-
 
 def brand_name(brand: TaskBrand | None) -> str | None:
     return None if brand is None else brand.name
 
 
 def ct_code(ct: TaskCt | None) -> str | None:
-    """CT 编码，去掉首尾空白；为空、``EMPTY`` 或 ``/`` 时按没有处理。"""
+    """CT 编码；没有 CT 时为 ``None``。占位编码在读商品库时已按没有 CT 处理。"""
 
-    code = None if ct is None else ct.code.strip()
-    return None if code is None or code in _NO_CT else code
+    return None if ct is None else ct.code
 
 
 def _product(style_no: str, color: str, brand: TaskBrand | None, ct: TaskCt | None) -> ProductOut:

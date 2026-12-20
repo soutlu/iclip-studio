@@ -39,7 +39,7 @@ export function TaskBrief({
   const clipped = useClipped(textRef, task.description)
   const [reading, setReading] = useState(false)
   const product = task.products[position]
-  const productLine = [product?.brand?.name, product?.color, product?.ct?.name]
+  const productLine = [product?.brand?.name, product?.color, product?.ct?.code]
     .filter((part) => part !== undefined && part !== null && part !== '')
     .join(' · ')
   const empty = task.description.trim() === ''

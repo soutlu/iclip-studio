@@ -13,6 +13,9 @@ REQUEST_TIMEOUT_SECONDS: Final = 10.0
 
 READ_FAILED: Final = "品牌与 CT 读取失败"
 
+# 商品库用这些编码表示没有 CT
+_NO_CT: Final = frozenset({"", "EMPTY", "/"})
+
 
 class CatalogStyleUnavailable(Exception):
     """款号资料接口连不上、答复既不是 2xx 也不是 404，或答复不合法。"""
@@ -60,6 +63,13 @@ class _Style(BaseModel):
     ct: _Ct | None
 
 
+def _style_ct(ct: _Ct | None) -> StyleCt | None:
+    if ct is None:
+        return None
+    code = ct.code.strip()
+    return None if code in _NO_CT else StyleCt(code=code, name=ct.name)
+
+
 class CatalogStyleClient:
     """调款号资料接口：地址是运维配置的可信地址，可能在内网，所以不走出站防内网访问的那层。"""
 
@@ -68,7 +78,10 @@ class CatalogStyleClient:
         self._client = httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, transport=transport)
 
     async def style(self, style_no: str) -> CatalogStyle | None:
-        """按款号原样查品牌与 CT（精确匹配、区分大小写）；查不到返回 ``None``。失败抛 ``CatalogStyleUnavailable``。"""
+        """按款号原样查品牌与 CT（精确匹配、区分大小写）；查不到返回 ``None``。失败抛 ``CatalogStyleUnavailable``。
+
+        CT 编码去掉首尾空白后保存；去掉后为空、``EMPTY`` 或 ``/`` 时按没有 CT 处理（``ct`` 为 ``None``）。
+        """
 
         try:
             response = await self._client.get(self._url, params={"style": style_no})
@@ -89,7 +102,7 @@ class CatalogStyleClient:
             brand=None
             if found.brand is None
             else StyleBrand(id=found.brand.id, name=found.brand.brand_name),
-            ct=None if found.ct is None else StyleCt(code=found.ct.code, name=found.ct.name),
+            ct=_style_ct(found.ct),
         )
 
     async def aclose(self) -> None:

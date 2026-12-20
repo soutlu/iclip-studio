@@ -201,7 +201,7 @@ function ProductGallery({
 function ProductDetails({ product }: { product: TaskProduct }) {
   return (
     <>
-      <ProductFacts brandName={product.brand?.name} ctName={product.ct?.name} />
+      <ProductFacts brandName={product.brand?.name} ctCode={product.ct?.code} />
       <ProductColorText value={product.color} />
     </>
   )

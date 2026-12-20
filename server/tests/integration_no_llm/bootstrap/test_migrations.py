@@ -693,3 +693,73 @@ async def test_reference_urls_become_link_rows_in_order_and_come_back_on_downgra
                 text("DELETE FROM iclip.tasks WHERE creator_user_id = :id"), {"id": creator}
             )
             await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": creator})
+
+
+_BEFORE_CT_PLACEHOLDERS = "3f6c1d2b8a47"
+
+
+async def test_placeholder_ct_codes_become_no_ct_and_real_codes_are_trimmed(
+    migrated_pg: str,
+) -> None:
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = migrated_pg
+    creator, task = uuid.uuid4(), uuid.uuid4()
+    codes = ["", "   ", "EMPTY", " / ", "\tEMPTY\n", " DPC ", "EXC", None]
+    command.downgrade(cfg, _BEFORE_CT_PLACEHOLDERS)
+    try:
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.users (id, username, email, hashed_password, is_active,"
+                    " is_superuser, is_verified, display_name, avatar_url, roles,"
+                    " direct_permissions, city, job_title, departments)"
+                    " VALUES (:id, 'ct-codes', 'ct-codes@example.test', 'x', true, false,"
+                    " true, 'ct-codes', '', '[]'::jsonb, '[]'::jsonb, '', '', '[]'::jsonb)"
+                ),
+                {"id": creator},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO iclip.tasks (id, status, creator_user_id, delivery_type,"
+                    " production_method, created_at, updated_at)"
+                    " VALUES (:id, 'submitted', :creator, 'finished_video', 'ai', :at, :at)"
+                ),
+                {"id": task, "creator": creator, "at": _DELIVERED_AT},
+            )
+            for position, code in enumerate(codes):
+                await conn.execute(
+                    text(
+                        "INSERT INTO iclip.task_products (task_id, position, style_no, ct_code,"
+                        " ct_name) VALUES (:task, :position, 'S1', :code, :name)"
+                    ),
+                    {
+                        "task": task,
+                        "position": position,
+                        "code": code,
+                        "name": None if code is None else f"名称{position}",
+                    },
+                )
+
+        command.upgrade(cfg, "head")
+
+        assert await _rows(
+            migrated_pg,
+            "SELECT ct_code, ct_name FROM iclip.task_products WHERE task_id = :task"
+            " ORDER BY position",
+            task=task,
+        ) == [
+            (None, None),
+            (None, None),
+            (None, None),
+            (None, None),
+            (None, None),
+            ("DPC", "名称5"),
+            ("EXC", "名称6"),
+            (None, None),
+        ]
+    finally:
+        command.upgrade(cfg, "head")
+        async with connected(migrated_pg) as conn:
+            await conn.execute(text("DELETE FROM iclip.tasks WHERE id = :id"), {"id": task})
+            await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": creator})
