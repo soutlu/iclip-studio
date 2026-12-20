@@ -10,7 +10,8 @@ import { sampleOpening, sampleResponse } from './samples'
 import type { CardName, HostLog, HostScenario, ToolResultJson } from './scenario'
 
 // 卡片的假宿主：用 SDK 的 AppBridge 把 /cards/<名称>.html（构建好的单文件，按后端同样的 CSP 提供）嵌进 iframe，
-// 按 contract/mcp-views/tools.json 校验卡片的每次工具调用，应答取自同目录的样例。打开方式见 vite.mcp-apps.config.ts。
+// 按 contract/mcp-views/tools.json 校验卡片的每次工具调用与给卡片的成功应答，应答取自同目录的样例。
+// 打开方式见 vite.mcp-apps.config.ts。
 
 const CARDS: readonly CardName[] = ['drafts', 'task-list', 'task-review']
 
@@ -21,7 +22,10 @@ z.config({ jitless: true })
 const toolSchemas = new Map(
   tools.map((tool) => [
     tool.name,
-    z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema),
+    {
+      input: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema),
+      output: z.fromJSONSchema(tool.outputSchema as z.core.JSONSchema.JSONSchema),
+    },
   ]),
 )
 
@@ -41,8 +45,8 @@ const scenarioOf = (): HostScenario => {
   }
 }
 
-const refused = (reason: string): ToolResultJson => ({
-  content: [{ text: `Input validation error: ${reason}`, type: 'text' }],
+const failed = (text: string): ToolResultJson => ({
+  content: [{ text, type: 'text' }],
   isError: true,
 })
 
@@ -98,19 +102,28 @@ const showDisplayMode = (mode: string) => {
 }
 
 bridge.oncalltool = async ({ arguments: args = {}, name }) => {
-  const schema = toolSchemas.get(name)
-  if (schema === undefined) {
+  const schemas = toolSchemas.get(name)
+  if (schemas === undefined) {
     log.rejected.push({ name, reason: '不在卡片可调的工具清单里' })
-    return refused(`unknown tool ${name}`)
+    return failed(`Input validation error: unknown tool ${name}`)
   }
-  const parsed = schema.safeParse(args)
+  const parsed = schemas.input.safeParse(args)
   if (!parsed.success) {
     const reason = z.prettifyError(parsed.error)
     log.rejected.push({ name, reason })
-    return refused(reason)
+    return failed(`Input validation error: ${reason}`)
   }
   log.calls.push({ arguments: args, name })
-  return (await window.respondToCard?.(name, args)) ?? sampleResponse(name, args)
+  const result = (await window.respondToCard?.(name, args)) ?? sampleResponse(name, args)
+  // 同后端：只校验成功的结果，不合输出 schema 时卡片收到的是报错
+  if (result.isError === true) return result
+  const output = schemas.output.safeParse(result.structuredContent)
+  if (!output.success) {
+    const reason = z.prettifyError(output.error)
+    log.rejected.push({ name, reason: `应答不合输出 schema：${reason}` })
+    return failed(`Output validation error: ${reason}`)
+  }
+  return result
 }
 
 bridge.onupdatemodelcontext = async ({ content = [] }) => {

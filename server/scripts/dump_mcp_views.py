@@ -1,7 +1,7 @@
 """导出 MCP 卡片的契约样例到 ``contract/mcp-views/``，供卡片前端测试使用并发现两端漂移。
 
-四份视图样例由后端真实的视图构建函数用内存里确定的需求单生成；``tools.json`` 是卡片可调用的工具及其入参
-schema，取自真实构建出的 MCP 服务的工具声明。``--check`` 在文件与当前输出不一致时失败。
+四份视图样例由后端真实的视图构建函数用内存里确定的需求单生成；``tools.json`` 是卡片可调用的工具及其入参与
+输出 schema，取自真实构建出的 MCP 服务的工具声明。``--check`` 在文件与当前输出不一致时失败。
 """
 
 from __future__ import annotations
@@ -392,7 +392,7 @@ def style_sample() -> BaseModel:
 
 
 async def card_tools() -> list[dict[str, Any]]:
-    """卡片可调用（可见性含 app）的工具名与入参 schema，按工具名排。
+    """卡片可调用（可见性含 app）的工具名与入参、输出 schema，按工具名排。
 
     只为取工具声明构建服务：鉴权与需求单服务用占位对象，不触网、不连库，也不会被调用。
     """
@@ -413,7 +413,7 @@ async def card_tools() -> list[dict[str, Any]]:
         media_origins=(),
     )
     tools = [
-        {"name": tool.name, "inputSchema": tool.input_schema}
+        {"name": tool.name, "inputSchema": tool.input_schema, "outputSchema": tool.output_schema}
         for tool in await server.list_tools()
         if "app" in (tool.meta or {}).get("ui", {}).get("visibility", ())
     ]
