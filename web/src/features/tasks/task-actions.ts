@@ -73,9 +73,9 @@ const publishActionOf = (
  * 按角色和状态决定一张单有哪些动作。没有写权限（`canWrite` 为假）时没有动作。制作人有没保存的产品图
  * （`unsavedImages`）时，主按钮由「提交交付物」换成「保存产品图」。
  *
- * 已交付时制作人可以撤回交付（待验收的那一版正在发布、已排期或已发布时不能），下单人可以提修改意见或验收通过；
- * 后端不让认领自己的单，但存量数据里有下单人也是制作人的单，这时两组动作都给。已验收是终态，下单人只能
- * 复制为新单；有发布权限的人另有发布动作（见 `publishActionOf`），与是不是下单人、制作人无关。
+ * 待认领的单谁都可以认领，下单人自己也可以，另外还能撤回。已交付时制作人可以撤回交付（待验收的那一版正在
+ * 发布、已排期或已发布时不能），下单人可以提修改意见或验收通过；下单人也是制作人时两组动作都给。已验收是
+ * 终态，下单人只能复制为新单；有发布权限的人另有发布动作（见 `publishActionOf`），与是不是下单人、制作人无关。
  */
 export function taskActionsOf(
   task: Pick<Task, 'status' | 'creator' | 'producer' | 'deliveries' | 'platform'>,
@@ -93,7 +93,7 @@ export function taskActionsOf(
       return creator ? { ...none, secondary: ['deleteDraft'], primary: ['edit'] } : none
     case 'submitted':
       return creator
-        ? { ...none, secondary: ['withdraw'], primary: ['duplicate'] }
+        ? { ...none, secondary: ['withdraw'], primary: ['duplicate', 'claim'] }
         : { ...none, primary: ['claim'] }
     case 'producing':
       if (producer) {

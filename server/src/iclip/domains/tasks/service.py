@@ -159,7 +159,7 @@ Action = Literal[
     "images",
 ]
 
-Role = Literal["anyone", "creator", "producer", "not_creator"]
+Role = Literal["anyone", "creator", "producer"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,9 +175,7 @@ _RULES: Final[Mapping[Action, _Rule]] = {
     "edit": _Rule("creator", STATUS_DRAFT, "只有下单人可以修改需求单", "需求单提交后不能再修改"),
     "delete": _Rule("creator", STATUS_DRAFT, "只有下单人可以删除草稿", "只有草稿可以删除"),
     "submit": _Rule("creator", STATUS_DRAFT, "只有下单人可以提交需求单", "需求单已提交"),
-    "claim": _Rule(
-        "not_creator", STATUS_SUBMITTED, "不能认领自己提交的需求单", "需求单不在待认领状态"
-    ),
+    "claim": _Rule("anyone", STATUS_SUBMITTED, "", "需求单不在待认领状态"),
     "unclaim": _Rule(
         "producer", STATUS_PRODUCING, "只有制作人可以放弃认领", "只有进行中的需求单可以放弃认领"
     ),
@@ -222,7 +220,6 @@ def _guard(
         "anyone": True,
         "creator": task.creator_user_id == user_id,
         "producer": task.producer_user_id == user_id,
-        "not_creator": task.creator_user_id != user_id,
     }[rule.role]
     if not allowed:
         raise PermissionDenied(rule.wrong_role)

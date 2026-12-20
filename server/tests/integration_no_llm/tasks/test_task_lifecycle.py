@@ -78,12 +78,12 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "withdrawn": (409, 403, 403),
     },
     "claim": {
-        "draft": (403, 404, 404),
-        "submitted": (403, 200, 200),
-        "producing": (403, 409, 409),
-        "delivered": (403, 409, 409),
-        "accepted": (403, 409, 409),
-        "withdrawn": (403, 409, 409),
+        "draft": (409, 404, 404),
+        "submitted": (200, 200, 200),
+        "producing": (409, 409, 409),
+        "delivered": (409, 409, 409),
+        "accepted": (409, 409, 409),
+        "withdrawn": (409, 409, 409),
     },
     "unclaim": {
         "draft": (403, 404, 404),
@@ -290,6 +290,26 @@ async def test_full_lifecycle_records_events_and_shows_people(people: People, pg
 
     withdrawn = await _withdrawn(people.creator)
     assert [event["kind"] for event in withdrawn["events"]] == ["withdrawn", "submitted"]
+
+
+async def test_one_account_submits_claims_delivers_and_accepts_its_own_task(people: People) -> None:
+    carol = people.creator
+    task = await submitted(carol)
+
+    claimed = await act(carol, task["id"], "claim")
+    assert (claimed["status"], claimed["producer"]["id"]) == ("producing", people.creator_id)
+
+    handed = await act(carol, task["id"], "deliver", deliveryUrl="https://example.com/own.mp4")
+    assert handed["status"] == "delivered"
+
+    accepted = await act(carol, task["id"], "accept")
+    assert (accepted["status"], accepted["deliveries"][0]["outcome"]) == ("accepted", "accepted")
+    assert [(event["kind"], event["user"]["id"]) for event in accepted["events"]] == [
+        ("accepted", people.creator_id),
+        ("delivered", people.creator_id),
+        ("claimed", people.creator_id),
+        ("submitted", people.creator_id),
+    ]
 
 
 async def _counts(client: httpx.AsyncClient) -> dict[str, int]:

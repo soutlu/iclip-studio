@@ -49,7 +49,7 @@ const visibleTo = (task: MockTask, userId: string) =>
   task.status !== 'draft' || task.creator.id === userId
 
 type Rule = {
-  role: 'creator' | 'producer' | 'not_creator'
+  role: 'anyone' | 'creator' | 'producer'
   status: MockTask['status']
   wrongRole: string
   wrongStatus: string
@@ -75,9 +75,9 @@ const RULES = {
     wrongStatus: '需求单已提交',
   },
   claim: {
-    role: 'not_creator',
+    role: 'anyone',
     status: 'submitted',
-    wrongRole: '不能认领自己提交的需求单',
+    wrongRole: '',
     wrongStatus: '需求单不在待认领状态',
   },
   unclaim: {
@@ -137,9 +137,9 @@ const guard = (
     return { error: fail('需求单里没有这一款商品', 404) }
   }
   const allowed = {
+    anyone: true,
     creator: task.creator.id === userId,
     producer: task.producer?.id === userId,
-    not_creator: task.creator.id !== userId,
   }[rule.role]
   if (!allowed) return { error: fail(rule.wrongRole, 403) }
   if (task.status !== rule.status) return { error: fail(rule.wrongStatus, 409) }
@@ -163,7 +163,7 @@ const inScope = (task: MockTask, scope: string, userId: string) => {
     case 'claimed':
       return task.producer?.id === userId
     case 'queue':
-      return task.status === 'submitted' && !mine
+      return task.status === 'submitted'
     case 'drafts':
       return mine && task.status === 'draft'
     case 'deliveries':
