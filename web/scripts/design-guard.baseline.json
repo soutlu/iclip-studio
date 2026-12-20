@@ -25,7 +25,7 @@
   "off-grid-spacing-tsx": 0,
   "off-grid-spacing-css": 0,
   "invalid-design-allow": 0,
-  "globals-feature-css-imports": 8,
+  "globals-feature-css-imports": 7,
   "css-file-max-lines": {
     "src/features/storyboard/image-edit/image-edit.css": 555,
     "src/features/storyboard/storyboard.css": 1328,
