@@ -79,7 +79,7 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await expect(
       editor.getByRole('button', { name: new RegExp(`^${STYLE_NO}，第 1 款商品`) }),
     ).toHaveAttribute('aria-current', 'true')
-    await expect(editor.getByText('DREAM PAIRS · Dream Pairs Comfort')).toBeVisible()
+    await expect(editor.getByText('DREAM PAIRS · DPC')).toBeVisible()
     await editor
       .getByRole('radiogroup', { name: '第 1 款商品的颜色' })
       .getByRole('radio', { name: 'Beige' })

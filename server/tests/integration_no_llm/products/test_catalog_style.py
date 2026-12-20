@@ -90,6 +90,26 @@ async def test_find_trims_style_no_keeps_case_and_answers_brand_and_ct(
         assert len(catalog.requests) == 3
 
 
+async def test_placeholder_ct_codes_mean_no_ct_and_codes_are_trimmed(
+    app: FastAPI, catalog: FakeCatalogStyle, pg_url: str
+) -> None:
+    brand = {"id": 2, "brandName": "Example Brand"}
+    for style_no, code in (("P1", ""), ("P2", "  "), ("P3", "EMPTY"), ("P4", " / ")):
+        catalog.styles[style_no] = style_found(style_no, brand, {"code": code, "name": "占位"})
+    catalog.styles["T1"] = style_found("T1", brand, {"code": " EXC\t", "name": "Example"})
+    async with make_client(app) as client:
+        await login_as_editor(client, pg_url)
+        for style_no in ("P1", "P2", "P3", "P4"):
+            response = await client.get("/catalog-styles", params={"styleNo": style_no})
+            assert (response.status_code, response.json()["ct"]) == (200, None), style_no
+
+        trimmed = await client.get("/catalog-styles", params={"styleNo": "T1"})
+        assert (trimmed.status_code, trimmed.json()["ct"]) == (
+            200,
+            {"code": "EXC", "name": "Example"},
+        )
+
+
 async def test_upstream_failures_answer_502(
     app: FastAPI, catalog: FakeCatalogStyle, pg_url: str
 ) -> None:

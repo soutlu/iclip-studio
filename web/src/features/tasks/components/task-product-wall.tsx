@@ -262,15 +262,15 @@ export function ProductWall({ details, edit, fallbackUrl, label, urls }: Product
   )
 }
 
-/** 图墙右侧最上方的「品牌全名 · CT 名称」；两样都没有时不显示，只有一样就只显示那一样。 */
+/** 图墙右侧最上方的「品牌全名 · CT 编码」；两样都没有时不显示，只有一样就只显示那一样。 */
 export function ProductFacts({
   brandName,
-  ctName,
+  ctCode,
 }: {
   brandName: string | null | undefined
-  ctName: string | null | undefined
+  ctCode: string | null | undefined
 }) {
-  const parts = [brandName, ctName].filter(
+  const parts = [brandName, ctCode].filter(
     (part): part is string => part !== null && part !== undefined && part !== '',
   )
   if (parts.length === 0) return null

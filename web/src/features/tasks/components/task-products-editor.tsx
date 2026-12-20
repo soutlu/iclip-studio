@@ -51,7 +51,7 @@ export function TaskProductsEditor({
     products.findIndex((product) => product.key === current),
   )
   const active = products[index]
-  const { brandName, ctName } = useStyleLookup(active?.styleNo ?? '')
+  const { brandName, ctCode } = useStyleLookup(active?.styleNo ?? '')
   const multiple = products.length > 1
 
   const remove = (key: string) => {
@@ -126,7 +126,7 @@ export function TaskProductsEditor({
             multiple ? 'flex-1' : 'ml-auto max-w-full',
           )}
         >
-          <ProductFacts brandName={brandName} ctName={ctName} />
+          <ProductFacts brandName={brandName} ctCode={ctCode} />
         </div>
         {multiple ? <div className="min-w-0 basis-full">{tabs}</div> : null}
       </div>
