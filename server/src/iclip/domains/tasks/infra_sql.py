@@ -26,6 +26,7 @@ from sqlalchemy import (
     exists,
     func,
     insert,
+    not_,
     or_,
     select,
     text,
@@ -74,6 +75,7 @@ from iclip.domains.tasks.repository import (
     TaskCursor,
     TaskFilter,
     TaskFilterValues,
+    TaskPosition,
     TaskSubmission,
 )
 from iclip.domains.tasks.schemas import LISTED_STAGES, ListedStage, TaskScope, TaskSort
@@ -782,6 +784,37 @@ class SqlTaskRepository:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(statement)).mappings().all()
             return await self._hydrate(conn, rows)
+
+    async def position(
+        self, viewer: uuid.UUID, where: TaskFilter, *, at: TaskCursor, limit: int
+    ) -> TaskPosition:
+        # 条数与上一页的那一行出自同一句查询；_after 对空的期望交付日也只给真或假，取反就是「不在游标之后」
+        ranked = (
+            select(
+                _T.deadline,
+                _T.number,
+                func.row_number().over(order_by=_order(at.sort)).label("rank"),
+                func.count().over().label("total"),
+            )
+            .where(*_conditions(viewer, where, self._published), not_(_after(at)))
+            .subquery()
+        )
+        # 第 1 行只为带出总数；排第 total − limit 的（从 1 数）即第 offset − limit − 1 行（从 0 数）
+        statement = select(ranked).where(
+            or_(ranked.c.rank == 1, ranked.c.rank == ranked.c.total - limit)
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(statement)).all()
+        offset = rows[0].total if rows else 0
+        previous = next(
+            (
+                TaskCursor(sort=at.sort, deadline=row.deadline, number=row.number)
+                for row in rows
+                if row.rank == offset - limit
+            ),
+            None,
+        )
+        return TaskPosition(offset=offset, previous=previous)
 
     async def counts(self, viewer: uuid.UUID) -> TaskCounts:
         scopes: tuple[TaskScope, ...] = (

@@ -98,7 +98,11 @@ test('已交付的单展开：名称只在行上出现一次，顶上一行写�
   const row = await expand(card, DELIVERED.number)
   await expect(versionButton(card)).toHaveText('第 2 版 · 最新')
   await expect(row.getByText('交付视频 · 李四 · 12/18 17:00', { exact: true })).toBeVisible()
-  await expect(row.getByText('待验收', { exact: true })).toBeVisible()
+  // 行上是视图给的需求单状态，展开区头部是这一版的状态，两处都是「待验收」
+  await expect(
+    row.getByRole('button', { expanded: true }).getByText('待验收', { exact: true }),
+  ).toBeVisible()
+  await expect(row.getByText('待验收', { exact: true })).toHaveCount(2)
   await expect(row.getByRole('group', { name: /^播放器/ })).toBeVisible()
   await expect(row.getByTitle(/^20261215_DREAM PAIRS_A1001_TikTok_\d+_US/)).toHaveCount(1)
   await expect(row.getByRole('img', { name: /的封面$/ })).toHaveCount(1)

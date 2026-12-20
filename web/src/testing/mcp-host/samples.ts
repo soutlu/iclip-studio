@@ -15,15 +15,20 @@ const json = (data: Record<string, unknown>, meta?: Record<string, unknown>): To
   ...(meta === undefined ? {} : { _meta: meta }),
 })
 
-// 按编号查询不分页；带游标续查的是最后一页。两种情况都没有下一页游标
+const given = (cursor: unknown) => cursor !== undefined && cursor !== null
+
+const FIRST_DRAFTS = drafts.drafts.filter((draft) => draft.status === 'draft')
+
+// 按编号查询不分页；带游标续查的是第二页，也是最后一页，之前是第一页的那几张。两种情况都没有下一页游标
 const draftsView = (numbers?: unknown, cursor?: unknown) => ({
   ...drafts,
   drafts: Array.isArray(numbers)
     ? drafts.drafts.filter((draft) => numbers.includes(draft.number))
-    : drafts.drafts.filter((draft) => draft.status === 'draft'),
+    : FIRST_DRAFTS,
   generated_at: now(),
-  next_cursor:
-    Array.isArray(numbers) || (cursor !== undefined && cursor !== null) ? null : drafts.next_cursor,
+  next_cursor: Array.isArray(numbers) || given(cursor) ? null : drafts.next_cursor,
+  offset: !Array.isArray(numbers) && given(cursor) ? FIRST_DRAFTS.length : 0,
+  previous_cursor: null,
 })
 
 const STATUS_GROUPS: Record<string, string[]> = {
@@ -34,13 +39,17 @@ const STATUS_GROUPS: Record<string, string[]> = {
   withdrawn: ['withdrawn'],
 }
 
+// 带游标续查的是第二页，也是最后一页，之前是第一页的那几张
 const listView = (status: unknown, cursor: unknown) => {
   const group = typeof status === 'string' ? STATUS_GROUPS[status] : undefined
+  const tasks = taskList.tasks.filter((task) => group === undefined || group.includes(task.status))
   return {
     ...taskList,
     generated_at: now(),
-    next_cursor: cursor === undefined || cursor === null ? taskList.next_cursor : null,
-    tasks: taskList.tasks.filter((task) => group === undefined || group.includes(task.status)),
+    next_cursor: given(cursor) ? null : taskList.next_cursor,
+    offset: given(cursor) ? tasks.length : 0,
+    previous_cursor: null,
+    tasks,
   }
 }
 

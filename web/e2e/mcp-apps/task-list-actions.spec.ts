@@ -28,10 +28,13 @@ const acceptIn = async (card: Card, number: number) => {
 }
 
 /**
- * 「待验收」筛选下的后端：验收过的单不再出现在列表里，详情变成已验收；`pages` 是按游标分的各页（第一页游标为 null）。
+ * 「待验收」筛选下的后端：验收过的单不再出现在列表里，详情变成已验收；`pages` 是按游标分的各页（第一页游标为 null），
+ * 按翻页顺序排。位置按游标算：之前各页还剩的条数，上一页的游标是前一页的（前一页是第一页时为 null）。
  */
 const deliveredBackend = (pages: Map<string | null, { rows: ListRow[]; next: string | null }>) => {
   const accepted = new Set<number>()
+  const left = (rows: ListRow[]) => rows.filter((row) => !accepted.has(row.number))
+  const cursors = [...pages.keys()]
   return {
     accepted,
     respond: (name: string, args: Record<string, unknown>) => {
@@ -41,13 +44,17 @@ const deliveredBackend = (pages: Map<string | null, { rows: ListRow[]; next: str
         return textResult({ ...(accepted.has(number) ? acceptedView() : detailView()), number })
       }
       if (name !== 'app_list_video_tasks_view') return null
-      const found = pages.get((args['cursor'] ?? null) as string | null)
-      if (found === undefined) throw new Error(`没有游标 ${String(args['cursor'])} 这一页`)
-      const rows = found.rows.filter((row) => !accepted.has(row.number))
+      const cursor = (args['cursor'] ?? null) as string | null
+      const found = pages.get(cursor)
+      if (found === undefined) throw new Error(`没有游标 ${String(cursor)} 这一页`)
+      const at = cursors.indexOf(cursor)
+      const offset = cursors
+        .slice(0, at)
+        .reduce((sum, each) => sum + left(pages.get(each)?.rows ?? []).length, 0)
       // 后一页都被处理完时，前一页也就没有下一页了
       const later = found.next === null ? undefined : pages.get(found.next)
-      const next = later?.rows.some((row) => !accepted.has(row.number)) === true ? found.next : null
-      return listResult(rows, next)
+      const next = later !== undefined && left(later.rows).length > 0 ? found.next : null
+      return listResult(left(found.rows), { next, offset, previous: cursors[at - 1] ?? null })
     },
   }
 }

@@ -115,7 +115,7 @@
       "number": 1108,
       "status": "delivered",
       "stage": "delivered",
-      "stage_label": "已交付",
+      "stage_label": "待验收",
       "title": "20261215_DREAM PAIRS_A1001_TikTok_1108_US",
       "deadline": "2026-12-28",
       "version": 1,
@@ -278,6 +278,8 @@
       "producer": "李四"
     }
   ],
+  "offset": 0,
+  "previous_cursor": null,
   "next_cursor": "new|2026-12-28|1104",
   "generated_at": "2026-12-18T08:00:00Z"
 }

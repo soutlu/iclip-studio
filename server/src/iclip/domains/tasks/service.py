@@ -442,6 +442,15 @@ class TaskPage:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskPagePosition:
+    """一页在列表里的位置：``offset`` 是这一页之前的条数，第一页是 0；``previous_cursor`` 是取上一页的游标，
+    上一页是第一页或没有上一页时为 ``None``，有没有上一页看 ``offset`` 是否大于 0。"""
+
+    offset: int
+    previous_cursor: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class TaskFilterOptions:
     """``TaskFilterValues`` 换上下单人的简介；``requesters`` 是 ``(简介, 单数)``，按名字排。"""
 
@@ -1059,6 +1068,28 @@ class TaskService:
             ),
         )
 
+    async def position(
+        self,
+        principal: Principal,
+        where: TaskFilter,
+        *,
+        sort: TaskSort = "new",
+        cursor: str | None,
+        limit: int,
+    ) -> TaskPagePosition:
+        """``list`` 以同样参数取的那一页的位置，按游标算，不按返回的行：游标之后没有行时照样给出。不带游标是
+        第一页，不查库。游标无效时 ``ValidationFailed``。"""
+
+        check_limit(limit)
+        if cursor is None:
+            return TaskPagePosition(offset=0, previous_cursor=None)
+        at = decode_task_cursor(cursor, sort=sort)
+        found = await self._repo.position(principal.user_id, where, at=at, limit=limit)
+        return TaskPagePosition(
+            offset=found.offset,
+            previous_cursor=None if found.previous is None else encode_task_cursor(found.previous),
+        )
+
     async def by_ids(self, principal: Principal, task_ids: Sequence[uuid.UUID]) -> tuple[Task, ...]:
         """按 id 批量取调用者看得到的单，编号从大到小；看不到的直接略过。"""
 
@@ -1162,6 +1193,7 @@ __all__ = [
     "TaskDraftChanged",
     "TaskFilterOptions",
     "TaskPage",
+    "TaskPagePosition",
     "TaskService",
     "can_resolve",
     "decode_task_cursor",

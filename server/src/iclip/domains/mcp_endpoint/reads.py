@@ -40,19 +40,24 @@ _NUMBERS_WITH_CURSOR: Final = (
 
 @dataclass(frozen=True, slots=True)
 class FoundDrafts:
-    """一次草稿查询的结果；``next_cursor`` 在按编号查询或没有下一页时为 ``None``。"""
+    """一组草稿及其分页位置（口径同 ``TaskPagePosition``）；不分页的一组（按编号查询、刚创建的）是第一页，
+    没有上一页与下一页。"""
 
     tasks: tuple[Task, ...]
-    next_cursor: str | None
+    next_cursor: str | None = None
+    offset: int = 0
+    previous_cursor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class TaskListing:
-    """一页已提交的单；``names`` 含调用者与各单制作人的显示名。"""
+    """一页已提交的单及其分页位置（口径同 ``TaskPagePosition``）；``names`` 含调用者与各单制作人的显示名。"""
 
     account: str
     tasks: tuple[Task, ...]
     next_cursor: str | None
+    offset: int
+    previous_cursor: str | None
     names: Mapping[uuid.UUID, str]
 
 
@@ -83,11 +88,18 @@ class TaskReads:
         if numbers is not None:
             if cursor is not None:
                 raise ValidationFailed(_NUMBERS_WITH_CURSOR)
-            return FoundDrafts(await self._tasks.own_by_numbers(principal, numbers), None)
-        page = await self._tasks.list(
-            principal, TaskFilter(scope="drafts"), cursor=cursor, limit=MAX_BATCH
+            return FoundDrafts(await self._tasks.own_by_numbers(principal, numbers))
+        where = TaskFilter(scope="drafts")
+        page, position = await asyncio.gather(
+            self._tasks.list(principal, where, cursor=cursor, limit=MAX_BATCH),
+            self._tasks.position(principal, where, cursor=cursor, limit=MAX_BATCH),
         )
-        return FoundDrafts(page.items, page.next_cursor)
+        return FoundDrafts(
+            page.items,
+            next_cursor=page.next_cursor,
+            offset=position.offset,
+            previous_cursor=position.previous_cursor,
+        )
 
     async def live_facts(
         self, principal: Principal, found: Collection[Task]
@@ -98,7 +110,7 @@ class TaskReads:
         return {} if not style_nos else await self._tasks.style_facts(principal, style_nos)
 
     async def shown_drafts(
-        self, principal: Principal, found: Sequence[Task], next_cursor: str | None
+        self, principal: Principal, found: FoundDrafts
     ) -> tuple[Mapping[str, ProductFacts], DraftsView]:
         """其中草稿各款此刻的品牌与 CT，以及带商品库颜色及图的视图；读不到的款颜色为空。
 
@@ -106,14 +118,16 @@ class TaskReads:
         """
 
         facts, colors = await asyncio.gather(
-            self.live_facts(principal, found),
-            self._tasks.style_colors(draft_style_nos(found)),
+            self.live_facts(principal, found.tasks),
+            self._tasks.style_colors(draft_style_nos(found.tasks)),
         )
         view = drafts_view(
-            found,
+            found.tasks,
             facts,
             colors,
-            next_cursor=next_cursor,
+            offset=found.offset,
+            previous_cursor=found.previous_cursor,
+            next_cursor=found.next_cursor,
             can_write=principal.has("tasks:write"),
             generated_at=datetime.now(UTC),
         )
@@ -122,11 +136,12 @@ class TaskReads:
     async def listing(
         self, principal: Principal, status: StatusFilter, cursor: str | None, limit: int
     ) -> TaskListing:
-        page = await self._tasks.list(
-            principal,
-            TaskFilter(scope="mine", status=None if status == "all" else status),
-            cursor=cursor,
-            limit=limit,
+        """调用者的一页已提交的单。分页位置只给卡片的视图用，这里与这一页同时查。"""
+
+        where = TaskFilter(scope="mine", status=None if status == "all" else status)
+        page, position = await asyncio.gather(
+            self._tasks.list(principal, where, cursor=cursor, limit=limit),
+            self._tasks.position(principal, where, cursor=cursor, limit=limit),
         )
         people = {principal.user_id}
         people.update(
@@ -137,6 +152,8 @@ class TaskReads:
             account=names[principal.user_id],
             tasks=page.items,
             next_cursor=page.next_cursor,
+            offset=position.offset,
+            previous_cursor=position.previous_cursor,
             names=names,
         )
 
@@ -144,8 +161,10 @@ class TaskReads:
         return task_list_view(
             listing.account,
             listing.tasks,
-            listing.next_cursor,
             listing.names,
+            offset=listing.offset,
+            previous_cursor=listing.previous_cursor,
+            next_cursor=listing.next_cursor,
             generated_at=datetime.now(UTC),
         )
 

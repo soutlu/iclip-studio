@@ -243,6 +243,8 @@ def drafts_sample() -> BaseModel:
         [two_products, unreadable, submitted],
         facts,
         colors,
+        offset=0,
+        previous_cursor=None,
         next_cursor=f"new|{DEADLINE.isoformat()}|1204",
         can_write=True,
         generated_at=GENERATED_AT,
@@ -316,7 +318,15 @@ def task_list_sample() -> BaseModel:
         _submitted(1105, status="withdrawn", withdrawn_at=CLAIMED_AT, platform=None),
         many_products,
     ]
-    return task_list_view("张三", tasks, "new|2026-12-28|1104", NAMES, generated_at=GENERATED_AT)
+    return task_list_view(
+        "张三",
+        tasks,
+        NAMES,
+        offset=0,
+        previous_cursor=None,
+        next_cursor="new|2026-12-28|1104",
+        generated_at=GENERATED_AT,
+    )
 
 
 def task_detail_sample() -> BaseModel:

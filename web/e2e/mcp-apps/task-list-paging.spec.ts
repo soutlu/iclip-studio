@@ -17,18 +17,25 @@ const PAGES = [
 ].map((numbers) => numbers.map((number) => rowOf(number)))
 const CURSORS = [null, 'c2', 'c3'] as const
 
+/** 第 at 页（从 0 数）的位置，同后端：之前的条数，上一页的游标（上一页是第一页时为 null）与下一页的游标。 */
+const positionOf = (at: number) => ({
+  next: CURSORS[at + 1] ?? null,
+  offset: at * 3,
+  previous: CURSORS[at - 1] ?? null,
+})
+
 const pagedRespond: Respond = (name, args) => {
   if (name !== 'app_list_video_tasks_view' || args['status'] !== 'all') return null
   const at = CURSORS.indexOf((args['cursor'] ?? null) as (typeof CURSORS)[number])
-  return listResult(PAGES[at] ?? [], CURSORS[at + 1] ?? null)
+  return listResult(PAGES[at] ?? [], positionOf(at))
 }
 
 const openPaged = (page: Page, respond: Respond = pagedRespond) =>
   openList(page, {
     input: { limit: 3, status: 'all' },
-    next: 'c2',
     respond,
     tasks: PAGES[0] ?? [],
+    ...positionOf(0),
   })
 
 test('带新鲜视图出卡时直接渲染：六个筛选，选中「全部」，标题旁是本页范围，不调任何工具', async ({
@@ -81,7 +88,7 @@ test('按待认领出卡时选中「待认领」；视图过期时按调用参�
   ])
 })
 
-test('来回翻页：下一页带本页的游标、沿用每页条数，上一页回到之前那页；最后一页没有下一页', async ({
+test('来回翻页：下一页带应答里的下一页游标、沿用每页条数，上一页用应答里的上一页游标；范围照应答里的位置写', async ({
   page,
 }) => {
   const card = await openPaged(page)
@@ -114,22 +121,28 @@ test('来回翻页：下一页带本页的游标、沿用每页条数，上一�
   ])
 })
 
-test('出卡调用自带游标：那一页就是卡片的起点，不写范围，可以往后翻', async ({ page }) => {
+test('出卡调用自带游标：照视图给的位置写范围，上一页可用并取回前一页', async ({ page }) => {
   const card = await openList(page, {
     input: { cursor: 'c2', limit: 3, status: 'all' },
-    next: 'c3',
     respond: pagedRespond,
     tasks: PAGES[1] ?? [],
+    ...positionOf(1),
   })
+  const previous = card.getByRole('button', { name: '上一页' })
   await expect(rowItem(card, 1304)).toBeVisible()
-  await expect(pager(card)).not.toContainText('–')
-  await expect(card.getByRole('button', { name: '上一页' })).toBeDisabled()
+  await expect(pager(card)).toContainText('4–6')
+  await expect(previous).toBeEnabled()
 
+  await previous.click()
+  await expect(pager(card)).toContainText('1–3')
+  await expect(rowItem(card, 1301)).toBeVisible()
+  await expect(previous).toBeDisabled()
   await card.getByRole('button', { name: '下一页' }).click()
-  await expect(rowItem(card, 1307)).toBeVisible()
-  await expect(pager(card)).not.toContainText('–')
-  await card.getByRole('button', { name: '上一页' }).click()
-  await expect(rowItem(card, 1304)).toBeVisible()
+  await expect(pager(card)).toContainText('4–6')
+  expect((await callsOf(page)).map((call) => call.arguments)).toEqual([
+    { limit: 3, status: 'all' },
+    { cursor: 'c2', limit: 3, status: 'all' },
+  ])
 })
 
 test('在第二页切换筛选回到第一页；只有一页时不翻页，标题旁写条数', async ({ page }) => {

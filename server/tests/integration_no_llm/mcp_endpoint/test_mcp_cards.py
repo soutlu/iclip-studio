@@ -79,6 +79,8 @@ VIEW_ONLY_KEYS: Final = (
     "resolved_at",
     "can_write",
     "can_resolve",
+    "offset",
+    "previous_cursor",
 )
 
 
@@ -452,6 +454,96 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         # 下单人只剩查看权限后不能再验收与提修改意见
         await set_roles_in_db(migrated_pg, "alice@example.com", ["viewer"])
         assert (await tools.view("app_get_video_task_view", number=number))["can_resolve"] is False
+
+
+def _page(view: dict[str, Any], rows: str) -> tuple[list[int], int, str | None, str | None]:
+    """视图里的一页：编号、``offset``、上一页与下一页的游标。"""
+
+    return (
+        [row["number"] for row in view[rows]],
+        view["offset"],
+        view["previous_cursor"],
+        view["next_cursor"],
+    )
+
+
+async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_back(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        tools = await _tools(client, alice)
+
+        # 正式需求单：五张待认领，之后两张待验收；按编号从新到旧，待验收的两张排在待认领的前面
+        queued = {
+            task["number"]: task["id"]
+            for task in [await task_api.submitted(alice) for _ in range(5)]
+        }
+        for _ in range(2):
+            await task_api.delivered(alice, bob)
+        newest = sorted(queued, reverse=True)
+
+        async def tasks(**arguments: Any) -> tuple[list[int], int, str | None, str | None]:
+            view = await tools.view("app_list_video_tasks_view", limit=2, **arguments)
+            return _page(view, "tasks")
+
+        first = await tasks(status="submitted")
+        assert first[:3] == (newest[:2], 0, None)
+        second = await tasks(status="submitted", cursor=first[3])
+        # 第二页之前只数待认领的两张，排在前面的待验收不算；它的上一页是第一页
+        assert second[:3] == (newest[2:4], 2, None)
+        assert second[1] == first[1] + len(first[0])
+        third = await tasks(status="submitted", cursor=second[3])
+        assert third == (newest[4:], 4, first[3], None)
+        assert third[1] == second[1] + len(second[0])
+        assert await tasks(status="submitted", cursor=third[2]) == second
+        # 同一个游标不带筛选时，前面的待验收也算
+        assert (await tasks(cursor=first[3]))[1] == 4
+        # 出卡工具的视图同样带位置，给模型的结果不带
+        listed, list_view = await tools.card(
+            "list_video_tasks", status="submitted", cursor=second[3], limit=2
+        )
+        _model_sees_no_view_data(listed)
+        assert _page(list_view, "tasks") == third
+
+        # 最后一页的单撤回后，那一页空了，位置照样给出，能退回上一页
+        (last,) = third[0]
+        await task_api.act(alice, queued[last], "withdraw")
+        assert await tasks(status="submitted", cursor=second[3]) == ([], 4, first[3], None)
+
+        # 草稿：每页 20 张，共 41 张
+        numbers: list[int] = []
+        for size in (20, 20, 1):
+            created = await tools.ok(
+                "create_video_task_drafts", drafts=[_draft() for _ in range(size)]
+            )
+            numbers += [draft["number"] for draft in created["drafts"]]
+        drafts_first = sorted(numbers, reverse=True)
+
+        async def drafts(**arguments: Any) -> tuple[list[int], int, str | None, str | None]:
+            return _page(await tools.view("app_get_video_task_drafts_view", **arguments), "drafts")
+
+        page_one = await drafts()
+        assert page_one[:3] == (drafts_first[:20], 0, None)
+        page_two = await drafts(cursor=page_one[3])
+        assert page_two[:3] == (drafts_first[20:40], 20, None)
+        page_three = await drafts(cursor=page_two[3])
+        assert page_three == (drafts_first[40:], 40, page_one[3], None)
+        assert await drafts(cursor=page_three[2]) == page_two
+        found, found_view = await tools.card("get_video_task_drafts", cursor=page_two[3])
+        _model_sees_no_view_data(found)
+        assert _page(found_view, "drafts") == page_three
+
+        await tools.ok("delete_video_task_draft", number=drafts_first[40])
+        assert await drafts(cursor=page_two[3]) == ([], 40, page_one[3], None)
+        # 按编号读草稿不分页
+        assert await drafts(numbers=drafts_first[:3]) == (drafts_first[:3], 0, None, None)
 
 
 async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadable(

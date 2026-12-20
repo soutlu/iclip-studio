@@ -70,6 +70,8 @@ export const draftsViewSchema = z.object({
       created_at: isoDateTime,
     }),
   ),
+  offset: z.int(),
+  previous_cursor: z.string().nullable(),
   next_cursor: z.string().nullable(),
   can_write: z.boolean(),
   generated_at: isoDateTime,
@@ -91,6 +93,8 @@ export const taskListViewSchema = z.object({
       producer: z.string().nullable(),
     }),
   ),
+  offset: z.int(),
+  previous_cursor: z.string().nullable(),
   next_cursor: z.string().nullable(),
   generated_at: isoDateTime,
 })

@@ -43,7 +43,7 @@ _STAGE_LABELS: Final[Mapping[TaskStage, str]] = {
     "producing": "进行中",
     "changes_requested": "待修改",
     "delivery_withdrawn": "待重交",
-    "delivered": "已交付",
+    "delivered": "待验收",
     "accepted": "已验收",
     "published": "已发布",
     "withdrawn": "已撤回",
@@ -136,7 +136,7 @@ def head(task: Task) -> dict[str, Any]:
 
 
 def pending_version(task: Task) -> int | None:
-    """待验收的交付版本号，只在已交付时有。"""
+    """待验收的交付版本号，只在需求单待验收时有。"""
 
     pending = task.pending_delivery
     return None if pending is None else pending.version

@@ -16,7 +16,10 @@ const STAGE_VARIANT = {
   withdrawn: 'soft',
 } as const satisfies Record<TaskStage, 'soft' | 'running' | 'solid'>
 
-/** 需求单状态的标签；只有粗状态（`status`）时直接传它，取值是 `stage` 的子集。 */
-export function TaskStatusTag({ stage }: { stage: TaskStage }) {
-  return <Tag variant={STAGE_VARIANT[stage]}>{TASK_STAGE_LABELS[stage]}</Tag>
+/**
+ * 需求单状态的标签；只有粗状态（`status`）时直接传它，取值是 `stage` 的子集。颜色按 `stage`；`label` 给了就显示它
+ * （MCP 卡片用视图里后端给的说法），不给用全站的说法。
+ */
+export function TaskStatusTag({ label, stage }: { label?: string; stage: TaskStage }) {
+  return <Tag variant={STAGE_VARIANT[stage]}>{label ?? TASK_STAGE_LABELS[stage]}</Tag>
 }

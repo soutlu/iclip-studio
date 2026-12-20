@@ -35,7 +35,7 @@ def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> N
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
             found = await reads.drafts(principal, numbers, cursor)
-            _, view = await reads.shown_drafts(principal, found.tasks, found.next_cursor)
+            _, view = await reads.shown_drafts(principal, found)
             return view_result(view, f"已读取 {len(view.drafts)} 张需求单")
 
         return await answer(run())
