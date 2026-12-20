@@ -1,4 +1,6 @@
+import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
+import { BLOCK_SURFACE } from './card-frame'
 
 type ConfirmStepProps = {
   /** 确认的对象，如「确认验收 #10018 · V2？」；不给时只有后果说明。 */
@@ -27,7 +29,10 @@ export function ConfirmStep({
 }: ConfirmStepProps) {
   return (
     <div
-      className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 rounded-md bg-surface-container px-3 py-2"
+      className={cn(
+        'flex flex-wrap items-center justify-end gap-x-3 gap-y-2 rounded-md px-3 py-2',
+        BLOCK_SURFACE,
+      )}
       role="group"
       aria-label={confirmLabel}
     >

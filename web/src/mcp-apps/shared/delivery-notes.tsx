@@ -2,6 +2,7 @@ import { momentShortLabel } from '@/features/tasks/task-dates'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
+import { BLOCK_SURFACE } from './card-frame'
 import { shortVersion } from './task-format'
 import type { Delivery } from './views'
 
@@ -84,7 +85,7 @@ function Note({ delivery, jump, locked, onPick, outlined = false, title }: NoteP
       aria-label={title}
       className={cn(
         'flex min-w-0 flex-col gap-1 rounded-md px-4 py-3',
-        outlined ? 'border border-hairline' : 'bg-surface-container',
+        outlined ? 'border border-hairline' : BLOCK_SURFACE,
       )}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

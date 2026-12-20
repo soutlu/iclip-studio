@@ -1,12 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/field'
+import { BLOCK_SURFACE } from './card-frame'
 import { ConfirmStep } from './confirm-step'
 
 // 与需求单页「提修改意见」的上限一致
 const MAX_FEEDBACK_CHARS = 2000
 
-export type Pending = null | 'accept' | 'changes'
+/** 对待验收那一版做的处理：验收通过、提修改意见。 */
+export type Resolution = 'accept' | 'changes'
+
+export type Pending = null | Resolution
 
 export type StepKind = 'confirm' | 'changes'
 
@@ -110,7 +115,7 @@ function ChangesPanel({
   return (
     <section
       aria-label="提修改意见"
-      className="flex flex-col gap-2 rounded-md bg-surface-container p-3"
+      className={cn('flex flex-col gap-2 rounded-md p-3', BLOCK_SURFACE)}
     >
       <label className="text-label font-medium text-on-surface" htmlFor={fieldId}>
         修改意见

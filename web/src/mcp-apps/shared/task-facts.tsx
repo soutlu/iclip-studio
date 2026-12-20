@@ -2,10 +2,11 @@ import { useState, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { videoClock } from '@/shared/ui/media-preview/attachment-format'
+import { BLOCK_SURFACE } from './card-frame'
 import { LinkText } from './link-text'
 import { CardVideo } from './media'
 import { countryLabel, durationLabel } from './task-format'
-import type { Reference } from './views'
+import type { Reference, TaskDetailView } from './views'
 
 /** 规格里的一格；值为 null 的不显示。 */
 export type Spec = { label: string; value: string | null }
@@ -38,7 +39,10 @@ export function SpecGrid({
   return (
     <dl
       aria-label="规格"
-      className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-x-4 gap-y-3 rounded-md bg-surface-container px-4 py-3"
+      className={cn(
+        'grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-x-4 gap-y-3 rounded-md px-4 py-3',
+        BLOCK_SURFACE,
+      )}
     >
       {specs.map(({ label, value }) =>
         value === null ? null : (
@@ -69,6 +73,47 @@ export function FactSection({ children, title }: { title: string; children: Reac
       <h3 className="text-label text-on-surface-muted">{title}</h3>
       {children}
     </section>
+  )
+}
+
+const PROGRESS_STEPS = [
+  { label: '待认领', status: 'submitted' },
+  { label: '进行中', status: 'producing' },
+  { label: '待验收', status: 'delivered' },
+  { label: '已验收', status: 'accepted' },
+] as const satisfies readonly { label: string; status: TaskDetailView['status'] }[]
+
+/**
+ * 当前进度：一行四步，按需求单的主状态（`status`）标出所在的一步，之前的算走过。
+ * 不在这四步里的（已撤回、草稿）不显示。
+ */
+export function TaskProgress({ status }: { status: TaskDetailView['status'] }) {
+  const current = PROGRESS_STEPS.findIndex((step) => step.status === status)
+  if (current < 0) return null
+  return (
+    <ol
+      aria-label="当前进度"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-3 text-label"
+    >
+      {PROGRESS_STEPS.map((step, index) => (
+        <li
+          aria-current={index === current ? 'step' : undefined}
+          className={cn(
+            'flex items-center gap-1.5',
+            index === current
+              ? 'font-semibold text-on-surface'
+              : index < current
+                ? 'text-on-surface-variant'
+                : 'text-on-surface-faint',
+          )}
+          key={step.status}
+        >
+          {index === 0 ? null : <span aria-hidden className="mr-1.5 h-px w-5 bg-hairline" />}
+          <span aria-hidden className="size-1.5 rounded-full bg-current" />
+          {step.label}
+        </li>
+      ))}
+    </ol>
   )
 }
 
