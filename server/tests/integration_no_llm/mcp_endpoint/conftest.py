@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Final
 
 import httpx
@@ -23,11 +24,24 @@ from tests.helpers.mcp_endpoint import BOOT, BUCKET_BASE, SITE
 from tests.helpers.runtime_backed import build_backed_app
 
 DEMO_IMAGE: Final = "/catalog-images/ERP/2401/demo.webp"
+NAVY_IMAGE: Final = "/catalog-images/ERP/2401/demo-navy.webp"
+CATALOG_IMAGES: Final = "https://images.example.test"
+"""商品图替身里缩略图所在的源，配置为 ``catalog_images.image_origins``。"""
+CARD_FILES: Final = ("drafts.html", "task-list.html", "task-review.html")
 
 
 @pytest.fixture
 def bucket() -> MemoryObjectStore:
     return MemoryObjectStore(base=BUCKET_BASE)
+
+
+@pytest.fixture
+def card_pages(tmp_path: Path) -> Path:
+    """放了三张极简卡片页面的目录，每张的正文是自己的文件名。"""
+
+    for name in CARD_FILES:
+        (tmp_path / name).write_text(f"<!doctype html><title>{name}</title>", encoding="utf-8")
+    return tmp_path
 
 
 @pytest.fixture
@@ -37,7 +51,7 @@ def catalog() -> FakeCatalog:
     return FakeCatalog(
         styles={
             "A1001": [(BOOT, "BLACK")],
-            task_api.STYLE_NO: [(DEMO_IMAGE, "BLACK"), (DEMO_IMAGE, "NAVY")],
+            task_api.STYLE_NO: [(DEMO_IMAGE, "BLACK"), (NAVY_IMAGE, "NAVY")],
         }
     )
 
@@ -49,8 +63,9 @@ def mcp_app(
     monkeypatch: pytest.MonkeyPatch,
     bucket: MemoryObjectStore,
     catalog: FakeCatalog,
+    card_pages: Path,
 ) -> FastAPI:
-    """款号资料里 ``A1001`` 带品牌与 CT；提交与查颜色都按 ``catalog`` 的颜色。"""
+    """款号资料里 ``A1001`` 带品牌与 CT；提交与查颜色都按 ``catalog`` 的颜色；卡片页面取自 ``card_pages``。"""
 
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
@@ -62,7 +77,9 @@ def mcp_app(
     config = make_runtime_config(object_store=TEST_OBJECT_STORE).model_copy(
         update={
             "sso": sso,
-            "catalog_images": CatalogImagesSection(url=CATALOG_IMAGES_URL),
+            "catalog_images": CatalogImagesSection(
+                url=CATALOG_IMAGES_URL, image_origins=(CATALOG_IMAGES,)
+            ),
             "catalog_style": CatalogStyleSection(url=CATALOG_STYLE_URL),
         }
     )
@@ -83,4 +100,5 @@ def mcp_app(
         catalog_images_transport=httpx.MockTransport(catalog),
         catalog_style_transport=httpx.MockTransport(styles),
         task_style_colors=None,
+        mcp_ui_dir=card_pages,
     )

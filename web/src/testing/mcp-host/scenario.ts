@@ -1,0 +1,56 @@
+// 假宿主与端到端测试共用的约定：测试在页面加载前把场景写到 window.cardScenario，
+// 可用 window.respondToCard 改写某次工具调用的应答（返回 null 时用样例应答），从 window.hostLog 读宿主收到的一切。
+
+export type CardName = 'drafts' | 'task-list' | 'task-review'
+
+/** 一次工具调用的结果，形状同 MCP 的 CallToolResult。 */
+export type ToolResultJson = {
+  content: { type: 'text'; text: string }[]
+  structuredContent?: Record<string, unknown>
+  isError?: boolean
+  _meta?: Record<string, unknown>
+}
+
+export type HostScenario = {
+  card: CardName
+  theme: 'light' | 'dark'
+  /** 宿主给卡片的宽度（px）。 */
+  width: number
+  /** 宿主是否支持全屏显示。 */
+  fullscreen: boolean
+  openLinks: boolean
+  /** 模型上下文：宿主声明并接受、声明但每次都拒绝、不声明。 */
+  modelContext: 'accept' | 'reject' | 'absent'
+  /** 出卡的那次工具调用：参数与结果。 */
+  toolInput: Record<string, unknown>
+  toolResult: ToolResultJson
+}
+
+export type HostLog = {
+  /** 卡片发起的、通过了入参校验的工具调用。 */
+  calls: { name: string; arguments: Record<string, unknown> }[]
+  /** 工具名不在卡片可调清单里或入参不合 schema 的调用。 */
+  rejected: { name: string; reason: string }[]
+  /** 每次 updateModelContext 的全文。 */
+  contexts: string[]
+  displayModes: string[]
+  links: string[]
+}
+
+export type HostControl = {
+  setTheme: (theme: HostScenario['theme']) => void
+  /** 宿主自己退出全屏（如用户按了宿主的关闭）。 */
+  exitFullscreen: () => void
+}
+
+declare global {
+  interface Window {
+    cardScenario?: Partial<HostScenario>
+    respondToCard?: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<ToolResultJson | null> | ToolResultJson | null
+    hostLog?: HostLog
+    hostControl?: HostControl
+  }
+}

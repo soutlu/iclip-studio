@@ -1,0 +1,89 @@
+{
+  "number": 1101,
+  "status": "delivered",
+  "stage": "delivered",
+  "stage_label": "已交付",
+  "title": "20261215_DREAM PAIRS_A1001_TikTok_1101_US",
+  "creator": "张三",
+  "producer": "李四",
+  "products": [
+    {
+      "style_no": "A1001",
+      "color": "BLACK",
+      "brand": "DREAM PAIRS",
+      "ct": "EXC",
+      "image_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/a1001-front.png",
+        "https://cdn.example.test/iclip/agent/uploads/a1001-side.png",
+        "https://cdn.example.test/iclip/agent/uploads/a1001-sole.png"
+      ]
+    },
+    {
+      "style_no": "B2002",
+      "color": "不限颜色",
+      "brand": null,
+      "ct": null,
+      "image_urls": [
+        "https://cdn.example.test/iclip/agent/uploads/b2002.png"
+      ]
+    }
+  ],
+  "delivery_type": "成片",
+  "production_method": "AI",
+  "deadline": "2026-12-28",
+  "description": "三十秒的上身效果，突出鞋底的缓震。",
+  "country": "US",
+  "platform": "TikTok",
+  "duration_seconds": 30,
+  "references": [
+    {
+      "url": "https://cdn.example.test/iclip/agent/task-references/ready.mp4",
+      "source_url": "https://video.example.test/@shop/video/1002",
+      "status": "ready",
+      "duration_ms": 15000,
+      "error": null
+    },
+    {
+      "url": "https://brief.example.test/brief.pdf",
+      "source_url": "https://brief.example.test/brief.pdf",
+      "status": "link",
+      "duration_ms": null,
+      "error": null
+    }
+  ],
+  "version": 2,
+  "deliveries": [
+    {
+      "version": 1,
+      "delivered_at": "2026-12-17T09:00:00Z",
+      "delivery_url": null,
+      "video": {
+        "file_name": "20261215_DREAM PAIRS_A1001_TikTok_1101_US_V1.mp4",
+        "url": "https://cdn.example.test/iclip/agent/uploads/v1.mp4",
+        "size_bytes": 9000000,
+        "duration_ms": 30000
+      },
+      "outcome": "有修改意见",
+      "feedback": "背景换成白色，结尾加上品牌标识。",
+      "producer": "李四"
+    },
+    {
+      "version": 2,
+      "delivered_at": "2026-12-18T09:00:00Z",
+      "delivery_url": "https://drive.example.test/share/v2",
+      "video": {
+        "file_name": "20261215_DREAM PAIRS_A1001_TikTok_1101_US_V2.mp4",
+        "url": "https://cdn.example.test/iclip/agent/uploads/v2.mp4",
+        "size_bytes": 9500000,
+        "duration_ms": null
+      },
+      "outcome": "待验收",
+      "feedback": null,
+      "producer": "李四"
+    }
+  ],
+  "created_at": "2026-12-15T02:30:00Z",
+  "submitted_at": "2026-12-15T03:00:00Z",
+  "claimed_at": "2026-12-15T06:00:00Z",
+  "generated_at": "2026-12-18T08:00:00Z"
+}

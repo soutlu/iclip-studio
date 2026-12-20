@@ -1,20 +1,26 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
+import structlog
 from mcp.server.auth.routes import AUTHORIZATION_PATH, REGISTRATION_PATH, TOKEN_PATH
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp
 
 from iclip.domains.mcp_endpoint.api import create_consent_router
+from iclip.domains.mcp_endpoint.reads import DisplayNames
 from iclip.domains.mcp_endpoint.repository import McpOAuthStore
+from iclip.domains.mcp_endpoint.resources import UI_DIR, missing_card_pages
 from iclip.domains.mcp_endpoint.service import SCOPE, AuthorizationServer, PrincipalOf
-from iclip.domains.mcp_endpoint.tools import DisplayNames, build_mcp_server
+from iclip.domains.mcp_endpoint.tools import build_mcp_server
 from iclip.domains.tasks.public import TaskService
+
+_logger = structlog.stdlib.get_logger(__name__)
 
 MCP_PATH: Final = "/mcp"
 PUBLIC_MCP_PATH: Final = "/api/mcp"
@@ -40,7 +46,21 @@ def build_mcp_endpoint_module(
     principal_of: PrincipalOf,
     display_names: DisplayNames,
     site_origin: str,
+    media_origins: Sequence[str],
+    ui_dir: Path = UI_DIR,
 ) -> McpEndpointModule:
+    """``media_origins`` 是卡片里图片与视频所在的源；``ui_dir`` 是卡片页面所在的绝对路径。
+
+    卡片页面缺失时只记告警，服务照常启动，这时对应的卡片无法显示。
+    """
+
+    missing = missing_card_pages(ui_dir)
+    if missing:
+        _logger.warning(
+            "MCP 卡片页面缺失，对应卡片无法显示，需先构建卡片页面",
+            missing=missing,
+            ui_dir=str(ui_dir),
+        )
     resource = f"{site_origin}{PUBLIC_MCP_PATH}"
     provider = AuthorizationServer(
         store, site_origin=site_origin, resource=resource, principal_of=principal_of
@@ -62,6 +82,8 @@ def build_mcp_endpoint_module(
         tasks=tasks,
         principal_of=principal_of,
         display_names=display_names,
+        ui_dir=ui_dir,
+        media_origins=media_origins,
     )
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
@@ -81,6 +103,7 @@ def build_mcp_endpoint_module(
 __all__ = [
     "ENDPOINT_PATHS",
     "METADATA_PREFIXES",
+    "UI_DIR",
     "McpEndpointModule",
     "build_mcp_endpoint_module",
 ]

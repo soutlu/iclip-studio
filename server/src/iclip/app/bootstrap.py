@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
+from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -153,6 +154,7 @@ from iclip.domains.mcp_endpoint.infra_sql import SqlMcpOAuthStore
 from iclip.domains.mcp_endpoint.module import (
     ENDPOINT_PATHS,
     METADATA_PREFIXES,
+    UI_DIR,
     McpEndpointModule,
     build_mcp_endpoint_module,
 )
@@ -428,6 +430,7 @@ def build_app(
     runtime_transport: httpx.AsyncBaseTransport | None = None,
     media_probe: UrlProber | None = None,
     reference_audio_measure: AudioMeasure | None = None,
+    mcp_ui_dir: Path = UI_DIR,
 ) -> FastAPI:
     settings = resolve_settings(config)
     if settings.db_schema != DB_SCHEMA:
@@ -844,12 +847,26 @@ def build_app(
     )
     mcp_endpoint: McpEndpointModule | None = None
     if settings.sso is not None:
+        # 卡片里的封面、转存的参考视频与交付视频在对象存储上，网页上传或选用的产品图也转存在那里（接口只校验
+        # 产品图是 http(s) 地址，直接传别处的地址卡片加载不了）；商品库的缩略图在商品图所在的源上
+        media_origins: list[str] = []
+        if settings.object_store is not None:
+            media_origins.append(_origin(settings.object_store.public_url_base))
+        if settings.catalog_images is not None:
+            media_origins.extend(settings.catalog_images.image_origins)
+            if not settings.catalog_images.image_origins:
+                _logger.warning(
+                    "未配置商品图所在的源，MCP 草稿卡显示不了商品库的图片",
+                    requires="catalog_images.image_origins",
+                )
         mcp_endpoint = build_mcp_endpoint_module(
             SqlMcpOAuthStore(active_engine),
             tasks.service,
             principal_of=user_principal,
             display_names=identity.users.display_names,
             site_origin=_origin(settings.sso.redirect_url),
+            media_origins=tuple(dict.fromkeys(media_origins)),
+            ui_dir=mcp_ui_dir,
         )
     else:
         _logger.warning("未配置 SSO，对外 MCP 入口未启用", requires="sso 配置段")

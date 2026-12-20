@@ -47,6 +47,8 @@ product_catalog: {}
 # 配置后提交需求单时按这款的颜色校验商品颜色。
 catalog_images:
   url: https://placeholder.invalid/catalog-images
+  image_origins: # 可选；商品图实际所在的源（scheme://host[:端口]），MCP 卡片按它放行商品图
+    - https://placeholder-images.invalid
 
 # 配置此段即启用按款号查品牌与 CT，url 填款号资料接口的完整地址。
 catalog_style:

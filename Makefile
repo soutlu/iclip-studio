@@ -82,9 +82,10 @@ lock-sync:
 	python3 scripts/check-locks.py --fix
 	$(MAKE) lock-check
 
-# 导出后端的 contract/openapi.json；要连同前端类型一起更新用 make contract-sync。
+# 导出后端的 contract/openapi.json 与 MCP 卡片的契约样例 contract/mcp-views/；要连同前端类型一起更新用 make contract-sync。
 contract:
 	cd server && uv run python scripts/dump_openapi.py
+	cd server && uv run python scripts/dump_mcp_views.py
 
 # 导出后端合同，再运行 web 的 pnpm contract:generate，更新前端类型与 zod schema。
 contract-sync: contract
@@ -92,6 +93,7 @@ contract-sync: contract
 
 contract-check:
 	cd server && uv run python scripts/dump_openapi.py --check
+	cd server && uv run python scripts/dump_mcp_views.py --check
 
 # 后端虚拟环境的 dev 组可编辑地装着运行时检出 runtime/，运行时的迁移也经它执行。
 db-upgrade:

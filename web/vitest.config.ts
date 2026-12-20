@@ -15,6 +15,7 @@ const nodeTests = [
   'src/features/storyboard/final-cut/composition/!(film).test.ts',
   'src/features/storyboard/final-cut/vendor/**/*.test.ts',
   'src/features/tasks/task-*.test.ts',
+  'src/mcp-apps/**/*.test.ts',
   'src/shared/lib/date-range.test.ts',
   'src/shared/transcript/!(main-pool|sub-agent-pool).test.ts',
   'src/shared/transcript/vendor/**/*.test.ts',

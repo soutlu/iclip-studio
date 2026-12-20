@@ -1,0 +1,355 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Final
+
+import httpx
+from fastapi import FastAPI
+
+from tests.helpers import tasks as task_api
+from tests.helpers.auth import login_as_editor, register_and_login, set_display_name_in_db
+from tests.helpers.catalog import FakeCatalog, original_url
+from tests.helpers.mcp_endpoint import (
+    BOOT,
+    BUCKET_BASE,
+    Tools,
+    call_tool,
+    grant,
+    site,
+    stored_cover,
+    with_view,
+)
+from tests.integration_no_llm.mcp_endpoint.conftest import (
+    CARD_FILES,
+    CATALOG_IMAGES,
+    DEMO_IMAGE,
+    NAVY_IMAGE,
+)
+
+DRAFTS: Final = "ui://video-tasks/drafts.html"
+TASK_LIST: Final = "ui://video-tasks/task-list.html"
+TASK_REVIEW: Final = "ui://video-tasks/task-review.html"
+CARD_TOOLS: Final = {
+    "create_task_drafts": DRAFTS,
+    "get_task_drafts": DRAFTS,
+    "list_tasks": TASK_LIST,
+    "get_task": TASK_REVIEW,
+}
+SHARED_TOOLS: Final = {
+    "lookup_style",
+    "update_task_draft",
+    "delete_task_draft",
+    "submit_task_drafts",
+    "accept_task",
+    "request_task_changes",
+}
+VIEW_TOOLS: Final = {"app_get_drafts_view", "app_list_tasks_view", "app_get_task_view"}
+BRIEF: Final = "https://example.com/brief.pdf"
+VIEW_ONLY_KEYS: Final = ("image_urls", "references", "generated_at", "cover_url", "colors")
+
+
+def _draft(**overrides: Any) -> dict[str, Any]:
+    return {
+        "products": [{"style_no": "a1001", "color": "black"}],
+        "delivery_type": "成片",
+        "deadline": task_api.future().isoformat(),
+        "description": "三十秒的上身效果",
+    } | overrides
+
+
+def _steady(value: Any) -> Any:
+    """去掉每次都会变的部分，便于比较两次取到的视图：生成时间，以及商品库缩略图每次不同的签名。"""
+
+    if isinstance(value, dict):
+        return {key: _steady(item) for key, item in value.items() if key != "generated_at"}
+    if isinstance(value, list):
+        return [_steady(item) for item in value]
+    if isinstance(value, str) and value.startswith(CATALOG_IMAGES):
+        return value.split("?", 1)[0]
+    return value
+
+
+def _model_sees_no_view_data(structured: dict[str, Any]) -> None:
+    text = json.dumps(structured, ensure_ascii=False)
+    assert CATALOG_IMAGES not in text
+    for key in VIEW_ONLY_KEYS:
+        assert f'"{key}"' not in text, key
+
+
+async def _tools(client: httpx.AsyncClient, user: httpx.AsyncClient) -> Tools:
+    return Tools(client, (await grant(client, user))["access_token"])
+
+
+async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
+    mcp_app: FastAPI, migrated_pg: str, card_pages: Path
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+
+        listed = {tool["name"]: tool for tool in (await tools.rpc("tools/list"))["result"]["tools"]}
+        assert listed.keys() == CARD_TOOLS.keys() | SHARED_TOOLS | VIEW_TOOLS
+        for name, uri in CARD_TOOLS.items():
+            assert listed[name]["_meta"] == {"ui": {"resourceUri": uri, "visibility": ["model"]}}
+        for name in SHARED_TOOLS:
+            assert listed[name]["_meta"] == {"ui": {"visibility": ["model", "app"]}}, name
+        for name in VIEW_TOOLS:
+            assert listed[name]["_meta"] == {"ui": {"visibility": ["app"]}}, name
+            assert "generated_at" in listed[name]["outputSchema"]["properties"], name
+
+        ui = {
+            "csp": {"resourceDomains": [BUCKET_BASE, CATALOG_IMAGES]},
+            "prefersBorder": False,
+        }
+        resources = (await tools.rpc("resources/list"))["result"]["resources"]
+        assert [
+            (resource["uri"], resource["name"], resource["mimeType"], resource["_meta"])
+            for resource in resources
+        ] == [
+            (DRAFTS, "需求草稿卡", "text/html;profile=mcp-app", {"ui": ui}),
+            (TASK_LIST, "需求查询卡", "text/html;profile=mcp-app", {"ui": ui}),
+            (TASK_REVIEW, "需求详情及验收反馈卡", "text/html;profile=mcp-app", {"ui": ui}),
+        ]
+        assert all(resource["description"] for resource in resources)
+
+        for uri, name in zip((DRAFTS, TASK_LIST, TASK_REVIEW), CARD_FILES, strict=True):
+            (content,) = (await tools.rpc("resources/read", {"uri": uri}))["result"]["contents"]
+            assert content == {
+                "uri": uri,
+                "mimeType": "text/html;profile=mcp-app",
+                "text": (card_pages / name).read_text(encoding="utf-8"),
+                "_meta": {"ui": ui},
+            }
+
+        # 页面每次读取时现读文件：构建产物不在时读资源报错，服务照常
+        (card_pages / "drafts.html").unlink()
+        failed = await tools.rpc("resources/read", {"uri": DRAFTS})
+        assert failed["error"]["message"] == "卡片页面「需求草稿卡」尚未构建，暂时无法显示"
+        assert "result" in await tools.rpc("resources/read", {"uri": TASK_LIST})
+
+
+async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_card(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await set_display_name_in_db(migrated_pg, "alice@example.com", "张三")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        await set_display_name_in_db(migrated_pg, "bob@example.com", "李四")
+        granted = await grant(client, alice)
+        tools = Tools(client, granted["access_token"])
+
+        created, view = await tools.card(
+            "create_task_drafts",
+            drafts=[
+                _draft(
+                    products=[
+                        {"style_no": "a1001", "color": "black"},
+                        {"style_no": task_api.STYLE_NO, "color": "不限颜色"},
+                        {"style_no": "zz9", "color": "不限颜色"},
+                    ],
+                    reference_urls=[BRIEF],
+                )
+            ],
+        )
+        (draft,) = created["drafts"]
+        assert draft == {
+            "number": draft["number"],
+            "status": "draft",
+            "stage": "draft",
+            "stage_label": "草稿",
+            "products": [
+                {"style_no": "A1001", "color": "black", "brand": "DREAM PAIRS", "ct": "EXC"},
+                {"style_no": task_api.STYLE_NO, "color": "不限颜色", "brand": None, "ct": None},
+                {"style_no": "ZZ9", "color": "不限颜色", "brand": None, "ct": None},
+            ],
+        }
+        _model_sees_no_view_data(created)
+        (shown,) = view["drafts"]
+        assert view["generated_at"]
+        # 没上传产品图时取商品库里所选颜色的图（颜色不分大小写），「不限颜色」取这款的第一张图；
+        # 商品库里没有的款没有颜色也没有图
+        assert _steady(shown["products"]) == [
+            {
+                "style_no": "A1001",
+                "color": "black",
+                "brand": "DREAM PAIRS",
+                "ct": "EXC",
+                "image_urls": [original_url(BOOT)],
+                "colors": [{"color": "BLACK", "image_url": original_url(BOOT)}],
+            },
+            {
+                "style_no": task_api.STYLE_NO,
+                "color": "不限颜色",
+                "brand": None,
+                "ct": None,
+                "image_urls": [original_url(DEMO_IMAGE)],
+                "colors": [
+                    {"color": "BLACK", "image_url": original_url(DEMO_IMAGE)},
+                    {"color": "NAVY", "image_url": original_url(NAVY_IMAGE)},
+                ],
+            },
+            {
+                "style_no": "ZZ9",
+                "color": "不限颜色",
+                "brand": None,
+                "ct": None,
+                "image_urls": [],
+                "colors": [],
+            },
+        ]
+        assert shown["references"] == [
+            {
+                "url": BRIEF,
+                "source_url": BRIEF,
+                "status": "link",
+                "duration_ms": None,
+                "error": None,
+            }
+        ]
+
+        # 2026-07-28 协议下 _meta 另有库加的键，视图照样在
+        drafts, modern_view = with_view(
+            await call_tool(client, granted["access_token"], "get_task_drafts", {}, modern=True)
+        )
+        _model_sees_no_view_data(drafts)
+        assert drafts["drafts"][0]["reference_urls"] == [BRIEF]
+        assert _steady(modern_view) == _steady(view)
+
+        task = await task_api.delivered(alice, bob, referenceUrls=[BRIEF])
+        listed, list_view = await tools.card("list_tasks")
+        _model_sees_no_view_data(listed)
+        (item,) = listed["tasks"]
+        assert (item["number"], item["version"], "producer" in item) == (task["number"], 1, False)
+        assert list_view["account"] == "张三" and list_view["next_cursor"] is None
+        (row,) = list_view["tasks"]
+        assert {key: row[key] for key in item} == item
+        assert {key: row[key] for key in row if key not in item} == {
+            "cover_url": stored_cover(DEMO_IMAGE),
+            "products": [
+                {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
+            ],
+            "delivery_type": "成片",
+            "production_method": "AI",
+            "country": "US",
+            "platform": "TikTok",
+            "duration_seconds": 30,
+            "producer": "李四",
+        }
+
+        detail, detail_view = await tools.card("get_task", number=task["number"])
+        _model_sees_no_view_data(detail)
+        assert detail["reference_urls"] == [BRIEF]
+        assert (detail_view["creator"], detail_view["producer"]) == ("张三", "李四")
+        assert detail_view["products"] == [
+            {
+                "style_no": task_api.STYLE_NO,
+                "color": "BLACK",
+                "brand": None,
+                "ct": None,
+                "image_urls": [stored_cover(DEMO_IMAGE)],
+            }
+        ]
+        assert detail_view["references"] == shown["references"]
+        assert detail_view["deliveries"] == [{**detail["deliveries"][0], "producer": "李四"}]
+
+
+async def test_view_tools_give_the_same_views_under_the_same_access_rules(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+        site(mcp_app) as viewer,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        await register_and_login(viewer, username="vera", email="vera@example.com")
+        tools = await _tools(client, alice)
+        (draft,) = (await tools.ok("create_task_drafts", drafts=[_draft()]))["drafts"]
+        delivered = (await task_api.delivered(alice, bob))["number"]
+        foreign_draft = (await task_api.drafted(bob))["number"]
+        foreign_delivered = (await task_api.delivered(bob, alice))["number"]
+
+        for card, view_tool, arguments in (
+            ("get_task_drafts", "app_get_drafts_view", {}),
+            ("get_task_drafts", "app_get_drafts_view", {"numbers": [delivered, draft["number"]]}),
+            ("list_tasks", "app_list_tasks_view", {"status": "delivered", "limit": 5}),
+            ("get_task", "app_get_task_view", {"number": delivered}),
+        ):
+            _, shown = await tools.card(card, **arguments)
+            assert _steady(await tools.view(view_tool, **arguments)) == _steady(shown), view_tool
+
+        for number in (foreign_draft, foreign_delivered, 2**63, draft["number"]):
+            assert await tools.error("app_get_task_view", number=number) == await tools.error(
+                "get_task", number=number
+            ), number
+        for number in (foreign_draft, foreign_delivered):
+            assert await tools.error("app_get_drafts_view", numbers=[number]) == await tools.error(
+                "get_task_drafts", numbers=[number]
+            )
+        assert (await tools.error("app_get_task_view", number=draft["number"]))[1] == {
+            "code": "task_is_draft"
+        }
+
+        # 查看者能看不能写：视图工具与查看类业务工具一样放行
+        reader = await _tools(client, viewer)
+        assert (await reader.view("app_get_drafts_view"))["drafts"] == []
+        assert (await reader.view("app_list_tasks_view"))["tasks"] == []
+        assert await reader.error("app_get_task_view", number=delivered) == await reader.error(
+            "get_task", number=delivered
+        )
+
+
+async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadable(
+    mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+        style, style_view = await tools.card("lookup_style", style_no=" a1001 ")
+        assert style == {
+            "style_no": "A1001",
+            "brand": "DREAM PAIRS",
+            "ct": "EXC",
+            "colors": ["BLACK"],
+        }
+        assert _steady(style_view) == {
+            "style_no": "A1001",
+            "brand": "DREAM PAIRS",
+            "ct": "EXC",
+            "colors": [{"color": "BLACK", "image_url": original_url(BOOT)}],
+        }
+        (draft,) = (await tools.ok("create_task_drafts", drafts=[_draft()]))["drafts"]
+
+        catalog.failure = "status"
+        _, view = await tools.card("get_task_drafts", numbers=[draft["number"]])
+        (product,) = view["drafts"][0]["products"]
+        assert product == {
+            "style_no": "A1001",
+            "color": "black",
+            "brand": "DREAM PAIRS",
+            "ct": "EXC",
+            "image_urls": [],
+            "colors": None,
+        }
+        assert await tools.error("lookup_style", style_no="A1001") == (
+            "商品资料读取失败，请稍后重试",
+            {"code": "style_lookup_unavailable"},
+        )

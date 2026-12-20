@@ -122,6 +122,23 @@ async def grant(client: httpx.AsyncClient, user: httpx.AsyncClient) -> dict[str,
     return {"client_id": client_id, **exchanged.json()}
 
 
+async def rpc(
+    client: httpx.AsyncClient, token: str, method: str, params: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """以令牌发一次 JSON-RPC 请求（如 ``tools/list``、``resources/read``），返回答复的整个 JSON。"""
+
+    response = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "Authorization": f"Bearer {token}",
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 async def call_tool(
     client: httpx.AsyncClient,
     token: str,
@@ -162,6 +179,25 @@ def answered(response: httpx.Response) -> dict[str, Any]:
     return result["structuredContent"]
 
 
+def with_view(response: httpx.Response) -> tuple[dict[str, Any], dict[str, Any]]:
+    """出卡工具的成功结果：``(structuredContent, _meta.view)``，文本与 ``structuredContent`` 的要求同 ``answered``。"""
+
+    structured = answered(response)
+    return structured, response.json()["result"]["_meta"]["view"]
+
+
+def viewed(response: httpx.Response) -> dict[str, Any]:
+    """视图工具的成功结果：完整视图在 ``structuredContent``，文本只是一句话，不含视图数据。"""
+
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["isError"] is False, result
+    (content,) = result["content"]
+    assert not content["text"].startswith(("{", "[")), content["text"]
+    assert "http" not in content["text"], content["text"]
+    return result["structuredContent"]
+
+
 def refused(response: httpx.Response) -> tuple[str, dict[str, Any]]:
     """报错结果的 ``(文本, _meta.error)``。"""
 
@@ -187,6 +223,19 @@ class Tools:
     async def error(self, name: str, **arguments: Any) -> tuple[str, dict[str, Any]]:
         return refused(await self.call(name, **arguments))
 
+    async def card(self, name: str, **arguments: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        """出卡工具：``(structuredContent, _meta.view)``。"""
+
+        return with_view(await self.call(name, **arguments))
+
+    async def view(self, name: str, **arguments: Any) -> dict[str, Any]:
+        """视图工具：完整视图。"""
+
+        return viewed(await self.call(name, **arguments))
+
+    async def rpc(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return await rpc(self._client, self._token, method, params)
+
 
 __all__ = [
     "BOOT",
@@ -206,6 +255,8 @@ __all__ = [
     "refused",
     "register",
     "request_id",
+    "rpc",
     "site",
     "stored_cover",
+    "with_view",
 ]

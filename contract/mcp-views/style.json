@@ -1,0 +1,23 @@
+{
+  "style_no": "A1001",
+  "brand": "DREAM PAIRS",
+  "ct": "EXC",
+  "colors": [
+    {
+      "color": "BLACK",
+      "image_url": "https://images.example.test/catalog/A1001/black.webp?Expires=1797000000&Signature=fake"
+    },
+    {
+      "color": "WHITE",
+      "image_url": "https://images.example.test/catalog/A1001/white.webp?Expires=1797000000&Signature=fake"
+    },
+    {
+      "color": "NAVY",
+      "image_url": "https://images.example.test/catalog/A1001/navy.webp?Expires=1797000000&Signature=fake"
+    },
+    {
+      "color": "BEIGE",
+      "image_url": "https://images.example.test/catalog/A1001/beige.webp?Expires=1797000000&Signature=fake"
+    }
+  ]
+}

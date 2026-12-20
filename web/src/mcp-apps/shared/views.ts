@@ -1,0 +1,164 @@
+import { z } from 'zod'
+
+// 与后端 server/src/iclip/domains/mcp_endpoint/views.py 一一对应；字段漂移由 views.test.ts 对 contract/mcp-views 的样例发现。
+// 宿主传来的视图和视图工具的返回都先过这里的 schema 再用。
+
+const STAGES = [
+  'draft',
+  'submitted',
+  'producing',
+  'changes_requested',
+  'delivery_withdrawn',
+  'delivered',
+  'accepted',
+  'published',
+  'withdrawn',
+] as const
+const STATUSES = ['draft', 'submitted', 'producing', 'delivered', 'accepted', 'withdrawn'] as const
+
+const DELIVERY_TYPE_LABELS = ['成片', '素材', '混剪', '二次剪辑'] as const
+const PRODUCTION_METHOD_LABELS = ['AI', '实拍'] as const
+const DELIVERY_OUTCOMES = ['待验收', '已验收', '有修改意见', '已撤回'] as const
+
+const isoDate = z.iso.date()
+const isoDateTime = z.iso.datetime({ offset: true })
+
+const taskHead = {
+  number: z.int(),
+  status: z.enum(STATUSES),
+  stage: z.enum(STAGES),
+  stage_label: z.string(),
+}
+
+const styleColor = z.object({ color: z.string(), image_url: z.string() })
+
+const product = z.object({
+  style_no: z.string(),
+  color: z.string(),
+  brand: z.string().nullable(),
+  ct: z.string().nullable(),
+})
+
+const shownProduct = product.extend({ image_urls: z.array(z.string()) })
+
+const reference = z.object({
+  url: z.string(),
+  source_url: z.string().nullable(),
+  status: z.enum(['link', 'pending', 'ready', 'failed']),
+  duration_ms: z.int().nullable(),
+  error: z.string().nullable(),
+})
+
+const brief = {
+  delivery_type: z.enum(DELIVERY_TYPE_LABELS),
+  production_method: z.enum(PRODUCTION_METHOD_LABELS),
+  country: z.string(),
+  platform: z.string().nullable(),
+  duration_seconds: z.int().nullable(),
+}
+
+export const draftsViewSchema = z.object({
+  drafts: z.array(
+    z.object({
+      ...taskHead,
+      ...brief,
+      title: z.string().nullable(),
+      products: z.array(shownProduct.extend({ colors: z.array(styleColor).nullable() })),
+      deadline: isoDate.nullable(),
+      description: z.string(),
+      references: z.array(reference),
+      created_at: isoDateTime,
+    }),
+  ),
+  generated_at: isoDateTime,
+})
+
+export const taskListViewSchema = z.object({
+  account: z.string(),
+  tasks: z.array(
+    z.object({
+      ...taskHead,
+      ...brief,
+      title: z.string().nullable(),
+      deadline: isoDate.nullable(),
+      version: z.int().nullable(),
+      submitted_at: isoDateTime.nullable(),
+      cover_url: z.string().nullable(),
+      products: z.array(product),
+      producer: z.string().nullable(),
+    }),
+  ),
+  next_cursor: z.string().nullable(),
+  generated_at: isoDateTime,
+})
+
+export const taskDetailViewSchema = z.object({
+  ...taskHead,
+  ...brief,
+  title: z.string().nullable(),
+  creator: z.string(),
+  producer: z.string().nullable(),
+  products: z.array(shownProduct),
+  deadline: isoDate.nullable(),
+  description: z.string(),
+  references: z.array(reference),
+  version: z.int().nullable(),
+  deliveries: z.array(
+    z.object({
+      version: z.int(),
+      delivered_at: isoDateTime,
+      delivery_url: z.string().nullable(),
+      video: z
+        .object({
+          file_name: z.string(),
+          url: z.string(),
+          size_bytes: z.int(),
+          duration_ms: z.int().nullable(),
+        })
+        .nullable(),
+      outcome: z.enum(DELIVERY_OUTCOMES).nullable(),
+      feedback: z.string().nullable(),
+      producer: z.string(),
+    }),
+  ),
+  created_at: isoDateTime,
+  submitted_at: isoDateTime.nullable(),
+  claimed_at: isoDateTime.nullable(),
+  generated_at: isoDateTime,
+})
+
+export const styleViewSchema = z.object({
+  style_no: z.string(),
+  brand: z.string().nullable(),
+  ct: z.string().nullable(),
+  colors: z.array(styleColor),
+})
+
+/** `lookup_style` 给模型的结果：颜色只有名字，带图的在 `_meta.view`（`StyleView`）。 */
+export const styleOutSchema = z.object({
+  style_no: z.string(),
+  brand: z.string().nullable(),
+  ct: z.string().nullable(),
+  colors: z.array(z.string()),
+})
+
+export const submittedSchema = z.object({
+  tasks: z.array(z.object({ ...taskHead, title: z.string() })),
+})
+
+export type DraftsView = z.infer<typeof draftsViewSchema>
+export type DraftView = DraftsView['drafts'][number]
+export type StyleColor = z.infer<typeof styleColor>
+export type TaskListView = z.infer<typeof taskListViewSchema>
+export type TaskRow = TaskListView['tasks'][number]
+export type TaskDetailView = z.infer<typeof taskDetailViewSchema>
+export type Delivery = TaskDetailView['deliveries'][number]
+export type ShownProduct = z.infer<typeof shownProduct>
+export type Reference = z.infer<typeof reference>
+export type DeliveryOutcome = (typeof DELIVERY_OUTCOMES)[number]
+
+/** 视图生成后 5 分钟内算新鲜，宿主带来的视图可以直接用；更旧的（如重新打开的旧卡片）重新取。 */
+const FRESH_MS = 5 * 60_000
+
+export const isFresh = (generatedAt: string, now: number): boolean =>
+  now - Date.parse(generatedAt) <= FRESH_MS
