@@ -25,6 +25,16 @@ export const textResult = (data: Record<string, unknown>, meta?: Record<string, 
 export const errorResult = (text: string) =>
   ({ content: [{ text, type: 'text' }], isError: true }) satisfies ToolResultJson
 
+/** 整批被拒的报错，同后端：文字逐张列出，`_meta.error.problems` 带逐张的编号、错误码与那句话。 */
+export const refusedResult = (
+  text: string,
+  problems: { number: number; code: string; message: string }[],
+) =>
+  ({
+    ...errorResult(text),
+    _meta: { error: { code: 'task_batch_refused', problems } },
+  }) satisfies ToolResultJson
+
 const IMAGE = readFileSync(path.join(WEB, 'src/testing/mocks/assets/loafers.webp'))
 const VIDEO = readFileSync(path.join(WEB, 'src/testing/fixtures/sample-video.mp4'))
 

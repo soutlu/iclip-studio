@@ -403,6 +403,7 @@ export default tseslint.config(
                         'task-dates.ts',
                         'task-form.ts',
                         'task-labels.ts',
+                        'task-title.ts',
                         'components/task-editor-fields.tsx',
                         'components/task-field-controls.tsx',
                         'components/task-status-tag.tsx',

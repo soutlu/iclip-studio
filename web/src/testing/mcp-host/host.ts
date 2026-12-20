@@ -7,7 +7,7 @@ import {
 import { z } from 'zod'
 import tools from '../../../../contract/mcp-views/tools.json'
 import { sampleOpening, sampleResponse } from './samples'
-import type { CardName, HostLog, HostScenario, ToolResultJson } from './scenario'
+import type { CardName, DraftsEntry, HostLog, HostScenario, ToolResultJson } from './scenario'
 
 // 卡片的假宿主：用 SDK 的 AppBridge 把 /cards/<名称>.html（构建好的单文件，按后端同样的 CSP 提供）嵌进 iframe，
 // 按 contract/mcp-views/tools.json 校验卡片的每次工具调用与给卡片的成功应答，应答取自同目录的样例。
@@ -29,19 +29,23 @@ const toolSchemas = new Map(
   ]),
 )
 
+const ENTRIES: readonly DraftsEntry[] = ['create', 'check', 'list']
+
 const scenarioOf = (): HostScenario => {
   const query = new URLSearchParams(location.search)
   const given = window.cardScenario ?? {}
   const card = given.card ?? CARDS.find((name) => name === query.get('card')) ?? 'drafts'
+  const entry = given.entry ?? ENTRIES.find((name) => name === query.get('entry')) ?? 'create'
   return {
     fullscreen: query.get('fullscreen') !== '0',
     modelContext: 'accept',
     openLinks: true,
     theme: query.get('theme') === 'dark' ? 'dark' : 'light',
     width: Number(query.get('width') ?? 720),
-    ...sampleOpening(card),
+    ...sampleOpening(card, entry),
     ...given,
     card,
+    entry,
   }
 }
 

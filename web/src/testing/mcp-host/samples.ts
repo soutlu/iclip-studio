@@ -2,7 +2,7 @@ import drafts from '../../../../contract/mcp-views/drafts.json'
 import style from '../../../../contract/mcp-views/style.json'
 import taskDetail from '../../../../contract/mcp-views/task-detail.json'
 import taskList from '../../../../contract/mcp-views/task-list.json'
-import type { CardName, HostScenario, ToolResultJson } from './scenario'
+import type { CardName, DraftsEntry, HostScenario, ToolResultJson } from './scenario'
 
 // 假宿主的样例应答，全部取自 contract/mcp-views（后端真实构建函数产出的样例）。视图的生成时间换成此刻，
 // 让卡片当作新鲜视图直接用。
@@ -108,25 +108,90 @@ export const sampleResponse = (name: string, args: Record<string, unknown>): Too
 
 type CardOpening = Pick<HostScenario, 'toolInput' | 'toolResult'>
 
-/** 各卡片默认的出卡调用：参数与带 `_meta.view` 的结果。 */
-export const sampleOpening = (card: CardName): CardOpening => {
-  switch (card) {
-    case 'drafts': {
-      // 按编号查看：样例里两张草稿和一张已提交的单
-      const numbers = drafts.drafts.map((draft) => draft.number)
-      const view = draftsView(numbers)
-      const shown = view.drafts.map(({ number, products, stage, stage_label, status }) => ({
-        number,
-        products,
-        stage,
-        stage_label,
-        status,
-      }))
+type SampleDraft = (typeof drafts.drafts)[number]
+
+// 出卡工具给模型的结果里，每张草稿的编号、状态与各款商品（不带图）
+const createdOf = ({ number, products, stage, stage_label, status }: SampleDraft) => ({
+  number,
+  products: products.map(({ brand, color, ct, style_no }) => ({ brand, color, ct, style_no })),
+  stage,
+  stage_label,
+  status,
+})
+
+const referenceUrlsOf = (draft: SampleDraft) =>
+  draft.references.map((reference) => reference.source_url ?? reference.url)
+
+/** `create_video_task_drafts` 入参里的一张草稿。 */
+const draftInputOf = (draft: SampleDraft) => ({
+  country: draft.country,
+  deadline: draft.deadline,
+  delivery_type: draft.delivery_type,
+  description: draft.description,
+  duration_seconds: draft.duration_seconds,
+  platform: draft.platform,
+  production_method: draft.production_method,
+  products: draft.products.map(({ color, style_no }) => ({ color, style_no })),
+  reference_urls: referenceUrlsOf(draft),
+})
+
+/** `get_video_task_drafts` 结果里的一张。 */
+const draftOutOf = (draft: SampleDraft) => ({
+  ...createdOf(draft),
+  country: draft.country,
+  created_at: draft.created_at,
+  deadline: draft.deadline,
+  delivery_type: draft.delivery_type,
+  description: draft.description,
+  duration_seconds: draft.duration_seconds,
+  platform: draft.platform,
+  production_method: draft.production_method,
+  reference_urls: referenceUrlsOf(draft),
+  title: draft.title,
+})
+
+/**
+ * 草稿卡三种入口的出卡调用：新建样例里的两张草稿；按编号核对两张草稿和一张已提交的单；不带参数列出第一页
+ * （有下一页）。
+ */
+const draftsOpening = (entry: DraftsEntry): CardOpening => {
+  switch (entry) {
+    case 'create': {
+      const view = draftsView(FIRST_DRAFTS.map((draft) => draft.number))
       return {
-        toolInput: { numbers },
-        toolResult: json({ drafts: shown, next_cursor: view.next_cursor }, { view }),
+        toolInput: { drafts: view.drafts.map(draftInputOf) },
+        toolResult: json({ drafts: view.drafts.map(createdOf) }, { view }),
       }
     }
+    case 'check': {
+      const numbers = drafts.drafts.map((draft) => draft.number)
+      const view = draftsView(numbers)
+      return {
+        toolInput: { numbers },
+        toolResult: json(
+          { drafts: view.drafts.map(draftOutOf), next_cursor: view.next_cursor },
+          { view },
+        ),
+      }
+    }
+    case 'list': {
+      const view = draftsView()
+      return {
+        toolInput: {},
+        toolResult: json(
+          { drafts: view.drafts.map(draftOutOf), next_cursor: view.next_cursor },
+          { view },
+        ),
+      }
+    }
+  }
+}
+
+/** 各卡片默认的出卡调用：参数与带 `_meta.view` 的结果；草稿卡按入口取。 */
+export const sampleOpening = (card: CardName, entry: DraftsEntry): CardOpening => {
+  switch (card) {
+    case 'drafts':
+      return draftsOpening(entry)
     case 'task-list': {
       const view = listView('all', undefined)
       const { account, next_cursor, tasks } = view
