@@ -42,9 +42,13 @@ function DraftsBoard({ initial }: { initial: DraftView[] }) {
   const [submitting, setSubmitting] = useState(false)
   const [rejection, setRejection] = useState<string | null>(null)
   const [stale, setStale] = useState<string | null>(null)
+  // 正在编辑的草稿，同一时间最多一张；整卡提交只传编号，有没保存的修改时不能提交
+  const [editingNumber, setEditingNumber] = useState<number | null>(null)
 
   const open = drafts.filter(isDraft)
   const picked = open.filter((draft) => checked.has(draft.number)).map((draft) => draft.number)
+  // 刷新后那一张已不是草稿（如被删、被提交）时不再算在编辑
+  const editing = open.some((draft) => draft.number === editingNumber) ? editingNumber : null
 
   /** 重新取这几张，按编号替换，返回是否取到；取不到时在卡片上说明，免得照着旧内容再操作。 */
   const refresh = async (numbers: number[]) => {
@@ -137,9 +141,12 @@ function DraftsBoard({ initial }: { initial: DraftView[] }) {
                 busy={busy}
                 checked={checked.has(draft.number)}
                 draft={draft}
+                editLocked={editing !== null && editing !== draft.number}
+                editing={editing === draft.number}
                 key={draft.number}
                 onBusyChange={setBusy}
                 onCheckedChange={(on) => setOne(draft.number, on)}
+                onEditingChange={(on) => setEditingNumber(on ? draft.number : null)}
                 onDeleted={() => {
                   setDrafts((current) => current.filter((each) => each.number !== draft.number))
                   setOne(draft.number, false)
@@ -154,29 +161,31 @@ function DraftsBoard({ initial }: { initial: DraftView[] }) {
           )}
         </ul>
       )}
-      {open.length === 0 ? null : (
+      {open.length === 0 || (editing !== null && rejection === null) ? null : (
         <footer className="flex flex-col gap-3 px-4 py-3.5 @lg:px-5">
           {rejection === null ? null : (
-            // 整批被拒的报错一张一行，留到用户关闭为止
+            // 整批被拒的报错一张一行，留到用户关闭为止；编辑时也留着，照着它改
             <InlineAlert
               action={{ label: '关闭', onClick: () => setRejection(null) }}
               className="wrap-anywhere whitespace-pre-wrap"
               message={rejection}
             />
           )}
-          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-            <p className="min-w-0 flex-1 basis-56 text-caption text-on-surface-muted">
-              核对商品和排期后提交，提交后自动生成标题并进入待认领。
-            </p>
-            <Button
-              disabled={picked.length === 0 || (busy && !submitting)}
-              loading={submitting}
-              onClick={() => void submit()}
-              size="md"
-            >
-              {picked.length === 0 ? '提交需求' : `提交 ${picked.length} 条需求`}
-            </Button>
-          </div>
+          {editing !== null ? null : (
+            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+              <p className="min-w-0 flex-1 basis-56 text-caption text-on-surface-muted">
+                核对商品和排期后提交，提交后自动生成标题并进入待认领。
+              </p>
+              <Button
+                disabled={picked.length === 0 || (busy && !submitting)}
+                loading={submitting}
+                onClick={() => void submit()}
+                size="md"
+              >
+                {picked.length === 0 ? '提交需求' : `提交 ${picked.length} 条需求`}
+              </Button>
+            </div>
+          )}
         </footer>
       )}
     </CardSurface>

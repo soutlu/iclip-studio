@@ -64,30 +64,44 @@ export function TaskDetailBody({ onRefreshed, view }: DetailProps) {
 
 type Pending = null | 'accept' | 'changes'
 
+type StepKind = 'confirm' | 'changes'
+
+/** 打开的验收确认或意见框，绑定在打开时的需求单与交付版本上。 */
+type OpenStep = { kind: StepKind; number: number; version: number }
+
 /**
- * 交付：版本切换（默认最新一版）、视频、交付链接、交付人与时刻、这一版的结论与修改意见。需求单已交付且看的是待验收的
- * 那一版时才有验收通过与提修改意见，提交的期望版本就是正在看的这一版。
+ * 交付：版本切换（默认最新一版）、视频、交付链接、交付人与时刻、这一版的结论与修改意见。需求单已交付、看的是视图里的
+ * 待验收版本且这一版还没有结论时才有验收通过与提修改意见，提交的期望版本就是正在看的这一版。
  */
 function DeliverySection({ onRefreshed, view }: DetailProps) {
-  const { app, recordResult } = useCardRuntime()
+  const { app, feedbackOf, keepFeedback, recordResult } = useCardRuntime()
   const [picked, setPicked] = useState<number | null>(null)
-  const [step, setStep] = useState<'idle' | 'confirm' | 'changes'>('idle')
+  const [step, setStep] = useState<OpenStep | null>(null)
   const [pending, setPending] = useState<Pending>(null)
   const [failure, setFailure] = useState<string | null>(null)
   // 已经处理过、但没取到新状态的版本：不再给它验收操作，免得重复提交
   const [handled, setHandled] = useState<number | null>(null)
 
   const latest = view.deliveries.at(-1)
-  if (latest === undefined) {
+  const shown = view.deliveries.find((each) => each.version === picked) ?? latest
+  const actionable =
+    shown !== undefined &&
+    view.status === 'delivered' &&
+    shown.version === view.version &&
+    shown.outcome === '待验收' &&
+    handled !== shown.version
+  const bound =
+    step !== null && actionable && step.number === view.number && step.version === shown.version
+  // 刷新或换版后，看的已不是打开时那一版、或那一版已不待验收，就关掉，免得对另一版生效
+  if (step !== null && !bound) setStep(null)
+
+  if (shown === undefined) {
     return (
       <FactSection title="交付">
         <p className="text-body-sm text-on-surface-muted">还没有交付</p>
       </FactSection>
     )
   }
-  const shown = view.deliveries.find((each) => each.version === picked) ?? latest
-  const actionable =
-    view.status === 'delivered' && shown.outcome === '待验收' && handled !== shown.version
 
   /** 重新取详情，返回是否取到。 */
   const refresh = async (): Promise<boolean> => {
@@ -101,13 +115,16 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
     return loaded.ok
   }
 
+  const { number } = view
+  const { version } = shown
+
   const resolve = async (kind: 'accept' | 'changes', feedback: string) => {
     setPending(kind)
     setFailure(null)
     const args =
       kind === 'accept'
-        ? { expected_version: shown.version, number: view.number }
-        : { expected_version: shown.version, feedback, number: view.number }
+        ? { expected_version: version, number }
+        : { expected_version: version, feedback, number }
     const result = await callCardTool(
       app,
       kind === 'accept' ? 'accept_task' : 'request_task_changes',
@@ -116,18 +133,22 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
     )
     if (result.ok) {
       recordResult(
-        view.number,
+        number,
         kind === 'accept'
-          ? deliveryAcceptedLine(view.number, shown.version)
-          : changesRequestedLine(view.number, shown.version, feedback),
+          ? deliveryAcceptedLine(number, version)
+          : changesRequestedLine(number, version, feedback),
       )
-      setStep('idle')
+      if (kind === 'changes') keepFeedback(number, version, '')
+      setStep(null)
     }
     // 成功后取回新状态；失败（如这一版已被别人处理）也取回，界面跟上实际情况
     const refreshed = await refresh()
-    if (!result.ok) setFailure(result.message)
-    else if (!refreshed) {
-      setHandled(shown.version)
+    if (!result.ok) {
+      // 被拒多半是这一版已被换掉，回到最新一版，不停在手动选过的旧版上
+      setPicked(null)
+      setFailure(result.message)
+    } else if (!refreshed) {
+      setHandled(version)
       setFailure(`${kind === 'accept' ? '已验收通过' : '修改意见已提交'}，暂时没有取到最新状态`)
     }
     setPending(null)
@@ -141,9 +162,7 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
           <ChipGroup
             aria-label="交付版本"
             onValueChange={(value) => {
-              if (value === '') return
-              setPicked(Number(value))
-              setStep('idle')
+              if (value !== '') setPicked(Number(value))
             }}
             size="compact"
             type="single"
@@ -162,11 +181,14 @@ function DeliverySection({ onRefreshed, view }: DetailProps) {
       {failure === null ? null : <InlineAlert message={failure} />}
       {actionable ? (
         <AcceptActions
+          keptFeedback={feedbackOf(number, version)}
+          key={`${number}:${version}`}
           onAccept={() => void resolve('accept', '')}
+          onFeedbackChange={(text) => keepFeedback(number, version, text)}
           onRequestChanges={(feedback) => void resolve('changes', feedback)}
+          onStepChange={(kind) => setStep(kind === null ? null : { kind, number, version })}
           pending={pending}
-          setStep={setStep}
-          step={step}
+          step={bound ? step.kind : null}
         />
       ) : null}
     </section>
@@ -211,21 +233,33 @@ function DeliveryVersion({ delivery }: { delivery: Delivery }) {
 }
 
 type AcceptActionsProps = {
-  step: 'idle' | 'confirm' | 'changes'
-  setStep: (step: 'idle' | 'confirm' | 'changes') => void
+  step: StepKind | null
+  onStepChange: (step: StepKind | null) => void
   pending: Pending
+  /** 这一版之前没提交的修改意见，打开意见框时填回。 */
+  keptFeedback: string
+  /** 意见框每次输入后的全文，由上层按版本留存。 */
+  onFeedbackChange: (text: string) => void
   onAccept: () => void
   onRequestChanges: (feedback: string) => void
 }
 
 /** 待验收那一版的两个动作：验收通过（原位二次确认）、提修改意见（原位展开意见框）。 */
-function AcceptActions({ onAccept, onRequestChanges, pending, setStep, step }: AcceptActionsProps) {
+function AcceptActions({
+  keptFeedback,
+  onAccept,
+  onFeedbackChange,
+  onRequestChanges,
+  onStepChange,
+  pending,
+  step,
+}: AcceptActionsProps) {
   if (step === 'confirm') {
     return (
       <ConfirmStep
         confirmLabel="验收通过"
         message="验收后需求单完成，这一版可以发布，之后不能再提修改意见。"
-        onCancel={() => setStep('idle')}
+        onCancel={() => onStepChange(null)}
         onConfirm={onAccept}
         pending={pending === 'accept'}
       />
@@ -234,7 +268,9 @@ function AcceptActions({ onAccept, onRequestChanges, pending, setStep, step }: A
   if (step === 'changes') {
     return (
       <ChangesPanel
-        onCancel={() => setStep('idle')}
+        initial={keptFeedback}
+        onCancel={() => onStepChange(null)}
+        onChange={onFeedbackChange}
         onSubmit={onRequestChanges}
         pending={pending === 'changes'}
       />
@@ -242,10 +278,10 @@ function AcceptActions({ onAccept, onRequestChanges, pending, setStep, step }: A
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <Button onClick={() => setStep('changes')} size="md" variant="outlined">
+      <Button onClick={() => onStepChange('changes')} size="md" variant="outlined">
         提修改意见
       </Button>
-      <Button onClick={() => setStep('confirm')} size="md" variant="inverted">
+      <Button onClick={() => onStepChange('confirm')} size="md" variant="inverted">
         验收通过
       </Button>
     </div>
@@ -253,19 +289,23 @@ function AcceptActions({ onAccept, onRequestChanges, pending, setStep, step }: A
 }
 
 function ChangesPanel({
+  initial,
   onCancel,
+  onChange,
   onSubmit,
   pending,
 }: {
+  initial: string
   pending: boolean
   onCancel: () => void
+  onChange: (feedback: string) => void
   onSubmit: (feedback: string) => void
 }) {
   const fieldId = useId()
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   // 点「提修改意见」后按钮换成面板，焦点接着落到意见框
   useEffect(() => fieldRef.current?.focus(), [])
-  const [feedback, setFeedback] = useState('')
+  const [feedback, setFeedback] = useState(initial)
   const [checked, setChecked] = useState(false)
   const trimmed = feedback.trim()
   const missing = checked && trimmed === ''
@@ -289,7 +329,10 @@ function ChangesPanel({
           className="block min-h-28 pb-8"
           id={fieldId}
           maxLength={MAX_FEEDBACK_CHARS}
-          onChange={(event) => setFeedback(event.target.value)}
+          onChange={(event) => {
+            setFeedback(event.target.value)
+            onChange(event.target.value)
+          }}
           placeholder="写明需要修改的地方"
           ref={fieldRef}
           rows={4}

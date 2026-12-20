@@ -29,6 +29,11 @@ type DraftItemProps = {
   /** 卡片上有写操作进行中。 */
   busy: boolean
   onBusyChange: (busy: boolean) => void
+  /** 这一张正在编辑（由整卡管理，同一时间最多一张）。 */
+  editing: boolean
+  /** 另一张正在编辑：这一张不能编辑、删除，勾选不受影响。 */
+  editLocked: boolean
+  onEditingChange: (editing: boolean) => void
   /** 重新取这一张。 */
   onRefresh: () => Promise<void>
   onDeleted: () => void
@@ -42,16 +47,21 @@ export function DraftItem({
   busy,
   checked,
   draft,
+  editLocked,
+  editing,
   onBusyChange,
   onCheckedChange,
   onDeleted,
+  onEditingChange,
   onRefresh,
 }: DraftItemProps) {
   const { app, recordResult } = useCardRuntime()
   const [open, setOpen] = useState(true)
-  const [mode, setMode] = useState<'view' | 'edit' | 'confirm-delete'>('view')
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // 另一张开始编辑时收起已打开的删除确认
+  if (editLocked && confirmingDelete) setConfirmingDelete(false)
 
   const remove = async () => {
     setDeleting(true)
@@ -70,13 +80,12 @@ export function DraftItem({
       return
     }
     setFailure(result.message)
-    setMode('view')
+    setConfirmingDelete(false)
     await onRefresh()
     setDeleting(false)
     onBusyChange(false)
   }
 
-  const editing = mode === 'edit'
   return (
     <li
       aria-label={`草稿 #${draft.number}`}
@@ -118,32 +127,32 @@ export function DraftItem({
             blocked={busy}
             draft={draft}
             onBusyChange={onBusyChange}
-            onCancel={() => setMode('view')}
+            onCancel={() => onEditingChange(false)}
             onSaved={async (saved) => {
               await onRefresh()
-              if (saved) setMode('view')
+              if (saved) onEditingChange(false)
             }}
           />
         ) : (
           <>
             {open ? <DraftFacts draft={draft} /> : null}
             {failure === null ? null : <InlineAlert message={failure} />}
-            {mode === 'confirm-delete' ? (
+            {confirmingDelete ? (
               <ConfirmStep
                 confirmLabel="删除"
                 danger
                 message="删除后无法恢复这份草稿。"
-                onCancel={() => setMode('view')}
+                onCancel={() => setConfirmingDelete(false)}
                 onConfirm={() => void remove()}
                 pending={deleting}
               />
             ) : (
               <div className="flex justify-end gap-2">
                 <Button
-                  disabled={busy}
+                  disabled={busy || editLocked}
                   onClick={() => {
                     setFailure(null)
-                    setMode('edit')
+                    onEditingChange(true)
                   }}
                   size="md"
                   variant="outlined"
@@ -151,10 +160,10 @@ export function DraftItem({
                   编辑
                 </Button>
                 <Button
-                  disabled={busy}
+                  disabled={busy || editLocked}
                   onClick={() => {
                     setFailure(null)
-                    setMode('confirm-delete')
+                    setConfirmingDelete(true)
                   }}
                   size="md"
                   variant="outlined"
