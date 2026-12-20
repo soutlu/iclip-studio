@@ -23,10 +23,23 @@ from iclip.domains.tasks.models import (
 )
 from iclip.domains.tasks.reference_videos import ReferenceVideoSource, ReferenceVideoStore
 from iclip.domains.tasks.repository import TaskFilter
-from iclip.domains.tasks.schemas import DEFAULT_COUNTRY, TaskDraftIn
+from iclip.domains.tasks.schemas import (
+    DEFAULT_COUNTRY,
+    MAX_COLOR_CHARS,
+    MAX_DESCRIPTION_CHARS,
+    MAX_DURATION_SECONDS,
+    MAX_PLATFORM_CHARS,
+    MAX_PRODUCTS,
+    MAX_STYLE_NO_CHARS,
+    MAX_URL_CHARS,
+    MAX_URLS,
+    MIN_DURATION_SECONDS,
+    TaskDraftIn,
+)
 from iclip.domains.tasks.service import (
     ANY_COLOR,
     MAX_BATCH,
+    MAX_FEEDBACK_CHARS,
     AttachVerdict,
     BatchProblem,
     DeliveryUploads,
@@ -45,6 +58,16 @@ __all__ = [
     "ANY_COLOR",
     "DEFAULT_COUNTRY",
     "MAX_BATCH",
+    "MAX_COLOR_CHARS",
+    "MAX_DESCRIPTION_CHARS",
+    "MAX_DURATION_SECONDS",
+    "MAX_FEEDBACK_CHARS",
+    "MAX_PLATFORM_CHARS",
+    "MAX_PRODUCTS",
+    "MAX_STYLE_NO_CHARS",
+    "MAX_URLS",
+    "MAX_URL_CHARS",
+    "MIN_DURATION_SECONDS",
     "TIKTOK_MAX_VIDEO_BYTES",
     "AttachVerdict",
     "BatchProblem",

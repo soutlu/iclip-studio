@@ -207,16 +207,25 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             await tools.ok("submit_video_task_drafts", numbers=[number, second["number"]])
         )["tasks"]
         title = submitted[0]["title"]
-        assert [
-            (task["number"], task["status"], task["stage_label"], task["title"])
-            for task in submitted
-        ] == [
-            (number, "submitted", "待认领", title),
-            (second["number"], "submitted", "待认领", submitted[1]["title"]),
+        submitted_head = {"status": "submitted", "stage": "submitted", "stage_label": "待认领"}
+        assert submitted == [
+            {"number": number, "title": title, "style_nos": ["B2002", "A1001"]} | submitted_head,
+            {
+                "number": second["number"],
+                "title": submitted[1]["title"],
+                "style_nos": ["A1001"],
+            }
+            | submitted_head,
         ]
 
         listed = (await tools.ok("list_video_tasks"))["tasks"]
-        assert [task["number"] for task in listed] == [second["number"], number]
+        assert [
+            (task["number"], task["style_nos"], task["producer"], task["delivery_type"])
+            for task in listed
+        ] == [
+            (second["number"], ["A1001"], None, "成片"),
+            (number, ["B2002", "A1001"], None, "混剪"),
+        ]
         # 没有产品图的款提交时以缩小权限后的调用者名义转存了封面；get_video_task 不给图片地址，经 HTTP 核对
         mine = (await alice.get(task_api.URL, params={"scope": "mine"})).json()["items"]
         assert [task["products"][0]["coverUrl"] for task in mine] == [stored_cover(BOOT), None]
@@ -343,6 +352,41 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
         await tools.error("create_video_task_drafts", drafts=[_draft(products=with_images)])
 
         assert await _tasks_created_by(migrated_pg, alice_id) == 0
+
+
+async def test_arguments_outside_the_declared_limits_are_refused_without_writing(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        tools = await _tools(client, alice)
+        (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
+        number = draft["number"]
+        delivered = (await task_api.delivered(alice, bob))["number"]
+
+        # 布尔值不当作编号 1，时长不足下限、意见全是空白都在工具运行前被入参校验拒绝：业务报错都带错误码，
+        # 入参校验的报错没有
+        for name, arguments in (
+            ("submit_video_task_drafts", {"numbers": [True]}),
+            ("update_video_task_draft", {"number": number, "changes": {"duration_seconds": 2}}),
+            (
+                "request_video_task_changes",
+                {"number": delivered, "expected_version": 1, "feedback": "   "},
+            ),
+        ):
+            _, error = await tools.error(name, **arguments)
+            assert error == {}, name
+
+        (kept,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
+        assert (kept["status"], kept["duration_seconds"]) == ("draft", None)
+        detail = await tools.ok("get_video_task", number=delivered)
+        assert (detail["status"], detail["deliveries"][0]["outcome"]) == ("delivered", None)
 
 
 async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
@@ -535,7 +579,8 @@ async def test_get_video_task_lists_each_delivered_version(
                 "size_bytes": 9,
                 "duration_ms": 15000,
             },
-            "outcome": "有修改意见",
+            "outcome": "changes_requested",
+            "outcome_label": "有修改意见",
             "feedback": "背景换成白色",
         }
         second = {
@@ -544,10 +589,12 @@ async def test_get_video_task_lists_each_delivered_version(
             "video": None,
             "feedback": None,
         }
-        assert await deliveries() == ("delivered", 2, [first, {**second, "outcome": "待验收"}])
+        pending = {**second, "outcome": None, "outcome_label": "待验收"}
+        assert await deliveries() == ("delivered", 2, [first, pending])
 
         await task_api.act(alice, task["id"], "accept")
-        assert await deliveries() == ("accepted", None, [first, {**second, "outcome": "已验收"}])
+        accepted = {**second, "outcome": "accepted", "outcome_label": "已验收"}
+        assert await deliveries() == ("accepted", None, [first, accepted])
 
 
 async def test_producing_filter_includes_tasks_sent_back_for_changes(
@@ -561,6 +608,7 @@ async def test_producing_filter_includes_tasks_sent_back_for_changes(
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
+        await set_display_name_in_db(migrated_pg, "bob@example.com", "李四")
         sent_back = await task_api.delivered(alice, bob)
         await task_api.act(alice, sent_back["id"], "request-changes", feedback="换个背景")
         await task_api.submitted(alice)
@@ -569,5 +617,6 @@ async def test_producing_filter_includes_tasks_sent_back_for_changes(
         listed = (await tools.ok("list_video_tasks", status="producing"))["tasks"]
 
     assert [
-        (task["number"], task["status"], task["stage"], task["stage_label"]) for task in listed
-    ] == [(sent_back["number"], "producing", "changes_requested", "待修改")]
+        (task["number"], task["producer"], task["status"], task["stage"], task["stage_label"])
+        for task in listed
+    ] == [(sent_back["number"], "李四", "producing", "changes_requested", "待修改")]

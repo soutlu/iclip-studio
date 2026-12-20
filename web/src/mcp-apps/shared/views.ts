@@ -18,7 +18,7 @@ const STATUSES = ['draft', 'submitted', 'producing', 'delivered', 'accepted', 'w
 
 const DELIVERY_TYPE_LABELS = ['成片', '素材', '混剪', '二次剪辑'] as const
 const PRODUCTION_METHOD_LABELS = ['AI', '实拍'] as const
-const DELIVERY_OUTCOMES = ['待验收', '已验收', '有修改意见', '已撤回'] as const
+const DELIVERY_OUTCOMES = ['accepted', 'changes_requested', 'withdrawn'] as const
 
 const isoDate = z.iso.date()
 const isoDateTime = z.iso.datetime({ offset: true })
@@ -84,6 +84,7 @@ export const taskListViewSchema = z.object({
       ...taskHead,
       ...brief,
       title: z.string().nullable(),
+      style_nos: z.array(z.string()),
       deadline: isoDate.nullable(),
       version: z.int().nullable(),
       submitted_at: isoDateTime.nullable(),
@@ -124,6 +125,7 @@ export const taskDetailViewSchema = z.object({
         })
         .nullable(),
       outcome: z.enum(DELIVERY_OUTCOMES).nullable(),
+      outcome_label: z.string().nullable(),
       feedback: z.string().nullable(),
       producer: z.string(),
       resolved_at: isoDateTime.nullable(),
@@ -164,7 +166,6 @@ export type TaskDetailView = z.infer<typeof taskDetailViewSchema>
 export type Delivery = TaskDetailView['deliveries'][number]
 export type ShownProduct = z.infer<typeof shownProduct>
 export type Reference = z.infer<typeof reference>
-export type DeliveryOutcome = (typeof DELIVERY_OUTCOMES)[number]
 
 /** 视图生成后 5 分钟内算新鲜，宿主带来的视图可以直接用；更旧的（如重新打开的旧卡片）重新取。 */
 const FRESH_MS = 5 * 60_000
