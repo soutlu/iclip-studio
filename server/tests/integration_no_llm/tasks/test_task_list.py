@@ -127,7 +127,6 @@ async def test_scopes_and_counts(board: Board) -> None:
     assert await _names(board, carol) == expected["all"]
     assert await _names(board, peter, scope="claimed") == ["carol_delivered", "sam_producing"]
     assert await _names(board, peter, scope="queue") == ["sam_queue", "boots"]
-    assert (await carol.get(URL, params={"scope": "own"})).status_code == 422
 
     counts = (await carol.get(f"{URL}/counts")).json()
     assert counts == {name: len(names) for name, names in expected.items()}

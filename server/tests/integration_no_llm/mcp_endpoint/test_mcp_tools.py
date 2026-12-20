@@ -1,0 +1,523 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any, Final
+
+import httpx
+from fastapi import FastAPI
+from sqlalchemy import text
+
+from iclip.common.time import business_date
+from tests.helpers import tasks as task_api
+from tests.helpers.auth import login_as_editor, register_and_login, set_display_name_in_db
+from tests.helpers.catalog import FakeCatalog
+from tests.helpers.generation import MemoryObjectStore
+from tests.helpers.mcp_endpoint import BOOT, BUCKET_BASE, Tools, grant, site, stored_cover
+from tests.helpers.pg import connected
+
+VIDEO: Final = "https://vm.tiktok.com/ZMfake01/"
+BRIEF: Final = "https://example.com/brief.pdf"
+IMAGE: Final = f"{BUCKET_BASE}/iclip/agent/uploads/mine.png"
+VIEWER_REFUSED: Final = "当前账号是查看者，不能执行该操作，请联系管理员调整角色"
+
+
+def _draft(**overrides: Any) -> dict[str, Any]:
+    """一张可以直接提交的草稿（MCP 形状）。"""
+
+    return {
+        "products": [{"style_no": "A1001", "color": "BLACK"}],
+        "delivery_type": "成片",
+        "deadline": task_api.future().isoformat(),
+        "description": "三十秒的上身效果",
+    } | overrides
+
+
+async def _tools(client: httpx.AsyncClient, user: httpx.AsyncClient) -> Tools:
+    return Tools(client, (await grant(client, user))["access_token"])
+
+
+async def _tasks_created_by(pg_url: str, user_id: str) -> int:
+    async with connected(pg_url) as conn:
+        found = await conn.execute(
+            text("SELECT count(*) FROM iclip.tasks WHERE creator_user_id = CAST(:id AS uuid)"),
+            {"id": user_id},
+        )
+        return int(found.scalar_one())
+
+
+_OF_NUMBER: Final = "task_id = (SELECT id FROM iclip.tasks WHERE number = :number)"
+
+
+async def _references(pg_url: str, number: int) -> list[tuple[Any, ...]]:
+    async with connected(pg_url) as conn:
+        found = await conn.execute(
+            text(
+                "SELECT id, status, source_url, url FROM iclip.task_references"
+                f" WHERE {_OF_NUMBER} ORDER BY position"
+            ),
+            {"number": number},
+        )
+        return [tuple(row) for row in found]
+
+
+async def _images(pg_url: str, number: int) -> list[list[str]]:
+    async with connected(pg_url) as conn:
+        found = await conn.execute(
+            text(
+                f"SELECT image_urls FROM iclip.task_products WHERE {_OF_NUMBER} ORDER BY position"
+            ),
+            {"number": number},
+        )
+        return [list(urls) for urls in found.scalars()]
+
+
+async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await set_display_name_in_db(migrated_pg, "alice@example.com", "张三")
+        tools = await _tools(client, alice)
+        deadline = task_api.future().isoformat()
+
+        first, second, third = (
+            await tools.ok(
+                "create_task_drafts",
+                drafts=[
+                    _draft(
+                        products=[
+                            {"style_no": " a1001 ", "color": "black"},
+                            {"style_no": "zz9", "color": "不限颜色"},
+                        ],
+                        delivery_type="混剪",
+                        deadline=deadline,
+                        platform="TikTok",
+                        duration_seconds=30,
+                        reference_urls=[VIDEO, BRIEF, BRIEF],
+                    ),
+                    _draft(description="单独一条"),
+                    _draft(description="不要了"),
+                ],
+            )
+        )["drafts"]
+        number = first["number"]
+        assert first == {
+            "number": number,
+            "status": "draft",
+            "stage": "draft",
+            "stage_label": "草稿",
+            "products": [
+                {"style_no": "A1001", "color": "black", "brand": "DREAM PAIRS", "ct": "EXC"},
+                {"style_no": "ZZ9", "color": "不限颜色", "brand": None, "ct": None},
+            ],
+        }
+
+        # 网页端为第一款传了产品图，短视频链接已转存（转存由后台队列完成，这里直接写库）
+        video_id = (await _references(migrated_pg, number))[0][0]
+        stored = f"{BUCKET_BASE}/iclip/agent/task-references/{video_id}.mp4"
+        async with connected(migrated_pg) as conn:
+            await conn.execute(
+                text(
+                    "UPDATE iclip.task_products SET image_urls = CAST(:urls AS jsonb)"
+                    f" WHERE {_OF_NUMBER} AND position = 0"
+                ),
+                {"urls": json.dumps([IMAGE]), "number": number},
+            )
+            await conn.execute(
+                text(
+                    "UPDATE iclip.task_references SET status = 'ready', url = :url WHERE id = :id"
+                ),
+                {"url": stored, "id": video_id},
+            )
+        references = await _references(migrated_pg, number)
+
+        drafts = (await tools.ok("get_task_drafts"))["drafts"]
+        assert [draft["number"] for draft in drafts] == [third["number"], second["number"], number]
+        assert drafts[2].pop("created_at")
+        assert drafts[2] == {
+            "number": number,
+            "title": None,
+            "status": "draft",
+            "stage": "draft",
+            "stage_label": "草稿",
+            "products": first["products"],
+            "delivery_type": "混剪",
+            "production_method": "AI",
+            "deadline": deadline,
+            "description": "三十秒的上身效果",
+            "country": "US",
+            "platform": "TikTok",
+            "duration_seconds": 30,
+            "reference_urls": [stored, BRIEF],
+        }
+
+        # 只改一个字段：产品图与参考项原样保留，参考项不重建、不重新转存
+        updated = await tools.ok(
+            "update_task_draft", number=number, changes={"description": "改成四十五秒"}
+        )
+        assert updated == {
+            "number": number,
+            "status": "draft",
+            "stage": "draft",
+            "stage_label": "草稿",
+        }
+        assert await _references(migrated_pg, number) == references
+        assert await _images(migrated_pg, number) == [[IMAGE], []]
+
+        # 整体替换商品：款号相同的保留产品图，新款号不继承别的款的图
+        replaced = await tools.ok(
+            "update_task_draft",
+            number=number,
+            changes={
+                "products": [
+                    {"style_no": "B2002", "color": "不限颜色"},
+                    {"style_no": "a1001", "color": "BLACK"},
+                ]
+            },
+        )
+        assert replaced["products"] == [
+            {"style_no": "B2002", "color": "不限颜色", "brand": None, "ct": None},
+            {"style_no": "A1001", "color": "BLACK", "brand": "DREAM PAIRS", "ct": "EXC"},
+        ]
+        assert await _images(migrated_pg, number) == [[], [IMAGE]]
+
+        assert await tools.ok("delete_task_draft", number=third["number"]) == {
+            "number": third["number"],
+            "deleted": True,
+        }
+        assert [draft["number"] for draft in (await tools.ok("get_task_drafts"))["drafts"]] == [
+            second["number"],
+            number,
+        ]
+
+        # 草稿不算正式需求单
+        assert (await tools.ok("list_tasks"))["tasks"] == []
+        sentence, error = await tools.error("get_task", number=number)
+        assert error == {"code": "task_is_draft"}
+        assert "get_task_drafts" in sentence
+
+        submitted = (await tools.ok("submit_task_drafts", numbers=[number, second["number"]]))[
+            "tasks"
+        ]
+        title = submitted[0]["title"]
+        assert [
+            (task["number"], task["status"], task["stage_label"], task["title"])
+            for task in submitted
+        ] == [
+            (number, "submitted", "待认领", title),
+            (second["number"], "submitted", "待认领", submitted[1]["title"]),
+        ]
+
+        listed = (await tools.ok("list_tasks"))["tasks"]
+        assert [task["number"] for task in listed] == [second["number"], number]
+        # 没有产品图的款提交时以缩小权限后的调用者名义转存了封面；get_task 不给图片地址，经 HTTP 核对
+        mine = (await alice.get(task_api.URL, params={"scope": "mine"})).json()["items"]
+        assert [task["products"][0]["coverUrl"] for task in mine] == [stored_cover(BOOT), None]
+
+        detail = await tools.ok("get_task", number=number)
+        day = business_date(datetime.fromisoformat(detail["submitted_at"]))
+        assert title == f"{day:%Y%m%d}_B2002_TikTok_{number}_US"
+        assert {key: detail[key] for key in detail if not key.endswith("_at")} == {
+            "number": number,
+            "title": title,
+            "status": "submitted",
+            "stage": "submitted",
+            "stage_label": "待认领",
+            "creator": "张三",
+            "producer": None,
+            "products": replaced["products"],
+            "delivery_type": "混剪",
+            "production_method": "AI",
+            "deadline": deadline,
+            "description": "改成四十五秒",
+            "country": "US",
+            "platform": "TikTok",
+            "duration_seconds": 30,
+            "reference_urls": [stored, BRIEF],
+            "version": None,
+            "deliveries": [],
+        }
+        assert detail["claimed_at"] is None
+
+        # 按编号查草稿时，已提交的单如实给出当前状态与标题
+        (again,) = (await tools.ok("get_task_drafts", numbers=[number]))["drafts"]
+        assert (again["status"], again["stage_label"], again["title"]) == (
+            "submitted",
+            "待认领",
+            title,
+        )
+
+
+async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        alice_id = await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+
+        sentence, error = await tools.error(
+            "create_task_drafts",
+            drafts=[_draft(), _draft(products=[{"style_no": "a1001", "color": "RED"}])],
+        )
+        problem = "第 1 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色"
+        assert sentence == f"本批需求单未创建，请处理提示的问题后重试\n第 2 张草稿：{problem}"
+        assert error == {
+            "code": "task_batch_refused",
+            "problems": [{"draft": 2, "code": "invalid", "message": problem}],
+        }
+
+        # 内容本身不合格（同一张里款号重复）同样按第几张草稿指出
+        duplicated = [
+            {"style_no": "a1001", "color": "BLACK"},
+            {"style_no": " A1001 ", "color": "BLACK"},
+        ]
+        sentence, _ = await tools.error(
+            "create_task_drafts", drafts=[_draft(), _draft(products=duplicated)]
+        )
+        assert sentence == (
+            "本批需求单未创建，请处理提示的问题后重试\n"
+            "第 2 张草稿：products: 同一张需求单里的商品款号不能重复"
+        )
+
+        # 商品里多传的字段（如产品图）要报错，不能丢掉后照常建单
+        with_images = [{"style_no": "A1001", "color": "BLACK", "image_urls": [IMAGE]}]
+        await tools.error("create_task_drafts", drafts=[_draft(products=with_images)])
+
+        assert await _tasks_created_by(migrated_pg, alice_id) == 0
+
+
+async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        task = await task_api.delivered(alice, bob)
+        await task_api.act(alice, task["id"], "request-changes", feedback="换个背景")
+        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v2.mp4")
+        tools = await _tools(client, alice)
+        number = task["number"]
+
+        for name, arguments in (
+            ("accept_task", {}),
+            ("request_task_changes", {"feedback": "再亮一点"}),
+        ):
+            sentence, error = await tools.error(
+                name, number=number, expected_version=1, **arguments
+            )
+            assert (sentence, error) == (
+                "交付内容已更新至第 2 版，请查看最新版本后重新确认",
+                {"code": "task_delivery_changed"},
+            )
+
+        sent_back = await tools.ok(
+            "request_task_changes", number=number, expected_version=2, feedback="再亮一点"
+        )
+        assert sent_back == {
+            "number": number,
+            "status": "producing",
+            "stage": "changes_requested",
+            "stage_label": "待修改",
+            "version": 2,
+            "outcome": "changes_requested",
+        }
+
+        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v3.mp4")
+        assert await tools.ok("accept_task", number=number, expected_version=3) == {
+            "number": number,
+            "status": "accepted",
+            "stage": "accepted",
+            "stage_label": "已验收",
+            "version": 3,
+            "outcome": "accepted",
+        }
+
+
+async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+        site(mcp_app) as viewer,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        viewer_id = await register_and_login(viewer, username="vera", email="vera@example.com")
+        foreign_draft = await task_api.drafted(bob)
+        foreign_delivered = await task_api.delivered(bob, alice)
+        tools = await _tools(client, alice)
+
+        for number in (foreign_draft["number"], foreign_delivered["number"], 2**63):
+            for name, arguments in (
+                ("get_task", {"number": number}),
+                ("get_task_drafts", {"numbers": [number]}),
+                ("update_task_draft", {"number": number, "changes": {"description": "改"}}),
+                ("delete_task_draft", {"number": number}),
+                ("submit_task_drafts", {"numbers": [number]}),
+                ("accept_task", {"number": number, "expected_version": 1}),
+                (
+                    "request_task_changes",
+                    {"number": number, "expected_version": 1, "feedback": "改"},
+                ),
+            ):
+                sentence, _ = await tools.error(name, **arguments)
+                assert "需求单不存在" in sentence, (name, number)
+        untouched = (await bob.get(f"{task_api.URL}/{foreign_draft['id']}")).json()["task"]
+        assert (untouched["status"], untouched["description"]) == (
+            "draft",
+            foreign_draft["description"],
+        )
+        assert (await bob.get(f"{task_api.URL}/{foreign_delivered['id']}")).json()["task"][
+            "status"
+        ] == "delivered"
+
+        reader = await _tools(client, viewer)
+        assert (await reader.ok("list_tasks"))["tasks"] == []
+        assert (await reader.ok("get_task_drafts"))["drafts"] == []
+        for name, arguments in (
+            ("lookup_style", {"style_no": "A1001"}),
+            ("create_task_drafts", {"drafts": [_draft()]}),
+            ("update_task_draft", {"number": 1, "changes": {"description": "改"}}),
+            ("delete_task_draft", {"number": 1}),
+            ("submit_task_drafts", {"numbers": [1]}),
+            ("accept_task", {"number": 1, "expected_version": 1}),
+            ("request_task_changes", {"number": 1, "expected_version": 1, "feedback": "改"}),
+        ):
+            assert await reader.error(name, **arguments) == (
+                VIEWER_REFUSED,
+                {"code": "forbidden"},
+            ), name
+        assert await _tasks_created_by(migrated_pg, viewer_id) == 0
+
+
+async def test_lookup_style_gives_brand_ct_and_colors_and_fails_when_colors_are_unreadable(
+    mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+
+        assert await tools.ok("lookup_style", style_no=" a1001 ") == {
+            "style_no": "A1001",
+            "brand": "DREAM PAIRS",
+            "ct": "EXC",
+            "colors": ["BLACK"],
+        }
+        assert await tools.ok("lookup_style", style_no="zz9") == {
+            "style_no": "ZZ9",
+            "brand": None,
+            "ct": None,
+            "colors": [],
+        }
+
+        catalog.failure = "status"
+        assert await tools.error("lookup_style", style_no="A1001") == (
+            "商品资料读取失败，请稍后重试",
+            {"code": "style_lookup_unavailable"},
+        )
+
+
+async def test_get_task_lists_each_delivered_version(
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        task = await task_api.producing(alice, bob)
+        signed = await bob.post(
+            "/uploads/sign", json={"contentType": "video/mp4", "width": 1080, "height": 1920}
+        )
+        upload_id = signed.json()["uploadId"]
+        await bucket.put_public_object(
+            object_key=f"iclip/agent/uploads/{upload_id}.mp4",
+            content=b"final-cut",
+            content_type="video/mp4",
+        )
+        upload = (await bob.post(f"/uploads/{upload_id}/confirm")).json()
+        await task_api.act(
+            bob,
+            task["id"],
+            "deliver",
+            video={"uploadId": upload_id, "fileName": "成片-A.mp4", "durationMs": 15000},
+        )
+        await task_api.act(alice, task["id"], "request-changes", feedback="背景换成白色")
+        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://drive.example.com/v2")
+        tools = await _tools(client, alice)
+
+        async def deliveries() -> tuple[str, int | None, list[dict[str, Any]]]:
+            detail = await tools.ok("get_task", number=task["number"])
+            for item in detail["deliveries"]:
+                assert item.pop("delivered_at")
+            return detail["status"], detail["version"], detail["deliveries"]
+
+        first = {
+            "version": 1,
+            "delivery_url": None,
+            "video": {
+                "file_name": f"{task['title']}_V1.mp4",
+                "url": upload["url"],
+                "size_bytes": 9,
+                "duration_ms": 15000,
+            },
+            "outcome": "有修改意见",
+            "feedback": "背景换成白色",
+        }
+        second = {
+            "version": 2,
+            "delivery_url": "https://drive.example.com/v2",
+            "video": None,
+            "feedback": None,
+        }
+        assert await deliveries() == ("delivered", 2, [first, {**second, "outcome": "待验收"}])
+
+        await task_api.act(alice, task["id"], "accept")
+        assert await deliveries() == ("accepted", None, [first, {**second, "outcome": "已验收"}])
+
+
+async def test_producing_filter_includes_tasks_sent_back_for_changes(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        sent_back = await task_api.delivered(alice, bob)
+        await task_api.act(alice, sent_back["id"], "request-changes", feedback="换个背景")
+        await task_api.submitted(alice)
+        tools = await _tools(client, alice)
+
+        listed = (await tools.ok("list_tasks", status="producing"))["tasks"]
+
+    assert [
+        (task["number"], task["status"], task["stage"], task["stage_label"]) for task in listed
+    ] == [(sent_back["number"], "producing", "changes_requested", "待修改")]
