@@ -71,6 +71,7 @@ async def test_api_key_issue_bearer_revoke_guards_and_isolation(
 
     async with make_client(app) as viewer:
         viewer_id = await register_and_login(viewer, username="vic", email="vic@example.com")
+        await set_roles_in_db(migrated_pg, "vic@example.com", ["viewer"])
         assert (
             await viewer.post("/api-keys", json={"name": "k", "permissions": ["collections:read"]})
         ).status_code == 403

@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.products.catalog_pg import PgStyleDirectory
-from tests.helpers.auth import register_and_login
+from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.inspirations import seed_video, urls_of
 from tests.helpers.pdm import seed_pdm_style
 
@@ -23,10 +23,14 @@ async def search(client: httpx.AsyncClient, **body: object) -> httpx.Response:
 
 
 async def test_style_directory_filters_and_search_fallbacks_thresholds_dedup_and_sorting(
-    client: httpx.AsyncClient, business_engine: AsyncEngine, catalog_engine: AsyncEngine
+    client: httpx.AsyncClient,
+    business_engine: AsyncEngine,
+    catalog_engine: AsyncEngine,
+    migrated_pg: str,
 ) -> None:
     assert (await search(client)).status_code == 401
     await register_and_login(client)
+    await set_roles_in_db(migrated_pg, "logan@example.com", ["viewer"])
 
     # Request bounds and closed sort enum
     assert (await search(client, sort_by="video_revenue_amt")).status_code == 422
@@ -203,7 +207,7 @@ async def test_style_directory_filters_and_search_fallbacks_thresholds_dedup_and
 
 
 async def test_without_the_product_catalog_returns_exact_but_cannot_fall_back(
-    app_without_catalog: FastAPI, business_engine: AsyncEngine
+    app_without_catalog: FastAPI, business_engine: AsyncEngine, migrated_pg: str
 ) -> None:
     await seed_video(business_engine, video_id="1201", style_no=STYLE)
 
@@ -211,6 +215,7 @@ async def test_without_the_product_catalog_returns_exact_but_cannot_fall_back(
         transport=httpx.ASGITransport(app=app_without_catalog), base_url="http://test"
     ) as client:
         await register_and_login(client)
+        await set_roles_in_db(migrated_pg, "logan@example.com", ["viewer"])
         found = await client.post(URL, json={"styleNos": [STYLE, "UNKNOWN"]})
 
     assert found.status_code == 200

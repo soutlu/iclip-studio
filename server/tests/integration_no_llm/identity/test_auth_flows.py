@@ -61,17 +61,11 @@ async def test_register_login_plain_cookie_logout_and_sso_disabled(
     user = (await client.get("/users/me")).json()["user"]
     assert (user["username"], user["roles"], user["directPermissions"], user["departments"]) == (
         "logan",
-        ["viewer"],
+        ["requester"],
         [],
         [],
     )
-    assert set(user["permissions"]) == {
-        "collections:read",
-        "tasks:read",
-        "inspirations:read",
-        "generation:read",
-        "agent:read",
-    }
+    assert set(user["permissions"]) == {"tasks:read", "tasks:write", "uploads:write"}
     assert "displayName" in user and "display_name" not in user
 
     assert (

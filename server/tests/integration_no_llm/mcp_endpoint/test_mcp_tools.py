@@ -10,7 +10,12 @@ from sqlalchemy import text
 
 from iclip.common.time import business_date
 from tests.helpers import tasks as task_api
-from tests.helpers.auth import login_as_editor, register_and_login, set_display_name_in_db
+from tests.helpers.auth import (
+    login_as_editor,
+    register_and_login,
+    set_display_name_in_db,
+    set_roles_in_db,
+)
 from tests.helpers.catalog import FakeCatalog
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import BOOT, BUCKET_BASE, Tools, grant, site, stored_cover
@@ -454,6 +459,7 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
         viewer_id = await register_and_login(viewer, username="vera", email="vera@example.com")
+        await set_roles_in_db(migrated_pg, "vera@example.com", ["viewer"])
         foreign_draft = await task_api.drafted(bob)
         foreign_delivered = await task_api.delivered(bob, alice)
         tools = await _tools(client, alice)

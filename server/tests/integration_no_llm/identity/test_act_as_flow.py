@@ -316,8 +316,10 @@ class TestSsoPlaceholderAdoptionAndSameName:
             assert (me["username"], me["email"], me["roles"]) == (
                 "Sara.Hong",
                 "sara.hong@corp.test",
-                ["viewer"],
+                ["requester"],
             )
+            # Requesters cannot read conversations; grant viewer to check ownership moved to her
+            await set_roles_in_db(migrated_pg, "sara.hong@corp.test", ["viewer"])
             assert [
                 i["title"] for i in (await sara.get("/conversations/search")).json()["items"]
             ] == ["替他开的"]

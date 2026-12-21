@@ -103,13 +103,13 @@ async def test_sso_authorize_login_reuse_binding_duplicate_name_and_failures(
         url = auth.json()["authorization_url"]
         assert url.startswith("https://sso.test/sso/issue/jwt?") and "_fromApp=iclip" in url
 
-        # First login creates read-only viewer with PMS profile
+        # First login creates a requester account with PMS profile
         cb1 = await client.get("/auth/sso/callback", params={"jwt": "j1"})
         assert cb1.status_code == 204
         assert cb1.headers.get("set-cookie", "").startswith("iclip_session=")
         user = (await client.get("/users/me")).json()["user"]
         assert (user["roles"], user["modelGroup"], user["username"], user["email"]) == (
-            ["viewer"],
+            ["requester"],
             None,
             "Logan W",
             "logan@corp.test",
@@ -197,5 +197,5 @@ class TestConfiguredOAuthNameAndRootBootstrap:
                 await root_boot.get("/auth/sso/callback", params={"jwt": "j-dup"})
             ).status_code == 204
             boot = (await root_boot.get("/users/me")).json()["user"]
-            assert set(boot["roles"]) == {"viewer", "root"}
+            assert set(boot["roles"]) == {"requester", "root"}
             assert "api_keys:issue" in boot["permissions"]

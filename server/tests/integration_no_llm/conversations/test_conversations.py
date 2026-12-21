@@ -114,6 +114,7 @@ async def test_auth_viewer_crud_idempotency_concurrency_and_tombstone_guards(
 
     async with make_client(app) as viewer:
         await register_and_login(viewer, username="viewer", email="viewer@example.com")
+        await set_roles_in_db(pg_url, "viewer@example.com", ["viewer"])
         assert (await create(viewer)).status_code == 403
         listed_viewer = await viewer.get(SEARCH)
         assert (listed_viewer.status_code, listed_viewer.json()) == (200, {"items": []})

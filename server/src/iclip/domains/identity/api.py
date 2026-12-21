@@ -27,7 +27,7 @@ from iclip.domains.identity.middleware import require_authenticated, require_per
 from iclip.domains.identity.model_groups import ModelGroupAssignments
 from iclip.domains.identity.models import Principal
 from iclip.domains.identity.pms import PmsUnavailable, PmsUserClient
-from iclip.domains.identity.rbac import MANAGE_PERMISSION, ROOT_ROLE
+from iclip.domains.identity.rbac import DEFAULT_ROLES, MANAGE_PERMISSION, ROOT_ROLE
 from iclip.domains.identity.repository import UserRepository
 from iclip.domains.identity.schemas import (
     ApiKeyCreatedEnvelope,
@@ -252,7 +252,7 @@ def create_sso_router(
             user.id,
             display_name=session.name,
             avatar_url=session.avatar_url,
-            roles=("viewer",) if is_new_account else None,
+            roles=DEFAULT_ROLES if is_new_account else None,
             city=profile.city if profile is not None else None,
             job_title=profile.job_title if profile is not None else None,
             departments=profile.departments if profile is not None else None,

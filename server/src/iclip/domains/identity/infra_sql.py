@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column, relationship
 
 from iclip.domains.identity.models import ApiKeyRecord, PmsDepartment, UserAccount, UserProfile
+from iclip.domains.identity.rbac import DEFAULT_ROLES
 from iclip.platform.db.ownership import scope_to_owner
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -39,7 +40,9 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     username: Mapped[str | None] = mapped_column(String(150), unique=True, nullable=True)
     display_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     avatar_url: Mapped[str] = mapped_column(String(1024), default="", nullable=False)
-    roles: Mapped[list[str]] = mapped_column(JSONB, default=lambda: ["viewer"], nullable=False)
+    roles: Mapped[list[str]] = mapped_column(
+        JSONB, default=lambda: list(DEFAULT_ROLES), nullable=False
+    )
     direct_permissions: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     city: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     job_title: Mapped[str] = mapped_column(String(255), default="", nullable=False)

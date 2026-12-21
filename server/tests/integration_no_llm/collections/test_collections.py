@@ -106,6 +106,7 @@ async def test_collection_crud_visibility_and_governor_scope(
     # Viewer cannot open collections
     async with make_client(app) as viewer:
         await register_and_login(viewer, username="viewer", email="viewer@example.com")
+        await set_roles_in_db(pg_url, "viewer@example.com", ["viewer"])
         assert (await viewer.post(URL, json={"name": "偷偷开一个"})).status_code == 403
         assert (await viewer.get(URL)).json() == {"items": []}
 
