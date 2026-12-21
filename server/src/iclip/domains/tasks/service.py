@@ -612,8 +612,8 @@ class TaskService:
         """一次建 1～``MAX_BATCH`` 张草稿，按传入顺序返回。
 
         建之前每张都按提交时的规则校验（内容齐全、颜色是商品库里这款的颜色）；有任何一张通不过时
-        ``TaskBatchRefused`` 逐张列出，一张都不建。颜色读不到时 ``ValidationFailed``。全部草稿在一个事务里写入，
-        写入之后把新的待转存参考项排进队列。
+        ``TaskBatchRefused`` 逐张列出，一张都不建。颜色或任一款的品牌与 CT 读不到时 ``ValidationFailed``，
+        同样一张都不建；这一步不转存封面。全部草稿在一个事务里写入，写入之后把新的待转存参考项排进队列。
         """
 
         _require_batch_size(len(drafts))
@@ -625,6 +625,9 @@ class TaskService:
         ]
         if problems:
             raise TaskBatchRefused.not_created(problems)
+        await self.require_style_facts(
+            principal, [product.style_no for draft in drafts for product in draft.products]
+        )
         created = await self._repo.create_drafts(
             [(uuid.uuid4(), draft) for draft in drafts],
             creator=principal.user_id,
@@ -688,6 +691,16 @@ class TaskService:
         return {
             style_no: _NO_FACTS if facts is None else facts for style_no, facts in found.items()
         }
+
+    async def require_style_facts(
+        self, principal: Principal, style_nos: Sequence[str]
+    ) -> Mapping[str, ProductFacts]:
+        """一次查出这些款号此刻在商品库里的品牌与 CT，不转存封面，供写入草稿之前把关。
+
+        有一款读不到时 ``ValidationFailed``。``update`` 不调用它，网页保存草稿不受款号资料接口影响。
+        """
+
+        return await self._readable_facts(principal, style_nos, cover_for=())
 
     async def lookup_style(self, principal: Principal, style_no: str) -> StyleLookup:
         """查一款商品的品牌、CT 与全部可选颜色；款号先去首尾空格并转大写。
@@ -907,11 +920,18 @@ class TaskService:
     ) -> Mapping[str, ProductFacts]:
         """提交前带出各款的品牌、CT，并为没有产品图的款转存封面；有一款读不到时 ``ValidationFailed``。"""
 
-        found = await self._styles(
+        return await self._readable_facts(
             principal,
             [product.style_no for product in products],
             cover_for=[product.style_no for product in products if not product.image_urls],
         )
+
+    async def _readable_facts(
+        self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
+    ) -> Mapping[str, ProductFacts]:
+        """按款号带出资料，只为 ``cover_for`` 里的款号转存封面；有一款读不到时 ``ValidationFailed``。"""
+
+        found = await self._styles(principal, style_nos, cover_for=cover_for)
         readable = {style_no: facts for style_no, facts in found.items() if facts is not None}
         if len(readable) != len(found):
             raise ValidationFailed(STYLE_LOOKUP_FAILED)
