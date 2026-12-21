@@ -17,6 +17,7 @@ class PendingRequest:
 
 @dataclass(frozen=True, slots=True)
 class ApprovedCode:
+    request_id: str
     client_id: str
     user_id: uuid.UUID
     params: Mapping[str, Any]

@@ -87,7 +87,13 @@ def _engine():
     return build_engine("postgresql+asyncpg://iclip:iclip@localhost:5432/nowhere")
 
 
-def _keep_logging(_level: str, _fmt: str, *, token_path_prefixes: tuple[str, ...]) -> None: ...
+def _keep_logging(
+    _level: str,
+    _fmt: str,
+    *,
+    token_path_prefixes: tuple[str, ...],
+    query_stripped_paths: tuple[str, ...],
+) -> None: ...
 
 
 def _codec_choices(logs: list[MutableMapping[str, Any]]) -> list[tuple[Any, ...]]:

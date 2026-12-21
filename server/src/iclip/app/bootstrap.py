@@ -152,8 +152,11 @@ from iclip.domains.library.module import build_library_module
 from iclip.domains.library.reports_pg import PgLibraryReports
 from iclip.domains.mcp_endpoint.infra_sql import SqlMcpOAuthStore
 from iclip.domains.mcp_endpoint.module import (
+    AUTHORIZATION_PATH,
+    CONSENT_REQUESTS_PREFIX,
     ENDPOINT_PATHS,
     METADATA_PREFIXES,
+    OAUTH_PATHS,
     UI_DIR,
     McpEndpointModule,
     build_mcp_endpoint_module,
@@ -438,7 +441,8 @@ def build_app(
     configure_logging(
         settings.log_level,
         settings.log_format,
-        token_path_prefixes=(FINAL_CUT_PREVIEW_PREFIX,),
+        token_path_prefixes=(FINAL_CUT_PREVIEW_PREFIX, CONSENT_REQUESTS_PREFIX),
+        query_stripped_paths=(AUTHORIZATION_PATH,),
     )
     runtime_client = RuntimeClient(
         settings.runtime_service.url,
@@ -1160,6 +1164,8 @@ def build_app(
             endpoint=mcp_endpoint.app,
             paths=ENDPOINT_PATHS,
             prefixes=METADATA_PREFIXES,
+            oauth_paths=OAUTH_PATHS,
+            authorization_path=AUTHORIZATION_PATH,
         )
     # 按主机名的划分是 final-cut 预览的安全边界，必须在 CORS、来源检查与登录态解析之外，最后注册。
     preview_origin = settings.final_cut_preview_origin

@@ -12,7 +12,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp
 
-from iclip.domains.mcp_endpoint.api import create_consent_router
+from iclip.domains.mcp_endpoint.api import CONSENT_REQUESTS_PREFIX, create_consent_router
 from iclip.domains.mcp_endpoint.reads import DisplayNames
 from iclip.domains.mcp_endpoint.repository import McpOAuthStore
 from iclip.domains.mcp_endpoint.resources import UI_DIR, missing_card_pages
@@ -25,7 +25,8 @@ _logger = structlog.stdlib.get_logger(__name__)
 MCP_PATH: Final = "/mcp"
 PUBLIC_MCP_PATH: Final = "/api/mcp"
 
-ENDPOINT_PATHS: Final = frozenset({MCP_PATH, AUTHORIZATION_PATH, TOKEN_PATH, REGISTRATION_PATH})
+OAUTH_PATHS: Final = frozenset({AUTHORIZATION_PATH, TOKEN_PATH, REGISTRATION_PATH})
+ENDPOINT_PATHS: Final = OAUTH_PATHS | {MCP_PATH}
 METADATA_PREFIXES: Final = (
     "/.well-known/oauth-authorization-server",
     "/.well-known/oauth-protected-resource",
@@ -101,8 +102,11 @@ def build_mcp_endpoint_module(
 
 
 __all__ = [
+    "AUTHORIZATION_PATH",
+    "CONSENT_REQUESTS_PREFIX",
     "ENDPOINT_PATHS",
     "METADATA_PREFIXES",
+    "OAUTH_PATHS",
     "UI_DIR",
     "McpEndpointModule",
     "build_mcp_endpoint_module",
