@@ -133,6 +133,7 @@ _DRAFT: Final = Task(
     products=(_product(0, "A1001", "BLACK"),),
     delivery_type="finished_video",
     production_method="ai",
+    business_line="mkt",
     deadline=DEADLINE,
     description="三十秒的上身效果，突出鞋底的缓震。",
     country="US",
@@ -223,12 +224,19 @@ def drafts_sample() -> BaseModel:
             _product(1, "B2002", ANY_COLOR),
         ),
         delivery_type="remix",
+        business_line="amz",
         platform="TikTok",
         duration_seconds=30,
         references=references,
     )
-    unreadable = _task(1204, products=(_product(0, "C3003", "RED"),), production_method="live")
-    submitted = _submitted(1203)
+    unreadable = _task(
+        1204,
+        products=(_product(0, "C3003", "RED"),),
+        production_method="live",
+        business_line="jf",
+    )
+    # 加业务线之前提交的单，这一项为空
+    submitted = _submitted(1203, business_line=None)
     facts = {
         "A1001": ProductFacts(brand=BRAND, ct=CT, cover_url=None),
         "B2002": ProductFacts(brand=None, ct=None, cover_url=None),

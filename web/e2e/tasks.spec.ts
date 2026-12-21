@@ -102,6 +102,10 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await expect(picker).toBeHidden()
     await expect(editor).toBeVisible()
 
+    await editor
+      .getByRole('radiogroup', { name: '业务线' })
+      .getByRole('radio', { name: 'MKT' })
+      .click()
     await editor.getByRole('textbox', { name: '需求描述' }).fill('展示鞋面质感与上脚效果')
     await editor.getByRole('combobox', { name: '期望交付日期' }).click()
     const calendar = page.getByRole('dialog', { name: '选择期望交付日期' })

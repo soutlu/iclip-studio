@@ -16,10 +16,11 @@ describe('表单到 update_video_task_draft 的 changes', () => {
     for (const draft of DRAFTS) expect(draftChangesOf(draft, formOfDraft(draft))).toEqual({})
   })
 
-  it('只带改动过的字段，标签按中文发，平台与时长清空时为 null', () => {
+  it('只带改动过的字段，标签按界面写法发，平台与时长清空时为 null', () => {
     const draft = draftOf(1205)
     const form = {
       ...formOfDraft(draft),
+      businessLine: 'jf' as const,
       deliveryType: 'finished_video' as const,
       description: '  开场给鞋面特写  ',
       duration: '',
@@ -27,6 +28,7 @@ describe('表单到 update_video_task_draft 的 changes', () => {
       productionMethod: 'live' as const,
     }
     expect(draftChangesOf(draft, form)).toEqual({
+      business_line: 'JF',
       delivery_type: '成片',
       description: '开场给鞋面特写',
       duration_seconds: null,

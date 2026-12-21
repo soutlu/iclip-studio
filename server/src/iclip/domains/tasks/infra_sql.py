@@ -112,6 +112,7 @@ tasks_table = Table(
     ),
     Column("delivery_type", Text, nullable=False),
     Column("production_method", Text, nullable=False),
+    Column("business_line", Text, nullable=True),
     Column("deadline", Date, nullable=True),
     Column("description", Text, nullable=False, server_default=""),
     Column("country", Text, nullable=False, server_default="US"),
@@ -382,6 +383,7 @@ def _task(
         products=tuple(products),
         delivery_type=mapping["delivery_type"],
         production_method=mapping["production_method"],
+        business_line=mapping["business_line"],
         deadline=mapping["deadline"],
         description=mapping["description"],
         country=mapping["country"],
@@ -402,6 +404,7 @@ def _draft_values(draft: TaskDraft) -> dict[str, Any]:
     return {
         "delivery_type": draft.delivery_type,
         "production_method": draft.production_method,
+        "business_line": draft.business_line,
         "deadline": draft.deadline,
         "description": draft.description,
         "country": draft.country,

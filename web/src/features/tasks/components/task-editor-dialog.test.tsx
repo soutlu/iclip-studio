@@ -89,12 +89,14 @@ const pickDeadline = async (user: User) => {
 const fillComplete = async (user: User) => {
   await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
   await user.click(await within(dialog()).findByRole('radio', { name: 'Beige' }))
+  await user.click(within(dialog()).getByRole('radio', { name: 'MKT' }))
   await user.type(textbox('需求描述'), '展示鞋面质感')
   return pickDeadline(user)
 }
 
 const draftOf = (overrides: Partial<MockTask> = {}): Task => {
   const task: MockTask = addMockTask('', {
+    businessLine: 'amz',
     claimedAt: null,
     country: 'GB',
     creator: mockTaskUser(mockAuthUser),
@@ -139,6 +141,7 @@ describe('新建需求单弹窗', () => {
     expect(callsOf(sent)).toEqual(['POST /api/tasks'])
     const body = await bodyOf(sent, 0)
     expect(body).toEqual({
+      businessLine: null,
       country: 'US',
       deadline: null,
       deliveryType: 'finished_video',
@@ -164,6 +167,7 @@ describe('新建需求单弹窗', () => {
     const id = (await bodyOf(sent, 0))['id']
     expect(callsOf(sent)).toEqual(['POST /api/tasks', `POST /api/tasks/${String(id)}/submit`])
     expect(await bodyOf(sent, 0)).toMatchObject({
+      businessLine: 'mkt',
       deadline,
       description: '展示鞋面质感',
       products: [{ color: 'BEIGE', imageUrls: [], styleNo: 'SDLS26012W' }],
@@ -203,7 +207,7 @@ describe('新建需求单弹窗', () => {
     ])
   })
 
-  it('两层校验：缺颜色、描述、交付日时只能存草稿，焦点落到第一处错误；款号重复两样都不发', async () => {
+  it('两层校验：缺颜色、业务线、描述、交付日时只能存草稿，焦点落到第一处错误；款号重复两样都不发', async () => {
     const sent = recordWrites()
     const user = await setup()
     await user.type(textbox('第 1 款商品的款号'), 'SBLS2407M{Enter}')
@@ -212,6 +216,11 @@ describe('新建需求单弹窗', () => {
 
     // 胶囊上另有一份给读屏的说明，这里看颜色下面那行
     expect(within(dialog()).getByText('请选择颜色', { selector: 'p' })).toBeVisible()
+    expect(within(dialog()).getByText('请选择业务线')).toBeVisible()
+    expect(within(dialog()).getByRole('radiogroup', { name: '业务线' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
     expect(within(dialog()).getByText('请填写需求描述')).toBeVisible()
     expect(within(dialog()).getByText('请选择期望交付日期')).toBeVisible()
     await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
@@ -223,6 +232,7 @@ describe('新建需求单弹窗', () => {
     expect(within(dialog()).getByText('第 2 款商品：与第 1 款商品的款号重复')).toBeVisible()
     await waitFor(() => expect(textbox('第 2 款商品的款号')).toHaveFocus())
     expect(textbox('第 2 款商品的款号')).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog()).queryByText('请选择业务线')).toBeNull()
     expect(within(dialog()).queryByText('请填写需求描述')).toBeNull()
     await submit(user)
     expect(sent).toEqual([])
@@ -427,6 +437,7 @@ describe('继续编辑草稿', () => {
       '2099/03/01',
     )
     expect(within(editor).getByRole('button', { name: '目标国家' })).toHaveTextContent('英国GB')
+    expect(within(editor).getByRole('radio', { name: 'AMZ' })).toBeChecked()
     expect(within(editor).getByRole('radio', { name: '混剪' })).toBeChecked()
     expect(within(editor).getByRole('radio', { name: '实拍' })).toBeChecked()
     expect(within(editor).getByRole('button', { name: '查看第 1 款商品的产品图 1' })).toBeVisible()
@@ -441,6 +452,7 @@ describe('继续编辑草稿', () => {
     await closed('编辑草稿')
     expect(callsOf(sent)).toEqual([`PUT /api/tasks/${draft.id}`])
     expect(await bodyOf(sent, 0)).toMatchObject({
+      businessLine: 'amz',
       country: 'GB',
       deliveryType: 'remix',
       durationSeconds: 20,

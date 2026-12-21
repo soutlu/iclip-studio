@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from iclip.domains.tasks.models import (
     TIKTOK_MAX_VIDEO_BYTES,
+    BusinessLine,
     DeliveryOutcome,
     DeliveryType,
     DeliveryVideo,
@@ -71,6 +72,7 @@ __all__ = [
     "TIKTOK_MAX_VIDEO_BYTES",
     "AttachVerdict",
     "BatchProblem",
+    "BusinessLine",
     "DeliveryOutcome",
     "DeliveryType",
     "DeliveryUploads",

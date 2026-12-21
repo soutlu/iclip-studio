@@ -7,7 +7,12 @@ import {
   type TaskForm,
   type TaskFormErrors,
 } from '../task-form'
-import { DELIVERY_TYPE_LABELS, PRODUCTION_METHOD_LABELS, TASK_PLATFORMS } from '../task-labels'
+import {
+  BUSINESS_LINE_LABELS,
+  DELIVERY_TYPE_LABELS,
+  PRODUCTION_METHOD_LABELS,
+  TASK_PLATFORMS,
+} from '../task-labels'
 import {
   ComboInput,
   CountryField,
@@ -23,13 +28,14 @@ type FieldsProps = {
   onChange: (patch: Partial<TaskForm>) => void
 }
 
+const BUSINESS_LINES = Object.keys(BUSINESS_LINE_LABELS) as NonNullable<TaskForm['businessLine']>[]
 const DELIVERY_TYPES = Object.keys(DELIVERY_TYPE_LABELS) as TaskForm['deliveryType'][]
 const PRODUCTION_METHODS = Object.keys(PRODUCTION_METHOD_LABELS) as TaskForm['productionMethod'][]
 
 // 分段和输入框并排时同高
 const SEGMENTED_CLASS = 'h-(--control-height-xl)'
 
-/** 商品之后的需求内容：交付类型与期望交付日、描述、四项规格。 */
+/** 商品之后的需求内容：业务线、交付类型与期望交付日，描述，四项规格。 */
 export function TaskEditorFields({
   errors,
   form,
@@ -43,7 +49,31 @@ export function TaskEditorFields({
   const platformId = useId()
   return (
     <>
-      <div className="grid gap-x-5 gap-y-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,15rem)]">
+      {/* 三列要到 md 才排得下交付类型的四段，再窄就上下堆叠；业务线一列定宽，选中项加粗时整行不挪动 */}
+      <div className="grid gap-x-5 gap-y-6 md:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,15rem)]">
+        <div className="flex min-w-0 flex-col gap-2">
+          <FieldLabel required>业务线</FieldLabel>
+          <ChipGroup
+            aria-invalid={errors?.businessLine !== undefined || undefined}
+            aria-label="业务线"
+            className={SEGMENTED_CLASS}
+            onValueChange={(value) => {
+              const picked = BUSINESS_LINES.find((each) => each === value)
+              if (picked !== undefined) onChange({ businessLine: picked })
+            }}
+            type="single"
+            // 空串表示未选；给 undefined 会让 Radix 转为不受控
+            value={form.businessLine ?? ''}
+            variant="segmented"
+          >
+            {BUSINESS_LINES.map((line) => (
+              <FilterChip key={line} value={line} variant="segmented">
+                {BUSINESS_LINE_LABELS[line]}
+              </FilterChip>
+            ))}
+          </ChipGroup>
+          <FieldError message={errors?.businessLine} />
+        </div>
         <div className="flex min-w-0 flex-col gap-2">
           <FieldLabel required>交付类型</FieldLabel>
           <ChipGroup

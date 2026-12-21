@@ -32,6 +32,7 @@ def draft_body(**overrides: Any) -> dict[str, Any]:
         "products": [{"styleNo": STYLE_NO, "color": "BLACK"}],
         "deliveryType": "finished_video",
         "productionMethod": "ai",
+        "businessLine": "mkt",
         "deadline": future().isoformat(),
         "description": "三十秒的上身效果",
         "country": "US",

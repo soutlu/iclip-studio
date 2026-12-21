@@ -187,6 +187,7 @@ export const baseMockTask = (): Omit<MockTask, 'title'> => {
   const creator = mockTaskUser(mockGovernor)
   const producer = mockTaskUser(mockAuthUser)
   return {
+    businessLine: 'mkt',
     claimedAt: at,
     country: 'US',
     createdAt: at,

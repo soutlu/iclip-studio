@@ -2,14 +2,20 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
-import { DELIVERY_TYPE_LABELS, PRODUCTION_METHOD_LABELS, TASK_COUNTRIES } from '../task-labels'
+import {
+  BUSINESS_LINE_LABELS,
+  DELIVERY_TYPE_LABELS,
+  PRODUCTION_METHOD_LABELS,
+  TASK_COUNTRIES,
+} from '../task-labels'
 import { taskNameOf, type Task } from '../tasks.api'
 import { TaskReferences } from './task-references'
 import { TaskCover } from './task-row'
 
-/** 规格一行：国家 · 平台 · 交付类型 · 制作方式 · 时长，没有的项跳过。 */
+/** 规格一行：业务线 · 国家 · 平台 · 交付类型 · 制作方式 · 时长，没有的项跳过。 */
 const specLineOf = (task: Task): string =>
   [
+    task.businessLine === null ? null : BUSINESS_LINE_LABELS[task.businessLine],
     TASK_COUNTRIES[task.country] ?? task.country,
     task.platform,
     DELIVERY_TYPE_LABELS[task.deliveryType],

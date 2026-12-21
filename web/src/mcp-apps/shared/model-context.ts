@@ -3,6 +3,7 @@ import { versionLabel } from '@/features/tasks/task-labels'
 /** `update_video_task_draft` 的 `changes`：只带改动过的字段，字段与后端 `DraftChanges` 一致。 */
 export type DraftChanges = {
   products?: { style_no: string; color: string }[]
+  business_line?: string
   delivery_type?: string
   deadline?: string
   description?: string
@@ -24,6 +25,7 @@ const changedParts = (changes: DraftChanges): string[] => {
     changes.products === undefined
       ? null
       : `商品 ${changes.products.map((item) => `${item.style_no} ${item.color}`).join('、')}`,
+    changes.business_line === undefined ? null : `业务线 ${changes.business_line}`,
     changes.delivery_type === undefined ? null : `交付类型 ${changes.delivery_type}`,
     changes.deadline === undefined ? null : `期望交付日 ${changes.deadline}`,
     changes.description === undefined ? null : `需求描述「${clip(changes.description)}」`,

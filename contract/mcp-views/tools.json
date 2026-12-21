@@ -184,6 +184,22 @@
         },
         "DraftView": {
           "properties": {
+            "business_line": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "MKT",
+                    "AMZ",
+                    "JF"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Line"
+            },
             "country": {
               "title": "Country",
               "type": "string"
@@ -323,6 +339,7 @@
             "products",
             "delivery_type",
             "production_method",
+            "business_line",
             "deadline",
             "description",
             "country",
@@ -746,6 +763,22 @@
         }
       },
       "properties": {
+        "business_line": {
+          "anyOf": [
+            {
+              "enum": [
+                "MKT",
+                "AMZ",
+                "JF"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Business Line"
+        },
         "can_resolve": {
           "title": "Can Resolve",
           "type": "boolean"
@@ -953,6 +986,7 @@
         "products",
         "delivery_type",
         "production_method",
+        "business_line",
         "deadline",
         "description",
         "country",
@@ -1619,6 +1653,16 @@
           "description": "草稿要修改的字段。",
           "minProperties": 1,
           "properties": {
+            "business_line": {
+              "description": "业务线。",
+              "enum": [
+                "MKT",
+                "AMZ",
+                "JF"
+              ],
+              "title": "Business Line",
+              "type": "string"
+            },
             "country": {
               "description": "投放国家的两位大写字母代码，如 US、GB。",
               "pattern": "^[A-Z]{2}$",

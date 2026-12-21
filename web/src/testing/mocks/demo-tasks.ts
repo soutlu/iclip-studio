@@ -64,8 +64,17 @@ type DemoTask = {
   /** 相对今天的天数；不写就是没定期望交付日。 */
   due?: number
   description?: string
+  /** 不写的取 `baseMockTask` 的默认业务线。 */
   fields?: Partial<
-    Pick<MockTask, 'country' | 'deliveryType' | 'durationSeconds' | 'platform' | 'productionMethod'>
+    Pick<
+      MockTask,
+      | 'businessLine'
+      | 'country'
+      | 'deliveryType'
+      | 'durationSeconds'
+      | 'platform'
+      | 'productionMethod'
+    >
   >
   /** 挂到这张单上的已有对话，主人须是制作人。 */
   conversations?: readonly string[]
@@ -145,7 +154,13 @@ const DEMO_TASKS: readonly DemoTask[] = [
     products: [{ styleNo: 'SDKB2307W', color: 'Brown', image: apparelImage }],
     due: 7,
     description: '为秋季新品制作上新短片，展示柔软面料、日常穿搭与门店陈列，整体色调温暖自然。',
-    fields: { country: 'DE', deliveryType: 'remix', platform: 'Amazon', durationSeconds: 30 },
+    fields: {
+      businessLine: 'amz',
+      country: 'DE',
+      deliveryType: 'remix',
+      platform: 'Amazon',
+      durationSeconds: 30,
+    },
     conversations: ['小王 · 秋季新品短片', '小王 · 通勤鞋开箱'],
   },
   {
@@ -197,7 +212,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     products: [{ styleNo: 'SDPU26016W', color: 'Pink' }],
     due: 10,
     description: LONG_DESCRIPTION,
-    fields: { platform: '抖音', country: 'CN', durationSeconds: 25 },
+    fields: { businessLine: 'jf', platform: '抖音', country: 'CN', durationSeconds: 25 },
   },
   {
     status: 'submitted',
@@ -236,7 +251,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     products: [{ styleNo: 'SDPU26016W', color: 'White', image: loafersImage }],
     due: 6,
     description: '大促预热素材，活动取消后撤回。',
-    fields: { deliveryType: 'raw_footage', platform: '官网' },
+    fields: { businessLine: 'jf', deliveryType: 'raw_footage', platform: '官网' },
   },
   {
     status: 'delivered',
@@ -270,9 +285,15 @@ const DEMO_TASKS: readonly DemoTask[] = [
     products: [{ styleNo: 'SBWS2510M', color: 'Grey', image: loafersImage }],
     due: 8,
     description: '商务鞋款的场景短片，办公室与通勤两个场景。',
-    fields: { platform: 'Amazon', country: 'FR' },
+    fields: { businessLine: 'amz', platform: 'Amazon', country: 'FR' },
   },
-  { status: 'draft', creator: 'me', products: [{ styleNo: 'SDLS26012W', color: 'Beige' }] },
+  // 还没选业务线的草稿，提交前要补选
+  {
+    status: 'draft',
+    creator: 'me',
+    products: [{ styleNo: 'SDLS26012W', color: 'Beige' }],
+    fields: { businessLine: null },
+  },
   {
     status: 'draft',
     creator: 'me',

@@ -467,6 +467,7 @@ async def test_viewer_reads_tasks_but_every_write_is_refused(
 async def test_submit_requires_complete_content(people: People) -> None:
     cases: list[tuple[dict[str, Any], str]] = [
         ({"products": [{"styleNo": "A1"}, {"styleNo": "A2", "color": "RED"}]}, "第 1 款"),
+        ({"businessLine": None}, "提交前须选择业务线"),
         ({"description": ""}, "需求描述"),
         ({"deadline": None}, "期望交付日"),
         ({"deadline": "2020-01-01"}, "不能早于今天"),
@@ -480,6 +481,18 @@ async def test_submit_requires_complete_content(people: People) -> None:
         assert (await people.creator.get(f"{URL}/{draft['id']}")).json()["task"][
             "status"
         ] == "draft"
+
+
+async def test_business_line_is_saved_with_the_draft_and_may_stay_empty(people: People) -> None:
+    draft = await drafted(people.creator, businessLine="jf")
+    path = f"{URL}/{draft['id']}"
+    assert (await people.creator.get(path)).json()["task"]["businessLine"] == "jf"
+
+    without = {key: value for key, value in draft_body().items() if key != "businessLine"}
+    body = {**without, "expectedUpdatedAt": draft["updatedAt"]}
+    saved = await people.creator.put(path, json=body)
+    assert saved.status_code == 200, saved.text
+    assert (await people.creator.get(path)).json()["task"]["businessLine"] is None
 
 
 async def test_resending_an_id_returns_the_original_and_hides_other_owners(

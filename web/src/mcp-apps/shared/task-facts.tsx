@@ -12,14 +12,15 @@ import type { Reference, TaskDetailView } from './views'
 export type Spec = { label: string; value: string | null }
 
 /**
- * 规格：交付类型、制作方式、目标国家、使用平台、视频时长，再接调用方补的几项（如期望交付日），放在浅色底的块里，
- * 一格一项；空的项不显示。
+ * 规格：业务线、交付类型、制作方式、目标国家、使用平台、视频时长，再接调用方补的几项（如期望交付日），放在浅色底的
+ * 块里，一格一项；空的项不显示。
  */
 export function SpecGrid({
   extra = [],
   task,
 }: {
   task: {
+    business_line: string | null
     delivery_type: string
     production_method: string
     country: string
@@ -29,6 +30,7 @@ export function SpecGrid({
   extra?: readonly Spec[]
 }) {
   const specs: Spec[] = [
+    { label: '业务线', value: task.business_line },
     { label: '交付类型', value: task.delivery_type },
     { label: '制作方式', value: task.production_method },
     { label: '目标国家', value: countryLabel(task.country) },

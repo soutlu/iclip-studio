@@ -13,6 +13,7 @@ describe('同步给模型的操作结果', () => {
   it('修改草稿按表单顺序写改动项，清空的写未填', () => {
     expect(
       draftSavedLine(10031, {
+        business_line: 'JF',
         deadline: '2026-12-30',
         description: '开场给鞋面特写',
         duration_seconds: null,
@@ -24,7 +25,7 @@ describe('同步给模型的操作结果', () => {
         reference_urls: ['https://a.example.test/1', 'https://a.example.test/2'],
       }),
     ).toBe(
-      '#10031 已修改：商品 A1001 BLACK、B2002 不限颜色，期望交付日 2026-12-30，' +
+      '#10031 已修改：商品 A1001 BLACK、B2002 不限颜色，业务线 JF，期望交付日 2026-12-30，' +
         '需求描述「开场给鞋面特写」，使用平台 未填，视频时长 未填，参考链接 2 条',
     )
   })

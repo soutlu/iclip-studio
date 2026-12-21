@@ -28,6 +28,7 @@ from iclip.domains.tasks.public import (
 
 DeliveryLabel = Literal["成片", "素材", "混剪", "二次剪辑"]
 MethodLabel = Literal["AI", "实拍"]
+BusinessLineLabel = Literal["MKT", "AMZ", "JF"]
 StatusFilter = Literal["all", "submitted", "producing", "delivered", "accepted", "withdrawn"]
 DEFAULT_LIMIT: Final = 20
 
@@ -142,6 +143,7 @@ class DraftIn(BaseModel):
 
     products: Annotated[_Products, Field(description=f"商品，1～{MAX_PRODUCTS} 款。")]
     delivery_type: _DeliveryTypeIn
+    business_line: Annotated[BusinessLineLabel, Field(description="业务线：MKT、AMZ 或 JF。")]
     deadline: _DeadlineIn
     description: _DescriptionIn
     production_method: Annotated[MethodLabel, Field(description="制作方式，默认 AI。")] = "AI"
@@ -184,6 +186,7 @@ class DraftChanges(BaseModel):
         ),
     ] = _NOT_GIVEN
     delivery_type: _DeliveryTypeIn = _NOT_GIVEN
+    business_line: Annotated[BusinessLineLabel, Field(description="业务线。")] = _NOT_GIVEN
     deadline: _DeadlineIn = _NOT_GIVEN
     description: _DescriptionIn = _NOT_GIVEN
     production_method: Annotated[MethodLabel, Field(description="制作方式。")] = _NOT_GIVEN
@@ -219,6 +222,7 @@ _ReferenceUrlsOut = Annotated[
     list[str], Field(description="当前可使用的参考地址，已完成转存的返回转存地址。")
 ]
 _ResolvedVersion = Annotated[int, Field(description="下结论的交付版本号。")]
+_BusinessLineOut = Annotated[BusinessLineLabel | None, Field(description="业务线；未选择为空。")]
 
 
 class TaskHead(BaseModel):
@@ -276,6 +280,7 @@ class DraftOut(TaskHead):
     ]
     delivery_type: DeliveryLabel
     production_method: MethodLabel
+    business_line: _BusinessLineOut
     deadline: Annotated[date | None, Field(description="期望交付日；为空表示尚未填写。")]
     description: str
     country: str
@@ -382,6 +387,7 @@ class TaskDetail(TaskHead):
     products: list[ProductOut]
     delivery_type: DeliveryLabel
     production_method: MethodLabel
+    business_line: _BusinessLineOut
     deadline: date | None
     description: str
     country: str
@@ -424,6 +430,7 @@ class ChangesRequested(BaseModel):
 
 __all__ = [
     "DEFAULT_LIMIT",
+    "BusinessLineLabel",
     "ChangesParam",
     "ChangesRequested",
     "Cursor",

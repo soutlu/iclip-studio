@@ -14,6 +14,7 @@ from typing import Final
 from pydantic import BaseModel
 
 from iclip.domains.mcp_endpoint.tool_schemas import (
+    BusinessLineLabel,
     DeliveryLabel,
     DeliveryOut,
     MethodLabel,
@@ -23,6 +24,7 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
 )
 from iclip.domains.mcp_endpoint.tool_views import (
     brand_name,
+    business_line_label,
     ct_code,
     delivery_out,
     delivery_type_label,
@@ -86,6 +88,7 @@ class DraftView(TaskHead):
     products: list[DraftProductView]
     delivery_type: DeliveryLabel
     production_method: MethodLabel
+    business_line: BusinessLineLabel | None
     deadline: date | None
     description: str
     country: str
@@ -144,6 +147,7 @@ class TaskDetailView(TaskHead):
     products: list[ProductView]
     delivery_type: DeliveryLabel
     production_method: MethodLabel
+    business_line: BusinessLineLabel | None
     deadline: date | None
     description: str
     country: str
@@ -244,6 +248,7 @@ def drafts_view(
                 products=_draft_products(task, facts, colors),
                 delivery_type=delivery_type_label(task),
                 production_method=production_method_label(task),
+                business_line=business_line_label(task),
                 deadline=task.deadline,
                 description=task.description,
                 country=task.country,
@@ -324,6 +329,7 @@ def task_detail_view(
         ],
         delivery_type=delivery_type_label(task),
         production_method=production_method_label(task),
+        business_line=business_line_label(task),
         deadline=task.deadline,
         description=task.description,
         country=task.country,

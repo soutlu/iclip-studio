@@ -6883,6 +6883,10 @@ export type TaskCountsOut = {
  */
 export type TaskCreateIn = {
   /**
+   * Businessline
+   */
+  businessLine?: 'mkt' | 'amz' | 'jf' | null
+  /**
    * Country
    */
   country?: string
@@ -7196,6 +7200,10 @@ export type TaskListOut = {
  */
 export type TaskOut = {
   /**
+   * Businessline
+   */
+  businessLine: 'mkt' | 'amz' | 'jf' | null
+  /**
    * Claimedat
    */
   claimedAt: string | null
@@ -7432,6 +7440,10 @@ export type TaskRequesterOptionOut = {
  * 整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。
  */
 export type TaskSaveIn = {
+  /**
+   * Businessline
+   */
+  businessLine?: 'mkt' | 'amz' | 'jf' | null
   /**
    * Country
    */

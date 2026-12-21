@@ -12,6 +12,7 @@ from iclip.common.time import UtcDatetime
 from iclip.common.urls import is_http_url
 from iclip.domains.identity.public import UserProfile
 from iclip.domains.tasks.models import (
+    BusinessLine,
     DeliveryOutcome,
     DeliveryType,
     DeliveryVideoChoice,
@@ -111,11 +112,12 @@ class TaskProductIn(CamelModel):
 
 
 class TaskDraftIn(CamelModel):
-    """需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、描述与期望交付日是否齐全。"""
+    """需求单的全部内容，存草稿与整体保存都用它；提交时另查颜色、业务线、描述与期望交付日是否齐全。"""
 
     products: Annotated[list[TaskProductIn], Field(min_length=1, max_length=MAX_PRODUCTS)]
     delivery_type: DeliveryType
     production_method: ProductionMethod
+    business_line: BusinessLine | None = None
     deadline: date | None = None
     description: Annotated[str, Field(max_length=MAX_DESCRIPTION_CHARS)] = ""
     country: str = DEFAULT_COUNTRY
@@ -167,6 +169,7 @@ class TaskDraftIn(CamelModel):
             ),
             delivery_type=self.delivery_type,
             production_method=self.production_method,
+            business_line=self.business_line,
             deadline=self.deadline,
             description=self.description,
             country=self.country,
@@ -374,6 +377,7 @@ class TaskOut(CamelModel):
     products: list[TaskProductOut]
     delivery_type: DeliveryType
     production_method: ProductionMethod
+    business_line: BusinessLine | None
     deadline: date | None
     description: str
     country: str
@@ -511,6 +515,7 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
         products=[_product_out(product) for product in task.products],
         delivery_type=task.delivery_type,
         production_method=task.production_method,
+        business_line=task.business_line,
         deadline=task.deadline,
         description=task.description,
         country=task.country,

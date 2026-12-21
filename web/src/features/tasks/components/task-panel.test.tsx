@@ -794,7 +794,7 @@ describe('需求信息', () => {
       const brief = within(panel()).getByRole('region', { name: '需求信息' })
       expect(within(brief).getByText('一句话的需求')).toBeVisible()
       expect(within(brief).queryByRole('button', { name: '查看全文' })).toBeNull()
-      expect(within(brief).getByText(/^美国 · /)).toBeVisible()
+      expect(within(brief).getByText(/^MKT · 美国 · /)).toBeVisible()
       expect(within(brief).queryByRole('list', { name: '参考视频' })).toBeNull()
     } finally {
       restore()

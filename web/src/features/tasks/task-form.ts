@@ -42,6 +42,7 @@ export type TaskForm = {
   products: ProductForm[]
   deliveryType: Task['deliveryType']
   productionMethod: Task['productionMethod']
+  businessLine: Task['businessLine']
   deadline: string | null
   description: string
   country: string
@@ -56,6 +57,7 @@ export type SaveMode = 'draft' | 'submit'
 
 export type TaskFormErrors = {
   products: { styleNo?: string; color?: string }[]
+  businessLine?: string
   deadline?: string
   description?: string
   duration?: string
@@ -82,6 +84,7 @@ export const emptyProduct = (): ProductForm => ({
 })
 
 export const emptyTaskForm = (): TaskForm => ({
+  businessLine: null,
   country: DEFAULT_COUNTRY,
   deadline: null,
   deliveryType: 'finished_video',
@@ -96,6 +99,7 @@ export const emptyTaskForm = (): TaskForm => ({
 
 /** 继续编辑草稿时的初值。 */
 export const taskFormOf = (task: Task): TaskForm => ({
+  businessLine: task.businessLine,
   country: task.country,
   deadline: task.deadline,
   deliveryType: task.deliveryType,
@@ -126,6 +130,7 @@ const referenceUrlsOf = (form: TaskForm) =>
   )
 
 export const taskBodyOf = (form: TaskForm): TaskDraftIn => ({
+  businessLine: form.businessLine,
   country: form.country,
   deadline: form.deadline,
   deliveryType: form.deliveryType,
@@ -181,7 +186,7 @@ export const referenceLinkError = (
 }
 
 /**
- * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求每款有颜色、描述非空、期望交付日已填且不早于今天。
+ * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求每款有颜色、已选业务线、描述非空、期望交付日已填且不早于今天。
  * 颜色是否是这款商品库里的颜色由后端在提交时校验。全部通过返回 null。`today` 是 UTC+8 的今天，`YYYY-MM-DD`。
  */
 export const validateTaskForm = (
@@ -209,6 +214,7 @@ export const validateTaskForm = (
   if (referenceDraft !== undefined) errors.referenceDraft = referenceDraft
   const duration = durationError(form.duration)
   if (duration !== undefined) errors.duration = duration
+  if (submit && form.businessLine === null) errors.businessLine = '请选择业务线'
   if (submit && form.description.trim() === '') errors.description = '请填写需求描述'
   if (submit && form.deadline === null) errors.deadline = '请选择期望交付日期'
   else if (submit && form.deadline !== null && form.deadline < today) {
@@ -218,6 +224,7 @@ export const validateTaskForm = (
     errors.products.some((item) => item.styleNo !== undefined || item.color !== undefined) ||
     errors.referenceDraft !== undefined ||
     errors.duration !== undefined ||
+    errors.businessLine !== undefined ||
     errors.description !== undefined ||
     errors.deadline !== undefined
   return failed ? errors : null

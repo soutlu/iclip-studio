@@ -3268,6 +3268,7 @@ export const zTaskProductIn = z.object({
  * 只在持有代人权限的 API Key 下生效。
  */
 export const zTaskCreateIn = z.object({
+  businessLine: z.enum(['mkt', 'amz', 'jf']).nullish(),
   country: z.string().optional().default('US'),
   deadline: z.iso.date().nullish(),
   deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
@@ -3343,6 +3344,7 @@ export const zTaskRequesterOptionOut = z.object({
  * 整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。
  */
 export const zTaskSaveIn = z.object({
+  businessLine: z.enum(['mkt', 'amz', 'jf']).nullish(),
   country: z.string().optional().default('US'),
   deadline: z.iso.date().nullish(),
   deliveryType: z.enum(['finished_video', 'raw_footage', 'remix', 're_edit']),
@@ -3460,6 +3462,7 @@ export const zTaskEventOut = z.object({
  * 完成后，这里就是我们存储里的视频地址。
  */
 export const zTaskOut = z.object({
+  businessLine: z.enum(['mkt', 'amz', 'jf']).nullable(),
   claimedAt: z.iso.datetime().nullable(),
   country: z.string(),
   createdAt: z.iso.datetime(),

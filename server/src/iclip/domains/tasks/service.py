@@ -28,6 +28,7 @@ from iclip.domains.tasks.models import (
     STATUS_PRODUCING,
     STATUS_SUBMITTED,
     TIKTOK_MAX_VIDEO_BYTES,
+    BusinessLine,
     DeliveryVideo,
     DeliveryVideoChoice,
     ProductDraft,
@@ -350,11 +351,18 @@ def _pending(task: Task, expected_version: int) -> TaskDelivery:
 
 
 def _require_complete(
-    colors: Iterable[str], description: str, deadline: date | None, *, today: date
+    colors: Iterable[str],
+    business_line: BusinessLine | None,
+    description: str,
+    deadline: date | None,
+    *,
+    today: date,
 ) -> None:
     for index, color in enumerate(colors, start=1):
         if not color:
             raise ValidationFailed(f"提交前须为第 {index} 款商品选择颜色")
+    if business_line is None:
+        raise ValidationFailed("提交前须选择业务线")
     if not description:
         raise ValidationFailed("提交前须填写需求描述")
     if deadline is None:
@@ -815,6 +823,7 @@ class TaskService:
             try:
                 _require_complete(
                     (product.color for product in content.products),
+                    content.business_line,
                     content.description,
                     content.deadline,
                     today=today,
