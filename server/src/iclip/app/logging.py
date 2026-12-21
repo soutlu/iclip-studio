@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import unicodedata
 from typing import Literal
@@ -36,11 +37,22 @@ _UVICORN_LIFECYCLE_LINES = (
 
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
+# uvicorn 记的路径经过百分号编码，``:approve`` 会写成 ``%3Aapprove``。
+_ACTION_SUFFIX = re.compile(r"(?::|%3A)([a-z]+)$")
+
 
 def configure_logging(
-    level: str, fmt: LogFormat, *, token_path_prefixes: tuple[str, ...] = ()
+    level: str,
+    fmt: LogFormat,
+    *,
+    token_path_prefixes: tuple[str, ...] = (),
+    query_stripped_paths: tuple[str, ...] = (),
 ) -> None:
-    """配置根日志。``token_path_prefixes`` 里每个路径前缀的下一段是凭证，访问日志里写成 ``***``。"""
+    """配置根日志。
+
+    访问日志里，``token_path_prefixes`` 每个前缀的下一段是凭证，写成 ``***``，段尾的 ``:动作`` 保留；
+    ``query_stripped_paths`` 里的路径去掉查询串。
+    """
 
     shared: list[Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -66,7 +78,11 @@ def configure_logging(
         )
     )
     handler.addFilter(
-        _RecordFilter(console=fmt == "console", token_path_prefixes=token_path_prefixes)
+        _RecordFilter(
+            console=fmt == "console",
+            token_path_prefixes=token_path_prefixes,
+            query_stripped_paths=frozenset(query_stripped_paths),
+        )
     )
     root = logging.getLogger()
     root.handlers = [handler]
@@ -114,10 +130,17 @@ def _display_width(text: str) -> int:
 
 
 class _RecordFilter(logging.Filter):
-    def __init__(self, *, console: bool, token_path_prefixes: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        *,
+        console: bool,
+        token_path_prefixes: tuple[str, ...],
+        query_stripped_paths: frozenset[str],
+    ) -> None:
         super().__init__()
         self._console = console
         self._token_path_prefixes = token_path_prefixes
+        self._query_stripped_paths = query_stripped_paths
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.name == "uvicorn.access":
@@ -139,14 +162,18 @@ class _RecordFilter(logging.Filter):
         if self._console and routine:
             return False
         if isinstance(path, str):
-            record.args = (client, method, self._without_token(path), version, status)
+            record.args = (client, method, self._masked(path), version, status)
         return True
 
-    def _without_token(self, path: str) -> str:
+    def _masked(self, path: str) -> str:
+        route = path.partition("?")[0]
+        if route in self._query_stripped_paths:
+            return route
         for prefix in self._token_path_prefixes:
             if path.startswith(f"{prefix}/"):
-                _token, slash, rest = path[len(prefix) + 1 :].partition("/")
-                return f"{prefix}/***{slash}{rest}"
+                token, slash, rest = path[len(prefix) + 1 :].partition("/")
+                action = _ACTION_SUFFIX.search(token)
+                return f"{prefix}/***{f':{action[1]}' if action else ''}{slash}{rest}"
         return path
 
 

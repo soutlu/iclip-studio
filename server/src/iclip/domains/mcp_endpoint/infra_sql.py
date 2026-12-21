@@ -193,13 +193,18 @@ class SqlMcpOAuthStore:
 
     async def approved_code(self, code_hash: str, now: datetime) -> ApprovedCode | None:
         statement = select(
-            _REQUESTS.client_id, _REQUESTS.user_id, _REQUESTS.params, _REQUESTS.expires_at
+            _REQUESTS.id,
+            _REQUESTS.client_id,
+            _REQUESTS.user_id,
+            _REQUESTS.params,
+            _REQUESTS.expires_at,
         ).where(_REQUESTS.code_hash == code_hash, _REQUESTS.expires_at > now)
         async with self._engine.connect() as conn:
             row = (await conn.execute(statement)).mappings().one_or_none()
         if row is None:
             return None
         return ApprovedCode(
+            request_id=row["id"],
             client_id=row["client_id"],
             user_id=row["user_id"],
             params=row["params"],

@@ -67,11 +67,11 @@ const renderPage = (ssoErrorCode?: string) =>
 
 const heading = (name: string) => screen.findByRole('heading', { name })
 
-// 「已连接」出现时，开始计时的副作用可能还没执行（渲染慢时 React 会把它推到下一轮）。
-// 异步推进会先让出一轮再走表，计时器一定已经登记；同步推进会走空，之后要等满真实的 3 秒。
-const passRedirectTimeout = () =>
+// 「正在返回」出现时，开始计时的副作用可能还没执行（渲染慢时 React 会把它推到下一轮）。
+// 异步推进会先让出一轮再走表，计时器一定已经登记；同步推进会走空。
+const advance = (ms: number) =>
   act(async () => {
-    await vi.advanceTimersByTimeAsync(3_000)
+    await vi.advanceTimersByTimeAsync(ms)
   })
 
 afterEach(() => {
@@ -109,13 +109,12 @@ describe('OAuthConsentPage', () => {
     await user.type(screen.getByLabelText('密码'), 'secret')
     await user.click(screen.getByRole('button', { name: '登录' }))
 
-    expect(await heading('已连接 桌面客户端')).toBeVisible()
-    expect(screen.getByText('现在可以关闭此页面，回到 桌面客户端 继续使用')).toBeVisible()
+    expect(await heading('正在返回 桌面客户端…')).toBeVisible()
     expect(assign).toHaveBeenCalledWith(RETURN_URL)
     expect(decisions.approve).toBe(1)
   })
 
-  it('已登录且结果只发回本机：自动授权一次；回跳后页面仍在则可重试跳转，且不再授权', async () => {
+  it('已登录且结果只发回本机：自动授权一次并显示正在返回；网页回跳 5 秒后页面仍在则可重试跳转，且不再授权', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     loginAs(mockAuthUser)
@@ -125,33 +124,39 @@ describe('OAuthConsentPage', () => {
 
     await renderPage()
 
-    expect(await heading('已连接 桌面客户端')).toBeVisible()
+    expect(await heading('正在返回 桌面客户端…')).toBeVisible()
+    expect(screen.queryByRole('button')).toBeNull()
     expect(assign).toHaveBeenCalledTimes(1)
     expect(assign).toHaveBeenCalledWith(RETURN_URL)
     expect(decisions.approve).toBe(1)
 
-    await passRedirectTimeout()
-    expect(await heading('登录已完成，但客户端尚未响应')).toBeVisible()
-    expect(screen.getByText('请重试跳转，或切回 桌面客户端 查看连接状态')).toBeVisible()
+    await advance(1_000)
+    expect(screen.getByRole('heading', { name: '正在返回 桌面客户端…' })).toBeVisible()
+    await advance(4_000)
+    expect(await heading('授权已完成')).toBeVisible()
+    expect(screen.getByText('请回到 桌面客户端 确认连接状态')).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: '重试跳转' }))
-    expect(await heading('已连接 桌面客户端')).toBeVisible()
+    expect(await heading('正在返回 桌面客户端…')).toBeVisible()
     expect(assign).toHaveBeenCalledTimes(2)
     expect(assign).toHaveBeenLastCalledWith(RETURN_URL)
 
-    await passRedirectTimeout()
-    expect(await heading('登录已完成，但客户端尚未响应')).toBeVisible()
+    await advance(5_000)
+    expect(await heading('授权已完成')).toBeVisible()
     expect(decisions.approve).toBe(1)
   })
 
-  it('已连接后回到前台、重新读取登录状态失败：仍显示已连接', async () => {
+  it('跳转停滞后回到前台、重新读取登录状态失败：仍显示授权已完成', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     loginAs(mockAuthUser)
     serveRequest(() => HttpResponse.json(LOCAL_REQUEST))
     countDecisions()
     stubAssign()
 
     await renderPage()
-    expect(await heading('已连接 桌面客户端')).toBeVisible()
+    expect(await heading('正在返回 桌面客户端…')).toBeVisible()
+    await advance(5_000)
+    expect(await heading('授权已完成')).toBeVisible()
 
     const userReads = { count: 0 }
     server.use(
@@ -167,26 +172,35 @@ describe('OAuthConsentPage', () => {
 
     await waitFor(() => expect(userReads.count).toBeGreaterThan(0))
     await act(async () => {})
-    expect(screen.getByRole('heading', { name: '已连接 桌面客户端' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '授权已完成' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '重试跳转' })).toBeVisible()
   })
 
-  it('回跳地址是自定义协议：停在「已连接」，到点也不提示回跳无响应', async () => {
+  it('回跳地址是自定义协议：1 秒内显示正在返回，1 秒后可重试跳转', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     loginAs(mockAuthUser)
     serveRequest(() => HttpResponse.json({ ...LOCAL_REQUEST, clientName: null }))
     const appUrl = 'desktop-client://oauth/callback?code=fake-code'
-    countDecisions({ approve: () => HttpResponse.json({ redirectUrl: appUrl }) })
+    const decisions = countDecisions({
+      approve: () => HttpResponse.json({ redirectUrl: appUrl }),
+    })
     const assign = stubAssign()
 
     await renderPage()
 
-    expect(await heading('已连接 本机应用')).toBeVisible()
+    expect(await heading('正在返回 本机应用…')).toBeVisible()
     expect(assign).toHaveBeenCalledWith(appUrl)
-    act(() => {
-      vi.advanceTimersByTime(10_000)
-    })
-    expect(screen.getByRole('heading', { name: '已连接 本机应用' })).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '登录已完成，但客户端尚未响应' })).toBeNull()
+    await advance(500)
+    expect(screen.getByRole('heading', { name: '正在返回 本机应用…' })).toBeVisible()
+    await advance(500)
+    expect(await heading('授权已完成')).toBeVisible()
+    expect(screen.getByText('请回到 本机应用 确认连接状态')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '重试跳转' }))
+    expect(assign).toHaveBeenCalledTimes(2)
+    expect(assign).toHaveBeenLastCalledWith(appUrl)
+    expect(decisions.approve).toBe(1)
   })
 
   it('已登录但结果发往别的主机：写明账号与主机名，本人点「确认并允许」后才授权', async () => {
@@ -212,7 +226,7 @@ describe('OAuthConsentPage', () => {
 
     await user.click(screen.getByRole('button', { name: '确认并允许' }))
 
-    expect(await heading('已连接 client.example.com')).toBeVisible()
+    expect(await heading('正在返回 client.example.com…')).toBeVisible()
     expect(assign).toHaveBeenCalledWith(RETURN_URL)
     expect(decisions.approve).toBe(1)
   })
@@ -233,9 +247,7 @@ describe('OAuthConsentPage', () => {
     expect(assign).toHaveBeenCalledWith(DENIED_URL)
     expect(decisions).toEqual({ approve: 0, deny: 1 })
 
-    act(() => {
-      vi.advanceTimersByTime(3_000)
-    })
+    await advance(5_000)
     expect(screen.getByRole('heading', { name: '已取消连接' })).toBeVisible()
   })
 
@@ -275,7 +287,7 @@ describe('OAuthConsentPage', () => {
 
     await user.click(screen.getByRole('button', { name: '重试' }))
 
-    expect(await heading('已连接 桌面客户端')).toBeVisible()
+    expect(await heading('正在返回 桌面客户端…')).toBeVisible()
     expect(assign).toHaveBeenCalledWith(RETURN_URL)
     expect(decisions.approve).toBe(2)
   })

@@ -35,7 +35,7 @@ export function OAuthConsentPage(props: OAuthConsentPageProps) {
           title="授权页不能嵌在其他页面里"
         />
       ) : (
-        <Consent {...props} />
+        <Consent key={props.requestId} {...props} />
       )}
     </main>
   )
@@ -57,34 +57,37 @@ function Consent({ requestId, ssoErrorCode, LoginPanel, BrandMark }: OAuthConsen
   }, [localRequest, submit])
 
   // 有了结果就只看结果：之后登录用户或请求查询再变化（例如窗口回到前台时重新读取失败），都不能把结果屏换掉。
-  if (state.kind === 'connected' || state.kind === 'unresponsive' || state.kind === 'denied') {
+  if (
+    state.kind === 'redirecting' ||
+    state.kind === 'redirect_stalled' ||
+    state.kind === 'denied'
+  ) {
     const decided = state.request
     const target = connectionTarget(decided)
     const remote = !decided.returnsToThisDevice
-    if (state.kind === 'connected')
+    if (state.kind === 'redirecting')
       return (
         <ConsentScreen
           BrandMark={BrandMark}
-          description={`现在可以关闭此页面，回到 ${target} 继续使用`}
           remote={remote}
-          status="success"
-          title={`已连接 ${target}`}
+          status="pending"
+          title={`正在返回 ${target}…`}
         />
       )
-    if (state.kind === 'unresponsive')
+    if (state.kind === 'redirect_stalled')
       return (
         <ConsentScreen
           BrandMark={BrandMark}
-          description={`请重试跳转，或切回 ${target} 查看连接状态`}
+          description={`请回到 ${target} 确认连接状态`}
           remote={remote}
-          status="warning"
-          title="登录已完成，但客户端尚未响应"
+          status="pending"
+          title="授权已完成"
         >
           <Button
             className="w-full"
             leadingIcon="refresh"
             onClick={() => retryRedirect(state.redirectUrl, decided)}
-            variant="inverted"
+            variant="outlined"
           >
             重试跳转
           </Button>

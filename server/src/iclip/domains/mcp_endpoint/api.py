@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 
@@ -8,11 +8,13 @@ from iclip.domains.identity.public import Principal, require_authenticated
 from iclip.domains.mcp_endpoint.schemas import ConsentDecisionOut, ConsentRequestOut
 from iclip.domains.mcp_endpoint.service import AuthorizationServer
 
+CONSENT_REQUESTS_PREFIX: Final = "/oauth/requests"
+
 SignedIn = Annotated[Principal, Depends(require_authenticated)]
 
 
 def create_consent_router(server: AuthorizationServer) -> APIRouter:
-    router = APIRouter(prefix="/oauth/requests", tags=["oauth"])
+    router = APIRouter(prefix=CONSENT_REQUESTS_PREFIX, tags=["oauth"])
 
     @router.get("/{request_id}", response_model=ConsentRequestOut)
     async def read_consent_request(request_id: str) -> ConsentRequestOut:
@@ -45,4 +47,4 @@ def create_consent_router(server: AuthorizationServer) -> APIRouter:
     return router
 
 
-__all__ = ["create_consent_router"]
+__all__ = ["CONSENT_REQUESTS_PREFIX", "create_consent_router"]

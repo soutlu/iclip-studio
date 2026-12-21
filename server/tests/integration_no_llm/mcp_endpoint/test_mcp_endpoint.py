@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from collections.abc import MutableMapping
 from typing import Any
 
 import httpx
@@ -276,7 +278,11 @@ async def test_desktop_client_with_its_own_origin_reaches_mcp_on_the_real_host(
     assert listed["tasks"] == []
 
 
-async def test_endpoint_logs_one_line_per_request_with_client_and_user_but_no_secrets(
+def _entry_lines(logs: list[MutableMapping[str, Any]], path: str) -> list[MutableMapping[str, Any]]:
+    return [line for line in logs if line["event"] == "MCP 入口请求" and line["path"] == path]
+
+
+async def test_endpoint_lines_tie_one_grant_together_from_authorize_to_mcp_without_secrets(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:
     async with (
@@ -285,20 +291,144 @@ async def test_endpoint_logs_one_line_per_request_with_client_and_user_but_no_se
         site(mcp_app) as user,
     ):
         user_id = await login_as_editor(user, migrated_pg)
+        client_id = await register(client)
+        verifier, challenge = pkce()
         with capture_logs(processors=[merge_contextvars]) as logs:
-            granted = await grant(client, user)
-            assert (await _list_video_tasks(client, granted["access_token"])).status_code == 200
+            approve_id = await request_id(client, client_id, challenge)
+            deny_id = await request_id(client, client_id, challenge)
+            approved = await user.post(f"/oauth/requests/{approve_id}:approve")
+            assert approved.status_code == 200, approved.text
+            assert (await user.post(f"/oauth/requests/{deny_id}:deny")).status_code == 200
+            code = query(approved.json()["redirectUrl"])["code"][0]
+            exchanged = await client.post(
+                "/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": REDIRECT,
+                    "client_id": client_id,
+                    "code_verifier": verifier,
+                    "resource": RESOURCE,
+                },
+            )
+            assert exchanged.status_code == 200, exchanged.text
+            refreshed = await client.post(
+                "/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "client_id": client_id,
+                    "refresh_token": exchanged.json()["refresh_token"],
+                },
+            )
+            assert refreshed.status_code == 200, refreshed.text
+            listed = await _list_video_tasks(client, refreshed.json()["access_token"])
+            assert listed.status_code == 200
 
-    lines = {line["path"]: line for line in logs if line["event"] == "MCP 入口请求"}
-    assert {path: lines[path]["status"] for path in ("/token", "/mcp")} == {
-        "/token": 200,
-        "/mcp": 200,
+    approve_ref, deny_ref = (line["request_ref"] for line in _entry_lines(logs, "/authorize"))
+    assert re.fullmatch(r"[0-9a-f]{12}", approve_ref) and approve_ref != deny_ref
+    by_code, by_refresh = _entry_lines(logs, "/token")
+    (mcp_line,) = _entry_lines(logs, "/mcp")
+    assert (by_code["grant_type"], by_code["request_ref"], by_code["status"]) == (
+        "authorization_code",
+        approve_ref,
+        200,
+    )
+    assert (by_refresh["grant_type"], by_refresh["status"]) == ("refresh_token", 200)
+    assert by_code["grant_id"] == by_refresh["grant_id"] == mcp_line["grant_id"]
+    for line in (by_code, by_refresh, mcp_line):
+        assert (line["log_level"], line["client_id"], line["user_id"]) == (
+            "info",
+            client_id,
+            user_id,
+        )
+        assert "reason" not in line and "oauth_error" not in line
+
+    decisions = {
+        line["event"]: line for line in logs if line["event"] in {"MCP 授权同意", "MCP 授权拒绝"}
     }
-    for path in ("/token", "/mcp"):
-        assert lines[path]["client_id"] == granted["client_id"]
-        assert lines[path]["user_id"] == user_id
+    for event, ref in (("MCP 授权同意", approve_ref), ("MCP 授权拒绝", deny_ref)):
+        decided = decisions[event]
+        assert {
+            key: decided[key]
+            for key in (
+                "log_level",
+                "client_id",
+                "user_id",
+                "request_ref",
+                "redirect_host",
+                "returns_to_this_device",
+            )
+        } == {
+            "log_level": "info",
+            "client_id": client_id,
+            "user_id": user_id,
+            "request_ref": ref,
+            "redirect_host": "127.0.0.1",
+            "returns_to_this_device": True,
+        }
+
     logged = repr(logs)
-    for secret in (granted["access_token"], granted["refresh_token"]):
+    for secret in (
+        approve_id,
+        deny_id,
+        code,
+        "state-1",
+        challenge,
+        verifier,
+        REDIRECT,
+        exchanged.json()["access_token"],
+        exchanged.json()["refresh_token"],
+        refreshed.json()["access_token"],
+        refreshed.json()["refresh_token"],
+    ):
+        assert secret not in logged
+
+
+async def test_endpoint_lines_name_the_oauth_error_and_reason_of_failed_token_requests(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with site(mcp_app) as client, site(mcp_app) as user:
+        await login_as_editor(user, migrated_pg)
+        granted = await grant(client, user)
+        refresh = {
+            "grant_type": "refresh_token",
+            "client_id": granted["client_id"],
+            "refresh_token": granted["refresh_token"],
+        }
+        assert (await client.post("/token", data=refresh)).status_code == 200
+        client_id = await register(client)
+        _, challenge = pkce()
+        pending = await request_id(client, client_id, challenge)
+        approved = await user.post(f"/oauth/requests/{pending}:approve")
+        code = query(approved.json()["redirectUrl"])["code"][0]
+        wrong_verifier, _ = pkce()
+
+        with capture_logs(processors=[merge_contextvars]) as logs:
+            reused = await client.post("/token", data=refresh)
+            mismatched = await client.post(
+                "/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": REDIRECT,
+                    "client_id": client_id,
+                    "code_verifier": wrong_verifier,
+                    "resource": RESOURCE,
+                },
+            )
+            unknown = await client.post("/token", data={**refresh, "client_id": "no-such-client"})
+
+    assert [reused.status_code, mismatched.status_code, unknown.status_code] == [400, 400, 401]
+    assert [
+        (line["status"], line["log_level"], line["oauth_error"], line.get("reason"))
+        for line in _entry_lines(logs, "/token")
+    ] == [
+        (400, "warning", "invalid_grant", "refresh_missing_or_expired"),
+        (400, "warning", "invalid_grant", None),
+        (401, "warning", "invalid_client", "client_unknown"),
+    ]
+    logged = repr(logs)
+    for secret in (pending, code, wrong_verifier, granted["refresh_token"]):
         assert secret not in logged
 
 

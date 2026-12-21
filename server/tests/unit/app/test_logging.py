@@ -202,3 +202,35 @@ def test_token_in_the_path_is_masked_in_both_formats(
     assert '"GET /final-cut/preview/***/files/index.html HTTP/1.1" 404' in err
     assert '"GET /final-cut/preview/*** HTTP/1.1" 404' in err
     assert '"POST /conversations/c1/final-cut/preview HTTP/1.1" 200' in err
+
+
+@pytest.mark.parametrize("fmt", BOTH_FORMATS)
+def test_consent_request_id_is_masked_keeping_the_action_and_authorize_drops_its_query(
+    capsys: pytest.CaptureFixture[str], fmt: LogFormat
+) -> None:
+    configure_logging(
+        "INFO",
+        fmt,
+        token_path_prefixes=("/final-cut/preview", "/oauth/requests"),
+        query_stripped_paths=("/authorize",),
+    )
+    _access("/oauth/requests/Req-1_secret", 404)
+    _access("/oauth/requests/Req-1_secret%3Aapprove", 200, "POST")
+    _access("/oauth/requests/Req-1_secret:deny", 404, "POST")
+    _access("/authorize?client_id=c1&state=state-secret&code_challenge=challenge-secret", 400)
+    _access("/authorize/extra?client_id=c1", 404)
+    _access("/final-cut/preview/eyJvIjoiMSJ9.c2lnX-1/files/index.html", 404)
+    lines = capsys.readouterr().err.splitlines()
+    err = (
+        "\n".join(json.loads(line)["event"] for line in lines)
+        if fmt == "json"
+        else "\n".join(lines)
+    )
+
+    assert "secret" not in err and "eyJvIjoiMSJ9" not in err
+    assert '"GET /oauth/requests/*** HTTP/1.1" 404' in err
+    assert '"POST /oauth/requests/***:approve HTTP/1.1" 200' in err
+    assert '"POST /oauth/requests/***:deny HTTP/1.1" 404' in err
+    assert '"GET /authorize HTTP/1.1" 400' in err
+    assert '"GET /authorize/extra?client_id=c1 HTTP/1.1" 404' in err
+    assert '"GET /final-cut/preview/***/files/index.html HTTP/1.1" 404' in err
