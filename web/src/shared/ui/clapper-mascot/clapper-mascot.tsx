@@ -34,7 +34,6 @@ export function ClapperMascot({ still = false, className, onReady }: ClapperMasc
       onReadyRef.current?.()
     }
 
-    // 动画数据随代码分块加载，不按地址另取：MCP 卡片的 CSP 不放行任何网络请求（connect-src 'none'）
     void Promise.all([
       import('lottie-web/build/player/lottie_light'),
       import('./clapper-thinking.json'),

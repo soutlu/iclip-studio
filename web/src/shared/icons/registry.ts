@@ -114,42 +114,10 @@ import { ARTIFACT_GLYPHS } from './artifact-glyphs'
 import { CopyGlyph, LoadingGlyph } from './custom-glyphs'
 import { FILE_GLYPHS } from './file-glyphs'
 import { FINAL_CUT_GLYPHS } from './final-cut-glyphs'
-import {
-  ResourceAgentGlyph,
-  ResourceFrameGlyph,
-  ResourceMcpGlyph,
-  ResourcePeopleGlyph,
-  ResourcePersonGlyph,
-  ResourcePluginGlyph,
-  ResourceProjectGlyph,
-  ResourceProviderGlyph,
-  ResourceReferenceVideoGlyph,
-  ResourceScriptBreakdownGlyph,
-  ResourceShotsGlyph,
-  ResourceSkillGlyph,
-  ResourceStoryboardGlyph,
-  ResourceUnderstandingGlyph,
-  ResourceVideoGlyph,
-  ResourceWorkspaceGlyph,
-} from './resource-glyphs'
+import { RESOURCE_GLYPHS } from './resource-glyphs'
 
 export const ICONS = {
-  'resource-agent': ResourceAgentGlyph,
-  'resource-skill': ResourceSkillGlyph,
-  'resource-reference-video': ResourceReferenceVideoGlyph,
-  'resource-storyboard': ResourceStoryboardGlyph,
-  'resource-script-breakdown': ResourceScriptBreakdownGlyph,
-  'resource-workspace': ResourceWorkspaceGlyph,
-  'resource-video': ResourceVideoGlyph,
-  'resource-project': ResourceProjectGlyph,
-  'resource-mcp': ResourceMcpGlyph,
-  'resource-provider': ResourceProviderGlyph,
-  'resource-plugin': ResourcePluginGlyph,
-  'resource-shots': ResourceShotsGlyph,
-  'resource-understanding': ResourceUnderstandingGlyph,
-  'resource-frame': ResourceFrameGlyph,
-  'resource-person': ResourcePersonGlyph,
-  'resource-people': ResourcePeopleGlyph,
+  ...RESOURCE_GLYPHS,
   add: Plus,
   arrow: ArrowUpRight,
   ellipse: Circle,

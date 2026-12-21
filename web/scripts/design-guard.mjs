@@ -182,9 +182,9 @@ const RULES = [
   },
   {
     id: 'globals-feature-css-imports',
-    desc: 'globals.css 引入业务样式（业务样式由所属功能的组件自己引入；全站入口里的存量只减不增）',
-    // 只查这一个文件；它在 EXEMPT 里，别的规则不扫它
-    only: ['src/app/globals.css'],
+    desc: '全站样式入口 app.css 或 globals.css 引入业务样式（业务样式由所属功能的组件自己引入；入口里的存量只减不增）',
+    // 只查这两个入口；globals.css 在 EXEMPT 里，别的规则不扫它
+    only: ['src/app/app.css', 'src/app/globals.css'],
     ext: ['.css'],
     re: /^@import\s+['"]\.\.\/features\//g,
   },
