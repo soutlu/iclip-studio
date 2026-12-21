@@ -1,15 +1,14 @@
 import { useState } from 'react'
 import { colorDisplayName, type StyleColorOption } from '@/shared/style-images'
-import { Button } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { ANY_COLOR, sameColor } from '../task-form'
-import { FieldError } from './task-field-controls'
+import { FieldError, type ReadFailure, ReadFailureNote } from './task-field-controls'
 
 /** 这一款可选的颜色：还在查、查到了（可能为空），或读不到（原因与重试）。 */
 export type ColorChoices =
   | { status: 'pending' }
   | { status: 'ready'; options: readonly StyleColorOption[]; note?: string }
-  | { status: 'failed'; message: string; onRetry: () => void }
+  | ({ status: 'failed' } & ReadFailure)
 
 type ProductColorFieldProps = {
   /** 读屏用的名字，如「第 1 款商品的颜色」。 */
@@ -73,14 +72,7 @@ export function ProductColorField({
           <FilterChip value={ANY_COLOR}>{ANY_COLOR}</FilterChip>
         </ChipGroup>
         {choices.status === 'failed' ? (
-          <span className="flex items-center gap-2">
-            <span className="text-caption text-error" role="alert">
-              {choices.message}
-            </span>
-            <Button onClick={choices.onRetry} size="compact" variant="outlined">
-              重试
-            </Button>
-          </span>
+          <ReadFailureNote message={choices.message} onRetry={choices.onRetry} />
         ) : choices.note === undefined ? null : (
           <span className="text-caption text-on-surface-variant">{choices.note}</span>
         )}
