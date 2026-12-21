@@ -86,7 +86,8 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         response: Response,
     ) -> TaskEnvelope:
         """建一张需求单，``submit`` 为真时建完直接提交。同一 id 重发不新建，答复已有那一张并返回 200；
-        该 id 属于他人时按不存在答 404。
+        该 id 属于他人时按不存在答 404。``submit`` 为真时内容不齐全、颜色不对、商品颜色或资料读不到都答
+        422，不留下草稿。
 
         ``referenceUrls`` 里 TikTok 与 Instagram 的视频链接在后台转存到我们的存储（见 ``references``）；
         本来就是我们存储里的地址直接可用；其余按普通链接保存。"""
@@ -255,7 +256,8 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         task_id: uuid.UUID,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """下单人提交草稿：带出各款品牌、CT 与封面，生成标题。内容不齐全答 422。"""
+        """下单人提交草稿：带出各款品牌、CT 与封面，生成标题。内容不齐全、颜色不对、商品颜色或资料读不到
+        答 422，仍是草稿。"""
 
         return await envelope(await service.submit(principal, task_id))
 

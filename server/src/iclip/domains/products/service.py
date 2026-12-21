@@ -22,6 +22,9 @@ CATALOG_IMAGE_NAMESPACE: Final = uuid.UUID("5b0f6d1e-8a43-4c1f-9d2e-7f3a61c0b9d4
 SNAPSHOT_CONCURRENCY: Final = 4
 SNAPSHOT_DEADLINE_SECONDS: Final = 15.0
 
+# 让一款在快照里记为读不到的上游故障；其余异常由 ``snapshot`` 原样抛出。
+_UNREADABLE: Final = (CatalogStyleUnavailable, CatalogImagesUnavailable)
+
 
 class CatalogImagesUnconfigured(Conflict):
     code = "catalog_images_unconfigured"
@@ -117,13 +120,15 @@ class StyleSnapshotService:
 
     async def snapshot(
         self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
-    ) -> dict[str, StyleSnapshot]:
-        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号。
+    ) -> dict[str, StyleSnapshot | None]:
+        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号；读不到的款号为 ``None``。
 
         只有在 ``cover_for`` 里的款号才查商品图并把第一张原图以 ``principal`` 的名义转存为封面，其余款号
-        ``cover_url`` 为空且不查商品图。来源未配置、款号资料或商品图接口读不到、封面下载失败或不是受支持的
-        图片、整体超时，都只记一条 warning 并让对应字段为空；超时时已完成的字段保留。写入本系统对象存储失败
-        等其他故障原样抛出。
+        ``cover_url`` 为空且不查商品图。
+
+        一款读不到指：款号资料接口或（取封面时）商品图接口读不到，或到整体时限时这款还有没完成的查询；
+        各记一条 warning，不影响其余款号。来源未配置、商品库里没有这款或没有图时对应字段为空；封面下载
+        失败或不是受支持的图片时 ``cover_url`` 为空并记 warning。写入本系统对象存储失败等其他故障原样抛出。
         """
 
         unique = tuple(dict.fromkeys(style_nos))
@@ -153,9 +158,12 @@ class StyleSnapshotService:
         ]
         if tasks:
             await self._settle(tasks)
+        for task in tasks:
+            failure = None if task.cancelled() else task.exception()
+            if failure is not None and not isinstance(failure, _UNREADABLE):
+                raise failure
         return {
-            style_no: _snapshot(_result(styles.get(style_no)), _result(covers.get(style_no)))
-            for style_no in unique
+            style_no: _snapshot(styles.get(style_no), covers.get(style_no)) for style_no in unique
         }
 
     async def _settle(
@@ -168,15 +176,23 @@ class StyleSnapshotService:
             for task in tasks:
                 task.cancel()
         if pending:
-            _logger.warning("款号快照超时，未完成的字段留空", pending=len(pending))
+            _logger.warning("款号快照超时，未完成的款号记为读不到", pending=len(pending))
             await asyncio.wait(pending)
 
 
-def _snapshot(style: CatalogStyle | None, cover_url: str | None) -> StyleSnapshot:
+def _snapshot(
+    style: asyncio.Task[CatalogStyle | None] | None, cover: asyncio.Task[str | None] | None
+) -> StyleSnapshot | None:
+    """一款的快照；``None`` 的任务表示没查这一项，对应字段为空。任一项超时被取消或读不到时返回 ``None``。"""
+
+    asked = [task for task in (style, cover) if task is not None]
+    if any(task.cancelled() or task.exception() is not None for task in asked):
+        return None
+    found = None if style is None else style.result()
     return StyleSnapshot(
-        brand=None if style is None else style.brand,
-        ct=None if style is None else style.ct,
-        cover_url=cover_url,
+        brand=None if found is None else found.brand,
+        ct=None if found is None else found.ct,
+        cover_url=None if cover is None else cover.result(),
     )
 
 
@@ -187,8 +203,8 @@ async def _style_of(
         try:
             return await source.style(style_no)
         except CatalogStyleUnavailable:
-            _logger.warning("款号资料读取失败，快照不含品牌与 CT", style_no=style_no)
-            return None
+            _logger.warning("款号资料读取失败，这款记为读不到", style_no=style_no)
+            raise
 
 
 async def _cover_of(
@@ -198,17 +214,12 @@ async def _cover_of(
         try:
             return await covers.import_cover(principal, style_no)
         except CatalogImagesUnavailable:
-            _logger.warning("商品图读取失败，快照不含封面", style_no=style_no)
+            _logger.warning("商品图读取失败，这款记为读不到", style_no=style_no)
+            raise
         except ValidationFailed:
+            # 下载到的不是可用的图片：不属于商品图接口的故障，重试也不会好，只让封面为空
             _logger.warning("封面转存失败，快照不含封面", style_no=style_no)
-        return None
-
-
-def _result[T](task: asyncio.Task[T | None] | None) -> T | None:
-    # 超时被取消的任务没有结果；其余任务里未被放行的异常在这里原样抛出。
-    if task is None or task.cancelled():
-        return None
-    return task.result()
+            return None
 
 
 def _style_no(raw: str) -> str:

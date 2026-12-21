@@ -245,11 +245,11 @@ class StyleOut(BaseModel):
     style_no: Annotated[str, Field(description="标准化后的商品款号。")]
     brand: Annotated[
         str | None,
-        Field(description="品牌名；为空表示未取得对应资料，不能据此判断商品不存在。"),
+        Field(description="品牌名；为空表示商品库里没有这项资料，不能据此判断商品不存在。"),
     ]
     ct: Annotated[
         str | None,
-        Field(description="CT 编码；为空表示未取得对应资料，不能据此判断商品不存在。"),
+        Field(description="CT 编码；为空表示商品库里没有这项资料，不能据此判断商品不存在。"),
     ]
     colors: Annotated[
         list[str],

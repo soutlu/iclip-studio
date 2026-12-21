@@ -166,7 +166,7 @@ async def test_snapshot_keeps_brand_ct_and_a_cover_stored_once(world: World) -> 
     assert world.fetch.calls == [original_url(BOOT)]
 
     again = await snapshots.snapshot(world.principal, ["A1001"], cover_for={"A1001"})
-    assert again["A1001"].cover_url == stored(BOOT)
+    assert again == {"A1001": first["A1001"]}
     assert world.fetch.calls == [original_url(BOOT)]
 
 
@@ -234,15 +234,15 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)
         pytest.param(
             "A1001",
             _style_fails,
-            StyleSnapshot(brand=None, ct=None, cover_url=stored(BOOT)),
-            "款号资料读取失败，快照不含品牌与 CT",
+            None,
+            "款号资料读取失败，这款记为读不到",
             id="style-upstream-error",
         ),
         pytest.param(
             "A1001",
             _images_fail,
-            BRAND_ONLY,
-            "商品图读取失败，快照不含封面",
+            None,
+            "商品图读取失败，这款记为读不到",
             id="images-upstream-error",
         ),
         pytest.param(
@@ -268,11 +268,11 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)
         ),
     ],
 )
-async def test_a_failing_source_leaves_only_its_fields_empty(
+async def test_an_unreadable_source_marks_the_style_and_the_rest_leave_fields_empty(
     world: World,
     style_no: str,
     breaks: Callable[[World], None],
-    expected: StyleSnapshot,
+    expected: StyleSnapshot | None,
     warning: str | None,
 ) -> None:
     breaks(world)
@@ -284,8 +284,8 @@ async def test_a_failing_source_leaves_only_its_fields_empty(
     assert "example.test" not in repr(logs)
 
 
-async def test_deadline_keeps_finished_fields_and_leaves_the_rest_empty(world: World) -> None:
-    # B2002 的商品图、C3003 的款号资料一直不答复，其余都按时答复
+async def test_styles_unfinished_at_the_deadline_are_unreadable(world: World) -> None:
+    # B2002 的商品图、C3003 的款号资料一直不答复，其余都按时答复：这两款只差一项，也整款读不到
     world.images.styles["B2002"] = [(HEEL, "WHITE")]
     world.catalog.styles["C3003"] = world.catalog.styles["A1001"]
     world.hanging.update({("images", "B2002"), ("style", "C3003")})
@@ -299,7 +299,7 @@ async def test_deadline_keeps_finished_fields_and_leaves_the_rest_empty(world: W
             )
     assert found == {
         "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=stored(BOOT)),
-        "B2002": StyleSnapshot(brand=OTHER_BRAND, ct=None, cover_url=None),
-        "C3003": StyleSnapshot(brand=None, ct=None, cover_url=stored(SANDAL)),
+        "B2002": None,
+        "C3003": None,
     }
-    assert "款号快照超时，未完成的字段留空" in [line["event"] for line in logs]
+    assert "款号快照超时，未完成的款号记为读不到" in [line["event"] for line in logs]

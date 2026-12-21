@@ -760,12 +760,14 @@ def build_app(
 
     async def style_facts(
         principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
-    ) -> dict[str, ProductFacts]:
+    ) -> dict[str, ProductFacts | None]:
         snapshots = await products.style_snapshots.snapshot(
             principal, style_nos, cover_for=cover_for
         )
         return {
-            style_no: ProductFacts(
+            style_no: None
+            if found is None
+            else ProductFacts(
                 brand=None if found.brand is None else TaskBrand(found.brand.id, found.brand.name),
                 ct=None if found.ct is None else TaskCt(found.ct.code, found.ct.name),
                 cover_url=found.cover_url,

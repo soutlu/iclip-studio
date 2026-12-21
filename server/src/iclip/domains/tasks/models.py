@@ -241,7 +241,8 @@ class TaskProduct:
 
 @dataclass(frozen=True, slots=True)
 class ProductFacts:
-    """提交时为一个款号带出的资料；查不到或来源不可用的字段为空。"""
+    """一个款号在商品库里的品牌、CT 与转存的封面；来源未配置或商品库里没有对应资料时字段为空，封面
+    转存失败时 ``cover_url`` 为空。"""
 
     brand: TaskBrand | None
     ct: TaskCt | None
