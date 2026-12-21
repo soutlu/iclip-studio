@@ -18,7 +18,16 @@ from iclip.domains.tasks.schemas import TaskScope, TaskSort
 from tests.helpers.app import make_runtime_config
 from tests.helpers.catalog import CATALOG_STYLE_URL, FakeCatalogStyle, style_found
 from tests.helpers.runtime_backed import build_backed_app
-from tests.helpers.tasks import URL, People, act, drafted, future, people_of, submitted
+from tests.helpers.tasks import (
+    STYLE_NO,
+    URL,
+    People,
+    act,
+    drafted,
+    future,
+    people_of,
+    submitted,
+)
 
 
 @pytest.fixture
@@ -31,6 +40,11 @@ async def app(base_env: None, engine: AsyncEngine) -> AsyncGenerator[FastAPI]:
                 {"code": "EXC", "name": "Example Comfort"},
             ),
             "B2002": style_found("B2002", {"id": 7, "brandName": "Other Brand"}, None),
+            # 商品库里有、但没有品牌与 CT 的款号
+            **{
+                style_no: style_found(style_no, None, None)
+                for style_no in ("C3003", "AB_1", "ABX1", STYLE_NO)
+            },
         }
     )
     config = make_runtime_config().model_copy(
@@ -55,7 +69,7 @@ class Board:
 async def _board(people: People) -> Board:
     """carol 视角下的一组单：
 
-    - ``boots``：carol 待认领，两款（A1001 品牌 2 / CT EXC，C3003 查不到），5 天后
+    - ``boots``：carol 待认领，两款（A1001 品牌 2 / CT EXC，C3003 没有品牌与 CT），5 天后
     - ``carol_draft``：carol 的草稿，B2002，没填日期
     - ``sam_producing``：sam 提的 B2002（品牌 7），peter 已认领，3 天后
     - ``sam_queue``：sam 待认领，款号 AB_1，5 天后

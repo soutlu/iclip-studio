@@ -1093,7 +1093,8 @@ export type CatalogStyleCtOut = {
 /**
  * CatalogStyleOut
  *
- * 款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；查不到时 ``brand`` 与 ``ct`` 都为 ``null``。
+ * 款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；``brand``、``ct`` 为 ``null`` 表示这款没有
+ * 这项资料。
  */
 export type CatalogStyleOut = {
   brand: CatalogStyleBrandOut | null

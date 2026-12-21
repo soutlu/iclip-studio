@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Collection, Sequence
-from typing import Final, Protocol
+from typing import Final, Literal, Protocol
 
 import structlog
 
@@ -25,6 +25,13 @@ SNAPSHOT_DEADLINE_SECONDS: Final = 15.0
 # 让一款在快照里记为读不到的上游故障；其余异常由 ``snapshot`` 原样抛出。
 _UNREADABLE: Final = (CatalogStyleUnavailable, CatalogImagesUnavailable)
 
+SnapshotGap = Literal["unreadable", "missing"]
+"""一款没有快照的原因：``unreadable`` 是读不到，``missing`` 是款号资料接口答商品库里没有这个款号。"""
+
+
+def _style_not_found(style_no: str) -> str:
+    return f"商品库里没有款号 {style_no}，请核对款号"
+
 
 class CatalogImagesUnconfigured(Conflict):
     code = "catalog_images_unconfigured"
@@ -32,6 +39,10 @@ class CatalogImagesUnconfigured(Conflict):
 
 class CatalogStyleUnconfigured(Conflict):
     code = "catalog_style_unconfigured"
+
+
+class CatalogStyleNotFound(NotFound):
+    code = "catalog_style_not_found"
 
 
 class CatalogImageSource(Protocol):
@@ -88,14 +99,18 @@ class CatalogStyleService:
     def __init__(self, source: CatalogStyleSource) -> None:
         self._source = source
 
-    async def find(self, style_no: str) -> tuple[str, CatalogStyle | None]:
-        """按款号查品牌与 CT，返回实际查询的款号与查询结果，查不到时结果为 ``None``。
+    async def find(self, style_no: str) -> tuple[str, CatalogStyle]:
+        """按款号查品牌与 CT，返回实际查询的款号与查询结果。
 
-        款号只去首尾空格、区分大小写，去空后为空 ``ValidationFailed``。
+        款号只去首尾空格、区分大小写，去空后为空 ``ValidationFailed``；商品库里没有这个款号
+        ``CatalogStyleNotFound``。
         """
 
         key = _style_no(style_no)
-        return key, await self._source.style(key)
+        found = await self._source.style(key)
+        if found is None:
+            raise CatalogStyleNotFound(_style_not_found(key))
+        return key, found
 
 
 class CoverSource(Protocol):
@@ -120,15 +135,17 @@ class StyleSnapshotService:
 
     async def snapshot(
         self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
-    ) -> dict[str, StyleSnapshot | None]:
-        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号；读不到的款号为 ``None``。
+    ) -> dict[str, StyleSnapshot | SnapshotGap]:
+        """按款号原样查品牌与 CT，重复的款号只查一次，返回的键是传入的款号；没有快照的款号给出原因。
 
         只有在 ``cover_for`` 里的款号才查商品图并把第一张原图以 ``principal`` 的名义转存为封面，其余款号
         ``cover_url`` 为空且不查商品图。
 
-        一款读不到指：款号资料接口或（取封面时）商品图接口读不到，或到整体时限时这款还有没完成的查询；
-        各记一条 warning，不影响其余款号。来源未配置、商品库里没有这款或没有图时对应字段为空；封面下载
-        失败或不是受支持的图片时 ``cover_url`` 为空并记 warning。写入本系统对象存储失败等其他故障原样抛出。
+        款号资料接口答商品库里没有这个款号时为 ``"missing"``，不论这款的封面查询结果如何。否则款号资料
+        接口或（取封面时）商品图接口读不到，或到整体时限时这款还有没完成的查询，为 ``"unreadable"``；各记
+        一条 warning，不影响其余款号。款号资料查询未配置时不会是 ``"missing"``，品牌与 CT 为空；商品库里
+        这款没有某项资料或没有图时对应字段为空；封面下载失败或不是受支持的图片时 ``cover_url`` 为空并记
+        warning。写入本系统对象存储失败等其他故障原样抛出。
         """
 
         unique = tuple(dict.fromkeys(style_nos))
@@ -180,14 +197,22 @@ class StyleSnapshotService:
             await asyncio.wait(pending)
 
 
+def _done(task: asyncio.Task[CatalogStyle | None] | asyncio.Task[str | None]) -> bool:
+    return not task.cancelled() and task.exception() is None
+
+
 def _snapshot(
     style: asyncio.Task[CatalogStyle | None] | None, cover: asyncio.Task[str | None] | None
-) -> StyleSnapshot | None:
-    """一款的快照；``None`` 的任务表示没查这一项，对应字段为空。任一项超时被取消或读不到时返回 ``None``。"""
+) -> StyleSnapshot | SnapshotGap:
+    """一款的快照；``None`` 的任务表示没查这一项，对应字段为空。
 
-    asked = [task for task in (style, cover) if task is not None]
-    if any(task.cancelled() or task.exception() is not None for task in asked):
-        return None
+    款号资料查询答没有这个款号时为 ``"missing"``；否则任一项超时被取消或读不到时为 ``"unreadable"``。
+    """
+
+    if style is not None and _done(style) and style.result() is None:
+        return "missing"
+    if not all(_done(task) for task in (style, cover) if task is not None):
+        return "unreadable"
     found = None if style is None else style.result()
     return StyleSnapshot(
         brand=None if found is None else found.brand,
@@ -236,10 +261,12 @@ __all__ = [
     "CatalogImageService",
     "CatalogImageSource",
     "CatalogImagesUnconfigured",
+    "CatalogStyleNotFound",
     "CatalogStyleService",
     "CatalogStyleSource",
     "CatalogStyleUnconfigured",
     "CoverSource",
+    "SnapshotGap",
     "StoreImage",
     "StyleSnapshotService",
 ]

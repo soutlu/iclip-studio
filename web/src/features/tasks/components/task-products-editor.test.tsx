@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from '@/shared/ui/toast'
+import { MOCK_MISSING_STYLE_NO } from '@/testing/mocks/catalog-styles'
 import { addMockTask, loginAs, mockAuthUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { mockTaskOutput, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
@@ -300,6 +301,20 @@ describe('品牌与 CT', () => {
     expect(await screen.findByText('DREAM PAIRS · DPC')).toBeVisible()
     expect(screen.queryByRole('button', factsRetry)).toBeNull()
     expect(screen.queryByText('品牌与 CT 读取失败')).toBeNull()
+  })
+
+  it('商品库里没有这个款号时在品牌与 CT 的位置给出接口那句话，没有「重试」', async () => {
+    const user = await setup()
+    await user.type(
+      screen.getByRole('textbox', { name: '第 1 款商品的款号' }),
+      `${MOCK_MISSING_STYLE_NO.toLowerCase()}{Enter}`,
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `商品库里没有款号 ${MOCK_MISSING_STYLE_NO}，请核对款号`,
+    )
+    // 颜色那一行照旧：这款没有商品图，只能选「不限颜色」
+    expect(await screen.findByText('商品库里没有这款的颜色')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   })
 
   it('接口未配置时不提示，也不显示品牌与 CT', async () => {

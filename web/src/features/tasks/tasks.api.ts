@@ -211,10 +211,10 @@ export const useTaskFilterOptions = (
 export const isTaskMissing = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 404
 
-/** 409 答复里的 `code`。 */
-const conflictCodeOf = (error: unknown): unknown =>
+/** 状态码为 `status` 的答复里的 `code`。 */
+const errorCodeOf = (error: unknown, status: number): unknown =>
   error instanceof ApiError &&
-  error.status === 409 &&
+  error.status === status &&
   typeof error.body === 'object' &&
   error.body !== null &&
   'code' in error.body
@@ -225,7 +225,7 @@ const conflictCodeOf = (error: unknown): unknown =>
  * 草稿保存被拒：草稿在调用方读取之后已在别处保存过（`409 task_draft_changed`），重新读取后再保存。
  */
 export const isTaskDraftChanged = (error: unknown): boolean =>
-  conflictCodeOf(error) === 'task_draft_changed'
+  errorCodeOf(error, 409) === 'task_draft_changed'
 
 /** 读一张单的最新内容。 */
 export const fetchTask = (taskId: string, signal?: AbortSignal) =>
@@ -286,9 +286,9 @@ export const useTaskOptions = (enabled: boolean) =>
   })
 
 /**
- * 按款号查品牌与 CT（款号由调用方去空格转大写）；`styleNo` 为 null 时不查。查不到时品牌与 CT 为 null；
- * 未配置（见 `isCatalogStyleUnconfigured`）与读取失败都是查询出错，由调用方区分。不自动重试：本机开发环境默认
- * 未配置，每次都是 409。
+ * 按款号查品牌与 CT（款号由调用方去空格转大写）；`styleNo` 为 null 时不查。这款没有某项资料时那一项为 null；
+ * 商品库里没有这个款号（见 `isCatalogStyleNotFound`）、未配置（见 `isCatalogStyleUnconfigured`）与读取失败都是
+ * 查询出错，由调用方区分。不自动重试：本机开发环境默认未配置，每次都是 409。
  */
 export const useCatalogStyle = (styleNo: string | null) =>
   useQuery({
@@ -307,7 +307,11 @@ export const useCatalogStyle = (styleNo: string | null) =>
 
 /** 这个部署没配置款号资料接口（`409 catalog_style_unconfigured`）：提交不会因此被拒，不算读取失败。 */
 export const isCatalogStyleUnconfigured = (error: unknown): boolean =>
-  conflictCodeOf(error) === 'catalog_style_unconfigured'
+  errorCodeOf(error, 409) === 'catalog_style_unconfigured'
+
+/** 商品库里没有这个款号（`404 catalog_style_not_found`）：款号多半填错了，重试也不会好。 */
+export const isCatalogStyleNotFound = (error: unknown): boolean =>
+  errorCodeOf(error, 404) === 'catalog_style_not_found'
 
 const post = (path: string, fallbackErrorMessage: string, body?: unknown) =>
   apiFetch(path, taskSchema, { body, fallbackErrorMessage, method: 'POST' })

@@ -1434,7 +1434,7 @@
               "type": "null"
             }
           ],
-          "description": "品牌名；为空表示商品库里没有这项资料，不能据此判断商品不存在。",
+          "description": "品牌名；为空表示商品库里这款没有这项资料。",
           "title": "Brand"
         },
         "colors": {
@@ -1454,7 +1454,7 @@
               "type": "null"
             }
           ],
-          "description": "CT 编码；为空表示商品库里没有这项资料，不能据此判断商品不存在。",
+          "description": "CT 编码；为空表示商品库里这款没有这项资料。",
           "title": "Ct"
         },
         "style_no": {

@@ -78,11 +78,11 @@ async def test_find_trims_style_no_keeps_case_and_answers_brand_and_ct(
             {"styleNo": "B2002", "brand": {"id": 7, "name": "Other Brand"}, "ct": None},
         )
 
-        # 上游按大小写精确匹配：小写款号原样发出，查不到答 200、两者都为 null
+        # 上游按大小写精确匹配：小写款号原样发出，商品库里没有这个款号答 404
         lower = await client.get("/catalog-styles", params={"styleNo": "a1001"})
         assert (lower.status_code, lower.json()) == (
-            200,
-            {"styleNo": "a1001", "brand": None, "ct": None},
+            404,
+            {"detail": "商品库里没有款号 a1001，请核对款号", "code": "catalog_style_not_found"},
         )
         assert dict(catalog.requests[-1].url.params) == {"style": "a1001"}
 
@@ -116,7 +116,15 @@ async def test_upstream_failures_answer_502(
 ) -> None:
     async with make_client(app) as client:
         await login_as_editor(client, pg_url)
-        for failure in ("status", "timeout", "not-json", "no-brand-name", "no-brand-key"):
+        # route-404：不是「没有这个款号」的 404（如地址配错），按读不到处理，不说成款号不对
+        for failure in (
+            "status",
+            "route-404",
+            "timeout",
+            "not-json",
+            "no-brand-name",
+            "no-brand-key",
+        ):
             catalog.failure = failure
             response = await client.get("/catalog-styles", params={"styleNo": "A1001"})
             assert (response.status_code, response.json()) == (

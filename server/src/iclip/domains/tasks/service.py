@@ -73,17 +73,21 @@ _MIB: Final = 1024 * 1024
 
 AttachVerdict = Literal["ok", "missing", "forbidden", "closed"]
 
+StyleGap = Literal["unreadable", "missing"]
+"""一款带不出资料的原因：``unreadable`` 是读不到，``missing`` 是商品库里没有这个款号。"""
+
 
 class StyleFacts(Protocol):
     """按款号带出品牌、CT 与封面；只为 ``cover_for`` 里的款号转存封面，返回的键是传入的款号。
 
-    某款的资料读不到（款号资料或商品图接口连不上、超时）时这款为 ``None``，由调用方决定报错还是降级；
-    来源未配置或商品库里没有对应资料时字段为空（见 ``ProductFacts``）。对象存储不可用等其他故障原样抛出。
+    款号资料接口答商品库里没有这个款号时这款为 ``"missing"``；否则资料读不到（款号资料或商品图接口连不上、
+    超时）时为 ``"unreadable"``；由调用方决定报错还是降级。来源未配置或这款没有对应资料时字段为空（见
+    ``ProductFacts``），未配置款号资料查询时不会是 ``"missing"``。对象存储不可用等其他故障原样抛出。
     """
 
     async def __call__(
         self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
-    ) -> Mapping[str, ProductFacts | None]: ...
+    ) -> Mapping[str, ProductFacts | StyleGap]: ...
 
 
 class StyleColorsUnavailable(Exception):
@@ -118,6 +122,12 @@ MAX_BATCH: Final = 20
 STYLE_LOOKUP_FAILED: Final = "商品资料读取失败，请稍后重试"
 
 
+def _missing_styles(style_nos: Iterable[str]) -> str:
+    """商品库里没有这些款号时的报错，款号按给的顺序用顿号连接。"""
+
+    return f"商品库里没有款号 {'、'.join(style_nos)}，请核对款号"
+
+
 class StyleLookupUnavailable(Conflict):
     """商品库的颜色或品牌与 CT 读不到，或没有配置颜色来源，查不出一款的资料。"""
 
@@ -126,7 +136,7 @@ class StyleLookupUnavailable(Conflict):
 
 @dataclass(frozen=True, slots=True)
 class StyleLookup:
-    """一款商品此刻在商品库里的资料；``style_no`` 是标准化后的款号，查不到这款时其余各项为空。"""
+    """一款商品此刻在商品库里的资料；``style_no`` 是标准化后的款号，品牌、CT 为空表示这款没有这项资料。"""
 
     style_no: str
     brand: TaskBrand | None
@@ -433,6 +443,27 @@ def _require_known_colors(
 _NO_FACTS: Final = ProductFacts(brand=None, ct=None, cover_url=None)
 
 
+def _style_problems(
+    found: Mapping[str, ProductFacts | StyleGap],
+    groups: Sequence[Sequence[ProductDraft | TaskProduct]],
+) -> list[ValidationFailed | None]:
+    """按 ``found`` 判定每组商品的款号是否都在商品库里，按传入顺序给出每组的问题（列出这组里商品库没有的
+    款号），都在的为 ``None``；``found`` 含全部款号。任一款读不到时抛 ``ValidationFailed(STYLE_LOOKUP_FAILED)``。
+    """
+
+    if "unreadable" in found.values():
+        raise ValidationFailed(STYLE_LOOKUP_FAILED)
+    problems: list[ValidationFailed | None] = []
+    for products in groups:
+        missing = [product.style_no for product in products if found[product.style_no] == "missing"]
+        problems.append(ValidationFailed(_missing_styles(missing)) if missing else None)
+    return problems
+
+
+def _known(found: Mapping[str, ProductFacts | StyleGap]) -> dict[str, ProductFacts]:
+    return {style_no: facts for style_no, facts in found.items() if isinstance(facts, ProductFacts)}
+
+
 def _submission(task: Task, facts: Mapping[str, ProductFacts], now: datetime) -> TaskSubmission:
     """一张草稿提交时要写入的内容：各款填上 ``facts`` 里带出的品牌、CT 与封面，并生成标题。"""
 
@@ -588,13 +619,13 @@ class TaskService:
         """建草稿，``submit`` 为真时接着提交。返回 ``(需求单, 是否新建)``。
 
         同一 id 重发：属本人时原样返回已有的单，不改内容也不补提交；属他人时按不存在处理。
-        提交时的内容与颜色校验、带出各款资料都在建单之前做：通不过、商品颜色或资料读不到时
+        提交时的校验（见 ``_submission_problems``）、带出各款资料都在建单之前做：通不过、商品颜色或资料读不到时
         ``ValidationFailed``，不留下草稿。
         """
 
         facts: Mapping[str, ProductFacts] = {}
         if submit:
-            await self._require_submittable(draft)
+            await self._require_submittable(principal, draft)
             facts = await self._facts(principal, draft.products)
         task, created = await self._repo.create_if_absent(
             task_id,
@@ -617,13 +648,13 @@ class TaskService:
     ) -> tuple[Task, ...]:
         """一次建 1～``MAX_BATCH`` 张草稿，按传入顺序返回。
 
-        建之前每张都按提交时的规则校验（内容齐全、颜色是商品库里这款的颜色）；有任何一张通不过时
-        ``TaskBatchRefused`` 逐张列出，一张都不建。颜色或任一款的品牌与 CT 读不到时 ``ValidationFailed``，
-        同样一张都不建；这一步不转存封面。全部草稿在一个事务里写入，写入之后把新的待转存参考项排进队列。
+        建之前每张都按提交时的规则校验（见 ``_submission_problems``）；有任何一张通不过时 ``TaskBatchRefused``
+        逐张列出，一张都不建。任一款的品牌与 CT 或颜色读不到时 ``ValidationFailed``，同样一张都不建；这一步
+        不转存封面。全部草稿在一个事务里写入，写入之后把新的待转存参考项排进队列。
         """
 
         _require_batch_size(len(drafts))
-        checked = await self._submission_problems(drafts)
+        checked = await self._submission_problems(principal, drafts)
         problems = [
             BatchProblem(problem, draft=index)
             for index, problem in enumerate(checked, start=1)
@@ -631,11 +662,6 @@ class TaskService:
         ]
         if problems:
             raise TaskBatchRefused.not_created(problems)
-        await self._readable_facts(
-            principal,
-            [product.style_no for draft in drafts for product in draft.products],
-            cover_for=(),
-        )
         created = await self._repo.create_drafts(
             [(uuid.uuid4(), draft) for draft in drafts],
             creator=principal.user_id,
@@ -692,12 +718,14 @@ class TaskService:
     ) -> Mapping[str, ProductFacts]:
         """一次查出这些款号此刻在商品库里的品牌与 CT，不转存封面，供写入之后展示。
 
-        展示用的降级：读不到的款号给各项为空的资料、不报错，免得写入已成功的调用方以为失败而重做。
+        展示用的降级：读不到或商品库里没有的款号给各项为空的资料、不报错，免得写入已成功的调用方以为失败
+        而重做。
         """
 
         found = await self._styles(principal, style_nos, cover_for=())
         return {
-            style_no: _NO_FACTS if facts is None else facts for style_no, facts in found.items()
+            style_no: facts if isinstance(facts, ProductFacts) else _NO_FACTS
+            for style_no, facts in found.items()
         }
 
     async def require_draft_products(
@@ -705,26 +733,24 @@ class TaskService:
     ) -> Mapping[str, ProductFacts]:
         """把 ``task`` 的商品改成 ``products`` 之前把关，通过时返回各款此刻在商品库里的品牌与 CT，不转存封面。
 
-        先按修改草稿的规则判定这张单（看不到 404、不是下单人 403、不是草稿 409），再查已填的颜色是商品库里
-        这款的颜色之一或「不限颜色」（没填的不查，提交时另行要求；没配置颜色来源时不查），最后查各款的品牌与
-        CT。颜色对不上、颜色或任一款的品牌与 CT 读不到时 ``ValidationFailed``。``update`` 不调用它，网页保存
-        草稿不受商品库接口影响。
+        先按修改草稿的规则判定这张单（看不到 404、不是下单人 403、不是草稿 409），再按商品库查各款号都在、
+        已填的颜色是这款的颜色之一或「不限颜色」（见 ``_catalog_problems``；不查内容齐全，草稿可以先不填）。
+        款号不在商品库里、颜色对不上，或品牌与 CT、颜色读不到时 ``ValidationFailed``。``update`` 不调用它，
+        网页保存草稿不受商品库接口影响。
         """
 
         _guard(task, principal.user_id, "edit")
-        (problem,) = await self._color_problems([products])
+        facts, (problem,) = await self._catalog_problems(principal, [products])
         if problem is not None:
             raise problem
-        return await self._readable_facts(
-            principal, [product.style_no for product in products], cover_for=()
-        )
+        return facts
 
     async def lookup_style(self, principal: Principal, style_no: str) -> StyleLookup:
         """查一款商品的品牌、CT 与全部可选颜色；款号先去首尾空格并转大写。
 
-        款号为空或超长 ``ValidationFailed``。颜色来自提交校验用的同一个来源：读不到或没有配置时
-        ``StyleLookupUnavailable``，不当成没有颜色；品牌与 CT 读不到时同样 ``StyleLookupUnavailable``。
-        商品库里查不到这款时品牌、CT 为空，颜色为空。
+        款号为空或超长 ``ValidationFailed``。没有配置颜色来源时 ``StyleLookupUnavailable``；接着查品牌与 CT：
+        商品库里没有这个款号 ``NotFound``，读不到 ``StyleLookupUnavailable``；最后查颜色，颜色来自提交校验用
+        的同一个来源，读不到时 ``StyleLookupUnavailable``，不当成没有颜色。
         """
 
         try:
@@ -733,13 +759,15 @@ class TaskService:
             raise ValidationFailed(str(exc)) from exc
         if self._colors is None:
             raise StyleLookupUnavailable(STYLE_LOOKUP_FAILED)
+        facts = (await self._styles(principal, [key], cover_for=()))[key]
+        if facts == "missing":
+            raise NotFound(_missing_styles([key]))
+        if facts == "unreadable":
+            raise StyleLookupUnavailable(STYLE_LOOKUP_FAILED)
         try:
             colors = await self._colors(key)
         except StyleColorsUnavailable as exc:
             raise StyleLookupUnavailable(STYLE_LOOKUP_FAILED) from exc
-        facts = (await self._styles(principal, [key], cover_for=()))[key]
-        if facts is None:
-            raise StyleLookupUnavailable(STYLE_LOOKUP_FAILED)
         return StyleLookup(style_no=key, brand=facts.brand, ct=facts.ct, colors=colors)
 
     async def style_colors(
@@ -830,14 +858,14 @@ class TaskService:
             await self._lost_race(task_id, user_id, "delete")
 
     async def submit(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """提交草稿：先查内容齐全、颜色是商品库里这款的颜色，再带出各款品牌、CT 与封面并生成标题。
+        """提交草稿：先按 ``_submission_problems`` 校验，再带出各款品牌、CT 与封面并生成标题。
 
         商品颜色或资料读不到时 ``ValidationFailed``，仍是草稿。外部查询与转存在数据库事务之外进行；
         落库时要求草稿在这期间没被改过，否则 409。
         """
 
         task = _guard(await self._repo.get(task_id), principal.user_id, "submit")
-        await self._require_submittable(task)
+        await self._require_submittable(principal, task)
         facts = await self._facts(principal, task.products)
         return await self._finish_submit(principal, task, facts)
 
@@ -845,9 +873,9 @@ class TaskService:
         """把调用者自己的一批草稿正式提交为待认领，按传入顺序返回。
 
         编号须 1～``MAX_BATCH`` 个且不重复，否则 ``ValidationFailed``。逐张判定不存在或属于他人、不是草稿、
-        内容不齐全或颜色不对，有任何一张通不过时 ``TaskBatchRefused`` 逐张列出，一张都不提交；商品颜色或
-        资料读不到时 ``ValidationFailed``，同样一张都不提交。款号资料与封面在事务之外查；落库时有一张在此
-        期间被改过则整批不提交，答 409。
+        内容不齐全、款号不在商品库里或颜色不对，有任何一张通不过时 ``TaskBatchRefused`` 逐张列出，一张都不
+        提交；商品颜色或资料读不到时 ``ValidationFailed``，同样一张都不提交。款号资料与封面在事务之外查；
+        落库时有一张在此期间被改过则整批不提交，答 409。
         """
 
         user_id = principal.user_id
@@ -862,7 +890,7 @@ class TaskService:
                 drafts.append(_guard(task, user_id, "submit"))
             except DomainError as exc:
                 problems[number] = exc
-        checked = await self._submission_problems(drafts)
+        checked = await self._submission_problems(principal, drafts)
         for task, problem in zip(drafts, checked, strict=True):
             if problem is not None:
                 problems[task.number] = problem
@@ -881,18 +909,18 @@ class TaskService:
             raise TaskDraftChanged(BATCH_CHANGED)
         return submitted
 
-    async def _require_submittable(self, content: TaskDraft | Task) -> None:
-        (problem,) = await self._submission_problems([content])
+    async def _require_submittable(self, principal: Principal, content: TaskDraft | Task) -> None:
+        (problem,) = await self._submission_problems(principal, [content])
         if problem is not None:
             raise problem
 
     async def _submission_problems(
-        self, contents: Sequence[TaskDraft | Task]
+        self, principal: Principal, contents: Sequence[TaskDraft | Task]
     ) -> list[ValidationFailed | None]:
         """提交前的校验，按传入顺序给出每份内容通不过的原因，通过的为 ``None``。
 
-        先查不花钱的内容齐全，齐全的再按商品库查颜色，所有款号合起来每个只查一次；没配置颜色来源时不查颜色。
-        颜色读不到时直接抛 ``ValidationFailed``，不放行。
+        先查不花钱的内容齐全，齐全的再按商品库查款号与颜色（见 ``_catalog_problems``）。品牌与 CT 或颜色
+        读不到时直接抛 ``ValidationFailed``，不放行。
         """
 
         today = business_today()
@@ -911,10 +939,33 @@ class TaskService:
             else:
                 problems.append(None)
         complete = [index for index, problem in enumerate(problems) if problem is None]
-        checked = await self._color_problems([contents[index].products for index in complete])
+        _, checked = await self._catalog_problems(
+            principal, [contents[index].products for index in complete]
+        )
         for index, problem in zip(complete, checked, strict=True):
             problems[index] = problem
         return problems
+
+    async def _catalog_problems(
+        self, principal: Principal, groups: Sequence[Sequence[ProductDraft | TaskProduct]]
+    ) -> tuple[dict[str, ProductFacts], list[ValidationFailed | None]]:
+        """按商品库核对每组商品，返回各款此刻的品牌与 CT（不转存封面），以及按传入顺序每组通不过的原因。
+
+        先查款号都在商品库里（同时带出品牌与 CT），所有组的款号合起来每个只查一次；有不在的组不再查颜色。
+        其余组再查颜色（见 ``_color_problems``）。任一款的品牌与 CT 或颜色读不到时直接抛 ``ValidationFailed``。
+        """
+
+        found = await self._styles(
+            principal,
+            [product.style_no for products in groups for product in products],
+            cover_for=(),
+        )
+        problems = _style_problems(found, groups)
+        known = [index for index, problem in enumerate(problems) if problem is None]
+        checked = await self._color_problems([groups[index] for index in known])
+        for index, problem in zip(known, checked, strict=True):
+            problems[index] = problem
+        return _known(found), problems
 
     async def _color_problems(
         self, groups: Sequence[Sequence[ProductDraft | TaskProduct]]
@@ -950,24 +1001,20 @@ class TaskService:
     async def _facts(
         self, principal: Principal, products: Sequence[ProductDraft | TaskProduct]
     ) -> Mapping[str, ProductFacts]:
-        """提交前带出各款的品牌、CT，并为没有产品图的款转存封面；有一款读不到时 ``ValidationFailed``。"""
+        """校验通过后带出各款的品牌、CT，并为没有产品图的款转存封面。
 
-        return await self._readable_facts(
+        有一款读不到，或在校验之后从商品库里消失时 ``ValidationFailed``。
+        """
+
+        found = await self._styles(
             principal,
             [product.style_no for product in products],
             cover_for=[product.style_no for product in products if not product.image_urls],
         )
-
-    async def _readable_facts(
-        self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
-    ) -> Mapping[str, ProductFacts]:
-        """按款号带出资料，只为 ``cover_for`` 里的款号转存封面；有一款读不到时 ``ValidationFailed``。"""
-
-        found = await self._styles(principal, style_nos, cover_for=cover_for)
-        readable = {style_no: facts for style_no, facts in found.items() if facts is not None}
-        if len(readable) != len(found):
-            raise ValidationFailed(STYLE_LOOKUP_FAILED)
-        return readable
+        (problem,) = _style_problems(found, [products])
+        if problem is not None:
+            raise problem
+        return _known(found)
 
     async def _finish_submit(
         self, principal: Principal, task: Task, facts: Mapping[str, ProductFacts]
@@ -1298,6 +1345,7 @@ __all__ = [
     "StyleColors",
     "StyleColorsUnavailable",
     "StyleFacts",
+    "StyleGap",
     "StyleLookup",
     "StyleLookupUnavailable",
     "TaskBatchRefused",

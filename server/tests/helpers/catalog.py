@@ -73,7 +73,8 @@ class FakeCatalog:
 
 @dataclass
 class FakeCatalogStyle:
-    """款号资料接口：按 ``style`` 原样精确匹配，查不到答 404；``failure`` 给了就照它失败。"""
+    """款号资料接口：按 ``style`` 原样精确匹配，查不到答 404 并带 ``CATALOG_STYLE_NOT_FOUND``；``failure``
+    给了就照它失败（``route-404`` 是不带这个 code 的 404，如地址配错）。"""
 
     styles: dict[str, dict[str, Any]]
     failure: str | None = None
@@ -85,6 +86,8 @@ class FakeCatalogStyle:
             raise httpx.ReadTimeout("timed out", request=request)
         if self.failure == "status":
             return httpx.Response(503, text="upstream down")
+        if self.failure == "route-404":
+            return httpx.Response(404, json={"message": "Not Found"})
         if self.failure == "not-json":
             return httpx.Response(200, text="<html>gateway</html>")
         if self.failure == "no-brand-name":
@@ -93,7 +96,16 @@ class FakeCatalogStyle:
             return httpx.Response(200, json={"style": "A1001", "ct": None})
         body = self.styles.get(request.url.params["style"])
         if body is None:
-            return httpx.Response(404, json={"code": "CATALOG_STYLE_NOT_FOUND"})
+            return httpx.Response(
+                404,
+                json={
+                    "requestId": "req-1",
+                    "code": "CATALOG_STYLE_NOT_FOUND",
+                    "message": "Catalog style not found.",
+                    "fieldErrors": [],
+                    "retryable": False,
+                },
+            )
         return httpx.Response(200, json=body)
 
 

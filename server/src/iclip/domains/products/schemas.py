@@ -53,7 +53,8 @@ class CatalogStyleCtOut(CamelModel):
 
 
 class CatalogStyleOut(CamelModel):
-    """款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；查不到时 ``brand`` 与 ``ct`` 都为 ``null``。"""
+    """款号的品牌与 CT。``styleNo`` 是去首尾空格后实际查询的款号；``brand``、``ct`` 为 ``null`` 表示这款没有
+    这项资料。"""
 
     style_no: str
     brand: CatalogStyleBrandOut | None
@@ -69,9 +70,8 @@ def catalog_images_out(images: tuple[CatalogImage, ...]) -> CatalogImagesOut:
     )
 
 
-def catalog_style_out(style_no: str, found: CatalogStyle | None) -> CatalogStyleOut:
-    brand = None if found is None else found.brand
-    ct = None if found is None else found.ct
+def catalog_style_out(style_no: str, found: CatalogStyle) -> CatalogStyleOut:
+    brand, ct = found.brand, found.ct
     return CatalogStyleOut(
         style_no=style_no,
         brand=None if brand is None else CatalogStyleBrandOut(id=brand.id, name=brand.name),

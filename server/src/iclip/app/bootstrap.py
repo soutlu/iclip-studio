@@ -194,6 +194,7 @@ from iclip.domains.tasks.public import (
     ReferenceVideoSource,
     ReferenceVideoStore,
     StyleColors,
+    StyleGap,
     TaskBrand,
     TaskCt,
 )
@@ -760,13 +761,13 @@ def build_app(
 
     async def style_facts(
         principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
-    ) -> dict[str, ProductFacts | None]:
+    ) -> dict[str, ProductFacts | StyleGap]:
         snapshots = await products.style_snapshots.snapshot(
             principal, style_nos, cover_for=cover_for
         )
         return {
-            style_no: None
-            if found is None
+            style_no: found
+            if isinstance(found, str)
             else ProductFacts(
                 brand=None if found.brand is None else TaskBrand(found.brand.id, found.brand.name),
                 ct=None if found.ct is None else TaskCt(found.ct.code, found.ct.name),

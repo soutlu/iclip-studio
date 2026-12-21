@@ -58,7 +58,8 @@ def catalog() -> FakeCatalog:
 
 @pytest.fixture
 def catalog_style() -> FakeCatalogStyle:
-    """款号资料接口：``A1001`` 带品牌与 CT。"""
+    """款号资料接口：``A1001`` 带品牌与 CT；HTTP 建单用的款号与下面列的几个在商品库里，但没有品牌与 CT；
+    其余款号商品库里没有。"""
 
     return FakeCatalogStyle(
         styles={
@@ -66,7 +67,24 @@ def catalog_style() -> FakeCatalogStyle:
                 "A1001",
                 {"id": 2, "brandName": "DREAM PAIRS"},
                 {"code": "EXC", "name": "Example Comfort"},
-            )
+            ),
+            **{
+                style_no: style_found(style_no, None, None)
+                for style_no in (
+                    task_api.STYLE_NO,
+                    "B2002",
+                    "ZZ1",
+                    "ZZ2",
+                    "ZZ3",
+                    "ZZ4",
+                    "ZZ9",
+                    "WAVE-KIT",
+                    "PLAIN-KIT",
+                    "WAVE-NORTH",
+                    "WAVE-SOUTH",
+                    "PLAIN-ONE",
+                )
+            },
         }
     )
 
