@@ -72,6 +72,15 @@ _MODELS = (
     ),
     ClipModel(
         VideoClipModelOut(
+            id="seedance-2-6",
+            max_reference_images=30,
+            image=ClipImageDurationOut(min_seconds=4, max_seconds=30, default_seconds=5),
+            edit=ClipEditDurationOut(min_seconds=4, max_seconds=30),
+        ),
+        edit_mode=_EDIT_SUBTASK,
+    ),
+    ClipModel(
+        VideoClipModelOut(
             id="happywan",
             # 上游最多收 50 张，但不能超过本服务请求对参考图数量的上限。
             max_reference_images=min(50, MAX_REFERENCE_URLS),

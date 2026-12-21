@@ -629,6 +629,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
             "mmt-seedance-2-5-flash",
             "mmt-seedance-2-0",
             "mmt-seedance-2-5",
+            "mmt-seedance-2-6",
             "happywan-prime",
             "wan3.0-video-prime",
         ),
@@ -640,9 +641,16 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
     assert {clip["id"]: clip["maxReferenceImages"] for clip in dm["clipModels"]} == {
         "mmt-seedance-2-5-flash": 10,
         "mmt-seedance-2-5": 30,
+        "mmt-seedance-2-6": 30,
         "happywan-prime": 30,
         "wan3.0-video-prime": 10,
     }
+    assert {
+        "id": "mmt-seedance-2-6",
+        "maxReferenceImages": 30,
+        "image": {"minSeconds": 4, "maxSeconds": 30, "defaultSeconds": 5},
+        "edit": {"minSeconds": 4, "maxSeconds": 30},
+    } in dm["clipModels"]
 
 
 async def test_frame_edit_source_resolution_and_sourced_read_back(engine: AsyncEngine) -> None:
