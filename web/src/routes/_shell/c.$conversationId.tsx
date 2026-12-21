@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { ConversationRoute } from '@/features/conversations'
 import { shotContentIdSchema } from '@/features/storyboard'
 import { taskRevisionMessage } from '@/features/tasks'
-import { ensureSessionUser, hasPermission, PERMISSION } from '@/shared/auth'
+import { canAuditAll, ensureSessionUser, hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { canonicalUuid } from '@/shared/lib/uuid'
 import type { ComposerPart } from '@/shared/ui/composer'
 import { ARTIFACT_SEARCH_KEY, WORKSPACE_FILE_SEARCH_KEY, WorkbenchHost } from '@/shared/workbench'
@@ -43,6 +43,7 @@ function ConversationIndexRoute() {
   const navigate = useNavigate()
   const navigateHere = Route.useNavigate()
   const requestedTask = Route.useSearch({ select: (search) => search.task })
+  const { data: user } = useUser()
   // 待修改的单在已有对话里继续：只填修改意见与上一版视频，不发送；已不是待修改的单不填
   const [prefill, setPrefill] = useState<{
     conversationId: string
@@ -64,19 +65,25 @@ function ConversationIndexRoute() {
     <ConversationRoute
       prefill={prefill?.parts}
       backLink={
-        <Link
-          className="shrink-0 rounded-xs text-primary ui-focus hover:underline"
-          search={conversationsReturnSearch(conversationId)}
-          to="/conversations"
-        >
-          回到全部任务
-        </Link>
+        canAuditAll(user) ? (
+          <Link
+            className="shrink-0 rounded-xs text-primary ui-focus hover:underline"
+            search={conversationsReturnSearch(conversationId)}
+            to="/conversations"
+          >
+            回到全部任务
+          </Link>
+        ) : undefined
       }
       conversationId={conversationId}
       key={conversationId}
-      onForked={(forked) => {
-        void navigate({ params: { conversationId: forked }, to: '/c/$conversationId' })
-      }}
+      onForked={
+        hasPermission(user, PERMISSION.agentRun)
+          ? (forked) => {
+              void navigate({ params: { conversationId: forked }, to: '/c/$conversationId' })
+            }
+          : undefined
+      }
       sourceLink={(sourceId) => (
         <Link
           className="shrink-0 rounded-xs text-primary ui-focus hover:underline"

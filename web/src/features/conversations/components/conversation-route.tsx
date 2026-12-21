@@ -15,7 +15,7 @@ import { ConversationTimeline } from './conversation-timeline'
 type ConversationRouteProps = {
   conversationId: string
   backLink?: ReactNode
-  onForked?: (conversationId: string) => void
+  onForked?: ((conversationId: string) => void) | undefined
   sourceLink?: (conversationId: string) => ReactNode
   /** 每给一组新的内容，就用它整体替换输入框里的内容，不发送。 */
   prefill?: readonly ComposerPart[] | undefined
@@ -33,11 +33,11 @@ export function ConversationRoute({
   const collection = useCachedConversationCollection(conversationId)
   const readOnly = useConversationReadOnly(view)
   const { data: user } = useUser()
-  const { nameOf } = useUsersDirectory(readOnly)
+  const ownMine = view.ownerUserId !== null && view.ownerUserId === user?.id
+  const { nameOf } = useUsersDirectory(readOnly && !ownMine)
   const ownerName = view.ownerUserId === null ? undefined : nameOf(view.ownerUserId)
   const deleted = view.deletedAt !== null
   const readOnlyLabel = deleted ? '已删除' : '只读'
-  const ownMine = view.ownerUserId !== null && view.ownerUserId === user?.id
   const ownerPhrase = ownMine
     ? '自己的任务'
     : ownerName === undefined

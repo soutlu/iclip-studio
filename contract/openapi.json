@@ -21802,12 +21802,12 @@
         "security": [
           {
             "SessionCookie": [
-              "agent:run"
+              "agent:read"
             ]
           },
           {
             "BearerToken": [
-              "agent:run"
+              "agent:read"
             ]
           }
         ],
@@ -21897,12 +21897,12 @@
         "security": [
           {
             "SessionCookie": [
-              "agent:run"
+              "agent:read"
             ]
           },
           {
             "BearerToken": [
-              "agent:run"
+              "agent:read"
             ]
           }
         ],

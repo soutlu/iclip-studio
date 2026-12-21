@@ -176,6 +176,46 @@ async def test_dashless_send_catchup_run_recording_and_regenerate(
             ).status_code == 404
 
 
+async def test_a_demoted_viewer_reads_own_transcript_but_cannot_send_or_read_others(
+    app: FastAPI, pg_url: str
+) -> None:
+    async with make_client(app) as other:
+        await login_as_editor(other, pg_url, username="max")
+        others_id = await new_conversation(other, AGENT_ID)
+
+    async with make_client(app) as client:
+        await login_as_editor(client, pg_url)
+        conversation_id = await new_conversation(client, AGENT_ID)
+        sent = await client.post(
+            f"/conversations/{conversation_id}/prompts",
+            json={
+                "prompt_id": "prm_before_demote",
+                "content": [{"type": "text", "text": "早先一问"}],
+            },
+        )
+        assert sent.status_code == 200, sent.text
+        await settled(client, conversation_id)
+
+        await set_roles_in_db(pg_url, "logan@example.com", ["viewer"])
+        page = await client.get(f"/conversations/{conversation_id}/transcript")
+        assert page.status_code == 200, page.text
+        assert page.json()["items"][0]["content"] == [{"type": "text", "text": "早先一问"}]
+        ops = await client.get(
+            f"/conversations/{conversation_id}/transcript/ops", params={"since_seq": 0}
+        )
+        assert ops.status_code == 200, ops.text
+
+        refused = await client.post(
+            f"/conversations/{conversation_id}/prompts",
+            json={"prompt_id": "prm_after_demote", "content": [{"type": "text", "text": "再问"}]},
+        )
+        assert refused.status_code == 403
+        assert (await client.get(f"/conversations/{others_id}/transcript")).status_code == 404
+        assert (
+            await client.get(f"/conversations/{others_id}/transcript/ops", params={"since_seq": 0})
+        ).status_code == 404
+
+
 async def test_api_key_prompt_requires_user_name_and_status_checks_permission(
     app: FastAPI, pg_url: str
 ) -> None:

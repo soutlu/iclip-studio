@@ -13,6 +13,7 @@ interface Stream {
   journal: { seq: number; ops: readonly TranscriptOperation[] }[]
   store: AgentTranscript
   title: string
+  ownerUserId: string | null
 }
 
 export interface TranscriptAccess {
@@ -96,6 +97,7 @@ export interface SeedStream {
   prompts?: AgentTranscriptSnapshot['prompts']
   interactions?: AgentTranscriptSnapshot['interactions']
   title?: string
+  ownerUserId?: string
 }
 
 export class FakeTranscriptServer {
@@ -149,6 +151,7 @@ export class FakeTranscriptServer {
       epoch: mintEpoch(),
       journal: [],
       seq: 0,
+      ownerUserId: seed.ownerUserId ?? null,
       store,
       title: seed.title ?? '',
     })
@@ -247,7 +250,7 @@ export class FakeTranscriptServer {
           interactions: snapshot.interactions,
           items: turns.slice(start, end),
           meta: snapshot.meta,
-          owner_user_id: null,
+          owner_user_id: stream.ownerUserId,
           pending_interactions: stream.store.listPendingInteractions(),
           prompts: snapshot.prompts,
           seq: stream.seq,
