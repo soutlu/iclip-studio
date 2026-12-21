@@ -573,16 +573,24 @@ async def test_edit_aspect_ratio_resolution_upstream_edit_modes_reference_limits
                     )
                     assert r.status_code == (422 if over else 202)
 
-    mixed = await build_world(
-        engine, video_models=("other-model", "atlas-seedance-2-5", "happywan-prime")
-    )
+    mixed_models = ("other-model", "atlas-seedance-2-5", "atlas-seedance-2-6", "happywan-prime")
+    mixed = await build_world(engine, video_models=mixed_models)
     async with mixed.client(owner) as http:
         models = (await http.get("/generations/video-models")).json()
-        assert models["items"] == ["other-model", "atlas-seedance-2-5", "happywan-prime"]
+        assert models["items"] == list(mixed_models)
         assert [c["id"] for c in models["clipModels"]] == [
             "atlas-seedance-2-5",
+            "atlas-seedance-2-6",
             "happywan-prime",
         ]
+        r_sd26 = await http.post(
+            "/generations/video-edits",
+            json={**EDIT_BODY, "source_job_id": str(portrait.id), "model": "atlas-seedance-2-6"},
+        )
+        assert r_sd26.status_code == 202, r_sd26.text
+        assert stored_request(
+            await mixed.repo.get(uuid.UUID(r_sd26.json()["generation"]["id"]), owner=None)
+        ).model_dump()["provider_options"] == {"omni_reference_task_type": "edit"}
         assert (
             await http.post(
                 "/generations/video-edits",
