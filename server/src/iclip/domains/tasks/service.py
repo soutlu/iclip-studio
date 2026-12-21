@@ -402,14 +402,20 @@ async def _per_style[T](
             pending.cancel()
 
 
+def _checks_catalog(color: str) -> bool:
+    """这个颜色要不要按商品库核对：没填的（草稿可以先不填，提交时另行要求）和「不限颜色」不核对。"""
+
+    return bool(color) and not same_color(color, ANY_COLOR)
+
+
 def _require_known_colors(
     found: Mapping[str, tuple[StyleColor, ...]], products: Sequence[ProductDraft | TaskProduct]
 ) -> None:
-    """每款的颜色须是「不限颜色」或 ``found`` 里这款的颜色之一；``found`` 含全部颜色不是「不限颜色」的款号。"""
+    """每款要核对的颜色须是 ``found`` 里这款的颜色之一；``found`` 含全部要核对颜色的款号。"""
 
     for index, product in enumerate(products, start=1):
         style_no, color = product.style_no, product.color
-        if same_color(color, ANY_COLOR):
+        if not _checks_catalog(color):
             continue
         options = [option.name for option in found[style_no]]
         if any(same_color(color, option) for option in options):
@@ -625,8 +631,10 @@ class TaskService:
         ]
         if problems:
             raise TaskBatchRefused.not_created(problems)
-        await self.require_style_facts(
-            principal, [product.style_no for draft in drafts for product in draft.products]
+        await self._readable_facts(
+            principal,
+            [product.style_no for draft in drafts for product in draft.products],
+            cover_for=(),
         )
         created = await self._repo.create_drafts(
             [(uuid.uuid4(), draft) for draft in drafts],
@@ -692,15 +700,24 @@ class TaskService:
             style_no: _NO_FACTS if facts is None else facts for style_no, facts in found.items()
         }
 
-    async def require_style_facts(
-        self, principal: Principal, style_nos: Sequence[str]
+    async def require_draft_products(
+        self, principal: Principal, task: Task, products: Sequence[ProductDraft]
     ) -> Mapping[str, ProductFacts]:
-        """一次查出这些款号此刻在商品库里的品牌与 CT，不转存封面，供写入草稿之前把关。
+        """把 ``task`` 的商品改成 ``products`` 之前把关，通过时返回各款此刻在商品库里的品牌与 CT，不转存封面。
 
-        有一款读不到时 ``ValidationFailed``。``update`` 不调用它，网页保存草稿不受款号资料接口影响。
+        先按修改草稿的规则判定这张单（看不到 404、不是下单人 403、不是草稿 409），再查已填的颜色是商品库里
+        这款的颜色之一或「不限颜色」（没填的不查，提交时另行要求；没配置颜色来源时不查），最后查各款的品牌与
+        CT。颜色对不上、颜色或任一款的品牌与 CT 读不到时 ``ValidationFailed``。``update`` 不调用它，网页保存
+        草稿不受商品库接口影响。
         """
 
-        return await self._readable_facts(principal, style_nos, cover_for=())
+        _guard(task, principal.user_id, "edit")
+        (problem,) = await self._color_problems([products])
+        if problem is not None:
+            raise problem
+        return await self._readable_facts(
+            principal, [product.style_no for product in products], cover_for=()
+        )
 
     async def lookup_style(self, principal: Principal, style_no: str) -> StyleLookup:
         """查一款商品的品牌、CT 与全部可选颜色；款号先去首尾空格并转大写。
@@ -893,26 +910,41 @@ class TaskService:
                 problems.append(exc)
             else:
                 problems.append(None)
+        complete = [index for index, problem in enumerate(problems) if problem is None]
+        checked = await self._color_problems([contents[index].products for index in complete])
+        for index, problem in zip(complete, checked, strict=True):
+            problems[index] = problem
+        return problems
+
+    async def _color_problems(
+        self, groups: Sequence[Sequence[ProductDraft | TaskProduct]]
+    ) -> list[ValidationFailed | None]:
+        """按商品库核对每组商品的颜色，按传入顺序给出每组通不过的原因，通过的为 ``None``。
+
+        所有组的款号合起来每个只查一次，只查有要核对颜色的款号；没配置颜色来源时不查、全部通过。
+        颜色读不到时直接抛 ``ValidationFailed(COLORS_READ_FAILED)``，不放行。
+        """
+
         if self._colors is None:
-            return problems
+            return [None] * len(groups)
         wanted = (
             product.style_no
-            for content, problem in zip(contents, problems, strict=True)
-            if problem is None
-            for product in content.products
-            if not same_color(product.color, ANY_COLOR)
+            for products in groups
+            for product in products
+            if _checks_catalog(product.color)
         )
         try:
             found = await _per_style(wanted, self._colors)
         except StyleColorsUnavailable as exc:
             raise ValidationFailed(COLORS_READ_FAILED) from exc
-        for index, content in enumerate(contents):
-            if problems[index] is not None:
-                continue
+        problems: list[ValidationFailed | None] = []
+        for products in groups:
             try:
-                _require_known_colors(found, content.products)
+                _require_known_colors(found, products)
             except ValidationFailed as exc:
-                problems[index] = exc
+                problems.append(exc)
+            else:
+                problems.append(None)
         return problems
 
     async def _facts(

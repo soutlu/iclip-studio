@@ -110,7 +110,7 @@ class ProductIn(BaseModel):
         str,
         Field(
             max_length=MAX_COLOR_CHARS,
-            description="颜色，须是 lookup_video_task_style 查到的这款的颜色之一，不分大小写；"
+            description="颜色，须是商品库里这款的颜色之一，不分大小写；"
             "用户明确表示不限颜色时填「不限颜色」。",
         ),
     ]

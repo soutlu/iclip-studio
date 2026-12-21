@@ -283,6 +283,13 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             title,
         )
 
+        # 已提交的单改商品先按状态拒绝，不先报颜色问题
+        assert await tools.error(
+            "update_video_task_draft",
+            number=number,
+            changes={"products": [{"style_no": "A1001", "color": "RED"}]},
+        ) == ("需求单提交后不能再修改", {"code": "conflict"})
+
 
 async def test_drafts_are_read_a_page_at_a_time_or_by_number(
     mcp_app: FastAPI, migrated_pg: str
@@ -661,6 +668,70 @@ async def test_existing_drafts_show_and_take_other_edits_while_style_facts_are_u
         assert [(draft["status"], draft["title"]) for draft in kept] == [
             ("draft", None),
             ("draft", None),
+        ]
+
+
+async def test_draft_products_are_saved_only_with_colors_from_the_catalog(
+    mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+        (created,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
+        number = created["number"]
+        before = await _updated_at(migrated_pg, number)
+
+        async def unchanged() -> None:
+            (kept,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
+            assert [(product["style_no"], product["color"]) for product in kept["products"]] == [
+                ("A1001", "BLACK")
+            ]
+            assert await _updated_at(migrated_pg, number) == before
+
+        # 第几款按新的商品列表数；没填颜色的款不算对不上
+        assert await tools.error(
+            "update_video_task_draft",
+            number=number,
+            changes={
+                "products": [
+                    {"style_no": "B2002", "color": ""},
+                    {"style_no": "a1001", "color": "RED"},
+                ]
+            },
+        ) == ("第 2 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色", {"code": "invalid"})
+        await unchanged()
+
+        catalog.failure = "status"
+        assert await tools.error(
+            "update_video_task_draft",
+            number=number,
+            changes={
+                "products": [
+                    {"style_no": "A1001", "color": "BLACK"},
+                    {"style_no": "B2002", "color": "不限颜色"},
+                ]
+            },
+        ) == ("商品颜色读取失败，请稍后重试", {"code": "invalid"})
+        await unchanged()
+
+        # 不限颜色与没填的颜色不用按商品库核对，读不到颜色时照常保存
+        saved = await tools.ok(
+            "update_video_task_draft",
+            number=number,
+            changes={
+                "products": [
+                    {"style_no": "A1001", "color": ""},
+                    {"style_no": "B2002", "color": "不限颜色"},
+                ]
+            },
+        )
+        assert saved["products"] == [
+            {"style_no": "A1001", "color": "", "brand": "DREAM PAIRS", "ct": "EXC"},
+            {"style_no": "B2002", "color": "不限颜色", "brand": None, "ct": None},
         ]
 
 
