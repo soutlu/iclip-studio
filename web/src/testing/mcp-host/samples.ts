@@ -39,10 +39,24 @@ const STATUS_GROUPS: Record<string, string[]> = {
   withdrawn: ['withdrawn'],
 }
 
+// 搜索同后端：编号完全一致，或任一款的款号、CT 编码包含该词，不分大小写；全是空白等于不搜索
+const matches = (task: (typeof taskList.tasks)[number], query: unknown) => {
+  const term = typeof query === 'string' ? query.trim().toLowerCase() : ''
+  if (term === '') return true
+  if (/^\d{1,18}$/.test(term) && Number(term) === task.number) return true
+  return task.products.some((product) =>
+    [product.style_no, product.ct].some(
+      (value) => value !== null && value.toLowerCase().includes(term),
+    ),
+  )
+}
+
 // 带游标续查的是第二页，也是最后一页，之前是第一页的那几张
-const listView = (status: unknown, cursor: unknown) => {
+const listView = (status: unknown, cursor: unknown, query?: unknown) => {
   const group = typeof status === 'string' ? STATUS_GROUPS[status] : undefined
-  const tasks = taskList.tasks.filter((task) => group === undefined || group.includes(task.status))
+  const tasks = taskList.tasks.filter(
+    (task) => (group === undefined || group.includes(task.status)) && matches(task, query),
+  )
   return {
     ...taskList,
     generated_at: now(),
@@ -68,7 +82,7 @@ export const sampleResponse = (name: string, args: Record<string, unknown>): Too
       return json(view)
     }
     case 'app_list_video_tasks_view':
-      return json(listView(args['status'], args['cursor']))
+      return json(listView(args['status'], args['cursor'], args['query']))
     case 'app_get_video_task_view':
       return json({ ...taskDetail, generated_at: now(), number: args['number'] })
     case 'lookup_video_task_style': {

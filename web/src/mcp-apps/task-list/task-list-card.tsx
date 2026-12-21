@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { z } from 'zod'
 import { Icon } from '@/shared/icons'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
+import { IconButton } from '@/shared/ui/button'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { useCardRuntime } from '../shared/card-runtime-context'
 import { CardHeader, CardNotice, CardShell, CardSurface } from '../shared/card-frame'
@@ -34,19 +35,32 @@ const FILTER_LABELS = {
 
 const listInput = z.object({
   status: z.enum(STATUS_FILTERS).optional(),
+  query: z.string().nullable().optional(),
   cursor: z.string().nullable().optional(),
   limit: z.int().optional(),
 })
 
-/** 出卡调用的筛选条件；没有或对不上时按全部、第一页。 */
+/** 查询条件：筛选与搜索词；搜索词去掉首尾空白，为 null 不搜索。 */
+type Conditions = { status: StatusFilter; query: string | null }
+
+/** 出卡调用的查询条件、游标与每页条数；没有或对不上时按全部、不搜索、第一页。 */
 const inputOf = (input: ToolArgs | undefined) => {
   const parsed = listInput.safeParse(input ?? {})
-  return parsed.success ? parsed.data : {}
+  const { cursor = null, limit, query, status = 'all' } = parsed.success ? parsed.data : {}
+  // 同后端：全是空白等于不搜索
+  const term = query?.trim() ?? ''
+  const conditions: Conditions = { query: term === '' ? null : term, status }
+  return { conditions, cursor, limit }
 }
 
 /** 查一页的参数：每页条数沿用出卡那次调用的，没给就用视图工具的默认值。 */
-const listArgs = (status: StatusFilter, cursor: string | null, limit: number | undefined) => ({
+const listArgs = (
+  { query, status }: Conditions,
+  cursor: string | null,
+  limit: number | undefined,
+) => ({
   status,
+  ...(query === null ? {} : { query }),
   ...(cursor === null ? {} : { cursor }),
   ...(limit === undefined ? {} : { limit }),
 })
@@ -55,25 +69,25 @@ const SOURCE: CardSource<TaskListView> = {
   name: 'video-tasks-task-list',
   schema: taskListViewSchema,
   viewArgs: (_structured, input) => {
-    const { cursor, limit, status } = inputOf(input)
-    return listArgs(status ?? 'all', cursor ?? null, limit)
+    const { conditions, cursor, limit } = inputOf(input)
+    return listArgs(conditions, cursor, limit)
   },
   viewTool: 'app_list_video_tasks_view',
 }
 
-/** 卡片上正在看的一页：查询条件是筛选。 */
-type Page = ShownPage<StatusFilter, TaskListView>
+/** 卡片上正在看的一页：查询条件是筛选与搜索词。 */
+type Page = ShownPage<Conditions, TaskListView>
 
 /**
  * 需求查询卡：按六种状态筛选已提交的需求单，标题旁翻页，行内展开详情与验收。
- * 出卡调用带了游标时，照视图给的位置显示范围，也能往前翻。
+ * 出卡调用带了游标时，照视图给的位置显示范围，也能往前翻；带了搜索词时写在标题里，可以清空。
  */
 export function TaskListCard() {
   const card = useCard(SOURCE)
-  const { cursor = null, limit, status = 'all' } = inputOf(card.input)
+  const { conditions, cursor, limit } = inputOf(card.input)
   return (
     <CardShell card={card} title="我的需求">
-      {(view) => <TaskListBoard initial={{ cursor, query: status, view }} limit={limit} />}
+      {(view) => <TaskListBoard initial={{ cursor, query: conditions, view }} limit={limit} />}
     </CardShell>
   )
 }
@@ -84,11 +98,11 @@ type Handled = { number: number; text: string; stale: boolean }
 function TaskListBoard({ initial, limit }: { initial: Page; limit: number | undefined }) {
   const { app } = useCardRuntime()
   const { load, loading, page, reload } = usePagedView({
-    fetchPage: (status: StatusFilter, cursor: string | null) =>
+    fetchPage: (conditions: Conditions, cursor: string | null) =>
       callCardTool(
         app,
         'app_list_video_tasks_view',
-        listArgs(status, cursor, limit),
+        listArgs(conditions, cursor, limit),
         taskListViewSchema,
       ),
     initial,
@@ -98,11 +112,14 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
   const [handled, setHandled] = useState<Handled | null>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
 
-  /** 切换筛选或翻页：成功后收起展开的行，失败时显示那句话；上一次处理的结果说明不再留着。 */
-  const go = async (status: StatusFilter, cursor: string | null) => {
+  /**
+   * 切换筛选、翻页或清空搜索：成功后收起展开的行，失败时显示那句话、查询条件不变；上一次处理的结果说明不再
+   * 留着。
+   */
+  const go = async (conditions: Conditions, cursor: string | null) => {
     setFailure(null)
     setHandled(null)
-    const loaded = await load(status, cursor)
+    const loaded = await load(conditions, cursor)
     if (loaded.kind === 'done') setExpanded(null)
     if (loaded.kind === 'failed') setFailure(loaded.message)
   }
@@ -122,7 +139,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
     }
   }
 
-  const status = page.query
+  const { query, status } = page.query
   const { next_cursor: next, offset, previous_cursor: previous, tasks } = page.view
   // 处理过的单离开了本页才写结果说明；还在本页时行上与展开的详情已经说明了
   const outcome =
@@ -143,13 +160,36 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
             hasNext={next !== null}
             offset={offset}
             onNext={() => {
-              if (next !== null) void go(status, next)
+              if (next !== null) void go(page.query, next)
             }}
-            onPrevious={() => void go(status, previous)}
-            unit="条"
+            onPrevious={() => void go(page.query, previous)}
           />
         }
-        title="我的需求"
+        title={
+          query === null ? (
+            '我的需求'
+          ) : (
+            <>
+              <span className="shrink-0 whitespace-nowrap">我的需求</span>
+              <span aria-hidden className="font-normal text-on-surface-faint">
+                /
+              </span>
+              {/* 搜索词总是完整显示，一行放不下时在词内换行 */}
+              <span className="font-normal wrap-anywhere text-on-surface-variant">{query}</span>
+            </>
+          )
+        }
+        titleAction={
+          query === null ? undefined : (
+            <IconButton
+              disabled={loading}
+              label="清空搜索"
+              name="close"
+              onClick={() => void go({ query: null, status }, null)}
+              size="xs"
+            />
+          )
+        }
       >
         <ChipGroup
           aria-label="按状态筛选"
@@ -157,7 +197,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
           onValueChange={(value) => {
             const picked = STATUS_FILTERS.find((each) => each === value)
             if (picked === undefined || loading) return
-            void go(picked, null)
+            void go({ query, status: picked }, null)
           }}
           type="single"
           value={status}

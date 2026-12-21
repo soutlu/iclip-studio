@@ -156,7 +156,7 @@ test('列表入口删除后按当前页重新读取，本页空了退回上一�
   await item.getByRole('group', { name: '删除' }).getByRole('button', { name: '删除' }).click()
 
   await expect(pager(card)).toHaveCount(0)
-  await expect(card.getByText('20 张', { exact: true })).toBeVisible()
+  await expect(card.getByText('20 张', { exact: true })).toHaveCount(0)
   await expect(card.getByText('已选 1 / 20')).toBeVisible()
   expect((await callsOf(page)).slice(1)).toEqual([
     { arguments: { number: 1980 }, name: 'delete_video_task_draft' },

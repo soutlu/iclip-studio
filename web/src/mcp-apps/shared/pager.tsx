@@ -5,8 +5,6 @@ type PagerProps = {
   offset: number
   /** 本页的条数。 */
   count: number
-  /** 只有一页时写「N 条」或「N 张」的量词。 */
-  unit: string
   hasNext: boolean
   onPrevious: () => void
   onNext: () => void
@@ -16,19 +14,13 @@ type PagerProps = {
 
 /**
  * 放在卡片标题旁的翻页条：「‹ 21–26 ›」，范围按本页实际条数写，不写总数；本页没有单时只留两个方向。
- * 只有一页时不翻页，只写「N 条」（量词由 `unit` 给）。
+ * 只有一页时不显示。和标题放不下一行时换到下一行，仍然靠右。
  */
-export function Pager({ count, disabled, hasNext, offset, onNext, onPrevious, unit }: PagerProps) {
+export function Pager({ count, disabled, hasNext, offset, onNext, onPrevious }: PagerProps) {
   const hasPrevious = offset > 0
-  if (!hasPrevious && !hasNext) {
-    return (
-      <span className="text-label text-on-surface-muted tabular-nums">
-        {count} {unit}
-      </span>
-    )
-  }
+  if (!hasPrevious && !hasNext) return null
   return (
-    <nav aria-label="翻页" className="flex items-center gap-1">
+    <nav aria-label="翻页" className="ml-auto flex items-center gap-1">
       {/* 图标库里只有向下的折角，转个方向当左右 */}
       <IconButton
         className="rotate-90"

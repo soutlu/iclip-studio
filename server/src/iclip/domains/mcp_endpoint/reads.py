@@ -134,11 +134,16 @@ class TaskReads:
         return facts, view
 
     async def listing(
-        self, principal: Principal, status: StatusFilter, cursor: str | None, limit: int
+        self,
+        principal: Principal,
+        status: StatusFilter,
+        query: str | None,
+        cursor: str | None,
+        limit: int,
     ) -> TaskListing:
-        """调用者的一页已提交的单。分页位置只给卡片的视图用，这里与这一页同时查。"""
+        """调用者的一页已提交的单，``query`` 为空不搜索。分页位置只给卡片的视图用，这里与这一页同时查。"""
 
-        where = TaskFilter(scope="mine", status=None if status == "all" else status)
+        where = TaskFilter(scope="mine", status=None if status == "all" else status, q=query)
         page, position = await asyncio.gather(
             self._tasks.list(principal, where, cursor=cursor, limit=limit),
             self._tasks.position(principal, where, cursor=cursor, limit=limit),

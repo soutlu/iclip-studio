@@ -368,7 +368,6 @@ export function DraftsBoard({
                 if (view.next_cursor !== null) void go(view.next_cursor)
               }}
               onPrevious={() => void go(view.previous_cursor)}
-              unit="张"
             />
           ) : (
             <span className="text-label text-on-surface-muted tabular-nums">

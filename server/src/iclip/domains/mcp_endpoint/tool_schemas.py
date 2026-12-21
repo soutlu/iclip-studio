@@ -59,13 +59,26 @@ SubmitNumbers = Annotated[
     _NumberList, Field(description=f"要提交的草稿编号，1～{MAX_BATCH} 个不重复的正整数。")
 ]
 Cursor = Annotated[
-    str | None, Field(description="翻页游标，传上一页返回的 next_cursor；不传从第一页开始。")
+    str | None,
+    Field(
+        description="翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。"
+    ),
 ]
 StatusParam = Annotated[
     StatusFilter,
     Field(
         description="按主状态筛选：all 全部，submitted 待认领，producing 进行中（含待修改、待重交），"
         "delivered 待验收，accepted 已验收（含已发布），withdrawn 已撤回。"
+    ),
+]
+_SearchText = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=MAX_STYLE_NO_CHARS)
+]
+SearchTerm = Annotated[
+    _SearchText | None,
+    Field(
+        description="按商品款号、CT 编码或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号与 CT 编码为"
+        "不区分大小写的包含匹配，需求单编号为不带 # 的精确匹配。勿传入制作人、交付类型、状态或需求描述。"
     ),
 ]
 ListLimit = Annotated[int, Field(strict=True, ge=1, le=50, description="每页条数。")]
@@ -436,6 +449,7 @@ __all__ = [
     "ProductIn",
     "ProductOut",
     "QueryNumbers",
+    "SearchTerm",
     "StatusFilter",
     "StatusParam",
     "StyleOut",

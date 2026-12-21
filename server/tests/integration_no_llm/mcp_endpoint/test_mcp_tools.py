@@ -384,6 +384,8 @@ async def test_arguments_outside_the_declared_limits_are_refused_without_writing
                 "request_video_task_changes",
                 {"number": delivered, "expected_version": 1, "feedback": "   "},
             ),
+            ("list_video_tasks", {"query": "A" * 65}),
+            ("app_list_video_tasks_view", {"query": "A" * 65}),
         ):
             _, error = await tools.error(name, **arguments)
             assert error == {}, name
@@ -626,3 +628,50 @@ async def test_producing_filter_includes_tasks_sent_back_for_changes(
         (task["number"], task["producer"], task["status"], task["stage"], task["stage_label"])
         for task in listed
     ] == [(sent_back["number"], "李四", "producing", "changes_requested", "待修改")]
+
+
+def _styles(*style_nos: str) -> list[dict[str, str]]:
+    """HTTP 建单用的商品；款号不带数字，按编号搜索时不会顺带命中款号。"""
+
+    return [{"styleNo": style_no, "color": "不限颜色"} for style_no in style_nos]
+
+
+async def test_list_video_tasks_searches_own_tasks_by_number_style_no_or_ct_code(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        north = (await task_api.submitted(alice, products=_styles("WAVE-NORTH")))["number"]
+        # A1001 在款号资料里的 CT 是 EXC
+        coded_and_south = [{"styleNo": "A1001", "color": "BLACK"}, *_styles("WAVE-SOUTH")]
+        south = (await task_api.delivered(alice, bob, products=coded_and_south))["number"]
+        coded = (await task_api.submitted(alice, products=_styles("A1001")))["number"]
+        plain = (await task_api.submitted(alice, products=_styles("PLAIN-ONE")))["number"]
+        foreign = (await task_api.submitted(bob, products=_styles("WAVE-NORTH")))["number"]
+        draft = (await task_api.drafted(alice, products=_styles("WAVE-NORTH")))["number"]
+        tools = await _tools(client, alice)
+
+        async def found(**arguments: Any) -> list[int]:
+            listed = await tools.ok("list_video_tasks", **arguments)
+            return [task["number"] for task in listed["tasks"]]
+
+        # 款号与 CT 包含即可、不分大小写；别人的单与自己的草稿搜不到
+        assert await found(query="wave") == [south, north]
+        assert await found(query="exc") == [coded, south]
+        # 编号须完全一致
+        assert await found(query=str(north)) == [north]
+        assert north not in await found(query=str(north)[:-1])
+        assert await found(query=str(foreign)) == []
+        assert await found(query=str(draft)) == []
+        # 与主状态同时满足
+        assert await found(query="wave", status="submitted") == [north]
+        assert await found(query="north", status="delivered") == []
+        # 首尾空白去掉；全是空白等于不搜索
+        assert await found(query="  south ") == [south]
+        assert await found(query="   ") == [plain, coded, south, north]
