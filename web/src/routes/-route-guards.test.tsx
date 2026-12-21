@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
+import { PERMISSION } from '@/shared/auth'
 import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
 import {
   ArtifactRegistry,
@@ -79,6 +80,46 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
     const audit = await renderAt('/audit')
     expect(await screen.findByRole('article', { name: '出片件数' })).toBeVisible()
     audit.unmount()
+  })
+
+  it('首页分流：提需账号进首页或缺权限的页面都停在 /tasks 且只请求需求单接口，其它角色留在首页', async () => {
+    loginAs(mockAuthUser, {
+      permissions: [PERMISSION.tasksRead, PERMISSION.tasksWrite, PERMISSION.uploadsWrite],
+      roles: ['requester'],
+    })
+    const paths: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      paths.push(new URL(request.url).pathname)
+    })
+    for (const path of ['/', '/library', '/c/3f0e8c1a-5b7d-4e2a-9c61-0a1b2c3d4e5f']) {
+      const v = await renderAt(path)
+      expect(await screen.findByRole('heading', { name: '需求单' })).toBeVisible()
+      expect(v.router.state.location.pathname).toBe('/tasks')
+      v.unmount()
+      queryClient.clear()
+    }
+    expect(paths.filter((p) => !/^\/api\/(users\/me|tasks|publications)(\/|$)/.test(p))).toEqual([])
+
+    const viewer = {
+      ...mockAuthUser,
+      permissions: [
+        PERMISSION.agentRead,
+        PERMISSION.collectionsRead,
+        PERMISSION.generationRead,
+        PERMISSION.inspirationsRead,
+        PERMISSION.tasksRead,
+      ],
+      roles: ['viewer'],
+    }
+    for (const user of [viewer, mockAuthUser, mockGovernor]) {
+      loginAs(user)
+      const v = await renderAt('/')
+      await waitFor(() => expect(screen.queryByText('正在确认登录状态…')).toBeNull())
+      expect(screen.getByLabelText('输入消息')).toBeVisible()
+      expect(v.router.state.location.pathname).toBe('/')
+      v.unmount()
+      queryClient.clear()
+    }
   })
 
   it('会话路径规范化：无横线 UUID 重定向保参数，旧 sheet 丢弃，规范 UUID 与非 UUID 原地不动', async () => {

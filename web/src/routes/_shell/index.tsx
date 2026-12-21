@@ -1,5 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Navigate } from '@tanstack/react-router'
 import { z } from 'zod'
+import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { HomePage } from '../-home-page'
 
 const homeSearchSchema = z.object({
@@ -10,6 +11,14 @@ const homeSearchSchema = z.object({
 })
 
 export const Route = createFileRoute('/_shell/')({
-  component: HomePage,
+  component: HomeRoute,
   validateSearch: homeSearchSchema,
 })
+
+function HomeRoute() {
+  const { data: user } = useUser()
+  if (!hasPermission(user, PERMISSION.agentRead) && hasPermission(user, PERMISSION.tasksRead)) {
+    return <Navigate replace to="/tasks" />
+  }
+  return <HomePage />
+}

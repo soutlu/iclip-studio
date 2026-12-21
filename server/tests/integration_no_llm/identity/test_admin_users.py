@@ -9,10 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from iclip.common.errors import NotFound
 from iclip.domains.identity.infra_sql import SqlUserRepository
 from iclip.domains.identity.public import ModelGroupAssignments
-from tests.helpers.app import make_client, make_runtime_config
+from tests.helpers.app import (
+    OBJECT_STORE_KEYS,
+    TEST_OBJECT_STORE,
+    make_client,
+    make_runtime_config,
+)
 from tests.helpers.auth import register_and_login, set_roles_in_db
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.model_groups import with_model_groups
 from tests.helpers.runtime_backed import build_backed_app
+from tests.helpers.tasks import drafted
 
 
 async def test_root_lists_updates_protects_self_deactivates_and_rejects_unknown_grants(
@@ -115,6 +122,44 @@ async def test_manager_permission_ceiling_vs_root(app: FastAPI, migrated_pg: str
         assert (await root.patch(f"/users/{editor_id}", json={"roles": ["root"]})).json()["user"][
             "roles"
         ] == ["root"]
+
+
+async def test_requester_role_reaches_tasks_and_uploads_only(
+    base_env: None, engine: AsyncEngine, pg_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in OBJECT_STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    studio = build_backed_app(
+        make_runtime_config(object_store=TEST_OBJECT_STORE),
+        engine=engine,
+        object_store=MemoryObjectStore(),
+    )
+    async with make_client(studio) as admin, make_client(studio) as member:
+        await register_and_login(admin, username="ada", email="ada@example.com")
+        await set_roles_in_db(pg_url, "ada@example.com", ["admin"])
+        member_id = await register_and_login(member, username="rui", email="rui@example.com")
+
+        assigned = await admin.patch(f"/users/{member_id}", json={"roles": ["requester"]})
+        assert assigned.status_code == 200 and assigned.json()["user"]["roles"] == ["requester"]
+
+        task_id = (await drafted(member))["id"]
+        for path in (
+            "/users/me",
+            "/tasks",
+            "/tasks/counts",
+            "/tasks/filter-options",
+            f"/tasks/{task_id}",
+            f"/publications?taskId={task_id}",
+        ):
+            assert (await member.get(path)).status_code == 200, path
+        signed = await member.post(
+            "/uploads/sign", json={"contentType": "video/mp4", "width": 1080, "height": 1920}
+        )
+        assert signed.status_code == 200, signed.text
+
+        for path in ("/conversations", "/collections", "/library/videos", "/references/videos"):
+            assert (await member.get(path)).status_code == 403, path
+        assert (await member.post("/conversations", json={})).status_code == 403
 
 
 async def test_user_model_group_assignments_and_guards(

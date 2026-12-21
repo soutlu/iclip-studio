@@ -10,6 +10,12 @@ export const ROLE_OPTIONS = [
     value: 'viewer',
   },
   {
+    description: '仅填写和查看需求单',
+    dotClass: 'bg-tone-ochre',
+    label: '提需',
+    value: 'requester',
+  },
+  {
     description: '发起创作、生成图片与视频',
     dotClass: 'bg-tone-teal',
     label: '编辑',
