@@ -17,6 +17,8 @@ const transcriptUrl = () =>
 type TranscriptProviderProps = {
   children: ReactNode
   createSocket?: ((url: string) => WebSocket) | undefined
+  /** 为 `false` 时不建订阅连接；缺省 `true`。 */
+  enabled?: boolean | undefined
   identityKey?: number | undefined
 }
 
@@ -56,6 +58,7 @@ const createInstances = (
 export function TranscriptProvider({
   children,
   createSocket,
+  enabled = true,
   identityKey,
 }: TranscriptProviderProps) {
   const [instances, setInstances] = useState(() => createInstances(createSocket, identityKey))
@@ -64,7 +67,16 @@ export function TranscriptProvider({
   }
   const { connection, localPrompts, pools } = instances
 
+  useEffect(
+    () => () => {
+      pools.main.close()
+      pools.sub.close()
+    },
+    [pools],
+  )
+
   useEffect(() => {
+    if (!enabled) return undefined
     let cancelled = false
     queueMicrotask(() => {
       if (!cancelled) connection.connect()
@@ -83,11 +95,9 @@ export function TranscriptProvider({
       document.removeEventListener('visibilitychange', reviveIfStale)
       window.removeEventListener('focus', reviveIfStale)
       window.removeEventListener('online', reviveIfStale)
-      pools.main.close()
-      pools.sub.close()
       connection.close()
     }
-  }, [connection, pools])
+  }, [connection, enabled])
 
   return (
     <TranscriptConnectionContext value={connection}>
