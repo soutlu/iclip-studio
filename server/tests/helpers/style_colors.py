@@ -10,7 +10,7 @@ DEFAULT_COLORS: tuple[str, ...] = ("BLACK", "RED")
 
 @dataclass
 class FakeStyleColors:
-    """需求单提交时的颜色来源（假的）：``known`` 里的款号按给的颜色，其余款号都是 ``DEFAULT_COLORS``，每个颜色
+    """需求单起草、改草稿商品与提交时的颜色来源（假的）：``known`` 里的款号按给的颜色，其余款号都是 ``DEFAULT_COLORS``，每个颜色
     带一张按款号与颜色名拼出的图；``down`` 为真时读不到。查过的款号按顺序记在 ``asked``。"""
 
     known: Mapping[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])

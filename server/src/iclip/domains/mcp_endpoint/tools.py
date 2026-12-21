@@ -260,9 +260,7 @@ def build_mcp_server(
                         for product in draft.products
                     ),
                 )
-                facts = await tasks.require_style_facts(
-                    principal, [product.style_no for product in draft.products]
-                )
+                facts = await tasks.require_draft_products(principal, task, draft.products)
             saved = await tasks.update(
                 principal, task.id, draft, expected_updated_at=task.updated_at
             )

@@ -813,7 +813,7 @@ def build_app(
         SqlTaskRepository(active_engine, published_deliveries=published_delivery_ids()),
         act_as=identity.act_as,
         styles=style_facts,
-        # 写了商品图查询才按商品库校验提交时的颜色
+        # 写了商品图查询才在起草、改草稿商品与提交时按商品库校验颜色
         colors=task_style_colors
         or (None if catalog_images is None else TaskStyleColors(catalog_images)),
         profiles=identity.users.profiles,

@@ -81,7 +81,8 @@ def mcp_app(
     catalog_style: FakeCatalogStyle,
     card_pages: Path,
 ) -> FastAPI:
-    """款号资料取自 ``catalog_style``；提交与查颜色都按 ``catalog`` 的颜色；卡片页面取自 ``card_pages``。"""
+    """款号资料取自 ``catalog_style``；起草、改草稿商品、提交与查颜色都按 ``catalog`` 的颜色；卡片页面取自
+    ``card_pages``。"""
 
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
