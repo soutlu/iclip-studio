@@ -1764,7 +1764,7 @@
               "type": "string"
             },
             "style_no": {
-              "description": "商品款号，去掉首尾空格并转为大写，最长 64 个字符；同一张草稿里不能重复。",
+              "description": "商品款号，须是商品库里已有的款号，去掉首尾空格并转为大写，最长 64 个字符；同一张草稿里不能重复。",
               "maxLength": 64,
               "minLength": 1,
               "title": "Style No",

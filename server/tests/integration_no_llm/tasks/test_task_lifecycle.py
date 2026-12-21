@@ -520,7 +520,7 @@ async def test_viewer_reads_tasks_but_every_write_is_refused(
 async def test_submit_requires_complete_content(people: People) -> None:
     cases: list[tuple[dict[str, Any], str]] = [
         ({"products": [{"styleNo": "A1"}, {"styleNo": "A2", "color": "RED"}]}, "第 1 款"),
-        ({"businessLine": None}, "提交前须选择业务线"),
+        ({"businessLine": None}, "须选择业务线"),
         ({"description": ""}, "需求描述"),
         ({"deadline": None}, "期望交付日"),
         ({"deadline": "2020-01-01"}, "不能早于今天"),

@@ -75,7 +75,7 @@ _TITLE: Final = "视频需求单"
 _DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。用于视频提需、商品款号及颜色查询、需求草稿管理、正式提交、制作进度查询、交付视频查看、验收通过及反馈修改意见。"
 _INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求。不直接生成视频，也不处理飞书待办。
 2. 颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
-3. 收齐商品款号与颜色、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
+3. 收齐商品款号与颜色、业务线、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
 4. 用户核对草稿并明确确认后才能正式提交。删除草稿须有明确的删除意图。创建或提交结果不明时先查询，不重复操作。
 5. 验收和反馈修改意见须针对用户实际查看并确认的交付版本。版本更新时重新展示并等待确认。
 6. 默认简要说明操作结果、需求单编号、商品款号、当前状态及待确认事项。用户主动要求时再展示完整详情。"""
@@ -84,9 +84,13 @@ _INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商
 _CARD_VISIBILITY: Final = ("model",)
 _SHARED: Final[dict[str, Any]] = {"ui": {"visibility": ["model", "app"]}}
 
-_READ_ONLY: Final = ToolAnnotations(read_only_hint=True)
-_ADDITIVE: Final = ToolAnnotations(read_only_hint=False, destructive_hint=False)
-_DESTRUCTIVE: Final = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+_READ_ONLY: Final = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+_ADDITIVE: Final = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
+)
+_DESTRUCTIVE: Final = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
 
 
 def build_mcp_server(
@@ -198,7 +202,7 @@ def build_mcp_server(
         annotations=_READ_ONLY,
     )
     async def get_video_task(number: TaskNumber) -> Annotated[CallToolResult, TaskDetail]:
-        """按编号查看已提交的视频需求单详情，包括商品信息、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付可能包含上传的视频、外部交付链接或两者兼有。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
+        """按编号查看当前账号已提交的视频需求单详情，包括商品信息、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付可能包含上传的视频、外部交付链接或两者兼有。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -240,7 +244,7 @@ def build_mcp_server(
     async def update_video_task_draft(
         number: DraftNumber, changes: ChangesParam
     ) -> Annotated[CallToolResult, DraftUpdated]:
-        """修改一张未提交的视频需求单草稿，可调整商品款号、颜色、交付日期、视频时长、需求描述及参考链接。只传需要修改的字段。商品列表和参考链接均为整体替换，增删单项前先查询原内容并保留其他项。修改成功后仍为草稿，需要核对完整内容或重新展示草稿卡时再调用 get_video_task_drafts。修改已交付的视频请使用 request_video_task_changes。"""
+        """修改一张未提交的视频需求单草稿，可调整草稿的任意字段，只传需要修改的字段。商品列表和参考链接均为整体替换，增删单项前先查询原内容并保留其他项。修改成功后仍为草稿，需要核对完整内容或重新展示草稿卡时再调用 get_video_task_drafts。修改已交付的视频请使用 request_video_task_changes。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")

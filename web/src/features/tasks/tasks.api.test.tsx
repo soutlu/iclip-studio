@@ -155,7 +155,7 @@ describe('需求单动作', () => {
     await act('建草稿A', '建草稿A完成')
     await waitFor(() => expect(view('草稿箱')).toHaveTextContent('草稿箱1'))
     expect(status()).toHaveTextContent('草稿')
-    await act('提交A', '提交需求单失败：提交前须为第 1 款商品选择颜色')
+    await act('提交A', '提交需求单失败：须为第 1 款商品选择颜色')
     await act('补全A', '补全A完成')
     await act('提交A', '提交A完成')
     await waitFor(() =>

@@ -102,8 +102,8 @@ class ProductIn(BaseModel):
     style_no: Annotated[
         _StyleNo,
         Field(
-            description=f"商品款号，去掉首尾空格并转为大写，最长 {MAX_STYLE_NO_CHARS} 个字符；"
-            "同一张草稿里不能重复。"
+            description="商品款号，须是商品库里已有的款号，去掉首尾空格并转为大写，"
+            f"最长 {MAX_STYLE_NO_CHARS} 个字符；同一张草稿里不能重复。"
         ),
     ]
     color: Annotated[
@@ -143,7 +143,9 @@ class DraftIn(BaseModel):
 
     products: Annotated[_Products, Field(description=f"商品，1～{MAX_PRODUCTS} 款。")]
     delivery_type: _DeliveryTypeIn
-    business_line: Annotated[BusinessLineLabel, Field(description="业务线：MKT、AMZ 或 JF。")]
+    business_line: Annotated[
+        BusinessLineLabel, Field(description="业务线：MKT、AMZ 或 JF，由用户指定。")
+    ]
     deadline: _DeadlineIn
     description: _DescriptionIn
     production_method: Annotated[MethodLabel, Field(description="制作方式，默认 AI。")] = "AI"

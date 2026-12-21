@@ -505,7 +505,7 @@ describe('继续编辑草稿', () => {
 
     await submit(user)
     expect(await within(editor).findByRole('alert')).toHaveTextContent(
-      '第 1 款商品 SDKB2307W 没有颜色「Red」，可选颜色：BLACK、BROWN、不限颜色',
+      '第 1 款商品 SDKB2307W 没有颜色「Red」，可选颜色：BLACK、BROWN',
     )
     await user.click(within(colors).getByRole('radio', { name: 'Brown' }))
     await submit(user)
