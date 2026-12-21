@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { ConversationRoute } from '@/features/conversations'
 import { shotContentIdSchema } from '@/features/storyboard'
 import { taskRevisionMessage } from '@/features/tasks'
-import { ensureSessionUser } from '@/shared/auth'
+import { ensureSessionUser, hasPermission, PERMISSION } from '@/shared/auth'
 import { canonicalUuid } from '@/shared/lib/uuid'
 import type { ComposerPart } from '@/shared/ui/composer'
 import { ARTIFACT_SEARCH_KEY, WORKSPACE_FILE_SEARCH_KEY, WorkbenchHost } from '@/shared/workbench'
@@ -25,7 +25,7 @@ const ConversationSearchSchema = z.object({
 
 export const Route = createFileRoute('/_shell/c/$conversationId')({
   beforeLoad: async ({ params, search }) => {
-    if (!(await ensureSessionUser())) {
+    if (!hasPermission(await ensureSessionUser(), PERMISSION.agentRead)) {
       throw redirect({ to: '/' })
     }
     const canonical = canonicalUuid(params.conversationId)

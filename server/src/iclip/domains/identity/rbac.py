@@ -46,6 +46,7 @@ _VIEWER = frozenset(
         "agent:read",
     }
 )
+_REQUESTER = frozenset({"tasks:read", "tasks:write", "uploads:write"})
 _EDITOR = frozenset(PERMISSIONS) - {
     MANAGE_PERMISSION,
     ACT_AS_PERMISSION,
@@ -62,6 +63,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "root": _ROOT,
     "admin": _ADMIN,
     "editor": _EDITOR,
+    "requester": _REQUESTER,
     "viewer": _VIEWER,
 }
 
