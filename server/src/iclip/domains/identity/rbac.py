@@ -69,6 +69,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 
 ROLES: tuple[str, ...] = tuple(ROLE_PERMISSIONS)
 
+DEFAULT_ROLES: tuple[str, ...] = ("requester",)
+"""自己注册与第一次单点登录建的账号拿到的角色。"""
+
 ROOT_ROLE = "root"
 
 
@@ -88,6 +91,7 @@ def is_known_role(role: str) -> bool:
 __all__ = [
     "ACT_AS_PERMISSION",
     "AGENT_MANAGE_PERMISSION",
+    "DEFAULT_ROLES",
     "MANAGE_PERMISSION",
     "PERMISSIONS",
     "PUBLISH_PERMISSION",

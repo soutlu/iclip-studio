@@ -15929,7 +15929,7 @@
           },
           "roles": {
             "default": [
-              "viewer"
+              "requester"
             ],
             "items": {
               "type": "string"

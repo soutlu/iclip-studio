@@ -3977,7 +3977,7 @@ export const zUserRead = z.object({
   is_active: z.boolean().optional().default(true),
   is_superuser: z.boolean().optional().default(false),
   is_verified: z.boolean().optional().default(false),
-  roles: z.array(z.string()).optional().default(['viewer']),
+  roles: z.array(z.string()).optional().default(['requester']),
   username: z.string().nullish(),
 })
 

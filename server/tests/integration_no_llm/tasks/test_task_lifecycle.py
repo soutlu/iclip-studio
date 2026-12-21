@@ -391,10 +391,13 @@ async def test_an_unclaimed_task_is_an_ordinary_queued_task(people: People) -> N
     assert (withdrawn["status"], withdrawn["producer"]) == ("withdrawn", None)
 
 
-async def test_viewer_reads_tasks_but_every_write_is_refused(app: FastAPI, people: People) -> None:
+async def test_viewer_reads_tasks_but_every_write_is_refused(
+    app: FastAPI, people: People, pg_url: str
+) -> None:
     task = await submitted(people.creator)
     async with make_client(app) as viewer:
         await register_and_login(viewer, username="vera", email="vera@example.com")
+        await set_roles_in_db(pg_url, "vera@example.com", ["viewer"])
         listed = await viewer.get(URL)
         assert listed.status_code == 200
         assert [item["id"] for item in listed.json()["items"]] == [task["id"]]

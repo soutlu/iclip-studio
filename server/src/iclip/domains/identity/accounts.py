@@ -26,6 +26,7 @@ from iclip.domains.identity.infra_sql import (
     get_user_row_by_username,
 )
 from iclip.domains.identity.middleware import session_cookie_scheme
+from iclip.domains.identity.rbac import DEFAULT_ROLES
 
 _MIN_PASSWORD_LENGTH = 8
 
@@ -39,7 +40,7 @@ class CookieAuthSettings:
 
 class UserRead(schemas.BaseUser[uuid.UUID]):
     username: str | None = None
-    roles: list[str] = ["viewer"]  # noqa: RUF012
+    roles: list[str] = list(DEFAULT_ROLES)  # noqa: RUF012
 
 
 class UserCreate(schemas.BaseUserCreate):

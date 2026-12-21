@@ -344,6 +344,7 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
         await register_and_login(viewer, username="vera", email="vera@example.com")
+        await set_roles_in_db(migrated_pg, "vera@example.com", ["viewer"])
         tools = await _tools(client, alice)
         (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
         delivered = (await task_api.delivered(alice, bob))["number"]
