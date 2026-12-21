@@ -105,22 +105,17 @@ def _reject(reason: _RejectReason) -> None:
     structlog.contextvars.bind_contextvars(reason=reason)
 
 
-def _log_decision(
-    event: str,
-    principal: Principal,
-    request_id: str,
-    client_id: str,
-    params: AuthorizationParams,
-) -> None:
+def _decision_fields(
+    principal: Principal, request_id: str, client_id: str, params: AuthorizationParams
+) -> dict[str, object]:
     redirect_host, returns_to_this_device = _destination(params)
-    _logger.info(
-        event,
-        client_id=client_id,
-        user_id=str(principal.user_id),
-        request_ref=_request_ref(request_id),
-        redirect_host=redirect_host,
-        returns_to_this_device=returns_to_this_device,
-    )
+    return {
+        "client_id": client_id,
+        "user_id": str(principal.user_id),
+        "request_ref": _request_ref(request_id),
+        "redirect_host": redirect_host,
+        "returns_to_this_device": returns_to_this_device,
+    }
 
 
 def _require_signed_in_user(principal: Principal) -> None:
@@ -315,7 +310,10 @@ class AuthorizationServer(
         if approved is None:
             raise NotFound(_REQUEST_GONE)
         params = _params_of(approved)
-        _log_decision("MCP 授权同意", principal, request_id, approved.client_id, params)
+        _logger.info(
+            "MCP 授权同意",
+            **_decision_fields(principal, request_id, approved.client_id, params),
+        )
         return construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state)
 
     async def deny(self, principal: Principal, request_id: str) -> str:
@@ -324,7 +322,10 @@ class AuthorizationServer(
         if denied is None:
             raise NotFound(_REQUEST_GONE)
         params = _params_of(denied)
-        _log_decision("MCP 授权拒绝", principal, request_id, denied.client_id, params)
+        _logger.info(
+            "MCP 授权拒绝",
+            **_decision_fields(principal, request_id, denied.client_id, params),
+        )
         return construct_redirect_uri(
             str(params.redirect_uri), error="access_denied", state=params.state
         )
