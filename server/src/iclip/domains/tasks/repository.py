@@ -235,7 +235,7 @@ class TaskRepository(Protocol):
     async def withdraw(
         self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
     ) -> Task | None:
-        """待认领或进行中 → 已撤回；制作人、认领时间与已有的各版交付保留。"""
+        """待认领或进行中、且一版都没交付过 → 已撤回；制作人与认领时间保留。"""
         ...
 
     async def accept(

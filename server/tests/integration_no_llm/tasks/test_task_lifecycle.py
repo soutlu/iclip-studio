@@ -394,23 +394,16 @@ async def test_an_unclaimed_task_is_an_ordinary_queued_task(people: People) -> N
 async def test_creator_withdraws_a_task_in_progress_and_the_producer_keeps_it(
     people: People,
 ) -> None:
-    task = await delivered(people.creator, people.producer)
+    task = await producing(people.creator, people.producer)
     task_id = task["id"]
-    reopened = await act(people.producer, task_id, "withdraw-delivery")
     before = await _counts(people.producer)
 
     withdrawn = await act(people.creator, task_id, "withdraw")
     assert withdrawn["status"] == "withdrawn"
     assert withdrawn["producer"]["id"] == people.producer_id
-    assert withdrawn["claimedAt"] == reopened["claimedAt"]
-    assert [item["outcome"] for item in withdrawn["deliveries"]] == ["withdrawn"]
-    assert [event["kind"] for event in withdrawn["events"]] == [
-        "withdrawn",
-        "delivery_withdrawn",
-        "delivered",
-        "claimed",
-        "submitted",
-    ]
+    assert withdrawn["claimedAt"] == task["claimedAt"]
+    assert withdrawn["deliveries"] == []
+    assert [event["kind"] for event in withdrawn["events"]] == ["withdrawn", "claimed", "submitted"]
     # 仍算在制作人「我认领的」里
     assert (await _counts(people.producer))["claimed"] == before["claimed"]
 
@@ -422,6 +415,66 @@ async def test_creator_withdraws_a_task_in_progress_and_the_producer_keeps_it(
     assert (again.status_code, again.json()["detail"]) == (
         409,
         "只有待认领或进行中的需求单可以撤回",
+    )
+
+
+async def _changes_requested(people: People) -> dict[str, Any]:
+    task = await delivered(people.creator, people.producer)
+    return await act(people.creator, task["id"], "request-changes", feedback="换个背景")
+
+
+async def _delivery_withdrawn(people: People) -> dict[str, Any]:
+    task = await delivered(people.creator, people.producer)
+    return await act(people.producer, task["id"], "withdraw-delivery")
+
+
+async def _unclaimed_after_changes(people: People) -> dict[str, Any]:
+    task = await _changes_requested(people)
+    return await act(people.producer, task["id"], "unclaim")
+
+
+@pytest.mark.parametrize(
+    ("make", "status", "stage"),
+    [
+        (_changes_requested, "producing", "changes_requested"),
+        (_delivery_withdrawn, "producing", "delivery_withdrawn"),
+        (_unclaimed_after_changes, "submitted", "submitted"),
+    ],
+    ids=["changes_requested", "delivery_withdrawn", "unclaimed_after_changes"],
+)
+async def test_creator_cannot_withdraw_a_task_that_was_ever_delivered(
+    people: People,
+    engine: AsyncEngine,
+    make: Callable[[People], Awaitable[dict[str, Any]]],
+    status: str,
+    stage: str,
+) -> None:
+    task = await make(people)
+    assert (task["status"], task["stage"]) == (status, stage)
+    path = f"{URL}/{task['id']}/withdraw"
+
+    # 角色仍先于交付记录判定
+    by_producer = await people.producer.post(path)
+    assert (by_producer.status_code, by_producer.json()["detail"]) == (
+        403,
+        "只有下单人可以撤回需求单",
+    )
+    refused = await people.creator.post(path)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "已交付过的需求单不能撤回")
+    # 绕过服务层的判断，条件更新本身同样不撤回
+    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    assert (
+        await repo.withdraw(
+            uuid.UUID(task["id"]), creator=uuid.UUID(people.creator_id), now=datetime.now(UTC)
+        )
+        is None
+    )
+
+    after = (await people.creator.get(f"{URL}/{task['id']}")).json()["task"]
+    assert (after["status"], after["stage"], after["updatedAt"]) == (
+        status,
+        stage,
+        task["updatedAt"],
     )
 
 
