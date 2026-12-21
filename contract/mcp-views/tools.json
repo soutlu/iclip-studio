@@ -84,7 +84,7 @@
             }
           ],
           "default": null,
-          "description": "翻页游标，传上一页返回的 next_cursor；不传从第一页开始。",
+          "description": "翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。",
           "title": "Cursor"
         },
         "numbers": {
@@ -984,7 +984,7 @@
             }
           ],
           "default": null,
-          "description": "翻页游标，传上一页返回的 next_cursor；不传从第一页开始。",
+          "description": "翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。",
           "title": "Cursor"
         },
         "limit": {
@@ -994,6 +994,20 @@
           "minimum": 1,
           "title": "Limit",
           "type": "integer"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "按商品款号、CT 编码或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号与 CT 编码为不区分大小写的包含匹配，需求单编号为不带 # 的精确匹配。勿传入制作人、交付类型、状态或需求描述。",
+          "title": "Query"
         },
         "status": {
           "default": "all",

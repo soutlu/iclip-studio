@@ -182,7 +182,7 @@ test('没有草稿时如实说明，没有提交区', async ({ page }) => {
     respond: (name) => (name === 'app_get_video_task_drafts_view' ? draftsResult([]) : null),
   })
   await expect(card.getByText('暂无待提交的草稿')).toBeVisible()
-  await expect(card.getByText('0 张')).toBeVisible()
+  await expect(card.getByText('0 张')).toHaveCount(0)
   await expect(card.getByRole('button', { name: /^提交/ })).toHaveCount(0)
 })
 

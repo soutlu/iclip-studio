@@ -74,7 +74,8 @@ test('在「待验收」下验收一张单：重新读取当前筛选，它离�
   await expect(resultLine(card)).toHaveText('#1108 已验收通过')
   await expect(rowItem(card, DELIVERED.number)).toHaveCount(0)
   await expect(rowItem(card, other.number)).toBeVisible()
-  await expect(card.getByText('1 条', { exact: true })).toBeVisible()
+  await expect(pager(card)).toHaveCount(0)
+  await expect(card.getByText('1 条', { exact: true })).toHaveCount(0)
   const log = await hostLog(page)
   expect(log.calls).toEqual([
     { arguments: { number: 1108 }, name: 'app_get_video_task_view' },
@@ -107,7 +108,8 @@ test('第二页只剩这一张：处理完退回第一页', async ({ page }) => 
   await expect(resultLine(card)).toHaveText('#1203 已验收通过')
   await expect(rowItem(card, 1201)).toBeVisible()
   await expect(rowItem(card, 1202)).toBeVisible()
-  await expect(card.getByText('2 条', { exact: true })).toBeVisible()
+  await expect(pager(card)).toHaveCount(0)
+  await expect(card.getByText('2 条', { exact: true })).toHaveCount(0)
   expect((await callsOf(page)).slice(-2)).toEqual([
     {
       arguments: { cursor: 'c2', limit: 2, status: 'delivered' },

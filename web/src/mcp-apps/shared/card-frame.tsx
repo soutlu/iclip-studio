@@ -34,22 +34,34 @@ export function CardSurface({
 }
 
 /**
- * 卡片头部一行：标题在左，紧跟着 `meta`（如翻页条），其余（筛选、操作）排在右边，窄时折行；
- * 折到两行时 `meta` 靠右。
+ * 卡片头部一行：标题在左，`titleAction`（如清空搜索）贴着标题，再是 `meta`（如翻页条），其余（筛选、操作）
+ * 排在右边，窄时折行；折到两行时 `meta` 靠右。标题与 `meta` 一行放不下时 `meta` 换到下一行。
  */
 export function CardHeader({
   children,
   meta,
   title,
+  titleAction,
 }: {
   title: ReactNode
+  titleAction?: ReactNode
   meta?: ReactNode
   children?: ReactNode
 }) {
+  const heading = (
+    <h1 className="flex min-w-0 items-baseline gap-2 text-title font-semibold">{title}</h1>
+  )
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline px-4 py-3.5 @lg:px-5">
-      <div className="flex min-w-0 grow items-center justify-between gap-3 @2xl:grow-0 @2xl:justify-start">
-        <h1 className="flex min-w-0 items-baseline gap-2 text-title font-semibold">{title}</h1>
+      <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3 gap-y-2 @2xl:grow-0 @2xl:justify-start">
+        {titleAction === undefined ? (
+          heading
+        ) : (
+          <div className="flex min-w-0 items-center gap-1.5">
+            {heading}
+            {titleAction}
+          </div>
+        )}
         {meta}
       </div>
       {children}

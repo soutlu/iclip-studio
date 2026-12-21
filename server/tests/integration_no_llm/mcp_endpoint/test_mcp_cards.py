@@ -568,6 +568,46 @@ async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_b
         assert await drafts(numbers=drafts_first[:3]) == (drafts_first[:3], 0, None, None)
 
 
+async def test_searching_pages_through_only_the_matching_tasks(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+        # 五张命中、三张没命中，交错着提交
+        matching: list[int] = []
+        for matches in (True, False, True, False, True, True, False, True):
+            style_no = "WAVE-KIT" if matches else "PLAIN-KIT"
+            products = [{"styleNo": style_no, "color": "不限颜色"}]
+            number = (await task_api.submitted(alice, products=products))["number"]
+            if matches:
+                matching.append(number)
+        newest = sorted(matching, reverse=True)
+
+        async def tasks(**arguments: Any) -> tuple[list[int], int, str | None, str | None]:
+            view = await tools.view("app_list_video_tasks_view", query="wave", limit=2, **arguments)
+            return _page(view, "tasks")
+
+        # 三页合起来正好是全部命中的单；位置只数命中的，排在前面没命中的不算
+        first = await tasks()
+        assert first[:3] == (newest[:2], 0, None)
+        second = await tasks(cursor=first[3])
+        assert second[:3] == (newest[2:4], 2, None)
+        third = await tasks(cursor=second[3])
+        assert third == (newest[4:], 4, first[3], None)
+        assert await tasks(cursor=third[2]) == second
+        # 出卡工具带同一个搜索词翻页，这一页与位置相同
+        listed, list_view = await tools.card(
+            "list_video_tasks", query="wave", cursor=second[3], limit=2
+        )
+        assert [task["number"] for task in listed["tasks"]] == newest[4:]
+        assert _page(list_view, "tasks") == third
+
+
 async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadable(
     mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
 ) -> None:

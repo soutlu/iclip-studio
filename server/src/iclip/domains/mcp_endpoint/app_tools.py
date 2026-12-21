@@ -14,6 +14,7 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     Cursor,
     ListLimit,
     QueryNumbers,
+    SearchTerm,
     StatusParam,
     TaskNumber,
 )
@@ -46,17 +47,18 @@ def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> N
     @server.tool(meta=_APP_ONLY, annotations=_READ_ONLY)
     async def app_list_video_tasks_view(
         status: StatusParam = "all",
+        query: SearchTerm = None,
         cursor: Cursor = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskListView]:
         """仅供卡片界面调用：取需求查询卡要呈现的一页已提交需求单。
 
-        参数同 list_video_tasks：status 按主状态筛选，cursor 是上一页返回的翻页游标，limit 是每页条数
-        （1～50，默认 20）。"""
+        参数同 list_video_tasks：status 按主状态筛选，query 是搜索词，cursor 是上一页返回的翻页游标，limit
+        是每页条数（1～50，默认 20）。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
-            view = reads.listing_view(await reads.listing(principal, status, cursor, limit))
+            view = reads.listing_view(await reads.listing(principal, status, query, cursor, limit))
             return view_result(view, f"已读取 {len(view.tasks)} 张需求单")
 
         return await answer(run())
