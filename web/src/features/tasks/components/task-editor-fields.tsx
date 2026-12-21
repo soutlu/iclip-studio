@@ -49,9 +49,9 @@ export function TaskEditorFields({
   const platformId = useId()
   return (
     <>
-      {/* 三列要到 md 才排得下交付类型的四段，再窄就上下堆叠；业务线一列定宽，选中项加粗时整行不挪动 */}
-      <div className="grid gap-x-5 gap-y-6 md:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,15rem)]">
-        <div className="flex min-w-0 flex-col gap-2">
+      {/* 三列要到 md 才排得下交付类型的四段；sm 到 md 之间业务线独占一行，交付类型与日期并排。业务线一列定宽，选中项加粗时整行不挪动 */}
+      <div className="grid gap-x-5 gap-y-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] md:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,15rem)]">
+        <div className="flex min-w-0 flex-col gap-2 sm:col-span-2 md:col-span-1">
           <FieldLabel required>业务线</FieldLabel>
           <ChipGroup
             aria-invalid={errors?.businessLine !== undefined || undefined}
