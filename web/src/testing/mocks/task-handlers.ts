@@ -68,7 +68,7 @@ const visibleTo = (task: MockTask, userId: string) =>
 
 type Rule = {
   role: 'anyone' | 'creator' | 'producer'
-  status: MockTask['status']
+  statuses: readonly MockTask['status'][]
   wrongRole: string
   wrongStatus: string
 }
@@ -76,67 +76,67 @@ type Rule = {
 const RULES = {
   edit: {
     role: 'creator',
-    status: 'draft',
+    statuses: ['draft'],
     wrongRole: '只有下单人可以修改需求单',
     wrongStatus: '需求单提交后不能再修改',
   },
   delete: {
     role: 'creator',
-    status: 'draft',
+    statuses: ['draft'],
     wrongRole: '只有下单人可以删除草稿',
     wrongStatus: '只有草稿可以删除',
   },
   submit: {
     role: 'creator',
-    status: 'draft',
+    statuses: ['draft'],
     wrongRole: '只有下单人可以提交需求单',
     wrongStatus: '需求单已提交',
   },
   claim: {
     role: 'anyone',
-    status: 'submitted',
+    statuses: ['submitted'],
     wrongRole: '',
     wrongStatus: '需求单不在待认领状态',
   },
   unclaim: {
     role: 'producer',
-    status: 'producing',
+    statuses: ['producing'],
     wrongRole: '只有制作人可以放弃认领',
     wrongStatus: '只有进行中的需求单可以放弃认领',
   },
   deliver: {
     role: 'producer',
-    status: 'producing',
+    statuses: ['producing'],
     wrongRole: '只有制作人可以交付',
     wrongStatus: '只有进行中的需求单可以交付',
   },
   accept: {
     role: 'creator',
-    status: 'delivered',
+    statuses: ['delivered'],
     wrongRole: '只有下单人可以验收',
     wrongStatus: '只有已交付的需求单可以验收',
   },
   requestChanges: {
     role: 'creator',
-    status: 'delivered',
+    statuses: ['delivered'],
     wrongRole: '只有下单人可以提修改意见',
     wrongStatus: '只有已交付的需求单可以提修改意见',
   },
   withdraw: {
     role: 'creator',
-    status: 'submitted',
+    statuses: ['submitted', 'producing'],
     wrongRole: '只有下单人可以撤回需求单',
-    wrongStatus: '只有待认领的需求单可以撤回',
+    wrongStatus: '只有待认领或进行中的需求单可以撤回',
   },
   withdrawDelivery: {
     role: 'producer',
-    status: 'delivered',
+    statuses: ['delivered'],
     wrongRole: '只有制作人可以撤回交付',
     wrongStatus: '只有已交付的需求单可以撤回交付',
   },
   images: {
     role: 'producer',
-    status: 'producing',
+    statuses: ['producing'],
     wrongRole: '只有制作人可以修改产品图',
     wrongStatus: '只有进行中的需求单可以修改产品图',
   },
@@ -160,7 +160,7 @@ const guard = (
     producer: task.producer?.id === userId,
   }[rule.role]
   if (!allowed) return { error: fail(rule.wrongRole, 403) }
-  if (task.status !== rule.status) return { error: fail(rule.wrongStatus, 409) }
+  if (!rule.statuses.includes(task.status)) return { error: fail(rule.wrongStatus, 409) }
   return { task }
 }
 

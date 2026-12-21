@@ -199,7 +199,12 @@ const MATRIX: Row[] = [
   ],
   ['待认领 · 旁人', () => ({ producer: null, status: 'submitted' }), ['认领需求']],
   ['进行中 · 制作人', () => ({}), ['放弃认领', '开始创作', '提交交付物']],
-  ['进行中 · 下单人', () => ({ creator: me(), producer: governor() }), ['复制为新单']],
+  ['进行中 · 下单人', () => ({ creator: me(), producer: governor() }), ['撤回需求', '复制为新单']],
+  [
+    '进行中 · 下单人兼制作人',
+    () => ({ creator: me(), producer: me() }),
+    ['放弃认领', '撤回需求', '复制为新单', '开始创作', '提交交付物'],
+  ],
   ['进行中 · 旁人', () => ({ producer: wang() }), []],
   ['已交付 · 制作人', () => delivered(), ['撤回交付']],
   [
@@ -236,10 +241,12 @@ describe('面板的动作', () => {
     expect(await panelActions(user)).toEqual([...shown].sort())
   })
 
+  // 下单人兼制作人：两组动作都在，撤回需求和别的次要动作一样在底部
   it('放弃认领在「⋯」里，其余动作在底部；只剩复制为新单时它放在底部', async () => {
-    const { user } = await openPanel(addMockTask('分处', {}))
+    const { user } = await openPanel(addMockTask('分处', { creator: me(), producer: me() }))
     const footer = within(panel()).getByRole('group', { name: '需求单操作' })
     expect(within(footer).queryByRole('button', { name: '放弃认领' })).toBeNull()
+    expect(within(footer).getByRole('button', { name: '撤回需求' })).toBeVisible()
     await user.click(button('更多操作'))
     expect(await screen.findByRole('menuitem', { name: '放弃认领' })).toBeVisible()
   })
@@ -449,13 +456,14 @@ describe('面板里跑动作', () => {
   it.each([
     {
       name: '撤回需求',
-      overrides: () => ({ creator: me(), producer: null, status: 'submitted' as const }),
+      // 交付之前都能撤回；从进行中撤回时制作人留在单上
+      overrides: () => ({ creator: me(), producer: governor() }),
       title: '撤回需求？',
       context: /^#\d+$/,
       message: '撤回后，该需求会停止处理。需要重新提交时可以复制为新单。',
       confirm: '确认撤回',
       path: 'withdraw',
-      after: { status: '已撤回', producer: null, actions: ['复制为新单'], version: null },
+      after: { status: '已撤回', producer: '治理者', actions: ['复制为新单'], version: null },
       toast: '已撤回需求',
     },
     {

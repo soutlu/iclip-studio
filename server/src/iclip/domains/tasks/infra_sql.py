@@ -1140,7 +1140,10 @@ class SqlTaskRepository:
     ) -> Task | None:
         return await self._transition(
             task_id,
-            (_T.status == STATUS_SUBMITTED, _T.creator_user_id == creator),
+            (
+                _T.status.in_((STATUS_SUBMITTED, STATUS_PRODUCING)),
+                _T.creator_user_id == creator,
+            ),
             {"status": STATUS_WITHDRAWN, "withdrawn_at": now, "updated_at": now},
         )
 

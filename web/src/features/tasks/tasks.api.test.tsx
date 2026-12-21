@@ -226,7 +226,7 @@ describe('需求单动作', () => {
         '已发布0',
       ]),
     )
-    await act('撤回B', '撤回需求单失败：只有待认领的需求单可以撤回')
+    await act('撤回B', '撤回需求单失败：只有待认领或进行中的需求单可以撤回')
     await act('删除B', '删除草稿失败：只有草稿可以删除')
     await act('建草稿C', '建草稿C完成')
     await waitFor(() => expect(view('草稿箱')).toHaveTextContent('草稿箱1'))
