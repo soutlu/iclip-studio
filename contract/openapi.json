@@ -30555,7 +30555,7 @@
     },
     "/tasks/{task_id}/withdraw": {
       "post": {
-        "description": "下单人撤回待认领或进行中的需求单，制作人与已有的交付保留；已交付、已验收的不能撤回。",
+        "description": "下单人撤回一版都没交付过的待认领或进行中需求单，制作人保留。交付过的单（含被提修改意见、被撤回交付、\n放弃认领后回到待认领的）以及已交付、已验收的不能撤回，答 409。",
         "operationId": "withdraw_task_tasks__task_id__withdraw_post",
         "parameters": [
           {

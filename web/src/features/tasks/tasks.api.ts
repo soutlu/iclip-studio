@@ -418,7 +418,7 @@ export const useRequestTaskChanges = () =>
     }),
   )
 
-/** 下单人撤回待认领的单。 */
+/** 下单人撤回一版都没交付过的单（待认领或进行中）。 */
 export const useWithdrawTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
 

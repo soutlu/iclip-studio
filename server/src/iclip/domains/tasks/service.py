@@ -184,6 +184,7 @@ class PublishedDeliveries(Protocol):
 
 
 VIDEO_PUBLISHED: Final = "视频正在发布、已排期或已发布，无法撤回交付"
+DELIVERED_BEFORE: Final = "已交付过的需求单不能撤回"
 MISSING_FEEDBACK: Final = "请填写修改意见"
 MAX_FEEDBACK_CHARS: Final = 2000
 
@@ -1018,8 +1019,16 @@ class TaskService:
         return reopened or await self._lost_race(task_id, user_id, "request_changes")
 
     async def withdraw(self, principal: Principal, task_id: uuid.UUID) -> Task:
+        """待认领或进行中 → 已撤回，制作人与认领时间保留。
+
+        只能撤回一版都没交付过的单：有交付记录的（不论那一版被提修改意见还是被撤回，也包括放弃认领后回到待认领
+        的）答 409 ``DELIVERED_BEFORE``。
+        """
+
         user_id = principal.user_id
-        _guard(await self._repo.get(task_id), user_id, "withdraw")
+        task = _guard(await self._repo.get(task_id), user_id, "withdraw")
+        if task.deliveries:
+            raise Conflict(DELIVERED_BEFORE)
         withdrawn = await self._repo.withdraw(task_id, creator=user_id, now=datetime.now(UTC))
         return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
 
@@ -1180,6 +1189,7 @@ __all__ = [
     "ANY_COLOR",
     "COLORS_READ_FAILED",
     "COLOR_CONCURRENCY",
+    "DELIVERED_BEFORE",
     "MAX_BATCH",
     "MAX_FEEDBACK_CHARS",
     "MISSING_FEEDBACK",

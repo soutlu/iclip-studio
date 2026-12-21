@@ -193,17 +193,17 @@ const MATRIX: Row[] = [
     ['删除草稿', '继续编辑'],
   ],
   [
-    '待认领 · 下单人',
-    () => ({ creator: me(), producer: null, status: 'submitted' }),
-    ['撤回需求', '复制为新单', '认领需求'],
+    '待认领 · 下单人 · 交付过后被放弃认领',
+    () => ({ creator: me(), deliveries: [sentBackV1()], producer: null, status: 'submitted' }),
+    ['复制为新单', '认领需求'],
   ],
   ['待认领 · 旁人', () => ({ producer: null, status: 'submitted' }), ['认领需求']],
   ['进行中 · 制作人', () => ({}), ['放弃认领', '开始创作', '提交交付物']],
   ['进行中 · 下单人', () => ({ creator: me(), producer: governor() }), ['撤回需求', '复制为新单']],
   [
-    '进行中 · 下单人兼制作人',
-    () => ({ creator: me(), producer: me() }),
-    ['放弃认领', '撤回需求', '复制为新单', '开始创作', '提交交付物'],
+    '待修改 · 下单人兼制作人',
+    () => ({ creator: me(), deliveries: [sentBackV1()], producer: me() }),
+    ['放弃认领', '复制为新单', '开始创作', '提交交付物'],
   ],
   ['进行中 · 旁人', () => ({ producer: wang() }), []],
   ['已交付 · 制作人', () => delivered(), ['撤回交付']],
@@ -456,14 +456,14 @@ describe('面板里跑动作', () => {
   it.each([
     {
       name: '撤回需求',
-      // 交付之前都能撤回；从进行中撤回时制作人留在单上
-      overrides: () => ({ creator: me(), producer: governor() }),
+      // 一版都没交付过的单才能撤回；进行中的见「面板的动作」
+      overrides: () => ({ creator: me(), producer: null, status: 'submitted' as const }),
       title: '撤回需求？',
       context: /^#\d+$/,
       message: '撤回后，该需求会停止处理。需要重新提交时可以复制为新单。',
       confirm: '确认撤回',
       path: 'withdraw',
-      after: { status: '已撤回', producer: '治理者', actions: ['复制为新单'], version: null },
+      after: { status: '已撤回', producer: null, actions: ['复制为新单'], version: null },
       toast: '已撤回需求',
     },
     {

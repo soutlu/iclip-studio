@@ -653,6 +653,7 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
     http.post('*/api/tasks/:taskId/withdraw', ({ params }) => {
       const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdraw)
       if (error) return error
+      if (task.deliveries.length > 0) return fail('已交付过的需求单不能撤回', 409)
       const at = new Date().toISOString()
       Object.assign(task, { status: 'withdrawn', updatedAt: at, withdrawnAt: at })
       return envelope(task)

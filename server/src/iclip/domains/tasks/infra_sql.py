@@ -1146,6 +1146,7 @@ class SqlTaskRepository:
             (
                 _T.status.in_((STATUS_SUBMITTED, STATUS_PRODUCING)),
                 _T.creator_user_id == creator,
+                ~exists(select(_D.id).where(_D.task_id == _T.id)),
             ),
             {"status": STATUS_WITHDRAWN, "withdrawn_at": now, "updated_at": now},
         )
