@@ -122,7 +122,7 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
     "withdraw": {
         "draft": (409, 404, 404),
         "submitted": (200, 403, 403),
-        "producing": (409, 403, 403),
+        "producing": (200, 403, 403),
         "delivered": (409, 403, 403),
         "accepted": (409, 403, 403),
         "withdrawn": (409, 403, 403),
@@ -389,6 +389,40 @@ async def test_an_unclaimed_task_is_an_ordinary_queued_task(people: People) -> N
 
     withdrawn = await act(people.creator, task_id, "withdraw")
     assert (withdrawn["status"], withdrawn["producer"]) == ("withdrawn", None)
+
+
+async def test_creator_withdraws_a_task_in_progress_and_the_producer_keeps_it(
+    people: People,
+) -> None:
+    task = await delivered(people.creator, people.producer)
+    task_id = task["id"]
+    reopened = await act(people.producer, task_id, "withdraw-delivery")
+    before = await _counts(people.producer)
+
+    withdrawn = await act(people.creator, task_id, "withdraw")
+    assert withdrawn["status"] == "withdrawn"
+    assert withdrawn["producer"]["id"] == people.producer_id
+    assert withdrawn["claimedAt"] == reopened["claimedAt"]
+    assert [item["outcome"] for item in withdrawn["deliveries"]] == ["withdrawn"]
+    assert [event["kind"] for event in withdrawn["events"]] == [
+        "withdrawn",
+        "delivery_withdrawn",
+        "delivered",
+        "claimed",
+        "submitted",
+    ]
+    # 仍算在制作人「我认领的」里
+    assert (await _counts(people.producer))["claimed"] == before["claimed"]
+
+    late = await people.producer.post(
+        f"{URL}/{task_id}/deliver", json={"deliveryUrl": "https://example.com/late.mp4"}
+    )
+    assert (late.status_code, late.json()["detail"]) == (409, "只有进行中的需求单可以交付")
+    again = await people.creator.post(f"{URL}/{task_id}/withdraw")
+    assert (again.status_code, again.json()["detail"]) == (
+        409,
+        "只有待认领或进行中的需求单可以撤回",
+    )
 
 
 async def test_viewer_reads_tasks_but_every_write_is_refused(

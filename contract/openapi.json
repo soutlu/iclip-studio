@@ -30506,7 +30506,7 @@
     },
     "/tasks/{task_id}/withdraw": {
       "post": {
-        "description": "下单人撤回待认领的需求单；进行中的不能撤回。",
+        "description": "下单人撤回待认领或进行中的需求单，制作人与已有的交付保留；已交付、已验收的不能撤回。",
         "operationId": "withdraw_task_tasks__task_id__withdraw_post",
         "parameters": [
           {

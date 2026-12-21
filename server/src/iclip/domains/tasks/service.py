@@ -254,41 +254,48 @@ Role = Literal["anyone", "creator", "producer"]
 @dataclass(frozen=True, slots=True)
 class _Rule:
     role: Role
-    status: TaskStatus | None
+    statuses: tuple[TaskStatus, ...] | None
+    """允许的状态；``None`` 表示不看状态。"""
     wrong_role: str
     wrong_status: str
 
 
 _RULES: Final[Mapping[Action, _Rule]] = {
     "read": _Rule("anyone", None, "", ""),
-    "edit": _Rule("creator", STATUS_DRAFT, "只有下单人可以修改需求单", "需求单提交后不能再修改"),
-    "delete": _Rule("creator", STATUS_DRAFT, "只有下单人可以删除草稿", "只有草稿可以删除"),
-    "submit": _Rule("creator", STATUS_DRAFT, "只有下单人可以提交需求单", "需求单已提交"),
-    "claim": _Rule("anyone", STATUS_SUBMITTED, "", "需求单不在待认领状态"),
+    "edit": _Rule("creator", (STATUS_DRAFT,), "只有下单人可以修改需求单", "需求单提交后不能再修改"),
+    "delete": _Rule("creator", (STATUS_DRAFT,), "只有下单人可以删除草稿", "只有草稿可以删除"),
+    "submit": _Rule("creator", (STATUS_DRAFT,), "只有下单人可以提交需求单", "需求单已提交"),
+    "claim": _Rule("anyone", (STATUS_SUBMITTED,), "", "需求单不在待认领状态"),
     "unclaim": _Rule(
-        "producer", STATUS_PRODUCING, "只有制作人可以放弃认领", "只有进行中的需求单可以放弃认领"
+        "producer", (STATUS_PRODUCING,), "只有制作人可以放弃认领", "只有进行中的需求单可以放弃认领"
     ),
     "deliver": _Rule(
-        "producer", STATUS_PRODUCING, "只有制作人可以交付", "只有进行中的需求单可以交付"
+        "producer", (STATUS_PRODUCING,), "只有制作人可以交付", "只有进行中的需求单可以交付"
     ),
     "accept": _Rule(
-        "creator", STATUS_DELIVERED, "只有下单人可以验收", "只有已交付的需求单可以验收"
+        "creator", (STATUS_DELIVERED,), "只有下单人可以验收", "只有已交付的需求单可以验收"
     ),
     "request_changes": _Rule(
         "creator",
-        STATUS_DELIVERED,
+        (STATUS_DELIVERED,),
         "只有下单人可以提修改意见",
         "只有已交付的需求单可以提修改意见",
     ),
     "withdraw": _Rule(
-        "creator", STATUS_SUBMITTED, "只有下单人可以撤回需求单", "只有待认领的需求单可以撤回"
+        "creator",
+        (STATUS_SUBMITTED, STATUS_PRODUCING),
+        "只有下单人可以撤回需求单",
+        "只有待认领或进行中的需求单可以撤回",
     ),
     "withdraw_delivery": _Rule(
-        "producer", STATUS_DELIVERED, "只有制作人可以撤回交付", "只有已交付的需求单可以撤回交付"
+        "producer",
+        (STATUS_DELIVERED,),
+        "只有制作人可以撤回交付",
+        "只有已交付的需求单可以撤回交付",
     ),
     "images": _Rule(
         "producer",
-        STATUS_PRODUCING,
+        (STATUS_PRODUCING,),
         "只有制作人可以修改产品图",
         "只有进行中的需求单可以修改产品图",
     ),
@@ -323,7 +330,7 @@ def _guard(
     rule = _RULES[action]
     if not _plays(task, user_id, action):
         raise PermissionDenied(rule.wrong_role)
-    if rule.status is not None and task.status != rule.status:
+    if rule.statuses is not None and task.status not in rule.statuses:
         raise Conflict(rule.wrong_status)
     return task
 

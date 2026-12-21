@@ -330,7 +330,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         task_id: uuid.UUID,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """下单人撤回待认领的需求单；进行中的不能撤回。"""
+        """下单人撤回待认领或进行中的需求单，制作人与已有的交付保留；已交付、已验收的不能撤回。"""
 
         return await envelope(await service.withdraw(principal, task_id))
 
