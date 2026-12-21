@@ -57,10 +57,10 @@ export const importCatalogImage = async (styleNo: string, path: string): Promise
     })
   ).url
 
-/** 读取失败时显示的话：后端给了原因（如未配置）就用原因，否则统一为「商品图读取失败」。 */
-export const catalogReadError = (error: Error): string => {
+/** 读取失败时显示的话：后端给了原因（如未配置）就用原因，否则用 `fallback`（缺省为「商品图读取失败」）。 */
+export const catalogReadError = (error: Error, fallback = READ_FAILED): string => {
   const body = error instanceof ApiError ? error.body : undefined
   const detail =
     typeof body === 'object' && body !== null && 'detail' in body ? body.detail : undefined
-  return typeof detail === 'string' && detail.trim() !== '' ? detail : READ_FAILED
+  return typeof detail === 'string' && detail.trim() !== '' ? detail : fallback
 }

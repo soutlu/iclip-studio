@@ -272,6 +272,57 @@ describe('颜色', () => {
   })
 })
 
+describe('品牌与 CT', () => {
+  const factsRetry = { description: '品牌与 CT 读取失败', name: '重试' } as const
+
+  it('读不到时在品牌与 CT 的位置给原因与「重试」；重试读到后显示品牌与 CT', async () => {
+    let failing = true
+    server.use(
+      http.get('*/api/catalog-styles', () =>
+        failing ? HttpResponse.json({ detail: '品牌与 CT 读取失败' }, { status: 502 }) : undefined,
+      ),
+      // 颜色也读不到，页面上同时有两个「重试」
+      http.get('*/api/catalog-images', () =>
+        HttpResponse.json({ detail: '商品图读取失败' }, { status: 502 }),
+      ),
+    )
+    const user = await setup(draftOf([product('SDLS26012W')]))
+    expect(
+      await screen.findByRole('button', { description: '商品图读取失败', name: '重试' }),
+    ).toBeVisible()
+    const retry = await screen.findByRole('button', factsRetry)
+    expect(screen.getAllByRole('alert').map((each) => each.textContent)).toContain(
+      '品牌与 CT 读取失败',
+    )
+
+    failing = false
+    await user.click(retry)
+    expect(await screen.findByText('DREAM PAIRS · DPC')).toBeVisible()
+    expect(screen.queryByRole('button', factsRetry)).toBeNull()
+    expect(screen.queryByText('品牌与 CT 读取失败')).toBeNull()
+  })
+
+  it('接口未配置时不提示，也不显示品牌与 CT', async () => {
+    let looked = false
+    server.use(
+      http.get('*/api/catalog-styles', () => {
+        looked = true
+        return HttpResponse.json(
+          { code: 'catalog_style_unconfigured', detail: '未配置品牌与 CT 查询' },
+          { status: 409 },
+        )
+      }),
+    )
+    await setup(draftOf([product('SDLS26012W')]))
+    await waitFor(() => expect(looked).toBe(true))
+    // 商品图的桩有延时，颜色出来时款号资料的答复已经处理完
+    expect(await screen.findByRole('radio', { name: 'Beige' })).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(screen.queryByText(/DREAM PAIRS/)).toBeNull()
+  })
+})
+
 describe('产品图', () => {
   const cover = () => within(images(1)).getByRole('button', { name: '查看第 1 款商品的产品图 1' })
 

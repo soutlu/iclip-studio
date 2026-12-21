@@ -6,7 +6,7 @@ import {
   useCatalogImages,
 } from '@/shared/style-images'
 import { emptyProduct, MAX_PRODUCTS, type ProductForm, type TaskFormErrors } from '../task-form'
-import { FieldLabel } from './task-field-controls'
+import { FieldLabel, ReadFailureNote } from './task-field-controls'
 import { type ColorChoices, ProductColorField } from './task-product-color'
 import { ProductImagesField } from './task-product-images'
 import { ProductTab, ProductTabList } from './task-product-tabs'
@@ -34,7 +34,7 @@ const productName = (index: number) => `第 ${index + 1} 款商品`
 
 /**
  * 新建 / 编辑弹窗的「商品信息」：标题一行是款号胶囊（没填款号的一款直接是输入框）、「+」与当前款的
- * 「品牌 · CT」，多款时胶囊换到下一行；下面是当前款的颜色与产品图。
+ * 「品牌 · CT」（读不到时换成原因与「重试」），多款时胶囊换到下一行；下面是当前款的颜色与产品图。
  */
 export function TaskProductsEditor({
   current,
@@ -51,7 +51,7 @@ export function TaskProductsEditor({
     products.findIndex((product) => product.key === current),
   )
   const active = products[index]
-  const { brandName, ctCode } = useStyleLookup(active?.styleNo ?? '')
+  const { brandName, ctCode, failure } = useStyleLookup(active?.styleNo ?? '')
   const multiple = products.length > 1
 
   const remove = (key: string) => {
@@ -126,7 +126,11 @@ export function TaskProductsEditor({
             multiple ? 'flex-1' : 'ml-auto max-w-full',
           )}
         >
-          <ProductFacts brandName={brandName} ctCode={ctCode} />
+          {failure === null ? (
+            <ProductFacts brandName={brandName} ctCode={ctCode} />
+          ) : (
+            <ReadFailureNote {...failure} />
+          )}
         </div>
         {multiple ? <div className="min-w-0 basis-full">{tabs}</div> : null}
       </div>

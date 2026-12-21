@@ -255,12 +255,15 @@ describe('新建需求单弹窗', () => {
     expect(title.textContent).toMatch(/^\d{8}_DREAM PAIRS_SDLS26012W_US$/)
   })
 
-  it('款号资料读不到时不显示品牌与 CT、不报错，照样能存', async () => {
+  it('款号资料接口未配置时不显示品牌与 CT、不报错，照样能存', async () => {
     let looked = false
     server.use(
       http.get('*/api/catalog-styles', () => {
         looked = true
-        return HttpResponse.json({ detail: '未配置品牌与 CT 查询' }, { status: 409 })
+        return HttpResponse.json(
+          { code: 'catalog_style_unconfigured', detail: '未配置品牌与 CT 查询' },
+          { status: 409 },
+        )
       }),
     )
     const sent = recordWrites()

@@ -47,6 +47,35 @@ export function FieldError({ message }: { message: string | undefined }) {
   return message === undefined ? null : <p className="text-caption text-error">{message}</p>
 }
 
+/** 一处资料读不到：原因与重新读取的办法。 */
+export type ReadFailure = { message: string; onRetry: () => void }
+
+/** 资料读不到时的红字原因与「重试」；放不下时原因截断，按钮不缩。 */
+export function ReadFailureNote({ message, onRetry }: ReadFailure) {
+  const messageId = useId()
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span
+        className="truncate text-caption text-error"
+        id={messageId}
+        role="alert"
+        title={message}
+      >
+        {message}
+      </span>
+      <Button
+        aria-describedby={messageId}
+        className="shrink-0"
+        onClick={onRetry}
+        size="compact"
+        variant="outlined"
+      >
+        重试
+      </Button>
+    </span>
+  )
+}
+
 type TrailingInputProps = ComponentPropsWithRef<typeof Input> & {
   trailing: ReactNode
   /** 右侧留给 `trailing` 的宽度。 */
