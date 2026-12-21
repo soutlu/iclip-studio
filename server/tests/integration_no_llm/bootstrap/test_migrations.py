@@ -7,7 +7,8 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
-from sqlalchemy import Column, MetaData, inspect, text
+from alembic.script import ScriptDirectory
+from sqlalchemy import Column, MetaData, inspect, make_url, text
 
 from iclip.domains.collections.infra_sql import metadata_obj as collections_metadata
 from iclip.domains.conversations.infra_sql import metadata_obj as conversations_metadata
@@ -763,3 +764,35 @@ async def test_placeholder_ct_codes_become_no_ct_and_real_codes_are_trimmed(
         async with connected(migrated_pg) as conn:
             await conn.execute(text("DELETE FROM iclip.tasks WHERE id = :id"), {"id": task})
             await conn.execute(text("DELETE FROM iclip.users WHERE id = :id"), {"id": creator})
+
+
+async def test_upgrade_runs_without_database_create_privilege_when_the_schema_exists(
+    migrated_pg: str,
+) -> None:
+    role, password = f"migrator_{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = (
+        make_url(migrated_pg)
+        .set(username=role, password=password)
+        .render_as_string(hide_password=False)
+    )
+    async with connected(migrated_pg) as conn:
+        await conn.execute(text(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'"))
+        await conn.execute(text(f"GRANT USAGE ON SCHEMA {DB_SCHEMA} TO {role}"))
+        await conn.execute(text(f"GRANT SELECT ON {DB_SCHEMA}.alembic_version TO {role}"))
+    try:
+        assert not await _scalar(
+            migrated_pg,
+            "SELECT has_database_privilege(:role, current_database(), 'CREATE')",
+            role=role,
+        )
+
+        command.upgrade(cfg, "head")
+
+        version = await _scalar(migrated_pg, f"SELECT version_num FROM {DB_SCHEMA}.alembic_version")
+        assert version == ScriptDirectory.from_config(cfg).get_current_head()
+    finally:
+        async with connected(migrated_pg) as conn:
+            await conn.execute(text(f"DROP OWNED BY {role}"))
+            await conn.execute(text(f"DROP ROLE {role}"))

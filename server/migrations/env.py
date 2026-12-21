@@ -7,7 +7,7 @@ import os
 
 from alembic import context
 from alembic.runtime.environment import NameFilterParentNames, NameFilterType
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 
 from iclip.domains.identity.infra_sql import DB_SCHEMA, Base
@@ -30,7 +30,9 @@ def _include_name(
 
 
 def _run_migrations(connection: Connection) -> None:
-    connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {DB_SCHEMA}"))
+    # CREATE SCHEMA IF NOT EXISTS 先查库级建 schema 权限，schema 已建好时也会被拒。
+    if not inspect(connection).has_schema(DB_SCHEMA):
+        connection.execute(text(f"CREATE SCHEMA {DB_SCHEMA}"))
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

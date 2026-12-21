@@ -87,7 +87,7 @@ run_migration_container() {
 }
 
 migration_status() {
-  # 直接读取 Alembic 版本表。alembic current 会加载 env.py 并尝试创建 schema。
+  # 直接读取 Alembic 版本表。alembic current 会加载 env.py，schema 不存在时会去创建。
   run_migration_container python - "$target" <<'PY'
 import asyncio
 import os
