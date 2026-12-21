@@ -85,11 +85,15 @@ _CARD_VISIBILITY: Final = ("model",)
 _SHARED: Final[dict[str, Any]] = {"ui": {"visibility": ["model", "app"]}}
 
 _READ_ONLY: Final = ToolAnnotations(read_only_hint=True, open_world_hint=False)
-_ADDITIVE: Final = ToolAnnotations(
-    read_only_hint=False, destructive_hint=False, open_world_hint=False
-)
 _DESTRUCTIVE: Final = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
+# 起草与改草稿收参考链接，其中平台视频会经外部服务转存，所以声明会与外部交互
+_CREATE_DRAFT: Final = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=True
+)
+_EDIT_DRAFT: Final = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, open_world_hint=True
 )
 
 
@@ -115,7 +119,7 @@ def build_mcp_server(
         resource_uri=DRAFTS_CARD,
         visibility=_CARD_VISIBILITY,
         title="创建视频需求单草稿",
-        annotations=_ADDITIVE,
+        annotations=_CREATE_DRAFT,
     )
     async def create_video_task_drafts(
         drafts: DraftsParam,
@@ -240,7 +244,7 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(title="修改视频需求单草稿", meta=_SHARED, annotations=_DESTRUCTIVE)
+    @server.tool(title="修改视频需求单草稿", meta=_SHARED, annotations=_EDIT_DRAFT)
     async def update_video_task_draft(
         number: DraftNumber, changes: ChangesParam
     ) -> Annotated[CallToolResult, DraftUpdated]:

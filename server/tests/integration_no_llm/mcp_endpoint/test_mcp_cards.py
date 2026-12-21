@@ -75,10 +75,14 @@ ANNOTATIONS: Final = {
     "create_video_task_drafts": {
         "readOnlyHint": False,
         "destructiveHint": False,
-        "openWorldHint": False,
+        "openWorldHint": True,
     },
     "get_video_task_drafts": READ_ONLY,
-    "update_video_task_draft": DESTRUCTIVE,
+    "update_video_task_draft": {
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "openWorldHint": True,
+    },
     "delete_video_task_draft": DESTRUCTIVE,
     "submit_video_task_drafts": DESTRUCTIVE,
     "list_video_tasks": READ_ONLY,
