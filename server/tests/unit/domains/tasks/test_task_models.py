@@ -75,6 +75,7 @@ def _task(status: str, deliveries: tuple[TaskDelivery, ...], **times: Any) -> Ta
         products=(),
         delivery_type="finished_video",
         production_method="ai",
+        business_line="mkt",
         deadline=date(2026, 12, 30),
         description="",
         country="US",

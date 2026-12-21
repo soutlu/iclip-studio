@@ -30,6 +30,7 @@ const B = crypto.randomUUID()
 const C = crypto.randomUUID()
 
 const body = (overrides: Partial<TaskCreateIn> = {}) => ({
+  businessLine: 'mkt' as const,
   country: 'US',
   deadline: '2099-01-01',
   deliveryType: 'finished_video' as const,

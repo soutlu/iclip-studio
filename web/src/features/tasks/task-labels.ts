@@ -28,6 +28,12 @@ export const PRODUCTION_METHOD_LABELS = {
   live: '实拍',
 } satisfies Record<Task['productionMethod'], string>
 
+export const BUSINESS_LINE_LABELS = {
+  mkt: 'MKT',
+  amz: 'AMZ',
+  jf: 'JF',
+} satisfies Record<NonNullable<Task['businessLine']>, string>
+
 type TaskEvent = Task['events'][number]
 
 const TASK_EVENT_LABELS = {

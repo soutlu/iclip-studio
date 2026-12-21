@@ -51,6 +51,7 @@ def test_style_numbers_are_trimmed_upper_cased_and_unique() -> None:
         pytest.param({"platform": "P" * 61}, id="platform"),
         pytest.param({"deliveryType": "movie"}, id="delivery-type"),
         pytest.param({"productionMethod": "manual"}, id="production-method"),
+        pytest.param({"businessLine": "MKT"}, id="business-line-label"),
         pytest.param({"referenceUrls": ["file:///etc/passwd"]}, id="reference-scheme"),
         pytest.param({"referenceUrls": ["https://"]}, id="reference-hostless"),
         pytest.param(
@@ -79,12 +80,13 @@ def test_defaults_and_normalization() -> None:
             "referenceUrls": [" https://example.com/a ", "https://example.com/a"],
         }
     )
-    assert (draft.country, draft.platform, draft.deadline, draft.description) == (
-        "US",
-        None,
-        None,
-        "说明",
-    )
+    assert (
+        draft.country,
+        draft.platform,
+        draft.business_line,
+        draft.deadline,
+        draft.description,
+    ) == ("US", None, None, None, "说明")
     assert draft.products[0].color == ""
     assert draft.reference_urls == ["https://example.com/a"]
 

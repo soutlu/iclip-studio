@@ -139,6 +139,7 @@ const referenceUrlsOf = (draft: SampleDraft) =>
 
 /** `create_video_task_drafts` 入参里的一张草稿。 */
 const draftInputOf = (draft: SampleDraft) => ({
+  business_line: draft.business_line,
   country: draft.country,
   deadline: draft.deadline,
   delivery_type: draft.delivery_type,
@@ -153,6 +154,7 @@ const draftInputOf = (draft: SampleDraft) => ({
 /** `get_video_task_drafts` 结果里的一张。 */
 const draftOutOf = (draft: SampleDraft) => ({
   ...createdOf(draft),
+  business_line: draft.business_line,
   country: draft.country,
   created_at: draft.created_at,
   deadline: draft.deadline,

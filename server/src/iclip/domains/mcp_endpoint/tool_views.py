@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from iclip.common.errors import ValidationFailed, validation_error_detail
 from iclip.domains.mcp_endpoint.tool_schemas import (
+    BusinessLineLabel,
     ChangesRequested,
     DeliveryAccepted,
     DeliveryLabel,
@@ -25,6 +26,7 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     TaskSubmitted,
 )
 from iclip.domains.tasks.public import (
+    BusinessLine,
     DeliveryOutcome,
     DeliveryType,
     ProductFacts,
@@ -75,6 +77,15 @@ _PRODUCTION_METHODS: Final[Mapping[MethodLabel, ProductionMethod]] = {
     label: code for code, label in _PRODUCTION_METHOD_LABELS.items()
 }
 
+_BUSINESS_LINE_LABELS: Final[Mapping[BusinessLine, BusinessLineLabel]] = {
+    "mkt": "MKT",
+    "amz": "AMZ",
+    "jf": "JF",
+}
+_BUSINESS_LINES: Final[Mapping[BusinessLineLabel, BusinessLine]] = {
+    label: code for code, label in _BUSINESS_LINE_LABELS.items()
+}
+
 
 def brand_name(brand: TaskBrand | None) -> str | None:
     return None if brand is None else brand.name
@@ -92,6 +103,10 @@ def delivery_type_label(task: Task) -> DeliveryLabel:
 
 def production_method_label(task: Task) -> MethodLabel:
     return _PRODUCTION_METHOD_LABELS[task.production_method]
+
+
+def business_line_label(task: Task) -> BusinessLineLabel | None:
+    return None if task.business_line is None else _BUSINESS_LINE_LABELS[task.business_line]
 
 
 def _product(style_no: str, color: str, brand: TaskBrand | None, ct: TaskCt | None) -> ProductOut:
@@ -154,6 +169,7 @@ def draft_out(task: Task, facts: Mapping[str, ProductFacts]) -> DraftOut:
         products=products_out(task, facts),
         delivery_type=delivery_type_label(task),
         production_method=production_method_label(task),
+        business_line=business_line_label(task),
         deadline=task.deadline,
         description=task.description,
         country=task.country,
@@ -240,6 +256,7 @@ def task_detail(task: Task, names: Mapping[uuid.UUID, str]) -> TaskDetail:
         products=products_out(task, {}),
         delivery_type=delivery_type_label(task),
         production_method=production_method_label(task),
+        business_line=business_line_label(task),
         deadline=task.deadline,
         description=task.description,
         country=task.country,
@@ -282,6 +299,7 @@ def draft_fields(task: Task) -> dict[str, Any]:
         ],
         "delivery_type": task.delivery_type,
         "production_method": task.production_method,
+        "business_line": task.business_line,
         "deadline": task.deadline,
         "description": task.description,
         "country": task.country,
@@ -292,13 +310,15 @@ def draft_fields(task: Task) -> dict[str, Any]:
 
 
 def coded(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """把入参里交付类型与制作方式的中文标签换成代码，其余字段原样。"""
+    """把入参里交付类型、制作方式与业务线的标签换成代码，其余字段原样。"""
 
     converted = dict(fields)
     if "delivery_type" in converted:
         converted["delivery_type"] = _DELIVERY_TYPES[converted["delivery_type"]]
     if "production_method" in converted:
         converted["production_method"] = _PRODUCTION_METHODS[converted["production_method"]]
+    if "business_line" in converted:
+        converted["business_line"] = _BUSINESS_LINES[converted["business_line"]]
     return converted
 
 
@@ -313,6 +333,7 @@ def to_draft(fields: Mapping[str, Any]) -> TaskDraft:
 
 __all__ = [
     "brand_name",
+    "business_line_label",
     "changes_requested",
     "coded",
     "ct_code",

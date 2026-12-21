@@ -18,6 +18,7 @@ const STATUSES = ['draft', 'submitted', 'producing', 'delivered', 'accepted', 'w
 
 const DELIVERY_TYPE_LABELS = ['成片', '素材', '混剪', '二次剪辑'] as const
 const PRODUCTION_METHOD_LABELS = ['AI', '实拍'] as const
+const BUSINESS_LINE_LABELS = ['MKT', 'AMZ', 'JF'] as const
 const DELIVERY_OUTCOMES = ['accepted', 'changes_requested', 'withdrawn'] as const
 
 const isoDate = z.iso.date()
@@ -57,11 +58,15 @@ const brief = {
   duration_seconds: z.int().nullable(),
 }
 
+// 草稿与详情有业务线，列表行没有
+const businessLine = z.enum(BUSINESS_LINE_LABELS).nullable()
+
 export const draftsViewSchema = z.object({
   drafts: z.array(
     z.object({
       ...taskHead,
       ...brief,
+      business_line: businessLine,
       title: z.string().nullable(),
       products: z.array(shownProduct.extend({ colors: z.array(styleColor).nullable() })),
       deadline: isoDate.nullable(),
@@ -103,6 +108,7 @@ export const taskListViewSchema = z.object({
 export const taskDetailViewSchema = z.object({
   ...taskHead,
   ...brief,
+  business_line: businessLine,
   title: z.string().nullable(),
   creator: z.string(),
   producer: z.string().nullable(),

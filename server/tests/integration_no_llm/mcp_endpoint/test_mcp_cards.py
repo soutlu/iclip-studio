@@ -105,6 +105,7 @@ def _draft(**overrides: Any) -> dict[str, Any]:
     return {
         "products": [{"style_no": "a1001", "color": "black"}],
         "delivery_type": "成片",
+        "business_line": "MKT",
         "deadline": task_api.future().isoformat(),
         "description": "三十秒的上身效果",
     } | overrides

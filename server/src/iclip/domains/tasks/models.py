@@ -28,6 +28,8 @@ DeliveryType = Literal["finished_video", "raw_footage", "remix", "re_edit"]
 
 ProductionMethod = Literal["ai", "live"]
 
+BusinessLine = Literal["mkt", "amz", "jf"]
+
 DeliveryOutcome = Literal["accepted", "changes_requested", "withdrawn"]
 """一版交付的结论：验收通过、提了修改意见、制作人撤回；还没有结论时为空。"""
 
@@ -210,6 +212,7 @@ class TaskDraft:
     products: tuple[ProductDraft, ...]
     delivery_type: DeliveryType
     production_method: ProductionMethod
+    business_line: BusinessLine | None
     deadline: date | None
     description: str
     country: str
@@ -304,6 +307,8 @@ class Task:
     products: tuple[TaskProduct, ...]
     delivery_type: DeliveryType
     production_method: ProductionMethod
+    business_line: BusinessLine | None
+    """业务线；草稿可以先空着，提交时须已选。"""
     deadline: date | None
     description: str
     country: str
@@ -484,6 +489,7 @@ __all__ = [
     "STATUS_SUBMITTED",
     "STATUS_WITHDRAWN",
     "TIKTOK_MAX_VIDEO_BYTES",
+    "BusinessLine",
     "DeliveryOutcome",
     "DeliveryType",
     "DeliveryVideo",

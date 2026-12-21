@@ -4,7 +4,11 @@ import {
   taskBodyOf,
   type TaskForm,
 } from '@/features/tasks/task-form'
-import { DELIVERY_TYPE_LABELS, PRODUCTION_METHOD_LABELS } from '@/features/tasks/task-labels'
+import {
+  BUSINESS_LINE_LABELS,
+  DELIVERY_TYPE_LABELS,
+  PRODUCTION_METHOD_LABELS,
+} from '@/features/tasks/task-labels'
 import type { DraftChanges } from '../shared/model-context'
 import type { DraftView } from '../shared/views'
 
@@ -17,6 +21,8 @@ const codeOf = <C extends string>(labels: Record<C, string>, label: string): C =
 
 /** 进入编辑时表单的初值：与网页端编辑草稿同一份表单结构；参考项原样带上对外的地址。 */
 export const formOfDraft = (draft: DraftView): TaskForm => ({
+  businessLine:
+    draft.business_line === null ? null : codeOf(BUSINESS_LINE_LABELS, draft.business_line),
   country: draft.country,
   deadline: draft.deadline,
   deliveryType: codeOf(DELIVERY_TYPE_LABELS, draft.delivery_type),
@@ -61,6 +67,11 @@ export const draftChangesOf = (before: DraftView, form: TaskForm): DraftChanges 
     !sameList(products, before.products, (a, b) => a.style_no === b.style_no && a.color === b.color)
   ) {
     changes.products = products
+  }
+  // 业务线不能清空，表单里也取消不了；只在选了不同的一项时带上
+  if (body.businessLine != null) {
+    const businessLine = BUSINESS_LINE_LABELS[body.businessLine]
+    if (businessLine !== before.business_line) changes.business_line = businessLine
   }
   const deliveryType = DELIVERY_TYPE_LABELS[body.deliveryType]
   if (deliveryType !== before.delivery_type) changes.delivery_type = deliveryType

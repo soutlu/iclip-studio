@@ -33,6 +33,7 @@ def _draft(**overrides: Any) -> dict[str, Any]:
     return {
         "products": [{"style_no": "A1001", "color": "BLACK"}],
         "delivery_type": "成片",
+        "business_line": "MKT",
         "deadline": task_api.future().isoformat(),
         "description": "三十秒的上身效果",
     } | overrides
@@ -100,6 +101,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
                             {"style_no": "zz9", "color": "不限颜色"},
                         ],
                         delivery_type="混剪",
+                        business_line="AMZ",
                         deadline=deadline,
                         platform="TikTok",
                         duration_seconds=30,
@@ -153,6 +155,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             "products": first["products"],
             "delivery_type": "混剪",
             "production_method": "AI",
+            "business_line": "AMZ",
             "deadline": deadline,
             "description": "三十秒的上身效果",
             "country": "US",
@@ -161,7 +164,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             "reference_urls": [stored, BRIEF],
         }
 
-        # 只改一个字段：产品图与参考项原样保留，参考项不重建、不重新转存
+        # 只改一个字段：业务线、产品图与参考项原样保留，参考项不重建、不重新转存
         updated = await tools.ok(
             "update_video_task_draft", number=number, changes={"description": "改成四十五秒"}
         )
@@ -249,6 +252,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             "products": replaced["products"],
             "delivery_type": "混剪",
             "production_method": "AI",
+            "business_line": "AMZ",
             "deadline": deadline,
             "description": "改成四十五秒",
             "country": "US",
@@ -359,6 +363,29 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
         assert await _tasks_created_by(migrated_pg, alice_id) == 0
 
 
+async def test_a_draft_without_a_business_line_is_not_submitted(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+        # 网页端存的草稿可以先不选业务线
+        number = (await task_api.drafted(alice, businessLine=None))["number"]
+
+        sentence, error = await tools.error("submit_video_task_drafts", numbers=[number])
+        assert sentence == (
+            f"本批需求单未提交，请处理提示的问题后重试\n#{number}：提交前须选择业务线"
+        )
+        assert error == {
+            "code": "task_batch_refused",
+            "problems": [{"number": number, "code": "invalid", "message": "提交前须选择业务线"}],
+        }
+
+
 async def test_arguments_outside_the_declared_limits_are_refused_without_writing(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:
@@ -375,10 +402,14 @@ async def test_arguments_outside_the_declared_limits_are_refused_without_writing
         number = draft["number"]
         delivered = (await task_api.delivered(alice, bob))["number"]
 
-        # 布尔值不当作编号 1，时长不足下限、意见全是空白都在工具运行前被入参校验拒绝：业务报错都带错误码，
-        # 入参校验的报错没有
+        # 布尔值不当作编号 1，起草缺业务线、时长不足下限、意见全是空白都在工具运行前被入参校验拒绝：业务报错
+        # 都带错误码，入参校验的报错没有
+        without_business_line = {
+            key: value for key, value in _draft().items() if key != "business_line"
+        }
         for name, arguments in (
             ("submit_video_task_drafts", {"numbers": [True]}),
+            ("create_video_task_drafts", {"drafts": [without_business_line]}),
             ("update_video_task_draft", {"number": number, "changes": {"duration_seconds": 2}}),
             (
                 "request_video_task_changes",

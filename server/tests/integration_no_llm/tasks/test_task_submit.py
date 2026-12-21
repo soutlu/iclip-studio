@@ -382,6 +382,7 @@ async def test_draft_images_save_with_the_form_and_freeze_for_the_creator(
             "products": _products("A1001", images={"A1001": [other, MINE, other]}),
             "deliveryType": "remix",
             "productionMethod": "live",
+            "businessLine": "mkt",
             "description": "换了图",
             "deadline": draft["deadline"],
             "expectedUpdatedAt": draft["updatedAt"],

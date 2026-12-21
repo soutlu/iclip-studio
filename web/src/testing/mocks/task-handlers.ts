@@ -310,6 +310,7 @@ const contentError = (draft: DraftBody) => {
 
 const applyDraft = (task: MockTask, draft: DraftBody) => {
   Object.assign(task, {
+    businessLine: draft.businessLine ?? null,
     country: draft.country,
     deadline: draft.deadline ?? null,
     deliveryType: draft.deliveryType,
@@ -351,11 +352,13 @@ const colorError = (products: readonly { styleNo: string; color: string }[]) => 
 
 const submitError = (task: {
   products: readonly { styleNo: string; color: string }[]
+  businessLine?: string | null | undefined
   description: string
   deadline?: string | null | undefined
 }) => {
   const blank = task.products.findIndex((item) => item.color.trim() === '')
   if (blank >= 0) return `提交前须为第 ${blank + 1} 款商品选择颜色`
+  if (task.businessLine == null) return '提交前须选择业务线'
   if (task.description.trim() === '') return '提交前须填写需求描述'
   if (task.deadline == null) return '提交前须填写期望交付日'
   if (task.deadline < businessToday()) return '期望交付日不能早于今天'
