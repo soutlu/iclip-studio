@@ -68,13 +68,21 @@ TITLES: Final = {
     "accept_video_task": "验收通过视频需求单",
     "request_video_task_changes": "提交视频需求单修改意见",
 }
-READ_ONLY: Final = {"readOnlyHint": True}
-DESTRUCTIVE: Final = {"readOnlyHint": False, "destructiveHint": True}
+READ_ONLY: Final = {"readOnlyHint": True, "openWorldHint": False}
+DESTRUCTIVE: Final = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False}
 ANNOTATIONS: Final = {
     "lookup_video_task_style": READ_ONLY,
-    "create_video_task_drafts": {"readOnlyHint": False, "destructiveHint": False},
+    "create_video_task_drafts": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "openWorldHint": True,
+    },
     "get_video_task_drafts": READ_ONLY,
-    "update_video_task_draft": DESTRUCTIVE,
+    "update_video_task_draft": {
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "openWorldHint": True,
+    },
     "delete_video_task_draft": DESTRUCTIVE,
     "submit_video_task_drafts": DESTRUCTIVE,
     "list_video_tasks": READ_ONLY,

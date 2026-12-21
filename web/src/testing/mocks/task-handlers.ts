@@ -341,10 +341,10 @@ const colorError = (products: readonly { styleNo: string; color: string }[]) => 
     const styleNo = item.styleNo.trim().toUpperCase()
     const colors = mockStyleColorsOf(styleNo)
     if (colors.length === 0) {
-      return `第 ${index + 1} 款商品 ${styleNo} 在商品库里查不到颜色，只能填「${ANY_COLOR}」`
+      return `第 ${index + 1} 款商品 ${styleNo} 在商品库里没有可选颜色，确认不限颜色后再填「${ANY_COLOR}」`
     }
     if (!colors.some((color) => sameColor(color, item.color))) {
-      return `第 ${index + 1} 款商品 ${styleNo} 没有颜色「${item.color}」，可选颜色：${[...colors, ANY_COLOR].join('、')}`
+      return `第 ${index + 1} 款商品 ${styleNo} 没有颜色「${item.color}」，可选颜色：${colors.join('、')}`
     }
   }
   return null
@@ -357,10 +357,10 @@ const submitError = (task: {
   deadline?: string | null | undefined
 }) => {
   const blank = task.products.findIndex((item) => item.color.trim() === '')
-  if (blank >= 0) return `提交前须为第 ${blank + 1} 款商品选择颜色`
-  if (task.businessLine == null) return '提交前须选择业务线'
-  if (task.description.trim() === '') return '提交前须填写需求描述'
-  if (task.deadline == null) return '提交前须填写期望交付日'
+  if (blank >= 0) return `须为第 ${blank + 1} 款商品选择颜色`
+  if (task.businessLine == null) return '须选择业务线'
+  if (task.description.trim() === '') return '须填写需求描述'
+  if (task.deadline == null) return '须填写期望交付日'
   if (task.deadline < businessToday()) return '期望交付日不能早于今天'
   return colorError(task.products)
 }

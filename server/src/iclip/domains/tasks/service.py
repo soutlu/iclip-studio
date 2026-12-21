@@ -372,13 +372,13 @@ def _require_complete(
 ) -> None:
     for index, color in enumerate(colors, start=1):
         if not color:
-            raise ValidationFailed(f"提交前须为第 {index} 款商品选择颜色")
+            raise ValidationFailed(f"须为第 {index} 款商品选择颜色")
     if business_line is None:
-        raise ValidationFailed("提交前须选择业务线")
+        raise ValidationFailed("须选择业务线")
     if not description:
-        raise ValidationFailed("提交前须填写需求描述")
+        raise ValidationFailed("须填写需求描述")
     if deadline is None:
-        raise ValidationFailed("提交前须填写期望交付日")
+        raise ValidationFailed("须填写期望交付日")
     if deadline < today:
         raise ValidationFailed("期望交付日不能早于今天")
 
@@ -432,11 +432,11 @@ def _require_known_colors(
             continue
         if not options:
             raise ValidationFailed(
-                f"第 {index} 款商品 {style_no} 在商品库里查不到颜色，只能填「{ANY_COLOR}」"
+                f"第 {index} 款商品 {style_no} 在商品库里没有可选颜色，"
+                f"确认不限颜色后再填「{ANY_COLOR}」"
             )
         raise ValidationFailed(
-            f"第 {index} 款商品 {style_no} 没有颜色「{color}」，"
-            f"可选颜色：{'、'.join((*options, ANY_COLOR))}"
+            f"第 {index} 款商品 {style_no} 没有颜色「{color}」，可选颜色：{'、'.join(options)}"
         )
 
 

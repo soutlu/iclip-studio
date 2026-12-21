@@ -21,7 +21,7 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
 from iclip.domains.mcp_endpoint.views import DraftsView, TaskDetailView, TaskListView
 
 _APP_ONLY: Final[dict[str, Any]] = {"ui": {"visibility": ["app"]}}
-_READ_ONLY: Final = ToolAnnotations(read_only_hint=True)
+_READ_ONLY: Final = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 
 def register_app_tools(server: MCPServer, caller: Caller, reads: TaskReads) -> None:

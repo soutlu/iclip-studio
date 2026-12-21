@@ -354,7 +354,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
             "create_video_task_drafts",
             drafts=[_draft(), _draft(products=[{"style_no": "a1001", "color": "RED"}])],
         )
-        problem = "第 1 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色"
+        problem = "第 1 款商品 A1001 没有颜色「RED」，可选颜色：BLACK"
         assert sentence == f"本批需求单未创建，请处理提示的问题后重试\n第 2 张草稿：{problem}"
         assert error == {
             "code": "task_batch_refused",
@@ -433,12 +433,12 @@ async def test_web_drafts_missing_a_business_line_or_a_catalog_style_are_not_sub
         missing = "商品库里没有款号 X1001X，请核对款号"
         assert sentence == (
             "本批需求单未提交，请处理提示的问题后重试\n"
-            f"#{number}：提交前须选择业务线\n#{made_up}：{missing}"
+            f"#{number}：须选择业务线\n#{made_up}：{missing}"
         )
         assert error == {
             "code": "task_batch_refused",
             "problems": [
-                {"number": number, "code": "invalid", "message": "提交前须选择业务线"},
+                {"number": number, "code": "invalid", "message": "须选择业务线"},
                 {"number": made_up, "code": "invalid", "message": missing},
             ],
         }
@@ -746,7 +746,7 @@ async def test_draft_products_are_saved_only_with_colors_from_the_catalog(
                     {"style_no": "a1001", "color": "RED"},
                 ]
             },
-        ) == ("第 2 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色", {"code": "invalid"})
+        ) == ("第 2 款商品 A1001 没有颜色「RED」，可选颜色：BLACK", {"code": "invalid"})
         await unchanged()
 
         # 商品库里没有的款号先于颜色报出

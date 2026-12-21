@@ -364,7 +364,7 @@ async def test_a_color_not_in_the_catalog_is_refused_with_the_style_colors(
     )
     assert (refused.status_code, refused.json()["detail"]) == (
         422,
-        "第 2 款商品 C3003 没有颜色「Red」，可选颜色：BLACK、DARK BROWN、不限颜色",
+        "第 2 款商品 C3003 没有颜色「Red」，可选颜色：BLACK、DARK BROWN",
     )
     # 建单即提交被拒时不留下草稿
     assert (await people.creator.get(f"{URL}/{task_id}")).status_code == 404
@@ -373,7 +373,7 @@ async def test_a_color_not_in_the_catalog_is_refused_with_the_style_colors(
     again = await people.creator.post(f"{URL}/{draft['id']}/submit")
     assert (again.status_code, again.json()["detail"]) == (
         422,
-        "第 1 款商品 C3003 没有颜色「Red」，可选颜色：BLACK、DARK BROWN、不限颜色",
+        "第 1 款商品 C3003 没有颜色「Red」，可选颜色：BLACK、DARK BROWN",
     )
     kept = (await people.creator.get(f"{URL}/{draft['id']}")).json()["task"]
     assert kept["status"] == "draft"
@@ -385,7 +385,7 @@ async def test_a_style_without_catalog_colors_only_takes_any_color(people: Peopl
     )
     assert (refused.status_code, refused.json()["detail"]) == (
         422,
-        "第 1 款商品 D4004 在商品库里查不到颜色，只能填「不限颜色」",
+        "第 1 款商品 D4004 在商品库里没有可选颜色，确认不限颜色后再填「不限颜色」",
     )
     task = await submitted(people.creator, products=[{"styleNo": "D4004", "color": "不限颜色"}])
     assert task["status"] == "submitted"
