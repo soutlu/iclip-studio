@@ -57,15 +57,31 @@ def catalog() -> FakeCatalog:
 
 
 @pytest.fixture
+def catalog_style() -> FakeCatalogStyle:
+    """款号资料接口：``A1001`` 带品牌与 CT。"""
+
+    return FakeCatalogStyle(
+        styles={
+            "A1001": style_found(
+                "A1001",
+                {"id": 2, "brandName": "DREAM PAIRS"},
+                {"code": "EXC", "name": "Example Comfort"},
+            )
+        }
+    )
+
+
+@pytest.fixture
 def mcp_app(
     base_env: None,
     engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
     bucket: MemoryObjectStore,
     catalog: FakeCatalog,
+    catalog_style: FakeCatalogStyle,
     card_pages: Path,
 ) -> FastAPI:
-    """款号资料里 ``A1001`` 带品牌与 CT；提交与查颜色都按 ``catalog`` 的颜色；卡片页面取自 ``card_pages``。"""
+    """款号资料取自 ``catalog_style``；提交与查颜色都按 ``catalog`` 的颜色；卡片页面取自 ``card_pages``。"""
 
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
@@ -83,22 +99,13 @@ def mcp_app(
             "catalog_style": CatalogStyleSection(url=CATALOG_STYLE_URL),
         }
     )
-    styles = FakeCatalogStyle(
-        styles={
-            "A1001": style_found(
-                "A1001",
-                {"id": 2, "brandName": "DREAM PAIRS"},
-                {"code": "EXC", "name": "Example Comfort"},
-            )
-        }
-    )
     return build_backed_app(
         config,
         engine=engine,
         object_store=bucket,
         image_fetcher=RecordingFetch(),
         catalog_images_transport=httpx.MockTransport(catalog),
-        catalog_style_transport=httpx.MockTransport(styles),
+        catalog_style_transport=httpx.MockTransport(catalog_style),
         task_style_colors=None,
         mcp_ui_dir=card_pages,
     )

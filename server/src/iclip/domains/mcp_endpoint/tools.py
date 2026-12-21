@@ -221,7 +221,7 @@ def build_mcp_server(
     async def lookup_video_task_style(
         style_no: LookupStyleNo,
     ) -> Annotated[CallToolResult, StyleOut]:
-        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。起草需求或修改商品前使用。品牌或 CT 为空表示未取得对应资料，不能据此判断商品不存在。颜色存在歧义或未查到可选颜色时，先向用户确认，不自行填写「不限颜色」。"""
+        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。起草需求或修改商品前使用。品牌或 CT 为空表示商品库里没有这项资料，不能据此判断商品不存在。颜色存在歧义或未查到可选颜色时，先向用户确认，不自行填写「不限颜色」。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")

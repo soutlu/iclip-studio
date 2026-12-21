@@ -222,17 +222,34 @@ async def test_unknown_style_leaves_fields_empty_and_title_skips_brand(people: P
     assert task["title"] == f"{day:%Y%m%d}_C9999_{task['number']}_US"
 
 
-async def test_upstream_failures_still_submit_with_empty_fields(
-    people: People, styles: FakeCatalogStyle, images: FakeCatalog
+@pytest.mark.parametrize("down", ["style", "images"])
+async def test_unreadable_catalog_fails_the_submit_until_it_recovers(
+    people: People, styles: FakeCatalogStyle, images: FakeCatalog, down: str
 ) -> None:
-    # 不限颜色时不查颜色；款号资料与封面读不到只让对应字段为空
-    styles.failure = "status"
-    images.failure = "status"
+    # 不限颜色、没有产品图：不查颜色，商品图接口只在取封面时调用
     products = [{"styleNo": "A1001", "color": "不限颜色"}]
-    task = await submitted(people.creator, products=products)
+    draft = await drafted(people.creator, products=products)
+    source = styles if down == "style" else images
+    source.failure = "status"
+
+    refused = await people.creator.post(f"{URL}/{draft['id']}/submit")
+    assert (refused.status_code, refused.json()["detail"]) == (422, "商品资料读取失败，请稍后重试")
+    kept = (await people.creator.get(f"{URL}/{draft['id']}")).json()["task"]
+    assert (kept["status"], kept["title"]) == ("draft", None)
+
+    task_id = uuid.uuid4()
+    direct = await create(people.creator, task_id=task_id, submit=True, products=products)
+    assert (direct.status_code, direct.json()["detail"]) == (422, "商品资料读取失败，请稍后重试")
+    assert (await people.creator.get(f"{URL}/{task_id}")).status_code == 404
+
+    source.failure = None
+    task = await act(people.creator, draft["id"], "submit")
     product = task["products"][0]
-    assert (product["brand"], product["ct"], product["coverUrl"]) == (None, None, None)
-    assert "DREAM PAIRS" not in task["title"]
+    assert (task["status"], product["brand"]["name"], product["coverUrl"]) == (
+        "submitted",
+        "DREAM PAIRS",
+        stored(BOOT),
+    )
 
 
 async def test_cover_import_failure_still_submits_without_cover(

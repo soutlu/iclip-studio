@@ -16,7 +16,7 @@ from tests.helpers.auth import (
     set_display_name_in_db,
     set_roles_in_db,
 )
-from tests.helpers.catalog import FakeCatalog
+from tests.helpers.catalog import FakeCatalog, FakeCatalogStyle
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import BOOT, BUCKET_BASE, Tools, grant, site, stored_cover
 from tests.helpers.pg import connected
@@ -540,8 +540,8 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         assert await _tasks_created_by(migrated_pg, viewer_id) == 0
 
 
-async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_colors_are_unreadable(
-    mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
+async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_unreadable(
+    mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog, catalog_style: FakeCatalogStyle
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -564,11 +564,46 @@ async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_
             "colors": [],
         }
 
+        unreadable = ("商品资料读取失败，请稍后重试", {"code": "style_lookup_unavailable"})
         catalog.failure = "status"
-        assert await tools.error("lookup_video_task_style", style_no="A1001") == (
+        assert await tools.error("lookup_video_task_style", style_no="A1001") == unreadable
+
+        # 颜色读得到、品牌与 CT 读不到，同样报错，不当成商品库里没有这些资料
+        catalog.failure = None
+        catalog_style.failure = "status"
+        assert await tools.error("lookup_video_task_style", style_no="A1001") == unreadable
+
+
+async def test_unreadable_style_facts_refuse_the_batch_but_drafts_still_save_and_show(
+    mcp_app: FastAPI, migrated_pg: str, catalog_style: FakeCatalogStyle
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+        catalog_style.failure = "status"
+
+        # 起草与查看草稿在写入之后展示品牌与 CT，读不到时为空、不报错
+        created = await tools.ok("create_video_task_drafts", drafts=[_draft(), _draft()])
+        first, second = created["drafts"]
+        unknown = [{"style_no": "A1001", "color": "BLACK", "brand": None, "ct": None}]
+        assert (first["products"], second["products"]) == (unknown, unknown)
+        numbers = [first["number"], second["number"]]
+        shown = (await tools.ok("get_video_task_drafts", numbers=numbers))["drafts"]
+        assert [draft["products"] for draft in shown] == [unknown, unknown]
+
+        assert await tools.error("submit_video_task_drafts", numbers=numbers) == (
             "商品资料读取失败，请稍后重试",
-            {"code": "style_lookup_unavailable"},
+            {"code": "invalid"},
         )
+        kept = (await tools.ok("get_video_task_drafts", numbers=numbers))["drafts"]
+        assert [(draft["status"], draft["title"]) for draft in kept] == [
+            ("draft", None),
+            ("draft", None),
+        ]
 
 
 async def test_get_video_task_lists_each_delivered_version(
