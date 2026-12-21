@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
-import { refreshSessionUser } from '@/shared/auth'
+import { PERMISSION, refreshSessionUser } from '@/shared/auth'
 import { TooltipProvider } from '@/shared/ui/tooltip'
 import { WorkbenchOpenRequestProvider, WorkbenchRegistryProvider } from '@/shared/workbench'
 import { pasteTextIntoComposer } from '@/testing/editor'
@@ -135,7 +135,6 @@ describe('IdentityTranscriptProvider', () => {
     expect(await screen.findByText('乙自己的内容')).toBeVisible()
     expect(fake.connections().map(({ open, viewer }) => [open, viewer])).toEqual([
       [false, accA.id],
-      [false, null],
       [true, accB.id],
     ])
 
@@ -158,11 +157,38 @@ describe('IdentityTranscriptProvider', () => {
     await user.click(await screen.findByRole('button', { name: '展开侧边栏' }))
     const sidebar = screen.getByRole('complementary', { name: '侧边栏' })
     await user.click(within(sidebar).getByRole('button', { name: '登录' }))
+    expect(fake.connections()).toEqual([])
     await loginAsB(user)
 
     expect(await within(sidebar).findByRole('button', { name: '用户菜单' })).toBeVisible()
     expect(screen.getByRole('complementary', { name: '侧边栏' })).toBe(sidebar)
     expect(screen.getByLabelText('输入消息')).toHaveTextContent('春季新款脚本')
-    expect(fake.connections().at(-1)?.viewer).toBe(accB.id)
+    await waitFor(() =>
+      expect(fake.connections().map(({ open, viewer }) => [open, viewer])).toEqual([
+        [true, accB.id],
+      ]),
+    )
+  })
+
+  it('没有 agent:run 的账号不建订阅连接，获得该权限后建立', async () => {
+    const readOnlyA: Account = {
+      ...accA,
+      permissions: accA.permissions.filter((permission) => permission !== PERMISSION.agentRun),
+      roles: ['viewer'],
+    }
+    const { fake, switchTo } = serveAccounts(readOnlyA)
+    await renderApp(fake, '/')
+    expect(await screen.findByRole('button', { name: '用户菜单' })).toBeVisible()
+    expect(fake.connections()).toEqual([])
+
+    switchTo(accA)
+    await act(async () => {
+      await refreshSessionUser()
+    })
+    await waitFor(() =>
+      expect(fake.connections().map(({ open, viewer }) => [open, viewer])).toEqual([
+        [true, accA.id],
+      ]),
+    )
   })
 })
