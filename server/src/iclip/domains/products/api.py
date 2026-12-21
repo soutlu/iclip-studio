@@ -86,9 +86,10 @@ def create_catalog_style_router(service: CatalogStyleService | None) -> APIRoute
         style_no: Annotated[StyleNo, Query(alias="styleNo")],
         _principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> CatalogStyleOut:
-        """按款号查品牌与 CT；查不到或对应项为空时 ``brand``、``ct`` 为 ``null``。
+        """按款号查品牌与 CT；这款没有对应资料时 ``brand``、``ct`` 为 ``null``。
 
-        款号去首尾空格后原样查（区分大小写），去空后为空 422。未配置品牌与 CT 查询 409，款号资料接口读不到 502。
+        款号去首尾空格后原样查（区分大小写），去空后为空 422。商品库里没有这个款号 404
+        （``catalog_style_not_found``），未配置品牌与 CT 查询 409，款号资料接口读不到 502。
         """
 
         try:

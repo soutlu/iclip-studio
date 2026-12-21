@@ -19,6 +19,7 @@ from iclip.domains.products.service import (
     CATALOG_IMAGE_NAMESPACE,
     SNAPSHOT_DEADLINE_SECONDS,
     CatalogImageService,
+    SnapshotGap,
     StyleSnapshotService,
 )
 from iclip.domains.uploads.infra_sql import SqlUploadRepository
@@ -95,6 +96,7 @@ async def world(engine: AsyncEngine) -> AsyncGenerator[World]:
                 {"code": "EXC", "name": "Example Comfort"},
             ),
             "B2002": style_found("B2002", {"id": 7, "brandName": "Other Brand"}, None),
+            "C3003": style_found("C3003", None, None),
         }
     )
     images = FakeCatalog(
@@ -202,6 +204,10 @@ def _style_fails(world: World) -> None:
     world.catalog.failure = "status"
 
 
+def _route_404(world: World) -> None:
+    world.catalog.failure = "route-404"
+
+
 def _images_fail(world: World) -> None:
     world.images.failure = "status"
 
@@ -229,19 +235,29 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)
             _as_is,
             StyleSnapshot(brand=None, ct=None, cover_url=stored(SANDAL)),
             None,
-            id="style-not-found",
+            id="style-without-brand-and-ct",
         ),
+        pytest.param("Z9999", _as_is, "missing", None, id="style-not-found"),
+        # 商品库里没有这个款号就是 missing，封面那一项读不到也一样
+        pytest.param("Z9999", _images_fail, "missing", None, id="style-not-found-images-fail"),
         pytest.param(
             "A1001",
             _style_fails,
-            None,
+            "unreadable",
             "款号资料读取失败，这款记为读不到",
             id="style-upstream-error",
         ),
         pytest.param(
             "A1001",
+            _route_404,
+            "unreadable",
+            "款号资料接口答 404，但正文不是没有这个款号",
+            id="style-404-without-the-code",
+        ),
+        pytest.param(
+            "A1001",
             _images_fail,
-            None,
+            "unreadable",
             "商品图读取失败，这款记为读不到",
             id="images-upstream-error",
         ),
@@ -272,7 +288,7 @@ async def test_an_unreadable_source_marks_the_style_and_the_rest_leave_fields_em
     world: World,
     style_no: str,
     breaks: Callable[[World], None],
-    expected: StyleSnapshot | None,
+    expected: StyleSnapshot | SnapshotGap,
     warning: str | None,
 ) -> None:
     breaks(world)
@@ -285,21 +301,22 @@ async def test_an_unreadable_source_marks_the_style_and_the_rest_leave_fields_em
 
 
 async def test_styles_unfinished_at_the_deadline_are_unreadable(world: World) -> None:
-    # B2002 的商品图、C3003 的款号资料一直不答复，其余都按时答复：这两款只差一项，也整款读不到
+    # B2002 的商品图、C3003 的款号资料一直不答复，其余都按时答复：这两款只差一项，也整款读不到；
+    # Z9999 商品库里没有，商品图一直不答复也仍是 missing
     world.images.styles["B2002"] = [(HEEL, "WHITE")]
-    world.catalog.styles["C3003"] = world.catalog.styles["A1001"]
-    world.hanging.update({("images", "B2002"), ("style", "C3003")})
+    world.hanging.update({("images", "B2002"), ("style", "C3003"), ("images", "Z9999")})
 
     with capture_logs() as logs:
         async with asyncio.timeout(5):
             found = await world.snapshots(deadline_seconds=1.0).snapshot(
                 world.principal,
-                ["A1001", "B2002", "C3003"],
-                cover_for={"A1001", "B2002", "C3003"},
+                ["A1001", "B2002", "C3003", "Z9999"],
+                cover_for={"A1001", "B2002", "C3003", "Z9999"},
             )
     assert found == {
         "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=stored(BOOT)),
-        "B2002": None,
-        "C3003": None,
+        "B2002": "unreadable",
+        "C3003": "unreadable",
+        "Z9999": "missing",
     }
     assert "款号快照超时，未完成的款号记为读不到" in [line["event"] for line in logs]

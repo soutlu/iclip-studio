@@ -87,6 +87,9 @@ def styles() -> FakeCatalogStyle:
                 {"code": "EXC", "name": "Example Comfort"},
             ),
             "B2002": style_found("B2002", {"id": 7, "brandName": "Other Brand"}, None),
+            "C3003": style_found("C3003", None, None),
+            # 商品库里有这款，但没有品牌、CT 与商品图
+            "D4004": style_found("D4004", None, None),
         }
     )
 
@@ -211,15 +214,51 @@ async def test_products_with_their_own_images_skip_the_catalog_image_lookup(
     assert covers == ["B2002"]
 
 
-async def test_unknown_style_leaves_fields_empty_and_title_skips_brand(people: People) -> None:
-    task = await submitted(people.creator, products=_products("C9999"), platform=None)
+async def test_a_style_without_facts_leaves_fields_empty_and_title_skips_brand(
+    people: People,
+) -> None:
+    task = await submitted(people.creator, products=_products("D4004"), platform=None)
     assert {key: task["products"][0][key] for key in ("brand", "ct", "coverUrl")} == {
         "brand": None,
         "ct": None,
         "coverUrl": None,
     }
     day = _business_day(task["submittedAt"])
-    assert task["title"] == f"{day:%Y%m%d}_C9999_{task['number']}_US"
+    assert task["title"] == f"{day:%Y%m%d}_D4004_{task['number']}_US"
+
+
+async def test_a_style_not_in_the_catalog_is_refused_before_its_colors(
+    people: People, images: FakeCatalog
+) -> None:
+    # 编造的款号配具体颜色：报款号不在商品库里，不报颜色查不到，也不去查颜色；多款一次列全
+    task_id = uuid.uuid4()
+    refused = await create(
+        people.creator,
+        task_id=task_id,
+        submit=True,
+        products=[
+            {"styleNo": "X1001X", "color": "BLACK"},
+            {"styleNo": "A1001", "color": "BLACK"},
+            {"styleNo": "Y2002Y", "color": "不限颜色"},
+        ],
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422,
+        "商品库里没有款号 X1001X、Y2002Y，请核对款号",
+    )
+    assert _color_lookups(images) == []
+    # 建单即提交被拒时不留下草稿
+    assert (await people.creator.get(f"{URL}/{task_id}")).status_code == 404
+
+    # 「不限颜色」同样要查款号；存草稿不查，提交时拒绝，仍是草稿
+    draft = await drafted(people.creator, products=[{"styleNo": "x1001x", "color": "不限颜色"}])
+    again = await people.creator.post(f"{URL}/{draft['id']}/submit")
+    assert (again.status_code, again.json()["detail"]) == (
+        422,
+        "商品库里没有款号 X1001X，请核对款号",
+    )
+    kept = (await people.creator.get(f"{URL}/{draft['id']}")).json()["task"]
+    assert (kept["status"], kept["title"]) == ("draft", None)
 
 
 @pytest.mark.parametrize("down", ["style", "images"])
@@ -342,13 +381,13 @@ async def test_a_color_not_in_the_catalog_is_refused_with_the_style_colors(
 
 async def test_a_style_without_catalog_colors_only_takes_any_color(people: People) -> None:
     refused = await create(
-        people.creator, submit=True, products=[{"styleNo": "C9999", "color": "BLACK"}]
+        people.creator, submit=True, products=[{"styleNo": "D4004", "color": "BLACK"}]
     )
     assert (refused.status_code, refused.json()["detail"]) == (
         422,
-        "第 1 款商品 C9999 在商品库里查不到颜色，只能填「不限颜色」",
+        "第 1 款商品 D4004 在商品库里查不到颜色，只能填「不限颜色」",
     )
-    task = await submitted(people.creator, products=[{"styleNo": "C9999", "color": "不限颜色"}])
+    task = await submitted(people.creator, products=[{"styleNo": "D4004", "color": "不限颜色"}])
     assert task["status"] == "submitted"
 
 
@@ -373,7 +412,7 @@ async def test_any_color_everywhere_skips_the_color_lookup(
 ) -> None:
     products = [
         {"styleNo": "A1001", "color": "不限颜色", "imageUrls": [MINE]},
-        {"styleNo": "C9999", "color": "不限颜色"},
+        {"styleNo": "D4004", "color": "不限颜色"},
     ]
     task = await submitted(people.creator, products=products)
     assert task["status"] == "submitted"

@@ -47,6 +47,15 @@ export function FieldError({ message }: { message: string | undefined }) {
   return message === undefined ? null : <p className="text-caption text-error">{message}</p>
 }
 
+/** 一行红字说明；放不下时截断，悬停看全文。 */
+export function ErrorNote({ id, message }: { id?: string | undefined; message: string }) {
+  return (
+    <span className="truncate text-caption text-error" id={id} role="alert" title={message}>
+      {message}
+    </span>
+  )
+}
+
 /** 一处资料读不到：原因与重新读取的办法。 */
 export type ReadFailure = { message: string; onRetry: () => void }
 
@@ -55,14 +64,7 @@ export function ReadFailureNote({ message, onRetry }: ReadFailure) {
   const messageId = useId()
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span
-        className="truncate text-caption text-error"
-        id={messageId}
-        role="alert"
-        title={message}
-      >
-        {message}
-      </span>
+      <ErrorNote id={messageId} message={message} />
       <Button
         aria-describedby={messageId}
         className="shrink-0"

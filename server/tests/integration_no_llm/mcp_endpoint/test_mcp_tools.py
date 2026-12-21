@@ -361,6 +361,32 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
             "problems": [{"draft": 2, "code": "invalid", "message": problem}],
         }
 
+        # 商品库里没有的款号先于颜色报出，一张里的几款一次列全；「不限颜色」的款同样要查
+        made_up = [
+            {"style_no": "x1001x", "color": "BLACK"},
+            {"style_no": "A1001", "color": "BLACK"},
+            {"style_no": "y2002y", "color": "不限颜色"},
+        ]
+        sentence, error = await tools.error(
+            "create_video_task_drafts",
+            drafts=[_draft(), _draft(products=made_up), _draft(products=made_up[2:])],
+        )
+        problems = [
+            "商品库里没有款号 X1001X、Y2002Y，请核对款号",
+            "商品库里没有款号 Y2002Y，请核对款号",
+        ]
+        assert sentence == (
+            "本批需求单未创建，请处理提示的问题后重试\n"
+            f"第 2 张草稿：{problems[0]}\n第 3 张草稿：{problems[1]}"
+        )
+        assert error == {
+            "code": "task_batch_refused",
+            "problems": [
+                {"draft": 2, "code": "invalid", "message": problems[0]},
+                {"draft": 3, "code": "invalid", "message": problems[1]},
+            ],
+        }
+
         # 内容本身不合格（同一张里款号重复）同样按第几张草稿指出
         duplicated = [
             {"style_no": "a1001", "color": "BLACK"},
@@ -381,7 +407,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
         assert await _tasks_created_by(migrated_pg, alice_id) == 0
 
 
-async def test_a_draft_without_a_business_line_is_not_submitted(
+async def test_web_drafts_missing_a_business_line_or_a_catalog_style_are_not_submitted(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:
     async with (
@@ -391,16 +417,30 @@ async def test_a_draft_without_a_business_line_is_not_submitted(
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         tools = await _tools(client, alice)
-        # 网页端存的草稿可以先不选业务线
+        # 网页端存的草稿可以先不选业务线，也不查款号在不在商品库里
         number = (await task_api.drafted(alice, businessLine=None))["number"]
+        made_up = (
+            await task_api.drafted(alice, products=[{"styleNo": "X1001X", "color": "BLACK"}])
+        )["number"]
 
-        sentence, error = await tools.error("submit_video_task_drafts", numbers=[number])
+        # 查看存着这种款号的草稿照常显示，品牌与 CT 为空
+        (shown,) = (await tools.ok("get_video_task_drafts", numbers=[made_up]))["drafts"]
+        assert shown["products"] == [
+            {"style_no": "X1001X", "color": "BLACK", "brand": None, "ct": None}
+        ]
+
+        sentence, error = await tools.error("submit_video_task_drafts", numbers=[number, made_up])
+        missing = "商品库里没有款号 X1001X，请核对款号"
         assert sentence == (
-            f"本批需求单未提交，请处理提示的问题后重试\n#{number}：提交前须选择业务线"
+            "本批需求单未提交，请处理提示的问题后重试\n"
+            f"#{number}：提交前须选择业务线\n#{made_up}：{missing}"
         )
         assert error == {
             "code": "task_batch_refused",
-            "problems": [{"number": number, "code": "invalid", "message": "提交前须选择业务线"}],
+            "problems": [
+                {"number": number, "code": "invalid", "message": "提交前须选择业务线"},
+                {"number": made_up, "code": "invalid", "message": missing},
+            ],
         }
 
 
@@ -581,6 +621,10 @@ async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_
             "ct": None,
             "colors": [],
         }
+        assert await tools.error("lookup_video_task_style", style_no="x1001x") == (
+            "商品库里没有款号 X1001X，请核对款号",
+            {"code": "not_found"},
+        )
 
         unreadable = ("商品资料读取失败，请稍后重试", {"code": "style_lookup_unavailable"})
         catalog.failure = "status"
@@ -703,6 +747,19 @@ async def test_draft_products_are_saved_only_with_colors_from_the_catalog(
                 ]
             },
         ) == ("第 2 款商品 A1001 没有颜色「RED」，可选颜色：BLACK、不限颜色", {"code": "invalid"})
+        await unchanged()
+
+        # 商品库里没有的款号先于颜色报出
+        assert await tools.error(
+            "update_video_task_draft",
+            number=number,
+            changes={
+                "products": [
+                    {"style_no": "a1001", "color": "RED"},
+                    {"style_no": "x1001x", "color": "BLACK"},
+                ]
+            },
+        ) == ("商品库里没有款号 X1001X，请核对款号", {"code": "invalid"})
         await unchanged()
 
         catalog.failure = "status"

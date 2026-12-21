@@ -103,7 +103,7 @@ const STYLE_SNAPSHOTS: Readonly<Record<string, Pick<MockTaskProduct, 'brand' | '
   NMUMHB2505: { brand: NORTIV8, ct: ct('N8AS', 'Nortiv8') },
 }
 
-/** 款号资料接口给这个款号的品牌与 CT；查不到时两项都为 null。 */
+/** 款号资料接口给这个款号的品牌与 CT；没登记的款号两项都为 null。 */
 export const mockStyleFacts = (styleNo: string): Pick<MockTaskProduct, 'brand' | 'ct'> =>
   STYLE_SNAPSHOTS[styleNo] ?? { brand: null, ct: null }
 
