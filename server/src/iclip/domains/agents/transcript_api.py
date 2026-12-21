@@ -449,7 +449,7 @@ def create_transcript_router(
     @router.get("/transcript", response_model=TranscriptPage)
     async def page(
         conversation_id: ConversationId,
-        principal: Annotated[Principal, require_permission("agent:run")],
+        principal: Annotated[Principal, require_permission("agent:read")],
         agent_id: AgentId = MAIN_AGENT_ID,
         before_turn: Annotated[str | None, Query()] = None,
         after_turn: Annotated[str | None, Query()] = None,
@@ -483,7 +483,7 @@ def create_transcript_router(
     @router.get("/transcript/ops", response_model=OpsCatchup)
     async def catchup(
         conversation_id: ConversationId,
-        principal: Annotated[Principal, require_permission("agent:run")],
+        principal: Annotated[Principal, require_permission("agent:read")],
         since_seq: Annotated[int, Query(ge=0)],
         agent_id: AgentId = MAIN_AGENT_ID,
         stream_epoch: Annotated[str | None, Query(max_length=64)] = None,

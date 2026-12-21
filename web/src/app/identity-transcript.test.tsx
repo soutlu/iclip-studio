@@ -170,6 +170,22 @@ describe('IdentityTranscriptProvider', () => {
     )
   })
 
+  it('没有 agent:run 的账号打开自己的对话只读查看，不出现输入框', async () => {
+    const readOnlyA: Account = {
+      ...accA,
+      permissions: accA.permissions.filter((permission) => permission !== PERMISSION.agentRun),
+      roles: ['viewer'],
+    }
+    const { fake } = serveAccounts(readOnlyA)
+    fake.seed(CID_A, 'main', { items: turnOf('甲的私密内容'), ownerUserId: accA.id })
+    await renderApp(fake, `/c/${CID_A}`)
+    expect(await screen.findByText('甲的私密内容')).toBeVisible()
+    expect(screen.queryByLabelText('输入消息')).toBeNull()
+    expect(screen.queryByRole('link', { name: '回到全部任务' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '从此处另开任务' })).toBeNull()
+    expect(fake.connections()).toEqual([])
+  })
+
   it('没有 agent:run 的账号不建订阅连接，获得该权限后建立', async () => {
     const readOnlyA: Account = {
       ...accA,
