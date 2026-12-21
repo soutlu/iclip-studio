@@ -74,7 +74,7 @@ _NAME: Final = "video-tasks"
 _TITLE: Final = "视频需求单"
 _DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。用于视频提需、商品款号及颜色查询、需求草稿管理、正式提交、制作进度查询、交付视频查看、验收通过及反馈修改意见。"
 _INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求。不直接生成视频，也不处理飞书待办。
-2. 起草前查询商品款号及可选颜色。颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
+2. 颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
 3. 收齐商品款号与颜色、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
 4. 用户核对草稿并明确确认后才能正式提交。删除草稿须有明确的删除意图。创建或提交结果不明时先查询，不重复操作。
 5. 验收和反馈修改意见须针对用户实际查看并确认的交付版本。版本更新时重新展示并等待确认。
@@ -221,7 +221,7 @@ def build_mcp_server(
     async def lookup_video_task_style(
         style_no: LookupStyleNo,
     ) -> Annotated[CallToolResult, StyleOut]:
-        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。起草需求或修改商品前使用。品牌或 CT 为空表示商品库里没有这项资料，不能据此判断商品不存在。颜色存在歧义或未查到可选颜色时，先向用户确认，不自行填写「不限颜色」。"""
+        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。品牌或 CT 为空表示商品库里没有这项资料，不能据此判断商品不存在。颜色存在歧义或未查到可选颜色时，先向用户确认，不自行填写「不限颜色」。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -249,6 +249,7 @@ def build_mcp_server(
                 raise ValidationFailed("changes 须至少包含一项修改")
             task = await tasks.own_by_number(principal, number)
             draft = to_draft(draft_fields(task) | coded(changes.model_dump(include=changed)))
+            facts = None
             if "products" in changed:
                 # 款号（标准化后）相同的保留原有产品图，新款号不继承别的款的图
                 kept = {product.style_no: product.image_urls for product in task.products}
@@ -259,10 +260,12 @@ def build_mcp_server(
                         for product in draft.products
                     ),
                 )
+                facts = await tasks.require_style_facts(
+                    principal, [product.style_no for product in draft.products]
+                )
             saved = await tasks.update(
                 principal, task.id, draft, expected_updated_at=task.updated_at
             )
-            facts = await reads.live_facts(principal, [saved]) if "products" in changed else None
             return success(draft_updated(saved, facts))
 
         return await answer(run())

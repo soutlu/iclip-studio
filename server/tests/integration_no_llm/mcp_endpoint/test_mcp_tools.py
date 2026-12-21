@@ -78,6 +78,17 @@ async def _images(pg_url: str, number: int) -> list[list[str]]:
         return [list(urls) for urls in found.scalars()]
 
 
+async def _updated_at(pg_url: str, number: int) -> datetime:
+    async with connected(pg_url) as conn:
+        found = await conn.execute(
+            text("SELECT updated_at FROM iclip.tasks WHERE number = :number"), {"number": number}
+        )
+        return found.scalar_one()
+
+
+_FACTS_UNREADABLE: Final = ("商品资料读取失败，请稍后重试", {"code": "invalid"})
+
+
 async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:
@@ -574,7 +585,39 @@ async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_
         assert await tools.error("lookup_video_task_style", style_no="A1001") == unreadable
 
 
-async def test_unreadable_style_facts_refuse_the_batch_but_drafts_still_save_and_show(
+async def test_drafting_needs_readable_style_facts_and_leaves_covers_for_submit(
+    mcp_app: FastAPI,
+    migrated_pg: str,
+    catalog: FakeCatalog,
+    catalog_style: FakeCatalogStyle,
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+    ):
+        alice_id = await login_as_editor(alice, migrated_pg, username="alice")
+        tools = await _tools(client, alice)
+
+        catalog_style.failure = "status"
+        assert (
+            await tools.error("create_video_task_drafts", drafts=[_draft(), _draft()])
+            == _FACTS_UNREADABLE
+        )
+        assert await _tasks_created_by(migrated_pg, alice_id) == 0
+
+        catalog_style.failure = None
+        created = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
+        assert created[0]["products"] == [
+            {"style_no": "A1001", "color": "BLACK", "brand": "DREAM PAIRS", "ct": "EXC"}
+        ]
+        # 草稿不一定提交，起草时不取原图转存封面
+        assert [
+            request for request in catalog.requests if request.url.params.get("original") == "true"
+        ] == []
+
+
+async def test_existing_drafts_show_and_take_other_edits_while_style_facts_are_unreadable(
     mcp_app: FastAPI, migrated_pg: str, catalog_style: FakeCatalogStyle
 ) -> None:
     async with (
@@ -584,21 +627,36 @@ async def test_unreadable_style_facts_refuse_the_batch_but_drafts_still_save_and
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         tools = await _tools(client, alice)
+        created = await tools.ok("create_video_task_drafts", drafts=[_draft(), _draft()])
+        numbers = [draft["number"] for draft in created["drafts"]]
         catalog_style.failure = "status"
 
-        # 起草与查看草稿在写入之后展示品牌与 CT，读不到时为空、不报错
-        created = await tools.ok("create_video_task_drafts", drafts=[_draft(), _draft()])
-        first, second = created["drafts"]
-        unknown = [{"style_no": "A1001", "color": "BLACK", "brand": None, "ct": None}]
-        assert (first["products"], second["products"]) == (unknown, unknown)
-        numbers = [first["number"], second["number"]]
+        # 查看已有草稿时品牌与 CT 为空、不报错
         shown = (await tools.ok("get_video_task_drafts", numbers=numbers))["drafts"]
+        unknown = [{"style_no": "A1001", "color": "BLACK", "brand": None, "ct": None}]
         assert [draft["products"] for draft in shown] == [unknown, unknown]
 
-        assert await tools.error("submit_video_task_drafts", numbers=numbers) == (
-            "商品资料读取失败，请稍后重试",
-            {"code": "invalid"},
+        number = numbers[0]
+        before = await _updated_at(migrated_pg, number)
+        assert (
+            await tools.error(
+                "update_video_task_draft",
+                number=number,
+                changes={"products": [{"style_no": "B2002", "color": "不限颜色"}]},
+            )
+            == _FACTS_UNREADABLE
         )
+        (unchanged,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
+        assert unchanged["products"] == unknown
+        assert await _updated_at(migrated_pg, number) == before
+
+        assert await tools.ok(
+            "update_video_task_draft", number=number, changes={"description": "改成四十五秒"}
+        ) == {"number": number, "status": "draft", "stage": "draft", "stage_label": "草稿"}
+        (edited,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
+        assert edited["description"] == "改成四十五秒"
+
+        assert await tools.error("submit_video_task_drafts", numbers=numbers) == _FACTS_UNREADABLE
         kept = (await tools.ok("get_video_task_drafts", numbers=numbers))["drafts"]
         assert [(draft["status"], draft["title"]) for draft in kept] == [
             ("draft", None),
