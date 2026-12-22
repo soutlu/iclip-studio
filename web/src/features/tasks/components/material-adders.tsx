@@ -1,14 +1,11 @@
-import { useRef, useState, type RefObject } from 'react'
+import { useRef, useState } from 'react'
 import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
-import { Icon } from '@/shared/icons'
-import { Input } from '@/shared/ui/field'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
-import { isHttpUrl, MAX_URL_CHARS, referenceLinkError } from '../task-form'
 import type { Task } from '../tasks.api'
 import { CatalogImages } from './catalog-images'
 import { AddTileFace, MaterialTile } from './material-tile'
-import { FieldError } from './task-field-controls'
-import { FileInput } from './task-product-wall'
+import { ReferencePopup, UploadOption } from './reference-popup'
+import { FileInput } from './file-input'
 import { useCatalogFilter } from './use-catalog-filter'
 import type { ProductImageSlot } from './use-product-image-queue'
 
@@ -50,7 +47,13 @@ export function ProductImageAdder({
           sideOffset={8}
         >
           <CatalogImages filter={filter} slot={slot} styleNo={product.styleNo} />
-          <UploadOption disabled={slot.full} fileRef={fileRef} onChosen={() => setOpen(false)} />
+          <UploadOption
+            disabled={slot.full}
+            onChoose={() => {
+              setOpen(false)
+              fileRef.current?.click()
+            }}
+          />
         </PopupSurface>
       </PopupRoot>
       <FileInput fileRef={fileRef} label={label} onFiles={slot.upload} />
@@ -68,81 +71,23 @@ export function ReferenceAdder({
   onAdd: (url: string) => void
   onUpload: (files: readonly File[]) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState('')
-  const [error, setError] = useState<string | undefined>(undefined)
   const fileRef = useRef<HTMLInputElement>(null)
-  const change = (next: string) => {
-    setDraft(next)
-    setError(undefined)
-  }
-  const add = (raw: string) => {
-    const url = raw.trim()
-    const problem = referenceLinkError(url, references)
-    if (problem !== undefined) {
-      setError(problem)
-      return
-    }
-    if (url === '') return
-    onAdd(url)
-    change('')
-    setOpen(false)
-  }
   return (
     <MaterialTile ratio={ADD_RATIO}>
-      <PopupRoot
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) change('')
-        }}
-        open={open}
+      <ReferencePopup
+        onAdd={onAdd}
+        onUpload={() => fileRef.current?.click()}
+        references={references}
       >
-        <PopupTrigger asChild>
-          <button
-            aria-label="添加参考视频"
-            className="task-tile-add ui-focus"
-            title="点击或拖入视频"
-            type="button"
-          >
-            <AddTileFace icon="add" text="加视频" />
-          </button>
-        </PopupTrigger>
-        <PopupSurface
-          align="start"
+        <button
           aria-label="添加参考视频"
-          className="flex w-75 max-w-[calc(100vw-32px)] flex-col gap-1 p-1 text-on-surface"
-          collisionPadding={12}
-          sideOffset={8}
+          className="task-tile-add ui-focus"
+          title="点击或拖入视频"
+          type="button"
         >
-          <Input
-            aria-invalid={error !== undefined || undefined}
-            aria-label="参考视频链接"
-            autoComplete="off"
-            inputMode="url"
-            leadingIcon="link"
-            maxLength={MAX_URL_CHARS}
-            onChange={(event) => change(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              add(draft)
-            }}
-            onPaste={(event) => {
-              const pasted = event.clipboardData.getData('text').trim()
-              if (!isHttpUrl(pasted)) return
-              event.preventDefault()
-              setDraft(pasted)
-              add(pasted)
-            }}
-            placeholder="粘贴视频链接"
-            spellCheck={false}
-            value={draft}
-            wrapperClassName="w-full"
-          />
-          <FieldError message={error} />
-          <UploadOption disabled={false} fileRef={fileRef} onChosen={() => setOpen(false)} />
-        </PopupSurface>
-      </PopupRoot>
+          <AddTileFace icon="add" text="加视频" />
+        </button>
+      </ReferencePopup>
       <FileInput
         accept={MEDIA_VIDEO_ACCEPT}
         fileRef={fileRef}
@@ -150,31 +95,5 @@ export function ReferenceAdder({
         onFiles={onUpload}
       />
     </MaterialTile>
-  )
-}
-
-/** 弹层底部的「从电脑上传」。选文件框在弹层外面：点开它时弹层随即关掉。 */
-function UploadOption({
-  disabled,
-  fileRef,
-  onChosen,
-}: {
-  disabled: boolean
-  fileRef: RefObject<HTMLInputElement | null>
-  onChosen: () => void
-}) {
-  return (
-    <button
-      className="flex h-9 w-full shrink-0 ui-state cursor-pointer items-center gap-2 rounded-sm px-2.5 text-body-sm text-on-surface ui-focus disabled:cursor-not-allowed disabled:text-disabled-text"
-      disabled={disabled}
-      onClick={() => {
-        onChosen()
-        fileRef.current?.click()
-      }}
-      type="button"
-    >
-      <Icon decorative name="upload" size="sm" />
-      从电脑上传
-    </button>
   )
 }

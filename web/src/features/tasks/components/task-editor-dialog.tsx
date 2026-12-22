@@ -1,47 +1,47 @@
-import { useRef, useState } from 'react'
+import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
 import { useUser } from '@/shared/auth'
-import { businessToday } from '@/shared/lib/date-time'
+import { useBusinessToday } from '@/shared/lib/date-time'
+import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { mintUuid } from '@/shared/lib/uuid'
-import { Button } from '@/shared/ui/button'
-import {
-  DialogBody,
-  DialogFooter,
-  DialogHeader,
-  DialogRoot,
-  DialogSurface,
-} from '@/shared/ui/dialog'
-import { InlineAlert } from '@/shared/ui/inline-alert'
+import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
+import { useFileDropTarget } from '@/shared/ui/file-drop'
+import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { toast } from '@/shared/ui/toast'
-import { UserAvatar } from '@/shared/ui/user-avatar'
 import {
   copiedTaskFormOf,
   emptyTaskForm,
-  MAX_PRODUCT_IMAGES,
-  normalizeStyleNo,
+  MAX_REFERENCE_URLS,
+  presetOf,
   taskBodyOf,
   taskFormOf,
+  taskFormProblem,
   validateTaskForm,
-  type ProductForm,
-  type ReferenceForm,
   type SaveMode,
   type TaskForm,
 } from '../task-form'
 import { taskTitlePreview } from '../task-title'
 import {
+  DEFAULT_TASK_LIST,
   fetchTask,
   isTaskDraftChanged,
   useCreateTask,
+  useDeleteTasks,
   useSaveTaskDraft,
   useSubmitTask,
+  useTaskList,
   type Task,
+  type TaskListQuery,
 } from '../tasks.api'
-import { TaskEditorFields } from './task-editor-fields'
-import { TaskProductsEditor } from './task-products-editor'
+import { FileInput } from './file-input'
 import { uploadReferences } from './reference-upload'
-import { TaskReferenceField } from './task-reference-field'
-import { useProductImageQueue } from './use-product-image-queue'
-import { useStyleLookup } from './use-style-lookup'
+import { TaskEditorBody, type TaskEditorHandle } from './task-editor-body'
+import { TaskEditorFooter, TaskEditorLeaveAsk } from './task-editor-footer'
+import { useStyleCatalog } from './use-style-catalog'
+
+const POSTER_WIDTH = 720
+const MY_TASKS: TaskListQuery = { ...DEFAULT_TASK_LIST, scope: 'mine' }
 
 type TaskEditorDialogProps = {
   open: boolean
@@ -52,37 +52,88 @@ type TaskEditorDialogProps = {
   source?: Task | undefined
 }
 
-/** 新建需求单或继续编辑草稿：存草稿，或存好后提交。 */
+/**
+ * 新建需求或继续编辑草稿：存草稿，或存好后提交。关闭时改过的内容自动存成草稿；存不成的（如还没选款号）先问一句。
+ */
 export function TaskEditorDialog({ draft, onOpenChange, open, source }: TaskEditorDialogProps) {
-  const title = draft === undefined ? '新建需求单' : '编辑草稿'
+  const formRef = useRef<FormHandle>(null)
+  const blank = draft === undefined && source === undefined
   return (
-    <DialogRoot onOpenChange={onOpenChange} open={open}>
-      <DialogSurface aria-describedby={undefined} className="max-w-3xl">
-        <DialogHeader className="border-b-0 pt-5 pb-2" closeLabel="关闭" title={title} />
+    <DialogRoot
+      onOpenChange={(next) => {
+        if (next) onOpenChange(true)
+        else formRef.current?.leave()
+      }}
+      open={open}
+    >
+      <DialogSurface aria-describedby={undefined} className="max-h-[92vh] max-w-295">
+        <DialogHeader
+          className="items-center border-b-0 px-7 pt-4 pb-2 max-md:px-4"
+          closeLabel="关闭"
+          title={
+            draft === undefined ? (
+              '新建需求'
+            ) : (
+              <>
+                编辑草稿{' '}
+                <span className="text-body-sm font-normal text-on-surface-muted tabular-nums">
+                  #{draft.number}
+                </span>
+              </>
+            )
+          }
+        />
         {/* 每次打开都是新的一份：新的客户端 id、没存过 */}
         {open ? (
-          <TaskEditorForm draft={draft} onDone={() => onOpenChange(false)} source={source} />
+          <TaskEditorForm
+            draft={draft}
+            onAgain={blank ? () => onOpenChange(true) : undefined}
+            onDone={() => onOpenChange(false)}
+            ref={formRef}
+            source={source}
+          />
         ) : null}
       </DialogSurface>
     </DialogRoot>
   )
 }
 
+type FormHandle = {
+  /** 请求关闭：没改过直接关，改过先存成草稿，存不成的先问。 */
+  leave: () => void
+}
+
 type TaskEditorFormProps = {
   draft: Task | undefined
   source: Task | undefined
   onDone: () => void
+  /** 提交后接着再提一单；只在新建时给。 */
+  onAgain: (() => void) | undefined
+  ref: Ref<FormHandle>
 }
 
-function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
+function TaskEditorForm({ draft, onAgain, onDone, ref, source }: TaskEditorFormProps) {
   const user = useUser().data
-  const [form, setForm] = useState<TaskForm>(() =>
+  const today = useBusinessToday()
+  const mine = useTaskList(MY_TASKS).data?.pages.flatMap((page) => page.items) ?? []
+  const [last] = mine
+
+  const [base] = useState<TaskForm>(() =>
     draft !== undefined
       ? taskFormOf(draft)
       : source !== undefined
         ? copiedTaskFormOf(source)
         : emptyTaskForm(),
   )
+  const [changes, setChanges] = useState<Partial<TaskForm>>({})
+  const start: TaskForm =
+    draft === undefined && source === undefined && last !== undefined
+      ? { ...base, ...presetOf(last) }
+      : base
+  const form: TaskForm = { ...start, ...changes }
+  const change = (update: (form: TaskForm) => Partial<TaskForm>) =>
+    setChanges((prev) => ({ ...prev, ...update({ ...start, ...prev }) }))
+
   const [taskId] = useState(() => draft?.id ?? mintUuid())
   // 存过一次（建单成功或本来就是草稿）之后一律整体替换：同一个 id 再建单只会拿回原草稿，不会更新内容。
   // 整体替换以它的 updatedAt 为条件，后台刷新不换它
@@ -90,85 +141,88 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
   const [attempt, setAttempt] = useState<SaveMode | null>(null)
   const [pending, setPending] = useState<SaveMode | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [current, setCurrent] = useState(() => form.products[0]?.key ?? '')
-  // 正在输入款号的那一款，焦点会移进它的输入框；第一款还没填款号（新建）时一打开就在输入
-  const [renaming, setRenaming] = useState<string | null>(() => {
-    const first = form.products[0]
-    return first?.styleNo === '' ? first.key : null
-  })
-  const bodyRef = useRef<HTMLDivElement>(null)
+  const [asking, setAsking] = useState(false)
+  const [playing, setPlaying] = useState<LightboxMedia | null>(null)
+  const bodyRef = useRef<TaskEditorHandle>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const create = useCreateTask()
   const update = useSaveTaskDraft()
   const submit = useSubmitTask()
+  const remove = useDeleteTasks()
 
-  const today = businessToday()
+  const styleNos = form.products.map((style) => style.styleNo)
+  const catalog = useStyleCatalog(styleNos, mine)
   // 点过一次保存或提交后才提示，之后随改随更新
   const errors = attempt === null ? null : validateTaskForm(form, attempt, today)
-  const firstBrand = useStyleLookup(form.products[0]?.styleNo ?? '').brandName
-  const requester = draft?.creator ?? {
-    avatarUrl: user?.avatarUrl ?? '',
-    departments: user?.departments.map((department) => department.name) ?? [],
-    name: user?.displayName ?? '',
+  const uploads = form.references.flatMap(({ upload }) => (upload === null ? [] : [upload]))
+  const waiting = uploads.some((upload) => upload.error === null)
+    ? '视频上传中'
+    : uploads.length > 0
+      ? '请移除上传失败的视频'
+      : null
+
+  const changeReferences = (next: (items: TaskForm['references']) => TaskForm['references']) =>
+    change(({ references }) => ({ references: next(references) }))
+  const upload = (files: readonly File[]) => {
+    const videos = files.filter((file) => file.type.startsWith('video/'))
+    if (videos.length < files.length) toast.error('参考视频只支持视频文件')
+    const room = MAX_REFERENCE_URLS - form.references.length
+    if (videos.length > room) toast.error(`最多 ${MAX_REFERENCE_URLS} 条参考视频`)
+    uploadReferences(videos.slice(0, room), changeReferences)
   }
-  const title = taskTitlePreview({
-    brandName: firstBrand,
-    country: form.country,
-    number: saved?.number ?? null,
-    platform: form.platform,
-    styleNos: form.products.map((item) => normalizeStyleNo(item.styleNo)),
+  const { dragHandlers, dragOver } = useFileDropTarget({
+    blocked: false,
+    onDirectory: upload,
+    onFiles: upload,
   })
 
-  const change = (patch: Partial<TaskForm>) => setForm((prev) => ({ ...prev, ...patch }))
-  const changeProducts = (update: (products: ProductForm[]) => ProductForm[]) =>
-    setForm((prev) => ({ ...prev, products: update(prev.products) }))
-  const changeImages = (key: string, update: (urls: string[]) => string[]) =>
-    changeProducts((products) =>
-      products.map((item) =>
-        item.key === key ? { ...item, imageUrls: update(item.imageUrls) } : item,
-      ),
-    )
-  const queue = useProductImageQueue<string>({
-    append: (key, url) =>
-      changeImages(key, (urls) =>
-        urls.includes(url) || urls.length >= MAX_PRODUCT_IMAGES ? urls : [...urls, url],
-      ),
-    imagesOf: (key) => form.products.find((item) => item.key === key)?.imageUrls ?? [],
-    remove: (key, url) => changeImages(key, (urls) => urls.filter((each) => each !== url)),
-  })
-  const changeReferences = (update: (items: ReferenceForm[]) => ReferenceForm[]) =>
-    setForm((prev) => ({ ...prev, references: update(prev.references) }))
-  const referencesUploading = form.references.some((item) => item.upload?.error === null)
-  const referencesFailed = form.references.some((item) => item.upload?.error != null)
-  const blocked = queue.busy || referencesUploading || referencesFailed
+  /** 关闭时自动存下的内容不要了：新建的删掉，原有的草稿改回打开前的样子。 */
+  const discard = async (kept: Task) => {
+    try {
+      if (draft === undefined) await remove.mutateAsync([kept.id])
+      else {
+        await update.mutateAsync({
+          body: taskBodyOf(base),
+          expectedUpdatedAt: kept.updatedAt,
+          taskId,
+        })
+      }
+      toast.success(draft === undefined ? '已删除草稿' : '已恢复修改前的内容')
+    } catch (cause) {
+      toast.error(errorMessageOf(cause, '操作失败'))
+    }
+  }
 
-  const save = async (mode: SaveMode) => {
-    if (pending !== null || blocked) return
+  const save = async (mode: SaveMode, leaving = false) => {
+    if (pending !== null || waiting !== null) return
+    if (bodyRef.current?.takeTyped() === true) return
     setAttempt(mode)
     const invalid = validateTaskForm(form, mode, today)
     if (invalid !== null) {
-      // 出错的款可能不是当前款：先切过去（款号不对时打开款号输入框），渲染出来后再挪焦点
-      const at = invalid.products.findIndex(
-        (item) => item.styleNo !== undefined || item.color !== undefined,
-      )
-      const product = form.products[at]
-      if (product !== undefined) {
-        setCurrent(product.key)
-        if (invalid.products[at]?.styleNo !== undefined) setRenaming(product.key)
-      }
-      focusFirstInvalid(bodyRef.current, product === undefined ? null : '[data-products]')
+      bodyRef.current?.reveal(invalid)
       return
     }
     setPending(mode)
     setFailure(null)
     try {
       const body = taskBodyOf(form)
-      setSaved(
+      const kept =
         saved === null
           ? await create.mutateAsync({ ...body, id: taskId })
-          : await update.mutateAsync({ body, expectedUpdatedAt: saved.updatedAt, taskId }),
-      )
-      if (mode === 'submit') await submit.mutateAsync(taskId)
-      toast.success(mode === 'submit' ? '已提交需求' : '已保存草稿')
+          : await update.mutateAsync({ body, expectedUpdatedAt: saved.updatedAt, taskId })
+      setSaved(kept)
+      if (mode === 'submit') {
+        await submit.mutateAsync(taskId)
+        toast.success(
+          '已提交需求',
+          onAgain === undefined ? {} : { action: { label: '再提一单', onClick: onAgain } },
+        )
+      } else {
+        toast.success(
+          '已保存草稿',
+          leaving ? { action: { label: '不保留', onClick: () => void discard(kept) } } : {},
+        )
+      }
       onDone()
     } catch (cause) {
       setFailure(errorMessageOf(cause, mode === 'submit' ? '提交需求单失败' : '保存草稿失败'))
@@ -185,138 +239,93 @@ function TaskEditorForm({ draft, onDone, source }: TaskEditorFormProps) {
     }
   }
 
-  return (
-    <>
-      <DialogBody className="flex flex-col pt-3">
-        <div className="flex flex-col gap-5" ref={bodyRef}>
-          <TaskProductsEditor
-            current={current}
-            errors={errors?.products}
-            onCurrentChange={setCurrent}
-            onProductsChange={changeProducts}
-            onRenamingChange={setRenaming}
-            products={form.products}
-            renaming={renaming}
-            slotOf={queue.slot}
-          />
-          <TaskEditorFields errors={errors} form={form} onChange={change} today={today} />
-          <TaskReferenceField
-            draft={form.referenceDraft}
-            draftError={errors?.referenceDraft}
-            onChange={changeReferences}
-            onDraftChange={(referenceDraft) => change({ referenceDraft })}
-            onUpload={(files) => uploadReferences(files, changeReferences)}
-            references={form.references}
-          />
-        </div>
-      </DialogBody>
-      <DialogFooter>
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          {failure === null ? null : <InlineAlert message={failure} />}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
-              {title === null ? null : (
-                <p className="flex min-w-0 items-baseline gap-2 text-caption">
-                  <span className="shrink-0 text-on-surface-muted">自动标题</span>
-                  <span className="min-w-0 truncate text-on-surface" title={title}>
-                    {title}
-                  </span>
-                </p>
-              )}
-              <Requester person={requester} />
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <BlockedHint
-                failed={referencesFailed}
-                images={queue.busy}
-                videos={referencesUploading}
-              />
-              <Button
-                className="min-w-[74px]"
-                disabled={pending === 'submit' || blocked}
-                loading={pending === 'draft'}
-                onClick={() => void save('draft')}
-                variant="outlined"
-              >
-                保存草稿
-              </Button>
-              <Button
-                className="min-w-[74px]"
-                disabled={pending === 'draft' || blocked}
-                loading={pending === 'submit'}
-                onClick={() => void save('submit')}
-              >
-                提交需求
-              </Button>
-            </div>
-          </div>
-        </div>
-      </DialogFooter>
-    </>
-  )
-}
+  const changed = JSON.stringify(taskBodyOf(form)) !== JSON.stringify(taskBodyOf(start))
+  const unsaveable = validateTaskForm(form, 'draft', today)
+  const leaveReason =
+    unsaveable === null
+      ? waiting === null
+        ? null
+        : '参考视频还没有传好'
+      : form.products.length === 0
+        ? '还没有选款号'
+        : taskFormProblem(unsaveable)
+  useImperativeHandle(ref, () => ({
+    leave: () => {
+      if (pending !== null) return
+      if (!changed && waiting === null) onDone()
+      else if (leaveReason === null) void save('draft', true)
+      else setAsking(true)
+    },
+  }))
 
-/** 不能保存时按钮旁的说明：先说在传的，再说要移除的。 */
-function BlockedHint({
-  failed,
-  images,
-  videos,
-}: {
-  images: boolean
-  videos: boolean
-  failed: boolean
-}) {
-  const text = images
-    ? '产品图添加中'
-    : videos
-      ? '视频上传中'
-      : failed
-        ? '请移除上传失败的视频'
-        : null
-  if (text === null) return null
-  return (
-    <span className="text-caption text-on-surface-muted" role="status">
-      {text}
-    </span>
-  )
-}
-
-const FOCUS_WAIT_FRAMES = 30
-
-/**
- * 把焦点移到第一个出错的控件并带进视野。`scope` 给了就先等这一块里出现出错的控件（出错的款刚切过去，
- * 款号输入框刚打开、颜色可能还在查），等不到再退回整张表单的第一个。
- */
-function focusFirstInvalid(root: HTMLElement | null, scope: string | null) {
-  let frames = 0
-  const attempt = () => {
-    if (root === null) return
-    const invalid =
-      (scope === null ? null : root.querySelector(scope))?.querySelector<HTMLElement>(
-        '[aria-invalid="true"]',
-      ) ??
-      (scope === null || frames >= FOCUS_WAIT_FRAMES
-        ? root.querySelector<HTMLElement>('[aria-invalid="true"]')
-        : null)
-    if (invalid === null) {
-      frames += 1
-      if (frames <= FOCUS_WAIT_FRAMES) requestAnimationFrame(attempt)
-      return
-    }
-    invalid.focus({ preventScroll: true })
-    invalid.scrollIntoView({ block: 'nearest' })
+  const title = taskTitlePreview({
+    brandName: styleNos[0] === undefined ? null : catalog.infoOf(styleNos[0]).brandName,
+    country: form.country,
+    number: saved?.number ?? null,
+    platform: form.platform,
+    styleNos,
+  })
+  const handlers = {
+    ...dragHandlers,
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.defaultPrevented)
+        return
+      event.preventDefault()
+      void save('submit')
+    },
   }
-  requestAnimationFrame(attempt)
-}
 
-type Person = { avatarUrl: string | null; departments: readonly string[]; name: string }
-
-/** 下单人：头像与「名字 · 部门」。 */
-function Requester({ person }: { person: Person }) {
   return (
-    <span className="flex min-w-0 items-center gap-2 text-body-sm">
-      <UserAvatar avatarUrl={person.avatarUrl ?? ''} className="size-5" name={person.name} />
-      <span className="min-w-0 truncate">{[person.name, ...person.departments].join(' · ')}</span>
-    </span>
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      data-over={dragOver ? '' : undefined}
+      {...handlers}
+    >
+      <DialogBody className="px-7 pt-1 pb-0 max-md:px-4">
+        <TaskEditorBody
+          catalog={catalog}
+          errors={errors}
+          form={form}
+          onChange={change}
+          onPlay={(reference, name) =>
+            setPlaying({
+              kind: 'video',
+              name,
+              poster: videoSnapshotUrl(reference.url, POSTER_WIDTH),
+              url: reference.url,
+            })
+          }
+          onUpload={() => fileRef.current?.click()}
+          ref={bodyRef}
+          today={today}
+        />
+        <FileInput
+          accept={MEDIA_VIDEO_ACCEPT}
+          fileRef={fileRef}
+          label="参考视频"
+          onFiles={upload}
+        />
+      </DialogBody>
+      {asking && leaveReason !== null ? (
+        <TaskEditorLeaveAsk onLeave={onDone} onStay={() => setAsking(false)} reason={leaveReason} />
+      ) : (
+        <TaskEditorFooter
+          failure={failure}
+          onSave={(mode) => void save(mode)}
+          pending={pending}
+          problem={errors === null ? '' : taskFormProblem(errors)}
+          requester={
+            draft?.creator ?? {
+              avatarUrl: user?.avatarUrl ?? null,
+              departments: user?.departments.map((department) => department.name) ?? [],
+              name: user?.displayName ?? '',
+            }
+          }
+          title={title}
+          waiting={waiting}
+        />
+      )}
+      <MediaLightbox media={playing} onClose={() => setPlaying(null)} />
+    </div>
   )
 }

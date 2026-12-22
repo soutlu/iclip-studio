@@ -11,15 +11,14 @@ import {
 
 // 需求草稿卡：原位编辑与删除
 
-test('编辑只发改动过的字段，清空视频时长传 null，成功后刷新这一张并同步上下文', async ({
-  page,
-}) => {
+test('编辑只发改动过的字段，取消时长传 null，成功后刷新这一张并同步上下文', async ({ page }) => {
   const card = await openCard(page, { card: 'drafts' })
   const item = draftItem(card, 1205)
   await item.getByRole('button', { name: '编辑' }).click()
   await expect(item).toContainText('编辑中 · #1205')
   await item.getByLabel('需求描述').fill('开场给鞋面特写')
-  await item.getByLabel('视频时长').fill('')
+  // 再点一次已选的时长就是取消
+  await item.getByRole('radiogroup', { name: '时长' }).getByRole('radio', { name: '30 秒' }).click()
   await item.getByRole('button', { name: '保存修改' }).click()
 
   await expect(item.getByRole('button', { name: '编辑' })).toBeVisible()
@@ -44,7 +43,7 @@ test('有草稿在编辑时不能整卡提交，其他草稿不能编辑或删�
   const card = await openCard(page, { card: 'drafts' })
   const item = draftItem(card, 1204)
   await item.getByRole('button', { name: '编辑' }).click()
-  await item.getByLabel('视频时长').fill('30')
+  await item.getByRole('textbox', { name: /^自定义时长/ }).fill('45')
 
   await expect(card.getByRole('button', { name: '提交 2 条需求' })).toBeDisabled()
   await expect(card.getByRole('button', { name: '取消全选' })).toBeDisabled()
@@ -61,7 +60,7 @@ test('有草稿在编辑时不能整卡提交，其他草稿不能编辑或删�
     'update_video_task_draft',
     'app_get_video_task_drafts_view',
   ])
-  expect(calls[1]?.arguments).toEqual({ changes: { duration_seconds: 30 }, number: 1204 })
+  expect(calls[1]?.arguments).toEqual({ changes: { duration_seconds: 45 }, number: 1204 })
 })
 
 test('列表入口编辑中：翻页、查看已选、全选本页与提交都不可用；取消后恢复', async ({ page }) => {
@@ -88,22 +87,24 @@ test('列表入口编辑中：翻页、查看已选、全选本页与提交都�
   await expect(pager(card)).toContainText('1–20')
 })
 
-test('编辑时补查没读到的颜色，颜色名照网页端写法；同一款可以加两个颜色，保存带上新商品', async ({
+test('编辑时补查没读到的颜色，颜色用商品库的原值；加一款选两个颜色，保存带上新商品', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'drafts' })
   const item = draftItem(card, 1204)
   await item.getByRole('button', { name: '编辑' }).click()
   // C3003 在视图里没有颜色，打开表单时补查
-  await expect(item.getByRole('radiogroup', { name: 'C3003 的颜色' })).toBeVisible()
-  await item.getByLabel('款号').fill('d4004')
-  await item.getByRole('button', { name: '添加款号' }).click()
-  const colors = item.getByRole('radiogroup', { name: 'D4004 的颜色' })
-  await colors.getByRole('radio', { exact: true, name: 'White' }).click()
-  // 已经查过颜色的款号再加一次不重新查
-  await item.getByLabel('款号').fill('D4004')
-  await item.getByRole('button', { name: '添加款号' }).click()
-  await colors.last().getByRole('radio', { exact: true, name: '不限颜色' }).click()
+  await expect(
+    item
+      .getByRole('group', { name: 'C3003 的颜色，可多选' })
+      .getByRole('checkbox', { name: 'RED' }),
+  ).toBeChecked()
+  await item.getByRole('button', { name: '再加一款' }).click()
+  await item.getByRole('textbox', { name: '款号' }).fill('d4004')
+  await item.getByRole('textbox', { name: '款号' }).press('Enter')
+  const colors = item.getByRole('group', { name: 'D4004 的颜色，可多选' })
+  await colors.getByRole('checkbox', { name: 'WHITE' }).click()
+  await colors.getByRole('checkbox', { name: 'NAVY' }).click()
   await item.getByRole('button', { name: '保存修改' }).click()
   await expect(item.getByRole('button', { name: '编辑' })).toBeVisible()
 
@@ -120,7 +121,7 @@ test('编辑时补查没读到的颜色，颜色名照网页端写法；同一�
       products: [
         { color: 'RED', style_no: 'C3003' },
         { color: 'WHITE', style_no: 'D4004' },
-        { color: '不限颜色', style_no: 'D4004' },
+        { color: 'NAVY', style_no: 'D4004' },
       ],
     },
     number: 1204,
@@ -174,8 +175,8 @@ test('卡片底部的下拉浮层向上翻，不被裁掉', async ({ page }) => 
   const card = await openCard(page, { card: 'drafts', width: 720 })
   const item = draftItem(card, 1204)
   await item.getByRole('button', { name: '编辑' }).click()
-  await item.getByRole('button', { name: '选择使用平台' }).click()
-  const menu = card.getByRole('menu')
+  await item.getByRole('button', { name: '更多平台' }).click()
+  const menu = card.getByRole('dialog', { name: '更多平台' })
   await expect(menu).toBeVisible()
   const frame = await page.locator('iframe').boundingBox()
   const box = await menu.boundingBox()

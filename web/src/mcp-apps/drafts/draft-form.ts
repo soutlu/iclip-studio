@@ -1,15 +1,9 @@
-import {
-  normalizeStyleNo,
-  referenceOf,
-  taskBodyOf,
-  type TaskForm,
-} from '@/features/tasks/task-form'
+import { referenceOf, stylesOf, taskBodyOf, type TaskForm } from '@/features/tasks/task-form'
 import {
   BUSINESS_LINE_LABELS,
   DELIVERY_TYPE_LABELS,
   PRODUCTION_METHOD_LABELS,
 } from '@/features/tasks/task-labels'
-import { mintUuid } from '@/shared/lib/uuid'
 import type { DraftChanges } from '../shared/model-context'
 import type { DraftView } from '../shared/views'
 
@@ -31,17 +25,21 @@ export const formOfDraft = (draft: DraftView): TaskForm => ({
   duration: draft.duration_seconds === null ? '' : String(draft.duration_seconds),
   platform: draft.platform ?? '',
   productionMethod: codeOf(PRODUCTION_METHOD_LABELS, draft.production_method),
-  products: draft.products.map((product) => ({
-    color: product.color,
-    imageUrls: [],
-    key: mintUuid(),
-    styleNo: product.style_no,
-  })),
-  referenceDraft: '',
+  products: stylesOf(
+    draft.products.map(({ color, style_no: styleNo }) => ({ color, imageUrls: [], styleNo })),
+  ),
   references: draft.references.map((reference) =>
-    referenceOf(reference.url, reference.status === 'ready', reference.duration_ms),
+    referenceOf(reference.url, {
+      durationMs: reference.duration_ms,
+      error: reference.error,
+      sourceUrl: reference.source_url,
+      status: reference.status,
+    }),
   ),
 })
+
+const productsOf = (form: TaskForm) =>
+  taskBodyOf(form).products.map(({ color, styleNo }) => ({ color: color ?? '', style_no: styleNo }))
 
 const sameList = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean) =>
   a.length === b.length && a.every((item, index) => same(item, b[index] as T))
@@ -51,8 +49,7 @@ const sameList = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boo
  * 使用平台、视频时长清空时为 `null`；参考链接给保留项的地址加新地址，顺序变化也算改动。
  */
 export const draftChangesOf = (before: DraftView, form: TaskForm): DraftChanges => {
-  // 整理规则（去空格、空串为 null、合并链接框里的地址）沿用网页端的 taskBodyOf；它按接口入参标成可选的
-  // 字段在这里总有值
+  // 整理规则（去空格、空串为 null）沿用网页端的 taskBodyOf；它按接口入参标成可选的字段在这里总有值
   const body = taskBodyOf(form)
   const description = body.description ?? ''
   const country = body.country ?? before.country
@@ -60,13 +57,10 @@ export const draftChangesOf = (before: DraftView, form: TaskForm): DraftChanges 
   const durationSeconds = body.durationSeconds ?? null
   const referenceUrls = body.referenceUrls ?? []
   const changes: DraftChanges = {}
-  const products = body.products.map((product) => ({
-    color: product.color ?? '',
-    style_no: normalizeStyleNo(product.styleNo),
-  }))
-  if (
-    !sameList(products, before.products, (a, b) => a.style_no === b.style_no && a.color === b.color)
-  ) {
+  // 和打开时的表单比，不和视图直接比：同一款分散的几行在表单里已合到一起，那不算改动
+  const products = productsOf(form)
+  const opened = productsOf(formOfDraft(before))
+  if (!sameList(products, opened, (a, b) => a.style_no === b.style_no && a.color === b.color)) {
     changes.products = products
   }
   // 业务线不能清空，表单里也取消不了；只在选了不同的一项时带上

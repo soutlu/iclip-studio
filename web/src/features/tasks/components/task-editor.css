@@ -1,0 +1,430 @@
+/* 需求单的编辑表单：上面左选款、右描述，下面两列选项与上面两栏对齐；按表单自己的宽度换排法 */
+.task-editor {
+  container: task-editor / inline-size;
+}
+
+.task-editor-main,
+.task-editor-options {
+  column-gap: 32px;
+  display: grid;
+  grid-template-columns: minmax(0, 35fr) minmax(0, 65fr);
+}
+
+.task-editor-styles {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 400px;
+  min-width: 0;
+}
+
+/* 选款号、选颜色的图格：一屏放得下时撑满高度，格子再高也不超过宽的 1.3 倍；放不下时上下滚动 */
+.task-style-scroll {
+  container-type: size;
+  flex: 1;
+  margin: -6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+}
+
+.task-style-grid {
+  --column: calc((100cqw - (var(--columns) - 1) * 10px) / var(--columns));
+
+  align-content: start;
+  display: grid;
+  gap: 10px;
+  grid-auto-rows: minmax(104px, calc(var(--column) * 1.3 + 24px));
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  height: 100%;
+}
+
+.task-style-tile {
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+}
+
+.task-style-tile:disabled {
+  cursor: not-allowed;
+  opacity: var(--state-disabled-content);
+}
+
+.task-style-tile-face {
+  background: var(--color-surface-container-low);
+  border-radius: var(--radius-md);
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  place-items: center;
+  position: relative;
+}
+
+.task-style-tile-face::after {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--color-panel-line);
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.task-style-tile:hover:not(:disabled) > .task-style-tile-face::after {
+  box-shadow: inset 0 0 0 1px var(--color-border-hover);
+}
+
+.task-style-grid[data-invalid] .task-style-tile-face::after {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+
+.task-style-tile[aria-checked='true'] > .task-style-tile-face::after {
+  box-shadow: inset 0 0 0 2px var(--color-action-neutral);
+}
+
+.task-style-tile-any > .task-style-tile-face {
+  background: none;
+}
+
+.task-style-tile-name {
+  color: var(--color-on-surface-variant);
+  flex-shrink: 0;
+  height: 24px;
+  line-height: 24px;
+  overflow: hidden;
+  padding-top: 2px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-style-tile:is(:hover, [aria-checked='true']) .task-style-tile-name {
+  color: var(--color-on-surface);
+}
+
+.task-style-tile[aria-checked='true'] :is(.task-style-tile-name, .task-style-tile-face > span) {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.task-style-tile-check {
+  background: var(--color-action-neutral);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-card);
+  color: var(--color-on-action-neutral);
+  display: grid;
+  height: 20px;
+  place-items: center;
+  position: absolute;
+  right: -4px;
+  scale: 0;
+  top: -4px;
+  transition: scale var(--dur-s) var(--ease);
+  width: 20px;
+  z-index: var(--z-local-1);
+}
+
+.task-style-tile[aria-checked='true'] .task-style-tile-check {
+  scale: 1;
+}
+
+/* 描述框：文字和参考视频在同一个框里，框线、聚焦与出错都画在外框上 */
+.task-editor-box {
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--color-hairline);
+  display: flex;
+  flex-direction: column;
+  height: 400px;
+  min-width: 0;
+  transition: box-shadow var(--dur-s) var(--ease);
+}
+
+.task-editor-box .field-well,
+.task-editor-box .field-well:focus {
+  background: none;
+  box-shadow: none;
+}
+
+.task-editor-box:has(textarea:focus),
+[data-over] .task-editor-box {
+  box-shadow: inset 0 0 0 1px var(--color-focus-ring);
+}
+
+.task-editor-box[data-invalid] {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+
+.task-editor-references {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 8px 16px 16px;
+}
+
+.task-editor-reference {
+  flex-shrink: 0;
+  height: 80px;
+  position: relative;
+  width: calc(80px * var(--ratio, 1.4));
+}
+
+.task-editor-reference-face,
+.task-editor-reference-add {
+  align-items: center;
+  background: var(--color-surface-container-low);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  width: 100%;
+}
+
+.task-editor-reference:has(.task-editor-reference-add) {
+  --ratio: 1.15;
+}
+
+.task-editor-reference-add {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-hairline);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+}
+
+.task-editor-reference-add:is(:hover, [data-state='open']) {
+  color: var(--color-on-surface);
+}
+
+/* 选项：每行按同样的格数均分，两条槽共用一套列线，上下几行的分隔线对得齐 */
+.task-editor-options {
+  margin-top: 20px;
+  row-gap: 12px;
+}
+
+.task-option {
+  --cells: 5;
+
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+}
+
+.task-option:is([data-field='businessLine'], [data-field='platform'], [data-field='type']) {
+  --cells: 6;
+}
+
+.task-option-label {
+  flex-shrink: 0;
+  line-height: 36px;
+  white-space: nowrap;
+  width: 40px;
+}
+
+.task-option-tracks {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+  min-width: 0;
+}
+
+.task-option-track {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding: 2px;
+}
+
+[data-field='type'] .task-option-track:first-child {
+  grid-column: span 4;
+  margin-inline-end: 4px;
+}
+
+[data-field='type'] .task-option-track:last-child {
+  grid-column: span 2;
+  margin-inline-start: 4px;
+}
+
+.task-option-cell {
+  height: 32px;
+  min-width: 0;
+  padding-inline: 4px;
+  position: relative;
+}
+
+.task-option-cell[data-framed],
+[data-field='businessLine'] .task-option-cell {
+  grid-column: span 2;
+}
+
+/* 格子之间的细分隔线；选中的一格两侧不画 */
+.task-option-cell::before {
+  background: var(--color-panel-line-strong);
+  content: '';
+  height: 14px;
+  left: 0;
+  position: absolute;
+  top: 9px;
+  width: 1px;
+}
+
+.task-option-track > :first-child > .task-option-cell:first-child::before,
+.task-option-cell:is([aria-checked='true'], [data-current], [data-framed])::before,
+.task-option-cell[aria-checked='true'] + .task-option-cell::before,
+:has(> .task-option-cell[aria-checked='true']:last-child) + .task-option-cell::before {
+  display: none;
+}
+
+/* 自选入口画出边框，和旁边直接点的几格分得开 */
+.task-option-cell[data-framed]:not([data-current]) {
+  background: color-mix(in srgb, var(--color-card) 56%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-outline-variant);
+  color: var(--color-on-surface);
+  height: 28px;
+  margin: 2px 2px 2px 6px;
+}
+
+.task-option-cell[data-framed]:not([data-current]):hover {
+  box-shadow: inset 0 0 0 1px var(--color-border-hover);
+}
+
+.task-option[data-invalid] .task-option-track {
+  box-shadow: 0 0 0 1px var(--color-error);
+}
+
+.task-option-cell[data-framed][data-invalid] {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+
+.task-option-cell[data-framed]:focus-within {
+  box-shadow: inset 0 0 0 1px var(--color-focus-ring);
+}
+
+/* 数字输入：没填也没点时只显示说明，输入框收成一丝，仍能用 Tab 走到 */
+.task-option-cell .task-option-number {
+  background: none;
+  box-shadow: none;
+  height: 20px;
+  margin-inline-start: -4px;
+  padding: 0;
+  text-align: right;
+  width: 1px;
+}
+
+.task-option-cell:is([data-current], :focus-within) .task-option-number {
+  margin: 0;
+  width: 20px;
+}
+
+.task-option-cell:is([data-current], :focus-within) .task-option-number-idle {
+  display: none;
+}
+
+@container task-editor (width < 1074px) {
+  [data-field='type'] .task-option-cell > svg,
+  [data-field='platform'] [role='radio'] > svg,
+  svg.task-option-number-idle {
+    display: none;
+  }
+}
+
+@container task-editor (width < 844px) {
+  .task-editor-main {
+    column-gap: 20px;
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  }
+
+  .task-editor-styles,
+  .task-editor-box {
+    height: 340px;
+  }
+
+  .task-editor-options {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 16px;
+    row-gap: 10px;
+  }
+
+  .task-option {
+    --cells: 6;
+  }
+
+  .task-option[data-field='businessLine'] {
+    order: -1;
+  }
+
+  .task-option-cell[data-framed] {
+    grid-column: span 3;
+  }
+
+  [data-field='country'] .task-option-track > .task-option-cell {
+    grid-column: span 2;
+  }
+
+  [data-field='type'] .task-option-cell > svg,
+  [data-field='platform'] [role='radio'] > svg,
+  svg.task-option-number-idle {
+    display: block;
+  }
+}
+
+@container task-editor (width < 600px) {
+  .task-editor-main {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
+  .task-editor-styles {
+    height: 320px;
+  }
+
+  .task-editor-box {
+    height: auto;
+    min-height: 240px;
+  }
+
+  .task-option {
+    gap: 10px;
+  }
+
+  [data-field='country'] .task-option-cell,
+  [data-field='platform'] .task-option-cell {
+    grid-column: span 2;
+  }
+
+  [data-field='country'] .task-option-track > .task-option-cell {
+    grid-column: span 4;
+  }
+
+  [data-field='type'] .task-option-track:is(:first-child, :last-child) {
+    grid-column: 1 / -1;
+    margin-inline: 0;
+  }
+
+  [data-field='type'] .task-option-tracks {
+    row-gap: 4px;
+  }
+
+  [data-field='type'] .task-option-cell {
+    grid-column: span 3;
+  }
+
+  [data-field='platform'] [role='radio'] > svg {
+    display: none;
+  }
+
+  /* 折行后的行首不画分隔线 */
+  :is([data-field='country'], [data-field='platform']) .task-option-cell:nth-child(4)::before,
+  [data-field='type'] .task-option-cell:nth-child(3)::before {
+    display: none;
+  }
+}

@@ -34,21 +34,21 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
 
   const number = await test.step('下单人提交需求', async () => {
     await requester.getByRole('button', { name: '新建需求' }).click()
-    const editor = requester.getByRole('dialog', { name: '新建需求单' })
-    const styleNo = editor.getByRole('textbox', { name: '第 1 款商品的款号' })
-    await styleNo.fill(STYLE_NO)
-    await styleNo.press('Enter')
+    const editor = requester.getByRole('dialog', { name: '新建需求' })
+    await editor.getByRole('textbox', { name: '款号' }).fill(STYLE_NO)
+    await editor.getByRole('textbox', { name: '款号' }).press('Enter')
+    // 这套环境没有配置商品图，读不到颜色
     await editor
-      .getByRole('radiogroup', { name: '第 1 款商品的颜色' })
-      .getByRole('radio', { name: '不限颜色' })
+      .getByRole('group', { name: `${STYLE_NO} 的颜色，可多选` })
+      .getByRole('checkbox', { name: '不限颜色' })
       .click()
     await editor
       .getByRole('radiogroup', { name: '业务线' })
       .getByRole('radio', { name: 'MKT' })
       .click()
     await editor.getByRole('textbox', { name: '需求描述' }).fill('展示鞋面质感与上脚效果')
-    await editor.getByRole('combobox', { name: '期望交付日期' }).click()
-    const calendar = requester.getByRole('dialog', { name: '选择期望交付日期' })
+    await editor.getByRole('button', { name: '自选日期' }).click()
+    const calendar = requester.getByRole('dialog', { name: '自选日期' })
     await calendar.getByRole('button', { name: '下个月' }).click()
     await calendar.getByRole('button', { name: /月15日$/ }).click()
     await editor.getByRole('button', { name: '提交需求' }).click()

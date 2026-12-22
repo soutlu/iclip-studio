@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { sameColor } from '@/features/tasks/task-form'
 import { useElementSize } from '@/shared/lib/use-element-size'
 import { cn } from '@/shared/lib/utils'
-import { colorDisplayName } from '@/shared/style-images/color-name'
 import { MediaGallery } from '@/shared/ui/media-lightbox'
 import { BLOCK_SURFACE } from './card-frame'
 import { useCardRuntime } from './card-runtime-context'
@@ -54,7 +53,7 @@ function ProductGroup({ product }: { product: Product }) {
           {swatch === undefined || swatch === '' ? null : (
             <ColorSwatch className="size-3.5" url={swatch} />
           )}
-          {colorDisplayName(product.color)}
+          {product.color}
         </span>
       </p>
       <ImageRow images={images} onOpen={open} styleNo={product.style_no} />

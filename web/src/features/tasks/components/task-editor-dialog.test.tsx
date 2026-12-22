@@ -1,16 +1,19 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { businessToday } from '@/shared/lib/date-time'
-import { Toaster } from '@/shared/ui/toast'
+import { toast, Toaster } from '@/shared/ui/toast'
 import { addMockTask, loginAs, mockAuthUser, mockTasks } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { mockTaskOutput, mockTaskUser, setMockTransfer, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
+import { addDays } from '../task-dates'
 import type { Task } from '../tasks.api'
 import { TaskEditorDialog } from './task-editor-dialog'
+
+afterEach(() => toast.dismiss())
 
 type User = ReturnType<typeof userEvent.setup>
 type Sent = { method: string; path: string; body: Promise<unknown> }
@@ -28,7 +31,7 @@ function Harness({ draft, source }: { draft: Task | undefined; source?: Task | u
 const setup = async (draft?: Task, source?: Task) => {
   loginAs(mockAuthUser)
   await renderWithProviders(<Harness draft={draft} source={source} />)
-  return userEvent.setup({ delay: null })
+  return userEvent.setup({ applyAccept: false, delay: null })
 }
 
 /** 记下需求单的写请求，按发出的顺序。 */
@@ -52,40 +55,39 @@ const callsOf = (sent: readonly Sent[]) => sent.map((each) => `${each.method} ${
 const bodyOf = async (sent: readonly Sent[], index: number) =>
   (await sent[index]?.body) as Record<string, unknown>
 
-const dialog = (name = '新建需求单') => screen.getByRole('dialog', { name })
-const textbox = (name: string) => within(dialog()).getByRole('textbox', { name })
+const dialog = () => screen.getByRole('dialog', { name: /^(新建需求|编辑草稿 #\d+)$/ })
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+const description = () => within(dialog()).getByRole('textbox', { name: '需求描述' })
+const choice = (row: string, name: string) =>
+  within(within(dialog()).getByRole('radiogroup', { name: row })).getByRole('radio', { name })
+const references = () => within(dialog()).getByRole('list', { name: '参考视频' })
 const saveDraft = (user: User) => user.click(screen.getByRole('button', { name: '保存草稿' }))
 const submit = (user: User) => user.click(screen.getByRole('button', { name: '提交需求' }))
-const closed = (name = '新建需求单') =>
-  waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
-const references = () => screen.getByRole('group', { name: '参考视频' })
-/** 弹窗里的错误提示行。 */
-const alerts = () =>
-  within(dialog())
-    .queryAllByRole('alert')
-    .map((line) => line.textContent)
+const close = (user: User) =>
+  user.click(within(dialog()).getAllByRole('button', { name: '关闭' })[0] as HTMLElement)
 const video = (name: string, type = 'video/mp4') => new File(['mp4'], name, { type })
 
-/** 选下个月 15 号作期望交付日。 */
-const pickDeadline = async (user: User) => {
-  await user.click(screen.getByRole('combobox', { name: '期望交付日期' }))
-  const calendar = await screen.findByRole('dialog', { name: '选择期望交付日期' })
-  await user.click(within(calendar).getByRole('button', { name: '下个月' }))
-  const [year = 0, month = 0] = businessToday().split('-').map(Number)
-  const [nextYear, nextMonth] = month === 12 ? [year + 1, 1] : [year, month + 1]
-  await user.click(
-    within(calendar).getByRole('button', { name: `${nextYear}年${nextMonth}月15日` }),
-  )
-  return `${nextYear}-${String(nextMonth).padStart(2, '0')}-15`
+/** 输入一个多色款的款号回车加入，等颜色列出来、焦点落到第一个颜色。 */
+const pickStyle = async (user: User, styleNo = 'SDLS26012W') => {
+  await user.type(within(dialog()).getByRole('textbox', { name: '款号' }), `${styleNo}{Enter}`)
+  const colors = await within(dialog()).findByRole('group', {
+    name: `${styleNo.toUpperCase()} 的颜色，可多选`,
+  })
+  await waitFor(() => expect(within(colors).getAllByRole('checkbox')[0]).toHaveFocus())
+  return colors
 }
 
 // 演示商品库里 SDLS26012W 有 BEIGE、OLIVE、BLACK 三种颜色
 const fillComplete = async (user: User) => {
-  await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
-  await user.click(await within(dialog()).findByRole('radio', { name: 'Beige' }))
-  await user.click(within(dialog()).getByRole('radio', { name: 'MKT' }))
-  await user.type(textbox('需求描述'), '展示鞋面质感')
-  return pickDeadline(user)
+  const colors = await pickStyle(user)
+  await user.click(within(colors).getByRole('checkbox', { name: 'BEIGE' }))
+  await user.click(choice('业务线', 'MKT'))
+  await user.type(description(), '展示鞋面质感')
+  const [soon] = within(
+    within(dialog()).getByRole('radiogroup', { name: '期望交付日' }),
+  ).getAllByRole('radio')
+  await user.click(soon as HTMLElement)
+  return addDays(businessToday(), 3)
 }
 
 const draftOf = (overrides: Partial<MockTask> = {}): Task => {
@@ -120,18 +122,21 @@ const draftOf = (overrides: Partial<MockTask> = {}): Task => {
   return mockTaskOutput(task)
 }
 
-describe('新建需求单弹窗', () => {
-  it('保存草稿：建单请求带客户端 id、款号去空格转大写、默认值，不带提交；成功后关闭', async () => {
+describe('保存与提交', () => {
+  it('只选了款号就能存草稿：建单请求带客户端 id 与默认值，不带提交；成功后关闭', async () => {
     const sent = recordWrites()
     const user = await setup()
-    // 新建时第一款直接在输入款号；下单人是当前用户
-    expect(textbox('第 1 款商品的款号')).toHaveFocus()
+    // 新建时直接在输入款号；下单人是当前用户
+    expect(within(dialog()).getByRole('textbox', { name: '款号' })).toHaveFocus()
     expect(await within(dialog()).findByText('测试用户')).toBeVisible()
-    await user.type(textbox('第 1 款商品的款号'), ' sdls26012w ')
+    await pickStyle(user, 'sdls26012w')
+    const title = await within(dialog()).findByText(/_SDLS26012W_/)
+    expect(title.textContent).toMatch(/^\d{8}_DREAM PAIRS_SDLS26012W_US$/)
     await saveDraft(user)
 
     await closed()
     expect(await screen.findByText('已保存草稿')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '不保留' })).toBeNull()
     expect(callsOf(sent)).toEqual(['POST /api/tasks'])
     const body = await bodyOf(sent, 0)
     expect(body).toEqual({
@@ -150,23 +155,46 @@ describe('新建需求单弹窗', () => {
     expect(mockTasks.map((task) => [task.id, task.status])).toEqual([[body['id'], 'draft']])
   })
 
-  it('提交需求：先建单，再用同一个 id 提交', async () => {
+  it('提交需求：先建单，每个颜色一行，再用同一个 id 提交；「再提一单」沿用这一单的选项', async () => {
     const sent = recordWrites()
     const user = await setup()
     const deadline = await fillComplete(user)
+    await user.click(within(dialog()).getByRole('checkbox', { name: 'BLACK' }))
+    await user.click(choice('平台', 'Amazon'))
+    await user.click(choice('国家', '法国'))
+    await user.click(choice('交付类型', '混剪'))
+    await user.type(within(dialog()).getByRole('textbox', { name: /^自定义时长/ }), '45')
     await submit(user)
 
     await closed()
-    expect(await screen.findByText('已提交需求')).toBeVisible()
     const id = (await bodyOf(sent, 0))['id']
     expect(callsOf(sent)).toEqual(['POST /api/tasks', `POST /api/tasks/${String(id)}/submit`])
     expect(await bodyOf(sent, 0)).toMatchObject({
       businessLine: 'mkt',
+      country: 'FR',
       deadline,
+      deliveryType: 'remix',
       description: '展示鞋面质感',
-      products: [{ color: 'BEIGE', imageUrls: [], styleNo: 'SDLS26012W' }],
+      durationSeconds: 45,
+      platform: 'Amazon',
+      products: [
+        { color: 'BEIGE', imageUrls: [], styleNo: 'SDLS26012W' },
+        { color: 'BLACK', imageUrls: [], styleNo: 'SDLS26012W' },
+      ],
     })
     expect(mockTasks.map((task) => task.status)).toEqual(['submitted'])
+
+    await user.click(await screen.findByRole('button', { name: '再提一单' }))
+    await waitFor(() => expect(choice('平台', 'Amazon')).toBeChecked())
+    expect(choice('业务线', 'MKT')).toBeChecked()
+    expect(choice('国家', '法国')).toBeChecked()
+    expect(choice('交付类型', '混剪')).toBeChecked()
+    expect(within(dialog()).getByRole('textbox', { name: /^自定义时长/ })).toHaveValue('45')
+    expect(description()).toHaveValue('')
+    expect(
+      within(dialog()).queryByRole('radio', { checked: true, name: /^\d\d\/\d\d$/ }),
+    ).toBeNull()
+    expect(within(dialog()).getByRole('textbox', { name: '款号' })).toBeVisible()
   })
 
   it('提交被拒后弹窗留着并显示原因；改完再提交走整体保存，不再建单，id 不变', async () => {
@@ -183,7 +211,7 @@ describe('新建需求单弹窗', () => {
     await submit(user)
 
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('期望交付日不能早于今天')
-    await user.type(textbox('需求描述'), '，加字幕')
+    await user.type(description(), '，加字幕')
     await submit(user)
 
     await closed()
@@ -201,87 +229,57 @@ describe('新建需求单弹窗', () => {
     ])
   })
 
-  it('两层校验：缺颜色、业务线、描述、交付日时只能存草稿，焦点落到第一处错误；款号和颜色都重复两样都不发', async () => {
+  it('缺项时底部写出还差哪几项，焦点落到第一处，随填随少；一样都不发', async () => {
     const sent = recordWrites()
     const user = await setup()
-    await user.type(textbox('第 1 款商品的款号'), 'SBLS2407M{Enter}')
-    const colors = await within(dialog()).findByRole('radiogroup', { name: '第 1 款商品的颜色' })
     await submit(user)
-
-    // 胶囊上另有一份给读屏的说明，这里看颜色下面那行
-    expect(within(dialog()).getByText('请选择颜色', { selector: 'p' })).toBeVisible()
-    expect(within(dialog()).getByText('请选择业务线')).toBeVisible()
-    expect(within(dialog()).getByRole('radiogroup', { name: '业务线' })).toHaveAttribute(
-      'aria-invalid',
-      'true',
-    )
-    expect(within(dialog()).getByText('请填写需求描述')).toBeVisible()
-    expect(within(dialog()).getByText('请选择期望交付日期')).toBeVisible()
-    await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
-
-    await user.click(screen.getByRole('button', { name: '添加款号' }))
-    await user.type(textbox('第 2 款商品的款号'), ' sbls2407m{Enter}')
-    await saveDraft(user)
-    // 出错的款切成当前款，错误写在颜色下面
-    expect(
-      within(dialog()).getByText('与第 1 款商品的款号和颜色重复', { selector: 'p' }),
-    ).toBeVisible()
-    const secondColors = within(dialog()).getByRole('radiogroup', { name: '第 2 款商品的颜色' })
+    expect(within(dialog()).getByText('还差款号、业务线、交付日、需求描述')).toBeVisible()
     await waitFor(() =>
-      expect(secondColors).toContainElement(document.activeElement as HTMLElement),
+      expect(within(dialog()).getByRole('textbox', { name: '款号' })).toHaveFocus(),
     )
-    expect(within(dialog()).queryByText('请选择业务线')).toBeNull()
-    expect(within(dialog()).queryByText('请填写需求描述')).toBeNull()
+
+    const colors = await pickStyle(user)
+    await user.click(choice('业务线', 'JF'))
+    expect(within(dialog()).getByText('还差颜色、交付日、需求描述')).toBeVisible()
     await submit(user)
+    await waitFor(() =>
+      expect(within(colors).getByRole('checkbox', { name: 'BEIGE' })).toHaveFocus(),
+    )
+    await user.type(within(dialog()).getByRole('textbox', { name: /^自定义时长/ }), '60')
+    await saveDraft(user)
+    expect(within(dialog()).getByText('视频时长须为 3～50 的整数')).toBeVisible()
+    expect(sent).toEqual([])
+  })
+
+  it('款号还在输入框里时点保存，先查并加入，再点才保存；Cmd+Enter 直接提交', async () => {
+    const sent = recordWrites()
+    const user = await setup()
+    await user.type(within(dialog()).getByRole('textbox', { name: '款号' }), 'DEMO-01')
+    await saveDraft(user)
+    expect(await within(dialog()).findByRole('checkbox', { name: 'BLACK' })).toBeChecked()
     expect(sent).toEqual([])
 
-    // 提交时第 1 款缺颜色，切回了第 1 款；同一款换一个颜色就能存
-    await user.click(screen.getByRole('button', { name: /^SBLS2407M，第 2 款商品/ }))
-    await user.click(
-      within(screen.getByRole('radiogroup', { name: '第 2 款商品的颜色' })).getByRole('radio', {
-        name: '不限颜色',
-      }),
-    )
+    await user.click(description())
+    await user.keyboard('{Meta>}{Enter}{/Meta}')
+    expect(within(dialog()).getByText('还差业务线、交付日、需求描述')).toBeVisible()
     await saveDraft(user)
     await closed()
     expect(callsOf(sent)).toEqual(['POST /api/tasks'])
-    expect(await bodyOf(sent, 0)).toMatchObject({
-      products: [
-        { color: '', styleNo: 'SBLS2407M' },
-        { color: '不限颜色', styleNo: 'SBLS2407M' },
-      ],
-    })
   })
 
-  it('款号查到品牌与 CT：图区上方显示「品牌 · CT」，品牌全名进入自动标题', async () => {
-    const user = await setup()
-    expect(within(dialog()).queryByText('自动标题')).toBeNull()
-    await user.type(textbox('第 1 款商品的款号'), 'sdls26012w{Enter}')
-
-    expect(await within(dialog()).findByText('DREAM PAIRS · DPC')).toBeVisible()
-    const title = within(dialog()).getByText(/_DREAM PAIRS_SDLS26012W_US$/)
-    expect(title.textContent).toMatch(/^\d{8}_DREAM PAIRS_SDLS26012W_US$/)
-  })
-
-  it('款号资料接口未配置时不显示品牌与 CT、不报错，照样能存', async () => {
-    let looked = false
+  it('这个部署没配置款号资料接口时照样能选款保存，不报错', async () => {
     server.use(
-      http.get('*/api/catalog-styles', () => {
-        looked = true
-        return HttpResponse.json(
+      http.get('*/api/catalog-styles', () =>
+        HttpResponse.json(
           { code: 'catalog_style_unconfigured', detail: '未配置品牌与 CT 查询' },
           { status: 409 },
-        )
-      }),
+        ),
+      ),
     )
     const sent = recordWrites()
     const user = await setup()
-    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
-
-    await waitFor(() => expect(looked).toBe(true))
+    await pickStyle(user)
     expect(await within(dialog()).findByText(/^\d{8}_SDLS26012W_US$/)).toBeVisible()
-    expect(within(dialog()).queryByText(/DREAM PAIRS/)).toBeNull()
-    expect(within(dialog()).queryByText(/DPC/)).toBeNull()
     expect(within(dialog()).queryByRole('alert')).toBeNull()
     await saveDraft(user)
     await closed()
@@ -289,8 +287,68 @@ describe('新建需求单弹窗', () => {
   })
 })
 
+describe('关闭', () => {
+  it('没改过直接关，不留草稿', async () => {
+    addMockTask('上一单', { creator: mockTaskUser(mockAuthUser), platform: 'Amazon' })
+    const sent = recordWrites()
+    const user = await setup()
+    await waitFor(() => expect(choice('平台', 'Amazon')).toBeChecked())
+    await user.keyboard('{Escape}')
+    await closed()
+    expect(sent).toEqual([])
+  })
+
+  it('选过款号的自动存成草稿；点「不保留」删掉它', async () => {
+    const sent = recordWrites()
+    const user = await setup()
+    await pickStyle(user)
+    await close(user)
+    await closed()
+    expect(await screen.findByText('已保存草稿')).toBeVisible()
+    expect(mockTasks.map((task) => task.status)).toEqual(['draft'])
+
+    await user.click(screen.getByRole('button', { name: '不保留' }))
+    expect(await screen.findByText('已删除草稿')).toBeVisible()
+    expect(mockTasks).toEqual([])
+    expect(callsOf(sent)).toHaveLength(2)
+  })
+
+  it('还没选款号时先问：继续填写留在原处，关闭则不保留', async () => {
+    const sent = recordWrites()
+    const user = await setup()
+    await user.type(description(), '先写一点')
+    await close(user)
+    expect(within(dialog()).getByText('还没有选款号，关闭后不保留')).toBeVisible()
+    await user.click(within(dialog()).getByRole('button', { name: '继续填写' }))
+    expect(description()).toHaveValue('先写一点')
+    expect(within(dialog()).getByRole('button', { name: '提交需求' })).toBeVisible()
+
+    await close(user)
+    await user.click(
+      within(dialog()).getAllByRole('button', { name: '关闭' }).at(-1) as HTMLElement,
+    )
+    await closed()
+    expect(sent).toEqual([])
+  })
+
+  it('改过的草稿关闭时自动保存；点「不保留」恢复成打开前的内容', async () => {
+    const draft = draftOf()
+    const user = await setup(draft)
+    await user.clear(description())
+    await user.type(description(), '改到一半')
+    await user.keyboard('{Escape}')
+    await closed()
+    const stored = mockTasks.find((task) => task.id === draft.id)
+    expect(stored?.description).toBe('改到一半')
+
+    await user.click(await screen.findByRole('button', { name: '不保留' }))
+    expect(await screen.findByText('已恢复修改前的内容')).toBeVisible()
+    expect(stored?.description).toBe('复刻参考片的运镜')
+  })
+})
+
 describe('参考视频', () => {
-  it('上传的视频传完成为参考项：传的时候显示进度、不能保存，传完能播放，保存时带存储地址', async () => {
+  it('上传时显示进度、不能保存；传完能播放，保存时带存储地址', async () => {
     let release = () => {}
     const held = new Promise<void>((resolve) => {
       release = resolve
@@ -303,7 +361,7 @@ describe('参考视频', () => {
     )
     const sent = recordWrites()
     const user = await setup()
-    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
+    await pickStyle(user)
     await user.upload(within(dialog()).getByLabelText('上传参考视频'), video('通勤.mp4'))
 
     expect(
@@ -313,9 +371,12 @@ describe('参考视频', () => {
     expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled()
 
     release()
-    expect(
-      await within(references()).findByRole('button', { name: '播放 参考视频 1' }),
-    ).toBeVisible()
+    await user.click(await within(references()).findByRole('button', { name: '播放参考视频 1' }))
+    await user.click(
+      within(await screen.findByRole('dialog', { name: '参考视频 1' })).getByRole('button', {
+        name: '关闭',
+      }),
+    )
     await saveDraft(user)
     await closed()
     expect(await bodyOf(sent, 0)).toMatchObject({
@@ -323,76 +384,68 @@ describe('参考视频', () => {
     })
   })
 
-  it('上传失败写出原因，移除后才能保存', async () => {
-    const user = userEvent.setup({ applyAccept: false, delay: null })
-    loginAs(mockAuthUser)
-    await renderWithProviders(<Harness draft={undefined} />)
-    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
-    // 选文件框只收视频；拖进来的文件不经它过滤，这里关掉过滤模拟拖入一张图
-    await user.upload(
-      within(dialog()).getByLabelText('上传参考视频'),
-      video('封面.png', 'image/png'),
+  it('拖进来的视频直接上传，不是视频的不收；上传失败写出原因，移除后才能保存', async () => {
+    server.use(
+      http.put('*/mock-oss/:uploadId', () => new HttpResponse(null, { status: 403 }), {
+        once: true,
+      }),
     )
+    const user = await setup()
+    await pickStyle(user)
+    fireEvent.drop(description(), {
+      dataTransfer: {
+        files: [video('通勤.mp4'), video('封面.png', 'image/png')],
+        items: [],
+        types: ['Files'],
+      },
+    })
 
-    await waitFor(() =>
-      expect(alerts()).toEqual(['封面.png：文件格式不受支持，无法上传；请选择 MP4 或 MOV 视频']),
-    )
-    expect(within(references()).getByRole('img', { name: '封面.png 上传失败' })).toBeVisible()
-    expect(within(dialog()).getByText('请移除上传失败的视频')).toBeVisible()
+    expect(await screen.findByText('参考视频只支持视频文件')).toBeVisible()
+    expect(await within(dialog()).findByText('请移除上传失败的视频')).toBeVisible()
+    expect(within(references()).getByRole('group', { name: /^参考视频 1：./ })).toBeVisible()
     expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled()
     await user.click(within(references()).getByRole('button', { name: '移除参考视频 1' }))
     expect(screen.getByRole('button', { name: '保存草稿' })).toBeEnabled()
-    expect(alerts()).toEqual([])
   })
 
-  it('粘贴的链接回车加入：不是 http(s) 或重复的不加并说明；框里没回车的链接保存时也算上', async () => {
+  it('弹层里粘贴的链接回车加入，不合格或重复的不加并说明；描述框里粘贴链接也算参考视频，别的照常粘贴', async () => {
     const sent = recordWrites()
     const user = await setup()
-    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
-    const link = textbox('参考视频链接')
-
+    await pickStyle(user)
+    await user.click(within(references()).getByRole('button', { name: '添加参考视频' }))
+    const link = await screen.findByRole('textbox', { name: '参考视频链接' })
     await user.type(link, 'ftp://example.com/a.mp4{Enter}')
-    expect(alerts()).toEqual(['请填写 http 或 https 开头的链接'])
-    expect(link).toHaveAttribute('aria-invalid', 'true')
-    expect(within(references()).queryByRole('link')).toBeNull()
-
+    expect(screen.getByText('请填写 http 或 https 开头的链接')).toBeVisible()
     await user.clear(link)
     await user.type(link, 'https://www.tiktok.com/@a/video/1{Enter}')
+    expect(within(references()).getByRole('group', { name: '参考视频 1：TikTok' })).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: '参考视频链接' })).toBeNull())
+
+    await user.click(description())
+    await user.paste('https://www.tiktok.com/@a/video/1 https://example.com/b')
     expect(
-      within(references()).getByRole('link', { name: 'www.tiktok.com/@a/video/1' }),
-    ).toHaveAttribute('target', '_blank')
-    expect(link).toHaveValue('')
-    expect(alerts()).toEqual([])
+      within(references()).getByRole('group', { name: '参考视频 2：example.com' }),
+    ).toBeVisible()
+    expect(within(references()).queryByRole('group', { name: /^参考视频 3/ })).toBeNull()
+    await user.paste('照着 https://example.com/c 拍')
+    expect(description()).toHaveValue('照着 https://example.com/c 拍')
 
-    await user.type(link, 'https://www.tiktok.com/@a/video/1{Enter}')
-    expect(alerts()).toEqual(['这条链接已添加'])
-    await user.clear(link)
-    await user.type(link, 'https://example.com/b')
     await saveDraft(user)
-
     await closed()
     expect(await bodyOf(sent, 0)).toMatchObject({
       referenceUrls: ['https://www.tiktok.com/@a/video/1', 'https://example.com/b'],
     })
   })
-
-  it('框里没回车的链接不合格时拦下保存并说明', async () => {
-    const sent = recordWrites()
-    const user = await setup()
-    await user.type(textbox('第 1 款商品的款号'), 'SDLS26012W{Enter}')
-    await user.type(textbox('参考视频链接'), 'example.com/a')
-    await saveDraft(user)
-
-    expect(alerts()).toEqual(['请填写 http 或 https 开头的链接'])
-    await waitFor(() => expect(textbox('参考视频链接')).toHaveFocus())
-    expect(sent).toEqual([])
-  })
 })
 
 describe('复制为新单', () => {
-  it('参考项照带：已转存的是能播放的视频、传回存储地址，链接照旧；期望交付日要重选', async () => {
+  it('参考项照带：已转存的能播放并传回存储地址，链接照旧，转存失败的写出原因；交付日要重选', async () => {
     const original = addMockTask('原单', {
-      referenceUrls: ['https://www.tiktok.com/@a/video/1', 'https://example.com/ref'],
+      referenceUrls: [
+        'https://www.tiktok.com/@a/video/1',
+        'https://example.com/ref',
+        'https://www.instagram.com/reel/x',
+      ],
     })
     setMockTransfer(original, 'https://www.tiktok.com/@a/video/1', {
       durationMs: 15000,
@@ -401,65 +454,76 @@ describe('复制为新单', () => {
       status: 'ready',
       storedUrl: 'https://oss.test/ref-1.mp4',
     })
+    setMockTransfer(original, 'https://www.instagram.com/reel/x', {
+      durationMs: null,
+      error: '视频已被删除',
+      sizeBytes: null,
+      status: 'failed',
+      storedUrl: '',
+    })
     const sent = recordWrites()
     const user = await setup(undefined, mockTaskOutput(original))
 
-    expect(within(references()).getByRole('button', { name: '播放 参考视频 1' })).toBeVisible()
-    expect(within(references()).getByRole('link', { name: 'example.com/ref' })).toBeVisible()
-    expect(screen.getByRole('combobox', { name: '期望交付日期' })).toHaveTextContent('选择日期')
+    expect(within(references()).getByRole('button', { name: '播放参考视频 1' })).toBeVisible()
+    expect(
+      within(references()).getByRole('group', { name: '参考视频 2：example.com' }),
+    ).toBeVisible()
+    expect(
+      within(references()).getByRole('group', { name: '参考视频 3：视频已被删除' }),
+    ).toBeVisible()
     await saveDraft(user)
 
     await closed()
     expect(callsOf(sent)).toEqual(['POST /api/tasks'])
     expect(await bodyOf(sent, 0)).toMatchObject({
       deadline: null,
-      referenceUrls: ['https://oss.test/ref-1.mp4', 'https://example.com/ref'],
+      referenceUrls: [
+        'https://oss.test/ref-1.mp4',
+        'https://example.com/ref',
+        'https://www.instagram.com/reel/x',
+      ],
     })
   })
 })
 
 describe('继续编辑草稿', () => {
-  it('各项预填，编号进入标题；保存走整体替换，已有的颜色与参考链接原样带回', async () => {
+  it('各项预填，不常用的值写在「更多」的位置；保存走整体替换，颜色、产品图与参考链接原样带回', async () => {
     const draft = draftOf()
     const sent = recordWrites()
     const user = await setup(draft)
-    const editor = dialog('编辑草稿')
+    expect(dialog()).toHaveAccessibleName(`编辑草稿 #${draft.number}`)
 
-    expect(within(editor).getByRole('button', { name: /^SDKB2307W，第 1 款商品/ })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
-    // 已存的 Black 对上商品图库的 BLACK
-    expect(await within(editor).findByRole('radio', { name: 'Black' })).toBeChecked()
-    expect(within(editor).getByRole('textbox', { name: '需求描述' })).toHaveValue(
-      '复刻参考片的运镜',
-    )
-    expect(within(editor).getByRole('textbox', { name: '使用平台' })).toHaveValue('TikTok')
-    expect(within(editor).getByRole('textbox', { name: '视频时长' })).toHaveValue('15')
-    expect(within(references()).getByRole('link', { name: 'example.com/ref' })).toBeVisible()
-    expect(within(editor).getByRole('combobox', { name: '期望交付日期' })).toHaveTextContent(
-      '2099/03/01',
-    )
-    expect(within(editor).getByRole('button', { name: '目标国家' })).toHaveTextContent('英国GB')
-    expect(within(editor).getByRole('radio', { name: 'AMZ' })).toBeChecked()
-    expect(within(editor).getByRole('radio', { name: '混剪' })).toBeChecked()
-    expect(within(editor).getByRole('radio', { name: '实拍' })).toBeChecked()
-    expect(within(editor).getByRole('button', { name: '查看第 1 款商品的产品图 1' })).toBeVisible()
+    // 已存的 Black 对上商品库的 BLACK
+    expect(await within(dialog()).findByRole('checkbox', { name: 'BLACK' })).toBeChecked()
+    expect(description()).toHaveValue('复刻参考片的运镜')
+    expect(choice('平台', 'TikTok')).toBeChecked()
+    expect(choice('时长', '15 秒')).toBeChecked()
+    expect(choice('业务线', 'AMZ')).toBeChecked()
+    expect(choice('交付类型', '混剪')).toBeChecked()
+    expect(choice('制作方式', '实拍')).toBeChecked()
+    expect(within(dialog()).getByRole('button', { name: '自选日期：03/01' })).toBeVisible()
+    expect(within(dialog()).getByRole('button', { name: '更多国家：英国' })).toBeVisible()
     expect(
-      await within(editor).findByText(`_TikTok_${draft.number}_GB`, { exact: false }),
+      within(references()).getByRole('group', { name: '参考视频 1：example.com' }),
+    ).toBeVisible()
+    expect(
+      await within(dialog()).findByText(`_TikTok_${draft.number}_GB`, { exact: false }),
     ).toBeVisible()
 
-    await user.clear(within(editor).getByRole('textbox', { name: '视频时长' }))
-    await user.type(within(editor).getByRole('textbox', { name: '视频时长' }), '20')
+    await user.click(choice('时长', '20 秒'))
+    // 再点一次取消平台
+    await user.click(choice('平台', 'TikTok'))
     await saveDraft(user)
 
-    await closed('编辑草稿')
+    await closed()
     expect(callsOf(sent)).toEqual([`PUT /api/tasks/${draft.id}`])
     expect(await bodyOf(sent, 0)).toMatchObject({
       businessLine: 'amz',
       country: 'GB',
+      deadline: '2099-03-01',
       deliveryType: 'remix',
       durationSeconds: 20,
+      platform: null,
       productionMethod: 'live',
       products: [{ color: 'Black', imageUrls: ['https://cdn.test/a.png'], styleNo: 'SDKB2307W' }],
       referenceUrls: ['https://example.com/ref'],
@@ -470,10 +534,8 @@ describe('继续编辑草稿', () => {
     const draft = draftOf()
     const sent = recordWrites()
     const user = await setup(draft)
-    const editor = dialog('编辑草稿')
-    const description = within(editor).getByRole('textbox', { name: '需求描述' })
-    await user.clear(description)
-    await user.type(description, '改成实拍开场')
+    await user.clear(description())
+    await user.type(description(), '改成实拍开场')
     const stored = mockTasks.find((task) => task.id === draft.id)
     if (stored === undefined) throw new Error('缺草稿')
     // 别处保存过：更新时间带微秒，原样传回才对得上
@@ -481,14 +543,14 @@ describe('继续编辑草稿', () => {
     Object.assign(stored, { description: '别处改过的描述', updatedAt: elsewhere })
 
     await saveDraft(user)
-    expect(await within(editor).findByRole('alert')).toHaveTextContent(
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent(
       '草稿内容已在其他位置更新，请重新核对后保存',
     )
-    expect(description).toHaveValue('改成实拍开场')
+    expect(description()).toHaveValue('改成实拍开场')
     expect(stored.description).toBe('别处改过的描述')
 
     await saveDraft(user)
-    await closed('编辑草稿')
+    await closed()
     expect(callsOf(sent)).toEqual([`PUT /api/tasks/${draft.id}`, `PUT /api/tasks/${draft.id}`])
     expect(await bodyOf(sent, 0)).toMatchObject({ expectedUpdatedAt: draft.updatedAt })
     expect(await bodyOf(sent, 1)).toMatchObject({ expectedUpdatedAt: elsewhere })

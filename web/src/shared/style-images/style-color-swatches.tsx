@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { colorDisplayName } from './color-name'
 import type { StyleColorOption } from './style-images.api'
 
 type StyleColorSwatchesProps = {
@@ -27,20 +26,17 @@ export function StyleColorSwatches({ onValueChange, options, value }: StyleColor
       value={value}
       variant="swatch"
     >
-      {options.map(({ color, url }) => {
-        const name = colorDisplayName(color)
-        return (
-          <TooltipRoot key={color}>
-            <TooltipTrigger asChild>
-              <FilterChip aria-label={name} value={color} variant="swatch">
-                <SwatchImage key={url} url={url} />
-              </FilterChip>
-            </TooltipTrigger>
-            {/* 上方是款号输入框，提示往下弹免得盖住它 */}
-            <TooltipContent side="bottom">{name}</TooltipContent>
-          </TooltipRoot>
-        )
-      })}
+      {options.map(({ color, url }) => (
+        <TooltipRoot key={color}>
+          <TooltipTrigger asChild>
+            <FilterChip aria-label={color} value={color} variant="swatch">
+              <SwatchImage key={url} url={url} />
+            </FilterChip>
+          </TooltipTrigger>
+          {/* 上方是款号输入框，提示往下弹免得盖住它 */}
+          <TooltipContent side="bottom">{color}</TooltipContent>
+        </TooltipRoot>
+      ))}
     </ChipGroup>
   )
 }
@@ -80,24 +76,21 @@ export function StyleColorFilter({ onValueChange, options, value }: StyleColorFi
       >
         全部
       </FilterChip>
-      {options.map(({ color, url }) => {
-        const name = colorDisplayName(color)
-        return (
-          <TooltipRoot key={color}>
-            <TooltipTrigger asChild>
-              <FilterChip
-                aria-label={name}
-                className="aria-pressed:bg-state-active"
-                value={color}
-                variant="swatch"
-              >
-                <SwatchImage key={url} url={url} />
-              </FilterChip>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{name}</TooltipContent>
-          </TooltipRoot>
-        )
-      })}
+      {options.map(({ color, url }) => (
+        <TooltipRoot key={color}>
+          <TooltipTrigger asChild>
+            <FilterChip
+              aria-label={color}
+              className="aria-pressed:bg-state-active"
+              value={color}
+              variant="swatch"
+            >
+              <SwatchImage key={url} url={url} />
+            </FilterChip>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{color}</TooltipContent>
+        </TooltipRoot>
+      ))}
     </ChipGroup>
   )
 }

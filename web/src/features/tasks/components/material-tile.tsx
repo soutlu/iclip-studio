@@ -1,7 +1,7 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import { OverlayButton, REVEAL } from './task-product-wall'
+import { OverlayButton, REVEAL } from './overlay-button'
 
 type MaterialTileProps = {
   /** 宽高比（宽 / 高）；高由排布算出来，各格一样。 */

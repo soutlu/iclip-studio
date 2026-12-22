@@ -88,7 +88,11 @@ export default defineConfig(({ command, mode }) => {
     build: {
       emptyOutDir: false,
       outDir: MCP_CARD_DIR,
-      rolldownOptions: { input: path.resolve(CARD_ROOT, `${mode}.html`) },
+      rolldownOptions: {
+        input: path.resolve(CARD_ROOT, `${mode}.html`),
+        // 接口校验表整份在一个文件里，卡片只用其中几张：没用到的 z.object(…) 之类按无副作用去掉
+        treeshake: { manualPureFunctions: ['z'] },
+      },
     },
     cacheDir: path.resolve(WEB_ROOT, 'node_modules/.vite/mcp-apps'),
     css: { postcss: { plugins: [dropFontFaces] } },

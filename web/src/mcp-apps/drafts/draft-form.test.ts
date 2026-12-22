@@ -37,14 +37,13 @@ describe('表单到 update_video_task_draft 的 changes', () => {
     })
   })
 
-  it('参考链接发保留项原来的地址加新地址，链接框里没按回车的也算', () => {
+  it('参考链接发保留项原来的地址加新地址', () => {
     const draft = draftOf(1205)
     const form = formOfDraft(draft)
     const kept = form.references.filter((reference) => !reference.url.endsWith('/1001'))
     expect(
       draftChangesOf(draft, {
         ...form,
-        referenceDraft: 'https://video.example.test/@shop/video/2002',
         references: [...kept, referenceOf('https://video.example.test/@shop/video/2001')],
       }),
     ).toEqual({
@@ -53,7 +52,6 @@ describe('表单到 update_video_task_draft 的 changes', () => {
         'https://cdn.example.test/iclip/agent/task-references/ready.mp4',
         'https://video.example.test/@shop/video/1003',
         'https://video.example.test/@shop/video/2001',
-        'https://video.example.test/@shop/video/2002',
       ],
     })
   })

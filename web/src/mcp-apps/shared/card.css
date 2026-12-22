@@ -4,10 +4,22 @@
 
 @source '..';
 @source '../../shared/ui';
+@source '../../shared/icons/icon.tsx';
 @source '../../shared/deliveries';
 @source '../../features/tasks/components/task-status-tag.tsx';
+@source '../../features/tasks/components/overlay-button.tsx';
+@source '../../features/tasks/components/play-mark.tsx';
+@source '../../features/tasks/components/reference-popup.tsx';
+@source '../../features/tasks/components/task-cover.tsx';
+@source '../../features/tasks/components/task-editor-body.tsx';
 @source '../../features/tasks/components/task-editor-fields.tsx';
+@source '../../features/tasks/components/task-editor-references.tsx';
 @source '../../features/tasks/components/task-field-controls.tsx';
+@source '../../features/tasks/components/task-option-row.tsx';
+@source '../../features/tasks/components/task-style-colors.tsx';
+@source '../../features/tasks/components/task-style-picker.tsx';
+@source '../../features/tasks/components/task-style-tabs.tsx';
+@source '../../features/tasks/components/task-style-tile.tsx';
 
 /* 卡片在宿主的 iframe 里随内容定高、自己画底：页面不撑满视口，也不铺页面底色。 */
 html,
