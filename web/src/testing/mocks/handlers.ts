@@ -34,7 +34,7 @@ import {
 import { byCreatedDesc, pageByCreated } from './paging'
 import { libraryTagHandlers } from './library-tags'
 import { referenceAudioHandlers } from './reference-audios'
-import { forgetMockReferenceTags, mockReferenceTagSets, referenceHandlers } from './references'
+import { forgetMockReferenceTags, mockTaggedReferences, referenceHandlers } from './references'
 import { skillHandlers } from './skills'
 import { publicationHandlers } from './publications'
 import { mockStartTask, taskHandlers } from './task-handlers'
@@ -446,7 +446,7 @@ export const handlers = [
 
   ...referenceHandlers(() => (currentUser ?? mockAuthUser).username),
   ...referenceAudioHandlers(() => (currentUser ?? mockAuthUser).username),
-  ...libraryTagHandlers(mockReferenceTagSets, forgetMockReferenceTags),
+  ...libraryTagHandlers(mockTaggedReferences, forgetMockReferenceTags),
 
   ...agentConfigHandlers(() => {
     const user = currentUser ?? mockAuthUser

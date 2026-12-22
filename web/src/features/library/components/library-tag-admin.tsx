@@ -4,6 +4,7 @@ import type { LibraryTagUpdateIn } from '@/shared/api/generated/types.gen'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button, IconButton } from '@/shared/ui/button'
+import { FILTER_BUTTON_CLASS } from '@/shared/ui/chip'
 import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/field'
 import { useFilterBar } from '@/shared/ui/filter-bar'
@@ -18,31 +19,18 @@ import { isAiDimension, type LibraryTag, type TagIndex } from '../library-tags'
 import { CreateDimensionForm, NameForm, RulesEditor } from './library-tag-admin-forms'
 import './library-tag-admin.css'
 
-export function ManageTagsToggle({
-  className,
-  open,
-  onToggle,
-}: {
-  className: string
-  open: boolean
-  onToggle: () => void
-}) {
+export function ManageTagsButton({ onOpen }: { onOpen: () => void }) {
   const { close } = useFilterBar()
   return (
     <button
-      aria-pressed={open}
-      className={cn(
-        className,
-        'inline-flex ui-state cursor-pointer items-center gap-1.5 text-on-surface ui-focus',
-        open && 'bg-state-active',
-      )}
+      className={FILTER_BUTTON_CLASS}
       onClick={() => {
         close()
-        onToggle()
+        onOpen()
       }}
       type="button"
     >
-      <Icon decorative name="settings" size="xs" />
+      <Icon decorative name="tag" size="sm" />
       管理标签
     </button>
   )

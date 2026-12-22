@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PERMISSION } from '@/shared/auth'
 import { toast, Toaster } from '@/shared/ui/toast'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { loginAs, mockAuthUser, mockGovernor } from '@/testing/mocks/handlers'
 import { mockTagId } from '@/testing/mocks/library-tags'
 import { resetMockReferences } from '@/testing/mocks/references'
@@ -18,14 +19,15 @@ function Harness() {
   const [scope, setScope] = useState(DEFAULT_REFERENCE_SCOPE)
   return (
     <>
-      <ReferencesRoute
-        myUserName="tester"
-        onReferenceChange={() => {}}
-        onScopeChange={setScope}
-        referenceId={null}
-        scope={scope}
-        tabs={null}
-      />
+      <TabsRoot value="references">
+        <ReferencesRoute
+          myUserName="tester"
+          onReferenceChange={() => {}}
+          onScopeChange={setScope}
+          referenceId={null}
+          scope={scope}
+        />
+      </TabsRoot>
       <Toaster />
     </>
   )

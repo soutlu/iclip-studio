@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { mockLibraryVideos } from '@/testing/mocks/library'
 import { server } from '@/testing/mocks/server'
@@ -40,19 +41,20 @@ function Harness({
   const [scope, setScope] = useState(DEFAULT_LIBRARY_SCOPE)
   const [videoId, setVideoId] = useState(initialVideo)
   return (
-    <LibraryRoute
-      myUserName="tester"
-      onScopeChange={(n) => {
-        onScope?.(n)
-        setScope(n)
-        setVideoId(null)
-      }}
-      onVideoChange={setVideoId}
-      scope={scope}
-      shareLinkOf={(id) => `https://iclip.test/library?video=${id}`}
-      tabs={null}
-      videoId={videoId}
-    />
+    <TabsRoot value="videos">
+      <LibraryRoute
+        myUserName="tester"
+        onScopeChange={(n) => {
+          onScope?.(n)
+          setScope(n)
+          setVideoId(null)
+        }}
+        onVideoChange={setVideoId}
+        scope={scope}
+        shareLinkOf={(id) => `https://iclip.test/library?video=${id}`}
+        videoId={videoId}
+      />
+    </TabsRoot>
   )
 }
 
@@ -171,14 +173,26 @@ describe('LibraryRoute', () => {
     const user = userEvent.setup()
     const { router } = await renderWithProviders(<Harness />)
 
-    await user.click(btn('故事板：4 镜，0:06', await card(SKATE)))
-    await user.click(btn('镜头 3，1.9 秒起，打开详情', await dlg('故事板')))
-    const viewer = await dlg(SKATE)
+    // 搜索命中的卡片给出那一句，点开从那一镜播起
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索脚本' }), {
+      target: { value: '竖抱' },
+    })
+    const hit = await screen.findByText('竖抱', { selector: 'mark' })
+    expect(hit.parentElement).toHaveTextContent('0:01硬切，近景。她把滑板竖抱在身前。')
+    const hitPlayer = playerIn(await openCard(user, SKATE), SKATE)
+    fireEvent.loadedMetadata(hitPlayer)
+    expect(hitPlayer.currentTime).toBeCloseTo(1.95)
+    await user.keyboard('{Escape}')
+    await user.click(btn('清空搜索'))
+
+    await card('跑鞋手持展示')
+    const viewer = await openCard(user, SKATE)
     const player = playerIn(viewer, SKATE)
     Object.defineProperty(player, 'duration', { configurable: true, value: 6 })
     fireEvent.loadedMetadata(player)
-    expect(player.currentTime).toBeCloseTo(1.95)
+    expect(player.currentTime).toBe(0)
 
+    player.currentTime = 2
     act(() => btn('播放', viewer).focus())
     await user.keyboard('{ArrowRight}')
     expect(player.currentTime).toBe(6)

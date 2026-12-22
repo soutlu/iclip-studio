@@ -43,6 +43,8 @@ type Mode = 'view' | 'edit'
 type ReferenceViewerProps = {
   referenceId: string
   listed: ReferenceItem | undefined
+  /** 原片从哪一秒播起；不指定时是 null。 */
+  startAt: number | null
   tags: TagIndex
   onClose: () => void
   onAuthor: (userName: string) => void
@@ -52,6 +54,7 @@ type ReferenceViewerProps = {
 export function ReferenceViewer({
   referenceId,
   listed,
+  startAt,
   tags,
   onClose,
   onAuthor,
@@ -87,6 +90,7 @@ export function ReferenceViewer({
           onModeChange={setMode}
           onRefresh={() => void detail.refetch()}
           reference={reference}
+          startAt={startAt}
           tags={tags}
         />
       )}
@@ -97,6 +101,7 @@ export function ReferenceViewer({
 type ViewerBodyProps = {
   reference: ReferenceItem
   detail: ReferenceDetail | undefined
+  startAt: number | null
   tags: TagIndex
   mode: Mode
   onModeChange: (mode: Mode) => void
@@ -110,6 +115,7 @@ type Preview = { media: LightboxMedia; player: 'original' | 'test' }
 function ViewerBody({
   reference,
   detail,
+  startAt,
   tags,
   mode,
   onModeChange,
@@ -119,6 +125,7 @@ function ViewerBody({
 }: ViewerBodyProps) {
   const navigate = useNavigate()
   const playerRef = useRef<HTMLVideoElement>(null)
+  const pendingStartRef = useRef(startAt)
   const testPlayerRef = useRef<HTMLVideoElement>(null)
   const [measuredRatio, setMeasuredRatio] = useState<number | null>(null)
   const ratio = measuredRatio ?? PLACEHOLDER_VIDEO_RATIO
@@ -261,6 +268,9 @@ function ViewerBody({
                     const { videoWidth, videoHeight } = event.currentTarget
                     if (videoWidth > 0 && videoHeight > 0)
                       setMeasuredRatio(videoWidth / videoHeight)
+                    const at = pendingStartRef.current
+                    pendingStartRef.current = null
+                    if (at !== null) event.currentTarget.currentTime = at
                   }}
                   poster={poster}
                   ref={playerRef}

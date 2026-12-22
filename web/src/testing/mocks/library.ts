@@ -288,13 +288,18 @@ const matches = (video: LibraryVideo, query: URLSearchParams): boolean => {
   const until = query.get('until')
   const q = query.get('q')?.toLowerCase()
   const at = Date.parse(video.face.finishedAt)
+  // 演示的提示词是缩写，真实的提示词里带着逐镜描述
+  const promptText = [
+    video.take.prompt,
+    ...(video.take.script?.timeline.map((cut) => cut.prompt) ?? []),
+  ].join('\n')
   return (
     (userName === null || video.userName === userName) &&
     (orientation === null || orientationOf(video) === orientation) &&
     (since === null || at >= Date.parse(since)) &&
     (until === null || at < Date.parse(until)) &&
     (q === undefined ||
-      video.take.prompt.toLowerCase().includes(q) ||
+      promptText.toLowerCase().includes(q) ||
       (video.title ?? '').toLowerCase().includes(q))
   )
 }

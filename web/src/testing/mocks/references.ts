@@ -69,6 +69,23 @@ const DEMO_DOCUMENT = `# 出场元素
 先给人，再给脚。前半段慢，换到脚部特写后切得快。
 `
 
+const DEMO_SHOTS: Reference['shots'] = [
+  {
+    end: 2.4,
+    frameAt: 0.4,
+    picture:
+      '金色短发女生站在涂鸦墙前，右手扶着竖起的滑板，左手插在裤兜里。她把滑板往身前一放，抬头看向镜头。',
+    start: 0,
+  },
+  {
+    end: 6.8,
+    frameAt: 2.9,
+    picture:
+      '她的右脚踩上滑板，厚底毛口拖鞋正对镜头，鞋口的卷毛被风吹得轻轻抖动。她用脚尖把滑板往前推了半圈。',
+    start: 2.4,
+  },
+]
+
 const LONG_DOCUMENT = `${DEMO_DOCUMENT}
 ## 备注
 
@@ -89,7 +106,7 @@ const TAG_SETTLE_MS = 2500
 
 const TEST_SETTLE_MS = 5000
 
-type Row = Reference & {
+type Row = Omit<Reference, 'shots'> & {
   removed: boolean
   contentKey: string | null
   queuedAt: number | null
@@ -305,12 +322,18 @@ const publicOf = (row: Row, viewer: string): Reference => {
     testQueuedAt: _testQueuedAt,
     ...reference
   } = row
-  return { ...reference, canEdit: row.userName === viewer, tagIds: [...row.tagIds] }
+  return {
+    ...reference,
+    canEdit: row.userName === viewer,
+    shots: row.document?.startsWith(DEMO_DOCUMENT) ? DEMO_SHOTS : [],
+    tagIds: [...row.tagIds],
+  }
 }
 
 const find = (id: unknown) => live().find((row) => row.id === id)
 
-export const mockReferenceTagSets = (): string[][] => live().map((row) => row.tagIds)
+export const mockTaggedReferences = () =>
+  live().map(({ tagIds, videoUrl }) => ({ tagIds, videoUrl }))
 
 export const forgetMockReferenceTags = (ids: ReadonlySet<string>) => {
   for (const row of rows) row.tagIds = row.tagIds.filter((id) => !ids.has(id))

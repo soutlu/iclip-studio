@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
 import { stubScrollViewport } from '@/testing/scroll-viewport'
@@ -42,14 +43,15 @@ function Harness() {
   const [scope, setScope] = useState(DEFAULT_WHOLE_FILM_SCOPE)
   const [filmId, setFilmId] = useState<string | null>(null)
   return (
-    <HitCasesRoute
-      filmId={filmId}
-      myUserName="tester"
-      onFilmChange={setFilmId}
-      onScopeChange={setScope}
-      scope={scope}
-      tabs={null}
-    />
+    <TabsRoot value="hit-cases">
+      <HitCasesRoute
+        filmId={filmId}
+        myUserName="tester"
+        onFilmChange={setFilmId}
+        onScopeChange={setScope}
+        scope={scope}
+      />
+    </TabsRoot>
   )
 }
 
@@ -64,7 +66,8 @@ describe('HitCasesRoute', () => {
     const user = userEvent.setup()
     await renderWithProviders(<Harness />)
 
-    expect(await screen.findByText('播放达到账号平时的 5 倍后自动收录 · 共 4 条')).toBeVisible()
+    expect(await screen.findByText('共 4 条')).toBeVisible()
+    expect(screen.getByText('播放达到账号平时的 5 倍后自动收录')).toBeVisible()
     const cards = screen.getAllByRole('article')
     expect(
       cards.map((card) => [
@@ -101,7 +104,7 @@ describe('HitCasesRoute', () => {
     expect(await screen.findByText('暂无匹配的爆款素材，请更换关键词或清除筛选')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '时间：时间' }))
     await user.click(screen.getByRole('radio', { name: '近 7 天' }))
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索爆款素材' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索爆款素材' }), {
       target: { value: '凉鞋' },
     })
     await waitFor(() => expect(queries.at(-1)?.get('q')).toBe('凉鞋'))
