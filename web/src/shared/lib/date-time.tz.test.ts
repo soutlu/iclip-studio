@@ -3,6 +3,7 @@ import { COMPUTER_ZONES, simulateComputerZone } from '@/testing/computer-zone'
 import {
   businessToday,
   formatDateTime,
+  formatFullTime,
   formatLocalClock,
   formatShortTime,
   parseBusinessDate,
@@ -21,6 +22,7 @@ describe.each(COMPUTER_ZONES)('电脑时区 $zone', ({ offsetMinutes, zone }) =>
 
   it('同一时刻按电脑时区显示', () => {
     expect(formatDateTime(MOMENT)).toBe(SHOWN[zone].dateTime)
+    expect(formatFullTime(MOMENT)).toBe(`${SHOWN[zone].dateTime}:00`)
     expect(formatLocalClock(new Date(MOMENT))).toBe(SHOWN[zone].clock)
     // 两台电脑的「今天」都是各自的 12 月 17 日中午
     const noon = new Date(2026, 11, 17, 12)

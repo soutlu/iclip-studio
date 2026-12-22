@@ -1,9 +1,9 @@
 import { useId } from 'react'
 import { Icon } from '@/shared/icons'
+import { formatPreciseClock } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import { Input } from '@/shared/ui/field'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { captionClock } from './caption-edit'
 import type { CatalogVariable, ComponentCatalog } from './composition/catalog'
 import { itemNamed, type HostClip } from './composition/film'
 import { EmptyNote } from './empty-note'
@@ -189,7 +189,7 @@ export function ComponentTexts({
               type="button"
             >
               <span className="wf-text-name">{clip.label}</span>
-              <span className="wf-text-start">{captionClock(clip.start)}</span>
+              <span className="wf-text-start">{formatPreciseClock(clip.start / 1000)}</span>
             </button>
             {fields.map((field) => (
               <TextRow

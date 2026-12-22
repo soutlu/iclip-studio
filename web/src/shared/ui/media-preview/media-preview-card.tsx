@@ -8,13 +8,13 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/shared/icons'
+import { formatDuration } from '@/shared/lib/duration'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import {
   ellipsizeAttachmentName,
   formatAttachmentSize,
   formatDimensions,
-  formatDuration,
 } from './attachment-format'
 import { MediaCropper, type MediaPreviewCrop } from './media-cropper'
 import { MEDIA_KIND_ICON, type MediaDescriptor, mediaDisplayName } from './media-descriptor'

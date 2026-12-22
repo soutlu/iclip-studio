@@ -131,15 +131,6 @@ export const audioTraitsText = (audio: ReferenceAudio): string => {
   return parts.filter((part) => part !== null).join(' · ')
 }
 
-/** 时长：四舍五入到秒、至少 1 秒，「1:04」。 */
-export const audioDurationText = (ms: number) => clockText(Math.max(1, Math.round(ms / 1000)))
-
-/** 已放到的时刻：按整秒往下取，「0:01」。 */
-export const audioClockText = (ms: number) => clockText(Math.floor(Math.max(0, ms) / 1000))
-
-const clockText = (seconds: number) =>
-  `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`
-
 const joinOrNull = (parts: readonly (string | null)[]) => {
   const shown = parts.filter((part) => part !== null)
   return shown.length === 0 ? null : shown.join(' · ')

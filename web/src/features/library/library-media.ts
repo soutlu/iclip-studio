@@ -12,11 +12,6 @@ export const durationSecondsOf = (durationMs: number | null, take: LibraryTake):
   return take.script?.timeline.at(-1)?.end ?? null
 }
 
-export const formatClock = (seconds: number): string => {
-  const total = Math.max(1, Math.round(seconds))
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
-
 export const openingTextOf = (take: LibraryTake): string => {
   const text = take.script?.timeline[0]?.prompt ?? take.prompt
   return text.replace(/@Image\d+\s?/g, '').trim()

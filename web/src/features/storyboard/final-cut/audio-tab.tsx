@@ -11,13 +11,13 @@ import {
 import { ApiError, errorMessageOf } from '@/shared/api/client'
 import { MEDIA_AUDIO_ACCEPT, uploadMediaFile } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
+import { formatDuration } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import {
   AUDIO_KIND_LABELS,
   AudioCover,
   AuditionBuffering,
   AuditionButton,
-  audioDurationText,
   type AudioCoverTraits,
   type Audition,
 } from '@/shared/ui/audition'
@@ -603,7 +603,7 @@ function AudioRow({
         !ready || durationMs === null ? undefined : current ? (
           <RowClock audition={audition} durationMs={durationMs} />
         ) : (
-          <span className="wf-media-duration">{audioDurationText(durationMs)}</span>
+          <span className="wf-media-duration">{formatDuration(durationMs / 1000)}</span>
         )
       }
       actions={

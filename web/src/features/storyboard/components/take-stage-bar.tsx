@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { formatShortTime } from '@/shared/lib/date-time'
-import { formatDuration } from '@/shared/ui/media-preview'
+import { formatDuration } from '@/shared/lib/duration'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import { VideoDownload } from '@/shared/ui/video-download'
 import { qualityLabelOf, type FullHdAction, type Take, type TakeActions } from '../takes'

@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useTranscript } from '@/shared/transcript/use-transcript'
 import { Icon, type IconName } from '@/shared/icons'
+import { formatElapsed } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import { DisclosureBody } from './disclosure'
-import { durationLabel, runTurns, type RunCall, type RunStep, type RunTurn } from './run-steps'
+import { runTurns, type RunCall, type RunStep, type RunTurn } from './run-steps'
 import type { ToolOutcome } from './tool-display'
 
 const OUTCOME_LABELS: Partial<Record<ToolOutcome, string>> = {
@@ -168,7 +169,7 @@ function Tail({
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-body-sm text-on-surface-variant tabular-nums">
       {failed ? <Icon className="text-error" label="失败" name="failed" size="sm" /> : null}
-      {durationMs === undefined ? null : durationLabel(durationMs)}
+      {durationMs === undefined ? null : (formatElapsed(durationMs) ?? '不到 1 秒')}
     </span>
   )
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { audio, caption as captionClip, host, video } from '@/testing/final-cut'
 import {
-  captionClock,
   captionsFocus,
   captionsFollowing,
   captionsInOrder,
@@ -20,8 +19,8 @@ import { spanPieces } from './materials'
 const caption = (id: string, start: number, duration: number) => ({ id, start, duration })
 const said = (startMs: number, endMs: number, text = '一句话') => ({ startMs, endMs, text })
 
-describe('字幕落点、时钟与排序', () => {
-  it('captionSpot 按 2 秒默认长度、贴近截短、重叠/过窄拒放，并格式化时钟与排序', () => {
+describe('字幕落点与排序', () => {
+  it('captionSpot 按 2 秒默认长度、贴近截短、重叠/过窄拒放，并按开始时间排序', () => {
     expect(captionSpot([], 1500)).toEqual({ start: 1500, duration: 2000 })
     expect(captionSpot([caption('a', 0, 1000), caption('b', 5000, 1000)], 1000)).toEqual({
       start: 1000,
@@ -34,12 +33,6 @@ describe('字幕落点、时钟与排序', () => {
     expect(captionSpot([caption('b', 1050, 1000)], 1000)).toEqual({ refusal: 'tight' })
     expect(captionSpot([caption('b', 1100, 1000)], 1000)).toEqual({ start: 1000, duration: 100 })
 
-    expect([0, 1500, 61_005, 600_000].map(captionClock)).toEqual([
-      '00:00.00',
-      '00:01.50',
-      '01:01.01',
-      '10:00.00',
-    ])
     expect(
       captionsInOrder([caption('c', 3000, 1), caption('b', 0, 1), caption('a', 0, 1)]).map(
         (each) => each.id,

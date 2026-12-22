@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useTranscript } from '@/shared/transcript/use-transcript'
 import type { TranscriptTurn } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
+import { formatElapsed } from '@/shared/lib/duration'
 import { Button } from '@/shared/ui/button'
 import { Tag } from '@/shared/ui/tag'
 import type { ArtifactRendererProps } from '@/shared/workbench'
@@ -18,14 +19,6 @@ const STATUS = {
   queued: { label: '排队中', variant: 'soft' },
   running: { label: '进行中', variant: 'running' },
 } as const
-
-const duration = (ms: number | undefined): string | undefined => {
-  if (ms === undefined) return undefined
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 1) return undefined
-  if (seconds < 60) return `${seconds} 秒`
-  return `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`
-}
 
 export function SubAgentPanel({ artifact, conversationId }: ArtifactRendererProps) {
   const source = artifact.source.kind === 'frame' ? artifact.source : undefined
@@ -55,7 +48,7 @@ function SubAgentStream({ agentId, agentName, conversationId }: SubAgentStreamPr
   const latest = turns.at(-1)
   const state = view.activity === 'turn' ? 'running' : latest?.state
   const status = state === undefined ? undefined : STATUS[state]
-  const elapsed = duration(latest?.durationMs)
+  const elapsed = latest?.durationMs === undefined ? null : formatElapsed(latest.durationMs)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -63,7 +56,7 @@ function SubAgentStream({ agentId, agentName, conversationId }: SubAgentStreamPr
         <Icon className="shrink-0 text-chat-muted-text" decorative name="agent" size="sm" />
         <span className="truncate text-body font-medium text-on-surface">{agentName}</span>
         {status === undefined ? null : <Tag variant={status.variant}>{status.label}</Tag>}
-        {elapsed === undefined ? null : (
+        {elapsed === null ? null : (
           <span className="text-body-sm text-chat-muted-text">{elapsed}</span>
         )}
       </div>

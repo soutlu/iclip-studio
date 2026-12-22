@@ -4,6 +4,7 @@ import type {
   TranscriptInteraction,
   TranscriptStep,
 } from '@/shared/transcript/vendor'
+import { formatElapsed } from '@/shared/lib/duration'
 import { toolCard, toolMedia, toolOutcome } from './tool-display'
 
 export type TurnEntry = {
@@ -78,18 +79,6 @@ export const groupActivityCards = (nodes: readonly ActivityNode[]): TurnBlock[] 
   return out
 }
 
-export const formatActivityDuration = (ms: number): string => {
-  if (ms < 1000) return ''
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  const restSeconds = seconds % 60
-  if (minutes < 60) return restSeconds === 0 ? `${minutes}m` : `${minutes}m${restSeconds}s`
-  const hours = Math.floor(minutes / 60)
-  const restMinutes = minutes % 60
-  return restMinutes === 0 ? `${hours}h` : `${hours}h${restMinutes}m`
-}
-
 type ToolFrame = ToolCallFrame
 type Interactions = ReadonlyMap<string, TranscriptInteraction>
 
@@ -160,8 +149,8 @@ export const summarizeDone = (
 ): SummaryClause[] => {
   const tools = items.flatMap((entry) => (entry.frame.kind === 'tool' ? [entry.frame] : []))
   const clauses = aggregate(tools, false, interactions)
-  const duration = durationMs === undefined ? '' : formatActivityDuration(durationMs)
-  if (duration !== '') clauses.push({ pinned: true, text: duration, tone: 'faint' })
+  const duration = durationMs === undefined ? null : formatElapsed(durationMs)
+  if (duration !== null) clauses.push({ pinned: true, text: duration, tone: 'faint' })
   return clauses
 }
 
@@ -190,8 +179,8 @@ export const summarizeRunning = (
   clauses.push(
     ...aggregate(done, true, interactions).map((clause) => ({ ...clause, tone: 'faint' as const })),
   )
-  const elapsed = elapsedMs === undefined ? '' : formatActivityDuration(elapsedMs)
-  if (elapsed !== '') clauses.push({ pinned: true, text: elapsed, tone: 'faint' })
+  const elapsed = elapsedMs === undefined ? null : formatElapsed(elapsedMs)
+  if (elapsed !== null) clauses.push({ pinned: true, text: elapsed, tone: 'faint' })
   return clauses
 }
 

@@ -101,9 +101,3 @@ export const runTurns = (
       spanMs(turn.startedAt, turn.endedAt),
     ),
   )
-
-export const durationLabel = (ms: number): string => {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`
-  const seconds = Math.round(ms / 1000)
-  return `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`
-}

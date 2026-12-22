@@ -10,6 +10,7 @@ import {
   type Ref,
   type VideoHTMLAttributes,
 } from 'react'
+import { formatClock, formatDuration } from '@/shared/lib/duration'
 import { sameSpans, spansOf, type TimeSpan } from '@/shared/lib/time-spans'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
@@ -60,11 +61,6 @@ const INITIAL: Playback = {
   waiting: false,
   failed: false,
   buffered: [],
-}
-
-const formatClock = (seconds: number) => {
-  const total = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 const startsOnLoad = (video: HTMLVideoElement) => video.autoplay && video.played.length === 0
@@ -346,11 +342,11 @@ export function VideoPlayer({
               </Slider.Track>
               <Slider.Thumb
                 aria-label="播放进度"
-                aria-valuetext={`${formatClock(time)} / ${formatClock(duration)}`}
+                aria-valuetext={`${formatClock(time)} / ${formatDuration(duration)}`}
                 className="video-player-thumb"
               />
             </Slider.Root>
-            <span className="video-player-time video-player-total">{formatClock(duration)}</span>
+            <span className="video-player-time video-player-total">{formatDuration(duration)}</span>
             {onExpand === undefined ? null : (
               <IconButton
                 className={BAR_BUTTON}

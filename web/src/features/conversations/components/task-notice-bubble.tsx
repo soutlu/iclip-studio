@@ -1,19 +1,16 @@
 import type { TranscriptTask } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
-import { formatActivityDuration } from './activity-group'
+import { formatElapsed } from '@/shared/lib/duration'
 
 type TaskNoticeBubbleProps = {
   text: string
   task: TranscriptTask | undefined
 }
 
-const durationOf = (task: TranscriptTask | undefined): string | undefined => {
-  if (task?.startedAt === undefined || task.endedAt === undefined) return undefined
-  const ms = Date.parse(task.endedAt) - Date.parse(task.startedAt)
-  if (Number.isNaN(ms)) return undefined
-  const text = formatActivityDuration(Math.max(0, ms))
-  return text === '' ? undefined : text
-}
+const durationOf = (task: TranscriptTask | undefined): string | null =>
+  task?.startedAt === undefined || task.endedAt === undefined
+    ? null
+    : formatElapsed(Date.parse(task.endedAt) - Date.parse(task.startedAt))
 
 export function TaskNoticeBubble({ task, text }: TaskNoticeBubbleProps) {
   const duration = durationOf(task)
@@ -29,7 +26,7 @@ export function TaskNoticeBubble({ task, text }: TaskNoticeBubbleProps) {
         {icon === null ? null : <span className="flex h-5 shrink-0 items-center">{icon}</span>}
         <div className="flex min-w-0 flex-col">
           <p className="text-body leading-5 break-words text-chat-secondary-text">{text}</p>
-          {duration === undefined ? null : (
+          {duration === null ? null : (
             <p className="text-body-sm text-chat-muted-text tabular-nums">{duration}</p>
           )}
         </div>

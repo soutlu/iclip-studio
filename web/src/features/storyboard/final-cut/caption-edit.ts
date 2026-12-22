@@ -41,14 +41,6 @@ export function captionSpot(
   return duration < MIN_CLIP_MS ? { refusal: 'tight' } : { start, duration }
 }
 
-/** 字幕列表里写的时间：分:秒，秒带两位小数（`00:01.50`）。 */
-export const captionClock = (ms: number): string => {
-  const hundredths = Math.round(Math.max(0, ms) / 10)
-  const minutes = Math.floor(hundredths / 6000)
-  const seconds = ((hundredths % 6000) / 100).toFixed(2).padStart(5, '0')
-  return `${String(minutes).padStart(2, '0')}:${seconds}`
-}
-
 /** 字幕按开始时间排，一样时按编号。 */
 export const captionsInOrder = <T extends Pick<CaptionClip, 'id' | 'start'>>(
   captions: readonly T[],
