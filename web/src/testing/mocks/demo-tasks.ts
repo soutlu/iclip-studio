@@ -237,20 +237,22 @@ const DEMO_TASKS: readonly DemoTask[] = [
     fields: { platform: 'TikTok', country: 'CA', durationSeconds: 15 },
     versions: [{ video: { ext: '.mp4', seconds: 15, mb: 36.4 }, outcome: 'accepted' }],
   },
+  // 已认领、还没开始制作，下单人可以撤回或删除
   {
-    status: 'withdrawn',
+    status: 'producing',
     creator: 'me',
+    producer: '周宁',
     products: [{ styleNo: 'SDKB2307W', color: 'Black' }],
     due: 2,
-    description: '靴款雪地实拍，因档期取消。',
+    description: '靴款雪地实拍。',
     fields: { productionMethod: 'live', country: 'JP' },
   },
   {
-    status: 'withdrawn',
+    status: 'submitted',
     creator: '孙悦',
     products: [{ styleNo: 'SDPU26016W', color: 'White', image: loafersImage }],
     due: 6,
-    description: '大促预热素材，活动取消后撤回。',
+    description: '大促预热素材。',
     fields: { businessLine: 'jf', deliveryType: 'raw_footage', platform: '官网' },
   },
   {
@@ -434,14 +436,13 @@ export function seedDemoTasks(conversations: readonly MockConversation[]) {
 
     submitMockTask(task, createdAt)
     const later = (hours: number) => new Date(createdAt.getTime() + hours * 3600_000).toISOString()
-    if (demo.status === 'withdrawn') {
-      Object.assign(task, { status: 'withdrawn', updatedAt: later(2), withdrawnAt: later(2) })
-    }
     if (demo.producer !== undefined) {
       const producer = mockTaskUser(accountOf(demo.producer))
+      const started = demo.conversations !== undefined || demo.versions !== undefined
       Object.assign(task, {
         claimedAt: later(3),
         producer,
+        startedAt: started ? later(4) : null,
         status: 'producing',
         updatedAt: later(3),
       })

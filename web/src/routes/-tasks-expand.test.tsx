@@ -158,27 +158,28 @@ describe('需求单在列表里展开', () => {
     expect(row(await listShown(), '单 A')).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('删除草稿后收起，不再读这张单，也不提示不存在', async () => {
+  it.each([
+    ['草稿', { producer: null, status: 'draft' as const }, { view: 'drafts' }],
+    ['需求', { producer: mockTaskUser(mockGovernor) }, {}],
+  ])('删除%s后收起，不再读这张单，也不提示不存在', async (kind, overrides, search) => {
     seed()
-    const draft = addMockTask('', {
-      creator: mockTaskUser(mockAuthUser),
-      producer: null,
-      status: 'draft',
-    })
+    const task = addMockTask('', { creator: mockTaskUser(mockAuthUser), ...overrides })
     const sent: string[] = []
     server.events.on('request:start', ({ request }) => {
       sent.push(`${request.method} ${new URL(request.url).pathname}`)
     })
-    const { router, user } = await renderAt(`/tasks?view=drafts&task=${draft.id}`)
-    await user.click(within(await findPanel()).getByRole('button', { name: '删除草稿' }))
-    const dialog = await screen.findByRole('dialog', { name: '删除草稿？' })
+    const { router, user } = await renderAt(
+      `/tasks?${new URLSearchParams({ ...search, task: task.id }).toString()}`,
+    )
+    await user.click(within(await findPanel()).getByRole('button', { name: `删除${kind}` }))
+    const dialog = await screen.findByRole('dialog', { name: `删除${kind}？` })
     await user.click(within(dialog).getByRole('button', { name: '删除' }))
-    await waitFor(() => expect(router.state.location.search).toEqual({ view: 'drafts' }))
-    expect(await screen.findByText('已删除草稿')).toBeVisible()
+    await waitFor(() => expect(router.state.location.search).toEqual(search))
+    expect(await screen.findByText(`已删除${kind}`)).toBeVisible()
     expect(screen.queryByRole('region', PANEL)).toBeNull()
     expect(screen.queryByText('需求单不存在或无权查看')).toBeNull()
-    const path = `/api/tasks/${draft.id}`
-    const deleted = sent.indexOf(`DELETE ${path}`)
+    const path = `/api/tasks/${task.id}`
+    const deleted = sent.indexOf('POST /api/tasks/delete')
     expect(deleted).toBeGreaterThan(-1)
     expect(sent.slice(deleted + 1)).not.toContain(`GET ${path}`)
   })

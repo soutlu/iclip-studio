@@ -38,7 +38,7 @@ import { referenceAudioHandlers } from './reference-audios'
 import { forgetMockReferenceTags, mockReferenceTagSets, referenceHandlers } from './references'
 import { skillHandlers } from './skills'
 import { publicationHandlers } from './publications'
-import { mockAttachError, taskHandlers } from './task-handlers'
+import { mockStartTask, taskHandlers } from './task-handlers'
 import { addMockTask, mockTasks, resetMockTasks } from './tasks'
 import { transcriptHandlers } from './transcript'
 import { resetMockUploads, uploadHandlers } from './uploads'
@@ -307,7 +307,7 @@ export const handlers = [
       return HttpResponse.json({ detail: '没有这段对话' }, { status: 404 })
     }
     if (existing) return HttpResponse.json({ conversation: existing })
-    const refused = body.taskId ? mockAttachError(body.taskId, activeUserId()) : null
+    const refused = body.taskId ? mockStartTask(body.taskId, activeUserId()) : null
     if (refused !== null) return refused
     const conversation = addMockConversation(body.title ?? '新对话', undefined, activeUserId())
     if (body.id) conversation.id = body.id
@@ -349,7 +349,7 @@ export const handlers = [
     if (!conversation) return HttpResponse.json({ detail: '没有这段对话' }, { status: 404 })
     const body = (await request.json()) as { taskId: string | null }
     // 摘掉始终允许
-    const refused = body.taskId === null ? null : mockAttachError(body.taskId, activeUserId())
+    const refused = body.taskId === null ? null : mockStartTask(body.taskId, activeUserId())
     if (refused !== null) return refused
     Object.assign(conversation, { taskId: body.taskId, updatedAt: new Date().toISOString() })
     return HttpResponse.json({ conversation })

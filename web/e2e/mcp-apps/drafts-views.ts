@@ -145,8 +145,8 @@ export const draftStore = (all: Draft[]) => {
           })),
         })
       }
-      case 'delete_video_task_draft':
-        items.delete(args['number'] as number)
+      case 'delete_video_tasks':
+        for (const number of args['numbers'] as number[]) items.delete(number)
         return null
       default:
         return null

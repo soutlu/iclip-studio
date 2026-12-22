@@ -103,7 +103,7 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
         queued = await task_api.submitted(alice)
         in_progress = await task_api.producing(alice, bob)
         done = await task_api.delivered(alice, bob)
-        withdrawn = await task_api.act(alice, (await task_api.submitted(alice))["id"], "withdraw")
+        await task_api.withdraw(alice, (await task_api.submitted(alice))["id"])
         # alice 认领了 bob 的单：她是制作人但不是下单人，不在她的列表里
         await task_api.act(alice, (await task_api.submitted(bob))["id"], "claim")
 
@@ -141,21 +141,20 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
             )
             assert listed["account"] == "张三"
             assert listed["next_cursor"] is None
-            # 草稿不在列表里
+            # 草稿不在列表里，撤回的单也是草稿
             rows: list[tuple[Any, ...]] = [
                 (task["number"], task["status"], task["stage_label"], task["version"])
                 for task in listed["tasks"]
             ]
             assert rows == [
-                (withdrawn["number"], "withdrawn", "已撤回", None),
                 (done["number"], "delivered", "待验收", 1),
-                (in_progress["number"], "producing", "进行中", None),
+                (in_progress["number"], "producing", "已认领", None),
                 (queued["number"], "submitted", "待认领", None),
             ]
             newest = listed["tasks"][0]
             assert (newest["title"], newest["deadline"]) == (
-                withdrawn["title"],
-                withdrawn["deadline"],
+                done["title"],
+                done["deadline"],
             )
 
         refresh = {"grant_type": "refresh_token", "client_id": granted["client_id"]}

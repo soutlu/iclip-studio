@@ -12680,6 +12680,113 @@
         "title": "TakeOut",
         "type": "object"
       },
+      "TaskBatchIn": {
+        "additionalProperties": false,
+        "description": "要一起撤回或删除的需求单 id，1～``MAX_BATCH`` 个不重复。",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "TaskBatchIn",
+        "type": "object"
+      },
+      "TaskBatchOut": {
+        "additionalProperties": false,
+        "description": "一起处理的需求单，按传入顺序。",
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "TaskBatchOut",
+        "type": "object"
+      },
+      "TaskBatchProblemOut": {
+        "additionalProperties": false,
+        "description": "一批里通不过的一张。``number`` 为空表示这张单不存在或看不到。",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "message"
+        ],
+        "title": "TaskBatchProblemOut",
+        "type": "object"
+      },
+      "TaskBatchRefusedOut": {
+        "additionalProperties": false,
+        "description": "整批没有执行时的答复；请求格式不对时只有 ``detail``。",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "problems": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TaskBatchProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "TaskBatchRefusedOut",
+        "type": "object"
+      },
       "TaskBrandOptionOut": {
         "additionalProperties": false,
         "properties": {
@@ -13203,8 +13310,7 @@
               "delivered",
               "accepted",
               "changes_requested",
-              "delivery_withdrawn",
-              "withdrawn"
+              "delivery_withdrawn"
             ],
             "title": "Kind",
             "type": "string"
@@ -13332,7 +13438,7 @@
       },
       "TaskOut": {
         "additionalProperties": false,
-        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为\n``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为\n``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与\n待验收是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。\n\n``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存\n完成后，这里就是我们存储里的视频地址。",
+        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，还没开始制作为 ``claimed``，版本号最大的一版被提\n修改意见为 ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；\n``status`` 为 ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前\n处理人：草稿与待验收是下单人，进行中（含已认领、待修改、待重交）是制作人，待认领、已验收、已发布为空。\n\n``startedAt`` 是开始制作的时刻，即第一次关联对话或交付；有值的单不能撤回或删除，放弃认领后仍保留。\n\n``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存\n完成后，这里就是我们存储里的视频地址。",
         "properties": {
           "businessLine": {
             "anyOf": [
@@ -13498,16 +13604,28 @@
             "enum": [
               "draft",
               "submitted",
+              "claimed",
               "producing",
               "changes_requested",
               "delivery_withdrawn",
               "delivered",
               "accepted",
-              "published",
-              "withdrawn"
+              "published"
             ],
             "title": "Stage",
             "type": "string"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
           },
           "status": {
             "enum": [
@@ -13515,8 +13633,7 @@
               "submitted",
               "producing",
               "delivered",
-              "accepted",
-              "withdrawn"
+              "accepted"
             ],
             "title": "Status",
             "type": "string"
@@ -13548,18 +13665,6 @@
             "format": "date-time",
             "title": "Updatedat",
             "type": "string"
-          },
-          "withdrawnAt": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Withdrawnat"
           }
         },
         "required": [
@@ -13587,7 +13692,7 @@
           "updatedAt",
           "submittedAt",
           "claimedAt",
-          "withdrawnAt",
+          "startedAt",
           "events"
         ],
         "title": "TaskOut",
@@ -13961,13 +14066,13 @@
           "stage": {
             "enum": [
               "submitted",
+              "claimed",
               "producing",
               "changes_requested",
               "delivery_withdrawn",
               "delivered",
               "accepted",
-              "published",
-              "withdrawn"
+              "published"
             ],
             "title": "Stage",
             "type": "string"
@@ -29361,7 +29466,7 @@
     },
     "/tasks": {
       "get": {
-        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的待验收；``published`` 是\n已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项\n之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），\n``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，\n或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，\n不能与其他参数同时用。",
+        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``published`` 是\n已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项\n之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），\n``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，\n或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，\n不能与其他参数同时用。",
         "operationId": "list_tasks_tasks_get",
         "parameters": [
           {
@@ -29460,13 +29565,13 @@
                   "items": {
                     "enum": [
                       "submitted",
+                      "claimed",
                       "producing",
                       "changes_requested",
                       "delivery_withdrawn",
                       "delivered",
                       "accepted",
-                      "published",
-                      "withdrawn"
+                      "published"
                     ],
                     "type": "string"
                   },
@@ -29490,8 +29595,7 @@
                     "submitted",
                     "producing",
                     "delivered",
-                    "accepted",
-                    "withdrawn"
+                    "accepted"
                   ],
                   "type": "string"
                 },
@@ -29723,6 +29827,53 @@
         ]
       }
     },
+    "/tasks/delete": {
+      "post": {
+        "description": "下单人删除自己的草稿与还没开始制作的需求单，无法恢复。整批成功或整批不动，报错同撤回。",
+        "operationId": "delete_tasks_tasks_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskBatchRefusedOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Delete Tasks",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/tasks/filter-options": {
       "get": {
         "description": "该范围内的品牌（按名称）、CT（按编码）、下单人（按名字）与八种细分状态，各带单数。\n\n``q``、``stage``、``brandId``、``ctCode``、``requester`` 的含义与列表相同。每一项的 ``count`` 不套用\n本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。",
@@ -29818,13 +29969,13 @@
                   "items": {
                     "enum": [
                       "submitted",
+                      "claimed",
                       "producing",
                       "changes_requested",
                       "delivery_withdrawn",
                       "delivered",
                       "accepted",
-                      "published",
-                      "withdrawn"
+                      "published"
                     ],
                     "type": "string"
                   },
@@ -29894,35 +30045,40 @@
         ]
       }
     },
-    "/tasks/{task_id}": {
-      "delete": {
-        "description": "下单人删除自己的草稿。",
-        "operationId": "delete_task_tasks__task_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "task_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Task Id",
-              "type": "string"
+    "/tasks/withdraw": {
+      "post": {
+        "description": "下单人把还没开始制作的需求单撤回为草稿：编号不变，标题与制作人清空，改完可以重新提交。\n\n关联过对话或交付过的单已开始制作，不能撤回，放弃认领后也一样。整批成功或整批不动。只给一张时按这一张\n答 404、403 或 409；给多张而有通不过的答 422（``code`` 为 ``task_batch_refused``），``problems`` 按\n传入顺序逐张列出。",
+        "operationId": "withdraw_tasks_tasks_withdraw_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskBatchIn"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskBatchOut"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/TaskBatchRefusedOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [
@@ -29937,11 +30093,13 @@
             ]
           }
         ],
-        "summary": "Delete Task",
+        "summary": "Withdraw Tasks",
         "tags": [
           "tasks"
         ]
-      },
+      }
+    },
+    "/tasks/{task_id}": {
       "get": {
         "description": "别人的草稿按不存在答 404。",
         "operationId": "get_task_tasks__task_id__get",
@@ -30514,7 +30672,7 @@
     },
     "/tasks/{task_id}/unclaim": {
       "post": {
-        "description": "制作人放弃认领进行中的需求单：回到待认领，制作人与认领时间清空。\n已挂到该单的对话与生成记录保留，不解除关联。",
+        "description": "制作人放弃认领进行中的需求单：回到待认领，制作人与认领时间清空。\n已挂到该单的对话与生成记录保留，不解除关联；已开始制作的仍算开始过，下单人不能撤回或删除。",
         "operationId": "unclaim_task_tasks__task_id__unclaim_post",
         "parameters": [
           {
@@ -30563,62 +30721,6 @@
           }
         ],
         "summary": "Unclaim Task",
-        "tags": [
-          "tasks"
-        ]
-      }
-    },
-    "/tasks/{task_id}/withdraw": {
-      "post": {
-        "description": "下单人撤回一版都没交付过的待认领或进行中需求单，制作人保留。交付过的单（含被提修改意见、被撤回交付、\n放弃认领后回到待认领的）以及待验收、已验收的不能撤回，答 409。",
-        "operationId": "withdraw_task_tasks__task_id__withdraw_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "task_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Task Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskEnvelope"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "SessionCookie": [
-              "tasks:write"
-            ]
-          },
-          {
-            "BearerToken": [
-              "tasks:write"
-            ]
-          }
-        ],
-        "summary": "Withdraw Task",
         "tags": [
           "tasks"
         ]

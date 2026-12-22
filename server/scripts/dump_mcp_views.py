@@ -55,6 +55,7 @@ GENERATED_AT: Final = datetime(2026, 12, 18, 8, 0, tzinfo=UTC)
 CREATED_AT: Final = datetime(2026, 12, 15, 2, 30, tzinfo=UTC)
 SUBMITTED_AT: Final = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)
 CLAIMED_AT: Final = datetime(2026, 12, 15, 6, 0, tzinfo=UTC)
+STARTED_AT: Final = datetime(2026, 12, 15, 7, 0, tzinfo=UTC)
 DEADLINE: Final = date(2026, 12, 28)
 
 ME: Final = uuid.UUID(int=1)
@@ -145,7 +146,7 @@ _DRAFT: Final = Task(
     updated_at=CREATED_AT,
     submitted_at=None,
     claimed_at=None,
-    withdrawn_at=None,
+    started_at=None,
     published=False,
 )
 
@@ -187,13 +188,15 @@ def _submitted(number: int, **fields: Any) -> Task:
 
 
 def _claimed(number: int, status: str, **fields: Any) -> Task:
-    return _submitted(
-        number,
-        status=status,
-        producer_user_id=PRODUCER,
-        claimed_at=CLAIMED_AT,
-        **fields,
-    )
+    """一张有制作人的单，除非另给 ``started_at``，都已开始制作。"""
+
+    claimed: dict[str, Any] = {
+        "status": status,
+        "producer_user_id": PRODUCER,
+        "claimed_at": CLAIMED_AT,
+        "started_at": STARTED_AT,
+    }
+    return _submitted(number, **(claimed | fields))
 
 
 def drafts_sample() -> BaseModel:
@@ -323,7 +326,7 @@ def task_list_sample() -> BaseModel:
         _claimed(1108, "delivered", deliveries=(_delivery(1, video=_video(1108, 1)),)),
         _claimed(1107, "accepted", deliveries=(_delivery(1, outcome="accepted"),)),
         _claimed(1106, "accepted", deliveries=(_delivery(1, outcome="accepted"),), published=True),
-        _submitted(1105, status="withdrawn", withdrawn_at=CLAIMED_AT, platform=None),
+        _claimed(1105, "producing", started_at=None, platform=None),
         many_products,
     ]
     return task_list_view(

@@ -289,13 +289,13 @@
               "enum": [
                 "draft",
                 "submitted",
+                "claimed",
                 "producing",
                 "changes_requested",
                 "delivery_withdrawn",
                 "delivered",
                 "accepted",
-                "published",
-                "withdrawn"
+                "published"
               ],
               "title": "Stage",
               "type": "string"
@@ -312,8 +312,7 @@
                 "submitted",
                 "producing",
                 "delivered",
-                "accepted",
-                "withdrawn"
+                "accepted"
               ],
               "title": "Status",
               "type": "string"
@@ -911,13 +910,13 @@
           "enum": [
             "draft",
             "submitted",
+            "claimed",
             "producing",
             "changes_requested",
             "delivery_withdrawn",
             "delivered",
             "accepted",
-            "published",
-            "withdrawn"
+            "published"
           ],
           "title": "Stage",
           "type": "string"
@@ -934,8 +933,7 @@
             "submitted",
             "producing",
             "delivered",
-            "accepted",
-            "withdrawn"
+            "accepted"
           ],
           "title": "Status",
           "type": "string"
@@ -1045,14 +1043,13 @@
         },
         "status": {
           "default": "all",
-          "description": "按主状态筛选：all 全部，submitted 待认领，producing 进行中（含待修改、待重交），delivered 待验收，accepted 已验收（含已发布），withdrawn 已撤回。",
+          "description": "按主状态筛选：all 全部，submitted 待认领，producing 进行中（含已认领、制作中、待修改、待重交），delivered 待验收，accepted 已验收（含已发布）。",
           "enum": [
             "all",
             "submitted",
             "producing",
             "delivered",
-            "accepted",
-            "withdrawn"
+            "accepted"
           ],
           "title": "Status",
           "type": "string"
@@ -1214,13 +1211,13 @@
               "enum": [
                 "draft",
                 "submitted",
+                "claimed",
                 "producing",
                 "changes_requested",
                 "delivery_withdrawn",
                 "delivered",
                 "accepted",
-                "published",
-                "withdrawn"
+                "published"
               ],
               "title": "Stage",
               "type": "string"
@@ -1237,8 +1234,7 @@
                 "submitted",
                 "producing",
                 "delivered",
-                "accepted",
-                "withdrawn"
+                "accepted"
               ],
               "title": "Status",
               "type": "string"
@@ -1370,20 +1366,26 @@
   {
     "inputSchema": {
       "properties": {
-        "number": {
-          "description": "草稿编号，不带 # 的正整数。",
-          "minimum": 1,
-          "title": "Number",
-          "type": "integer"
+        "numbers": {
+          "description": "要删除的需求单或草稿编号，1～20 个不重复的正整数。",
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Numbers",
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
-        "number"
+        "numbers"
       ],
-      "title": "delete_video_task_draftArguments",
+      "title": "delete_video_tasksArguments",
       "type": "object"
     },
-    "name": "delete_video_task_draft",
+    "name": "delete_video_tasks",
     "outputSchema": {
       "properties": {
         "deleted": {
@@ -1391,17 +1393,20 @@
           "title": "Deleted",
           "type": "boolean"
         },
-        "number": {
-          "description": "需求单编号。",
-          "title": "Number",
-          "type": "integer"
+        "numbers": {
+          "description": "已删除的需求单编号。",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Numbers",
+          "type": "array"
         }
       },
       "required": [
-        "number",
+        "numbers",
         "deleted"
       ],
-      "title": "DraftDeleted",
+      "title": "TasksDeleted",
       "type": "object"
     }
   },
@@ -1895,6 +1900,84 @@
         "stage_label"
       ],
       "title": "DraftUpdated",
+      "type": "object"
+    }
+  },
+  {
+    "inputSchema": {
+      "properties": {
+        "numbers": {
+          "description": "要撤回的需求单编号，1～20 个不重复的正整数。",
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Numbers",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "numbers"
+      ],
+      "title": "withdraw_video_tasksArguments",
+      "type": "object"
+    },
+    "name": "withdraw_video_tasks",
+    "outputSchema": {
+      "$defs": {
+        "_DraftHead": {
+          "properties": {
+            "number": {
+              "description": "需求单编号。",
+              "title": "Number",
+              "type": "integer"
+            },
+            "stage": {
+              "const": "draft",
+              "description": "细分状态，表示当前的具体进度。",
+              "title": "Stage",
+              "type": "string"
+            },
+            "stage_label": {
+              "const": "草稿",
+              "description": "细分状态的中文名称，用于向用户展示。",
+              "title": "Stage Label",
+              "type": "string"
+            },
+            "status": {
+              "const": "draft",
+              "description": "主状态，用于筛选和业务判断。",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "number",
+            "status",
+            "stage",
+            "stage_label"
+          ],
+          "title": "_DraftHead",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "drafts": {
+          "description": "撤回后的草稿，编号与撤回前相同，按传入顺序返回。",
+          "items": {
+            "$ref": "#/$defs/_DraftHead"
+          },
+          "title": "Drafts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "drafts"
+      ],
+      "title": "TasksWithdrawn",
       "type": "object"
     }
   }

@@ -133,7 +133,7 @@ test('删除要原位确认第二步；成功后移除；同步上下文失败�
   await expect(item).toBeHidden()
   await expect(card.getByRole('button', { name: '提交 1 条需求' })).toBeVisible()
   const log = await hostLog(page)
-  expect(log.calls).toEqual([{ arguments: { number: 1204 }, name: 'delete_video_task_draft' }])
+  expect(log.calls).toEqual([{ arguments: { numbers: [1204] }, name: 'delete_video_tasks' }])
   expect(log.contexts).toEqual(['用户在卡片上完成了以下操作：\n#1204 已删除'])
 })
 
@@ -159,7 +159,7 @@ test('列表入口删除后按当前页重新读取，本页空了退回上一�
   await expect(card.getByText('20 张', { exact: true })).toHaveCount(0)
   await expect(card.getByText('已选 1 / 20')).toBeVisible()
   expect((await callsOf(page)).slice(1)).toEqual([
-    { arguments: { number: 1980 }, name: 'delete_video_task_draft' },
+    { arguments: { numbers: [1980] }, name: 'delete_video_tasks' },
     { arguments: { cursor: 'o20' }, name: 'app_get_video_task_drafts_view' },
     { arguments: {}, name: 'app_get_video_task_drafts_view' },
   ])

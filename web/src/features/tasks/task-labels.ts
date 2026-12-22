@@ -7,13 +7,13 @@ import type { Task, TaskScope, TaskSort, TaskStage } from './tasks.api'
 export const TASK_STAGE_LABELS = {
   draft: '草稿',
   submitted: '待认领',
-  producing: '进行中',
+  claimed: '已认领',
+  producing: '制作中',
   changes_requested: '待修改',
   delivery_withdrawn: '待重交',
   delivered: '待验收',
   accepted: '已验收',
   published: '已发布',
-  withdrawn: '已撤回',
 } satisfies Record<TaskStage, string>
 
 export const DELIVERY_TYPE_LABELS = {
@@ -44,7 +44,6 @@ const TASK_EVENT_LABELS = {
   accepted: '验收通过',
   changes_requested: '提出修改意见',
   delivery_withdrawn: '撤回交付',
-  withdrawn: '需求已撤回',
 } satisfies Record<TaskEvent['kind'], string>
 
 /** 一版交付的叫法，如「第 2 版」。 */

@@ -24,6 +24,7 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     TaskDetail,
     TaskItem,
     TaskSubmitted,
+    TasksWithdrawn,
 )
 from iclip.domains.tasks.public import (
     BusinessLine,
@@ -43,13 +44,13 @@ from iclip.domains.tasks.public import (
 _STAGE_LABELS: Final[Mapping[TaskStage, str]] = {
     "draft": "草稿",
     "submitted": "待认领",
-    "producing": "进行中",
+    "claimed": "已认领",
+    "producing": "制作中",
     "changes_requested": "待修改",
     "delivery_withdrawn": "待重交",
     "delivered": "待验收",
     "accepted": "已验收",
     "published": "已发布",
-    "withdrawn": "已撤回",
 }
 
 _PENDING_LABEL: Final = "待验收"
@@ -186,6 +187,10 @@ def draft_updated(task: Task, facts: Mapping[str, ProductFacts] | None) -> Draft
     if facts is None:
         return DraftUpdated(**head(task))
     return DraftUpdated(**head(task), products=products_out(task, facts))
+
+
+def tasks_withdrawn(tasks: Iterable[Task]) -> TasksWithdrawn:
+    return TasksWithdrawn.model_validate({"drafts": [head(task) for task in tasks]})
 
 
 def _style_nos(task: Task) -> list[str]:
@@ -352,5 +357,6 @@ __all__ = [
     "task_detail",
     "task_item",
     "task_submitted",
+    "tasks_withdrawn",
     "to_draft",
 ]

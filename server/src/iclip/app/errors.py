@@ -17,6 +17,7 @@ from iclip.common.errors import (
     ValidationFailed,
     validation_error_detail,
 )
+from iclip.domains.tasks.public import TaskBatchRefused
 from iclip.platform.runtime_api.client import AppRejected, RuntimeUnavailable
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -60,9 +61,18 @@ def install_error_handlers(app: FastAPI) -> None:
 def _install_domain_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
-        content: dict[str, str] = {"detail": str(exc) or type(exc).__name__}
+        content: dict[str, Any] = {"detail": str(exc) or type(exc).__name__}
         if exc.code is not None:
             content["code"] = exc.code
+        if isinstance(exc, TaskBatchRefused):
+            content["problems"] = [
+                {
+                    "id": str(problem.task_id),
+                    "number": problem.number,
+                    "message": str(problem.error),
+                }
+                for problem in exc.problems
+            ]
         return JSONResponse(status_code=status_code_for(exc), content=content)
 
     @app.exception_handler(RequestValidationError)

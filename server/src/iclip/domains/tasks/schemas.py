@@ -40,6 +40,8 @@ MIN_DURATION_SECONDS: Final = 3
 MAX_DURATION_SECONDS: Final = 50
 DEFAULT_COUNTRY: Final = "US"
 MAX_FEEDBACK_CHARS: Final = 2000
+MAX_BATCH: Final = 20
+"""一次批量起草、提交、撤回、删除或按编号查看的需求单张数上限。"""
 MAX_FILE_NAME_CHARS: Final = 255
 # 时长列是 integer
 MAX_DURATION_MS: Final = 2**31 - 1
@@ -49,18 +51,18 @@ TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries", "
 
 TaskSort = Literal["new", "old", "due"]
 
-ListedStatus = Literal["submitted", "producing", "delivered", "accepted", "withdrawn"]
+ListedStatus = Literal["submitted", "producing", "delivered", "accepted"]
 """列表按状态筛选时可选的状态；草稿只在「草稿箱」范围里出现。"""
 
 ListedStage = Literal[
     "submitted",
+    "claimed",
     "producing",
     "changes_requested",
     "delivery_withdrawn",
     "delivered",
     "accepted",
     "published",
-    "withdrawn",
 ]
 """列表按细分状态筛选时可选的值，顺序即筛选项里的顺序。"""
 
@@ -366,10 +368,12 @@ class TaskOut(CamelModel):
     ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
     是待验收的。
 
-    ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
-    ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
-    ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
-    待验收是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+    ``stage`` 是细分状态：``status`` 为 ``producing`` 时，还没开始制作为 ``claimed``，版本号最大的一版被提
+    修改意见为 ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；
+    ``status`` 为 ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前
+    处理人：草稿与待验收是下单人，进行中（含已认领、待修改、待重交）是制作人，待认领、已验收、已发布为空。
+
+    ``startedAt`` 是开始制作的时刻，即第一次关联对话或交付；有值的单不能撤回或删除，放弃认领后仍保留。
 
     ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
     完成后，这里就是我们存储里的视频地址。"""
@@ -398,12 +402,43 @@ class TaskOut(CamelModel):
     updated_at: datetime
     submitted_at: datetime | None
     claimed_at: datetime | None
-    withdrawn_at: datetime | None
+    started_at: datetime | None
     events: list[TaskEventOut]
 
 
 class TaskEnvelope(CamelModel):
     task: TaskOut
+
+
+class TaskBatchIn(CamelModel):
+    """要一起撤回或删除的需求单 id，1～``MAX_BATCH`` 个不重复。"""
+
+    ids: Annotated[
+        list[uuid.UUID],
+        Field(min_length=1, max_length=MAX_BATCH, json_schema_extra={"uniqueItems": True}),
+    ]
+
+
+class TaskBatchOut(CamelModel):
+    """一起处理的需求单，按传入顺序。"""
+
+    tasks: list[TaskOut]
+
+
+class TaskBatchProblemOut(CamelModel):
+    """一批里通不过的一张。``number`` 为空表示这张单不存在或看不到。"""
+
+    id: uuid.UUID
+    number: int | None
+    message: str
+
+
+class TaskBatchRefusedOut(CamelModel):
+    """整批没有执行时的答复；请求格式不对时只有 ``detail``。"""
+
+    detail: str
+    code: str | None = None
+    problems: list[TaskBatchProblemOut] = []
 
 
 class TaskListOut(CamelModel):
@@ -547,7 +582,7 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
         updated_at=task.updated_at,
         submitted_at=task.submitted_at,
         claimed_at=task.claimed_at,
-        withdrawn_at=task.withdrawn_at,
+        started_at=task.started_at,
         events=[
             TaskEventOut(
                 kind=event.kind,
@@ -563,6 +598,7 @@ def task_out(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> TaskOut:
 __all__ = [
     "DEFAULT_COUNTRY",
     "LISTED_STAGES",
+    "MAX_BATCH",
     "MAX_COLOR_CHARS",
     "MAX_DESCRIPTION_CHARS",
     "MAX_DURATION_MS",
@@ -576,6 +612,10 @@ __all__ = [
     "NOTHING_DELIVERED",
     "ListedStage",
     "ListedStatus",
+    "TaskBatchIn",
+    "TaskBatchOut",
+    "TaskBatchProblemOut",
+    "TaskBatchRefusedOut",
     "TaskBrandOptionOut",
     "TaskBrandOut",
     "TaskCountsOut",

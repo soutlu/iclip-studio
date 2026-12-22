@@ -26,6 +26,7 @@ from iclip.domains.tasks.reference_videos import ReferenceVideoSource, Reference
 from iclip.domains.tasks.repository import TaskFilter
 from iclip.domains.tasks.schemas import (
     DEFAULT_COUNTRY,
+    MAX_BATCH,
     MAX_COLOR_CHARS,
     MAX_DESCRIPTION_CHARS,
     MAX_DURATION_SECONDS,
@@ -40,7 +41,6 @@ from iclip.domains.tasks.schemas import (
 )
 from iclip.domains.tasks.service import (
     ANY_COLOR,
-    MAX_BATCH,
     AttachVerdict,
     BatchProblem,
     DeliveryUploads,

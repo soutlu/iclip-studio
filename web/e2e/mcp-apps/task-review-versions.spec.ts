@@ -147,34 +147,19 @@ test('还没有交付：头部是正式标题与需求单的阶段，没有视�
     detailView({
       deliveries: [],
       stage: 'producing',
-      stage_label: '进行中',
+      stage_label: '制作中',
       status: 'producing',
       version: null,
     }),
   )
   await expect(taskName(card)).toHaveText('20261215_DREAM PAIRS_A1001_TikTok_1101_US')
   await expect(card.getByText('#1101 · DREAM PAIRS · EXC', { exact: true })).toBeVisible()
-  await expect(card.locator('header').getByText('进行中', { exact: true })).toBeVisible()
+  await expect(card.locator('header').getByText('制作中', { exact: true })).toBeVisible()
   await expect(versionButton(card)).toHaveCount(0)
   await expect(card.getByRole('group', { name: /^播放器/ })).toHaveCount(0)
   const specs = card.getByRole('definition')
   await expect(specs).toContainText(['李四'])
   await expect(card.getByRole('button', { name: '验收通过' })).toHaveCount(0)
   const progress = card.getByRole('list', { name: '当前进度' })
-  await expect(progress.locator('[aria-current="step"]')).toHaveText('进行中')
-})
-
-test('已撤回、还没有交付的单没有当前进度', async ({ page }) => {
-  const card = await openDetail(
-    page,
-    detailView({
-      deliveries: [],
-      stage: 'withdrawn',
-      stage_label: '已撤回',
-      status: 'withdrawn',
-      version: null,
-    }),
-  )
-  await expect(card.locator('header').getByText('已撤回', { exact: true })).toBeVisible()
-  await expect(card.getByRole('list', { name: '当前进度' })).toHaveCount(0)
+  await expect(progress.locator('[aria-current="step"]')).toHaveText('制作中')
 })
