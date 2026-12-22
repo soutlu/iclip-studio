@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './login'
 import {
+  cellsOf,
   deliverVideo,
   expectStage,
   openScope,
@@ -318,12 +319,11 @@ test('列表筛选写进地址，跳走退回还原；草稿箱与收到的交�
   const rows = page.getByRole('list', { name: '需求单' }).getByRole('button', { name: /^#\d+ / })
 
   await test.step('按状态多选筛选', async () => {
-    await page.getByRole('button', { name: '筛选', exact: true }).click()
-    const panel = page.getByRole('dialog', { name: '筛选需求单' })
+    await page.getByRole('button', { name: '状态', exact: true }).click()
+    const panel = page.getByRole('dialog', { name: '按状态筛选' })
     // 演示数据里 #10001 待修改、#10005 待重交
     await panel.getByRole('checkbox', { name: /^待修改/ }).click()
     await panel.getByRole('checkbox', { name: /^待重交/ }).click()
-    await expect(panel.getByRole('status')).toHaveText('2 条需求')
     await expect(rows).toHaveCount(2)
     await expect(rowOf(page, '10005')).toHaveAccessibleName(/ 待重交$/)
     await expect(rowOf(page, '10001')).toHaveAccessibleName(/ 待修改$/)
@@ -336,7 +336,7 @@ test('列表筛选写进地址，跳走退回还原；草稿箱与收到的交�
     await page.getByRole('button', { name: '资料库' }).click()
     await expect(page).toHaveURL(/\/library/)
     await page.goBack()
-    await expect(page.getByRole('button', { name: '筛选：已选 2 项' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '状态 · 2' })).toBeVisible()
     await expect(rows).toHaveCount(2)
   })
 
@@ -402,16 +402,16 @@ test.describe('电脑在洛杉矶', () => {
     await page.goto('/')
     await login(page, 'tester')
     await page.getByRole('button', { name: '需求单', exact: true }).click()
-    await expect(rowOf(page, '10002')).toContainText('12/15逾期')
-    await expect(rowOf(page, '10001')).toContainText('12/20')
-    await expect(rowOf(page, '10001')).not.toContainText('逾期')
+    await expect(cellsOf(page, '10002')).toContainText('12/15逾期')
+    await expect(cellsOf(page, '10001')).toContainText('12/20')
+    await expect(cellsOf(page, '10001')).not.toContainText('逾期')
 
     // UTC+8 的 12 月 20 日 23:50，当天到期还不算逾期
     await page.clock.fastForward((3 * 24 * 60 + 20) * 60_000)
-    await expect(rowOf(page, '10001')).not.toContainText('逾期')
+    await expect(cellsOf(page, '10001')).not.toContainText('逾期')
 
     // 过了 UTC+8 零点，这时洛杉矶和 UTC 都还是 20 日
     await page.clock.fastForward('15:00')
-    await expect(rowOf(page, '10001')).toContainText('12/20逾期')
+    await expect(cellsOf(page, '10001')).toContainText('12/20逾期')
   })
 })

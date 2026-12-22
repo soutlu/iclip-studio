@@ -12,8 +12,6 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.domains.publishing.infra_sql import published_delivery_ids
-from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from iclip.domains.tasks.repository import TaskSubmission
 from tests.helpers.app import make_client
 from tests.helpers.auth import register_and_login, set_roles_in_db
@@ -34,6 +32,7 @@ from tests.helpers.tasks import (
     producing,
     started,
     submitted,
+    task_repository,
     withdraw,
 )
 
@@ -545,7 +544,7 @@ async def test_racing_conditional_claims_leave_exactly_one_producer(engine: Asyn
     creator, first, second = [await make_user(engine) for _ in range(3)]
     async with engine.begin() as conn:
         task_id = await insert_task(conn, creator=creator, status="submitted")
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    repo = task_repository(engine)
     now = datetime.now(UTC)
     results = await asyncio.gather(
         *(repo.claim(task_id, producer=who, now=now) for who in (first, second))
@@ -561,7 +560,7 @@ async def test_batch_submit_writes_nothing_when_one_draft_changed_after_it_was_r
     creator = await make_user(engine)
     async with engine.begin() as conn:
         task_ids = [await insert_task(conn, creator=creator) for _ in range(3)]
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    repo = task_repository(engine)
     submissions = [
         TaskSubmission(
             task_id=task.id,

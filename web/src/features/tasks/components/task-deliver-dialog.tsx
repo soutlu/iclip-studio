@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { MEDIA_VIDEO_ACCEPT, UPLOAD_MAX_MIB } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
@@ -37,12 +37,19 @@ const DASHED =
 
 type TaskDeliverDialogProps = {
   task: Task
+  /** 打开时就带着的文件（拖到列表行上的），直接开始上传。 */
+  files?: readonly File[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 /** 制作人提交交付物：一个视频，记为新的一版；进行中 → 待验收。 */
-export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialogProps) {
+export function TaskDeliverDialog({
+  files = [],
+  onOpenChange,
+  open,
+  task,
+}: TaskDeliverDialogProps) {
   const deliver = useDeliverTask()
   return (
     <DialogRoot
@@ -54,7 +61,12 @@ export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialo
       <DialogSurface aria-describedby={undefined} className="max-w-md" returnFocus>
         <DialogHeader closeLabel="关闭" title="提交交付物" />
         {open ? (
-          <DeliverForm deliver={deliver} onDone={() => onOpenChange(false)} task={task} />
+          <DeliverForm
+            deliver={deliver}
+            files={files}
+            onDone={() => onOpenChange(false)}
+            task={task}
+          />
         ) : null}
       </DialogSurface>
     </DialogRoot>
@@ -63,11 +75,12 @@ export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialo
 
 type DeliverFormProps = {
   task: Task
+  files: readonly File[]
   deliver: ReturnType<typeof useDeliverTask>
   onDone: () => void
 }
 
-function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
+function DeliverForm({ deliver, files, onDone, task }: DeliverFormProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const tiktok = targetsTikTok(task.platform)
   const upload = useDeliveryUpload(tiktok ? TIKTOK_LIMIT : null)
@@ -77,6 +90,13 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
   const failed = item?.state === 'failed'
   const ready = item?.state === 'done' ? item : null
   const version = (task.deliveries.at(-1)?.version ?? 0) + 1
+  const startedRef = useRef(false)
+  const start = useEffectEvent(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    upload.choose(files)
+  })
+  useEffect(() => start(), [])
   const choose = () => fileRef.current?.click()
   const drop = useFileDropTarget({
     blocked: item !== null,

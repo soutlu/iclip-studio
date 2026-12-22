@@ -461,7 +461,7 @@ class TaskCtOptionOut(TaskCtOut):
     count: int
 
 
-class TaskRequesterOptionOut(TaskUserOut):
+class TaskUserOptionOut(TaskUserOut):
     count: int
 
 
@@ -474,13 +474,13 @@ class TaskFilterOptionsOut(CamelModel):
     """筛选项与各项的单数。
 
     ``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单
-    有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，
-    只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时
-    的单数。"""
+    有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码排，``users`` 是这些单的
+    下单人、制作人与交付人，调用者排在最前，其余按单数从多到少；这三类只含单数大于 0 的项。``stages`` 按固定
+    顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时的单数。"""
 
     brands: list[TaskBrandOptionOut]
     cts: list[TaskCtOptionOut]
-    requesters: list[TaskRequesterOptionOut]
+    users: list[TaskUserOptionOut]
     stages: list[TaskStageOptionOut]
     total: int
 
@@ -629,11 +629,11 @@ __all__ = [
     "TaskReferenceOut",
     "TaskReferencesIn",
     "TaskRequestChangesIn",
-    "TaskRequesterOptionOut",
     "TaskSaveIn",
     "TaskScope",
     "TaskSort",
     "TaskStageOptionOut",
+    "TaskUserOptionOut",
     "TaskUserOut",
     "normalize_style_no",
     "task_out",

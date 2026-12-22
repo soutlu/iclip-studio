@@ -85,8 +85,9 @@ _SearchText = Annotated[
 SearchTerm = Annotated[
     _SearchText | None,
     Field(
-        description="按商品款号、CT 编码或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号与 CT 编码为"
-        "不区分大小写的包含匹配，需求单编号为不带 # 的精确匹配。勿传入制作人、交付类型、状态或需求描述。"
+        description="按商品款号、CT 编码、人名或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号、CT 编码与人名为"
+        "不区分大小写的包含匹配，人名匹配下单人、制作人与交付人；需求单编号为不带 # 的精确匹配。勿传入交付类型、"
+        "状态或需求描述。"
     ),
 ]
 ListLimit = Annotated[int, Field(strict=True, ge=1, le=50, description="每页条数。")]

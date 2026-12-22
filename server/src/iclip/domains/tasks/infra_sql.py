@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -30,6 +30,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    union,
     update,
 )
 from sqlalchemy import Sequence as DbSequence
@@ -68,7 +69,6 @@ from iclip.domains.tasks.repository import (
     CtOption,
     NewReference,
     ReferenceClaim,
-    RequesterOption,
     StageOption,
     TaskCounts,
     TaskCursor,
@@ -76,6 +76,7 @@ from iclip.domains.tasks.repository import (
     TaskFilterValues,
     TaskPosition,
     TaskSubmission,
+    UserOption,
 )
 from iclip.domains.tasks.schemas import LISTED_STAGES, ListedStage, TaskScope, TaskSort
 from iclip.platform.db.like import LIKE_ESCAPE, contains_pattern
@@ -453,6 +454,9 @@ async def _fill_draft(
 PublishedDeliveryIds = Select[tuple[uuid.UUID]]
 """已发布的交付 id 的查询，由组合根从发布记录接进来；需求单模块不读发布记录的表。"""
 
+UsersNamed = Callable[[str], Select[tuple[uuid.UUID]]]
+"""名字包含这个词的用户 id 的查询，由组合根从账号接进来；需求单模块不读账号的表。"""
+
 
 def _stage_condition(stage: ListedStage, published: ColumnElement[bool]) -> ColumnElement[bool]:
     """细分状态的 SQL 写法，与 ``Task.stage`` 是同一规则，改一处须同改另一处。
@@ -523,18 +527,31 @@ def _has_product(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
     return exists(select(_P.task_id).where(_P.task_id == _T.id, *conditions))
 
 
-def _search(q: str) -> ColumnElement[bool]:
-    pattern = contains_pattern(q)
-    by_product = _has_product(
-        or_(
-            _P.style_no.ilike(pattern, escape=LIKE_ESCAPE),
-            _P.ct_code.ilike(pattern, escape=LIKE_ESCAPE),
-        )
+def _involves(users: Sequence[uuid.UUID] | Select[tuple[uuid.UUID]]) -> ColumnElement[bool]:
+    """由这些用户下单、制作或交付过。"""
+
+    return or_(
+        _T.creator_user_id.in_(users),
+        _T.producer_user_id.in_(users),
+        exists(select(_D.id).where(_D.task_id == _T.id, _D.producer_user_id.in_(users))),
     )
-    # 只认 ASCII 数字（「²」之类 isdigit 为真却转不成整数）；编号是 bigint，超长的数字串只按款号与 CT 搜。
+
+
+def _search(q: str, users_named: UsersNamed) -> ColumnElement[bool]:
+    pattern = contains_pattern(q)
+    matched = or_(
+        _has_product(
+            or_(
+                _P.style_no.ilike(pattern, escape=LIKE_ESCAPE),
+                _P.ct_code.ilike(pattern, escape=LIKE_ESCAPE),
+            )
+        ),
+        _involves(users_named(q)),
+    )
+    # 只认 ASCII 数字（「²」之类 isdigit 为真却转不成整数）；编号是 bigint，超长的数字串不按编号搜。
     if q.isascii() and q.isdigit() and len(q) <= 18:
-        return or_(_T.number == int(q), by_product)
-    return by_product
+        return or_(_T.number == int(q), matched)
+    return matched
 
 
 def _any_stage(
@@ -544,21 +561,27 @@ def _any_stage(
 
 
 def _conditions(
-    viewer: uuid.UUID, where: TaskFilter, published: ColumnElement[bool]
+    viewer: uuid.UUID,
+    where: TaskFilter,
+    *,
+    published: ColumnElement[bool],
+    users_named: UsersNamed,
 ) -> list[ColumnElement[bool]]:
     conditions = [_scope(viewer, where.scope, published)]
+    if where.business_lines:
+        conditions.append(_T.business_line.in_(where.business_lines))
     if where.brand_ids:
         conditions.append(_has_product(_P.brand_id.in_(where.brand_ids)))
     if where.ct_codes:
         conditions.append(_has_product(_P.ct_code.in_(where.ct_codes)))
-    if where.requesters:
-        conditions.append(_T.creator_user_id.in_(where.requesters))
+    if where.user_ids:
+        conditions.append(_involves(where.user_ids))
     if where.stages:
         conditions.append(_any_stage(where.stages, published))
     if where.status is not None:
         conditions.append(_T.status == where.status)
     if where.q:
-        conditions.append(_search(where.q))
+        conditions.append(_search(where.q, users_named))
     return conditions
 
 
@@ -589,14 +612,25 @@ def _after(after: TaskCursor) -> ColumnElement[bool]:
 
 
 class SqlTaskRepository:
-    """``published_deliveries`` 是已发布的交付 id 的查询，读需求单的「是否已发布」与按已发布筛选都用它。"""
+    """``published_deliveries`` 是已发布的交付 id 的查询，读需求单的「是否已发布」与按已发布筛选都用它；
+    ``users_named`` 按人名搜索时用。"""
 
-    def __init__(self, engine: AsyncEngine, *, published_deliveries: PublishedDeliveryIds) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        published_deliveries: PublishedDeliveryIds,
+        users_named: UsersNamed,
+    ) -> None:
         self._engine = engine
         self._published_deliveries = published_deliveries
+        self._users_named = users_named
         self._published = exists(
             select(_D.id).where(_D.task_id == _T.id, _D.id.in_(published_deliveries))
         )
+
+    def _matching(self, viewer: uuid.UUID, where: TaskFilter) -> list[ColumnElement[bool]]:
+        return _conditions(viewer, where, published=self._published, users_named=self._users_named)
 
     async def _hydrate(self, conn: AsyncConnection, rows: Sequence[RowMapping]) -> tuple[Task, ...]:
         """所有读出 ``Task`` 的路径都经这里，「是否已发布」在这里一并查。"""
@@ -778,7 +812,7 @@ class SqlTaskRepository:
         after: TaskCursor | None,
         limit: int,
     ) -> tuple[Task, ...]:
-        conditions = _conditions(viewer, where, self._published)
+        conditions = self._matching(viewer, where)
         if after is not None:
             conditions.append(_after(after))
         statement = select(tasks_table).where(*conditions).order_by(*_order(sort)).limit(limit)
@@ -797,7 +831,7 @@ class SqlTaskRepository:
                 func.row_number().over(order_by=_order(at.sort)).label("rank"),
                 func.count().over().label("total"),
             )
-            .where(*_conditions(viewer, where, self._published), not_(_after(at)))
+            .where(*self._matching(viewer, where), not_(_after(at)))
             .subquery()
         )
         # 第 1 行只为带出总数；排第 total − limit 的（从 1 数）即第 offset − limit − 1 行（从 0 数）
@@ -841,7 +875,7 @@ class SqlTaskRepository:
     async def filter_values(self, viewer: uuid.UUID, where: TaskFilter) -> TaskFilterValues:
         def unselected(**cleared: tuple[()]) -> list[ColumnElement[bool]]:
             # 分面计数：某一类的计数不套用这一类自己的已选条件，其余条件照常
-            return _conditions(viewer, replace(where, **cleared), self._published)
+            return self._matching(viewer, replace(where, **cleared))
 
         # 按款计数时先筛出单再数，一张单的同一品牌（CT）只计一次；不把需求单表直接连进外层，
         # 免得条件里的关联子查询被自动关联到外层
@@ -863,11 +897,16 @@ class SqlTaskRepository:
             .group_by(_P.ct_code)
             .order_by(_P.ct_code)
         )
-        requesters = (
-            select(_T.creator_user_id, func.count())
-            .where(*unselected(requesters=()))
-            .group_by(_T.creator_user_id)
-        )
+        # UNION 去重：同一个人在一张单上身兼几角只计一次
+        seen = unselected(user_ids=())
+        involved = union(
+            select(_T.id.label("task_id"), _T.creator_user_id.label("user_id")).where(*seen),
+            select(_T.id, _T.producer_user_id).where(*seen, _T.producer_user_id.isnot(None)),
+            select(_D.task_id, _D.producer_user_id).where(
+                _D.task_id.in_(select(_T.id).where(*seen))
+            ),
+        ).subquery()
+        users = select(involved.c.user_id, func.count()).group_by(involved.c.user_id)
         # 各细分状态的计数不套用已选的细分状态；总数再把已选的细分状态加回去
         total = (
             func.count()
@@ -888,7 +927,7 @@ class SqlTaskRepository:
         async with self._engine.connect() as conn:
             brand_rows = (await conn.execute(brands)).all()
             ct_rows = (await conn.execute(cts)).all()
-            requester_rows = (await conn.execute(requesters)).all()
+            user_rows = (await conn.execute(users)).all()
             *stage_counts, matched = (await conn.execute(stages)).one()
         return TaskFilterValues(
             brands=tuple(
@@ -898,9 +937,7 @@ class SqlTaskRepository:
             cts=tuple(
                 CtOption(ct=TaskCt(code=row[0], name=row[1] or ""), count=row[2]) for row in ct_rows
             ),
-            requesters=tuple(
-                RequesterOption(user_id=row[0], count=row[1]) for row in requester_rows
-            ),
+            users=tuple(UserOption(user_id=row[0], count=row[1]) for row in user_rows),
             stages=tuple(
                 StageOption(stage=stage, count=count)
                 for stage, count in zip(LISTED_STAGES, stage_counts, strict=True)
@@ -1357,6 +1394,7 @@ class SqlTaskRepository:
 __all__ = [
     "PublishedDeliveryIds",
     "SqlTaskRepository",
+    "UsersNamed",
     "metadata_obj",
     "task_deliveries_table",
     "task_number_seq",

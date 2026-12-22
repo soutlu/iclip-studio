@@ -7,6 +7,7 @@ from datetime import date, datetime
 from typing import Protocol
 
 from iclip.domains.tasks.models import (
+    BusinessLine,
     Task,
     TaskBrand,
     TaskCt,
@@ -37,13 +38,14 @@ class TaskPosition:
 
 @dataclass(frozen=True, slots=True)
 class TaskFilter:
-    """列表与筛选项共用的条件。品牌、CT、下单人、细分状态各自为多选：同一项内任一命中即可，不同项之间须同时
-    满足；为空即不按该项筛。"""
+    """列表与筛选项共用的条件。业务线、品牌、CT、用户、细分状态各自为多选：同一项内任一命中即可，不同项之间须
+    同时满足；为空即不按该项筛。``user_ids`` 命中的是由这些人下单、制作或交付过的单。"""
 
     scope: TaskScope = "all"
+    business_lines: tuple[BusinessLine, ...] = ()
     brand_ids: tuple[int, ...] = ()
     ct_codes: tuple[str, ...] = ()
-    requesters: tuple[uuid.UUID, ...] = ()
+    user_ids: tuple[uuid.UUID, ...] = ()
     stages: tuple[ListedStage, ...] = ()
     status: TaskStatus | None = None
     q: str | None = None
@@ -74,7 +76,7 @@ class CtOption:
 
 
 @dataclass(frozen=True, slots=True)
-class RequesterOption:
+class UserOption:
     user_id: uuid.UUID
     count: int
 
@@ -89,13 +91,13 @@ class StageOption:
 class TaskFilterValues:
     """筛选项与分面计数：某一类的计数不套用这一类自己的已选条件，其余条件都生效。
 
-    品牌按名称、CT 按编码排，只含计数大于 0 的；``stages`` 按 ``LISTED_STAGES`` 的顺序列全八种；``total``
-    是全部条件都生效时的条数。
+    品牌按名称、CT 按编码排，``users`` 是这些单的下单人、制作人与交付人、不定序，这三类只含计数大于 0 的；
+    ``stages`` 按 ``LISTED_STAGES`` 的顺序列全八种；``total`` 是全部条件都生效时的条数。
     """
 
     brands: tuple[BrandOption, ...]
     cts: tuple[CtOption, ...]
-    requesters: tuple[RequesterOption, ...]
+    users: tuple[UserOption, ...]
     stages: tuple[StageOption, ...]
     total: int
 
@@ -363,7 +365,6 @@ __all__ = [
     "CtOption",
     "NewReference",
     "ReferenceClaim",
-    "RequesterOption",
     "StageOption",
     "TaskCounts",
     "TaskCursor",
@@ -373,4 +374,5 @@ __all__ = [
     "TaskReferenceRepository",
     "TaskRepository",
     "TaskSubmission",
+    "UserOption",
 ]

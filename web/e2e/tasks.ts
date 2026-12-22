@@ -6,6 +6,13 @@ export const rowOf = (page: Page, number: string) =>
     .getByRole('list', { name: '需求单' })
     .getByRole('button', { name: new RegExp(`^#${number} `) })
 
+/** 一行里显示的各列内容。 */
+export const cellsOf = (page: Page, number: string) =>
+  page
+    .getByRole('list', { name: '需求单' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: new RegExp(`^#${number} `) }) })
+
 /** 展开的那张单的面板，同时只有一张。 */
 export const panelOf = (page: Page) => page.getByRole('region', { name: '需求详情' })
 

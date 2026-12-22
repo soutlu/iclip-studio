@@ -129,7 +129,12 @@ describe('需求单在列表里展开', () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ sort: 'old', task: a.id }))
     await findPanel()
 
-    await user.click(row(list, '单 B'))
+    // 鼠标移到另一行再点：原地再点一下是收起
+    await user.pointer({
+      coords: { x: 40, y: 200 },
+      keys: '[MouseLeft]',
+      target: row(list, '单 B'),
+    })
     await waitFor(() => expect(router.state.location.search).toEqual({ sort: 'old', task: b.id }))
     await waitFor(() => expect(row(list, '单 B')).toHaveAttribute('aria-expanded', 'true'))
     expect(row(list, '单 A')).toHaveAttribute('aria-expanded', 'false')

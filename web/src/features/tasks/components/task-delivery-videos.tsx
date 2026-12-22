@@ -37,7 +37,6 @@ export function DeliveryThumb({
   return (
     <span
       className={cn(
-        // 展开面板的底是 surface-container-low，封面底要再深一档才看得出是一块
         'relative grid aspect-video shrink-0 place-items-center overflow-hidden rounded-md bg-surface-container-high text-on-surface-muted',
         className,
       )}

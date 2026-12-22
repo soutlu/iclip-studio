@@ -2,7 +2,7 @@ import { momentShortLabel } from '../task-dates'
 import { versionLabel } from '../task-labels'
 import { taskNameOf, type Task, type TaskDelivery } from '../tasks.api'
 import { DeliveryThumb } from './task-delivery-videos'
-import { TaskCover } from './task-row'
+import { TaskCover } from './task-cover'
 
 /**
  * 弹窗里说明「对哪一张单、哪一版」的一行：封面、名称，下面是 `#编号 · 第 N 版 · 制作人 · 交付时刻`。

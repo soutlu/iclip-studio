@@ -9,19 +9,24 @@ import type { TaskCreationStarter } from '../task-creation'
 import { TASK_SCOPE_LABELS } from '../task-labels'
 import {
   DEFAULT_TASK_LIST,
+  isTaskListFiltered,
   isTaskMissing,
-  taskFilterCount,
   useTask,
   useTaskCounts,
   useTaskList,
+  type Task,
   type TaskCounts,
   type TaskListQuery,
   type TaskScope,
 } from '../tasks.api'
 import { TaskEditorDialog } from './task-editor-dialog'
+import { TaskFilters } from './task-filters'
 import { TaskList } from './task-list'
-import { TaskListToolbar } from './task-list-toolbar'
 import { TaskPanel } from './task-panel'
+import { collapseRows, flyToDrafts, rowElementOf } from './task-row-motion'
+import { TaskSearchBox } from './task-search-box'
+import { TaskSelectionBar } from './task-selection-bar'
+import { useTaskSelection } from './use-task-selection'
 
 const TABS = [
   'all',
@@ -78,19 +83,41 @@ export function TasksRoute({
   }, [missing])
   const [reveal, setReveal] = useState<string | null>(null)
   // 查看者只读：不建单，也没有草稿和收到的交付
-  const canWrite = hasPermission(useUser().data, PERMISSION.tasksWrite)
+  const user = useUser().data
+  const canWrite = hasPermission(user, PERMISSION.tasksWrite)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<{ draft: Task; open: boolean } | null>(null)
   const inView = VIEWS.some((view) => view.scope === list.scope)
+  const listRef = useRef<HTMLUListElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const draftsRef = useRef<HTMLButtonElement>(null)
+  const selection = useTaskSelection({
+    canWrite,
+    onLeave: async (action, tasks) => {
+      const taskIds = tasks.map((task) => task.id)
+      if (action === 'withdraw') void flyToDrafts(barRef.current, draftsRef.current, taskIds)
+      await collapseRows(listRef.current, taskIds)
+    },
+    onStart: () => {
+      if (expanded !== null) onExpandedChange(null, { replace: true })
+    },
+    rows: loaded,
+    userId: user?.id ?? null,
+  })
+  const changeList = (next: TaskListQuery) => {
+    selection.reset()
+    onListChange(next)
+  }
   // 换页签或视图时筛选、搜索与排序都回到默认，上一个范围的筛选值在新范围里可能不存在
   const goTo = (scope: TaskScope) => {
     if (scrollRef.current !== null) scrollRef.current.scrollTop = 0
-    onListChange({ ...DEFAULT_TASK_LIST, scope })
+    selection.dismissDone()
+    changeList({ ...DEFAULT_TASK_LIST, scope })
   }
-  const filtered = list.q.trim() !== '' || taskFilterCount(list) > 0
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
-      <div className="@container/page mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-4 pt-12 sm:px-(--layout-list-page-gutter)">
+    <main className="@container/tasks relative flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
+      <div className="task-page @container/page mx-auto flex min-h-0 w-full max-w-(--layout-list-page-max) flex-1 flex-col px-(--task-gutter) pt-12">
         <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pb-4">
           <h1 className="text-headline-lg font-semibold text-on-surface">
             {inView ? TASK_SCOPE_LABELS[list.scope] : '需求单'}
@@ -106,6 +133,7 @@ export function TasksRoute({
                     key={scope}
                     leadingIcon={icon}
                     onClick={() => goTo(current ? 'all' : scope)}
+                    ref={scope === 'drafts' ? draftsRef : undefined}
                     size="md"
                     variant="ghost"
                   >
@@ -155,14 +183,32 @@ export function TasksRoute({
               ))}
             </TabsList>
           </TabsRoot>
-          <div className="flex min-w-0 items-center py-1 @max-4xl/page:order-first">
-            <TaskListToolbar list={list} onChange={onListChange} />
+          <div className="min-w-0 @max-4xl/page:order-first @4xl/page:w-60 @4xl/page:pb-1.5 @5xl/page:w-70 @6xl/page:w-80">
+            <TaskSearchBox list={list} onChange={changeList} />
           </div>
         </div>
 
+        <TaskFilters list={list} onChange={changeList}>
+          {canWrite ? (
+            <Button
+              aria-pressed={selection.selecting}
+              className={cn(
+                '-mr-2.5 h-(--control-height-sm) px-2.5 text-ui',
+                selection.selecting && 'bg-state-active',
+              )}
+              disabled={selection.available === 0}
+              onClick={selection.selecting ? selection.reset : selection.enter}
+              size="md"
+              variant="ghost"
+            >
+              选择
+            </Button>
+          ) : null}
+        </TaskFilters>
+
         <section
           aria-label={inView ? TASK_SCOPE_LABELS[list.scope] : '需求单列表'}
-          className="@container min-h-0 flex-1 overflow-y-auto pt-1"
+          className="task-scroll min-h-0 flex-1"
           ref={scrollRef}
         >
           <TaskList
@@ -172,9 +218,10 @@ export function TasksRoute({
                 : { pinned: listed === undefined, task: detail.data ?? listed, taskId: active }
             }
             getScrollElement={getScrollElement}
+            listRef={listRef}
             onClearFilters={
-              filtered
-                ? () => onListChange({ ...DEFAULT_TASK_LIST, scope: list.scope, sort: list.sort })
+              isTaskListFiltered(list)
+                ? () => changeList({ ...DEFAULT_TASK_LIST, scope: list.scope, sort: list.sort })
                 : null
             }
             onReveal={(taskId) => {
@@ -197,10 +244,30 @@ export function TasksRoute({
               />
             )}
             scope={list.scope}
+            selection={selection}
           />
         </section>
       </div>
+      <TaskSelectionBar
+        barRef={barRef}
+        coverOf={(taskId) =>
+          rowElementOf(listRef.current, taskId)?.querySelector<HTMLElement>(
+            '[data-part="cover"]',
+          ) ?? null
+        }
+        drafts={list.scope === 'drafts'}
+        onEdit={(draft) => setEditing({ draft, open: true })}
+        onOpenDrafts={() => goTo('drafts')}
+        selection={selection}
+      />
       {canWrite ? <TaskEditorDialog onOpenChange={setCreating} open={creating} /> : null}
+      {editing === null ? null : (
+        <TaskEditorDialog
+          draft={editing.draft}
+          onOpenChange={(open) => setEditing({ ...editing, open })}
+          open={editing.open}
+        />
+      )}
     </main>
   )
 }

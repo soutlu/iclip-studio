@@ -93,6 +93,8 @@ import {
   RotateCw,
   SlidersHorizontal,
   Cloud,
+  Globe,
+  Minus,
   Timer,
   RotateCcw,
   Wrench,
@@ -114,6 +116,7 @@ import { ARTIFACT_GLYPHS } from './artifact-glyphs'
 import { CopyGlyph, LoadingGlyph } from './custom-glyphs'
 import { FILE_GLYPHS } from './file-glyphs'
 import { FINAL_CUT_GLYPHS } from './final-cut-glyphs'
+import { PLATFORM_GLYPHS } from './platform-glyphs'
 import { RESOURCE_GLYPHS } from './resource-glyphs'
 
 export const ICONS = {
@@ -143,6 +146,7 @@ export const ICONS = {
   captions: Captions,
   chart: ChartColumn,
   check: Check,
+  mixed: Minus,
   close: X,
   collapse: ChevronUp,
   collection: FolderClosed,
@@ -221,6 +225,7 @@ export const ICONS = {
   eyedropper: Pipette,
   manage: SlidersHorizontal,
   provider: Cloud,
+  web: Globe,
   timeout: Timer,
   'max-calls': Repeat,
   restore: RotateCcw,
@@ -242,6 +247,7 @@ export const ICONS = {
   ...FINAL_CUT_GLYPHS,
   ...FILE_GLYPHS,
   ...ARTIFACT_GLYPHS,
+  ...PLATFORM_GLYPHS,
 } as const
 
 export type IconName = keyof typeof ICONS

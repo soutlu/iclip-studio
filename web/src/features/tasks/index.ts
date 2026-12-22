@@ -1,6 +1,7 @@
 export {
   DEFAULT_TASK_LIST,
   listTasksByIds,
+  TASK_BUSINESS_LINES,
   TASK_FILTER_STAGES,
   TASK_SORTS,
   taskNameOf,
