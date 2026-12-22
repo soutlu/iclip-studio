@@ -38,7 +38,7 @@ const dubbed = (id: string, locale: string, track: number, start: number) =>
     start,
     duration: 1_000,
     track,
-    dub: { locale, caption: id, trimmed: false, text: null, voice: null, speed: 1 },
+    dub: { locale, caption: id, trimmed: false, text: '配音', voice: null, speed: 1 },
   })
 const spoken = (id: string, track: number, start = 0) =>
   audio({ id, start, duration: 1_000, track, link: id, syncOrigin: id })

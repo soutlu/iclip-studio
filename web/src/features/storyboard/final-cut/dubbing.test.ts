@@ -49,7 +49,7 @@ const dubOf = (
   locale,
   caption: captionId,
   trimmed: false,
-  text: null,
+  text: '配音',
   voice,
   speed: 1,
 })

@@ -309,7 +309,7 @@ export type NewDub = Pick<
   AudioClip,
   'label' | 'src' | 'start' | 'duration' | 'mediaStart' | 'playbackRate'
 > &
-  Pick<AudioDub, 'caption' | 'trimmed' | 'voice' | 'speed'> & { text: string }
+  Omit<AudioDub, 'locale'>
 
 /** 素材片已完成配音记录的关键信息：音轨地址、总时长（毫秒）与单句结果列表。 */
 export type DubbedTrack = { url: string; durationMs: number | null; lines: readonly DubbedLine[] }

@@ -99,7 +99,7 @@ describe('谁的节拍', () => {
     expect(
       isBeatSource(
         audio({
-          dub: { locale: 'en', caption: 'c1', trimmed: false, text: null, voice: null, speed: 1 },
+          dub: { locale: 'en', caption: 'c1', trimmed: false, text: '配音', voice: null, speed: 1 },
         }),
       ),
     ).toBe(false)

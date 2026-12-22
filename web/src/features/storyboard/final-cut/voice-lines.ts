@@ -130,7 +130,7 @@ const UNSENT: Record<Exclude<LineVoicing['kind'], 'voiced'>, string> = {
  * 各句字幕在语言 `locale` 下的样子（见 `LineState`），按字幕编号：`clips` 要含所有语言的配音片段，`voicing` 见
  * `voicingOf`，`lines` 是这种语言里各句自己的选择，`running` 是正在合成的句子（这种语言的），`refusal` 是一句要配
  * 却合成不了的原因（没翻、素材片对不上、太挤，见 `lineRefusals`），`busy` 是现在为什么什么都合成不了（在合成
- * 别的、在读素材片……）。过期只看有记录的配音片段（见 `AudioDub`）：字是这句现在的字、音色是现在要用的音色时不过期。
+ * 别的、在读素材片……）。配音片段记着的字是这句现在的字、音色是现在要用的音色时不过期。
  */
 export function lineStates({
   clips,
@@ -167,7 +167,7 @@ export function lineStates({
             ? 'running'
             : dub === undefined
               ? 'missing'
-              : dub.text !== null && (dub.text !== text || dub.voice !== voice)
+              : dub.text !== text || dub.voice !== voice
                 ? 'stale'
                 : 'ready'
       // 配不了的原因只看这句自己；在合成别的只挡住现在发起，不改它待不待处理

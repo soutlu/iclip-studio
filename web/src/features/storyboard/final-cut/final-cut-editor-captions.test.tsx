@@ -367,7 +367,7 @@ describe('final-cut 编辑器 · 识别、随视频同步与台词对照', () =>
         src: `https://media.test/${id}.m4a`,
         start,
         duration: 500,
-        dub: { locale, caption: captionId, trimmed: false, text: null, voice: null, speed: 1 },
+        dub: { locale, caption: captionId, trimmed: false, text: '配音', voice: null, speed: 1 },
       })
     await putFilm(
       [
