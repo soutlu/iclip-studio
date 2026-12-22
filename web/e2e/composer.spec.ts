@@ -1,29 +1,8 @@
 /// <reference lib="dom" />
 
-import { expect, test, type JSHandle, type Locator, type Page } from '@playwright/test'
-import { canvasPng, pauseMockResponses, releaseMockResponses } from './helpers'
+import { expect, test } from '@playwright/test'
+import { pasteInto, pauseMockResponses, pngTransfer, releaseMockResponses } from './helpers'
 import { login } from './login'
-
-const pngFile = async (page: Page, name: string) => {
-  const bytes = Array.from(await canvasPng(page, { fill: '#dfe8dd' }))
-  return page.evaluateHandle(
-    ({ bytes, name }) => {
-      const transfer = new DataTransfer()
-      transfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }))
-      return transfer
-    },
-    { bytes, name },
-  )
-}
-
-const paste = (editor: Locator, transfer: JSHandle<DataTransfer>) =>
-  editor.evaluate(
-    (element, clipboardData) =>
-      element.dispatchEvent(
-        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
-      ),
-    transfer,
-  )
 
 test('输入框：换行、粘贴图片、撤销重做、上传途中删掉、把图拖到文字前面、点开看大图，发出后还能撤销找回', async ({
   page,
@@ -41,7 +20,7 @@ test('输入框：换行、粘贴图片、撤销重做、上传途中删掉、�
   await page.keyboard.type('第二行')
   await expect(lines).toHaveText(['第一行', '第二行'])
 
-  await paste(editor, await pngFile(page, '截图.png'))
+  await pasteInto(editor, await pngTransfer(page, '截图.png'))
   const pastedPill = editor.getByText('截图.png', { exact: true })
   await expect(pastedPill).toBeVisible()
   await expect(send).toBeEnabled()
@@ -55,7 +34,7 @@ test('输入框：换行、粘贴图片、撤销重做、上传途中删掉、�
 
   // 上传途中删掉的附件，传完也不会再冒出来
   await pauseMockResponses(page, '/uploads/sign')
-  await paste(editor, await pngFile(page, '传到一半.png'))
+  await pasteInto(editor, await pngTransfer(page, '传到一半.png'))
   const halfway = editor.getByText('传到一半.png', { exact: true })
   await expect(halfway).toBeVisible()
   await expect(send).toBeDisabled()
@@ -68,7 +47,7 @@ test('输入框：换行、粘贴图片、撤销重做、上传途中删掉、�
   await expect(lines).toHaveText(['第一行', '第二行'])
 
   // 松手的位置在第一行开头，图就插在那里
-  const dropped = await pngFile(page, '拖入.png')
+  const dropped = await pngTransfer(page, '拖入.png')
   await editor.dispatchEvent('dragenter', { dataTransfer: dropped })
   await expect(page.getByTestId('composer-drop-overlay')).toBeVisible()
   const start = await lines.first().evaluate((line) => {

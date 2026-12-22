@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type JSHandle, type Locator, type Page } from '@playwright/test'
 import { login } from './login'
 
 export const openConversation = async (page: Page, title: string, { mobile = false } = {}) => {
@@ -49,6 +49,27 @@ export const canvasPng = async (
   )
   return Buffer.from(base64, 'base64')
 }
+
+export const pngTransfer = async (page: Page, name: string) => {
+  const bytes = Array.from(await canvasPng(page, { fill: '#dfe8dd' }))
+  return page.evaluateHandle(
+    ({ bytes, name }) => {
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }))
+      return transfer
+    },
+    { bytes, name },
+  )
+}
+
+export const pasteInto = (editor: Locator, transfer: JSHandle<DataTransfer>) =>
+  editor.evaluate(
+    (element, clipboardData) =>
+      element.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+      ),
+    transfer,
+  )
 
 type MockResponseGate = {
   pause: (pathname: string) => void
