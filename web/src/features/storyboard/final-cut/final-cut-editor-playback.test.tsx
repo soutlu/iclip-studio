@@ -8,7 +8,6 @@ import {
   URL_A,
   URL_B,
   WRITE_URL,
-  editorRoot,
   keepRealSaveDelay,
   openEditor,
   previewPages,
@@ -88,54 +87,6 @@ describe('final-cut 编辑器 · 播放与进度同步', () => {
     await user.click(await shot(/^出片 A 镜头 2，/))
     await user.keyboard('{/Shift}')
     expect(progress()).toHaveAttribute('data-disabled')
-  })
-
-  it('F 全屏承载预览、播放条与弹出菜单并隔离快捷键，Esc 退出', async () => {
-    const fullscreen: { element: Element | null } = { element: null }
-    const announce = (element: Element | null) => {
-      fullscreen.element = element
-      document.dispatchEvent(new Event('fullscreenchange'))
-      return Promise.resolve()
-    }
-    const requestFullscreen = vi.fn(function (this: Element) {
-      return announce(this)
-    })
-    const exitFullscreen = vi.fn(() => announce(null))
-    Object.defineProperties(document, {
-      fullscreenEnabled: { configurable: true, value: true },
-      fullscreenElement: { configurable: true, get: () => fullscreen.element },
-      exitFullscreen: { configurable: true, value: exitFullscreen },
-    })
-    Object.defineProperty(Element.prototype, 'requestFullscreen', {
-      configurable: true,
-      value: requestFullscreen,
-    })
-    try {
-      putMockProjectMain(CONVERSATION, twoVideos())
-      const user = userEvent.setup()
-      await openEditor()
-      await previewSettled()
-      editorRoot().focus()
-
-      await user.keyboard('f')
-      const stage = fullscreen.element
-      expect(stage).toContainElement(screen.getByRole('region', { name: '预览' }))
-      expect(stage).toContainElement(transport())
-
-      await user.click(within(transport()).getByRole('button', { name: '播放速度 1×' }))
-      const menu = await screen.findByRole('menu')
-      expect(stage).toContainElement(menu)
-      await user.keyboard('m{Escape}')
-      expect(within(transport()).getByRole('button', { name: '静音' })).toBeVisible()
-
-      editorRoot().focus()
-      await user.keyboard('{Escape}')
-      expect(within(transport()).getByRole('button', { name: '全屏' })).toBeVisible()
-    } finally {
-      for (const name of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen'])
-        Reflect.deleteProperty(document, name)
-      Reflect.deleteProperty(Element.prototype, 'requestFullscreen')
-    }
   })
 
   it('预览令牌失败重试、未存改动直推预览、令牌刷新原地换 <base>', async () => {

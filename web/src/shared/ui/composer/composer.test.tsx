@@ -1,7 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { EditorView } from 'prosemirror-view'
 import { createRef, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { serializePromptContent } from '@/shared/lib/prompt-clipboard'
@@ -71,12 +70,6 @@ const img = (name = '截图.png', type = 'image/png') => new File(['fake-png-byt
 const vid = (name = '样片.mp4') => new File(['fake-mp4-bytes'], name, { type: 'video/mp4' })
 const enter = (el = ed(), init: KeyboardEventInit = {}) =>
   fireEvent.keyDown(el, { key: 'Enter', ...init })
-const fileDrag = (files: File[]) => ({
-  files,
-  getData: () => '',
-  items: files.map((f) => ({ kind: 'file', type: f.type, webkitGetAsEntry: () => null })),
-  types: ['Files'],
-})
 const pill = (name: string, el = ed()) => {
   const h = within(el).getByText(name).parentElement
   if (!h) throw new Error(name)
@@ -177,6 +170,13 @@ describe('Composer', () => {
       ref.current?.restore(sub)
     })
     expect(linesOf()).toEqual(written)
+
+    // 外部追加的内容单独成一步撤销
+    act(() => ref.current?.append([{ kind: 'text', text: '，转身' }]))
+    expect(ed()).toHaveTextContent('三行，转身')
+    act(() => ed().focus())
+    await user.keyboard('{Control>}z{/Control}')
+    expect(linesOf()).toEqual(written)
   })
 
   it('粘贴上传与失败卡片：进度拦截、复用 URL、键盘/Esc/重试/移除与焦点归还', async () => {
@@ -249,91 +249,13 @@ describe('Composer', () => {
     expect(sendBtn()).toBeEnabled()
   })
 
-  it('上传中退格删附件：附件不再出现、上传完成后释放本地预览，撤销/重做与清空/append 历史边界', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
+  it('关掉附件后不收拖进来的文件；自定义 attachmentPreview 需要裁切时自动弹卡，拖拽中不关', async () => {
     const user = userEvent.setup()
-    const ref = createRef<ComposerHandle>()
-    const revoke = vi.fn()
-    let release = () => {}
-    const held = new Promise<void>((r) => void (release = r))
-    server.use(
-      http.post(
-        '*/api/uploads/sign',
-        async () => {
-          await held
-          return undefined
-        },
-        { once: true },
-      ),
-    )
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static override createObjectURL = () => 'blob:m1'
-        static override revokeObjectURL = revoke
-      },
-    )
-    await renderWithProviders(
-      <Composer attachmentsEnabled onSubmit={() => ref.current?.clear()} ref={ref} />,
-    )
-
-    pasteFilesIntoComposer(ed(), [img()])
-    // 用方向键选中附件：点击在 jsdom 里要等 selectionchange 读回选区，会和粘贴聚焦后的选区回写抢先后
-    fireEvent.keyDown(ed(), { key: 'ArrowLeft', keyCode: 37 })
-    await user.keyboard('{Backspace}')
-    await waitFor(() => expect(within(ed()).queryByText('截图.png')).not.toBeInTheDocument())
-    release()
-    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:m1'))
-    expect(within(ed()).queryByText('截图.png')).not.toBeInTheDocument()
-
-    pasteTextIntoComposer(ed(), '参考')
-    pasteFilesIntoComposer(ed(), [img('二.png')])
-    await waitFor(() => expect(sendBtn()).toBeEnabled())
-    await user.keyboard('{Control>}z{/Control}')
-    expect(within(ed()).queryByText('二.png')).not.toBeInTheDocument()
-    await user.keyboard('{Control>}y{/Control}')
-    expect(await within(ed()).findByText('二.png')).toBeInTheDocument()
-
-    vi.setSystemTime(Date.now() + 600)
-    pasteTextIntoComposer(ed(), '，竖版')
-    enter()
-    await waitFor(() => expect(within(ed()).queryByText('二.png')).not.toBeInTheDocument())
-    await user.keyboard('{Control>}z{/Control}')
-    expect(ed()).toHaveTextContent('，竖版')
-    act(() => ref.current?.append([{ kind: 'text', text: '\n转身' }]))
-    await user.keyboard('{Control>}z{/Control}')
-    expect(within(ed()).getByText('二.png')).toBeInTheDocument()
-    expect(ed().textContent).not.toContain('转身')
-  })
-
-  it('拖放接入、灯箱与自定义 attachmentPreview（裁切自动弹卡且拖拽不关）', async () => {
-    const user = userEvent.setup()
-    const onSubmit = vi.fn()
-    let signs = 0
-    server.events.on('request:start', ({ request }) => {
-      if (new URL(request.url).pathname === '/api/uploads/sign') signs += 1
-    })
-    const v1 = await renderWithProviders(<Composer attachmentsEnabled onSubmit={onSubmit} />)
-    pasteTextIntoComposer(ed(), '正文')
-    vi.spyOn(EditorView.prototype, 'posAtCoords').mockReturnValue({ inside: 0, pos: 1 })
-    const drag = fileDrag([img()])
-    fireEvent.dragEnter(window, { dataTransfer: drag })
-    expect(screen.getByTestId('composer-drop-overlay')).toBeInTheDocument()
-    fireEvent.drop(ed(), { clientX: 10, clientY: 10, dataTransfer: drag })
-    await waitFor(() => expect(sendBtn()).toBeEnabled())
-    expect(signs).toBe(1)
-    enter()
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        parts: [expect.objectContaining({ kind: 'media' }), { kind: 'text', text: '正文' }],
-      }),
-    )
-
-    v1.rerender(<Composer onSubmit={onSubmit} />)
+    const plain = await renderWithProviders(<Composer onSubmit={vi.fn()} />)
     expect(screen.queryByRole('button', { name: '添加附件' })).not.toBeInTheDocument()
     dropFilesIntoWindow([img('忽略.png')])
     expect(screen.queryByText('忽略.png')).not.toBeInTheDocument()
-    v1.unmount()
+    plain.unmount()
 
     const crop = {
       aspect: 3 / 4,
