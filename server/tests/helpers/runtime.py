@@ -17,9 +17,10 @@ from agent_runtime.harness.agents import (
     subagent_profile,
 )
 from agent_runtime.harness.context_compaction import CompactionPolicy
-from agent_runtime.harness.jobs import JobQueue, JobRow
+from agent_runtime.harness.jobs import JobQueue
 from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
 from agent_runtime.harness.transcript.history import TranscriptHistory
+from agent_runtime.harness.transcript.live import LiveConversations
 from agent_runtime.harness.transcript.runner import (
     ConversationRunner,
     DepsFor,
@@ -27,19 +28,13 @@ from agent_runtime.harness.transcript.runner import (
     RunStarted,
     TurnStarted,
 )
-from agent_runtime.harness.transcript.store import TranscriptStore
 from agent_runtime.harness.transcript.subagents import SubAgentMirror
 from agent_runtime.harness.usage_ledger import UsageLedger
 from agent_runtime.transcript.display import ToolDisplayRegistry
-from agent_runtime.transcript.ops import (
-    MAIN_AGENT_ID,
-    PromptContent,
-    StepUsage,
-    TextContent,
-    ToolFrame,
-    TranscriptTurn,
-)
-from pydantic_ai import Agent, Tool
+from agent_runtime.transcript.legacy.ops import ToolFrame, TranscriptTurn
+from agent_runtime.transcript.prompts import PromptContent, TextContent
+from agent_runtime.transcript.turns import Usage
+from pydantic_ai import Agent
 from pydantic_ai.capabilities import AgentCapability
 from pydantic_ai.messages import (
     ModelMessage,
@@ -69,7 +64,7 @@ DEAD = "w-dead"
 
 class _DiscardingUsageStore:
     async def add(
-        self, *, conversation_id: str, model_name: str, usage: StepUsage, run_id: str | None
+        self, *, conversation_id: str, model_name: str, usage: Usage, run_id: str | None
     ) -> None:
         return None
 
@@ -125,29 +120,6 @@ def calls_tool(name: str) -> FunctionModel:
     return FunctionModel(stream_function=stream)
 
 
-def calls_then_says(name: str, reply: str, *, calls: int = 1) -> FunctionModel:
-    asked = 0
-
-    async def stream(
-        _messages: list[ModelMessage], _info: AgentInfo
-    ) -> AsyncIterator[str | DeltaToolCalls]:
-        nonlocal asked
-        asked += 1
-        if asked == 1:
-            yield {
-                index: DeltaToolCall(name=name, json_args="{}", tool_call_id=f"call_{index + 1}")
-                for index in range(calls)
-            }
-        else:
-            yield reply
-
-    return FunctionModel(stream_function=stream)
-
-
-def wrote() -> str:
-    return "写好了"
-
-
 def texts(messages: list[ModelMessage]) -> list[str]:
     return [
         part.content
@@ -165,12 +137,12 @@ class FixedAgents:
         self._limits = dict(context_limits)
 
     async def for_conversation(
-        self, conversation_id: str, agent_id: str, model_group: str | None
+        self, conversation_id: str, agent_id: str | None, model_group: str | None
     ) -> RunAgent:
-        agent = self._agents.get(agent_id)
+        agent = self._agents.get(agent_id or AGENT_ID)
         if agent is None:
             raise AgentUnavailable(f"没有登记 agent {agent_id}")
-        return RunAgent(agent=agent, context_window=self._limits.get(agent_id))
+        return RunAgent(agent=agent, context_window=self._limits.get(agent_id or AGENT_ID))
 
 
 def delegating_agent(
@@ -178,7 +150,7 @@ def delegating_agent(
     parent: Model,
     children: Mapping[str, Model],
     step_store: PgStepStore,
-    live: TranscriptStore,
+    live: LiveConversations,
     media: PgMediaStore,
     display: ToolDisplayRegistry = ToolDisplayRegistry.EMPTY,
 ) -> Agent[Any, Any]:
@@ -226,7 +198,7 @@ def make_runner(
     *,
     agents: Mapping[str, Agent[Any, Any]],
     step_store: PgStepStore,
-    store: TranscriptStore,
+    live: LiveConversations,
     display: ToolDisplayRegistry = ToolDisplayRegistry.EMPTY,
     max_attempts: int = 2,
     context_limits: Mapping[str, int] | None = None,
@@ -244,7 +216,7 @@ def make_runner(
             agents,
             {AGENT_ID: MAX_CONTEXT_TOKENS} if context_limits is None else context_limits,
         ),
-        store=store,
+        live=live,
         media=PgMediaStore(engine),
         queue=queue,
         snapshots=step_store,
@@ -266,7 +238,7 @@ def build_runner(
     engine: AsyncEngine,
     model: FunctionModel,
     *,
-    store: TranscriptStore,
+    live: LiveConversations,
     tools: Sequence[Any] = (),
     max_attempts: int = 2,
     display: ToolDisplayRegistry = ToolDisplayRegistry.EMPTY,
@@ -288,32 +260,13 @@ def build_runner(
         engine,
         agents={AGENT_ID: agent},
         step_store=step_store,
-        store=store,
+        live=live,
         display=display,
         max_attempts=max_attempts,
         context_limits=context_limits,
         on_run_started=on_run_started,
         on_turn_started=on_turn_started,
         deps_for=deps_for,
-    )
-
-
-def approval_runner(
-    engine: AsyncEngine,
-    store: TranscriptStore,
-    *,
-    reply: str = "改完了",
-    calls: int = 1,
-    on_run_started: RunStarted | None = None,
-    on_turn_started: TurnStarted | None = None,
-) -> tuple[ConversationRunner, PgStepStore, JobQueue]:
-    return build_runner(
-        engine,
-        calls_then_says("write_file", reply, calls=calls),
-        store=store,
-        tools=[Tool(wrote, name="write_file", requires_approval=True)],
-        on_run_started=on_run_started,
-        on_turn_started=on_turn_started,
     )
 
 
@@ -432,30 +385,6 @@ async def drained(queue: JobQueue, conversation_id: str, *, tries: int = 200) ->
     raise AssertionError("队列没排空")
 
 
-async def awaits(queue: JobQueue, prompt_id: str, *, tries: int = 200) -> JobRow:
-    for _ in range(tries):
-        row = await queue.get(prompt_id)
-        if row is not None and row.status == "awaiting":
-            return row
-        await asyncio.sleep(0.02)
-    raise AssertionError("这条 prompt 没停在审批上")
-
-
-async def approval_shown(
-    store: TranscriptStore, conversation_id: str, interaction_id: str, *, tries: int = 200
-) -> None:
-    for _ in range(tries):
-        pending = store.pending_interactions(conversation_id, MAIN_AGENT_ID)
-        if any(item.interaction_id == interaction_id for item in pending):
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError("审批卡没显示出来")
-
-
-def prompt_text(turn: TranscriptTurn) -> str:
-    return "".join(part.text for part in turn.content if part.type == "text")
-
-
 def tool_cards(turns: Sequence[TranscriptTurn]) -> list[ToolFrame]:
     return [
         frame
@@ -472,11 +401,7 @@ __all__ = [
     "MAX_CONTEXT_TOKENS",
     "OWNER",
     "FixedAgents",
-    "approval_runner",
-    "approval_shown",
-    "awaits",
     "build_runner",
-    "calls_then_says",
     "calls_tool",
     "delegating_agent",
     "drained",
@@ -485,10 +410,8 @@ __all__ = [
     "make_runner",
     "new_conversation_id",
     "plant_interrupted",
-    "prompt_text",
     "says",
     "submit_text",
     "texts",
     "tool_cards",
-    "wrote",
 ]

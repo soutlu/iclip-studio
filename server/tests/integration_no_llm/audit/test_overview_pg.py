@@ -6,8 +6,8 @@ from datetime import UTC, date, datetime, time, timedelta
 import pytest
 from agent_runtime.harness.jobs import JobQueue
 from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
+from agent_runtime.harness.transcript.live import LiveConversations
 from agent_runtime.harness.transcript.runner import ConversationRunner
-from agent_runtime.harness.transcript.store import TranscriptStore
 from pydantic_ai.messages import ModelMessage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -54,16 +54,16 @@ def local(day: date, hour: int = 0, minute: int = 0) -> datetime:
 
 def delegating_runner(engine: AsyncEngine) -> tuple[ConversationRunner, PgStepStore, JobQueue]:
     step_store = PgStepStore(engine)
-    store = TranscriptStore()
+    live = LiveConversations()
     agent = delegating_agent(
         parent=delegates((WRITER, "写三个镜头")),
         children={WRITER: says("写好了")},
         step_store=step_store,
-        live=store,
+        live=live,
         media=PgMediaStore(engine),
     )
     return make_runner(
-        engine, agents={AGENT_ID: agent}, step_store=step_store, store=store, context_limits={}
+        engine, agents={AGENT_ID: agent}, step_store=step_store, live=live, context_limits={}
     )
 
 
@@ -87,7 +87,7 @@ async def test_run_seconds_count_top_level_runs_that_reached_an_end(
     await runner.shutdown()
 
     failing, _, failing_queue = build_runner(
-        engine, calls_tool("boom"), store=TranscriptStore(), tools=[_boom]
+        engine, calls_tool("boom"), live=LiveConversations(), tools=[_boom]
     )
     await submit_text(failing, failing_queue, str(failed), "出图")
     await drained(failing_queue, str(failed))

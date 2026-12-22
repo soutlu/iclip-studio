@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 import pytest
-from agent_runtime.harness.transcript.store import TranscriptStore
+from agent_runtime.harness.transcript.live import LiveConversations
 from fastapi import FastAPI
 from sqlalchemy import text
 from starlette.testclient import TestClient
@@ -114,7 +114,7 @@ def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
 def test_subscription_pins_dashless_ids_file_changes_and_unsubscribed_activity(
     ws_agent_app: FastAPI, pg_url: str
 ) -> None:
-    store: TranscriptStore = ws_agent_app.state.transcript_store
+    live: LiveConversations = ws_agent_app.state.live_conversations
     with TestClient(ws_agent_app) as tc:
         sign_in(tc, pg_url)
         first = open_conversation(tc)
@@ -123,8 +123,8 @@ def test_subscription_pins_dashless_ids_file_changes_and_unsubscribed_activity(
         owner = tc.get("/users/me").json()["user"]["id"]
         asyncio.run(_seed_file(pg_url, f"{owner}/{second}", "storyboard.md", "初稿"))
         asyncio.run(_seed_file(pg_url, f"{owner}/{second}", "frames/grids/a.json", "{}"))
-        assert not store.holds(first)
-        assert not store.holds(second)
+        assert not live.pinned(first)
+        assert not live.pinned(second)
 
         with tc.websocket_connect("/ws") as ws:
             assert ws.receive_json()["type"] == "server_hello"
@@ -166,16 +166,16 @@ def test_subscription_pins_dashless_ids_file_changes_and_unsubscribed_activity(
             subscribe(ws, second, frame_id="s2", grade="turn")
             assert until(ws, "transcript.reset")["session_id"] == second
             assert _ack(ws, "s2")["payload"]["accepted"] == [second]
-            assert store.holds(first)
-            assert store.holds(second)
+            assert live.pinned(first)
+            assert live.pinned(second)
 
             _put(tc, second, "frames/grids/a.json", '{"v": 2}')
             _put(tc, second, "storyboard.md", "二稿")
             first_fs = until(ws, "event.fs.changed")
             second_fs = until(ws, "event.fs.changed")
 
-        assert not store.holds(first)
-        assert not store.holds(second)
+        assert not live.pinned(first)
+        assert not live.pinned(second)
 
     assert set(first_fs) == {"type", "session_id", "timestamp", "payload"}
     assert first_fs["session_id"] == second

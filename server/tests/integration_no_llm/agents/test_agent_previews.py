@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from agent_runtime.plugins.base import PluginRegistry
-from agent_runtime.transcript.ops import MAIN_AGENT_ID
+from agent_runtime.transcript.turns import MAIN_AGENT_ID, ToolCall
 from fastapi import FastAPI
 from pydantic_ai.capabilities import Capability
 from pydantic_ai.messages import ModelMessage
@@ -267,6 +267,16 @@ class TestReplacingAnActivePreview:
             model_released.set()
 
 
+def _pending_approvals(app: FastAPI, conversation_id: str) -> list[ToolCall]:
+    turns = app.state.live_conversations.agent(conversation_id, MAIN_AGENT_ID).turns
+    return [
+        item
+        for turn in turns
+        for item in turn.items
+        if isinstance(item, ToolCall) and item.approval and item.approval.state == "pending"
+    ]
+
+
 class TestReplacingAnAwaitingPreview:
     @pytest.fixture
     def agent_seeds(self) -> tuple[AgentSeed, ...]:
@@ -296,13 +306,13 @@ class TestReplacingAnAwaitingPreview:
                 f"/conversations/{preview}/prompts", json={**PROMPT, "prompt_id": "prm_queued"}
             )
         ).status_code == 200
-        assert app.state.transcript_store.pending_interactions(preview, MAIN_AGENT_ID)
+        assert _pending_approvals(app, preview)
 
         assert (await open_preview(owner)).status_code == 201
         await _wait_for_prompt_states(
             pg_url, preview, {"prm_preview": "aborted", "prm_queued": "aborted"}
         )
-        assert app.state.transcript_store.pending_interactions(preview, MAIN_AGENT_ID) == ()
+        assert not _pending_approvals(app, preview)
         assert (await owner.get(f"/conversations/{preview}/status")).status_code == 404
 
 

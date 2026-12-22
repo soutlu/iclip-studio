@@ -7,12 +7,13 @@ from typing import Any
 from agent_runtime.harness.step_store_pg import ConversationHead
 from agent_runtime.harness.transcript.from_messages import RunFacts, SteeredPrompt
 from agent_runtime.harness.transcript.history import TranscriptHistory
+from agent_runtime.harness.transcript.legacy.journal import OpsJournal
+from agent_runtime.harness.transcript.legacy.service import LegacyTranscripts
+from agent_runtime.harness.transcript.live import LiveConversations
 from agent_runtime.harness.transcript.service import TranscriptService
-from agent_runtime.harness.transcript.store import OpBatch, TranscriptStore
-from agent_runtime.harness.transcript.subscription import subscribe_frames
 from agent_runtime.transcript.display import ToolDisplayRegistry
-from agent_runtime.transcript.ops import MAIN_AGENT_ID
-from agent_runtime.transcript.wire import OpsPayload, TranscriptPage
+from agent_runtime.transcript.legacy.wire import TranscriptPage
+from agent_runtime.transcript.turns import MAIN_AGENT_ID, ConversationEvent
 from pydantic import BaseModel
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai_harness.step_persistence import (
@@ -124,19 +125,37 @@ def comparable(page: TranscriptPage) -> dict[str, Any]:
     return normalize(data)
 
 
+class RecordingLive(LiveConversations):
+    def __init__(self) -> None:
+        self.journal = OpsJournal()
+        self._recorded: list[tuple[str, str, tuple[ConversationEvent, ...]]] = []
+        super().__init__(tap=self.journal)
+
+    def append(
+        self, conversation_id: str, agent_id: str, events: tuple[ConversationEvent, ...]
+    ) -> None:
+        self._recorded.append((conversation_id, agent_id, events))
+        super().append(conversation_id, agent_id, events)
+
+    def replayed(self) -> RecordingLive:
+        fresh = RecordingLive()
+        for conversation_id, agent_id, events in self._recorded:
+            fresh.append(conversation_id, agent_id, events)
+        return fresh
+
+
 def _service(
-    store: TranscriptStore, history: TranscriptHistory, queue: Any, runner: Any
-) -> TranscriptService:
-    return TranscriptService(
-        store=store,
-        history=history,
+    live: RecordingLive, history: TranscriptHistory, queue: Any, runner: Any
+) -> LegacyTranscripts:
+    return LegacyTranscripts(
+        transcripts=TranscriptService(live=live, history=history, queue=queue, runner=runner),
         queue=queue,
-        runner=runner,
+        journal=live.journal,
     )
 
 
 async def live_page(
-    store: TranscriptStore,
+    live: RecordingLive,
     conversation_id: str,
     agent_id: str,
     *,
@@ -145,12 +164,8 @@ async def live_page(
     display: ToolDisplayRegistry,
     runtime_agent_id: str,
 ) -> TranscriptPage:
-    replayed = TranscriptStore()
-    for replayed_agent in dict.fromkeys((MAIN_AGENT_ID, agent_id)):
-        for batch in whole_journal(store, conversation_id, replayed_agent):
-            replayed.append(conversation_id, replayed_agent, batch.ops)
     history = TranscriptHistory(EmptyConversationSnapshots(), NoPromptRuns(), display)
-    return await _service(replayed, history, queue, runner).page(
+    return await _service(live.replayed(), history, queue, runner).page(
         conversation_id, agent_id=agent_id, runtime_agent_id=runtime_agent_id
     )
 
@@ -167,41 +182,26 @@ async def cold_page(
     delegate_tool: str | None,
 ) -> TranscriptPage:
     history = TranscriptHistory(step_store, queue, display, delegate_tool)
-    return await _service(TranscriptStore(), history, queue, runner).page(
+    return await _service(RecordingLive(), history, queue, runner).page(
         conversation_id, agent_id=agent_id, runtime_agent_id=runtime_agent_id
     )
 
 
-def whole_journal(
-    store: TranscriptStore, conversation_id: str, agent_id: str = MAIN_AGENT_ID
-) -> tuple[OpBatch, ...]:
-    epoch = store.subscribe_view(conversation_id, agent_id).epoch
-    return store.subscribe_view(conversation_id, agent_id, since=0, epoch=epoch).batches
-
-
 def ws_frames(
-    store: TranscriptStore, conversation_id: str, agent_id: str = MAIN_AGENT_ID
+    live: RecordingLive, conversation_id: str, agent_id: str = MAIN_AGENT_ID
 ) -> list[Any]:
-    view = store.subscribe_view(conversation_id, agent_id)
-    frames: list[Any] = [
+    history = TranscriptHistory(EmptyConversationSnapshots(), NoPromptRuns())
+    service = _service(live.replayed(), history, queue=None, runner=None)
+    reset = service.subscribe(conversation_id, agent_id=agent_id, since=None)
+    ops = service.subscribe(conversation_id, agent_id=agent_id, since=0, epoch=reset.stream_epoch)
+    return [
         {
-            "type": "transcript.reset",
-            "stream_epoch": view.epoch,
+            "type": frame.type,
+            "stream_epoch": reset.stream_epoch,
             "payload": frame.model_dump(by_alias=True, exclude_none=True),
         }
-        for frame in subscribe_frames(view, agent_id=agent_id, since=None)
+        for frame in (*reset.frames, *ops.frames)
     ]
-    for batch in whole_journal(store, conversation_id, agent_id):
-        frames.append(
-            {
-                "type": "transcript.ops",
-                "stream_epoch": batch.epoch,
-                "payload": OpsPayload(agent_id=agent_id, ops=batch.ops, seq=batch.seq).model_dump(
-                    by_alias=True, exclude_none=True
-                ),
-            }
-        )
-    return frames
 
 
 def check_golden(name: str, sample: Any) -> None:
@@ -224,12 +224,12 @@ __all__ = [
     "NoPromptRuns",
     "Normalizer",
     "PerRunBatchReads",
+    "RecordingLive",
     "check_golden",
     "cold_page",
     "comparable",
     "frames_of",
     "live_page",
     "normalize",
-    "whole_journal",
     "ws_frames",
 ]

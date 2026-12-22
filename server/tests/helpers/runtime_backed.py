@@ -172,7 +172,7 @@ def build_backed_app(
     )
     to_server.bind(app)
     app.state.runtime_service = runtime
-    app.state.transcript_store = runtime.state.transcript_store
+    app.state.live_conversations = runtime.state.live_conversations
 
     server_lifespan = app.router.lifespan_context
 

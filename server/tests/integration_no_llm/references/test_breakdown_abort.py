@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from agent_runtime.harness.background import BackgroundTools
-from agent_runtime.harness.transcript.store import TranscriptStore
+from agent_runtime.harness.transcript.live import LiveConversations
 from pydantic_ai import Tool
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import (
@@ -88,7 +88,7 @@ async def test_stopping_while_a_background_tool_waits_on_the_database_aborts_the
     runner, _step_store, queue = build_runner(
         engine,
         _breaks_down_then_ends(ended),
-        store=TranscriptStore(),
+        live=LiveConversations(),
         tools=[_polling_breakdown(engine)],
         capabilities=[BackgroundTools()],
         context_limits={},
