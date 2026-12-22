@@ -446,6 +446,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # 生产构建的前端连真的后端、运行时与 Postgres，只有模型的回答是写定的；前后端任一边改了都跑。
+  full_stack_e2e:
+    name: full-stack-e2e
+    needs: scope
+    if: needs.scope.outputs.server == 'true' || needs.scope.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: iclip_test
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd pg_isready --health-interval 1s --health-timeout 2s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/iclip_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-server
+        with:
+          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
+      - uses: ./.github/actions/setup-web
+        with:
+          playwright: 'true'
+      - name: Run full-stack end-to-end tests
+        run: pnpm test:e2e:full-stack
+        working-directory: web
+      - name: Upload Playwright traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-full-stack-attempt-${{ github.run_attempt }}
+          path: web/test-results/full-stack
+          if-no-files-found: ignore
+          retention-days: 7
+
   web_format:
     name: web-format
     needs: scope
@@ -516,6 +557,7 @@ jobs:
       - web_unit
       - web_e2e
       - web_mcp_cards
+      - full_stack_e2e
       - web_format
       - render_static
       - render_unit
@@ -552,6 +594,8 @@ jobs:
           WEB_UNIT_RESULT: ${{ needs.web_unit.result }}
           WEB_E2E_RESULT: ${{ needs.web_e2e.result }}
           WEB_MCP_CARDS_RESULT: ${{ needs.web_mcp_cards.result }}
+          FULL_STACK_REQUIRED: ${{ needs.scope.outputs.server == 'true' || needs.scope.outputs.web == 'true' }}
+          FULL_STACK_E2E_RESULT: ${{ needs.full_stack_e2e.result }}
           WEB_FORMAT_REQUIRED: ${{ needs.scope.outputs.web_format }}
           WEB_FORMAT_RESULT: ${{ needs.web_format.result }}
           RENDER_REQUIRED: ${{ needs.scope.outputs.render }}
@@ -588,6 +632,7 @@ jobs:
             printf '| web-unit（3 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_UNIT_RESULT"
             printf '| web-e2e（2 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
             printf '| web-mcp-cards | %s | %s |\n' "$WEB_REQUIRED" "$WEB_MCP_CARDS_RESULT"
+            printf '| full-stack-e2e | %s | %s |\n' "$FULL_STACK_REQUIRED" "$FULL_STACK_E2E_RESULT"
             printf '| web-format | %s | %s |\n' "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT"
             printf '| render-static | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT"
             printf '| render-unit | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT"
@@ -619,6 +664,7 @@ jobs:
           require_result web-unit "$WEB_REQUIRED" "$WEB_UNIT_RESULT" || failed=1
           require_result web-e2e "$WEB_REQUIRED" "$WEB_E2E_RESULT" || failed=1
           require_result web-mcp-cards "$WEB_REQUIRED" "$WEB_MCP_CARDS_RESULT" || failed=1
+          require_result full-stack-e2e "$FULL_STACK_REQUIRED" "$FULL_STACK_E2E_RESULT" || failed=1
           require_result web-format "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT" || failed=1
           require_result render-static "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT" || failed=1
           require_result render-unit "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT" || failed=1

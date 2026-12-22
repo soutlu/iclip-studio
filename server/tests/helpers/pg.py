@@ -4,8 +4,12 @@ import re
 import warnings
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import psycopg
+from agent_runtime.migrations.runner import upgrade as upgrade_runtime
+from alembic import command
+from alembic.config import Config as AlembicConfig
 from psycopg import sql as psycopg_sql
 from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
@@ -13,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.pool import NullPool
 
 from iclip.platform.db.engine import build_engine
+
+SERVER_DIR = Path(__file__).resolve().parents[2]
 
 APP_TABLES = (
     "iclip.users",
@@ -77,6 +83,15 @@ AGENT_RUNTIME_TABLES = (
 )
 
 LOCK_TIMEOUT = "10s"
+
+
+def run_migrations(url: str) -> None:
+    """把后端与运行时的迁移都升到最新。"""
+    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
+    cfg.attributes["sqlalchemy_url"] = url
+    command.upgrade(cfg, "head")
+    upgrade_runtime(url)
 
 
 async def truncate_clean(
@@ -179,5 +194,6 @@ __all__ = [
     "connected",
     "drop_worker_database",
     "reset_database",
+    "run_migrations",
     "truncate_clean",
 ]

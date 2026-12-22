@@ -31,6 +31,7 @@
     "serve": "bash scripts/start-prod.sh",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:full-stack": "playwright test -c playwright.full-stack.config.ts",
     "test:e2e:mcp-apps": "playwright test -c playwright.mcp-apps.config.ts",
     "typecheck": "tsc -b",
     "verify": "pnpm ci:check && pnpm build"
