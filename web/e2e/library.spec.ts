@@ -26,7 +26,9 @@ test('从侧栏进资料库，按画幅与关键词筛，筛选留在地址里�
   await expect(main.getByRole('article', { name: '滑板女孩 · 厚底靴街拍' })).toBeVisible()
 })
 
-test('点卡片看详情，详情在地址里；Esc 与浏览器返回都关掉它、留在列表', async ({ page }) => {
+test('点卡片看详情，详情在地址里；双击视频接着放大看，Esc 与浏览器返回都关掉详情、留在列表', async ({
+  page,
+}) => {
   await page.goto('/')
   await login(page, 'tester')
   await page.getByRole('button', { name: '资料库' }).click()
@@ -41,6 +43,22 @@ test('点卡片看详情，详情在地址里；Esc 与浏览器返回都关掉�
     viewer.getByRole('group', { name: '该镜头组的版本' }).getByRole('button'),
   ).toHaveCount(6)
   await expect(page).toHaveURL(/video=/)
+
+  // 放大层与详情同名，打开后按名字会找到放大层，所以详情里的视频按先后取
+  const video = page.locator('video').first()
+  const at = (target: typeof video) => target.evaluate((el: HTMLVideoElement) => el.currentTime)
+  const paused = (target: typeof video) => target.evaluate((el: HTMLVideoElement) => el.paused)
+  await expect.poll(() => at(video)).toBeGreaterThan(0.5)
+  await video.dblclick()
+  const large = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: '关闭预览' }) })
+  await expect.poll(() => at(large.locator('video'))).toBeGreaterThan(0.5)
+  expect(await paused(video)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+  await expect(viewer).toBeVisible()
+
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
   await expect(page).toHaveURL('/library')

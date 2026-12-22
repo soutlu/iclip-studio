@@ -5,7 +5,7 @@ import { canvasPng, openConversation, openStoryboardShot } from './helpers'
 
 test.use({ viewport: { height: 900, width: 1600 } })
 
-test('素材片放上舞台的共享播放器播放，点文案回到当前帧', async ({ page }) => {
+test('素材片在舞台播放：单击暂停、快捷键只在播放器里生效，点文案回到当前帧', async ({ page }) => {
   await page.setViewportSize({ width: 1335, height: 934 })
   const panel = await openConversation(page, '夜景延时素材生成')
   await openStoryboardShot(panel, 2)
@@ -25,6 +25,26 @@ test('素材片放上舞台的共享播放器播放，点文案回到当前帧',
   await expect(video).toHaveAttribute('src', /\/sample-video(-[^/?]*)?\.mp4(\?.*)?$/)
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true)
   await player.getByRole('button', { name: '播放', exact: true }).click()
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+    .toBeGreaterThan(0)
+  await video.click()
+  await expect(player.getByRole('button', { name: '播放', exact: true })).toBeVisible()
+
+  await page.keyboard.press('End')
+  const end = await video.evaluate((el: HTMLVideoElement) => el.duration)
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(end)
+  await page.keyboard.press('ArrowLeft')
+  const back = Math.max(end - 5, 0)
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+    .toBeCloseTo(back)
+
+  await page.keyboard.press('m')
+  await expect(player.getByRole('button', { name: '开启声音' })).toBeVisible()
+
+  await page.getByLabel('输入消息').click()
+  await page.keyboard.press('Home')
   await expect
     .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
     .toBeGreaterThan(0)
