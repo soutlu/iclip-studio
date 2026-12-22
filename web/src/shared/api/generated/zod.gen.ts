@@ -1610,7 +1610,9 @@ export const zLibraryTagCreateIn = z.object({
 /**
  * LibraryTagOut
  *
- * 标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。
+ * 标签树的一个节点：顶层是维度，维度下最多三级取值。
+ *
+ * ``count`` 是灵感库里带它或它任一下级的条数，``latestVideoUrl`` 是其中最新一条的视频地址。
  */
 export const zLibraryTagOut = z.object({
   autoFill: z.literal('ai').nullable(),
@@ -1618,6 +1620,7 @@ export const zLibraryTagOut = z.object({
   count: z.int(),
   guide: z.string().nullable(),
   id: z.uuid(),
+  latestVideoUrl: z.string().nullable(),
   name: z.string(),
   position: z.int(),
 })
@@ -2443,6 +2446,18 @@ export const zReferenceAudiosOut = z.object({
 })
 
 /**
+ * ReferenceShotOut
+ *
+ * 拆解里的一镜：起止秒、最能代表它的时刻与画面描述。
+ */
+export const zReferenceShotOut = z.object({
+  end: z.number(),
+  frameAt: z.number(),
+  picture: z.string(),
+  start: z.number(),
+})
+
+/**
  * ReferenceTagsIn
  *
  * 整份替换这条参考视频在所有维度上的标签。
@@ -2473,6 +2488,8 @@ export const zReferenceVideoFiltersOut = z.object({
  * ReferenceVideoItemOut
  *
  * 列表里的一条参考视频；不带拆解正文，正文在详情里。
+ *
+ * ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。
  */
 export const zReferenceVideoItemOut = z.object({
   breakdownStatus: z.enum(['pending', 'running', 'completed', 'failed']),
@@ -2482,6 +2499,7 @@ export const zReferenceVideoItemOut = z.object({
     .enum(['video_unreadable', 'model_call_failed', 'model_failed', 'model_unavailable', 'timeout'])
     .nullable(),
   id: z.uuid(),
+  shots: z.array(zReferenceShotOut),
   tagError: z
     .enum(['no_source_text', 'model_call_failed', 'model_failed', 'model_unavailable', 'timeout'])
     .nullable(),
@@ -3495,6 +3513,7 @@ export const zReferenceVideoOut = z.object({
     .enum(['video_unreadable', 'model_call_failed', 'model_failed', 'model_unavailable', 'timeout'])
     .nullable(),
   id: z.uuid(),
+  shots: z.array(zReferenceShotOut),
   tagError: z
     .enum(['no_source_text', 'model_call_failed', 'model_failed', 'model_unavailable', 'timeout'])
     .nullable(),
