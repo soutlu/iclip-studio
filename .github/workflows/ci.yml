@@ -221,6 +221,7 @@ jobs:
               tests/integration_no_llm/runtime_calls
               tests/integration_no_llm/identity
               tests/integration_no_llm/mcp_servers
+              tests/integration_no_llm/publishing
           - group: media
             ffmpeg: true
             dist: loadscope
@@ -229,6 +230,7 @@ jobs:
               tests/integration_no_llm/platform
               tests/integration_no_llm/plugins
               tests/integration_no_llm/runtime_internal
+              tests/integration_no_llm/tasks
           - group: domains
             ffmpeg: true
             dist: worksteal
@@ -246,6 +248,8 @@ jobs:
               --ignore=tests/integration_no_llm/platform
               --ignore=tests/integration_no_llm/plugins
               --ignore=tests/integration_no_llm/runtime_internal
+              --ignore=tests/integration_no_llm/publishing
+              --ignore=tests/integration_no_llm/tasks
     defaults:
       run:
         working-directory: server
@@ -343,8 +347,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-web
+      # 每个线程都要重算一遍类型，线程再多也不会更快
       - name: Lint
-        run: pnpm exec eslint . --max-warnings 0 --concurrency=4
+        run: pnpm exec eslint . --max-warnings 0 --concurrency=2
 
   web_build:
     name: web-build
