@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
+
 const OPEN_MS = 300
 const CLOSE_MS = 217
 const POSE_LENGTH = 6
@@ -14,8 +16,6 @@ const parsePose = (raw: string | null): Pose | null => {
   const pose = raw?.split(',').map(Number) ?? []
   return pose.length === POSE_LENGTH && pose.every(Number.isFinite) ? pose : null
 }
-
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const ease = (x: number): number => {
   let low = 0

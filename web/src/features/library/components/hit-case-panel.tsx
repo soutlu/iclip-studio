@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
@@ -26,8 +26,6 @@ import { TagRows } from './library-tag-editor'
 import { TagSection } from './library-tag-section'
 
 const REMOVE_MESSAGE = '移出后标签一并删除，之后仍可重新加入'
-
-const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
 /** 爆款素材页签每种状态都摆在这样一张浮起卡片里。 */
 const PANEL_CARD_CLASS = `${DETAIL_CARD_CLASS} grid gap-3 p-4`

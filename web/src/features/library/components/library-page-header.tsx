@@ -1,9 +1,8 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { useSearchDraft } from '@/shared/lib/search-debounce'
 import { Input } from '@/shared/ui/field'
 import { TabsList, TabsTrigger } from '@/shared/ui/tabs'
 import { LIBRARY_TABS } from '../library-tabs'
-
-const SEARCH_DEBOUNCE_MS = 300
 
 export function LibraryTabsList() {
   return (
@@ -58,19 +57,7 @@ function SearchBox({
   value: string
   onSearch: (q: string) => void
 }) {
-  const [draft, setDraft] = useState(value)
-  const [applied, setApplied] = useState(value)
-  if (value !== applied) {
-    setApplied(value)
-    setDraft(value)
-  }
-
-  const search = useEffectEvent((q: string) => onSearch(q))
-  useEffect(() => {
-    if (draft.trim() === applied.trim()) return
-    const timer = setTimeout(() => search(draft.trim()), SEARCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [draft, applied])
+  const [draft, setDraft] = useSearchDraft(value, onSearch)
 
   return (
     <Input

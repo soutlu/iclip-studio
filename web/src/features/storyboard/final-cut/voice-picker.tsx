@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { AUDIO_FILTER_VALUES, type ReferenceAudio } from '@/shared/api/reference-audios'
 import { formatDuration } from '@/shared/lib/duration'
+import { useDebouncedSearch } from '@/shared/lib/search-debounce'
 import {
   AUDIO_FILTER_LABELS,
   AudioCover,
@@ -28,8 +29,6 @@ import {
   type VoiceControl,
   type VoiceLibrary,
 } from './voice-choices'
-
-const SEARCH_DEBOUNCE_MS = 300
 
 /** 浮层左右离右栏可见区域两边的距离：和页签内容左右留的边（`--wf-tab-inset`）一样，浮层与内容边线对齐。 */
 const PANEL_INSET = 14
@@ -197,11 +196,7 @@ function VoicePickerBody({
   const [locale, setLocale] = useState<PickerLocale>('all')
   const [gender, setGender] = useState<PickerGender>('all')
   const [query, setQuery] = useState('')
-  const [keyword, setKeyword] = useState('')
-  useEffect(() => {
-    const timer = setTimeout(() => setKeyword(query), SEARCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [query])
+  const keyword = useDebouncedSearch(query)
   const options = useVoiceOptions(voicePickerFilter({ locale, gender, q: keyword }))
   const voices = options.data?.pages.flatMap((page) => page.items) ?? []
   const readFailed = options.isError && !options.isFetchNextPageError

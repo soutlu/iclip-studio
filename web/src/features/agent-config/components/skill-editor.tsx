@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { ApiError, errorMessageOf, isConflict } from '@/shared/api/client'
 import { Icon } from '@/shared/icons'
 import { fileKindOf } from '@/shared/lib/file-kind'
 import { cn } from '@/shared/lib/utils'
@@ -304,7 +304,7 @@ export function SkillEditor({ onBack, onRemove, skillId }: SkillEditorProps) {
       } catch (error) {
         ok = false
         const label = fileLabel(path)
-        if (error instanceof ApiError && error.status === 409) {
+        if (isConflict(error)) {
           setEdits(({ [path]: _stale, ...rest }) => rest)
           void queryClient.invalidateQueries({ exact: true, queryKey: fileKey(path) })
           messages.push(
@@ -333,7 +333,7 @@ export function SkillEditor({ onBack, onRemove, skillId }: SkillEditorProps) {
         setName(null)
       } catch (error) {
         ok = false
-        if (error instanceof ApiError && error.status === 409) {
+        if (isConflict(error)) {
           setErrors((current) => ({ ...current, name: errorMessageOf(error, '该标识已被占用') }))
           nameRef.current?.focus()
         } else {

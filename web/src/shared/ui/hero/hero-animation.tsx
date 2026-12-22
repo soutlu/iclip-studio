@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { cn } from '@/shared/lib/utils'
 import { CueMascot } from './cue-mascot'
 import mascotMarkup from './cue.svg?raw'
@@ -7,8 +8,6 @@ import mascotMarkup from './cue.svg?raw'
 type HeroAnimationProps = {
   className?: string
 }
-
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function HeroAnimation({ className }: HeroAnimationProps) {
   const hostRef = useRef<HTMLButtonElement>(null)

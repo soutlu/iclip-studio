@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { useEdgeScroll } from './edge-scroll'
 import { DRAG_THRESHOLD, type Edge, type useClickAfterDrag } from './timeline-drag'
 
@@ -51,8 +52,6 @@ type Gesture<S> = {
 
 type Held = { trim: boolean }
 
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
 const measure = (container: HTMLElement) => {
   const origin = container.getBoundingClientRect().left
   return new Map(
@@ -91,7 +90,7 @@ function useReleaseSlide(
     }
     const held = heldRef.current
     heldRef.current = undefined
-    if (held === undefined || reducedMotion()) return
+    if (held === undefined || prefersReducedMotion()) return
     const style = getComputedStyle(container)
     const timing = {
       duration: Number.parseFloat(style.getPropertyValue('--dur-m')),

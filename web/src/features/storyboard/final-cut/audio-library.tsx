@@ -1,12 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { useDebouncedSearch } from '@/shared/lib/search-debounce'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { LoadMoreFooter } from '@/shared/ui/list-state'
 import { libraryAudio, type LibraryAudio, type LibraryKind, type LibraryScope } from './audio'
 import { EmptyNote } from './empty-note'
 import { useLibraryAudios } from './final-cut.api'
-
-const SEARCH_DEBOUNCE_MS = 300
 
 const KIND_LABELS: Readonly<Record<LibraryKind, string>> = { bgm: '配乐', sfx: '音效' }
 
@@ -23,11 +22,7 @@ type AudioLibraryProps = {
  * 建立晚的在前，一页一页往下读。搜索框和筛选在页签头里（见 `AudioTab`）。
  */
 export function AudioLibrary({ scope, query, renderRow }: AudioLibraryProps) {
-  const [keyword, setKeyword] = useState(query.trim())
-  useEffect(() => {
-    const timer = setTimeout(() => setKeyword(query.trim()), SEARCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [query])
+  const keyword = useDebouncedSearch(query)
   const library = useLibraryAudios(scope.kind, keyword, scope.traits)
   const items = library.data?.pages.flatMap((page) => page.items.map(libraryAudio)) ?? []
   const total = library.data?.pages[0]?.total ?? undefined
