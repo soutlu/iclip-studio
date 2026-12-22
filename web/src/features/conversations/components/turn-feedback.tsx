@@ -2,7 +2,9 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref }
 import { errorMessageOf } from '@/shared/api/client'
 import { maxOf } from '@/shared/api/contract-limits'
 import { zFeedbackIn } from '@/shared/api/generated/zod.gen'
+import { MEDIA_IMAGE_ACCEPT } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
+import { isEditableTarget } from '@/shared/lib/editable-target'
 import { cn } from '@/shared/lib/utils'
 import type { TranscriptTurn } from '@/shared/transcript/vendor'
 import { Button, IconButton } from '@/shared/ui/button'
@@ -10,7 +12,9 @@ import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
 import { toast } from '@/shared/ui/toast'
 import type { FeedbackIn } from '../feedback.api'
+import { FeedbackImageList } from './feedback-image-list'
 import { TOUCH_HIT_40 } from './touch-hit'
+import { type FeedbackImages, useFeedbackImages } from './use-feedback-images'
 
 type ProblemTag = 'misunderstood' | 'storyboard' | 'error' | 'suggestion'
 
@@ -49,6 +53,7 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
     good: false,
     tags: failed ? ['error'] : [],
   }))
+  const images = useFeedbackImages()
   const entryRef = useRef<HTMLButtonElement>(null)
   const open = expanded !== 'closed'
 
@@ -59,12 +64,14 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
 
   const send = async (tags: FeedbackIn['tags']): Promise<boolean> => {
     const comment = draft.comment.trim()
+    const imageUploadIds = images.images.flatMap(({ uploadId }) => uploadId ?? [])
     setPending(true)
     try {
       await onSubmit({
         tags,
         turn: turn.ordinal,
         ...(comment === '' ? {} : { comment }),
+        ...(imageUploadIds.length === 0 ? {} : { imageUploadIds }),
         ...(turn.error === undefined ? {} : { error: turn.error.slice(0, ERROR_MAX) }),
       })
     } catch (error) {
@@ -109,6 +116,7 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
           draft={draft}
           failed={failed}
           focusComment={expanded === 'comment'}
+          images={images}
           onClose={collapse}
           onDraft={(patch) => setDraft((current) => ({ ...current, ...patch }))}
           onGood={() => void sendGood()}
@@ -164,6 +172,7 @@ type FeedbackTrayProps = {
   draft: Draft
   failed: boolean
   focusComment: boolean
+  images: FeedbackImages
   pending: boolean
   onDraft: (patch: Partial<Draft>) => void
   onGood: () => void
@@ -175,6 +184,7 @@ function FeedbackTray({
   draft,
   failed,
   focusComment,
+  images,
   onClose,
   onDraft,
   onGood,
@@ -183,13 +193,19 @@ function FeedbackTray({
 }: FeedbackTrayProps) {
   const trayRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const canSubmit = !pending && (draft.tags.length > 0 || draft.comment.trim() !== '')
+  const fileRef = useRef<HTMLInputElement>(null)
+  const busy = pending || images.uploading
+  const canSubmit =
+    !busy && (draft.tags.length > 0 || draft.comment.trim() !== '' || images.images.length > 0)
 
   const close = useEffectEvent(onClose)
 
-  // 时间线只在贴底时自动滚动，展开条要自己滚进可见区
+  // 时间线只在贴底时自动滚动，展开条要自己滚进可见区；图片与报错会把它撑高，要再滚一次
   useEffect(() => {
     trayRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [images.images.length, images.error])
+
+  useEffect(() => {
     if (focusComment) inputRef.current?.focus()
   }, [focusComment])
 
@@ -205,6 +221,22 @@ function FeedbackTray({
     return () => tray.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  const paste = useEffectEvent((event: ClipboardEvent) => {
+    const files = [...(event.clipboardData?.files ?? [])]
+    if (files.length === 0) return
+    const inTray = event.target instanceof Node && trayRef.current?.contains(event.target) === true
+    if (!inTray && isEditableTarget(event.target)) return
+    event.preventDefault()
+    images.add(files)
+  })
+
+  // 点「反馈」展开后焦点还在入口按钮上，这时粘贴也要收下
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => paste(event)
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
   return (
     <div
       aria-label="反馈"
@@ -216,7 +248,7 @@ function FeedbackTray({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {failed ? null : (
             <Button
-              disabled={pending}
+              disabled={busy}
               leadingIcon="thumbs-up"
               onClick={onGood}
               size="compact"
@@ -270,14 +302,43 @@ function FeedbackTray({
           size="compact"
           value={draft.comment}
         />
+        <IconButton
+          className="shrink-0"
+          disabled={images.full}
+          label="添加图片"
+          name="image"
+          onClick={() => fileRef.current?.click()}
+          size="sm"
+        />
+        <input
+          accept={MEDIA_IMAGE_ACCEPT}
+          aria-label="上传图片"
+          className="hidden"
+          multiple
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])]
+            event.target.value = ''
+            images.add(files)
+          }}
+          ref={fileRef}
+          type="file"
+        />
         <Button disabled={!canSubmit} onClick={onSubmit} size="compact" variant="inverted">
           一键提交
         </Button>
       </div>
+      {images.images.length === 0 ? null : (
+        <FeedbackImageList images={images.images} onRemove={images.remove} />
+      )}
+      {images.error === null ? null : (
+        <p className="text-caption break-all text-error" role="alert">
+          {images.error}
+        </p>
+      )}
       <p className="text-caption text-chat-muted-text">
         {failed
-          ? '自动关联当前完整对话与错误信息'
-          : '自动关联当前完整对话 · 点「效果很好」直接送出'}
+          ? '可直接粘贴截图 · 自动关联当前完整对话与错误信息'
+          : '可直接粘贴截图 · 自动关联当前完整对话 · 点「效果很好」直接送出'}
       </p>
     </div>
   )

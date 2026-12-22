@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { MEDIA_VIDEO_ACCEPT, uploadMediaFile } from '@/shared/api/media-upload'
+import { isEditableTarget } from '@/shared/lib/editable-target'
 import { mintUuid } from '@/shared/lib/uuid'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { toast } from '@/shared/ui/toast'
@@ -15,11 +16,6 @@ export const splitVideoFiles = (files: readonly File[]): { videos: File[]; rejec
   const videos = files.filter((file) => VIDEO_TYPES.includes(file.type))
   return { rejected: files.length - videos.length, videos }
 }
-
-export const isEditableTarget = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    target.closest('input, textarea, select, [contenteditable]') !== null)
 
 export type PendingUpload = { key: string; name: string; progress: number }
 

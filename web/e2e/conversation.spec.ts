@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openConversation } from './helpers'
+import { openConversation, pasteInto, pngTransfer } from './helpers'
 import { login } from './login'
 
 const LONG_CONVERSATION = '/c/0199aaaa-0000-7000-8000-0000000000aa'
@@ -69,4 +69,57 @@ test('长对话首屏只铺最近 10 轮，点「加载更早」接上前面几�
   await expect(loadEarlier).toHaveCount(0)
   const after = await anchor.boundingBox()
   expect(Math.abs((after?.y ?? 0) - before.y)).toBeLessThan(60)
+})
+
+test('反馈贴图：展开后直接粘贴截图，可放大、移除，只有图片也能提交', async ({ page }) => {
+  await page.goto('/')
+  await login(page)
+  await page.evaluate((path) => {
+    window.history.pushState(null, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, LONG_CONVERSATION)
+
+  const entry = page.getByRole('button', { name: '反馈', exact: true })
+  await entry.click()
+  const tray = page.getByRole('group', { name: '反馈' })
+  const submit = tray.getByRole('button', { name: '一键提交' })
+  await expect(submit).toBeDisabled()
+
+  await pasteInto(entry, await pngTransfer(page, '一行报错.png', { height: 60, width: 800 }))
+  await pasteInto(
+    tray.getByRole('textbox', { name: '补充说明' }),
+    await pngTransfer(page, '整页.png'),
+  )
+  await expect(tray.getByRole('listitem')).toHaveCount(2)
+  await expect(submit).toBeEnabled()
+  await expect(tray.getByText(/可直接粘贴截图/)).toBeInViewport({ ratio: 1 })
+
+  await tray
+    .getByLabel('上传图片')
+    .setInputFiles({ buffer: Buffer.from('GIF89a'), mimeType: 'image/gif', name: '动图.gif' })
+  await expect(tray.getByRole('alert')).toContainText('动图.gif：文件格式不受支持')
+  await expect(tray.getByRole('listitem')).toHaveCount(2)
+  await expect(submit).toBeEnabled()
+
+  await tray.getByRole('button', { name: '查看图片 1' }).click()
+  const viewer = page.getByRole('dialog', { name: '图片 1' })
+  await expect(viewer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(tray).toBeVisible()
+
+  await tray.getByRole('listitem').first().hover()
+  await expect(tray.getByRole('button', { name: '移除图片 1' })).toHaveCSS('opacity', '1')
+  await expect(tray.getByRole('button', { name: '移除图片 2' })).toHaveCSS('opacity', '0')
+  await tray.getByRole('button', { name: '移除图片 1' }).click()
+  await expect(tray.getByRole('listitem')).toHaveCount(1)
+
+  const sent = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().includes('/feedback/'),
+  )
+  await submit.click()
+  const body = (await sent).postDataJSON() as { imageUploadIds: string[]; tags: string[] }
+  expect(body.tags).toEqual([])
+  expect(body.imageUploadIds).toHaveLength(1)
+  await expect(page.getByRole('button', { name: '已反馈' })).toBeVisible()
 })

@@ -76,7 +76,11 @@ class UploadService:
         if kind == "image":
             if body.width is None or body.height is None:
                 raise ValidationFailed("上传图片须提供宽高信息")
-            _check_dimensions(body.width, body.height)
+            _check_dimensions(
+                body.width,
+                body.height,
+                min_short_edge=1 if body.purpose == "feedback" else MIN_SHORT_EDGE_PIXELS,
+            )
         upload_id = uuid.uuid4()
         return signed_upload_ticket(
             self._objects,
@@ -297,11 +301,11 @@ def _accepted_type(content_type: str) -> tuple[MediaKind, str, str]:
     return known[0], known[1], normalized
 
 
-def _check_dimensions(width: int, height: int) -> None:
-    if min(width, height) < MIN_SHORT_EDGE_PIXELS:
-        raise ValidationFailed(
-            f"图片尺寸 {width}×{height} 的短边不足 {MIN_SHORT_EDGE_PIXELS}px，无法上传"
-        )
+def _check_dimensions(
+    width: int, height: int, *, min_short_edge: int = MIN_SHORT_EDGE_PIXELS
+) -> None:
+    if min(width, height) < min_short_edge:
+        raise ValidationFailed(f"图片尺寸 {width}×{height} 的短边不足 {min_short_edge}px，无法上传")
     if max(width, height) > MAX_LONG_EDGE_PIXELS:
         raise ValidationFailed(
             f"图片尺寸 {width}×{height} 的长边超出 {MAX_LONG_EDGE_PIXELS}px，请缩放后重试"

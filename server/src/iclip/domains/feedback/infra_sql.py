@@ -3,7 +3,19 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 
-from sqlalchemy import Column, DateTime, Index, Integer, MetaData, Table, Text, Uuid, select, update
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    Uuid,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine.row import RowMapping
@@ -25,6 +37,7 @@ conversation_feedback_table = Table(
     Column("user_id", Uuid, nullable=False),
     Column("tags", JSONB, nullable=False),
     Column("comment", Text, nullable=True),
+    Column("images", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("error", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
@@ -42,7 +55,9 @@ def _feedback(row: RowMapping) -> Feedback:
         prompt_id=row["prompt_id"],
         turn=row["turn"],
         user_id=row["user_id"],
-        content=FeedbackContent(tags=tuple(row["tags"]), comment=row["comment"]),
+        content=FeedbackContent(
+            tags=tuple(row["tags"]), comment=row["comment"], images=tuple(row["images"])
+        ),
         error=row["error"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -69,6 +84,7 @@ class SqlFeedbackRepository:
                 user_id=feedback.user_id,
                 tags=list(content.tags),
                 comment=content.comment,
+                images=list(content.images),
                 error=feedback.error,
                 created_at=feedback.created_at,
                 updated_at=feedback.updated_at,
@@ -108,6 +124,7 @@ class SqlFeedbackRepository:
                     turn=after.turn,
                     tags=list(content.tags),
                     comment=content.comment,
+                    images=list(content.images),
                     error=after.error,
                     updated_at=after.updated_at,
                 )

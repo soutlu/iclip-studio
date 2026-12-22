@@ -121,8 +121,11 @@ async def _sign(
     *,
     width: int | None = 1200,
     height: int | None = 1600,
+    purpose: str | None = None,
 ) -> httpx.Response:
     body: dict[str, object] = {"contentType": content_type}
+    if purpose is not None:
+        body["purpose"] = purpose
     if width is not None:
         body["width"] = width
     if height is not None:
@@ -190,6 +193,10 @@ async def test_sign_enforces_auth_permissions_api_key_headers_and_input_bounds(
         ):
             assert (await _sign(http, width=w, height=h)).status_code == 200
         assert (await _sign(http, "video/mp4", width=None, height=None)).status_code == 200
+
+        assert (await _sign(http, width=800, height=40, purpose="feedback")).status_code == 200
+        for w, h in ((MAX_LONG_EDGE_PIXELS + 1, 40), (None, None)):
+            assert (await _sign(http, width=w, height=h, purpose="feedback")).status_code == 422
 
 
 async def test_confirm_validates_size_limits_dimensions_and_bucket_content_type(

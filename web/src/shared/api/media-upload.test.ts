@@ -24,6 +24,7 @@ const up = (
 
 const serveUpload = () => {
   const s = {
+    confirmed: '',
     putHeaders: undefined as Record<string, string | null> | undefined,
     reqs: [] as string[],
     signed: undefined as unknown,
@@ -51,9 +52,10 @@ const serveUpload = () => {
       }
       return new HttpResponse(null, { status: 200 })
     }),
-    http.post('*/api/uploads/:uploadId/confirm', ({ params }) =>
-      HttpResponse.json(makeMediaUpload({ id: String(params['uploadId']), url: ASSET })),
-    ),
+    http.post('*/api/uploads/:uploadId/confirm', async ({ params, request }) => {
+      s.confirmed = await request.text()
+      return HttpResponse.json(makeMediaUpload({ id: String(params['uploadId']), url: ASSET }))
+    }),
   )
   return s
 }
@@ -136,6 +138,25 @@ describe('uploadMediaFile', () => {
     )
     await expect(up('a.png', 'image/png', 'image')).rejects.toThrow('签名不可用')
     expect(s.reqs).toEqual(['POST /api/uploads/sign'])
+  })
+
+  it('反馈截图不限短边，确认时不报宽高；长边仍有上限', async () => {
+    const s = serveUpload()
+    const file = new File(['x'], '报错.png', { type: 'image/png' })
+    decode.mockResolvedValueOnce({ close, height: 40, width: 800 })
+    await expect(uploadMediaFile(file, 'image', { purpose: 'feedback' })).resolves.toEqual({
+      uploadId: ID,
+      url: ASSET,
+    })
+    expect([s.signed, s.confirmed]).toEqual([
+      { contentType: 'image/png', height: 40, purpose: 'feedback', width: 800 },
+      '',
+    ])
+
+    decode.mockResolvedValueOnce({ close, height: 6001, width: 800 })
+    await expect(uploadMediaFile(file, 'image', { purpose: 'feedback' })).rejects.toThrow(
+      '图片尺寸不符，无法上传；请使用长边不超过 6000 像素的图片',
+    )
   })
 
   it('uploadContentTypeOf 与 checkUploadFile：类型与体积上限校验', () => {

@@ -23,11 +23,11 @@ def create_feedback_router(service: FeedbackService) -> APIRouter:
         prompt_id: PromptId,
         body: FeedbackIn,
     ) -> None:
-        """对一轮回复提交反馈。``prompt_id`` 是这轮回复的触发消息编号；同一轮再提交覆盖原来的标签、说明、报错与
-        轮次。
+        """对一轮回复提交反馈。``prompt_id`` 是这轮回复的触发消息编号；同一轮再提交覆盖原来的标签、说明、图片、
+        报错与轮次。
 
         只有对话属主可以提交：对话不存在或无权查看是 ``404``，看得见但不是属主是 ``403``；已删除的对话属主看不到，
-        是 ``404``。
+        是 ``404``。图片不是本人上传的是 ``422``。
         """
 
         await service.submit(principal, conversation_id, prompt_id, body)
