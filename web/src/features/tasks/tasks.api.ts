@@ -24,7 +24,9 @@ import {
   type zTaskDeliverIn,
   type zTaskSaveIn,
 } from '@/shared/api/generated/zod.gen'
+import { businessToday } from '@/shared/lib/date-time'
 import { refreshPublications, type Publication } from '@/shared/publications'
+import { addDays } from './task-dates'
 
 export type Task = z.output<typeof zTaskEnvelope>['task']
 export type TaskStage = Task['stage']
@@ -43,23 +45,33 @@ export const TASK_BUSINESS_LINES = listQuery.businessLine.unwrap().unwrap().elem
 export type TaskBusinessLine = (typeof TASK_BUSINESS_LINES)[number]
 
 export type TaskScope = NonNullable<z.output<typeof zListTasksTasksGetQuery>['scope']>
-/** 可以按它筛的细分状态（草稿只在草稿箱里，不参与筛选），按后端的固定顺序。 */
-export const TASK_FILTER_STAGES = listQuery.stage.unwrap().unwrap().element.options
-export type TaskFilterStage = (typeof TASK_FILTER_STAGES)[number]
 export const TASK_SORTS = listQuery.sort.unwrap().unwrap().options
 export type TaskSort = (typeof TASK_SORTS)[number]
 
+/** 按验收日筛时可选的「近几天」，都含今天。 */
+export const TASK_ACCEPTED_DAYS = [3, 7, 14, 30] as const
+/** 按验收日（UTC+8）筛：近几天，或从 `from` 到 `to`，两天都含。 */
+export type TaskAccepted =
+  { days: (typeof TASK_ACCEPTED_DAYS)[number] } | { from: string; to: string }
+
+/** 验收日筛选落到哪两天；近几天算到 `today`。 */
+export const acceptedDatesOf = (
+  accepted: TaskAccepted,
+  today: string,
+): { from: string; to: string } =>
+  'days' in accepted ? { from: addDays(today, 1 - accepted.days), to: today } : accepted
+
 /**
  * 列表的一次查询：范围、筛选、搜索与排序。各类筛选都可多选，同类取并集、跨类取交集，空数组即不按这一类筛；
- * `userIds` 是下单、制作或交付过的人，`q` 为空串即不搜。
+ * `userIds` 是下单、制作或交付过的人，`accepted` 为 null 即不按验收日筛，`q` 为空串即不搜。
  */
 export type TaskListQuery = {
   scope: TaskScope
   businessLines: readonly TaskBusinessLine[]
-  stages: readonly TaskFilterStage[]
   brandIds: readonly number[]
   ctCodes: readonly string[]
   userIds: readonly string[]
+  accepted: TaskAccepted | null
   q: string
   sort: TaskSort
 }
@@ -67,25 +79,39 @@ export type TaskListQuery = {
 export const DEFAULT_TASK_LIST: TaskListQuery = {
   scope: 'all',
   businessLines: [],
-  stages: [],
   brandIds: [],
   ctCodes: [],
   userIds: [],
+  accepted: null,
   q: '',
   sort: 'new',
 }
 
-/** 草稿箱里全是自己的草稿，不按状态和用户筛。 */
-export const filtersByStageAndUser = (scope: TaskScope): boolean => scope !== 'drafts'
+/** 草稿箱里全是自己的草稿，不按用户筛。 */
+export const filtersByUser = (scope: TaskScope): boolean => scope !== 'drafts'
+
+const SCOPES_WITHOUT_ACCEPTED: ReadonlySet<TaskScope> = new Set([
+  'todo',
+  'queue',
+  'drafts',
+  'deliveries',
+])
+
+/** 这个范围里会不会有验收过的单；没有的不按验收日筛，也没有可以批量下载的视频。 */
+export const mayHoldAccepted = (scope: TaskScope): boolean => !SCOPES_WITHOUT_ACCEPTED.has(scope)
 
 /** 去掉本范围没有的筛选类别；地址里写了也当没写，免得筛着看不见的条件。 */
-export const withScopeFilters = (query: TaskListQuery): TaskListQuery =>
-  filtersByStageAndUser(query.scope) ? query : { ...query, stages: [], userIds: [] }
+export const withScopeFilters = (query: TaskListQuery): TaskListQuery => ({
+  ...query,
+  accepted: mayHoldAccepted(query.scope) ? query.accepted : null,
+  userIds: filtersByUser(query.scope) ? query.userIds : [],
+})
 
 /** 有没有在筛选或搜索。 */
 export const isTaskListFiltered = (query: TaskListQuery): boolean =>
   query.q.trim() !== '' ||
-  [query.businessLines, query.stages, query.brandIds, query.ctCodes, query.userIds].some(
+  query.accepted !== null ||
+  [query.businessLines, query.brandIds, query.ctCodes, query.userIds].some(
     (selected) => selected.length > 0,
   )
 
@@ -122,6 +148,10 @@ export const acceptedDeliveryOf = (
   task: Pick<Task, 'deliveries' | 'status'>,
 ): TaskDelivery | null => (task.status === 'accepted' ? (task.deliveries.at(-1) ?? null) : null)
 
+/** 验收通过的视频；还没验收或那一版只有链接时为 null。 */
+export const acceptedVideoOf = (task: Pick<Task, 'deliveries' | 'status'>): TaskDelivery['video'] =>
+  acceptedDeliveryOf(task)?.video ?? null
+
 const taskSchema = zTaskEnvelope.transform((payload) => payload.task)
 const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`
 
@@ -133,10 +163,14 @@ const conditionParams = (query: Omit<TaskListQuery, 'sort'>): URLSearchParams =>
   const params = new URLSearchParams()
   if (query.scope !== 'all') params.set('scope', query.scope)
   for (const line of query.businessLines) params.append('businessLine', line)
-  for (const stage of query.stages) params.append('stage', stage)
   for (const brandId of query.brandIds) params.append('brandId', String(brandId))
   for (const ctCode of query.ctCodes) params.append('ctCode', ctCode)
   for (const userId of query.userIds) params.append('userId', userId)
+  if (query.accepted !== null) {
+    const { from, to } = acceptedDatesOf(query.accepted, businessToday())
+    params.set('acceptedFrom', from)
+    params.set('acceptedTo', to)
+  }
   const q = searchTerm(query.q)
   if (q !== '') params.set('q', q)
   return params

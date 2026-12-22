@@ -1,8 +1,21 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button, IconButton } from '@/shared/ui/button'
-import { actionVerbOf, askTextOf, claimedNoteOf, type PickedTask } from '../task-selection-text'
+import {
+  actionVerbOf,
+  askTextOf,
+  claimedNoteOf,
+  totalSizeOf,
+  type PickedTask,
+} from '../task-selection-text'
 import type { Task } from '../tasks.api'
 import { canAnimate, easeOf, fadeOutOnRemoval, flyCover } from './task-row-motion'
 import { BarText, CoverPile } from './task-selection-parts'
@@ -32,14 +45,14 @@ type TaskSelectionBarProps = {
   onOpenDrafts: () => void
 }
 
-/** 列表底部浮起的操作条：选择、确认、处理完的结果都在这一条里。不在多选、也没有刚处理完的时不出现。 */
+/** 列表底部浮起的操作条：勾选、确认、下载进度、处理完的结果都在这一条里；都没有时不出现。 */
 export function TaskSelectionBar(props: TaskSelectionBarProps) {
-  const { selection } = props
-  return selection.selecting || selection.done !== null ? <Bar {...props} /> : null
+  const { active, done, download } = props.selection
+  return active || download.running !== null || done !== null ? <Bar {...props} /> : null
 }
 
 function Bar({ barRef, coverOf, drafts, onEdit, onOpenDrafts, selection }: TaskSelectionBarProps) {
-  const { asking, done, dismissDone, picked } = selection
+  const { asking, done, dismissDone, download, picked } = selection
   useLayoutEffect(() => {
     const bar = barRef.current
     return () => {
@@ -64,6 +77,10 @@ function Bar({ barRef, coverOf, drafts, onEdit, onOpenDrafts, selection }: TaskS
     >
       {done !== null ? (
         <DoneContent done={done} drafts={drafts} onEdit={onEdit} onOpenDrafts={onOpenDrafts} />
+      ) : download.running !== null ? (
+        <RunningContent running={download.running} stop={download.stop} />
+      ) : download.failed !== null ? (
+        <FailedContent failed={download.failed} selection={selection} />
       ) : asking !== null ? (
         <AskContent asking={asking} drafts={drafts} selection={selection} />
       ) : (
@@ -73,28 +90,56 @@ function Bar({ barRef, coverOf, drafts, onEdit, onOpenDrafts, selection }: TaskS
   )
 }
 
+/** 勾了什么就给什么动作：视频可以下载，还没开始制作的可以撤回或删除；两种都勾了时各按钮写上各自的条数。 */
 function PickContent({ drafts, selection }: { drafts: boolean; selection: TaskSelection }) {
-  const { available, picked, pickedTasks } = selection
-  const count = picked.length
+  const { complete, pickedTasks, takeBack, videos } = selection
   const tasks = pickedTasks.map(pickedOf)
+  const mixed = videos.length > 0 && takeBack.length > 0
+  const countOf = (items: readonly unknown[]) => (mixed ? ` ${items.length}` : '')
+  const size = totalSizeOf(videos.map(({ video }) => video))
   return (
     <>
       <CoverPile tasks={tasks} />
-      <BarText
-        note={claimedNoteOf(tasks)}
-        title={
-          count === 0
-            ? `选择要处理的${drafts ? '草稿' : '需求'}`
-            : `已选 ${count} ${drafts ? '张' : '条'}`
-        }
-      />
+      {mixed ? (
+        <BarText
+          note={`${videos.length} 个视频，${size}`}
+          noteClassName="@max-xl/tasks:hidden"
+          title={`已选 ${tasks.length} 条`}
+        />
+      ) : takeBack.length > 0 ? (
+        <BarText
+          note={claimedNoteOf(tasks)}
+          title={`已选 ${tasks.length} ${drafts ? '张' : '条'}`}
+        />
+      ) : (
+        <BarText
+          note={videos.length === 0 ? '' : size}
+          title={videos.length === 0 ? '选择要下载的视频' : `已选 ${videos.length} 个视频`}
+        />
+      )}
       <div className="flex items-center gap-1">
-        {count < available ? (
-          <Button className="px-3" onClick={selection.pickAll} variant="ghost">
+        {complete || mixed ? null : (
+          <Button
+            className="px-3"
+            loading={selection.gathering}
+            onClick={() => void selection.pickAll()}
+            variant="ghost"
+          >
             全选
           </Button>
-        ) : null}
-        {count === 0 ? null : (
+        )}
+        {videos.length === 0 ? null : (
+          <Button
+            className={ACTION_CLASS}
+            disabled={selection.gathering}
+            leadingIcon="download"
+            onClick={() => selection.download.start(videos)}
+            variant="inverted"
+          >
+            下载{countOf(videos)}
+          </Button>
+        )}
+        {takeBack.length === 0 ? null : (
           <>
             {drafts ? null : (
               <Button
@@ -103,7 +148,7 @@ function PickContent({ drafts, selection }: { drafts: boolean; selection: TaskSe
                 onClick={() => selection.ask('withdraw')}
                 variant="ghost"
               >
-                撤回
+                撤回{countOf(takeBack)}
               </Button>
             )}
             <Button
@@ -112,12 +157,79 @@ function PickContent({ drafts, selection }: { drafts: boolean; selection: TaskSe
               onClick={() => selection.ask('delete')}
               variant="ghost"
             >
-              删除
+              删除{countOf(takeBack)}
             </Button>
           </>
         )}
-        <span aria-hidden className="mx-1.5 h-5 w-px bg-hairline @max-xl/tasks:hidden" />
-        <IconButton label="退出选择" name="close" onClick={selection.reset} />
+        <ExitButton selection={selection} />
+      </div>
+    </>
+  )
+}
+
+function ExitButton({ selection }: { selection: TaskSelection }) {
+  return (
+    <>
+      <span aria-hidden className="mx-1.5 h-5 w-px bg-hairline @max-xl/tasks:hidden" />
+      <IconButton label="退出选择" name="close" onClick={selection.reset} />
+    </>
+  )
+}
+
+function RunningContent({
+  running,
+  stop,
+}: {
+  running: NonNullable<TaskSelection['download']['running']>
+  stop: () => void
+}) {
+  const { at, items, percent } = running
+  return (
+    <>
+      <CoverPile tasks={items.map(({ task }) => pickedOf(task))} />
+      <BarText
+        note={items[at]?.video.fileName ?? ''}
+        title={`正在下载 ${at + 1} / ${items.length}`}
+      />
+      <Button className="px-3" onClick={stop} variant="ghost">
+        取消
+      </Button>
+      <span
+        aria-label="下载进度"
+        aria-valuemax={100}
+        aria-valuemin={0}
+        aria-valuenow={percent}
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+        role="progressbar"
+      >
+        <span
+          className="absolute bottom-0 left-0 h-0.75 bg-on-surface transition-[width] ui-motion-s"
+          style={{ width: `${percent}%` }}
+        />
+      </span>
+    </>
+  )
+}
+
+function FailedContent({
+  failed,
+  selection,
+}: {
+  failed: NonNullable<TaskSelection['download']['failed']>
+  selection: TaskSelection
+}) {
+  return (
+    <>
+      <CoverPile tasks={failed.items.map(({ task }) => pickedOf(task))} />
+      <BarText
+        note={failed.saved === 0 ? '' : `其余 ${failed.saved} 个已下载`}
+        title={`${failed.items.length} 个视频下载失败`}
+      />
+      <div className="flex items-center gap-1">
+        <Button onClick={selection.download.retry} variant="inverted">
+          重试
+        </Button>
+        <ExitButton selection={selection} />
       </div>
     </>
   )
@@ -169,14 +281,14 @@ function DoneContent({
   onEdit: (draft: Task) => void
   onOpenDrafts: () => void
 }) {
+  if (done.action === 'download') return <DoneText>已下载 {done.count} 个视频</DoneText>
   const [only, ...others] = done.tasks
   return (
     <>
-      <p className="flex items-center gap-2.5 px-1 text-body font-semibold" role="status">
-        <Icon className="text-primary" decorative name="check" size="md" />
+      <DoneText>
         {done.action === 'withdraw' ? '已撤回' : '已删除'} {done.tasks.length}{' '}
         {drafts ? '张草稿' : '条'}
-      </p>
+      </DoneText>
       {done.action === 'withdraw' ? (
         <div className="flex items-center gap-1">
           {only !== undefined && others.length === 0 ? (
@@ -195,6 +307,15 @@ function DoneContent({
         </div>
       ) : null}
     </>
+  )
+}
+
+function DoneText({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2.5 px-1 text-body font-semibold" role="status">
+      <Icon className="text-primary" decorative name="check" size="md" />
+      {children}
+    </p>
   )
 }
 

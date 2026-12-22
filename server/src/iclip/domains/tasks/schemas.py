@@ -47,7 +47,9 @@ MAX_FILE_NAME_CHARS: Final = 255
 # 时长列是 integer
 MAX_DURATION_MS: Final = 2**31 - 1
 
-TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries", "todo", "published"]
+TaskScope = Literal[
+    "all", "mine", "claimed", "queue", "drafts", "deliveries", "todo", "accepted", "published"
+]
 
 TaskSort = Literal["new", "old", "due"]
 
@@ -440,8 +442,8 @@ class TaskListOut(CamelModel):
 
 
 class TaskCountsOut(CamelModel):
-    """各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），
-    ``published`` 是已发布的单。"""
+    """各范围的需求单数，不受筛选与搜索影响。``deliveries`` 是调用者提交的待验收的单，``todo`` 是当前处理人为
+    调用者的单（不含草稿），``accepted`` 是已验收、还没发布的单，``published`` 是已发布的单。"""
 
     all: int
     mine: int
@@ -450,6 +452,7 @@ class TaskCountsOut(CamelModel):
     drafts: int
     deliveries: int
     todo: int
+    accepted: int
     published: int
 
 

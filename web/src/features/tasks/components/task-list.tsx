@@ -8,10 +8,17 @@ import { Button } from '@/shared/ui/button'
 import { useWindowFileDrag } from '@/shared/ui/file-drop'
 import { ListEmpty, ListError, ListPending, NextPageFooter } from '@/shared/ui/list-state'
 import { quickActionOf, type PublishContext } from '../task-actions'
-import { acceptedDeliveryOf, type Task, type TaskScope, type useTaskList } from '../tasks.api'
+import {
+  acceptedDeliveryOf,
+  type Task,
+  type TaskScope,
+  type TaskSort,
+  type useTaskList,
+} from '../tasks.api'
 import type { DeliveryUploads } from './delivery-uploads'
 import { TaskPublicationDialog } from './task-publication'
 import { TaskRow } from './task-row'
+import { DueSortHead, NumberSortHead } from './task-sort'
 import { useExpandMotion } from './use-expand-motion'
 import type { TaskSelection } from './use-task-selection'
 import './task-row.css'
@@ -25,9 +32,10 @@ const EMPTY_TEXT = {
   mine: '暂无提交的需求单',
   claimed: '暂无认领的需求单',
   queue: '暂无待认领的需求单',
+  accepted: '暂无已验收的需求单',
   published: '暂无已发布的需求单',
   drafts: '暂无草稿',
-  deliveries: '暂无收到的交付',
+  deliveries: '暂无待验收的交付',
 } satisfies Record<TaskScope, string>
 
 /** 展开着的那张单：`task` 读回来之前为 undefined；`pinned` 时它不在当前列表里，置顶显示。 */
@@ -41,6 +49,8 @@ type DataDialog = { task: Task; publication: Publication; open: boolean }
 type TaskListProps = {
   query: ReturnType<typeof useTaskList>
   scope: TaskScope
+  sort: TaskSort
+  onSortChange: (sort: TaskSort) => void
   /** 筛选或搜索后为空时给「清除筛选」；不在筛选或搜索时为 null。 */
   onClearFilters: (() => void) | null
   getScrollElement: () => HTMLElement | null
@@ -50,8 +60,6 @@ type TaskListProps = {
   expanded: ExpandedTask | null
   /** 点行：展开或收起。 */
   onToggle: (taskId: string) => void
-  /** 「去验收」「去发布」：展开这一行并把视线带到面板的动作行。 */
-  onReveal: (taskId: string) => void
   /** 展开那一行下面的面板。 */
   renderPanel: (task: Task) => ReactNode
 }
@@ -67,12 +75,13 @@ export function TaskList({
   getScrollElement,
   listRef,
   onClearFilters,
-  onReveal,
+  onSortChange,
   onToggle,
   query,
   renderPanel,
   scope,
   selection,
+  sort,
   uploads,
 }: TaskListProps) {
   const pages = query.data?.pages ?? []
@@ -97,7 +106,7 @@ export function TaskList({
     const record = delivery === null ? undefined : publications.byDelivery.get(delivery.id)
     return {
       canPublish,
-      // 发布记录读回来之前不给发布，免得先闪一下「去发布」
+      // 发布记录读回来之前不给发布，免得先闪一下「发布」
       publications: record !== undefined ? [record] : publications.pending ? undefined : [],
     }
   }
@@ -130,15 +139,10 @@ export function TaskList({
   return (
     <>
       {rows.length === 0 ? null : (
-        <div
-          className="task-table"
-          data-dragging={dragging ? '' : undefined}
-          data-selecting={selection.selecting ? '' : undefined}
-          ref={tableRef}
-        >
+        <div className="task-table" data-dragging={dragging ? '' : undefined} ref={tableRef}>
           <div className="task-head text-label text-on-surface-muted" ref={headRef}>
             <PickAll selection={selection} />
-            <span aria-hidden>需求</span>
+            <NumberSortHead onChange={onSortChange} sort={sort} />
             <span aria-hidden className="task-cell-business">
               业务线
             </span>
@@ -158,7 +162,7 @@ export function TaskList({
             <span aria-hidden className="task-cell-handler">
               当前处理人
             </span>
-            <span aria-hidden>期望交付</span>
+            <DueSortHead onChange={onSortChange} sort={sort} />
             <span aria-hidden className="text-right">
               操作
             </span>
@@ -176,10 +180,6 @@ export function TaskList({
                   onDeliver={(files) => deliver(task, files)}
                   onOpenData={(record) => setData({ open: true, publication: record, task })}
                   onPick={(range) => selection.pick(task.id, range)}
-                  onReveal={() => {
-                    capture(task.id)
-                    onReveal(task.id)
-                  }}
                   onToggle={(event) => toggle(task.id, event)}
                   panel={open ? renderPanel(task) : null}
                   pick={selection.pickOf(task.id)}
@@ -188,7 +188,7 @@ export function TaskList({
                     publication === null ? undefined : publications.byDelivery.get(publication.id)
                   }
                   quickAction={quickActionOf(task, meId ?? null, canWrite, publishContext(task))}
-                  selecting={selection.selecting}
+                  selecting={selection.active}
                   task={task}
                   today={today}
                   uploads={uploads}
@@ -243,16 +243,15 @@ export function TaskList({
 
 /** 表头左侧空档里的全选圆点：一条没选是空心，选了一部分是横线，全选是勾。 */
 function PickAll({ selection }: { selection: TaskSelection }) {
-  const { available, picked } = selection
+  const { available, complete: all, picked } = selection
   if (available === 0) return null
-  const all = picked.length >= available
   return (
     <div className="task-lead">
       <button
         aria-checked={picked.length === 0 ? false : all ? true : 'mixed'}
         aria-label="全选"
         className="task-check ui-focus"
-        onClick={all ? selection.clearPicked : selection.pickAll}
+        onClick={all ? selection.clearPicked : () => void selection.pickAll()}
         role="checkbox"
         type="button"
       >

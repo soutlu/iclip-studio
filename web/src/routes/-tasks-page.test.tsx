@@ -22,7 +22,7 @@ import {
   mockTasks,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
+import { mockDelivery, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithTooltip } from '@/testing/render'
 import { FakeSocket } from '@/testing/ws'
 
@@ -68,8 +68,8 @@ const product = (
 })
 
 /**
- * 登录为测试用户；全部 5、待处理 2（认领的、交付的）、我提交的 2、我认领的 1、待认领 2、已发布 0、
- * 草稿 1、收到的交付 1。
+ * 登录为测试用户；全部 5、待处理 2（认领的、交付的）、我提交的 2、我认领的 1、待认领 2、已验收 0、
+ * 已发布 0、草稿 1、收到的交付 1。
  */
 const seed = () => {
   loginAs(mockAuthUser)
@@ -144,7 +144,7 @@ const recordListRequests = () => {
   return urls
 }
 
-/** 点开状态、品牌或 CT 的下拉；按钮上写着已选的项。 */
+/** 点开品牌或 CT 的下拉；按钮上写着已选的项。 */
 const openFilter = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   await user.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
   return screen.findByRole('dialog', { name: `按${name}筛选` })
@@ -155,7 +155,7 @@ const optionTexts = (panel: HTMLElement) =>
     .map((one) => one.textContent)
 
 describe('需求单列表页', () => {
-  it('六个页签带单数，默认全部；切页签换范围，搜索与筛选回到默认', async () => {
+  it('七个页签带单数，默认全部；切页签换范围，搜索与筛选回到默认', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
     await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
@@ -168,6 +168,7 @@ describe('需求单列表页', () => {
         '我提交的2',
         '我认领的1',
         '待认领2',
+        '已验收0',
         '已发布0',
       ]),
     )
@@ -189,7 +190,7 @@ describe('需求单列表页', () => {
     expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull()
   })
 
-  it('状态、品牌、业务线多选写进地址并带到请求，已选的项条数为 0 也留着可取消，清空还原', async () => {
+  it('品牌、CT、业务线多选写进地址并带到请求，已选的项条数为 0 也留着可取消，清空还原', async () => {
     const t = seed()
     t.queued.businessLine = 'amz'
     const requests = recordListRequests()
@@ -197,41 +198,39 @@ describe('需求单列表页', () => {
     await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     expect(screen.queryByRole('button', { name: '清空' })).toBeNull()
 
-    const stages = await openFilter(user, '状态')
-    await user.click(await within(stages).findByRole('checkbox', { name: /^待认领/ }))
-    await user.click(within(stages).getByRole('checkbox', { name: /^已认领/ }))
-    await expectRows([t.mine, t.queued, t.claimed])
-    expect(router.state.location.search).toEqual({ stage: ['submitted', 'claimed'] })
-    expect(requests.at(-1)?.searchParams.getAll('stage')).toEqual(['submitted', 'claimed'])
-    expect(within(stages).getByRole('checkbox', { name: /^已认领/ })).toBeChecked()
-    await user.keyboard('{Escape}')
-    expect(screen.getByRole('button', { name: '状态 · 2' })).toBeVisible()
-
     const brands = await openFilter(user, '品牌')
     await user.click(await within(brands).findByRole('option', { name: /^DREAM PAIRS/ }))
-    await expectRows([t.mine, t.queued])
-    expect(router.state.location.search).toEqual({ brand: [2], stage: ['submitted', 'claimed'] })
+    await expectRows([t.making, t.delivered, t.mine, t.queued])
+    expect(router.state.location.search).toEqual({ brand: [2] })
     expect(requests.at(-1)?.searchParams.getAll('brandId')).toEqual(['2'])
     await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: '品牌 · DREAM PAIRS' })).toBeVisible()
 
-    // 已认领的那张是另一个品牌，按 0 照样列着，可以取消
-    const again = await openFilter(user, '状态')
-    await user.click(await within(again).findByRole('checkbox', { name: /^已认领0/ }))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ brand: [2], stage: ['submitted'] }),
-    )
+    const cts = await openFilter(user, 'CT')
+    await user.click(await within(cts).findByRole('option', { name: /^BOOTS/ }))
+    await user.click(within(cts).getByRole('option', { name: /^DPC/ }))
+    await expectRows([t.making, t.delivered, t.mine, t.queued])
+    expect(router.state.location.search).toEqual({ brand: [2], ct: ['BOOTS', 'DPC'] })
+    expect(requests.at(-1)?.searchParams.getAll('ctCode')).toEqual(['BOOTS', 'DPC'])
     await user.keyboard('{Escape}')
-    expect(screen.getByRole('button', { name: '状态 · 待认领' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'CT · 2' })).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'AMZ' }))
     await expectRows([t.queued])
     expect(router.state.location.search).toEqual({
       brand: [2],
+      ct: ['BOOTS', 'DPC'],
       line: ['amz'],
-      stage: ['submitted'],
     })
     expect(requests.at(-1)?.searchParams.getAll('businessLine')).toEqual(['amz'])
+
+    // AMZ 下没有 DPC 的单，按 0 照样列着，可以取消
+    const again = await openFilter(user, 'CT')
+    await user.click(await within(again).findByRole('option', { name: /^DPC0/ }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ brand: [2], ct: ['BOOTS'], line: ['amz'] }),
+    )
+    await user.keyboard('{Escape}')
 
     await user.click(screen.getByRole('button', { name: '清空' }))
     await waitFor(() => expect(router.state.location.href).toBe('/tasks'))
@@ -283,7 +282,7 @@ describe('需求单列表页', () => {
     expect(router.state.location.search).toEqual({ ct: ['DPC'] })
   })
 
-  it('草稿箱不按状态筛，也不选用户', async () => {
+  it('草稿箱不按验收时间筛，也不选用户', async () => {
     const t = seed()
     const { user } = await renderAt('/tasks')
     await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
@@ -291,29 +290,30 @@ describe('需求单列表页', () => {
     await expectRows([t.draft])
     expect(screen.getByRole('button', { name: '品牌' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'CT' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: '状态' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '验收时间' })).toBeNull()
     await user.click(screen.getByRole('combobox', { name: '搜索需求单' }))
     expect(screen.queryByRole('listbox', { name: '用户' })).toBeNull()
   })
 
   it('已选的品牌不在返回里、本页也没见过时写「已选品牌」，条数为 0，点它取消', async () => {
     const t = seed()
+    t.queued.businessLine = 'amz'
     const { router, user } = await renderAt(
-      `/tasks?brand=${encodeURIComponent('[1]')}&stage=${encodeURIComponent('["submitted"]')}`,
+      `/tasks?brand=${encodeURIComponent('[1]')}&line=${encodeURIComponent('["amz"]')}`,
     )
     expect(await screen.findByRole('button', { name: '清除筛选' })).toBeVisible()
     expect(screen.getByText('暂无匹配的需求单')).toBeVisible()
     const panel = await openFilter(user, '品牌')
-    await waitFor(() => expect(optionTexts(panel)).toEqual(['已选品牌0', 'DREAM PAIRS2']))
+    await waitFor(() => expect(optionTexts(panel)).toEqual(['已选品牌0', 'DREAM PAIRS1']))
     await user.click(within(panel).getByRole('option', { name: /^已选品牌/ }))
-    await waitFor(() => expect(router.state.location.search).toEqual({ stage: ['submitted'] }))
-    await expectRows([t.mine, t.queued])
+    await waitFor(() => expect(router.state.location.search).toEqual({ line: ['amz'] }))
+    await expectRows([t.queued])
   })
 
   it('筛选或搜索后为空时给「清除筛选」，清掉筛选与搜索、留着范围和排序', async () => {
     const t = seed()
     const { router, user } = await renderAt(
-      `/tasks?scope=mine&sort=old&stage=${encodeURIComponent('["accepted"]')}&q=sdls`,
+      `/tasks?scope=mine&sort=old&brand=${encodeURIComponent('[1]')}&q=sdls`,
     )
     expect(await screen.findByText('暂无匹配的需求单')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '清除筛选' }))
@@ -340,8 +340,8 @@ describe('需求单列表页', () => {
     await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     expect(router.state.location.href).toBe('/tasks')
 
-    await user.click(screen.getByRole('button', { name: /^排序：/ }))
-    await user.click(await screen.findByRole('menuitemradio', { name: '编号从旧到新' }))
+    const head = within(screen.getByRole('region', { name: '需求单列表' }))
+    await user.click(head.getByRole('button', { name: '编号从新到旧' }))
     await expectRows([t.claimed, t.queued, t.mine, t.delivered, t.making])
     expect(router.state.location.search).toEqual({ sort: 'old' })
   })
@@ -396,12 +396,14 @@ describe('需求单列表页', () => {
 
   it('地址里的范围与筛选直接生效，认不出的参数忽略', async () => {
     const t = seed()
+    t.delivered.businessLine = 'amz'
     await renderAt(
-      `/tasks?scope=mine&stage=${encodeURIComponent('["delivered"]')}&sort=bogus&task=nope`,
+      `/tasks?scope=mine&line=${encodeURIComponent('["amz"]')}&accepted=${encodeURIComponent('{"days":5}')}&sort=bogus&task=nope`,
     )
     await expectRows([t.delivered])
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('我提交的')
-    expect(screen.getByRole('button', { name: '状态 · 待验收' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'AMZ' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '验收时间' })).toBeVisible()
   })
 
   it('地址里手写的纯数字编号照样搜', async () => {
@@ -414,7 +416,7 @@ describe('需求单列表页', () => {
   })
 })
 
-describe('多选撤回与删除', () => {
+describe('多选', () => {
   const bar = () => screen.getByRole('region', { name: '批量操作' })
 
   it('整批被拒时列表不变，说明哪一张刚开始制作；去掉它可以接着撤回其余的', async () => {
@@ -427,9 +429,8 @@ describe('多选撤回与删除', () => {
     const { user } = await renderAt('/tasks?scope=mine')
     await expectRows([late, t.delivered, t.mine])
 
-    await user.click(screen.getByRole('button', { name: '选择' }))
     expect(screen.queryByRole('checkbox', { name: `选择 #${t.delivered.number}` })).toBeNull()
-    await user.click(within(bar()).getByRole('button', { name: '全选' }))
+    await user.click(screen.getByRole('checkbox', { name: '全选' }))
     expect(bar()).toHaveTextContent('已选 2 条治理者已认领')
 
     // 选好之后、确认之前，制作人关联了对话
@@ -477,5 +478,34 @@ describe('多选撤回与删除', () => {
     expect(bar()).toHaveTextContent('已选 1 条')
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull()
+  })
+
+  it('批量下载的全选把列表后面几页的视频也选上，没有视频的不选', async () => {
+    loginAs(mockAuthUser)
+    addMockTask('还没交付的单')
+    for (let index = 0; index < 35; index += 1) {
+      addMockTask(`单 ${index + 1}`, {
+        deliveries: [
+          mockDelivery({
+            outcome: 'accepted',
+            video: {
+              durationMs: 15_000,
+              fileName: `单 ${index + 1}_V1.mp4`,
+              sizeBytes: 1_000,
+              url: `https://mock-oss/${index + 1}.mp4`,
+            },
+          }),
+        ],
+        status: 'accepted',
+      })
+    }
+    stubIntersectionObserver()
+    const { user } = await renderAt('/tasks')
+    await waitFor(() => expect(rowNames()).toHaveLength(30))
+    await user.click(screen.getByRole('button', { name: '批量下载' }))
+    expect(bar()).toHaveTextContent('选择要下载的视频')
+    await user.click(within(bar()).getByRole('button', { name: '全选' }))
+    await waitFor(() => expect(bar()).toHaveTextContent('已选 35 个视频'))
+    expect(rowNames()).toHaveLength(36)
   })
 })

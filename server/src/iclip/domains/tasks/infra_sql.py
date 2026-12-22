@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import (
@@ -39,6 +39,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from iclip.common.time import BUSINESS_TIMEZONE
 from iclip.domains.tasks.models import (
     OUTCOME_ACCEPTED,
     OUTCOME_CHANGES_REQUESTED,
@@ -512,15 +513,15 @@ def _scope(
         case "drafts":
             return and_(mine, _T.status == STATUS_DRAFT)
         case "deliveries":
-            return and_(mine, _T.status.in_((STATUS_DELIVERED, STATUS_ACCEPTED)))
+            return and_(mine, _T.status == STATUS_DELIVERED)
         case "todo":
             # 当前处理人是调用者、且不是草稿；与 ``Task.handler_user_id`` 同一规则
             return or_(
                 and_(_T.producer_user_id == viewer, _T.status == STATUS_PRODUCING),
                 and_(mine, _T.status == STATUS_DELIVERED),
             )
-        case "published":
-            return _stage_condition("published", published)
+        case "accepted" | "published":
+            return _stage_condition(scope, published)
 
 
 def _has_product(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -535,6 +536,18 @@ def _involves(users: Sequence[uuid.UUID] | Select[tuple[uuid.UUID]]) -> ColumnEl
         _T.producer_user_id.in_(users),
         exists(select(_D.id).where(_D.task_id == _T.id, _D.producer_user_id.in_(users))),
     )
+
+
+def _accepted_between(first: date | None, last: date | None) -> ColumnElement[bool]:
+    """验收日（UTC+8）在这两天之间，都含当天。"""
+
+    conditions = [_D.task_id == _T.id, _D.outcome == OUTCOME_ACCEPTED]
+    if first is not None:
+        conditions.append(_D.resolved_at >= datetime.combine(first, time(), BUSINESS_TIMEZONE))
+    if last is not None:
+        end = datetime.combine(last, time(), BUSINESS_TIMEZONE) + timedelta(days=1)
+        conditions.append(_D.resolved_at < end)
+    return exists(select(_D.id).where(*conditions))
 
 
 def _search(q: str, users_named: UsersNamed) -> ColumnElement[bool]:
@@ -580,6 +593,8 @@ def _conditions(
         conditions.append(_any_stage(where.stages, published))
     if where.status is not None:
         conditions.append(_T.status == where.status)
+    if where.accepted_from is not None or where.accepted_to is not None:
+        conditions.append(_accepted_between(where.accepted_from, where.accepted_to))
     if where.q:
         conditions.append(_search(where.q, users_named))
     return conditions
@@ -860,6 +875,7 @@ class SqlTaskRepository:
             "drafts",
             "deliveries",
             "todo",
+            "accepted",
             "published",
         )
         statement = select(

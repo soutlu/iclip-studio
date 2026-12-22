@@ -3,6 +3,7 @@ import { errorMessageOf } from '@/shared/api/client'
 import { toast } from '@/shared/ui/toast'
 import { taskActionsOf } from '../task-actions'
 import {
+  acceptedVideoOf,
   TASK_BATCH_MAX,
   taskBatchProblemsOf,
   useDeleteTasks,
@@ -10,11 +11,15 @@ import {
   type Task,
 } from '../tasks.api'
 import { useEscape } from './use-escape'
+import { useVideoDownload } from './use-video-download'
 
 export type BatchAction = 'withdraw' | 'delete'
 
-/** 一行能不能选：能撤回或删除的是 `free`；自己提交、已经开始制作的是 `locked`；其余为 null，不给勾选。 */
-export type RowPick = 'free' | 'locked' | null
+/**
+ * 一行能不能选：`video` 有验收通过的视频，可以下载；`takeBack` 可以撤回或删除；自己提交、已经开始制作的是
+ * `locked`；其余为 null，不给勾选。
+ */
+export type RowPick = 'video' | 'takeBack' | 'locked' | null
 
 /** 整批被拒时处理不了的一张：`started` 是它刚开始制作，其余情况看 `message`。 */
 export type RefusedTask = { task: Task; started: boolean; message: string }
@@ -24,16 +29,20 @@ type Asking = { action: BatchAction; tasks: readonly Task[]; refused: readonly R
 type Refusal = { task: Task; message: string }
 type Ask = { action: BatchAction; tasks: readonly Task[]; refusals: readonly Refusal[] }
 
-/** 处理完的一批；撤回的是撤回之后的草稿。 */
-export type BatchDone = { action: BatchAction; tasks: readonly Task[] }
+/** 处理完的一批；撤回的是撤回之后的草稿，下载的只有个数。 */
+export type BatchDone =
+  { action: BatchAction; tasks: readonly Task[] } | { action: 'download'; count: number }
 
 type TaskSelectionOptions = {
   /** 列表当前的各行，按显示顺序。 */
   rows: readonly Task[]
   userId: string | null
   canWrite: boolean
-  /** 进入多选时。 */
-  onStart: () => void
+  /** 列表下面还有没读的；批量下载全选时用 `loadMore` 一页页读完，每次得到目前读到的全部行。 */
+  hasMore: boolean
+  loadMore: () => Promise<{ rows: readonly Task[]; hasMore: boolean }>
+  /** 确认之后、处理之前。 */
+  onConfirm: (tasks: readonly Task[]) => void
   /** 一批处理成功：放完这几行离开的动画后完成，在那之前列表保持原样。 */
   onLeave: (action: BatchAction, tasks: readonly Task[]) => Promise<void>
 }
@@ -41,70 +50,123 @@ type TaskSelectionOptions = {
 const TAKE_BACK_ACTIONS: ReadonlySet<string> = new Set(['deleteDraft', 'deleteTask', 'withdraw'])
 
 const rowPickOf = (task: Task, userId: string | null, canWrite: boolean): RowPick => {
+  if (acceptedVideoOf(task) !== null) return 'video'
   if (taskActionsOf(task, userId, canWrite).secondary.some((each) => TAKE_BACK_ACTIONS.has(each))) {
-    return 'free'
+    return 'takeBack'
   }
   const own = canWrite && task.creator.id === userId
   return own && ['producing', 'submitted'].includes(task.status) ? 'locked' : null
 }
 
 /**
- * 列表的多选与批量撤回、删除。选中的始终是列表里能选的几行，最多 `TASK_BATCH_MAX` 张；整批一起成功或一起被拒，
- * 被拒时去掉处理不了的，剩下的可以接着处理。Esc 依次取消确认、退出多选。
+ * 列表的勾选，以及对勾选的几行批量下载、撤回、删除。能处理的行随时可以勾，勾了什么就给什么动作；处理完一种，
+ * 其余的仍勾着。撤回与删除一批最多 `TASK_BATCH_MAX` 张，整批一起成功或一起被拒，被拒时去掉处理不了的，剩下的
+ * 可以接着处理。「批量下载」（`videoOnly`）时只有带视频的行能勾。Esc 依次取消确认、放弃勾选。
  */
 export function useTaskSelection({
   canWrite,
+  hasMore,
+  loadMore,
+  onConfirm,
   onLeave,
-  onStart,
   rows: listed,
   userId,
 }: TaskSelectionOptions) {
-  const [selecting, setSelecting] = useState(false)
+  const [videoOnly, setVideoOnly] = useState(false)
   const [chosen, setChosen] = useState<readonly string[]>([])
+  const [gathering, setGathering] = useState(false)
   const [ask, setAsk] = useState<Ask | null>(null)
   const [done, setDone] = useState<BatchDone | null>(null)
   // 处理期间列表停在当时的样子：成功后先放完离开的动画，再换成读回来的
   const [frozen, setFrozen] = useState<readonly Task[] | null>(null)
   const lastRef = useRef<string | null>(null)
-  // 用「选择」按钮进来的，取消到一条不剩时仍留在多选里
-  const heldRef = useRef(false)
+  // 每次清空勾选加一；全选还在读后面几页时换了条件，读回来的就不算了
+  const roundRef = useRef(0)
   const withdraw = useWithdrawTasks()
   const remove = useDeleteTasks()
   const pending = withdraw.isPending || remove.isPending
 
-  const rows = frozen ?? listed
-  const picks = new Map(rows.map((task) => [task.id, rowPickOf(task, userId, canWrite)]))
-  const free = rows.filter((task) => picks.get(task.id) === 'free')
-  const picked = chosen.filter((taskId) => picks.get(taskId) === 'free')
+  const drop = (taskIds: readonly string[]) =>
+    setChosen((current) => current.filter((each) => !taskIds.includes(each)))
+  const download = useVideoDownload({
+    onDone: (count) => {
+      setVideoOnly(false)
+      setDone({ action: 'download', count })
+    },
+    onSaved: (taskId) => drop([taskId]),
+  })
+  const busy = pending || download.running !== null
 
-  const reset = () => {
-    setSelecting(false)
+  const rows = frozen ?? listed
+  const picks = new Map(
+    rows.map((task) => {
+      const pick = rowPickOf(task, userId, canWrite)
+      return [task.id, videoOnly && pick !== 'video' ? null : pick] as const
+    }),
+  )
+  const isFree = (taskId: string) => ['takeBack', 'video'].includes(picks.get(taskId) ?? '')
+  const free = rows.filter((task) => isFree(task.id))
+  const picked = chosen.filter(isFree)
+  const pickedTasks = picked.flatMap((taskId) => free.find((task) => task.id === taskId) ?? [])
+  const videos = pickedTasks.flatMap((task) => {
+    const video = acceptedVideoOf(task)
+    return video === null ? [] : [{ task, video }]
+  })
+  const takeBack = pickedTasks.filter((task) => picks.get(task.id) === 'takeBack')
+
+  // 撤回与删除一批有上限，超出的几张不勾；下载不限
+  const withinBatch = (taskIds: readonly string[]) => {
+    const over = taskIds.filter((each) => picks.get(each) === 'takeBack').slice(TASK_BATCH_MAX)
+    return taskIds.filter((each) => !over.includes(each))
+  }
+  const freeIds = free.map((task) => task.id)
+  const available = withinBatch(freeIds).length
+
+  const settle = () => {
+    setAsk(null)
+    setDone(null)
+    download.dismissFailed()
+  }
+  const clearPicked = () => {
+    roundRef.current += 1
+    lastRef.current = null
+    setGathering(false)
     setChosen([])
     setAsk(null)
-    lastRef.current = null
-    heldRef.current = false
+    download.dismissFailed()
   }
-  const start = () => {
-    onStart()
-    setSelecting(true)
-    setDone(null)
-    setAsk(null)
+  const reset = () => {
+    setVideoOnly(false)
+    clearPicked()
   }
   const pick = (taskId: string, range: boolean) => {
-    if (picks.get(taskId) !== 'free' || pending) return
-    const ids = free.map((task) => task.id)
-    const from = lastRef.current === null ? -1 : ids.indexOf(lastRef.current)
-    const at = ids.indexOf(taskId)
+    if (!isFree(taskId) || busy || gathering) return
+    settle()
+    const from = lastRef.current === null ? -1 : freeIds.indexOf(lastRef.current)
+    const at = freeIds.indexOf(taskId)
     lastRef.current = taskId
     if (picked.includes(taskId)) {
-      if (picked.length === 1 && !heldRef.current) reset()
-      else setChosen(picked.filter((each) => each !== taskId))
+      drop([taskId])
       return
     }
-    start()
     const added =
-      range && from >= 0 ? ids.slice(Math.min(from, at), Math.max(from, at) + 1) : [taskId]
-    setChosen([...new Set([...picked, ...added])].slice(0, TASK_BATCH_MAX))
+      range && from >= 0 ? freeIds.slice(Math.min(from, at), Math.max(from, at) + 1) : [taskId]
+    setChosen(withinBatch([...new Set([...picked, ...added])]))
+  }
+  const pickAll = async () => {
+    if (busy || gathering) return
+    settle()
+    setChosen(withinBatch(freeIds))
+    if (!videoOnly || !hasMore) return
+    const round = roundRef.current
+    setGathering(true)
+    let page: Awaited<ReturnType<typeof loadMore>> = { hasMore, rows }
+    while (page.hasMore) {
+      page = await loadMore()
+      if (round !== roundRef.current) return
+    }
+    setGathering(false)
+    setChosen(page.rows.filter((task) => acceptedVideoOf(task) !== null).map((task) => task.id))
   }
 
   const asking: Asking | null =
@@ -127,6 +189,7 @@ export function useTaskSelection({
   const confirm = async () => {
     if (ask === null || left.length === 0 || pending) return
     const ids = left.map((task) => task.id)
+    onConfirm(left)
     setFrozen(rows)
     try {
       const tasks =
@@ -134,7 +197,8 @@ export function useTaskSelection({
           ? (await withdraw.mutateAsync(ids)).tasks
           : (await remove.mutateAsync(ids), left)
       const leaving = onLeave(ask.action, left)
-      reset()
+      drop(ids)
+      setAsk(null)
       setDone({ action: ask.action, tasks })
       await leaving
     } catch (error) {
@@ -148,49 +212,55 @@ export function useTaskSelection({
         return task === undefined ? [] : [{ message, task }]
       })
       setAsk({ ...ask, refusals: [...ask.refusals, ...refusals] })
-      setChosen(ids.filter((id) => !refusals.some(({ task }) => task.id === id)))
+      drop(refusals.map(({ task }) => task.id))
     } finally {
       setFrozen(null)
     }
   }
-  const cancel = () => {
-    setAsk(null)
-    if (picked.length === 0) reset()
-  }
+  const cancel = () => setAsk(null)
 
-  useEscape(selecting && !pending, asking === null ? reset : cancel)
+  const active = videoOnly || picked.length > 0 || asking !== null || download.failed !== null
+  useEscape(active && !busy, asking === null ? reset : cancel)
 
   return {
-    /** 在多选：行上显示勾选圆点，点行就是勾选。 */
-    selecting,
+    /** 有勾选、在批量下载，或有等着确认和重试的。 */
+    active,
+    videoOnly,
     rows,
     pickOf: (taskId: string): RowPick => picks.get(taskId) ?? null,
     picked,
-    pickedTasks: picked.flatMap((taskId) => free.find((task) => task.id === taskId) ?? []),
-    /** 能选的张数，最多 `TASK_BATCH_MAX`。 */
-    available: Math.min(free.length, TASK_BATCH_MAX),
+    pickedTasks,
+    /** 勾选里可以下载的，和可以撤回或删除的。 */
+    videos,
+    takeBack,
+    /** 能勾的行数，撤回与删除的最多算 `TASK_BATCH_MAX` 张。 */
+    available,
+    /** 列表里有可以下载的视频。 */
+    hasVideos: rows.some((task) => acceptedVideoOf(task) !== null),
+    /** 能勾的都勾上了。 */
+    complete: picked.length >= available && !(videoOnly && hasMore),
+    /** 批量下载的全选正在读列表后面几页。 */
+    gathering,
     pending,
     asking,
     /** 确认后真正处理的几张。 */
     left,
     done,
-    /** 「选择」按钮：进入多选。 */
-    enter: () => {
-      heldRef.current = true
-      start()
+    download,
+    /** 「批量下载」按钮：进入时已经勾上的视频留着，再点一次退出。 */
+    toggleVideoOnly: () => {
+      if (busy) return
+      if (videoOnly) {
+        reset()
+        return
+      }
+      settle()
+      setVideoOnly(true)
     },
     pick,
-    pickAll: () => {
-      start()
-      setChosen(free.slice(0, TASK_BATCH_MAX).map((task) => task.id))
-    },
-    clearPicked: () => setChosen([]),
-    ask: (action: BatchAction) =>
-      setAsk({
-        action,
-        refusals: [],
-        tasks: picked.flatMap((taskId) => free.find((task) => task.id === taskId) ?? []),
-      }),
+    pickAll,
+    clearPicked,
+    ask: (action: BatchAction) => setAsk({ action, refusals: [], tasks: takeBack }),
     confirm,
     cancel,
     reset,

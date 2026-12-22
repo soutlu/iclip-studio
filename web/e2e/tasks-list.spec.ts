@@ -25,16 +25,16 @@ test('多选撤回到草稿箱，再在草稿箱里全选删除；已开始制�
 
   await test.step('选中一条撤回，它离开列表进了草稿箱', async () => {
     await openScope(page, '我提交的')
-    await page.getByRole('button', { name: '选择', exact: true }).click()
     await expect(pickOf(page, STARTED_NUMBER)).toHaveCount(0)
-    await expect(rowOf(page, STARTED_NUMBER)).toBeDisabled()
-    await expect(barOf(page)).toContainText('选择要处理的需求')
-    // 多选时点整行就是勾选，不展开
-    await rowOf(page, CLAIMED_NUMBER).click()
-    await expect(pickOf(page, CLAIMED_NUMBER)).toBeChecked()
-    await expect(panelOf(page)).toBeHidden()
+    await pickOf(page, CLAIMED_NUMBER).click()
     await expect(barOf(page)).toContainText('已选 1 条')
     await expect(barOf(page)).toContainText('周宁已认领')
+    // 勾选只认圆点，点行照常展开和收起
+    await rowOf(page, CLAIMED_NUMBER).click()
+    await expect(panelOf(page)).toBeVisible()
+    await expect(pickOf(page, CLAIMED_NUMBER)).toBeChecked()
+    await rowOf(page, CLAIMED_NUMBER).click()
+    await expect(panelOf(page)).toBeHidden()
 
     await barOf(page).getByRole('button', { name: '撤回' }).click()
     await expect(barOf(page)).toContainText('撤回 1 条到草稿箱？')
@@ -54,6 +54,54 @@ test('多选撤回到草稿箱，再在草稿箱里全选删除；已开始制�
     await barOf(page).getByRole('button', { name: '删除' }).click()
     await expect(page.getByText('暂无草稿')).toBeVisible()
     await expect(page.getByRole('button', { name: /^草稿箱/ })).toHaveText(/0$/)
+  })
+})
+
+test('按验收时间筛出已验收的视频，批量下载；没下成的可以重试', async ({ page }) => {
+  // 演示数据的验收时间按打开页面这一刻往前推
+  await page.clock.install({ time: new Date('2026-12-17T06:00:00Z') })
+  await openTasks(page)
+  const rows = page.getByRole('list', { name: '需求单' }).getByRole('button', { name: /^#\d+ / })
+  const acceptedFilter = page.getByRole('button', { name: /^验收时间/ })
+  const saved: string[] = []
+  page.on('download', (download) => saved.push(download.suggestedFilename()))
+
+  await test.step('选近几天，再改成自定义日期', async () => {
+    await acceptedFilter.click()
+    await page.getByRole('radio', { name: /^近 30 天/ }).click()
+    await expect(acceptedFilter).toHaveText('验收时间 · 近 30 天')
+    await expect(rows).toHaveCount(6)
+    await acceptedFilter.click()
+    await page.getByRole('radio', { name: /^自定义日期/ }).click()
+    await page.getByRole('button', { name: '2026年12月15日' }).click()
+    await page.getByRole('button', { name: '2026年12月4日' }).click()
+    await expect(acceptedFilter).toHaveText('验收时间 · 12/04 – 12/15')
+    await expect(rows).toHaveCount(3)
+  })
+
+  await test.step('全选下载，第一个断了网，其余照常存好', async () => {
+    let broken = true
+    await page.context().route('**/sample-video*.mp4*', async (route) => {
+      if (!broken) return route.fallback()
+      broken = false
+      return route.abort()
+    })
+    await page.getByRole('button', { name: '批量下载' }).click()
+    await expect(barOf(page)).toContainText('选择要下载的视频')
+    await barOf(page).getByRole('button', { name: '全选' }).click()
+    await expect(barOf(page)).toContainText('已选 3 个视频')
+    await barOf(page).getByRole('button', { name: '下载' }).click()
+    await expect(barOf(page)).toContainText('1 个视频下载失败')
+    await expect(barOf(page)).toContainText('其余 2 个已下载')
+    expect(saved).toHaveLength(2)
+  })
+
+  await test.step('重试后全部存好，文件名是交付视频的名字', async () => {
+    await barOf(page).getByRole('button', { name: '重试' }).click()
+    await expect(barOf(page).getByRole('status')).toHaveText('已下载 3 个视频')
+    expect(new Set(saved).size).toBe(3)
+    for (const name of saved) expect(name).toMatch(/_V\d+\.mp4$/)
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
   })
 })
 

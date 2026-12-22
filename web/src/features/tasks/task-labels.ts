@@ -62,6 +62,7 @@ export const TASK_SCOPE_LABELS = {
   mine: '我提交的',
   claimed: '我认领的',
   queue: '待认领',
+  accepted: '已验收',
   published: '已发布',
   drafts: '草稿箱',
   deliveries: '收到的交付',

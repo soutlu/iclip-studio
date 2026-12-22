@@ -11,7 +11,7 @@ import {
   zTaskSaveIn,
   zTaskStageOptionOut,
 } from '@/shared/api/generated/zod.gen'
-import { businessToday } from '@/shared/lib/date-time'
+import { businessToday, formatBusinessDate } from '@/shared/lib/date-time'
 import {
   TIKTOK_MAX_VIDEO_BYTES,
   TIKTOK_MAX_VIDEO_SIZE,
@@ -243,11 +243,12 @@ const inScope = (task: MockTask, scope: string, userId: string) => {
     case 'drafts':
       return mine && task.status === 'draft'
     case 'deliveries':
-      return mine && (task.status === 'delivered' || task.status === 'accepted')
+      return mine && task.status === 'delivered'
     case 'todo':
       return task.status !== 'draft' && mockTaskProgress(task).handler?.id === userId
+    case 'accepted':
     case 'published':
-      return mockTaskProgress(task).stage === 'published'
+      return mockTaskProgress(task).stage === scope
     default:
       return task.status !== 'draft'
   }
@@ -261,6 +262,7 @@ const SCOPES = [
   'drafts',
   'deliveries',
   'todo',
+  'accepted',
   'published',
 ] as const
 
@@ -287,7 +289,10 @@ const matchesQuery = (task: MockTask, q: string) => {
   )
 }
 
-/** 列表与筛选项共用的条件：业务线、品牌、CT、用户、细分状态可多选，同一项内取并集，不同项之间取交集。 */
+/**
+ * 列表与筛选项共用的条件：业务线、品牌、CT、用户、细分状态可多选，同一项内取并集，不同项之间取交集；验收日按 UTC+8 算，
+ * 起止都含当天。
+ */
 type MockTaskFilter = {
   scope: string
   businessLines: string[]
@@ -296,6 +301,8 @@ type MockTaskFilter = {
   userIds: string[]
   stages: string[]
   status: string | null
+  acceptedFrom: string | null
+  acceptedTo: string | null
   q: string
 }
 
@@ -307,11 +314,21 @@ const filterOf = (params: URLSearchParams): MockTaskFilter => ({
   userIds: params.getAll('userId'),
   stages: params.getAll('stage'),
   status: params.get('status'),
+  acceptedFrom: params.get('acceptedFrom'),
+  acceptedTo: params.get('acceptedTo'),
   q: params.get('q')?.trim() ?? '',
 })
 
 const anyOf = (selected: readonly string[], values: readonly (string | undefined)[]) =>
   selected.length === 0 || values.some((value) => value !== undefined && selected.includes(value))
+
+const acceptedBetween = (task: MockTask, from: string | null, to: string | null) => {
+  if (from === null && to === null) return true
+  const at = task.deliveries.find((delivery) => delivery.outcome === 'accepted')?.resolvedAt
+  if (at == null) return false
+  const day = formatBusinessDate(new Date(at))
+  return (from === null || day >= from) && (to === null || day <= to)
+}
 
 const matches = (task: MockTask, filter: MockTaskFilter, userId: string) =>
   inScope(task, filter.scope, userId) &&
@@ -327,6 +344,7 @@ const matches = (task: MockTask, filter: MockTaskFilter, userId: string) =>
   anyOf(filter.userIds, [...peopleOf(task).keys()]) &&
   anyOf(filter.stages, [mockTaskProgress(task).stage]) &&
   (filter.status === null || task.status === filter.status) &&
+  acceptedBetween(task, filter.acceptedFrom, filter.acceptedTo) &&
   (filter.q === '' || matchesQuery(task, filter.q))
 
 /** 按单计数：每张单给出的各项各计一次（同一张单里重复的项只计一次）。 */
@@ -470,6 +488,8 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
           'userId',
           'stage',
           'status',
+          'acceptedFrom',
+          'acceptedTo',
           'q',
           'sort',
           'cursor',

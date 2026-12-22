@@ -332,26 +332,25 @@ test('列表筛选写进地址，跳走退回还原；草稿箱与收到的交�
   // 一行一个展开按钮，名字以编号开头；行上的快捷操作不算
   const rows = page.getByRole('list', { name: '需求单' }).getByRole('button', { name: /^#\d+ / })
 
-  await test.step('按状态多选筛选', async () => {
-    await page.getByRole('button', { name: '状态', exact: true }).click()
-    const panel = page.getByRole('dialog', { name: '按状态筛选' })
-    // 演示数据里 #10001 待修改、#10005 待重交
-    await panel.getByRole('checkbox', { name: /^待修改/ }).click()
-    await panel.getByRole('checkbox', { name: /^待重交/ }).click()
-    await expect(rows).toHaveCount(2)
-    await expect(rowOf(page, '10005')).toHaveAccessibleName(/ 待重交$/)
-    await expect(rowOf(page, '10001')).toHaveAccessibleName(/ 待修改$/)
+  await test.step('按 CT 多选筛选', async () => {
+    await page.getByRole('button', { name: 'CT', exact: true }).click()
+    const panel = page.getByRole('dialog', { name: '按CT筛选' })
+    await panel.getByRole('option', { name: /^N8AS/ }).click()
+    await panel.getByRole('option', { name: /^BMAS/ }).click()
+    await expect(rowOf(page, '10021')).toHaveCount(0)
+    await expect(rowOf(page, '10004')).toBeVisible()
+    await expect(rowOf(page, '10001')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(panel).toBeHidden()
-    await expect(page).toHaveURL(/stage=/)
+    await expect(page).toHaveURL(/ct=/)
   })
 
   await test.step('跳到资料库再退回，筛选还在', async () => {
     await page.getByRole('button', { name: '资料库' }).click()
     await expect(page).toHaveURL(/\/library/)
     await page.goBack()
-    await expect(page.getByRole('button', { name: '状态 · 2' })).toBeVisible()
-    await expect(rows).toHaveCount(2)
+    await expect(page.getByRole('button', { name: 'CT · 2' })).toBeVisible()
+    await expect(rowOf(page, '10021')).toHaveCount(0)
   })
 
   await test.step('页头进出收到的交付', async () => {
@@ -361,6 +360,8 @@ test('列表筛选写进地址，跳走退回还原；草稿箱与收到的交�
     await expect(deliveries).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('tab', { selected: true })).toHaveCount(0)
     await expect(rowOf(page, DEMO_NUMBER)).toHaveAccessibleName(/ 待验收$/)
+    // 只有等着验收的，验收过的不在这里
+    await expect(rows).toHaveCount(2)
     await deliveries.click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('需求单')
     await expect(page.getByRole('tab', { selected: true })).toHaveText(/^全部/)
@@ -374,8 +375,7 @@ test('发布到 TikTok：治理者立即发布已验收的交付视频，行里�
   await page.getByRole('button', { name: '需求单', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks/)
   await expectStage(page, number, '已验收')
-  // 行上的「去发布」展开这张单，并把面板底部的动作带进视野
-  await page.getByRole('button', { name: `去发布 #${number}` }).click()
+  await rowOf(page, number).click()
   await expect(rowOf(page, number)).toHaveAttribute('aria-expanded', 'true')
 
   await panelOf(page).getByRole('button', { name: '发布到 TikTok' }).click()
@@ -400,10 +400,10 @@ test('发布到 TikTok：治理者立即发布已验收的交付视频，行里�
   await expect(post).toContainText('已发布')
   await data.getByRole('button', { name: '关闭' }).click()
   await expect(data).toBeHidden()
-  // 收起后，行上的快捷操作换成看发布数据
+  // 收起后，平台还没给播放数时行上照实写明
   await rowOf(page, number).click()
   await expect(panelOf(page)).toBeHidden()
-  await expect(page.getByRole('button', { name: `查看 #${number} 的发布数据` })).toBeVisible()
+  await expect(cellsOf(page, number)).toContainText('暂无数据')
 })
 
 test.describe('电脑在洛杉矶', () => {

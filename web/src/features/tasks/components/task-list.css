@@ -20,6 +20,51 @@
   padding-inline: calc(var(--task-gutter) - var(--task-row-pad));
 }
 
+/* 有表头时点表头排序；表头在这个宽度以下隐去（见 task-table），按编号排序改放在筛选行 */
+@container page (width >= 640px) {
+  .task-sort-narrow {
+    display: none;
+  }
+}
+
+/* 窄时业务线和右侧按钮一行，几个下拉另起一行 */
+@container page (width < 640px) {
+  .task-filters {
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+
+  .task-filter-bar {
+    display: contents;
+  }
+
+  /* 右侧按钮后面强制换行 */
+  .task-filters::after {
+    content: '';
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .task-filter-bar > * {
+    order: 2;
+  }
+
+  .task-filter-bar > .task-filter-lines {
+    flex: 1 0 auto;
+    order: 0;
+  }
+
+  .task-filter-actions {
+    margin-inline-start: auto;
+    order: 1;
+  }
+
+  .task-filter-rule {
+    display: none;
+  }
+}
+
 .task-table {
   container: task-table / inline-size;
 }
@@ -42,6 +87,15 @@
   z-index: var(--z-local-3);
 }
 
+/* 底色铺满左侧放圆点的空档，行滚上去时圆点一起盖住 */
+.task-head::before {
+  background: var(--color-surface-container-lowest);
+  content: '';
+  inset: 0 0 0 calc(var(--task-row-pad) - var(--task-gutter));
+  position: absolute;
+  z-index: -1;
+}
+
 .task-head[data-stuck]::after {
   background: var(--color-hairline);
   content: '';
@@ -59,7 +113,7 @@
   padding-block: 10px;
 }
 
-/* 勾选圆点与锁 */
+/* 勾选圆点与锁：圆点一直在，锁移到行上才出现 */
 .task-lead {
   display: grid;
   height: 20px;
@@ -70,15 +124,37 @@
   width: 20px;
 }
 
-.task-lead > * {
+.task-lead > :not(button) {
   opacity: 0;
   transition: opacity var(--dur-s) var(--ease);
 }
 
-[data-selecting] .task-lead > *,
-:is(.task-head, .task-item):hover .task-lead > *,
-.task-lead > :focus-visible {
+.task-item:hover .task-lead > :not(button) {
   opacity: 1;
+}
+
+/* 轮到我验收或发布的行：鼠标移到行上或键盘走到时，箭头前写出要做的事 */
+.task-quick[data-hint] {
+  margin-inline-end: 4px;
+}
+
+@media (hover: hover) {
+  .task-quick[data-hint] {
+    opacity: 0;
+    transform: translateX(4px);
+    transition:
+      opacity var(--dur-s) var(--ease),
+      transform var(--dur-s) var(--ease);
+  }
+
+  .task-item:is(:hover, :focus-within) .task-quick[data-hint] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .task-item:is(:hover, :focus-within) .task-quick[data-hint] + .task-chevron {
+    color: var(--color-on-surface);
+  }
 }
 
 /* 拖着视频经过页面时能交付的几行按钮先亮起，拖到哪一行哪一行变实心 */
@@ -137,7 +213,7 @@
     grid-row: 1 / span 2;
   }
 
-  /* 没有放圆点的空档，多选时圆点压在封面角上 */
+  /* 没有放圆点的空档，圆点压在封面角上 */
   .task-lead {
     left: calc(var(--task-row-pad) - 6px);
     top: 6px;
@@ -156,7 +232,7 @@
     display: none;
   }
 
-  .task-quick + .task-chevron {
+  .task-quick:not([data-hint]) + .task-chevron {
     display: none;
   }
 }

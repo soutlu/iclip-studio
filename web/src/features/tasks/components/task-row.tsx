@@ -50,7 +50,7 @@ type TaskRowProps = {
   panel: ReactNode
   /** 点行展开或收起；按 Esc 收起时没有 `event`。 */
   onToggle: (event?: MouseEvent) => void
-  /** 在多选：点行就是勾选。 */
+  /** 列表里有勾选：Esc 先放弃勾选，不收起这一行。 */
   selecting: boolean
   pick: RowPick
   picked: boolean
@@ -63,7 +63,6 @@ type TaskRowProps = {
   uploads: DeliveryUploads
   /** 选好或拖进来的交付视频，至少一个文件。 */
   onDeliver: (files: readonly File[]) => void
-  onReveal: () => void
   onOpenData: (publication: Publication) => void
 }
 
@@ -76,7 +75,6 @@ export function TaskRow({
   onDeliver,
   onOpenData,
   onPick,
-  onReveal,
   onToggle,
   panel,
   pick,
@@ -90,7 +88,7 @@ export function TaskRow({
 }: TaskRowProps) {
   const toggleRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
-  useEscape(expanded, () => {
+  useEscape(expanded && !selecting, () => {
     onToggle()
     toggleRef.current?.focus()
   })
@@ -115,17 +113,12 @@ export function TaskRow({
       <div className="task-line">
         <button
           aria-controls={expanded ? panelId : undefined}
+          aria-expanded={expanded}
           aria-label={`${taskRowNameOf(task)} ${TASK_STAGE_LABELS[task.stage]}`}
           className="absolute inset-0 cursor-pointer rounded-[inherit] ui-focus-row ui-focus"
+          onClick={onToggle}
           ref={toggleRef}
           type="button"
-          {...(selecting
-            ? {
-                'aria-disabled': pick !== 'free',
-                'aria-pressed': picked,
-                onClick: (event: MouseEvent) => onPick(event.shiftKey),
-              }
-            : { 'aria-expanded': expanded, onClick: onToggle })}
         />
         <RowLead onPick={onPick} pick={pick} picked={picked} task={task} />
         <NameCell task={task} />
@@ -180,18 +173,28 @@ export function TaskRow({
           <TaskDue deadline={task.deadline} status={task.status} today={today} />
         </div>
         <div className="task-cell task-cell-action flex items-center justify-end">
-          {action === null || selecting ? null : (
+          {action === null ? null : action === 'accept' || action === 'publish' ? (
+            // 整行点开就能做，这里只说明轮到做什么
+            <span aria-hidden className="task-quick text-ui font-medium" data-hint>
+              {action === 'accept' ? '验收' : '发布'}
+            </span>
+          ) : (
             <span className="task-quick">
-              <TaskQuickActionButton
-                action={action}
-                onDeliver={onDeliver}
-                onExpand={onToggle}
-                onOpenData={onOpenData}
-                onReveal={onReveal}
-                publication={publication}
-                task={task}
-                uploads={uploads}
-              />
+              {action === 'deliver' ? (
+                <DeliverButton
+                  onExpand={onToggle}
+                  onFiles={onDeliver}
+                  subject={`#${task.number}`}
+                  taskId={task.id}
+                  uploads={uploads}
+                />
+              ) : (
+                <PublicationViews
+                  onOpen={onOpenData}
+                  publication={publication}
+                  subject={`#${task.number}`}
+                />
+              )}
             </span>
           )}
           <Icon
@@ -232,7 +235,7 @@ function RowLead({
   if (pick === null) return null
   return (
     <div className="task-lead">
-      {pick === 'free' ? (
+      {pick !== 'locked' ? (
         <button
           aria-checked={picked}
           aria-label={`选择 #${task.number}`}
@@ -333,66 +336,28 @@ function LatestVideo({ hidden, task }: { task: Task; hidden: boolean }) {
   )
 }
 
-type QuickActionProps = {
-  action: Exclude<TaskQuickAction, null>
-  task: Task
-  publication: Publication | undefined
-  uploads: DeliveryUploads
-  onDeliver: (files: readonly File[]) => void
-  onExpand: () => void
-  onReveal: () => void
-  onOpenData: (publication: Publication) => void
-}
-
-/** 「操作」列的快捷操作；无障碍名称带上单号，一列里各行的同名按钮分得清。 */
-function TaskQuickActionButton({
-  action,
-  onDeliver,
-  onExpand,
-  onOpenData,
-  onReveal,
+/** 已发布的单有多少播放，点了看发布数据；平台还没给数据时写明没有。 */
+function PublicationViews({
+  onOpen,
   publication,
-  task,
-  uploads,
-}: QuickActionProps) {
-  const subject = `#${task.number}`
-  if (action === 'deliver') {
-    return (
-      <DeliverButton
-        onExpand={onExpand}
-        onFiles={onDeliver}
-        subject={subject}
-        taskId={task.id}
-        uploads={uploads}
-      />
-    )
-  }
-  if (action === 'published') {
-    if (publication === undefined) return null
-    const views = publication.metrics?.values.views
-    return (
-      <Button
-        aria-label={`查看 ${subject} 的发布数据`}
-        className="-mr-2.5 text-ui"
-        onClick={() => onOpenData(publication)}
-        size="compact"
-        variant="ghost"
-      >
-        {views === undefined ? '发布数据' : `${compactCount(views)} 播放`}
-      </Button>
-    )
-  }
-  const label = action === 'accept' ? '去验收' : '去发布'
+  subject,
+}: {
+  subject: string
+  publication: Publication | undefined
+  onOpen: (publication: Publication) => void
+}) {
+  if (publication === undefined) return null
+  const views = publication.metrics?.values.views
+  if (views === undefined) return <span className="text-ui text-on-surface-muted">暂无数据</span>
   return (
     <Button
-      aria-label={`${label} ${subject}`}
+      aria-label={`查看 ${subject} 的发布数据`}
       className="-mr-2.5 text-ui"
-      onClick={onReveal}
+      onClick={() => onOpen(publication)}
       size="compact"
-      trailingIcon="next"
       variant="ghost"
     >
-      {label}
+      {`${compactCount(views)} 播放`}
     </Button>
   )
 }

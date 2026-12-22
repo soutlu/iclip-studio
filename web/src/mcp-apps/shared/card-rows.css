@@ -47,9 +47,8 @@
   inset-inline: 4px;
 }
 
-/* 勾着的行展开后只留圆点，底色让给浮起的白卡 */
-.card-rows .task-item[data-open] > .task-line {
-  background: none;
+.card-rows .task-item[data-open]:first-child {
+  margin-top: 0;
 }
 
 /* 整行的按钮铺在底下，勾选圆点压在它上面 */

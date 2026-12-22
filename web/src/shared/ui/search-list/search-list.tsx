@@ -47,7 +47,8 @@ const useSearchListContext = (): SearchListContextValue => {
   return context
 }
 
-const OPTION_CLASS =
+/** 列表里一行的样子；不带搜索、又要和它长得一样的列表直接用。选中的行另加 `bg-state-active`。 */
+export const SEARCH_OPTION_CLASS =
   'flex min-h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body text-on-surface ui-focus ui-focus-row disabled:cursor-not-allowed disabled:text-disabled-text'
 
 type SearchListRootProps = {
@@ -250,7 +251,11 @@ export function SearchListOptions({
     return (
       <button
         aria-selected={selected}
-        className={cn(OPTION_CLASS, selected && 'bg-state-active', active && 'bg-state-focus')}
+        className={cn(
+          SEARCH_OPTION_CLASS,
+          selected && 'bg-state-active',
+          active && 'bg-state-focus',
+        )}
         disabled={disabled}
         id={optionDomId(listId, option.id)}
         key={option.id}
