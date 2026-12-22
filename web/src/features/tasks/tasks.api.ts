@@ -14,6 +14,7 @@ import {
   zCatalogStyleOut,
   zDeleteTasksTasksDeletePostResponse,
   zListTasksTasksGetQuery,
+  zTaskBatchRefusedOut,
   zTaskCountsOut,
   zTaskEnvelope,
   zTaskFilterOptionsOut,
@@ -38,6 +39,9 @@ export type TaskDraftIn = Omit<z.input<typeof zTaskSaveIn>, 'expectedUpdatedAt'>
 
 const listQuery = zListTasksTasksGetQuery.shape
 
+export const TASK_BUSINESS_LINES = listQuery.businessLine.unwrap().unwrap().element.options
+export type TaskBusinessLine = (typeof TASK_BUSINESS_LINES)[number]
+
 export type TaskScope = NonNullable<z.output<typeof zListTasksTasksGetQuery>['scope']>
 /** 可以按它筛的细分状态（草稿只在草稿箱里，不参与筛选），按后端的固定顺序。 */
 export const TASK_FILTER_STAGES = listQuery.stage.unwrap().unwrap().element.options
@@ -46,62 +50,44 @@ export const TASK_SORTS = listQuery.sort.unwrap().unwrap().options
 export type TaskSort = (typeof TASK_SORTS)[number]
 
 /**
- * 列表的一次查询：范围、筛选、搜索与排序。四类筛选各自多选，同类取并集、跨类取交集，空数组即不按这一类筛；
- * `q` 为空串即不搜。
+ * 列表的一次查询：范围、筛选、搜索与排序。各类筛选都可多选，同类取并集、跨类取交集，空数组即不按这一类筛；
+ * `userIds` 是下单、制作或交付过的人，`q` 为空串即不搜。
  */
 export type TaskListQuery = {
   scope: TaskScope
+  businessLines: readonly TaskBusinessLine[]
   stages: readonly TaskFilterStage[]
   brandIds: readonly number[]
   ctCodes: readonly string[]
-  requesters: readonly string[]
+  userIds: readonly string[]
   q: string
   sort: TaskSort
 }
 
 export const DEFAULT_TASK_LIST: TaskListQuery = {
   scope: 'all',
+  businessLines: [],
   stages: [],
   brandIds: [],
   ctCodes: [],
-  requesters: [],
+  userIds: [],
   q: '',
   sort: 'new',
 }
 
-/** 筛选面板的四类条件；地址、请求与面板都按这个名字认。 */
-export type TaskFilterCategory = 'stage' | 'brand' | 'ct' | 'requester'
+/** 草稿箱里全是自己的草稿，不按状态和用户筛。 */
+export const filtersByStageAndUser = (scope: TaskScope): boolean => scope !== 'drafts'
 
-/**
- * 各范围能按哪几类筛：我提交的、收到的交付、草稿箱都是自己下的单，不按下单人；草稿没有可筛的细分状态。
- * 地址里写了本范围没有的类别时当没写，免得筛着看不见的条件。
- */
-export const TASK_FILTERS_OF_SCOPE = {
-  all: ['stage', 'brand', 'ct', 'requester'],
-  todo: ['stage', 'brand', 'ct', 'requester'],
-  mine: ['stage', 'brand', 'ct'],
-  claimed: ['stage', 'brand', 'ct', 'requester'],
-  queue: ['stage', 'brand', 'ct', 'requester'],
-  published: ['stage', 'brand', 'ct', 'requester'],
-  drafts: ['brand', 'ct'],
-  deliveries: ['stage', 'brand', 'ct'],
-} as const satisfies Record<TaskScope, readonly TaskFilterCategory[]>
+/** 去掉本范围没有的筛选类别；地址里写了也当没写，免得筛着看不见的条件。 */
+export const withScopeFilters = (query: TaskListQuery): TaskListQuery =>
+  filtersByStageAndUser(query.scope) ? query : { ...query, stages: [], userIds: [] }
 
-/** 去掉本范围没有的筛选类别。 */
-export const withScopeFilters = (query: TaskListQuery): TaskListQuery => {
-  const allowed = new Set<TaskFilterCategory>(TASK_FILTERS_OF_SCOPE[query.scope])
-  return {
-    ...query,
-    stages: allowed.has('stage') ? query.stages : [],
-    brandIds: allowed.has('brand') ? query.brandIds : [],
-    ctCodes: allowed.has('ct') ? query.ctCodes : [],
-    requesters: allowed.has('requester') ? query.requesters : [],
-  }
-}
-
-/** 已选条件的个数：四类各选了几项加起来。 */
-export const taskFilterCount = (query: TaskListQuery): number =>
-  query.stages.length + query.brandIds.length + query.ctCodes.length + query.requesters.length
+/** 有没有在筛选或搜索。 */
+export const isTaskListFiltered = (query: TaskListQuery): boolean =>
+  query.q.trim() !== '' ||
+  [query.businessLines, query.stages, query.brandIds, query.ctCodes, query.userIds].some(
+    (selected) => selected.length > 0,
+  )
 
 const PAGE_LIMIT = 30
 // 侧栏改挂对话与审计页筛选只取第一页，够一个人手上进行中的单
@@ -138,14 +124,15 @@ const taskPath = (taskId: string) => `/tasks/${encodeURIComponent(taskId)}`
 // 列表上显示的编号带「#」，照着输入也能搜到
 const searchTerm = (q: string) => q.trim().replace(/^#/, '').trim()
 
-/** 范围、搜索与四类筛选写成查询参数；列表与筛选项共用，多选的一类重复写同一个参数。 */
+/** 范围、搜索与筛选写成查询参数；列表与筛选项共用，多选的一类重复写同一个参数。 */
 const conditionParams = (query: Omit<TaskListQuery, 'sort'>): URLSearchParams => {
   const params = new URLSearchParams()
   if (query.scope !== 'all') params.set('scope', query.scope)
+  for (const line of query.businessLines) params.append('businessLine', line)
   for (const stage of query.stages) params.append('stage', stage)
   for (const brandId of query.brandIds) params.append('brandId', String(brandId))
   for (const ctCode of query.ctCodes) params.append('ctCode', ctCode)
-  for (const requester of query.requesters) params.append('requester', requester)
+  for (const userId of query.userIds) params.append('userId', userId)
   const q = searchTerm(query.q)
   if (q !== '') params.set('q', q)
   return params
@@ -190,7 +177,7 @@ export const useTaskCounts = () =>
 
 /**
  * 当前条件下的筛选项与各项单数（分面口径，由后端算），以及全部条件生效时的单数。换条件时先留着上一份；
- * `enabled` 为 false（面板没打开）时不读。
+ * `enabled` 为 false（没有打开的选项列表）时不读。
  */
 export const useTaskFilterOptions = (
   { sort: _sort, ...conditions }: TaskListQuery,
@@ -317,19 +304,20 @@ export const isCatalogStyleNotFound = (error: unknown): boolean =>
 const post = (path: string, fallbackErrorMessage: string, body?: unknown) =>
   apiFetch(path, taskSchema, { body, fallbackErrorMessage, method: 'POST' })
 
-// 动作改的是单本身，也会改各范围的单数和筛选项；一律刷新 tasks 下的全部缓存
+// 动作改的是单本身，也会改各范围的单数和筛选项；一律刷新 tasks 下的全部缓存。返回的 promise 在界面上的
+// 几份都读回来后完成
 const refreshTasks = (queryClient: QueryClient) =>
-  void queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all })
+  queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all })
 
 const useTaskMutation = <TVariables>(mutationFn: (variables: TVariables) => Promise<Task>) => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
     // 失败多半是单已被别人改过（先被认领、已撤回……），同样刷新，界面跟上后端
-    onError: () => refreshTasks(queryClient),
+    onError: () => void refreshTasks(queryClient),
     onSuccess: (task) => {
       queryClient.setQueryData(tasksQueryKeys.detail(task.id), task)
-      refreshTasks(queryClient)
+      void refreshTasks(queryClient)
     },
   })
 }
@@ -353,7 +341,7 @@ export const useTasksFollowPublications = (
       return before !== undefined && before !== item.status
     })
     if (!changed) return
-    refreshTasks(queryClient)
+    void refreshTasks(queryClient)
     void refreshPublications(queryClient)
   }, [queryClient, records])
 }
@@ -384,7 +372,37 @@ export const useSaveTaskDraft = () =>
       }),
   )
 
-/** 下单人删除草稿或还没开始制作的单，一次最多 20 张；有一张删不了就整批不删。 */
+/** 批量撤回、删除一次最多的张数，与后端一致。 */
+export const TASK_BATCH_MAX = 20
+
+/** 一批里通不过的一张：`id` 与原因。 */
+export type TaskBatchProblem = { id: string; message: string }
+
+/**
+ * 批量撤回或删除被拒时通不过的那几张；不是这类拒绝（网络错误、参数不对……）时为 null。只给一张时后端直接答
+ * 那一张的问题（403 / 404 / 409），原因就是报错那句话。
+ */
+export const taskBatchProblemsOf = (
+  error: unknown,
+  taskIds: readonly string[],
+): readonly TaskBatchProblem[] | null => {
+  const [only, ...others] = taskIds
+  if (
+    only !== undefined &&
+    others.length === 0 &&
+    error instanceof ApiError &&
+    [403, 404, 409].includes(error.status)
+  ) {
+    return [{ id: only, message: error.message }]
+  }
+  if (!(error instanceof ApiError) || errorCodeOf(error, 422) !== 'task_batch_refused') return null
+  return zTaskBatchRefusedOut.parse(error.body).problems
+}
+
+/**
+ * 下单人删除草稿或还没开始制作的单，一次最多 `TASK_BATCH_MAX` 张；有一张删不了就整批不删，原因见
+ * `taskBatchProblemsOf`。界面上的列表读回来之后才算完成（失败时也一样）。
+ */
 export const useDeleteTasks = () => {
   const queryClient = useQueryClient()
   return useMutation({
@@ -399,7 +417,7 @@ export const useDeleteTasks = () => {
       for (const taskId of taskIds) {
         queryClient.removeQueries({ queryKey: tasksQueryKeys.detail(taskId) })
       }
-      refreshTasks(queryClient)
+      return refreshTasks(queryClient)
     },
   })
 }
@@ -438,7 +456,10 @@ export const useRequestTaskChanges = () =>
     }),
   )
 
-/** 下单人把还没开始制作的单撤回为草稿，编号不变，一次最多 20 张；有一张撤不了就整批不撤。 */
+/**
+ * 下单人把还没开始制作的单撤回为草稿，编号不变，一次最多 `TASK_BATCH_MAX` 张；有一张撤不了就整批不撤，原因见
+ * `taskBatchProblemsOf`。界面上的列表读回来之后才算完成（失败时也一样）。
+ */
 export const useWithdrawTasks = () => {
   const queryClient = useQueryClient()
   return useMutation({
@@ -451,7 +472,7 @@ export const useWithdrawTasks = () => {
     onError: () => refreshTasks(queryClient),
     onSuccess: ({ tasks }) => {
       for (const task of tasks) queryClient.setQueryData(tasksQueryKeys.detail(task.id), task)
-      refreshTasks(queryClient)
+      return refreshTasks(queryClient)
     },
   })
 }

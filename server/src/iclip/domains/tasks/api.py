@@ -8,7 +8,7 @@ from pydantic import Field
 
 from iclip.common.errors import ValidationFailed
 from iclip.domains.identity.public import ActAs, Principal, require_permission
-from iclip.domains.tasks.models import Task
+from iclip.domains.tasks.models import BusinessLine, Task
 from iclip.domains.tasks.repository import TaskFilter
 from iclip.domains.tasks.schemas import (
     ListedStage,
@@ -28,11 +28,11 @@ from iclip.domains.tasks.schemas import (
     TaskListOut,
     TaskReferencesIn,
     TaskRequestChangesIn,
-    TaskRequesterOptionOut,
     TaskSaveIn,
     TaskScope,
     TaskSort,
     TaskStageOptionOut,
+    TaskUserOptionOut,
     task_out,
     user_out,
 )
@@ -42,20 +42,22 @@ from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 _IDS_ALONE = "ids 不能与其他筛选、排序或翻页参数同时使用"
 
 # 列表与筛选项共用的可重复参数；品牌 id 存为 bigint，超出范围的值送进查询会让数据库报错
+_BusinessLines = Annotated[list[BusinessLine] | None, Query(alias="businessLine")]
 _BrandIds = Annotated[
     list[Annotated[int, Field(ge=1, le=2**63 - 1)]] | None, Query(alias="brandId")
 ]
 _CtCodes = Annotated[list[str] | None, Query(alias="ctCode")]
-_Requesters = Annotated[list[uuid.UUID] | None, Query(alias="requester")]
+_UserIds = Annotated[list[uuid.UUID] | None, Query(alias="userId")]
 _Stages = Annotated[list[ListedStage] | None, Query(alias="stage")]
 
 
 def _task_filter(
     scope: TaskScope,
     *,
+    business_lines: list[BusinessLine] | None,
     brand_ids: list[int] | None,
     ct_codes: list[str] | None,
-    requesters: list[uuid.UUID] | None,
+    user_ids: list[uuid.UUID] | None,
     stages: list[ListedStage] | None,
     status: ListedStatus | None,
     q: str | None,
@@ -63,9 +65,10 @@ def _task_filter(
     query = q.strip() if q is not None else None
     return TaskFilter(
         scope=scope,
+        business_lines=tuple(business_lines or ()),
         brand_ids=tuple(brand_ids or ()),
         ct_codes=tuple(ct_codes or ()),
-        requesters=tuple(requesters or ()),
+        user_ids=tuple(user_ids or ()),
         stages=tuple(stages or ()),
         status=status,
         q=query or None,
@@ -108,9 +111,10 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     async def list_tasks(
         principal: Annotated[Principal, require_permission("tasks:read")],
         scope: TaskScope | None = None,
+        business_lines: _BusinessLines = None,
         brand_ids: _BrandIds = None,
         ct_codes: _CtCodes = None,
-        requesters: _Requesters = None,
+        user_ids: _UserIds = None,
         stages: _Stages = None,
         status: ListedStatus | None = None,
         q: str | None = None,
@@ -123,14 +127,26 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
 
         ``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为
         调用者的单：调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``published`` 是
-        已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项
-        之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），
-        ``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，
-        或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，
-        不能与其他参数同时用。"""
+        已发布的单。``businessLine``、``brandId``、``ctCode``、``userId``、``stage`` 都可重复给：同一项内任一
+        命中即可，不同项之间须同时满足；``userId`` 命中的是由他下单、制作或交付过的单；``status`` 按粗分状态筛，
+        可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），``old`` 编号从小到大，``due`` 期望交付日
+        从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或不分大小写地包含于任一款的款号或 CT 代码，
+        或包含于下单人、制作人、交付人的名字。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与
+        其他参数同时用。"""
 
         if ids is not None:
-            others = (scope, brand_ids, ct_codes, requesters, stages, status, q, sort, cursor)
+            others = (
+                scope,
+                business_lines,
+                brand_ids,
+                ct_codes,
+                user_ids,
+                stages,
+                status,
+                q,
+                sort,
+                cursor,
+            )
             if any(value is not None for value in others):
                 raise ValidationFailed(_IDS_ALONE)
             found = await service.by_ids(principal, ids)
@@ -140,9 +156,10 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
             principal,
             _task_filter(
                 scope or "all",
+                business_lines=business_lines,
                 brand_ids=brand_ids,
                 ct_codes=ct_codes,
-                requesters=requesters,
+                user_ids=user_ids,
                 stages=stages,
                 status=status,
                 q=q,
@@ -176,24 +193,27 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     async def task_filter_options(
         principal: Annotated[Principal, require_permission("tasks:read")],
         scope: TaskScope = "all",
+        business_lines: _BusinessLines = None,
         brand_ids: _BrandIds = None,
         ct_codes: _CtCodes = None,
-        requesters: _Requesters = None,
+        user_ids: _UserIds = None,
         stages: _Stages = None,
         q: str | None = None,
     ) -> TaskFilterOptionsOut:
-        """该范围内的品牌（按名称）、CT（按编码）、下单人（按名字）与八种细分状态，各带单数。
+        """该范围内的品牌（按名称）、CT（按编码）、用户（下单人、制作人与交付人，调用者在最前，其余按单数从多到少）
+        与八种细分状态，各带单数。
 
-        ``q``、``stage``、``brandId``、``ctCode``、``requester`` 的含义与列表相同。每一项的 ``count`` 不套用
-        本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。"""
+        ``q``、``stage``、``businessLine``、``brandId``、``ctCode``、``userId`` 的含义与列表相同。每一项的
+        ``count`` 不套用本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。"""
 
         options = await service.filter_options(
             principal,
             _task_filter(
                 scope,
+                business_lines=business_lines,
                 brand_ids=brand_ids,
                 ct_codes=ct_codes,
-                requesters=requesters,
+                user_ids=user_ids,
                 stages=stages,
                 status=None,
                 q=q,
@@ -208,9 +228,9 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
                 TaskCtOptionOut(code=option.ct.code, name=option.ct.name, count=option.count)
                 for option in options.cts
             ],
-            requesters=[
-                TaskRequesterOptionOut(**user_out(profile).model_dump(), count=count)
-                for profile, count in options.requesters
+            users=[
+                TaskUserOptionOut(**user_out(profile).model_dump(), count=count)
+                for profile, count in options.users
             ],
             stages=[
                 TaskStageOptionOut(stage=option.stage, count=option.count)

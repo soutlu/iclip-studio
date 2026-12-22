@@ -1,0 +1,365 @@
+/* 列表页左右的留白：行的底色比文字两侧各宽出 --task-row-pad，勾选圆点放在底色外侧的空档里 */
+.task-page {
+  --task-gutter: 16px;
+  --task-row-pad: clamp(8px, calc(var(--task-gutter) - 28px), 16px);
+}
+
+@media (width >= 600px) {
+  .task-page {
+    --task-gutter: var(--layout-list-page-gutter);
+  }
+}
+
+/* 展开时由脚本调整滚动位置，不让浏览器再替它修正一次 */
+.task-scroll {
+  margin-inline: calc(-1 * var(--task-gutter));
+  overflow: hidden auto;
+  overflow-anchor: none;
+  padding-bottom: 120px;
+  padding-inline: calc(var(--task-gutter) - var(--task-row-pad));
+}
+
+.task-table {
+  container: task-table / inline-size;
+}
+
+.task-head,
+.task-line {
+  align-items: center;
+  column-gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 24px;
+  padding-inline: var(--task-row-pad);
+}
+
+.task-head {
+  background: var(--color-surface-container-lowest);
+  height: 40px;
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+  z-index: var(--z-local-3);
+}
+
+.task-head[data-stuck]::after {
+  background: var(--color-hairline);
+  content: '';
+  height: 1px;
+  inset: auto var(--task-row-pad) 0;
+  position: absolute;
+}
+
+.task-item {
+  isolation: isolate;
+  position: relative;
+  scroll-margin-top: 56px;
+}
+
+/* 行间线从名称处起，挨着悬停、选中或展开的行时隐去 */
+.task-item::after {
+  background: var(--color-hairline);
+  bottom: 0;
+  content: '';
+  height: 1px;
+  left: calc(var(--task-row-pad) + 70px);
+  position: absolute;
+  right: var(--task-row-pad);
+  transition: opacity var(--dur-s) var(--ease);
+}
+
+.task-item:last-child::after,
+.task-item:is(:hover, [data-picked], [data-open], [data-drop])::after,
+.task-item:has(+ :is(:hover, [data-picked], [data-open], [data-drop]))::after {
+  opacity: 0;
+}
+
+.task-line {
+  border-radius: var(--radius-lg);
+  min-height: 76px;
+  padding-block: 10px;
+  position: relative;
+  transition: background-color var(--dur-s) var(--ease);
+}
+
+.task-item:not([data-open]):hover > .task-line {
+  background: var(--color-state-hover);
+}
+
+.task-item[data-picked] > .task-line {
+  background: var(--color-state-active);
+}
+
+.task-item[data-picked]:has(+ [data-picked]) > .task-line {
+  border-end-end-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.task-item[data-picked] + [data-picked] > .task-line {
+  border-start-end-radius: 0;
+  border-start-start-radius: 0;
+}
+
+/* 整行是一个铺在底下的按钮，单元格让点击穿过去，只有格子里的按钮自己接 */
+.task-cell {
+  min-width: 0;
+  pointer-events: none;
+}
+
+.task-cell :is(button, a) {
+  pointer-events: auto;
+}
+
+/* 展开：这一行连同面板浮起成一张卡，底面单独一层，动画里只改它的下边 */
+.task-item[data-open] {
+  margin-block: 10px;
+  z-index: var(--z-local-1);
+}
+
+.task-item[data-open]:first-child {
+  margin-top: 0;
+}
+
+.task-ground {
+  background: var(--color-surface-container-lowest);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-panel);
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+
+/* 收起动画里的面板副本 */
+.task-ghost {
+  inset: 100% 0 auto;
+  pointer-events: none;
+  position: absolute;
+}
+
+/* 勾选圆点与锁 */
+.task-lead {
+  display: grid;
+  height: 20px;
+  left: calc(-1 * clamp(22px, calc(var(--task-gutter) - var(--task-row-pad) - 6px), 26px));
+  place-items: center;
+  position: absolute;
+  top: calc(50% - 10px);
+  width: 20px;
+}
+
+.task-lead > * {
+  opacity: 0;
+  transition: opacity var(--dur-s) var(--ease);
+}
+
+[data-selecting] .task-lead > *,
+:is(.task-head, .task-item):hover .task-lead > *,
+.task-lead > :focus-visible {
+  opacity: 1;
+}
+
+.task-check {
+  background: var(--color-surface-container-lowest);
+  border: 1.5px solid var(--color-outline-variant);
+  border-radius: var(--radius-full);
+  color: transparent;
+  cursor: pointer;
+  display: grid;
+  height: 20px;
+  place-items: center;
+  position: relative;
+  width: 20px;
+}
+
+.task-check::before {
+  content: '';
+  inset: -14px -6px;
+  position: absolute;
+}
+
+.task-check:hover {
+  border-color: var(--color-on-surface);
+}
+
+.task-check:is([aria-checked='true'], [aria-checked='mixed']) {
+  background: var(--color-action-neutral);
+  border-color: transparent;
+  color: var(--color-on-action-neutral);
+}
+
+/* 拖着视频经过页面时能交付的几行按钮先亮起，拖到哪一行哪一行变实心 */
+.task-deliver {
+  border: 1px dashed var(--color-outline);
+}
+
+[data-dragging] .task-deliver {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-on-surface);
+}
+
+.task-item[data-drop]:not([data-open]) > .task-line {
+  background: var(--color-state-pressed);
+}
+
+.task-item[data-drop]:not([data-open]) .task-deliver {
+  background: var(--color-action-neutral);
+  border-color: transparent;
+  color: var(--color-on-action-neutral);
+}
+
+/* 与状态图标后面的文字对齐 */
+.task-stage-note {
+  padding-inline-start: 24px;
+}
+
+/* 交付视频的缩略图按原比例，不超过这么宽 */
+.task-video {
+  --task-video-width: 56px;
+}
+
+/* 列宽跟着表格容器变，不跟窗口。最窄时没有表头：状态与期望交付在右侧上下叠放，业务线写在名称下面 */
+@container task-table (width < 672px) {
+  .task-head,
+  :is(
+    .task-cell-business,
+    .task-cell-requester,
+    .task-cell-ct,
+    .task-cell-platform,
+    .task-cell-delivery,
+    .task-cell-handler
+  ),
+  .task-quick {
+    display: none;
+  }
+
+  .task-cell-name {
+    grid-row: 1 / span 2;
+  }
+
+  .task-cell-stage,
+  .task-cell-due {
+    grid-column: 2;
+    justify-self: end;
+    text-align: end;
+  }
+
+  .task-cell-action {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+
+  /* 没有放圆点的空档，多选时圆点压在封面角上 */
+  .task-lead {
+    left: calc(var(--task-row-pad) - 6px);
+    top: 6px;
+    z-index: var(--z-local-1);
+  }
+}
+
+@container task-table (width >= 672px) {
+  .task-head,
+  .task-line {
+    column-gap: 14px;
+    grid-template-columns: minmax(0, 1fr) 42px 84px 80px 60px 76px;
+  }
+
+  .task-name-business {
+    display: none;
+  }
+
+  .task-quick + .task-chevron {
+    display: none;
+  }
+}
+
+@container task-table (672px <= width < 800px) {
+  .task-cell-platform {
+    display: none;
+  }
+}
+
+@container task-table (672px <= width < 896px) {
+  .task-cell-handler {
+    display: none;
+  }
+}
+
+@container task-table (672px <= width < 1110px) {
+  .task-cell-ct,
+  .task-cell-delivery {
+    display: none;
+  }
+}
+
+@container task-table (width >= 800px) {
+  .task-head,
+  .task-line {
+    grid-template-columns: minmax(0, 1fr) 42px 84px 64px 80px 60px 76px;
+  }
+}
+
+@container task-table (width >= 896px) {
+  .task-head,
+  .task-line {
+    grid-template-columns: minmax(0, 1fr) 42px 84px 64px 80px 88px 60px 76px;
+  }
+}
+
+@container task-table (width >= 1110px) {
+  .task-head,
+  .task-line {
+    column-gap: 12px;
+    grid-template-columns: minmax(0, 1fr) 42px 82px 52px 64px 130px 78px 88px 58px 72px;
+  }
+}
+
+@container task-table (width >= 1180px) {
+  .task-head,
+  .task-line {
+    column-gap: 14px;
+    grid-template-columns: minmax(0, 1fr) 42px 88px 48px 68px 130px 80px 90px 60px 76px;
+  }
+}
+
+@container task-table (width >= 1340px) {
+  .task-head,
+  .task-line {
+    column-gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 52px 104px 60px 88px 152px 96px 92px 76px 96px;
+  }
+
+  .task-video {
+    --task-video-width: 68px;
+  }
+}
+
+/* 够宽时名称定宽，旁边写两行需求描述 */
+@container task-table (width >= 1500px) {
+  .task-head,
+  .task-line {
+    grid-template-columns: minmax(0, 1fr) 52px 104px 56px 84px 148px 92px 92px 72px 92px;
+  }
+
+  .task-name-text {
+    flex: 0 0 262px;
+  }
+}
+
+@container task-table (width >= 1900px) {
+  .task-head,
+  .task-line {
+    grid-template-columns: minmax(0, 1fr) 72px 124px 80px 108px 184px 116px 116px 92px 108px;
+  }
+}
+
+@container task-table (width < 1340px) {
+  .task-deliver-verb {
+    display: none;
+  }
+}
+
+@container task-table (width < 1500px) {
+  .task-name-brief {
+    display: none;
+  }
+}

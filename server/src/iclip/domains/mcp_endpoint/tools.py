@@ -188,7 +188,7 @@ def build_mcp_server(
         cursor: Cursor = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskList]:
-        """查询当前账号已提交的视频需求单、制作进度、交付状态及待验收任务。返回需求单编号、标题、全部商品款号、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态（status）、款号/CT/编号（query）筛选和分页查询；制作人、交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
+        """查询当前账号已提交的视频需求单、制作进度、交付状态及待验收任务。返回需求单编号、标题、全部商品款号、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态（status）、款号/CT/人名/编号（query）筛选和分页查询；交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")

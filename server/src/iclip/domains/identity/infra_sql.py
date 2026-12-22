@@ -13,7 +13,7 @@ from fastapi_users_db_sqlalchemy import (
     SQLAlchemyBaseUserTableUUID,
 )
 from fastapi_users_db_sqlalchemy.generics import GUID
-from sqlalchemy import DateTime, ForeignKey, MetaData, String, Text, func, select
+from sqlalchemy import DateTime, ForeignKey, MetaData, Select, String, Text, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,6 +21,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from iclip.domains.identity.models import ApiKeyRecord, PmsDepartment, UserAccount, UserProfile
 from iclip.domains.identity.rbac import DEFAULT_ROLES
+from iclip.platform.db.like import LIKE_ESCAPE, contains_pattern
 from iclip.platform.db.ownership import scope_to_owner
 from iclip.platform.db.schema import DB_SCHEMA
 
@@ -141,6 +142,17 @@ def account_from_row(row: User) -> UserAccount:
 
 def _shown_name(display_name: str, username: str | None, email: str) -> str:
     return display_name or username or email
+
+
+def users_named(q: str) -> Select[tuple[uuid.UUID]]:
+    """显示名包含 ``q`` 的用户 id 的查询，不分大小写，显示名取法与 ``display_names`` 相同；由组合根接给需求单的
+    仓储，按人名搜索。"""
+
+    users = User.__table__.c
+    shown = func.coalesce(
+        func.nullif(users.display_name, ""), func.nullif(users.username, ""), users.email
+    )
+    return select(users.id).where(shown.ilike(contains_pattern(q), escape=LIKE_ESCAPE))
 
 
 def _record_from_row(row: ApiKeyRow) -> ApiKeyRecord:
@@ -403,4 +415,5 @@ __all__ = [
     "account_from_row",
     "department_to_json",
     "get_user_row_by_username",
+    "users_named",
 ]

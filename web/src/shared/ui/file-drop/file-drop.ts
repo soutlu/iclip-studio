@@ -76,6 +76,56 @@ export const refuseFileDropProps = {
   onDrop: refuseDraggedFiles,
 }
 
+/**
+ * 有没有文件正拖过页面（`accepts` 按 MIME 类型认，如只认视频；拖动途中读不到类型的当作有），供页面提示哪里
+ * 可以放。落在没有接收方的地方一律拒收，浏览器不会离开当前页面去打开它。
+ */
+export const useWindowFileDrag = (accepts: (type: string) => boolean): boolean => {
+  const [dragging, setDragging] = useState(false)
+  const accepted = useEffectEvent(accepts)
+
+  useEffect(() => {
+    let depth = 0
+    const refuse = (event: DragEvent) => {
+      if (event.defaultPrevented || event.dataTransfer === null) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'none'
+    }
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasDraggedFiles(event)) return
+      depth += 1
+      refuse(event)
+      const types = [...(event.dataTransfer?.items ?? [])].map((item) => item.type)
+      setDragging(types.length === 0 || types.some((type) => type === '' || accepted(type)))
+    }
+    const onDragOver = (event: DragEvent) => {
+      if (hasDraggedFiles(event)) refuse(event)
+    }
+    const onDragLeave = (event: DragEvent) => {
+      if (!hasDraggedFiles(event)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const onDrop = (event: DragEvent) => {
+      depth = 0
+      setDragging(false)
+      if (hasDraggedFiles(event)) refuse(event)
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
+
+  return dragging
+}
+
 type WindowFileDropOptions = {
   enabled: boolean
   ownRef: RefObject<HTMLElement | null>

@@ -131,6 +131,7 @@ from iclip.domains.generation.speech import QwenSpeechSynthesizer
 from iclip.domains.generation.video import VideoProviderSettings
 from iclip.domains.generation.video_model_groups import VideoModelChoiceStore
 from iclip.domains.identity.accounts import CookieAuthSettings
+from iclip.domains.identity.infra_sql import users_named
 from iclip.domains.identity.middleware import (
     PrincipalMiddleware,
     WriteOriginCheck,
@@ -811,7 +812,11 @@ def build_app(
     # 发布记录的仓储先建：需求单撤回交付要查它，发布服务又要用需求单服务按交付版本取单
     publication_repo = SqlPublicationRepository(active_engine)
     tasks = build_tasks_module(
-        SqlTaskRepository(active_engine, published_deliveries=published_delivery_ids()),
+        SqlTaskRepository(
+            active_engine,
+            published_deliveries=published_delivery_ids(),
+            users_named=users_named,
+        ),
         act_as=identity.act_as,
         styles=style_facts,
         # 写了商品图查询才在起草、改草稿商品与提交时按商品库校验颜色

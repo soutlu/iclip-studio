@@ -25,6 +25,8 @@ const INPUT_SIZE: Record<InputSize, { box: string; text: string; icon: 'lg' | 'x
 
 type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
   leadingIcon?: IconName
+  /** 图标与文字之间的内容，如已选中的几个小标签。 */
+  leading?: ReactNode
   size?: InputSize
   trailingAction?: ReactNode
   wrapperClassName?: string
@@ -32,13 +34,14 @@ type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
 
 export function Input({
   className,
+  leading,
   leadingIcon,
   size = 'regular',
   trailingAction,
   wrapperClassName,
   ...props
 }: InputProps) {
-  const wrapped = Boolean(leadingIcon || trailingAction)
+  const wrapped = Boolean(leadingIcon || leading || trailingAction)
   const { box, icon, text } = INPUT_SIZE[size]
   const field = (
     <input
@@ -62,6 +65,7 @@ export function Input({
         name={leadingIcon ?? 'search'}
         size={icon}
       />
+      {leading}
       {field}
       {trailingAction}
     </span>

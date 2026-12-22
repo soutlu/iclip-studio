@@ -10,7 +10,7 @@ import {
 } from '../task-labels'
 import { taskNameOf, type Task } from '../tasks.api'
 import { TaskReferences } from './task-references'
-import { TaskCover } from './task-row'
+import { TaskCover } from './task-cover'
 
 /** 规格一行：业务线 · 国家 · 平台 · 交付类型 · 制作方式 · 时长，没有的项跳过。 */
 const specLineOf = (task: Task): string =>

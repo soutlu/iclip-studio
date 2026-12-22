@@ -554,11 +554,11 @@ class TaskPagePosition:
 
 @dataclass(frozen=True, slots=True)
 class TaskFilterOptions:
-    """``TaskFilterValues`` 换上下单人的简介；``requesters`` 是 ``(简介, 单数)``，按名字排。"""
+    """``TaskFilterValues`` 换上用户的简介；``users`` 是 ``(简介, 单数)``，调用者排在最前，其余按单数从多到少。"""
 
     brands: tuple[BrandOption, ...]
     cts: tuple[CtOption, ...]
-    requesters: tuple[tuple[UserProfile, int], ...]
+    users: tuple[tuple[UserProfile, int], ...]
     stages: tuple[StageOption, ...]
     total: int
 
@@ -1348,14 +1348,19 @@ class TaskService:
         """筛选项与分面计数，口径见 ``TaskFilterValues``。"""
 
         values = await self._repo.filter_values(principal.user_id, where)
-        profiles = await self._profiles([option.user_id for option in values.requesters])
+        profiles = await self._profiles([option.user_id for option in values.users])
         return TaskFilterOptions(
             brands=values.brands,
             cts=values.cts,
-            requesters=tuple(
+            users=tuple(
                 sorted(
-                    ((profiles[option.user_id], option.count) for option in values.requesters),
-                    key=lambda pair: (pair[0].display_name, str(pair[0].id)),
+                    ((profiles[option.user_id], option.count) for option in values.users),
+                    key=lambda pair: (
+                        pair[0].id != principal.user_id,
+                        -pair[1],
+                        pair[0].display_name,
+                        str(pair[0].id),
+                    ),
                 )
             ),
             stages=values.stages,

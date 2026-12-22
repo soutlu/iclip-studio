@@ -101,7 +101,7 @@ export function TaskPanel({
   return (
     <section
       aria-label="需求详情"
-      className="@container/panel flex flex-col gap-4 border-t border-hairline px-2 pt-3 pb-4 @2xl:px-3"
+      className="@container/panel flex flex-col gap-4 px-(--task-row-pad) pt-1 pb-4"
     >
       <PanelHeader
         actions={actions}

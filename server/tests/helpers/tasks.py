@@ -10,9 +10,12 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from iclip.common.time import business_today
+from iclip.domains.identity.infra_sql import users_named
+from iclip.domains.publishing.infra_sql import published_delivery_ids
+from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.app import make_client
 from tests.helpers.auth import login_as_editor
 from tests.helpers.generation import MemoryObjectStore
@@ -154,6 +157,14 @@ async def people_of(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
         yield People(creator, producer, stranger, *ids)
 
 
+def task_repository(engine: AsyncEngine) -> SqlTaskRepository:
+    """与组合根同样接线的需求单仓储，供绕过服务层的测试直接调用。"""
+
+    return SqlTaskRepository(
+        engine, published_deliveries=published_delivery_ids(), users_named=users_named
+    )
+
+
 async def insert_task(
     conn: AsyncConnection,
     *,
@@ -208,5 +219,6 @@ __all__ = [
     "producing",
     "started",
     "submitted",
+    "task_repository",
     "withdraw",
 ]

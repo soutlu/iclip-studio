@@ -13325,7 +13325,7 @@
       },
       "TaskFilterOptionsOut": {
         "additionalProperties": false,
-        "description": "筛选项与各项的单数。\n\n``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单\n有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，\n只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时\n的单数。",
+        "description": "筛选项与各项的单数。\n\n``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单\n有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码排，``users`` 是这些单的\n下单人、制作人与交付人，调用者排在最前，其余按单数从多到少；这三类只含单数大于 0 的项。``stages`` 按固定\n顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时的单数。",
         "properties": {
           "brands": {
             "items": {
@@ -13341,13 +13341,6 @@
             "title": "Cts",
             "type": "array"
           },
-          "requesters": {
-            "items": {
-              "$ref": "#/components/schemas/TaskRequesterOptionOut"
-            },
-            "title": "Requesters",
-            "type": "array"
-          },
           "stages": {
             "items": {
               "$ref": "#/components/schemas/TaskStageOptionOut"
@@ -13358,12 +13351,19 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/TaskUserOptionOut"
+            },
+            "title": "Users",
+            "type": "array"
           }
         },
         "required": [
           "brands",
           "cts",
-          "requesters",
+          "users",
           "stages",
           "total"
         ],
@@ -13896,51 +13896,6 @@
         "title": "TaskRequestChangesIn",
         "type": "object"
       },
-      "TaskRequesterOptionOut": {
-        "additionalProperties": false,
-        "properties": {
-          "avatarUrl": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avatarurl"
-          },
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "departments": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Departments",
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "avatarUrl",
-          "departments",
-          "count"
-        ],
-        "title": "TaskRequesterOptionOut",
-        "type": "object"
-      },
       "TaskSaveIn": {
         "additionalProperties": false,
         "description": "整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。",
@@ -14106,6 +14061,51 @@
           "task"
         ],
         "title": "TaskUpsertOp",
+        "type": "object"
+      },
+      "TaskUserOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "departments": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Departments",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "avatarUrl",
+          "departments",
+          "count"
+        ],
+        "title": "TaskUserOptionOut",
         "type": "object"
       },
       "TaskUserOut": {
@@ -29470,7 +29470,7 @@
     },
     "/tasks": {
       "get": {
-        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``published`` 是\n已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项\n之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），\n``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，\n或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，\n不能与其他参数同时用。",
+        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``published`` 是\n已发布的单。``businessLine``、``brandId``、``ctCode``、``userId``、``stage`` 都可重复给：同一项内任一\n命中即可，不同项之间须同时满足；``userId`` 命中的是由他下单、制作或交付过的单；``status`` 按粗分状态筛，\n可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），``old`` 编号从小到大，``due`` 期望交付日\n从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或不分大小写地包含于任一款的款号或 CT 代码，\n或包含于下单人、制作人、交付人的名字。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与\n其他参数同时用。",
         "operationId": "list_tasks_tasks_get",
         "parameters": [
           {
@@ -29497,6 +29497,30 @@
                 }
               ],
               "title": "Scope"
+            }
+          },
+          {
+            "in": "query",
+            "name": "businessLine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "mkt",
+                      "amz",
+                      "jf"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Businessline"
             }
           },
           {
@@ -29541,7 +29565,7 @@
           },
           {
             "in": "query",
-            "name": "requester",
+            "name": "userId",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29556,7 +29580,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Requester"
+              "title": "Userid"
             }
           },
           {
@@ -29880,7 +29904,7 @@
     },
     "/tasks/filter-options": {
       "get": {
-        "description": "该范围内的品牌（按名称）、CT（按编码）、下单人（按名字）与八种细分状态，各带单数。\n\n``q``、``stage``、``brandId``、``ctCode``、``requester`` 的含义与列表相同。每一项的 ``count`` 不套用\n本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。",
+        "description": "该范围内的品牌（按名称）、CT（按编码）、用户（下单人、制作人与交付人，调用者在最前，其余按单数从多到少）\n与八种细分状态，各带单数。\n\n``q``、``stage``、``businessLine``、``brandId``、``ctCode``、``userId`` 的含义与列表相同。每一项的\n``count`` 不套用本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。",
         "operationId": "task_filter_options_tasks_filter_options_get",
         "parameters": [
           {
@@ -29901,6 +29925,30 @@
               ],
               "title": "Scope",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "businessLine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "mkt",
+                      "amz",
+                      "jf"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Businessline"
             }
           },
           {
@@ -29945,7 +29993,7 @@
           },
           {
             "in": "query",
-            "name": "requester",
+            "name": "userId",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29960,7 +30008,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Requester"
+              "title": "Userid"
             }
           },
           {

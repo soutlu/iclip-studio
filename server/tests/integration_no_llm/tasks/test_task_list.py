@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -10,8 +10,6 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import CatalogStyleSection
-from iclip.domains.publishing.infra_sql import published_delivery_ids
-from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from iclip.domains.tasks.repository import TaskCursor, TaskFilter
 from iclip.domains.tasks.schemas import TaskScope, TaskSort
 from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
@@ -28,6 +26,7 @@ from tests.helpers.tasks import (
     drafted,
     future,
     submitted,
+    task_repository,
 )
 
 
@@ -198,13 +197,13 @@ async def test_filters_and_search(board: Board) -> None:
     assert await _names(board, carol, brandId=2) == ["boots"]
     assert await _names(board, carol, brandId=7) == ["sam_producing"]
     assert await _names(board, carol, ctCode="EXC") == ["boots"]
-    assert await _names(board, carol, requester=board.people.stranger_id) == [
+    assert await _names(board, carol, userId=board.people.stranger_id) == [
         "sam_claimed",
         "sam_queue",
         "sam_producing",
     ]
     assert await _names(board, carol, status="producing") == ["sam_claimed", "sam_producing"]
-    assert await _names(board, carol, status="producing", requester=board.people.creator_id) == []
+    assert await _names(board, carol, status="producing", userId=board.people.creator_id) == []
     assert (await carol.get(URL, params={"status": "draft"})).status_code == 422
 
     # 任一款命中即算；款号包含、不分大小写；编号精确匹配
@@ -247,11 +246,13 @@ async def test_filter_options_follow_scope(board: Board) -> None:
         {"id": 7, "name": "Other Brand", "count": 1},
     ]
     assert everything["cts"] == [{"code": "EXC", "name": "Example Comfort", "count": 1}]
-    assert [(person["name"], person["count"]) for person in everything["requesters"]] == [
+    # 调用者在最前，其余按单数从多到少
+    assert [(user["name"], user["count"]) for user in everything["users"]] == [
         ("carol", 2),
         ("sam", 3),
+        ("peter", 2),
     ]
-    assert set(everything["requesters"][0]) == {
+    assert set(everything["users"][0]) == {
         "id",
         "name",
         "avatarUrl",
@@ -265,12 +266,12 @@ async def test_filter_options_follow_scope(board: Board) -> None:
     assert mine == {
         "brands": [{"id": 2, "name": "Example Brand", "count": 1}],
         "cts": [{"code": "EXC", "name": "Example Comfort", "count": 1}],
-        "requesters": [everything["requesters"][0]],
+        "users": [everything["users"][0], {**everything["users"][2], "count": 1}],
         "stages": _stage_counts(submitted=1, delivered=1),
         "total": 2,
     }
     drafts = (await carol.get(f"{URL}/filter-options", params={"scope": "drafts"})).json()
-    assert (drafts["brands"], drafts["cts"], len(drafts["requesters"])) == ([], [], 1)
+    assert (drafts["brands"], drafts["cts"], len(drafts["users"])) == ([], [], 1)
     assert (drafts["stages"], drafts["total"]) == (_stage_counts(), 1)
 
 
@@ -279,7 +280,7 @@ async def test_filters_take_several_values(board: Board) -> None:
     # 同一项内取并集
     assert await _names(board, carol, brandId=[2, 7]) == ["sam_producing", "boots"]
     assert await _names(board, carol, ctCode=["EXC", "NONE"]) == ["boots"]
-    assert await _names(board, carol, requester=[people.creator_id, people.stranger_id]) == [
+    assert await _names(board, carol, userId=[people.creator_id, people.stranger_id]) == [
         "carol_delivered",
         "sam_claimed",
         "sam_queue",
@@ -291,14 +292,44 @@ async def test_filters_take_several_values(board: Board) -> None:
         "sam_producing",
     ]
     # 不同项之间取交集
-    assert await _names(board, carol, brandId=[2, 7], requester=people.stranger_id) == [
+    assert await _names(board, carol, brandId=[2, 7], userId=people.stranger_id) == [
         "sam_producing"
     ]
     assert await _names(
-        board, carol, stage=["submitted", "delivered"], requester=[people.creator_id]
+        board, carol, stage=["submitted", "delivered"], userId=[people.creator_id]
     ) == ["carol_delivered", "boots"]
     assert await _names(board, carol, brandId=[2, 7], stage="submitted") == ["boots"]
     assert (await carol.get(URL, params={"brandId": [2, 2**63]})).status_code == 422
+
+
+async def test_business_line_and_everyone_involved(board: Board, bucket: MemoryObjectStore) -> None:
+    carol, peter, sam = board.people.creator, board.people.producer, board.people.stranger
+    # peter 交付过一版后放弃认领、换 sam 制作：carol、peter、sam 都算这张单的人
+    amazon = await submitted(carol, products=_products("A1001"), businessLine="amz")
+    await act(peter, amazon["id"], "claim")
+    await deliver_video(peter, bucket, amazon["id"])
+    for client, action in ((peter, "withdraw-delivery"), (peter, "unclaim"), (sam, "claim")):
+        await act(client, amazon["id"], action)
+    board = replace(board, ids={**board.ids, "amazon": amazon["id"]})
+
+    assert await _names(board, carol, businessLine="amz") == ["amazon"]
+    assert await _names(board, carol, businessLine=["amz", "mkt"], brandId=2) == ["amazon", "boots"]
+    assert (await carol.get(URL, params={"businessLine": "MKT"})).status_code == 422
+
+    of_peter = ["amazon", "carol_delivered", "sam_producing"]
+    assert await _names(board, carol, userId=board.people.producer_id) == of_peter
+    # 人名包含、不分大小写
+    assert await _names(board, carol, q="PET") == of_peter
+    assert await _names(board, carol, scope="mine", q="peter") == ["amazon", "carol_delivered"]
+
+    options = (await carol.get(f"{URL}/filter-options", params={"brandId": 2})).json()
+    assert {user["name"]: user["count"] for user in options["users"]} == {
+        "carol": 2,
+        "peter": 1,
+        "sam": 1,
+    }
+    amazon_only = (await carol.get(f"{URL}/filter-options", params={"businessLine": "amz"})).json()
+    assert amazon_only["total"] == 1
 
 
 async def test_search_matches_ct_code(board: Board) -> None:
@@ -328,8 +359,8 @@ async def test_option_counts_leave_out_their_own_selection(board: Board) -> None
     def brand_counts(found: dict[str, Any]) -> dict[int, int]:
         return {brand["id"]: brand["count"] for brand in found["brands"]}
 
-    def requester_counts(found: dict[str, Any]) -> dict[str, int]:
-        return {person["name"]: person["count"] for person in found["requesters"]}
+    def user_counts(found: dict[str, Any]) -> dict[str, int]:
+        return {user["name"]: user["count"] for user in found["users"]}
 
     nothing = await options()
     assert brand_counts(nothing) == {2: 2, 7: 2}
@@ -340,14 +371,14 @@ async def test_option_counts_leave_out_their_own_selection(board: Board) -> None
     branded = await options(brandId=2)
     assert brand_counts(branded) == {2: 2, 7: 2}
     assert branded["stages"] == _stage_counts(submitted=2)
-    assert requester_counts(branded) == {"carol": 2}
+    assert user_counts(branded) == {"carol": 2}
     assert branded["total"] == 2 == await listed(brandId=2)
 
     # 选了状态：品牌一类随之收窄，状态一类自己的计数不受影响
     queued = await options(stage="submitted")
     assert queued["stages"] == nothing["stages"]
     assert brand_counts(queued) == {2: 2, 7: 1}
-    assert requester_counts(queued) == {"carol": 2, "sam": 1}
+    assert user_counts(queued) == {"carol": 2, "sam": 1}
     assert queued["total"] == 3 == await listed(stage="submitted")
 
     # 两类都选：各自只受对方约束
@@ -357,15 +388,15 @@ async def test_option_counts_leave_out_their_own_selection(board: Board) -> None
     assert crossed["total"] == 1 == await listed(brandId=7, stage=["claimed", "producing"])
 
     # 搜索对各类都生效；只返回单数大于 0 的项
-    searched = await options(q="B2002", requester=board.people.creator_id)
+    searched = await options(q="B2002", userId=board.people.creator_id)
     assert brand_counts(searched) == {2: 1, 7: 1}
     assert searched["cts"] == [{"code": "EXC", "name": "Example Comfort", "count": 1}]
-    assert requester_counts(searched) == {"carol": 1, "sam": 1}
+    assert user_counts(searched) == {"carol": 1, "sam": 1, "peter": 1}
     assert searched["total"] == 1
     listed_ids = [
         item["id"]
         for item in (
-            await carol.get(URL, params={"q": "B2002", "requester": board.people.creator_id})
+            await carol.get(URL, params={"q": "B2002", "userId": board.people.creator_id})
         ).json()["items"]
     ]
     assert listed_ids == [both["id"]]
@@ -434,7 +465,7 @@ async def test_position_of_each_cursor_holds_under_the_other_sorts(
     # 草稿箱里有没填日期与同一天的草稿，覆盖按期望交付日排时的空值与同日
     for deadline in (future(3), None, future(3), future(9)):
         await drafted(carol, deadline=None if deadline is None else deadline.isoformat())
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    repo = task_repository(engine)
     viewer = uuid.UUID(board.people.creator_id)
     sorts: tuple[tuple[TaskScope, TaskSort], ...] = (("all", "old"), ("drafts", "due"))
     for scope, sort in sorts:

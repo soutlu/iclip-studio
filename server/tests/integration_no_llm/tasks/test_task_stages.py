@@ -10,8 +10,6 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.domains.publishing.infra_sql import published_delivery_ids
-from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.tasks import (
     URL,
@@ -22,6 +20,7 @@ from tests.helpers.tasks import (
     drafted,
     producing,
     submitted,
+    task_repository,
 )
 
 STAGES = (
@@ -78,7 +77,7 @@ async def _ledger(people: People, bucket: MemoryObjectStore, engine: AsyncEngine
     tasks["submitted"] = await submitted(carol)
     tasks["claimed"] = await producing(carol, peter)
     started = await producing(carol, peter)
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    repo = task_repository(engine)
     assert await repo.start(
         uuid.UUID(started["id"]), producer=uuid.UUID(people.producer_id), now=datetime.now(UTC)
     )
@@ -195,10 +194,10 @@ async def test_stage_options_count_what_each_stage_lists(ledger: Ledger) -> None
 
 async def test_other_peoples_drafts_never_count(ledger: Ledger) -> None:
     people = ledger.people
-    carol_only = [{"id": people.creator_id, "count": 8}]
+    involved = [{"id": people.creator_id, "count": 8}, {"id": people.producer_id, "count": 7}]
     for client in (people.creator, people.stranger):
         options = (await client.get(f"{URL}/filter-options")).json()
-        assert [{"id": r["id"], "count": r["count"]} for r in options["requesters"]] == carol_only
+        assert [{"id": u["id"], "count": u["count"]} for u in options["users"]] == involved
         assert options["total"] == 8
         assert sum(option["count"] for option in options["stages"]) == 8
         assert ledger.ids["sam_draft"] not in [
@@ -207,7 +206,7 @@ async def test_other_peoples_drafts_never_count(ledger: Ledger) -> None:
     sam_drafts = (
         await people.stranger.get(f"{URL}/filter-options", params={"scope": "drafts"})
     ).json()
-    assert [r["id"] for r in sam_drafts["requesters"]] == [people.stranger_id]
+    assert [u["id"] for u in sam_drafts["users"]] == [people.stranger_id]
     assert (sam_drafts["total"], sum(option["count"] for option in sam_drafts["stages"])) == (1, 0)
     counts = (await people.stranger.get(f"{URL}/counts")).json()
     assert (counts["todo"], counts["published"], counts["drafts"]) == (0, 1, 1)

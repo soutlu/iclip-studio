@@ -3365,17 +3365,6 @@ export const zTaskRequestChangesIn = z.object({
 })
 
 /**
- * TaskRequesterOptionOut
- */
-export const zTaskRequesterOptionOut = z.object({
-  avatarUrl: z.string().nullable(),
-  count: z.int(),
-  departments: z.array(z.string()),
-  id: z.uuid(),
-  name: z.string(),
-})
-
-/**
  * TaskSaveIn
  *
  * 整体保存草稿：``expectedUpdatedAt`` 是调用方读到的这张单的 ``updatedAt``，原样回传。
@@ -3412,21 +3401,32 @@ export const zTaskStageOptionOut = z.object({
 })
 
 /**
+ * TaskUserOptionOut
+ */
+export const zTaskUserOptionOut = z.object({
+  avatarUrl: z.string().nullable(),
+  count: z.int(),
+  departments: z.array(z.string()),
+  id: z.uuid(),
+  name: z.string(),
+})
+
+/**
  * TaskFilterOptionsOut
  *
  * 筛选项与各项的单数。
  *
  * ``count`` 是分面计数：范围、搜索与其他几类的已选条件都生效、本类自己的已选条件不生效时命中的单数；一张单
- * 有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码、``requesters`` 按名字排，
- * 只含单数大于 0 的项；``stages`` 按固定顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时
- * 的单数。
+ * 有两款不同品牌的商品时在两个品牌下各计一次。``brands`` 按名称、``cts`` 按编码排，``users`` 是这些单的
+ * 下单人、制作人与交付人，调用者排在最前，其余按单数从多到少；这三类只含单数大于 0 的项。``stages`` 按固定
+ * 顺序列全八种细分状态，单数为 0 的也列；``total`` 是全部条件都生效时的单数。
  */
 export const zTaskFilterOptionsOut = z.object({
   brands: z.array(zTaskBrandOptionOut),
   cts: z.array(zTaskCtOptionOut),
-  requesters: z.array(zTaskRequesterOptionOut),
   stages: z.array(zTaskStageOptionOut),
   total: z.int(),
+  users: z.array(zTaskUserOptionOut),
 })
 
 /**
@@ -6571,9 +6571,10 @@ export const zListTasksTasksGetQuery = z.object({
   scope: z
     .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
     .nullish(),
+  businessLine: z.array(z.enum(['mkt', 'amz', 'jf'])).nullish(),
   brandId: z.array(z.int().gte(1).lte(9223372036854776000)).nullish(),
   ctCode: z.array(z.string()).nullish(),
-  requester: z.array(z.uuid()).nullish(),
+  userId: z.array(z.uuid()).nullish(),
   stage: z
     .array(
       z.enum([
@@ -6625,9 +6626,10 @@ export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
     .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
     .optional()
     .default('all'),
+  businessLine: z.array(z.enum(['mkt', 'amz', 'jf'])).nullish(),
   brandId: z.array(z.int().gte(1).lte(9223372036854776000)).nullish(),
   ctCode: z.array(z.string()).nullish(),
-  requester: z.array(z.uuid()).nullish(),
+  userId: z.array(z.uuid()).nullish(),
   stage: z
     .array(
       z.enum([

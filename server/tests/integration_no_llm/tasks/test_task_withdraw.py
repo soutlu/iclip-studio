@@ -9,8 +9,6 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.domains.publishing.infra_sql import published_delivery_ids
-from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.tasks import (
@@ -24,6 +22,7 @@ from tests.helpers.tasks import (
     producing,
     started,
     submitted,
+    task_repository,
     withdraw,
 )
 
@@ -161,7 +160,7 @@ async def test_a_task_that_was_ever_delivered_cannot_be_withdrawn_or_deleted(
             f"已开始制作的需求单不能{undone}",
         )
     # 绕过服务层的判断，条件更新本身同样不动
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    repo = task_repository(engine)
     ids, creator = [uuid.UUID(task["id"])], uuid.UUID(people.creator_id)
     assert await repo.withdraw(ids, creator=creator, now=datetime.now(UTC)) is None
     assert not await repo.delete(ids, creator=creator)
@@ -178,7 +177,7 @@ async def test_starting_and_withdrawing_at_once_leave_exactly_one_done(engine: A
     creator, producer = [await make_user(engine) for _ in range(2)]
     async with engine.begin() as conn:
         task_id = await insert_task(conn, creator=creator, status="producing", producer=producer)
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    repo = task_repository(engine)
     now = datetime.now(UTC)
     began, withdrawn = await asyncio.gather(
         repo.start(task_id, producer=producer, now=now),
