@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { Icon } from '@/shared/icons'
 import { imageThumbnailUrl } from '@/shared/lib/media-url'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
@@ -6,6 +6,7 @@ import { MediaLightbox } from '@/shared/ui/media-lightbox'
 import type { MediaRatios } from '../media-ratios'
 import type { Task } from '../tasks.api'
 import { ProductImageAdder, ReferenceAdder } from './material-adders'
+import { MaterialGroup } from './material-group'
 import { AddTileFace, BusyTile, MaterialTile } from './material-tile'
 import { FieldError } from './task-field-controls'
 import { ReferenceTile } from './task-reference-tile'
@@ -99,39 +100,21 @@ export function TaskMaterialsSection({
   )
 }
 
-/** 一组素材：上面是格子，下面写名称与说明。`onFiles` 给了就能把文件拖上来。 */
+/** `onFiles` 给了就能把文件拖到这一组上。 */
 function Group({
-  children,
-  joined = false,
-  name,
-  note,
   onFiles,
-}: {
-  children: ReactNode
-  name: string
-  note?: string
-  joined?: boolean
+  ...group
+}: Pick<ComponentProps<typeof MaterialGroup>, 'children' | 'joined' | 'name' | 'note'> & {
   onFiles: ((files: readonly File[]) => void) | null
 }) {
   const receive = (files: File[]) => onFiles?.(files)
   const drop = useFileDropTarget({ blocked: false, onDirectory: receive, onFiles: receive })
   return (
-    <div
-      aria-label={note === undefined ? name : `${name} ${note}`}
-      data-drop={drop.dragOver ? '' : undefined}
-      data-joined={joined ? '' : undefined}
-      data-part="group"
-      role="group"
+    <MaterialGroup
+      {...group}
+      dragOver={drop.dragOver}
       {...(onFiles === null ? {} : drop.dragHandlers)}
-    >
-      <ul className="flex flex-wrap gap-2" data-part="tiles">
-        {children}
-      </ul>
-      <p className="mt-1.5 flex w-max flex-col gap-0.5 text-label" data-part="label">
-        <b className="font-semibold text-on-surface">{name}</b>
-        {note === undefined ? null : <span className="text-on-surface-variant">{note}</span>}
-      </p>
-    </div>
+    />
   )
 }
 

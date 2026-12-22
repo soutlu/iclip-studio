@@ -6,6 +6,18 @@
       "stage": "draft",
       "stage_label": "草稿",
       "title": null,
+      "creator": "张三",
+      "creator_departments": [
+        "内容中心"
+      ],
+      "events": [
+        {
+          "kind": "saved",
+          "at": "2026-12-15T02:30:00Z",
+          "user": "张三",
+          "version": null
+        }
+      ],
       "products": [
         {
           "style_no": "A1001",
@@ -100,6 +112,18 @@
       "stage": "draft",
       "stage_label": "草稿",
       "title": null,
+      "creator": "张三",
+      "creator_departments": [
+        "内容中心"
+      ],
+      "events": [
+        {
+          "kind": "saved",
+          "at": "2026-12-15T02:30:00Z",
+          "user": "张三",
+          "version": null
+        }
+      ],
       "products": [
         {
           "style_no": "C3003",
@@ -127,6 +151,18 @@
       "stage": "submitted",
       "stage_label": "待认领",
       "title": "20261215_DREAM PAIRS_A1001_TikTok_1203_US",
+      "creator": "张三",
+      "creator_departments": [
+        "内容中心"
+      ],
+      "events": [
+        {
+          "kind": "submitted",
+          "at": "2026-12-15T03:00:00Z",
+          "user": "张三",
+          "version": null
+        }
+      ],
       "products": [
         {
           "style_no": "A1001",

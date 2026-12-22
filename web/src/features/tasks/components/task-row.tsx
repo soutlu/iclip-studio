@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
@@ -8,7 +8,6 @@ import { Button } from '@/shared/ui/button'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import { UserAvatar } from '@/shared/ui/user-avatar'
-import { platformIconOf } from '../platform-icons'
 import type { TaskQuickAction } from '../task-actions'
 import { momentShortLabel } from '../task-dates'
 import {
@@ -19,10 +18,11 @@ import {
   TASK_STAGE_LABELS,
   versionLabel,
 } from '../task-labels'
-import { taskNameLinesOf } from '../task-name'
+import { taskNameLinesOf, taskRowNameOf } from '../task-name'
 import { taskNameOf, type Task } from '../tasks.api'
 import { useDeliveryDraft, useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
 import { TaskCover } from './task-cover'
+import { MissingText, PlatformMark, TaskDue, TaskNameText } from './task-line-parts'
 import { PlayMark } from './play-mark'
 import { DeliveryPlayer, type DeliveryVideo } from './task-delivery-videos'
 import { FileInput } from './file-input'
@@ -32,15 +32,6 @@ import type { RowPick } from './use-task-selection'
 
 const MINOR_CLASS = 'truncate text-label text-on-surface-muted tabular-nums'
 const STACK_CLASS = 'flex flex-col justify-center gap-0.5'
-const DAY_MS = 24 * 60 * 60 * 1000
-// 离期望交付日不到这么多天时用琥珀提醒
-const DUE_SOON_DAYS = 3
-// 期望交付日已过而单还没交付，提示逾期
-const OPEN_STATUSES: ReadonlySet<Task['status']> = new Set(['submitted', 'producing'])
-
-/** 行的无障碍名称里的单名：有标题时是「#编号 标题」，草稿只有「#编号」。 */
-const rowNameOf = (task: Task) =>
-  task.title === null ? `#${task.number}` : `#${task.number} ${task.title}`
 
 /** 状态下面的小字：待验收写最新一版，还要再交的写下一版，草稿写最近保存的时刻。 */
 const stageNoteOf = (task: Task): string | null => {
@@ -124,7 +115,7 @@ export function TaskRow({
       <div className="task-line">
         <button
           aria-controls={expanded ? panelId : undefined}
-          aria-label={`${rowNameOf(task)} ${TASK_STAGE_LABELS[task.stage]}`}
+          aria-label={`${taskRowNameOf(task)} ${TASK_STAGE_LABELS[task.stage]}`}
           className="absolute inset-0 cursor-pointer rounded-[inherit] ui-focus-row ui-focus"
           ref={toggleRef}
           type="button"
@@ -139,7 +130,7 @@ export function TaskRow({
         <RowLead onPick={onPick} pick={pick} picked={picked} task={task} />
         <NameCell task={task} />
         <div className="task-cell task-cell-business text-body font-semibold">
-          {task.businessLine === null ? <Missing /> : BUSINESS_LINE_LABELS[task.businessLine]}
+          {task.businessLine === null ? <MissingText /> : BUSINESS_LINE_LABELS[task.businessLine]}
         </div>
         <div className={cn('task-cell task-cell-requester', STACK_CLASS)}>
           <span className="truncate text-body">{task.creator.name}</span>
@@ -186,7 +177,7 @@ export function TaskRow({
           )}
         </div>
         <div className={cn('task-cell task-cell-due', STACK_CLASS)}>
-          <DueCell task={task} today={today} />
+          <TaskDue deadline={task.deadline} status={task.status} today={today} />
         </div>
         <div className="task-cell task-cell-action flex items-center justify-end">
           {action === null || selecting ? null : (
@@ -224,10 +215,6 @@ export function TaskRow({
       ) : null}
     </li>
   )
-}
-
-function Missing() {
-  return <span className="text-label font-normal text-on-surface-faint">未填</span>
 }
 
 /** 行左侧空档里的勾选圆点；已经开始制作的是一把锁。 */
@@ -271,25 +258,19 @@ function RowLead({
 }
 
 function NameCell({ task }: { task: Task }) {
-  const { lead, main, rest } = taskNameLinesOf(task)
+  const [first] = task.products
+  const lines = taskNameLinesOf({
+    ...task,
+    brandName: first?.brand?.name ?? null,
+    styleNo: first?.styleNo ?? '',
+  })
   return (
     <div className="task-cell task-cell-name flex items-center gap-4">
       <span data-part="cover">
         <TaskCover className="size-13.5" url={task.products[0]?.coverUrl ?? null} />
       </span>
       <span className="task-name-text flex min-w-0 flex-col" title={taskNameOf(task)}>
-        {lead === '' ? null : (
-          <span className="truncate text-label text-on-surface-variant">{lead}</span>
-        )}
-        <span className="line-clamp-2 text-body wrap-anywhere">
-          <span className="font-semibold">{main}</span>
-          {rest.map((part) => (
-            <Fragment key={part}>
-              _<wbr />
-              {part}
-            </Fragment>
-          ))}
-        </span>
+        <TaskNameText lines={lines} />
         {task.businessLine === null ? null : (
           <span className="task-name-business text-label font-semibold">
             {BUSINESS_LINE_LABELS[task.businessLine]}
@@ -311,15 +292,6 @@ function CtCell({ task }: { task: Task }) {
       {code}
     </span>
   ))
-}
-
-function PlatformMark({ platform }: { platform: string | null }) {
-  if (platform === null) return null
-  return (
-    <span className="shrink-0" title={platform}>
-      <Icon label={platform} name={platformIconOf(platform)} size="md" />
-    </span>
-  )
 }
 
 /** 最新一版交付视频的缩略图，点了放大播放；没有视频时不占地方。展开后面板里有大的，这里只留位置。 */
@@ -357,38 +329,6 @@ function LatestVideo({ hidden, task }: { task: Task; hidden: boolean }) {
         <PlayMark className="size-5.5 [&>svg]:size-3" />
       </button>
       <DeliveryPlayer name={video.fileName} onClose={() => setPlaying(null)} video={playing} />
-    </span>
-  )
-}
-
-function DueCell({ task, today }: { task: Task; today: string }) {
-  const { deadline } = task
-  if (deadline === null) return <Missing />
-  const [year, month, day] = deadline.split('-')
-  const days = Math.round((Date.parse(deadline) - Date.parse(today)) / DAY_MS)
-  const finished = task.status === 'accepted'
-  const overdue = days < 0 && OPEN_STATUSES.has(task.status)
-  const note = finished
-    ? '已完成'
-    : days > 0
-      ? `${days} 天后`
-      : days === 0
-        ? '今天'
-        : overdue
-          ? '逾期'
-          : null
-  const soon = !finished && (overdue || (days >= 0 && days <= DUE_SOON_DAYS))
-  return (
-    <span
-      className={cn('flex flex-col gap-0.5 tabular-nums', soon && 'text-warning')}
-      title={`期望交付 ${year} 年 ${Number(month)} 月 ${Number(day)} 日`}
-    >
-      <time className="text-body" dateTime={deadline}>
-        {month}/{day}
-      </time>
-      {note === null ? null : (
-        <span className={cn('text-label', !soon && 'text-on-surface-muted')}>{note}</span>
-      )}
     </span>
   )
 }

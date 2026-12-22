@@ -4,16 +4,16 @@ import type { IconName } from '@/shared/icons'
 import { copyText } from '@/shared/lib/clipboard'
 import { Button, IconButton } from '@/shared/ui/button'
 import { useCopyFeedback } from '@/shared/ui/copy-feedback'
-import { useEscapeAheadOfDialog } from '@/shared/ui/dialog'
 import { MenuItem, MenuRoot, MenuSeparator, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 import type { TaskPanelActions } from '../task-actions'
 import type { TaskCreationStarter } from '../task-creation'
 import { versionLabel } from '../task-labels'
 import { nextVersionOf, useDeliverTask, type Task } from '../tasks.api'
+import { BAR_BUTTON, BAR_BUTTON_FILLED, BarConfirm } from './bar-confirm'
 import { useDeliveryPercent, type DeliveryDraft, type DeliveryUploads } from './delivery-uploads'
 import { ACTION_LOOKS, BAR_CONFIRMS, isBarConfirm, type BarConfirmKind } from './task-action-looks'
-import { BAR_BUTTON, BAR_BUTTON_FILLED, TaskActionButtons } from './task-panel-actions'
+import { TaskActionButtons } from './task-panel-actions'
 import type { TaskActionRunner } from './use-task-action-runner'
 
 type TaskPanelFooterProps = {
@@ -62,7 +62,7 @@ export function TaskPanelFooter(props: TaskPanelFooterProps) {
       role="group"
     >
       {asking !== null ? (
-        <BarConfirm kind={asking} runner={runner} task={task} />
+        <TaskConfirm kind={asking} runner={runner} task={task} />
       ) : (
         <>
           <FooterLinks {...props} />
@@ -280,8 +280,8 @@ function UploadingText({ taskId, uploads }: { taskId: string; uploads: DeliveryU
   )
 }
 
-/** 底部栏里原地确认撤回或删除；打开时焦点进来，按 Esc 等于取消。 */
-function BarConfirm({
+/** 底部栏里原地确认撤回或删除。 */
+function TaskConfirm({
   kind,
   runner,
   task,
@@ -290,46 +290,18 @@ function BarConfirm({
   runner: TaskActionRunner
   task: Task
 }) {
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => cancelRef.current?.focus(), [])
   const { confirmLabel, danger, message, title } = BAR_CONFIRMS[kind]
   const { close, pending, run } = runner.confirm
-  useEscapeAheadOfDialog(!pending, close)
   const claimed = task.producer === null ? '' : `${task.producer.name}已认领，`
   return (
-    <div
-      aria-label={title}
-      className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2 pl-2.5"
-      role="alertdialog"
-    >
-      <p className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-        <b className="text-body font-semibold text-on-surface">{title}</b>
-        <span className="text-label text-on-surface-muted">
-          {claimed}
-          {message}
-        </span>
-      </p>
-      <div className="ml-auto flex items-center gap-1.5">
-        <Button
-          className={BAR_BUTTON}
-          disabled={pending}
-          onClick={close}
-          ref={cancelRef}
-          size="md"
-          variant="ghost"
-        >
-          取消
-        </Button>
-        <Button
-          className={BAR_BUTTON_FILLED}
-          loading={pending}
-          onClick={run}
-          size="md"
-          variant={danger ? 'danger' : 'inverted'}
-        >
-          {confirmLabel}
-        </Button>
-      </div>
-    </div>
+    <BarConfirm
+      confirmLabel={confirmLabel}
+      danger={danger}
+      message={`${claimed}${message}`}
+      onCancel={close}
+      onConfirm={run}
+      pending={pending}
+      title={title}
+    />
   )
 }

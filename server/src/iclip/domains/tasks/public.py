@@ -16,11 +16,13 @@ from iclip.domains.tasks.models import (
     TaskCt,
     TaskDelivery,
     TaskDraft,
+    TaskEventKind,
     TaskProduct,
     TaskReference,
     TaskStage,
     TaskStatus,
     UploadedVideo,
+    task_events,
 )
 from iclip.domains.tasks.reference_videos import ReferenceVideoSource, ReferenceVideoStore
 from iclip.domains.tasks.repository import TaskFilter
@@ -53,6 +55,7 @@ from iclip.domains.tasks.service import (
     TaskBatchRefused,
     TaskService,
     can_resolve,
+    can_take_back,
 )
 
 __all__ = [
@@ -97,6 +100,7 @@ __all__ = [
     "TaskDelivery",
     "TaskDraft",
     "TaskDraftIn",
+    "TaskEventKind",
     "TaskFilter",
     "TaskProduct",
     "TaskReference",
@@ -105,4 +109,6 @@ __all__ = [
     "TaskStatus",
     "UploadedVideo",
     "can_resolve",
+    "can_take_back",
+    "task_events",
 ]

@@ -7,14 +7,16 @@ import {
   test,
   textResult,
 } from './card-host'
-import { versionButton } from './task-detail-views'
+import { versionOf } from './task-detail-views'
 import {
+  CLAIMED,
   DELIVERED,
   LIST,
-  MULTI,
   PRODUCING,
   SUBMITTED,
+  checkbox,
   filterOf,
+  rowButton,
   rowItem,
   undeliveredView,
 } from './task-list-views'
@@ -22,116 +24,120 @@ import {
 // 需求查询卡：行的内容与行内展开
 test.use({ timezoneId: 'Asia/Shanghai' })
 
+const LOCKED = '已开始制作，不能撤回或删除'
+
 /** 没交付过的单按行的状态给详情，交付过的用样例详情。 */
 const detailRespond = (name: string, args: Record<string, unknown>) => {
   if (name !== 'app_get_video_task_view') return null
   const row = LIST.tasks.find((each) => each.number === args['number'])
-  return row === undefined || row.latest_delivery_file_name !== null
+  return row === undefined || row.latest_version !== null
     ? null
     : textResult({ ...undeliveredView(row) })
 }
 
 const expand = async (card: Card, number: number) => {
-  await rowItem(card, number).getByRole('button', { expanded: false }).click()
-  return rowItem(card, number)
+  await rowButton(card, number).click()
+  const panel = rowItem(card, number).getByRole('region', { name: '需求内容' })
+  await expect(panel).toBeVisible()
+  return panel
 }
 
-test('名称取最新一版交付文件名（去掉扩展名），没有交付时取正式标题；下一行是编号、品牌与 CT', async ({
-  page,
-}) => {
+test('一行写全名称、业务线、投放、状态与期望交付；交付过的在状态下写第几版', async ({ page }) => {
   const card = await openCard(page, { card: 'task-list' })
   const delivered = rowItem(card, DELIVERED.number)
-  await expect(delivered.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_1108_US_V1')).toBeVisible()
-  await expect(delivered).toContainText('#1108 · DREAM PAIRS · EXC')
-  const submitted = rowItem(card, SUBMITTED.number)
-  await expect(submitted.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_1112_US')).toBeVisible()
-})
-
-test('多款的单：封面按款叠放最多三张，名称后写「N 款」', async ({ page }) => {
-  const card = await openCard(page, { card: 'task-list' })
-  const multi = rowItem(card, MULTI.number)
-  const name = '20261215_DREAM PAIRS_A1001_TikTok_1104_US_V1'
-  await expect(multi.getByRole('img', { name: `${name} 的封面` }).locator('img')).toHaveCount(3)
-  await expect(multi.getByText('5 款', { exact: true })).toBeVisible()
-  await expect(rowItem(card, DELIVERED.number).getByText(/款$/)).toHaveCount(0)
-})
-
-test('宽时一行写全交付内容、投放、制作人、状态与期望交付日；没有制作人时写「—」', async ({
-  page,
-}) => {
-  await page.setViewportSize({ height: 900, width: 1200 })
-  const card = await openCard(page, { card: 'task-list', width: 1100 })
-  const producing = rowItem(card, PRODUCING.number).getByRole('button')
-  for (const text of ['成片', 'AI', 'TikTok', '美国', '李四', '制作中', '12/28 周一']) {
-    await expect(producing.getByText(text, { exact: true })).toBeVisible()
+  await expect(delivered.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_1108_US')).toBeVisible()
+  await expect(delivered.getByRole('img', { name: 'TikTok' })).toBeVisible()
+  for (const text of ['MKT', '美国', '待验收', '第 1 版', '12/28']) {
+    await expect(delivered.getByText(text, { exact: true })).toBeVisible()
   }
-  await expect(
-    rowItem(card, SUBMITTED.number).getByRole('button').getByText('—', { exact: true }),
-  ).toBeVisible()
+  const submitted = rowItem(card, SUBMITTED.number)
+  await expect(submitted.getByText('待认领', { exact: true })).toBeVisible()
+  await expect(submitted.getByText(/^第 \d+ 版$/)).toHaveCount(0)
+})
+
+test('待认领、已认领的可以勾选，已经开始制作的是一把锁，交付之后什么都没有', async ({ page }) => {
+  const card = await openCard(page, { card: 'task-list' })
+  await expect(checkbox(card, SUBMITTED.number)).toBeEnabled()
+  await expect(checkbox(card, CLAIMED.number)).toBeEnabled()
+  const producing = rowItem(card, PRODUCING.number)
+  await expect(producing.getByRole('checkbox')).toHaveCount(0)
+  await expect(producing.getByRole('img', { name: LOCKED })).toBeVisible()
+  const delivered = rowItem(card, DELIVERED.number)
+  await expect(delivered.getByRole('checkbox')).toHaveCount(0)
+  await expect(delivered.getByRole('img', { name: LOCKED })).toHaveCount(0)
 })
 
 test('点开一行才取详情；同一时间只展开一行，再点收起', async ({ page }) => {
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
   expect(await callsOf(page)).toEqual([])
   await expand(card, DELIVERED.number)
-  await expect(versionButton(card)).toBeVisible()
   await expand(card, PRODUCING.number)
-  await expect(card.getByRole('button', { expanded: true })).toHaveCount(1)
-  await expect(
-    rowItem(card, DELIVERED.number).getByRole('button', { expanded: false }),
-  ).toBeVisible()
+  await expect(card.getByRole('region', { name: '需求内容' })).toHaveCount(1)
+  await expect(rowButton(card, DELIVERED.number)).toHaveAttribute('aria-expanded', 'false')
 
-  await rowItem(card, PRODUCING.number).getByRole('button', { expanded: true }).click()
-  await expect(card.getByRole('button', { expanded: true })).toHaveCount(0)
-  await expect(card.getByRole('list', { name: '当前进度' })).toHaveCount(0)
+  await rowButton(card, PRODUCING.number).click()
+  await expect(rowButton(card, PRODUCING.number)).toHaveAttribute('aria-expanded', 'false')
+  await expect(card.getByRole('region', { name: '需求内容' })).toHaveCount(0)
   expect(await callsOf(page)).toEqual([
     { arguments: { number: DELIVERED.number }, name: 'app_get_video_task_view' },
     { arguments: { number: PRODUCING.number }, name: 'app_get_video_task_view' },
   ])
 })
 
-test('待验收的单展开：名称只在行上出现一次，顶上一行写交付概要、这一版的状态与版本下拉，下面是视频', async ({
+test('待验收的单展开：左边是最新一版交付视频，右边是提交人与部门、描述、各版修改意见与进度', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
-  const row = await expand(card, DELIVERED.number)
-  await expect(versionButton(card)).toHaveText('第 2 版 · 最新')
-  await expect(row.getByText('交付视频 · 李四 · 12/18 17:00', { exact: true })).toBeVisible()
-  // 行上是视图给的需求单状态，展开区头部是这一版的状态，两处都是「待验收」
-  await expect(
-    row.getByRole('button', { expanded: true }).getByText('待验收', { exact: true }),
-  ).toBeVisible()
-  await expect(row.getByText('待验收', { exact: true })).toHaveCount(2)
-  await expect(row.getByRole('group', { name: /^播放器/ })).toBeVisible()
-  await expect(row.getByTitle(/^20261215_DREAM PAIRS_A1001_TikTok_\d+_US/)).toHaveCount(1)
-  await expect(row.getByRole('img', { name: /的封面$/ })).toHaveCount(1)
-  await expect(row.getByRole('heading', { level: 2 })).toHaveCount(0)
-  await expect(row.getByRole('list', { name: '当前进度' })).toHaveCount(0)
+  const panel = await expand(card, DELIVERED.number)
+  await expect(panel.getByRole('region', { name: '交付视频' })).toBeVisible()
+  await expect(versionOf(card, 2)).toBeChecked()
+  await expect(panel.getByRole('button', { name: /^播放 .*_V2\.mp4$/ })).toBeVisible()
+  await expect(panel).toContainText('张三')
+  await expect(panel).toContainText('内容中心')
+  await expect(panel).toContainText('三十秒的上身效果，突出鞋底的缓震。')
+  await expect(panel.getByRole('note', { name: '第 1 版的修改意见' })).toContainText(
+    '背景换成白色，结尾加上品牌标识。',
+  )
+  const steps = panel.getByRole('list', { name: '进度' })
+  await expect(steps.locator('[aria-current="step"]')).toContainText('验收')
+  await expect(steps).toContainText('12/18 17:00')
+  await expect(panel.getByRole('button', { name: '撤回' })).toHaveCount(0)
 })
 
-test('未交付的单展开：没有头部、视频与版本下拉，最后是当前进度并标出所在的一步', async ({
+test('处理记录在展开里原位列出，从旧到新，提修改意见的写出原文；复制的是完整名称', async ({
+  context,
+  page,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const card = await openCard(page, { card: 'task-list', respond: detailRespond })
+  const panel = await expand(card, DELIVERED.number)
+  await panel.getByRole('button', { name: '处理记录' }).click()
+  const records = panel.getByRole('list', { name: '处理记录' }).getByRole('listitem')
+  await expect(records).toHaveCount(5)
+  await expect(records.first()).toContainText('12/15 11:00')
+  await expect(records.nth(3)).toContainText('背景换成白色，结尾加上品牌标识。')
+
+  await panel.getByRole('button', { name: '复制名称' }).click()
+  await expect(panel.getByRole('button', { name: '已复制' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '20261215_DREAM PAIRS_A1001_TikTok_1101_US',
+  )
+})
+
+test('未交付的单展开：没有交付视频，左边是产品图与参考视频，进度标出所在的一步', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
   for (const [row, step] of [
-    [SUBMITTED, '待认领'],
-    [PRODUCING, '制作中'],
+    [SUBMITTED, '认领'],
+    [CLAIMED, '制作'],
+    [PRODUCING, '交付'],
   ] as const) {
-    const item = await expand(card, row.number)
-    const progress = item.getByRole('list', { name: '当前进度' })
-    await expect(progress.getByRole('listitem')).toHaveText([
-      '待认领',
-      '已认领',
-      '制作中',
-      '待验收',
-      '已验收',
-    ])
-    await expect(progress.locator('[aria-current="step"]')).toHaveText(step)
-    await expect(item.getByTitle(row.title ?? '')).toHaveCount(1)
-    await expect(item.getByRole('group', { name: /^播放器/ })).toHaveCount(0)
-    await expect(versionButton(card)).toHaveCount(0)
-    await expect(item.getByRole('heading', { level: 2 })).toHaveCount(0)
-    await expect(item.getByRole('definition').first()).toBeVisible()
+    const panel = await expand(card, row.number)
+    await expect(panel.locator('[aria-current="step"]')).toContainText(step)
+    await expect(panel.getByRole('region', { name: '交付视频' })).toHaveCount(0)
+    await expect(panel.getByRole('group', { name: 'A1001 BLACK' })).toBeVisible()
+    await expect(panel.getByRole('group', { name: '参考视频' })).toBeVisible()
   }
 })
 
@@ -144,10 +150,9 @@ test('360 宽时没有横向溢出：筛选完整落在卡片里，展开待验�
   expect(last.x + last.width).toBeLessThanOrEqual(surface.x + surface.width)
   expect(await horizontalOverflow(page)).toBe(0)
 
-  await expand(card, DELIVERED.number)
-  await expect(versionButton(card)).toBeVisible()
+  const panel = await expand(card, DELIVERED.number)
   expect(await horizontalOverflow(page)).toBe(0)
-  const picker = await versionButton(card).boundingBox()
-  if (picker === null) throw new Error('拿不到版本下拉的位置')
-  expect(picker.x + picker.width).toBeLessThanOrEqual(surface.x + surface.width)
+  const accept = await panel.getByRole('button', { name: '验收通过' }).boundingBox()
+  if (accept === null) throw new Error('拿不到按钮的位置')
+  expect(accept.x + accept.width).toBeLessThanOrEqual(surface.x + surface.width)
 })

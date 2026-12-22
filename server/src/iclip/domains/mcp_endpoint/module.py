@@ -13,7 +13,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp
 
 from iclip.domains.mcp_endpoint.api import CONSENT_REQUESTS_PREFIX, create_consent_router
-from iclip.domains.mcp_endpoint.reads import DisplayNames
+from iclip.domains.mcp_endpoint.reads import Profiles
 from iclip.domains.mcp_endpoint.repository import McpOAuthStore
 from iclip.domains.mcp_endpoint.resources import UI_DIR, missing_card_pages
 from iclip.domains.mcp_endpoint.service import SCOPE, AuthorizationServer, PrincipalOf
@@ -45,7 +45,7 @@ def build_mcp_endpoint_module(
     tasks: TaskService,
     *,
     principal_of: PrincipalOf,
-    display_names: DisplayNames,
+    profiles: Profiles,
     site_origin: str,
     media_origins: Sequence[str],
     ui_dir: Path = UI_DIR,
@@ -82,7 +82,7 @@ def build_mcp_endpoint_module(
         ),
         tasks=tasks,
         principal_of=principal_of,
-        display_names=display_names,
+        profiles=profiles,
         ui_dir=ui_dir,
         media_origins=media_origins,
     )

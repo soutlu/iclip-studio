@@ -41,6 +41,18 @@ async def set_display_name_in_db(pg_url: str, email: str, display_name: str) -> 
         )
 
 
+async def set_departments_in_db(pg_url: str, email: str, names: list[str]) -> None:
+    departments = [{"id": number, "name": name} for number, name in enumerate(names, start=1)]
+    async with connected(pg_url) as conn:
+        await conn.execute(
+            text(
+                "UPDATE iclip.users SET departments = CAST(:departments AS jsonb)"
+                " WHERE email = :email"
+            ),
+            {"departments": json.dumps(departments), "email": email},
+        )
+
+
 async def set_direct_permissions_in_db(pg_url: str, email: str, permissions: list[str]) -> None:
     async with connected(pg_url) as conn:
         await conn.execute(

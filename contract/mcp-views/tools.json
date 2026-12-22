@@ -209,6 +209,17 @@
               "title": "Created At",
               "type": "string"
             },
+            "creator": {
+              "title": "Creator",
+              "type": "string"
+            },
+            "creator_departments": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Creator Departments",
+              "type": "array"
+            },
             "deadline": {
               "anyOf": [
                 {
@@ -245,6 +256,13 @@
                 }
               ],
               "title": "Duration Seconds"
+            },
+            "events": {
+              "items": {
+                "$ref": "#/$defs/EventView"
+              },
+              "title": "Events",
+              "type": "array"
             },
             "number": {
               "description": "需求单编号。",
@@ -335,6 +353,9 @@
             "stage",
             "stage_label",
             "title",
+            "creator",
+            "creator_departments",
+            "events",
             "products",
             "delivery_type",
             "production_method",
@@ -348,6 +369,51 @@
             "created_at"
           ],
           "title": "DraftView",
+          "type": "object"
+        },
+        "EventView": {
+          "properties": {
+            "at": {
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "saved",
+                "submitted",
+                "claimed",
+                "delivered",
+                "accepted",
+                "changes_requested",
+                "delivery_withdrawn"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "user": {
+              "title": "User",
+              "type": "string"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "user",
+            "version"
+          ],
+          "title": "EventView",
           "type": "object"
         },
         "ReferenceView": {
@@ -647,6 +713,51 @@
           "title": "DeliveryView",
           "type": "object"
         },
+        "EventView": {
+          "properties": {
+            "at": {
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "saved",
+                "submitted",
+                "claimed",
+                "delivered",
+                "accepted",
+                "changes_requested",
+                "delivery_withdrawn"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "user": {
+              "title": "User",
+              "type": "string"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "user",
+            "version"
+          ],
+          "title": "EventView",
+          "type": "object"
+        },
         "ProductView": {
           "properties": {
             "brand": {
@@ -782,6 +893,10 @@
           "title": "Can Resolve",
           "type": "boolean"
         },
+        "can_take_back": {
+          "title": "Can Take Back",
+          "type": "boolean"
+        },
         "claimed_at": {
           "anyOf": [
             {
@@ -806,6 +921,13 @@
         "creator": {
           "title": "Creator",
           "type": "string"
+        },
+        "creator_departments": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Creator Departments",
+          "type": "array"
         },
         "deadline": {
           "anyOf": [
@@ -850,6 +972,13 @@
             }
           ],
           "title": "Duration Seconds"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/EventView"
+          },
+          "title": "Events",
+          "type": "array"
         },
         "generated_at": {
           "format": "date-time",
@@ -926,6 +1055,18 @@
           "title": "Stage Label",
           "type": "string"
         },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
         "status": {
           "description": "主状态，用于筛选和业务判断。",
           "enum": [
@@ -980,6 +1121,7 @@
         "stage_label",
         "title",
         "creator",
+        "creator_departments",
         "producer",
         "products",
         "delivery_type",
@@ -996,6 +1138,9 @@
         "created_at",
         "submitted_at",
         "claimed_at",
+        "started_at",
+        "events",
+        "can_take_back",
         "can_resolve",
         "generated_at"
       ],
@@ -1061,63 +1206,38 @@
     "name": "app_list_video_tasks_view",
     "outputSchema": {
       "$defs": {
-        "ProductOut": {
-          "properties": {
-            "brand": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "品牌名；为空表示未取得对应资料。",
-              "title": "Brand"
-            },
-            "color": {
-              "title": "Color",
-              "type": "string"
-            },
-            "ct": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "CT 编码；为空表示未取得对应资料。",
-              "title": "Ct"
-            },
-            "style_no": {
-              "description": "标准化后的商品款号。",
-              "title": "Style No",
-              "type": "string"
-            }
-          },
-          "required": [
-            "style_no",
-            "color",
-            "brand",
-            "ct"
-          ],
-          "title": "ProductOut",
-          "type": "object"
-        },
         "TaskRowView": {
           "properties": {
+            "business_line": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "MKT",
+                    "AMZ",
+                    "JF"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Line"
+            },
             "country": {
               "title": "Country",
               "type": "string"
             },
-            "cover_urls": {
-              "items": {
-                "type": "string"
-              },
-              "title": "Cover Urls",
-              "type": "array"
+            "cover_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cover Url"
             },
             "deadline": {
               "anyOf": [
@@ -1141,7 +1261,7 @@
               "title": "Delivery Type",
               "type": "string"
             },
-            "duration_seconds": {
+            "latest_version": {
               "anyOf": [
                 {
                   "type": "integer"
@@ -1150,18 +1270,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Duration Seconds"
-            },
-            "latest_delivery_file_name": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Latest Delivery File Name"
+              "title": "Latest Version"
             },
             "number": {
               "description": "需求单编号。",
@@ -1190,21 +1299,6 @@
               ],
               "description": "制作人的显示名；未认领为空。",
               "title": "Producer"
-            },
-            "production_method": {
-              "enum": [
-                "AI",
-                "实拍"
-              ],
-              "title": "Production Method",
-              "type": "string"
-            },
-            "products": {
-              "items": {
-                "$ref": "#/$defs/ProductOut"
-              },
-              "title": "Products",
-              "type": "array"
             },
             "stage": {
               "description": "细分状态，表示当前的具体进度。",
@@ -1259,6 +1353,21 @@
               ],
               "title": "Submitted At"
             },
+            "take_back": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "free",
+                    "locked"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Take Back"
+            },
             "title": {
               "anyOf": [
                 {
@@ -1295,13 +1404,12 @@
             "deadline",
             "version",
             "submitted_at",
-            "cover_urls",
-            "latest_delivery_file_name",
-            "products",
-            "production_method",
+            "cover_url",
+            "business_line",
             "country",
             "platform",
-            "duration_seconds"
+            "latest_version",
+            "take_back"
           ],
           "title": "TaskRowView",
           "type": "object"

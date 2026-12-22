@@ -161,21 +161,27 @@ export const manyDrafts = (count: number, first = 2000) =>
 
 /** 编号为 number 的那一行（草稿或已提交的单）。 */
 export const draftItem = (card: Card, number: number) =>
-  card.getByRole('listitem', { name: new RegExp(`^(?:草稿|需求单) #${number}$`) })
+  card.getByRole('list', { name: '草稿列表' }).locator(`li[data-task="${number}"]`)
 
-/** 行展开后的规格块。 */
-export const specsOf = (card: Card, number: number) =>
-  draftItem(card, number).getByLabel('规格', { exact: true })
+/** 铺在行上的展开、收起按钮。 */
+export const rowButton = (card: Card, number: number) =>
+  draftItem(card, number).getByRole('button', { name: new RegExp(`^#${number}\\b`) })
+
+/** 行展开后的面板。 */
+export const panelOf = (card: Card, number: number) =>
+  draftItem(card, number).getByRole('region', { name: '需求内容' })
 
 /** 点行展开或收起。 */
-export const toggleRow = (card: Card, number: number) =>
-  draftItem(card, number).locator('button[aria-expanded]').click()
+export const toggleRow = (card: Card, number: number) => rowButton(card, number).click()
 
 export const checkbox = (card: Card, number: number) =>
   card.getByRole('checkbox', { name: `选择 #${number}` })
 
 export const pager = (card: Card) => card.getByRole('navigation', { name: '翻页' })
 
-/** 列表里各行的展开状态。 */
+/** 卡片底部的操作条。 */
+export const actionBar = (card: Card) => card.getByRole('region', { name: '批量操作' })
+
+/** 列表里展开着的各行。 */
 export const expandedRows = (card: Card) =>
-  card.getByRole('list', { name: '草稿列表' }).locator('button[aria-expanded="true"]')
+  card.getByRole('list', { name: '草稿列表' }).locator('li[data-open]')

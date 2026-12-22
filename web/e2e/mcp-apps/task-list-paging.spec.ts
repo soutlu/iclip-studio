@@ -257,7 +257,7 @@ test('出卡调用自带游标：照视图给的位置写范围，上一页可�
   ])
 })
 
-test('在第二页切换筛选回到第一页；只有一页时没有翻页条，也不写条数', async ({ page }) => {
+test('在第二页切换筛选回到第一页；只有一页时没有翻页条，写条数', async ({ page }) => {
   const delivered = [rowOf(1401), rowOf(1402)]
   const card = await openPaged(page, (name, args) =>
     args['status'] === 'delivered' ? listResult(delivered) : pagedRespond(name, args),
@@ -268,7 +268,7 @@ test('在第二页切换筛选回到第一页；只有一页时没有翻页条�
   await filterOf(card, '待验收').click()
   await expect(filterOf(card, '待验收')).toBeChecked()
   await expect(pager(card)).toHaveCount(0)
-  await expect(card.getByText('2 条', { exact: true })).toHaveCount(0)
+  await expect(card.getByText('2 条', { exact: true })).toBeVisible()
   await expect(rowItem(card, 1401)).toBeVisible()
   expect((await callsOf(page)).at(-1)?.arguments).toEqual({ limit: 3, status: 'delivered' })
 })

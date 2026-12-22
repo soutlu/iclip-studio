@@ -4,12 +4,6 @@ import { cn } from '@/shared/lib/utils'
 import { CardRuntimeProvider } from './card-runtime'
 import type { useCard } from './use-card'
 
-/**
- * 卡片里各个浅色块（规格、修改意见、确认步骤等）的底色：画在卡片底上是浅灰；在列表行展开的浅灰区
- * （带 `data-sunken` 的祖先，底是 `surface-container-low`）里换成最低一档，浅色、深色下都分得出层次。
- */
-export const BLOCK_SURFACE = 'bg-surface-container in-data-[sunken]:bg-surface-container-lowest'
-
 /** 卡片自己画的底：浮起卡片材质，发丝线描边，宽度变化时按容器宽度排版。 */
 export function CardSurface({
   children,
@@ -34,16 +28,18 @@ export function CardSurface({
 }
 
 /**
- * 卡片头部一行：标题在左，`titleAction`（如清空搜索）贴着标题，再是 `meta`（如翻页条），其余（筛选、操作）
- * 排在右边，窄时折行；折到两行时 `meta` 靠右。标题与 `meta` 一行放不下时 `meta` 换到下一行。
+ * 卡片头部一行：标题在左，`count`（如「10 条」）与 `titleAction`（如清空搜索）贴着标题，再是 `meta`（如翻页条），
+ * 其余（筛选、操作）排在右边，窄时折行；折到两行时 `meta` 靠右。标题与 `meta` 一行放不下时 `meta` 换到下一行。
  */
 export function CardHeader({
   children,
+  count,
   meta,
   title,
   titleAction,
 }: {
   title: ReactNode
+  count?: string | undefined
   titleAction?: ReactNode
   meta?: ReactNode
   children?: ReactNode
@@ -52,16 +48,17 @@ export function CardHeader({
     <h1 className="flex min-w-0 items-baseline gap-2 text-title font-semibold">{title}</h1>
   )
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline px-4 py-3.5 @lg:px-5">
+    <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline px-4 py-3 @lg:px-5">
       <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3 gap-y-2 @2xl:grow-0 @2xl:justify-start">
-        {titleAction === undefined ? (
-          heading
-        ) : (
-          <div className="flex min-w-0 items-center gap-1.5">
-            {heading}
-            {titleAction}
-          </div>
-        )}
+        <div className="flex min-w-0 items-center gap-1.5">
+          {heading}
+          {titleAction}
+          {count === undefined ? null : (
+            <span className="ml-1 shrink-0 text-label text-on-surface-muted tabular-nums">
+              {count}
+            </span>
+          )}
+        </div>
         {meta}
       </div>
       {children}

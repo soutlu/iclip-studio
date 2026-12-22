@@ -2,12 +2,13 @@ import { callsOf, errorResult, expect, hostLog, openCard, test, textResult } fro
 import {
   acceptedView,
   changesRequestedView,
+  confirmAccept,
   detailView,
   openDetail,
-  pickVersion,
   redeliveredView,
   taskName,
-  versionButton,
+  versionOf,
+  versions,
 } from './task-detail-views'
 
 // 需求详情卡：验收通过与提修改意见
@@ -34,7 +35,7 @@ test('视图不允许处理时没有验收与提修改意见', async ({ page }) 
   await expect(card.getByRole('button', { name: '提修改意见' })).toHaveCount(0)
 })
 
-test('验收通过原位确认，写明编号与版本；成功后操作区写这一版的验收时间并同步上下文', async ({
+test('验收通过在底部栏里确认，写明是哪一版；成功后进度写上验收时间并同步上下文', async ({
   page,
 }) => {
   let accepted = false
@@ -46,13 +47,13 @@ test('验收通过原位确认，写明编号与版本；成功后操作区写�
     },
   })
   await card.getByRole('button', { name: '验收通过' }).click()
-  const confirm = card.getByRole('group', { name: '确认验收' })
-  await expect(confirm).toContainText('确认验收 #1101 · V2？')
-  await expect(confirm).toContainText('验收后可发布，不能再提修改意见。')
+  const confirm = card.getByRole('alertdialog', { name: '验收通过第 2 版？' })
+  await expect(confirm).toContainText('验收后可发布，不能再提修改意见')
   expect(await callsOf(page)).toEqual([])
   await confirm.getByRole('button', { name: '确认验收' }).click()
 
-  await expect(card.getByText('V2 已验收 · 12/20 18:00')).toBeVisible()
+  await expect(card.getByText('已验收', { exact: true })).toBeVisible()
+  await expect(card.getByRole('list', { name: '进度' })).toContainText('验收12/20 18:00')
   await expect(card.getByRole('button', { name: '验收通过' })).toHaveCount(0)
   const log = await hostLog(page)
   expect(log.calls).toEqual([
@@ -62,7 +63,7 @@ test('验收通过原位确认，写明编号与版本；成功后操作区写�
   expect(log.contexts).toEqual(['用户在卡片上完成了以下操作：\n#1101 第 2 版已验收'])
 })
 
-test('请求进行中只有确认按钮转圈，版本选择与跳到别的版本都不可用', async ({ page }) => {
+test('请求进行中不能取消，也不能换版本', async ({ page }) => {
   let release = () => {}
   const gate = new Promise<null>((resolve) => {
     release = () => resolve(null)
@@ -72,15 +73,14 @@ test('请求进行中只有确认按钮转圈，版本选择与跳到别的版�
     respond: (name) => (name === 'accept_video_task' ? gate : null),
   })
   await card.getByRole('button', { name: '验收通过' }).click()
-  const confirm = card.getByRole('group', { name: '确认验收' })
+  const confirm = card.getByRole('alertdialog')
   await confirm.getByRole('button', { name: '确认验收' }).click()
 
   await expect(confirm.getByRole('button', { name: '确认验收' })).toBeDisabled()
   await expect(confirm.getByRole('button', { name: '取消' })).toBeDisabled()
-  await expect(versionButton(card)).toBeDisabled()
-  await expect(card.getByRole('button', { name: /^来自 V1/ })).toBeDisabled()
+  await expect(versionOf(card, 1)).toBeDisabled()
   release()
-  await expect(versionButton(card)).toBeEnabled()
+  await expect(versionOf(card, 1)).toBeEnabled()
 })
 
 test('验收已成功但没取到新状态时如实说明，不再给这一版验收操作', async ({ page }) => {
@@ -88,11 +88,7 @@ test('验收已成功但没取到新状态时如实说明，不再给这一版�
     card: 'task-review',
     respond: (name) => (name === 'app_get_video_task_view' ? errorResult('服务暂时不可用') : null),
   })
-  await card.getByRole('button', { name: '验收通过' }).click()
-  await card
-    .getByRole('group', { name: '确认验收' })
-    .getByRole('button', { name: '确认验收' })
-    .click()
+  await confirmAccept(card)
 
   await expect(card.getByText('已验收通过，暂时没有取到最新状态')).toBeVisible()
   await expect(card.getByRole('button', { name: '验收通过' })).toBeHidden()
@@ -103,7 +99,7 @@ test('验收已成功但没取到新状态时如实说明，不再给这一版�
   ])
 })
 
-test('提修改意见：空着提交原位提示；填写后带版本号提交，成功后显示这一版的意见并等待新版交付', async ({
+test('提修改意见：空着提交原位提示；填写后带版本号提交，成功后显示这一版的意见，进度退回到交付', async ({
   page,
 }) => {
   let requested = false
@@ -126,10 +122,8 @@ test('提修改意见：空着提交原位提示；填写后带版本号提交�
   await form.getByLabel('修改意见').fill('  片头节奏偏慢  ')
   await form.getByRole('button', { name: '提交意见' }).click()
   await expect(form).toBeHidden()
-  const own = card.getByRole('region', { name: '对 V2 的修改意见' })
-  await expect(own).toContainText('片头节奏偏慢')
-  await expect(own).toContainText('12/20 18:00')
-  await expect(card.getByText('等待新版交付')).toBeVisible()
+  await expect(card.getByRole('note', { name: '第 2 版的修改意见' })).toContainText('片头节奏偏慢')
+  await expect(card.locator('[aria-current="step"]')).toContainText('交付')
   await expect(card.getByRole('button', { name: '提修改意见' })).toHaveCount(0)
   const log = await hostLog(page)
   expect(log.calls[0]).toEqual({
@@ -149,14 +143,10 @@ test('验收时版本冲突：显示那句话并重新取视图，换到新版�
       return name === 'app_get_video_task_view' ? textResult(redeliveredView()) : null
     },
   })
-  await card.getByRole('button', { name: '验收通过' }).click()
-  await card
-    .getByRole('group', { name: '确认验收' })
-    .getByRole('button', { name: '确认验收' })
-    .click()
+  await confirmAccept(card)
   await expect(card.getByRole('alert')).toHaveText(CONFLICT)
-  await expect(versionButton(card)).toHaveText('第 3 版 · 最新')
-  await expect(card.getByRole('group', { name: '确认验收' })).toBeHidden()
+  await expect(versionOf(card, 3)).toBeChecked()
+  await expect(card.getByRole('alertdialog')).toBeHidden()
   await expect(card.getByRole('button', { name: '验收通过' })).toBeVisible()
   expect(await callsOf(page)).toEqual([
     { arguments: { expected_version: 2, number: 1101 }, name: 'accept_video_task' },
@@ -174,15 +164,16 @@ test('提修改意见时版本冲突：意见框关闭，换到新版后意见�
     },
   })
   // 手动选回第 2 版再操作：换版后也要跟到最新一版
-  await pickVersion(card, 1)
-  await pickVersion(card, 2)
+  await versionOf(card, 1).click()
+  await versionOf(card, 2).click()
   await card.getByRole('button', { name: '提修改意见' }).click()
   const form = card.getByRole('region', { name: '提修改意见' })
   await form.getByLabel('修改意见').fill('片头节奏偏慢')
   await form.getByRole('button', { name: '提交意见' }).click()
 
   await expect(card.getByRole('alert')).toHaveText(CONFLICT)
-  await expect(versionButton(card)).toHaveText('第 3 版 · 最新')
+  await expect(versionOf(card, 3)).toBeChecked()
+  await expect(versions(card).getByRole('radio')).toHaveCount(3)
   await expect(form).toBeHidden()
   await card.getByRole('button', { name: '提修改意见' }).click()
   await expect(form.getByLabel('修改意见')).toHaveValue('')
@@ -200,9 +191,9 @@ test('没提交的修改意见切到别的版本再切回来还在', async ({ pa
   await card.getByRole('button', { name: '提修改意见' }).click()
   const form = card.getByRole('region', { name: '提修改意见' })
   await form.getByLabel('修改意见').fill('片头节奏偏慢')
-  await pickVersion(card, 1)
+  await versionOf(card, 1).click()
   await expect(form).toBeHidden()
-  await pickVersion(card, 2)
+  await versionOf(card, 2).click()
   await card.getByRole('button', { name: '提修改意见' }).click()
   await expect(form.getByLabel('修改意见')).toHaveValue('片头节奏偏慢')
   expect(await callsOf(page)).toEqual([])

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from mcp.server.apps import Apps, ResourceCsp
+from mcp.server.apps import Apps, ResourceCsp, ResourcePermissions
 from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.server.mcpserver.resources.types import FileResource
 
@@ -64,13 +64,17 @@ def missing_card_pages(ui_dir: Path) -> list[str]:
 
 
 def add_card_pages(apps: Apps, ui_dir: Path, resource_domains: Sequence[str]) -> None:
-    """登记三张卡片页面；页面只放行 ``resource_domains`` 里的源加载图片与视频，不放行任何网络请求。
+    """登记三张卡片页面；页面只放行 ``resource_domains`` 里的源加载图片与视频，不放行任何网络请求，另向宿主
+    申请写剪贴板（复制需求单名称）。
 
     ``ui_dir`` 须是绝对路径。卡片自己画底色与边框，所以不要宿主加边框。
     """
 
     ui = {
         "csp": ResourceCsp(resource_domains=list(resource_domains)).model_dump(
+            by_alias=True, exclude_none=True
+        ),
+        "permissions": ResourcePermissions(clipboard_write={}).model_dump(
             by_alias=True, exclude_none=True
         ),
         "prefersBorder": False,
