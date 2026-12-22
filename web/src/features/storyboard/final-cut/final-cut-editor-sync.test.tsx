@@ -148,6 +148,31 @@ describe('final-cut 编辑器 · 持久同步、版本冲突与外部变更', ()
     expect(screen.queryByRole('toolbar', { name: '剪辑工具' })).toBeNull()
   })
 
+  it('保存还没返回就撤销：返回后接着存上撤销后的样子', async () => {
+    putMockProjectMain(CONVERSATION, mainFile([video()], CAPTION_CANVAS))
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let writes = 0
+    server.use(
+      http.put(WRITE_URL, async () => {
+        writes += 1
+        if (writes === 1) await gate
+      }),
+    )
+    const user = userEvent.setup()
+    await openEditor()
+    await user.click(await shot(/^出片 A 镜头 1，/))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(writes).toBe(1))
+    await user.click(undoButton())
+
+    release()
+    await waitSaved(() => expect(writes).toBe(2))
+    await waitSaved(() => expect(savedClips()).toHaveLength(1))
+  })
+
   it('自保存通知不误报冲突并保留撤销；外部版本变更与写回 409 均切到最新并清空撤销', async () => {
     putMockProjectMain(CONVERSATION, mainFile([video()], CAPTION_CANVAS))
     const user = userEvent.setup()

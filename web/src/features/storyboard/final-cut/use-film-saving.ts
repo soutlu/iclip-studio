@@ -30,6 +30,12 @@ export function useFilmSaving(
   const [filesRevision, setFilesRevision] = useState(0)
   const inFlightRef = useRef<Promise<void> | null>(null)
 
+  // 在途的保存返回后，存好的就是它发出时的内容：那之后撤销回上次存好的样子，也要再存一次
+  const pending = useCallback(
+    () => inFlightRef.current !== null || unsaved(projectRef.current, presentRef.current),
+    [presentRef, projectRef],
+  )
+
   /** 在途的保存和正在加的语言都结束。 */
   const settled = useCallback(async () => {
     while (inFlightRef.current !== null || addingLocaleRef.current !== null)
@@ -159,18 +165,17 @@ export function useFilmSaving(
   }, [checkStored, connection, conversationId, projectRef])
 
   useEffect(() => {
-    if (film === null || !unsaved(projectRef.current, presentRef.current)) return
+    if (film === null || !pending()) return
     const timer = setTimeout(() => void saveNow(), debounceMs)
     return () => clearTimeout(timer)
-  }, [film, debounceMs, saveNow, presentRef, projectRef])
+  }, [film, debounceMs, saveNow, pending])
 
   // 卸载时把没存的存掉；连同还在途的那次一起交给主文件的读取，再打开时等它们存完再读
   useEffect(
     () => () => {
-      if (unsaved(projectRef.current, presentRef.current) || inFlightRef.current !== null)
-        holdProjectReads(conversationId, saveNow())
+      if (pending()) holdProjectReads(conversationId, saveNow())
     },
-    [conversationId, saveNow, presentRef, projectRef],
+    [conversationId, saveNow, pending],
   )
 
   return { save, filesRevision, saveNow }
