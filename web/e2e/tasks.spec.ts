@@ -336,3 +336,26 @@ test('发布到 TikTok：治理者立即发布已验收的交付视频，行里�
   await expect(panelOf(page)).toBeHidden()
   await expect(page.getByRole('button', { name: `查看 #${number} 的发布数据` })).toBeVisible()
 })
+
+test.describe('电脑在洛杉矶', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test('逾期按 UTC+8 的今天算，页面开着走过零点就变成逾期', async ({ page }) => {
+    // 演示数据的期望交付日按打开页面这天推算：#10001 是三天后的 12/20，#10002 是两天前的 12/15
+    await page.clock.install({ time: new Date('2026-12-17T15:30:00Z') })
+    await page.goto('/')
+    await login(page, 'tester')
+    await page.getByRole('button', { name: '需求单', exact: true }).click()
+    await expect(rowOf(page, '10002')).toContainText('12/15逾期')
+    await expect(rowOf(page, '10001')).toContainText('12/20')
+    await expect(rowOf(page, '10001')).not.toContainText('逾期')
+
+    // UTC+8 的 12 月 20 日 23:50，当天到期还不算逾期
+    await page.clock.fastForward((3 * 24 * 60 + 20) * 60_000)
+    await expect(rowOf(page, '10001')).not.toContainText('逾期')
+
+    // 过了 UTC+8 零点，这时洛杉矶和 UTC 都还是 20 日
+    await page.clock.fastForward('15:00')
+    await expect(rowOf(page, '10001')).toContainText('12/20逾期')
+  })
+})
