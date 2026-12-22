@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import io
+import json
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import pytest
@@ -11,15 +13,17 @@ from procrastinate.testing import InMemoryConnector
 from structlog.dev import RichTracebackFormatter
 from structlog.testing import capture_logs
 
-from iclip.domains.feedback.feishu import FeishuFailure, FeishuWebhook
+from iclip.domains.feedback.feishu import OPEN_API_URL, FeishuApp, FeishuFailure, FeishuWebhook
 from iclip.domains.feedback.models import Feedback, FeedbackContent
 from iclip.domains.feedback.queue import FeedbackQueue
 from iclip.domains.feedback.schemas import FeedbackIn
 from iclip.domains.feedback.service import FeedbackService
 from iclip.domains.identity.public import Principal
+from iclip.platform.outbound.guard import FetchFailed
 
 WEBHOOK_URL = "https://open.feishu.example/hook/test-token"
 SECRET = "test-secret"
+APP_SECRET = "test-app-secret"
 COMMENT = "主角的脸换了，第二镜也不对"
 
 
@@ -35,7 +39,7 @@ class OneFeedback:
         return self.feedback if feedback_id == self.feedback.id else None
 
 
-def an_issue() -> Feedback:
+def an_issue(*images: str) -> Feedback:
     now = datetime.now(UTC)
     return Feedback(
         id=uuid.uuid4(),
@@ -43,7 +47,7 @@ def an_issue() -> Feedback:
         prompt_id="prompt-1",
         turn=2,
         user_id=uuid.uuid4(),
-        content=FeedbackContent(tags=("misunderstood",), comment=COMMENT),
+        content=FeedbackContent(tags=("misunderstood",), comment=COMMENT, images=images),
         error="RuntimeError: 超时",
         created_at=now,
         updated_at=now,
@@ -58,16 +62,20 @@ async def title(_: uuid.UUID) -> str:
     return "春季新品"
 
 
+async def no_fetch(url: str, *, max_bytes: int) -> bytes:
+    raise AssertionError(f"没有图片却取了 {url}")
+
+
 async def test_a_failed_push_fails_the_job_without_leaking_into_its_logged_traceback() -> None:
     feedback = an_issue()
-    feishu = FeishuWebhook(
-        WEBHOOK_URL,
-        SECRET,
-        transport=httpx.MockTransport(lambda request: httpx.Response(500, text=str(request.url))),
-    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(500, text=str(request.url)))
+    feishu = FeishuWebhook(WEBHOOK_URL, SECRET, transport=transport)
+    feishu_app = FeishuApp("test-app-id", APP_SECRET, transport=transport)
     queue = FeedbackQueue(
         OneFeedback(feedback),
         feishu=feishu,
+        feishu_app=feishu_app,
+        fetch_image=no_fetch,
         reporter_name=reporter,
         conversation_title=title,
         connector=InMemoryConnector(),
@@ -76,6 +84,7 @@ async def test_a_failed_push_fails_the_job_without_leaking_into_its_logged_trace
     with pytest.raises(FeishuFailure) as raised:
         await queue.run_notify(str(feedback.id))
     await feishu.aclose()
+    await feishu_app.aclose()
 
     assert (raised.value.error, raised.value.status) == ("HTTPStatus", 500)
     # 控制台日志格式渲染异常时用的格式化器，带各层局部变量；去掉本测试自己这一层，从任务函数起看
@@ -85,6 +94,65 @@ async def test_a_failed_push_fails_the_job_without_leaking_into_its_logged_trace
     RichTracebackFormatter(width=200)(rendered, (FeishuFailure, raised.value, caught_here.tb_next))
     for leaked in (WEBHOOK_URL, "test-token", SECRET, COMMENT):
         assert leaked not in rendered.getvalue()
+
+
+async def test_images_that_cannot_reach_feishu_are_logged_and_the_feedback_is_still_pushed() -> (
+    None
+):
+    gone, refused, taken = (f"https://cdn.example.test/uploads/{at}.png" for at in range(3))
+    feedback = an_issue(gone, refused, taken)
+    cards: list[dict[str, Any]] = []
+
+    async def fetch(url: str, *, max_bytes: int) -> bytes:
+        if url == gone:
+            raise FetchFailed("目标地址返回 HTTP 404")
+        return url.encode()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == WEBHOOK_URL:
+            cards.append(json.loads(request.content)["card"])
+            return httpx.Response(200, json={"code": 0})
+        if str(request.url).startswith(f"{OPEN_API_URL}/auth/"):
+            return httpx.Response(200, json={"code": 0, "tenant_access_token": "test-token"})
+        if refused.encode() in request.content:
+            return httpx.Response(400, json={"code": 234006, "msg": "too large"})
+        return httpx.Response(200, json={"code": 0, "data": {"image_key": "img_taken"}})
+
+    transport = httpx.MockTransport(answer)
+    feishu = FeishuWebhook(WEBHOOK_URL, SECRET, transport=transport)
+    feishu_app = FeishuApp("test-app-id", APP_SECRET, transport=transport)
+    queue = FeedbackQueue(
+        OneFeedback(feedback),
+        feishu=feishu,
+        feishu_app=feishu_app,
+        fetch_image=fetch,
+        reporter_name=reporter,
+        conversation_title=title,
+        connector=InMemoryConnector(),
+    )
+
+    with capture_logs() as logs:
+        await queue.run_notify(str(feedback.id))
+    await feishu.aclose()
+    await feishu_app.aclose()
+
+    (card,) = cards
+    linked = [
+        element["text"]["content"]
+        for element in card["elements"]
+        if element["tag"] == "div" and element["text"]["tag"] == "lark_md"
+    ]
+    assert linked == [
+        f"第 1 张图片未能显示，[打开图片]({gone})",
+        f"第 2 张图片未能显示，[打开图片]({refused})",
+    ]
+    assert [element["img_key"] for element in card["elements"] if element["tag"] == "img"] == [
+        "img_taken"
+    ]
+    errors = [log for log in logs if log["log_level"] == "error"]
+    assert [log["image"] for log in errors] == [1, 2]
+    assert "404" in errors[0]["reason"]
+    assert "234006" in errors[1]["reason"]
 
 
 async def test_an_enqueue_failure_still_saves_and_logs_one_error() -> None:

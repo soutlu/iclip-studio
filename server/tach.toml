@@ -147,6 +147,7 @@ path = "iclip.domains.feedback"
 depends_on = [
     "iclip.common",
     "iclip.platform.db",
+    "iclip.platform.outbound",
     "iclip.platform.queue_workers",
     "iclip.domains.identity",
 ]

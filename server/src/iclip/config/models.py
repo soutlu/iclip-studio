@@ -91,6 +91,8 @@ class TikHubEnv(EnvSettings):
 class FeishuFeedbackEnv(EnvSettings):
     webhook_url: RequiredEnv = Field(validation_alias="FEISHU_FEEDBACK_WEBHOOK_URL")
     secret: RequiredEnv = Field(validation_alias="FEISHU_FEEDBACK_SECRET")
+    app_id: RequiredEnv = Field(validation_alias="FEISHU_APP_ID")
+    app_secret: RequiredEnv = Field(validation_alias="FEISHU_APP_SECRET")
 
 
 class RuntimeInternalEnv(EnvSettings):
@@ -342,7 +344,8 @@ class TikHubSection(ConfigSection):
 
 class FeishuFeedbackSection(ConfigSection):
     """配置此段即把对话里的问题反馈推送到飞书群；Webhook 地址与签名密钥取自环境变量
-    ``FEISHU_FEEDBACK_WEBHOOK_URL``、``FEISHU_FEEDBACK_SECRET``。"""
+    ``FEISHU_FEEDBACK_WEBHOOK_URL``、``FEISHU_FEEDBACK_SECRET``，上传卡片图片的飞书应用凭证取自
+    ``FEISHU_APP_ID``、``FEISHU_APP_SECRET``。"""
 
 
 class FinalCutSection(ConfigSection):
@@ -582,6 +585,8 @@ class ResolvedTikHub:
 class ResolvedFeishuFeedback:
     webhook_url: str
     secret: str
+    app_id: str
+    app_secret: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -864,7 +869,12 @@ def _resolve_final_cut_render(
 
 def _resolve_feishu_feedback() -> ResolvedFeishuFeedback:
     env = _from_env(FeishuFeedbackEnv)
-    return ResolvedFeishuFeedback(webhook_url=env.webhook_url, secret=env.secret)
+    return ResolvedFeishuFeedback(
+        webhook_url=env.webhook_url,
+        secret=env.secret,
+        app_id=env.app_id,
+        app_secret=env.app_secret,
+    )
 
 
 def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
