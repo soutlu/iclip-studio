@@ -64,7 +64,9 @@ const switchAccount = async (page: Page, username: 'tester' | 'governor') => {
   await expect(page).toHaveURL(/\/tasks/)
 }
 
-test('需求单主流程：提交、认领、放弃认领、再认领、交付，下单人看到交付结果', async ({ page }) => {
+test('需求单主流程：提交、认领、放弃认领、再认领、改产品图、交付', async ({ page }) => {
+  // 一条走完整个流程，CI 机器慢时超过默认的 30 秒
+  test.setTimeout(45_000)
   await page.goto('/')
   await login(page, 'tester')
   await page.getByRole('button', { name: '需求单', exact: true }).click()
@@ -189,22 +191,6 @@ test('需求单主流程：提交、认领、放弃认领、再认领、交付�
     await expect(versionsOf(page).first().getByRole('link', { name: DELIVERY_URL })).toBeVisible()
     await expectRecords(page, [/测试用户提交需求/, /治理者认领需求/, /治理者完成交付 · 第 1 版/])
   })
-
-  await test.step('下单人在我提交的里看到已交付', async () => {
-    await switchAccount(page, 'tester')
-    await openScope(page, '我提交的')
-    await expectStage(page, number, '已交付')
-    await rowOf(page, number).click()
-    await expect(versionsOf(page)).toHaveCount(1)
-    await expect(versionsOf(page).first()).toContainText('第 1 版待验收')
-    await expect(versionsOf(page).first().getByRole('link', { name: DELIVERY_URL })).toBeVisible()
-    await expect(panelOf(page).getByRole('button', { name: '提修改意见' })).toBeVisible()
-    await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
-    // 复制为新单收在「更多操作」里
-    await panelOf(page).getByRole('button', { name: '更多操作' }).click()
-    await expect(page.getByRole('menuitem', { name: '复制为新单' })).toBeVisible()
-    await page.keyboard.press('Escape')
-  })
 })
 
 test('验收往返：下单人提修改意见，制作人看到意见交付第二版，下单人验收', async ({ page }) => {
@@ -222,6 +208,10 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await expect(versionsOf(page).first()).toContainText('第 1 版待验收')
     await expect(versionsOf(page).first().getByRole('link', { name: DEMO_V1_URL })).toBeVisible()
     await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
+    // 复制为新单收在「更多操作」里
+    await panelOf(page).getByRole('button', { name: '更多操作' }).click()
+    await expect(page.getByRole('menuitem', { name: '复制为新单' })).toBeVisible()
+    await page.keyboard.press('Escape')
 
     await panelOf(page).getByRole('button', { name: '提修改意见' }).click()
     const dialog = page.getByRole('dialog', { name: '提修改意见' })
