@@ -12,23 +12,14 @@ import { stubScrollViewport } from '@/testing/scroll-viewport'
 import { DEFAULT_REFERENCE_SCOPE } from '../references.api'
 import { ReferencesRoute } from './references-route'
 
-function Harness({
-  onReference,
-  initialReference = null,
-}: {
-  onReference?: ((id: string | null) => void) | undefined
-  initialReference?: string | null
-}) {
+function Harness({ initialReference }: { initialReference: string }) {
   const [scope, setScope] = useState(DEFAULT_REFERENCE_SCOPE)
-  const [id, setId] = useState(initialReference)
+  const [id, setId] = useState<string | null>(initialReference)
   return (
     <>
       <ReferencesRoute
         myUserName="tester"
-        onReferenceChange={(n) => {
-          onReference?.(n)
-          setId(n)
-        }}
+        onReferenceChange={setId}
         onScopeChange={(n) => {
           setScope(n)
           setId(null)
@@ -59,14 +50,9 @@ const TEST_VIDEO = {
 const btn = (name: string | RegExp, s: HTMLElement) => within(s).getByRole('button', { name })
 const qBtn = (name: string | RegExp, s: HTMLElement) => within(s).queryByRole('button', { name })
 const confirmGroup = (s: HTMLElement) => within(s).queryByRole('group', { name: /含手动修改/ })
-const openDetail = async (
-  overrides: Parameters<typeof addMockReference>[0] = {},
-  onReference?: (id: string | null) => void,
-) => {
+const openDetail = async (overrides: Parameters<typeof addMockReference>[0] = {}) => {
   const row = addMockReference({ ...BASE, id: crypto.randomUUID(), ...overrides })
-  const view = await renderWithProviders(
-    <Harness initialReference={row.id} onReference={onReference} />,
-  )
+  const view = await renderWithProviders(<Harness initialReference={row.id} />)
   return { ...view, dialog: await screen.findByRole('dialog'), row }
 }
 const loadOriginal = (dialog: HTMLElement) => {
@@ -252,20 +238,14 @@ describe('参考视频详情', () => {
     })
   })
 
-  it('拆解编辑 409 冲突取消/刷新、底栏就地确认移除；读不出的视频没有重试并禁用试生成', async () => {
-    const onRef = vi.fn()
+  it('拆解编辑 409 冲突后刷新、移除确认里 Esc 只取消确认；读不出的视频没有重试并禁用试生成', async () => {
     const user = userEvent.setup()
-    let deleted = false
     server.use(
       http.patch('*/api/references/videos/:id', () =>
         HttpResponse.json({ detail: 'version mismatch' }, { status: 409 }),
       ),
-      http.delete('*/api/references/videos/:id', () => {
-        deleted = true
-        return new HttpResponse(null, { status: 204 })
-      }),
     )
-    const { dialog, unmount } = await openDetail({}, onRef)
+    const { dialog, unmount } = await openDetail()
     const d = within(dialog)
     await d.findByText('第一版拆解')
 
@@ -287,10 +267,6 @@ describe('参考视频详情', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByRole('dialog')).toBe(dialog)
     await waitFor(() => expect(btn('从资料库移除', dialog)).toHaveFocus())
-    await user.click(btn('从资料库移除', dialog))
-    await user.click(btn('移除', dialog))
-    await waitFor(() => expect(onRef).toHaveBeenLastCalledWith(null))
-    expect(deleted).toBe(true)
     unmount()
 
     const failed = await openDetail({

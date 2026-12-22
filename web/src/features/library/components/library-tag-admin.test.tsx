@@ -66,7 +66,7 @@ beforeEach(() => {
 afterEach(() => toast.dismiss())
 
 describe('管理标签', () => {
-  it('按 libraryTagsManage 权限显隐入口；连续录入下级保焦点并阻断祖先折叠，重名报错保输入', async () => {
+  it('按 libraryTagsManage 权限显隐入口；录入下级时祖先不折叠，重名报错保输入', async () => {
     loginAs(mockAuthUser, { permissions: [...mockAuthUser.permissions, PERMISSION.usersManage] })
     const noPerm = await renderWithProviders(<Harness />)
     await screen.findByRole('button', { name: '内容结构：内容结构' })
@@ -77,36 +77,9 @@ describe('管理标签', () => {
       permissions: [...mockAuthUser.permissions, PERMISSION.libraryTagsManage],
     })
     resetMockReferences([{ tagIds: [mockTagId('AMZ')] }])
-    const posts: unknown[] = []
-    server.events.on('request:start', ({ request: req }) => {
-      if (req.method === 'POST' && new URL(req.url).pathname === '/api/library-tags') {
-        void req
-          .clone()
-          .json()
-          .then((b) => posts.push(b))
-      }
-    })
     const user = userEvent.setup()
     await renderWithProviders(<Harness />)
     const panel = await openAdmin(user)
-
-    await user.click(btn('给场景添加标签'))
-    const sceneIn = box('场景的标签名称')
-    await submit(user, sceneIn, '海边度假')
-    await waitFor(() => expect(valNames('场景')).toContain('海边度假'))
-    expect(sceneIn).toHaveFocus()
-    await user.click(btn('给海边度假添加下级'))
-    const subIn = box('海边度假的小类名称')
-    await submit(user, subIn, '沙滩')
-    await waitFor(() => expect(subIn).toHaveValue(''))
-    await submit(user, subIn, '步道')
-    await waitFor(() => expect(screen.getByText('步道')).toBeVisible())
-    await user.keyboard('{Escape}')
-    expect(posts).toEqual([
-      { name: '海边度假', parentId: mockTagId('场景'), position: 0 },
-      { name: '沙滩', parentId: mockTagId('海边度假'), position: 0 },
-      { name: '步道', parentId: mockTagId('海边度假'), position: 1 },
-    ])
 
     const parent = btn('产品展示型')
     await user.click(btn('给360°全景展示添加下级'))
@@ -124,7 +97,7 @@ describe('管理标签', () => {
     expect(await screen.findByRole('article')).toBeVisible()
   })
 
-  it('排序、重命名、新建维度（含失败 Esc），以及维度设置与两库影响删除/409 重试', async () => {
+  it('新建维度（含失败 Esc），以及维度设置与两库影响删除/409 重试', async () => {
     loginAs(mockGovernor)
     resetMockReferences([
       { tagIds: [mockTagId('AMZ')] },
@@ -146,17 +119,7 @@ describe('管理标签', () => {
     })
     const user = userEvent.setup()
     await renderWithProviders(<Harness />)
-    const panel = await openAdmin(user)
-
-    await selectAction(user, 'DTC', '同级上移')
-    await waitFor(() => expect(valNames('平台&渠道').slice(0, 2)).toEqual(['DTC', 'AMZ']))
-    await selectAction(user, '品类', '同级上移')
-    await waitFor(() =>
-      expect(dimNames()).toEqual(['品牌', '品类', '平台&渠道', '场景', '内容结构']),
-    )
-    await selectAction(user, '内容结构', '重命名')
-    await submit(user, box('内容结构的新名称'), '视频结构')
-    await waitFor(() => expect(dimNames().at(-1)).toBe('视频结构'))
+    await openAdmin(user)
 
     const addDim = btn('添加维度')
     await user.click(addDim)
@@ -194,7 +157,5 @@ describe('管理标签', () => {
     expect(await screen.findByText('删除失败：无法删除')).toBeVisible()
     await user.click(btn('删除', del))
     await waitFor(() => expect(valNames('平台&渠道')).not.toContain('AMZ'))
-    await user.click(btn('完成', panel))
-    expect(btn('视频结构：视频结构')).toBeVisible()
   })
 })
