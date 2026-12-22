@@ -29,7 +29,7 @@ from tests.helpers.app import (
     make_client,
     make_runtime_config,
 )
-from tests.helpers.media_probe import offline_media_checks
+from tests.helpers.media_probe import ScriptedProbe, offline_media_checks
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.pg import (
     clone_worker_database,
@@ -186,6 +186,7 @@ def _build_app(
     models: Mapping[str, Model],
     plugins: PluginRegistry | PluginBinder,
     skill_cache_dir: Path,
+    media_probe: ScriptedProbe,
 ) -> FastAPI:
     return build_backed_app(
         config,
@@ -194,7 +195,13 @@ def _build_app(
         credential_probe=KeyCheckingProbe({GOOD_KEY}),
         plugins=plugins,
         skill_cache_dir=skill_cache_dir,
+        media_probe=media_probe,
     )
+
+
+@pytest.fixture
+def media_probe() -> ScriptedProbe:
+    return ScriptedProbe()
 
 
 @pytest.fixture
@@ -222,6 +229,7 @@ async def app(
     cors_allow_origins: tuple[str, ...],
     cookie_secure: bool,
     preview_origin: str | None,
+    media_probe: ScriptedProbe,
     tmp_path: Path,
 ) -> FastAPI:
     built = _build_app(
@@ -234,6 +242,7 @@ async def app(
         models,
         runtime_plugins,
         tmp_path / "skills",
+        media_probe,
     )
     if agent_seeds:
         await seed_agents(config_services_of(built), engine, agent_seeds)
@@ -249,6 +258,7 @@ def ws_agent_app(
     cors_allow_origins: tuple[str, ...],
     preview_origin: str | None,
     runtime_plugins: PluginRegistry | PluginBinder,
+    media_probe: ScriptedProbe,
     tmp_path: Path,
 ) -> Generator[FastAPI]:
     asyncio.run(_reset(migrated_pg))
@@ -259,6 +269,7 @@ def ws_agent_app(
         models,
         runtime_plugins,
         tmp_path / "skills",
+        media_probe,
     )
     if agent_seeds:
         asyncio.run(seed_agents(config_services_of(built), engine, agent_seeds))

@@ -18,8 +18,19 @@ from iclip.domains.generation.schemas import KIND_IMAGE, KIND_VIDEO, MAX_PROMPT_
 from iclip.domains.identity.models import Principal
 from iclip.platform.outbound.guard import FetchFailed
 from iclip.platform.runtime_api.file_store.namespace import namespace_for
+from iclip.platform.runtime_api.file_store.store import FileEntry
 from tests.helpers.file_store import FakeFileStore, WorkspaceOver
-from tests.helpers.film import EXPECTED, FILM, GENERATED, RUN, SHOE_FRONT, run_of
+from tests.helpers.film import (
+    EXPECTED,
+    FILM,
+    FILM_NO_VIEW04,
+    GENERATED,
+    RUN,
+    RUN_NO_VIEW04,
+    SHOE_FRONT,
+    VIEW04,
+    run_of,
+)
 from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import film_image_service, image_request, make_job
 from tests.helpers.media_probe import ScriptedProbe
@@ -29,10 +40,23 @@ GENERATED_SCENE = "https://cdn.test/scene-generated.png"
 NO_SCENE = RUN.replace('  <use output="scene.image" image={scene-v1}/>\n', "")
 
 
+class _Workspace(WorkspaceOver):
+    """写到 ``failing`` 这个文件时报冲突，像它刚被别人改过。"""
+
+    failing: str | None = None
+
+    async def write(
+        self, namespace: str, path: str, content: str, *, expected_version: int | None = None
+    ) -> FileEntry:
+        if path == self.failing:
+            raise Conflict(path)
+        return await super().write(namespace, path, content, expected_version=expected_version)
+
+
 @dataclass
 class _Page:
     adapter: ConversationFilmAdapter
-    store: WorkspaceOver
+    store: _Workspace
     probe: ScriptedProbe
     repo: SqlGenerationRepository
     owner: uuid.UUID
@@ -79,7 +103,7 @@ async def _page(
     )
     conversation = uuid.uuid4()
     namespace = namespace_for(owner_id, str(conversation))
-    store = WorkspaceOver(FakeFileStore())
+    store = _Workspace(FakeFileStore())
     for path, content in files.items():
         await store.write(namespace, path, content)
     probe = ScriptedProbe()
@@ -115,7 +139,13 @@ async def _generate_image(
 
 
 async def _generate_video(
-    made: _Page, video: str, *, draft: bool = False, resolution: str = "720p"
+    made: _Page,
+    video: str,
+    *,
+    draft: bool = False,
+    resolution: str = "720p",
+    film_version: int = 1,
+    run_version: int = 1,
 ) -> uuid.UUID:
     return await made.adapter.generate_video(
         made.principal,
@@ -126,8 +156,8 @@ async def _generate_video(
         resolution=resolution,
         generate_audio=True,
         draft=draft,
-        film_version=1,
-        run_version=1,
+        film_version=film_version,
+        run_version=run_version,
     )
 
 
@@ -273,3 +303,41 @@ async def test_film_video_generation_submits_full_and_draft_and_guards_reference
         await _generate_video(missing, "video01")
     video02 = await missing.submitted(await _generate_video(missing, "video02"))
     assert video02.shot_index == 2
+
+
+@pytest.mark.parametrize(
+    ("film", "run", "url", "failing", "versions"),
+    [
+        pytest.param(
+            FILM_NO_VIEW04, RUN_NO_VIEW04, VIEW04, RUN_PATH, (2, 1), id="choose-run-write-fails"
+        ),
+        pytest.param(FILM, RUN, None, FILM_PATH, (1, 2), id="clear-film-write-fails"),
+    ],
+)
+async def test_a_view_choice_that_fails_halfway_leaves_its_group_blocked(
+    engine: AsyncEngine,
+    film: str,
+    run: str,
+    url: str | None,
+    failing: str,
+    versions: tuple[int, int],
+) -> None:
+    made = await _page(engine, {FILM_PATH: film, RUN_PATH: run})
+    made.store.failing = failing
+    with pytest.raises(Conflict):
+        await made.adapter.choose_image(
+            made.principal,
+            made.owner,
+            made.conversation,
+            node="view04",
+            url=url,
+            film_version=1,
+            run_version=1,
+        )
+
+    view = await made.view()
+    assert (view.problems, view.film_version, view.run_version) == (0, *versions)
+    assert _frame_url(view, "view04", 1) is None
+    with pytest.raises(ValidationFailed, match=r"^以下参考图尚未选用：镜头 1；无法生成$"):
+        await _generate_video(made, "video02", film_version=versions[0], run_version=versions[1])
+    assert await made.all_jobs() == ()
