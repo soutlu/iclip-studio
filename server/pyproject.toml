@@ -102,7 +102,7 @@ asyncio_mode = "auto"
 timeout = 180
 markers = [
     "unit: 纯逻辑与进程内契约（默认门禁）",
-    "integration_no_llm: 无 LLM 的集成面，identity 域使用真实 Postgres（默认门禁）",
+    "integration_no_llm: 无 LLM 的集成面，使用真实 Postgres（默认门禁）",
     "integration_llm: 真实模型（外部门禁）",
     "e2e_full: 全链路（外部门禁）",
     "external: 依赖外部凭证（外部门禁）",

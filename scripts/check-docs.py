@@ -16,7 +16,7 @@ INLINE_CODE = re.compile(r"`([^`]*)`")
 INLINE_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 EMPHASIS = re.compile(r"[*_~]+")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
-MAKE_MENTION = re.compile(r"`make ([A-Za-z0-9_-]+)`")
+MAKE_MENTION = re.compile(r"`make ([A-Za-z0-9_-]+)(?: [^`\n]*)?`")
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9_-]+):", re.M)
 
 
