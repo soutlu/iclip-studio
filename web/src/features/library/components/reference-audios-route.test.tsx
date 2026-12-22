@@ -53,31 +53,9 @@ const open = async (onScope?: (s: ReferenceAudioScope) => void) => {
 beforeEach(() => loginAs(mockAuthUser))
 
 describe('资料库 · 音频库', () => {
-  it('默认列音色、单选筛选与切子类清空属性，「全部」搜索保留关键词切子类', async () => {
+  it('「全部」里搜索后查看某一类，关键词保留', async () => {
     const scopes: ReferenceAudioScope[] = []
     const { user } = await open((s) => scopes.push(s))
-    const pick = async (trigger: string, popup: string, opt: string | RegExp) => {
-      await user.click(screen.getByRole('button', { name: trigger }))
-      await user.click(
-        within(await screen.findByRole('dialog', { name: popup })).getByRole('radio', {
-          name: opt,
-        }),
-      )
-    }
-
-    expect(titles()).toEqual(['Klaus', 'Emma', '温柔女声'])
-    await pick('语种：语种', '选择语种', 'English')
-    await waitFor(() => expect(titles()).toEqual(['Emma']))
-    await pick('语种：English', '选择语种', 'English')
-    await waitFor(() => expect(titles()).toEqual(['Klaus', 'Emma', '温柔女声']))
-
-    await pick('语种：语种', '选择语种', 'English')
-    await user.click(kindTab('配乐'))
-    expect(scopes.at(-1)).toEqual({ kind: 'bgm', q: '', traits: {} })
-    await screen.findByRole('list', { name: '配乐' })
-    await pick('节奏：节奏', '选择节奏', /快速/)
-    await waitFor(() => expect(titles('配乐')).toEqual(['城市夜景氛围']))
-
     await user.click(kindTab('全部'))
     await screen.findByRole('list', { name: '音效' })
     fireEvent.change(screen.getByRole('textbox', { name: '搜索音频' }), {
@@ -140,12 +118,6 @@ describe('资料库 · 音频库', () => {
     })
 
     expect(rowOf('Emma').queryByRole('button', { name: /^修改/ })).toBeNull()
-    await user.click(rowOf('Emma').getByRole('button', { name: '试听：Emma' }))
-    const bar = within(screen.getByRole('region', { name: '试听：Emma' }))
-    await user.click(bar.getByRole('button', { name: '暂停' }))
-    await user.click(bar.getByRole('button', { name: '关闭试听' }))
-    expect(screen.queryByRole('region', { name: '试听：Emma' })).toBeNull()
-
     await user.click(rowOf('温柔女声').getByRole('button', { name: '修改：温柔女声' }))
     const edit = within(screen.getByRole('dialog', { name: '修改「温柔女声」' }))
     fireEvent.change(edit.getByRole('textbox', { name: '一句话风格描述' }), {

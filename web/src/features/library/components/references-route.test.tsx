@@ -1,10 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast, Toaster } from '@/shared/ui/toast'
-import { pasteFilesIntoComposer } from '@/testing/editor'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { mockTagId } from '@/testing/mocks/library-tags'
 import { resetMockReferences } from '@/testing/mocks/references'
@@ -41,7 +40,6 @@ function Harness({
 }
 
 const cardNames = () => screen.getAllByRole('article').map((c) => c.getAttribute('aria-label'))
-const video = (name = '参考.mp4', bytes = 'mp4') => new File([bytes], name, { type: 'video/mp4' })
 const tags = (...names: string[]) => names.map(mockTagId)
 const pickOpt = async (
   user: ReturnType<typeof userEvent.setup>,
@@ -167,46 +165,5 @@ describe('ReferencesRoute', () => {
     await user.click(screen.getByRole('radio', { name: '全部' }))
     await pickOpt(user, '人：人', '选择人', /Maya\.Cheng/)
     await waitFor(() => expect(queries.at(-1)?.get('userName')).toBe('Maya.Cheng'))
-  })
-
-  it('选文件、页面粘贴（忽略输入框）与整页拖放上传，过滤非视频与文件夹', async () => {
-    let created = 0
-    server.events.on('request:start', ({ request }) => {
-      if (request.method === 'POST' && new URL(request.url).pathname === '/api/references/videos')
-        created += 1
-    })
-    const user = userEvent.setup({ applyAccept: false })
-    await renderWithProviders(<Harness />)
-    await screen.findByText('将视频拖到此处或在本页粘贴，可直接上传')
-
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')
-    if (!input) throw new Error('缺输入框')
-    await user.upload(input, [
-      video('1.mp4', 'a'),
-      new File(['x'], 'x.png', { type: 'image/png' }),
-      video('2.mov', 'b'),
-    ])
-    expect(await screen.findByText('仅支持 MP4 或 MOV 视频，其他文件无法上传')).toBeVisible()
-    await waitFor(() => expect(created).toBe(2))
-
-    pasteFilesIntoComposer(screen.getByRole('textbox', { name: '搜索拆解' }), [video('i.mp4')])
-    pasteFilesIntoComposer(document.body, [])
-    expect(created).toBe(2)
-    pasteFilesIntoComposer(document.body, [video('p.mp4')])
-    await waitFor(() => expect(created).toBe(3))
-
-    const main = screen.getByRole('main', { name: '资料库' })
-    const dt = {
-      files: [video('d.mp4'), new File([], 'dir')],
-      items: [
-        { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: false }) },
-        { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: true }) },
-      ],
-      types: ['Files'],
-    }
-    fireEvent.dragEnter(main, { dataTransfer: dt })
-    expect(screen.getByText('松开鼠标上传视频')).toBeInTheDocument()
-    fireEvent.drop(main, { dataTransfer: dt })
-    await waitFor(() => expect(created).toBe(4))
   })
 })

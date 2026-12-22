@@ -1,5 +1,39 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+import { pasteInto } from './helpers'
 import { login } from './login'
+
+type LibraryTab = '成片素材' | '灵感库' | '音频库' | '爆款素材库' | '成片'
+
+const openLibrary = async (page: Page, tab: LibraryTab, user = 'tester') => {
+  await page.goto('/')
+  await login(page, user)
+  await page.getByRole('button', { name: '资料库' }).click()
+  await switchTab(page, tab)
+  return page.getByRole('main', { name: '资料库' })
+}
+
+const switchTab = async (page: Page, tab: LibraryTab) => {
+  const target = page.getByRole('tab', { name: tab, exact: true })
+  await target.click()
+  await expect(target).toHaveAttribute('aria-selected', 'true')
+}
+
+const referenceDetail = (page: Page, main: Locator) => ({
+  detail: page.getByRole('dialog').filter({ has: page.getByRole('region', { name: '标签' }) }),
+  open: (name: string) =>
+    main
+      .getByRole('article', { name })
+      .getByRole('button', { name: /查看详情/ })
+      .click(),
+})
+
+const videoTransfer = (page: Page, name: string) =>
+  page.evaluateHandle((fileName) => {
+    const transfer = new DataTransfer()
+    // 内容相同会被当成同一条参考视频，所以用文件名当内容
+    transfer.items.add(new File([fileName], fileName, { type: 'video/mp4' }))
+    return transfer
+  }, name)
 
 test('从侧栏进资料库，按画幅与关键词筛，筛选留在地址里，退回还原', async ({ page }) => {
   await page.goto('/')
@@ -134,4 +168,280 @@ test('灵感库做同款跳回首页并带入视频附件，用户确认前不�
   await expect(page.getByRole('heading', { name: 'iClip' })).toBeAttached()
   await expect(editor.getByText('参考视频', { exact: true })).toHaveCount(0)
   await expect(editor).toContainText('把产品换成黑色跑鞋')
+})
+
+test('灵感库上传：选文件、在页面上粘贴、拖进来都能加，不是视频的不收，拆解打标完自己换成标签名', async ({
+  page,
+}) => {
+  test.slow()
+  const main = await openLibrary(page, '灵感库')
+  await expect(main.getByText('共 13 条')).toBeVisible()
+
+  const chooser = page.waitForEvent('filechooser')
+  await main.getByRole('button', { name: '上传视频' }).click()
+  await (
+    await chooser
+  ).setFiles([
+    { buffer: Buffer.from('picked'), mimeType: 'video/mp4', name: '选的.mp4' },
+    { buffer: Buffer.from('png'), mimeType: 'image/png', name: '图片.png' },
+  ])
+  await expect(page.getByText('仅支持 MP4 或 MOV 视频，其他文件无法上传')).toBeVisible()
+  await expect(main.getByText('共 14 条')).toBeVisible()
+
+  await pasteInto(page.locator('body'), await videoTransfer(page, '粘贴的.mp4'))
+  await expect(main.getByText('共 15 条')).toBeVisible()
+
+  // 光标在搜索框里时，粘贴归搜索框，不当成上传
+  await pasteInto(
+    main.getByRole('textbox', { name: '搜索拆解' }),
+    await videoTransfer(page, '贴进搜索框的.mp4'),
+  )
+
+  const dropped = await videoTransfer(page, '拖来的.mp4')
+  await main.dispatchEvent('dragenter', { dataTransfer: dropped })
+  await expect(page.getByText('松开鼠标上传视频')).toBeVisible()
+  await main.dispatchEvent('drop', { dataTransfer: dropped })
+  await expect(page.getByText('松开鼠标上传视频')).toBeHidden()
+  await expect(main.getByText('共 16 条')).toBeVisible()
+
+  await expect(
+    main.getByRole('article', { name: '拖鞋 · 居家/日常放松 · 标准开箱流程' }),
+  ).toHaveCount(3, { timeout: 15_000 })
+})
+
+test('灵感库详情：改标签、改拆解都存得住，重新打标只重写 AI 标签', async ({ page }) => {
+  test.slow()
+  const main = await openLibrary(page, '灵感库')
+  const { detail, open } = referenceDetail(page, main)
+  const tagsOf = (dimension: string) => detail.getByRole('group', { name: dimension, exact: true })
+  await open('TikTok · 短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示')
+
+  await detail.getByText('卫衣', { exact: true }).hover()
+  await detail.getByRole('button', { name: '移除卫衣' }).click()
+  await expect(tagsOf('品类')).not.toContainText('卫衣')
+  await detail.getByRole('button', { name: '添加平台&渠道' }).click()
+  await page
+    .getByRole('dialog', { name: '添加平台&渠道' })
+    .getByRole('checkbox', { name: 'DTC' })
+    .click()
+  await page.keyboard.press('Escape')
+  await expect(tagsOf('平台&渠道')).toContainText('DTC')
+
+  await detail.getByRole('button', { name: '编辑', exact: true }).click()
+  await detail.getByRole('textbox', { name: '拆解' }).fill('# 改过的拆解\n\n先拍鞋底，再拍上脚')
+  await detail.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(detail.getByRole('heading', { name: '改过的拆解' })).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(detail).toBeHidden()
+  await switchTab(page, '音频库')
+  await switchTab(page, '灵感库')
+  await open('DTC · TikTok · 短靴 · 裤子 · 户外/公园散步 · 动态上身展示')
+  await expect(detail.getByText('先拍鞋底，再拍上脚')).toBeVisible()
+
+  await detail.getByRole('button', { name: '重新打标' }).click()
+  await expect(
+    detail.getByRole('group', { name: '重写品类、场景、内容结构的标签，含手动修改' }),
+  ).toBeVisible()
+  await detail.getByRole('button', { name: '重新打标' }).click()
+  await expect(detail.getByText('打标中')).toBeVisible()
+  await expect(tagsOf('内容结构')).toContainText('标准开箱流程', { timeout: 10_000 })
+  await expect(tagsOf('品类')).not.toContainText('短靴')
+  await expect(tagsOf('平台&渠道')).toContainText('DTC')
+})
+
+test('灵感库详情：用拆解试生成出片，再从资料库移除', async ({ page }) => {
+  test.slow()
+  const main = await openLibrary(page, '灵感库')
+  const { detail, open } = referenceDetail(page, main)
+  await open('TikTok · 短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示')
+
+  await detail.getByRole('button', { name: '试生成', exact: true }).click()
+  await expect(detail.getByText(/^试生成中/)).toBeVisible()
+  await expect(detail.getByRole('group', { name: '播放器：试生成' })).toBeVisible({
+    timeout: 15_000,
+  })
+
+  await detail.getByRole('button', { name: '从资料库移除' }).click()
+  await detail.getByRole('button', { name: '移除', exact: true }).click()
+  await expect(detail).toBeHidden()
+  await expect(main.getByText('共 12 条')).toBeVisible()
+})
+
+test('管理标签：加标签和小类、改名、排序、删除，完成后筛选栏跟着变', async ({ page }) => {
+  const main = await openLibrary(page, '灵感库', 'governor')
+  await main.getByRole('button', { name: '管理标签' }).click()
+  const admin = page.getByRole('region', { name: '管理标签' })
+  const action = async (tag: string, name: string) => {
+    await admin.getByRole('button', { name: `管理${tag}`, exact: true }).click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+
+  await admin.getByRole('button', { name: '给场景添加标签' }).click()
+  await admin.getByRole('textbox', { name: '场景的标签名称' }).fill('海边度假')
+  await page.keyboard.press('Enter')
+  await admin.getByRole('button', { name: '给海边度假添加下级' }).click()
+  const child = admin.getByRole('textbox', { name: '海边度假的小类名称' })
+  await child.fill('沙滩')
+  await child.press('Enter')
+  await expect(child).toHaveValue('')
+  await expect(child).toBeFocused()
+  await child.fill('步道')
+  await child.press('Enter')
+  await expect(admin.getByRole('button', { name: '管理步道' })).toBeVisible()
+  await child.press('Escape')
+
+  await action('内容结构', '重命名')
+  await admin.getByRole('textbox', { name: '内容结构的新名称' }).fill('视频结构')
+  await page.keyboard.press('Enter')
+  await expect(admin.getByRole('heading', { level: 3 }).last()).toHaveText('视频结构')
+  await action('品类', '同级上移')
+  await expect(admin.getByRole('heading', { level: 3 })).toHaveText([
+    '品牌',
+    '品类',
+    '平台&渠道',
+    '场景',
+    '视频结构',
+  ])
+
+  await action('TikTok', '删除')
+  const remove = page.getByRole('dialog', { name: '删除「TikTok」' })
+  await expect(remove).toContainText('灵感库 1 条')
+  await remove.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(admin.getByRole('button', { name: '管理TikTok' })).toHaveCount(0)
+
+  await admin.getByRole('button', { name: '完成' }).click()
+  await expect(main.getByRole('button', { name: '视频结构：视频结构' })).toBeVisible()
+  await expect(
+    main.getByRole('article', { name: '短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示' }),
+  ).toBeVisible()
+  await main.getByRole('button', { name: '场景：场景' }).click()
+  await expect(
+    page.getByRole('dialog', { name: '选择场景' }).getByRole('checkbox', { name: /沙滩/ }),
+  ).toBeVisible()
+})
+
+test('爆款素材：在成片素材里选好平台加入，AI 补完标签，能按平台筛到，再从爆款素材库移出', async ({
+  page,
+}) => {
+  test.slow()
+  const main = await openLibrary(page, '成片素材')
+  const title = '跑鞋手持展示'
+  const viewer = page.getByRole('dialog', { name: title })
+  const openCard = () => main.getByRole('button', { name: `查看详情：${title}` }).click()
+  await openCard()
+  await viewer.getByRole('tab', { name: '爆款素材' }).click()
+  await viewer.getByRole('button', { name: '添加平台&渠道' }).click()
+  await page
+    .getByRole('dialog', { name: '添加平台&渠道' })
+    .getByRole('checkbox', { name: 'DTC' })
+    .click()
+  await page.keyboard.press('Escape')
+  await viewer.getByRole('button', { name: '加入爆款素材库' }).click()
+  await expect(viewer.getByRole('button', { name: '移出' })).toBeVisible()
+  await expect(viewer.getByRole('button', { name: '添加品类' })).toBeVisible({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+
+  await switchTab(page, '爆款素材库')
+  await expect(main.getByText('共 4 条')).toBeVisible()
+  await main.getByRole('button', { name: '平台&渠道：平台&渠道' }).click()
+  await page
+    .getByRole('dialog', { name: '选择平台&渠道' })
+    .getByRole('checkbox', { name: /^DTC/ })
+    .click()
+  await page.keyboard.press('Escape')
+  await expect(main.getByRole('article')).toHaveCount(1)
+
+  await openCard()
+  await viewer.getByRole('tab', { name: '爆款素材' }).click()
+  await viewer.getByRole('button', { name: '移出' }).click()
+  await expect(viewer.getByRole('group', { name: /移出后标签一并删除/ })).toBeVisible()
+  await viewer.getByRole('button', { name: '移出' }).click()
+  await expect(page.getByText('已移出爆款素材库')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(main.getByText('暂无匹配的爆款素材，请更换或清除筛选')).toBeVisible()
+})
+
+test('音频库：添加一条音色，按语种筛，换到配乐试听，改资料，再移除', async ({ page }) => {
+  const main = await openLibrary(page, '音频库')
+  const voices = main.getByRole('list', { name: '音色' })
+  const row = (title: string) => voices.getByRole('listitem').filter({ hasText: title })
+  await expect(voices.getByRole('listitem')).toHaveCount(3)
+
+  await main.getByRole('button', { name: '添加音频' }).click()
+  const add = page.getByRole('dialog', { name: '添加音频' })
+  await add
+    .getByLabel('选择音频文件')
+    .setInputFiles({ buffer: Buffer.from('mp3'), mimeType: 'audio/mpeg', name: 'Gravity.mp3' })
+  await expect(add.getByRole('textbox', { name: '名称' })).toHaveValue('Gravity')
+  await add.getByRole('radio', { name: '男声' }).click()
+  await add.getByRole('button', { name: '添加', exact: true }).click()
+  await expect(add).toBeHidden()
+  await expect(voices.getByRole('listitem')).toHaveCount(4)
+  await expect(row('Gravity')).toContainText('男声')
+
+  await main.getByRole('button', { name: '语种：语种' }).click()
+  await page
+    .getByRole('dialog', { name: '选择语种' })
+    .getByRole('radio', { name: 'English' })
+    .click()
+  await expect(voices.getByRole('listitem')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+
+  await main.getByRole('radio', { name: /^配乐/ }).click()
+  await main.getByRole('button', { name: '试听：城市夜景氛围' }).click()
+  const player = page.getByRole('region', { name: '试听：城市夜景氛围' })
+  await player.getByRole('button', { name: '暂停' }).click()
+  await expect(player.getByRole('button', { name: '播放' })).toBeVisible()
+  await player.getByRole('button', { name: '关闭试听' }).click()
+  await expect(player).toBeHidden()
+
+  // 换类型会清掉语种筛选，所以回到音色时全部列出
+  await main.getByRole('radio', { name: /^音色/ }).click()
+  await expect(voices.getByRole('listitem')).toHaveCount(4)
+
+  await row('Gravity').getByRole('button', { name: '修改：Gravity' }).click()
+  const edit = page.getByRole('dialog', { name: '修改「Gravity」' })
+  await edit.getByRole('textbox', { name: '一句话风格描述' }).fill('低沉有力，适合预告片')
+  await edit.getByRole('radio', { name: '中性' }).click()
+  await edit.getByRole('button', { name: '保存' }).click()
+  await expect(edit).toBeHidden()
+
+  await switchTab(page, '灵感库')
+  await switchTab(page, '音频库')
+  await expect(row('Gravity')).toContainText('低沉有力，适合预告片')
+  await expect(row('Gravity')).toContainText('中性')
+  await row('Gravity').getByRole('button', { name: '移除：Gravity' }).click()
+  await page
+    .getByRole('dialog', { name: '移除「Gravity」' })
+    .getByRole('button', { name: '移除', exact: true })
+    .click()
+  await expect(voices.getByRole('listitem')).toHaveCount(3)
+})
+
+test('成片：交付的片子默认看最新一版，换到旧版后下载的是旧版，来源能回到需求单', async ({
+  page,
+}) => {
+  const main = await openLibrary(page, '成片')
+  const card = main.getByRole('article', { name: /_10012_US$/ })
+  await expect(card).toContainText('#10012 · V4')
+  await card.getByRole('button', { name: /查看成片/ }).click()
+  const viewer = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('group', { name: '成片版本' }) })
+  const versions = viewer.getByRole('group', { name: '成片版本' })
+  await expect(versions.getByRole('button', { name: 'V4' })).toHaveAttribute('aria-pressed', 'true')
+
+  await versions.getByRole('button').first().click()
+  const oldest = await versions.getByRole('button').first().textContent()
+  await expect(versions.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true')
+  const download = page.waitForEvent('download')
+  await viewer.getByRole('button', { name: '下载视频' }).click()
+  expect((await download).suggestedFilename()).toContain(`_${oldest}.`)
+
+  await viewer.getByRole('link', { name: '需求单 #10012' }).click()
+  await expect(page).toHaveURL(/\/tasks\?task=/)
+  await expect(page.getByText('#10012').first()).toBeVisible()
 })

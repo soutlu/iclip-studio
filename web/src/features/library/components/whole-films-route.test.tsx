@@ -191,19 +191,6 @@ describe('WholeFilmsRoute', () => {
       http.get(v1.url, media),
       http.get(v3.url, media),
     )
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static override createObjectURL = () => 'blob:http://localhost/delivery'
-        static override revokeObjectURL() {}
-      },
-    )
-    const saved: string[] = []
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      saved.push(this.download)
-    })
     const opened: (string | null)[] = []
     const user = userEvent.setup()
     await renderWithProviders(<Harness onFilm={(id) => opened.push(id)} />)
@@ -241,8 +228,6 @@ describe('WholeFilmsRoute', () => {
     expect(within(dlg).getByText('有修改意见')).toBeVisible()
     expect(within(dlg).queryByText('待验收')).toBeNull()
     expect(within(dlg).getByText('early')).toBeVisible()
-    await user.click(btn('下载视频', dlg))
-    await waitFor(() => expect(saved).toEqual([v1.fileName]))
 
     await user.click(btn('上一条', dlg))
     expect(opened).toEqual([delivery.id, film.id])
