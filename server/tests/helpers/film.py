@@ -54,8 +54,6 @@ GENERATED: Final = {
     node: f"https://preview.invalid/generated/{node}-v1.png" for node in IMAGE_NODES
 }
 
-GIVEN_IMAGES: Final = (*PHOTOS.values(), *GENERATED.values())
-
 SHOE_FRONT: Final = PHOTOS["shoeFrontPhoto"]
 
 VIEW04: Final = GENERATED["view04"]
@@ -86,7 +84,6 @@ __all__ = [
     "FILM",
     "FILM_NO_VIEW04",
     "GENERATED",
-    "GIVEN_IMAGES",
     "IMAGE_NODES",
     "PHOTOS",
     "RUN",

@@ -21,11 +21,6 @@ class ScriptedProbe:
         return answer
 
 
-class NoProbing:
-    async def __call__(self, url: str) -> str | None:
-        raise AssertionError(f"这里不该探地址：{url}")
-
-
 def offline_media_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     def build(**_: object) -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -35,4 +30,4 @@ def offline_media_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("agent_runtime.harness.media_check.public_client", build)
 
 
-__all__ = ["NoProbing", "ScriptedProbe", "offline_media_checks"]
+__all__ = ["ScriptedProbe", "offline_media_checks"]

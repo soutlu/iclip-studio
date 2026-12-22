@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from iclip_video.shot_prompt import PROMPT_OPENING
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.platform.outbound.guard import FetchFailed
 from tests.helpers.app import make_client
 from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in_db
-from tests.helpers.film import EXPECTED, FILM, PHOTOS, RUN, run_of
+from tests.helpers.film import EXPECTED, FILM, FILM_NO_VIEW04, PHOTOS, RUN, VIEW04, run_of
+from tests.helpers.media_probe import ScriptedProbe
 
 URL = "/conversations"
 FIRST_SHOT = [
@@ -123,6 +126,9 @@ async def test_film_read_music_text_image_insert_aspect_ratio_and_validation(
         got = (await client.get(f"{URL}/{cid}/film")).json()["film"]
         assert got["musicDescription"] == expected_music
         assert (got["problems"] > 0) is broken
+        if broken:
+            refused = await client.patch(f"{URL}/{cid}/film/text", json=say(1, "改"))
+            assert refused.status_code == 422 and "等 AI 导演改好" in refused.json()["detail"]
 
     # Text edit, optimistic lock 409, empty 422, image clear & replace
     edited = await client.patch(f"{URL}/{mine}/film/text", json=say(1, "这一双，真轻。"))
@@ -216,6 +222,64 @@ async def test_film_read_music_text_image_insert_aspect_ratio_and_validation(
         },
     )
     assert (bad_edit.status_code, bad_url.status_code, bad_insert.status_code) == (422, 422, 422)
+
+
+async def test_film_checks_only_new_images_and_a_bad_one_writes_nothing(
+    client: httpx.AsyncClient,
+    engine: AsyncEngine,
+    pg_url: str,
+    media_probe: ScriptedProbe,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("iclip.platform.outbound.media_check.RETRY_DELAY_SECONDS", 0.0)
+    user_id = await login_as_editor(client, pg_url)
+
+    # Opening the page checks no address; a dead image already in the film still shows
+    dead = "https://gone.test/model.jpg"
+    mine = await plant_film(
+        client, engine, user_id, film=FILM.replace(PHOTOS["modelAPortraitPhoto"], dead)
+    )
+    opened = (await client.get(f"{URL}/{mine}/film")).json()["film"]
+    assert (opened["problems"], opened["groups"][0]["frames"][0]["url"]) == (0, dead)
+
+    def insert(target: str, url: str) -> dict[str, object]:
+        edit = {"target": target, "text": "街 @{scene}，角 @Image1。", "images": [url]}
+        return {"filmVersion": 1, "edits": [edit]}
+
+    unused = await client.patch(
+        f"{URL}/{mine}/film/text",
+        json=insert("value:view01Setting", "https://cdn.test/unchecked.png"),
+    )
+    assert unused.status_code == 422
+    assert "仅支持在视频描述文本中插入图片" in unused.json()["detail"]
+    assert media_probe.asked == []
+
+    for url, answer, reason in (
+        ("https://cdn.test/dead.png", FetchFailed("404"), "无法访问"),
+        ("https://cdn.test/page.png", "text/html", "不是图片"),
+    ):
+        media_probe.answers[url] = answer
+        inserted = await client.patch(
+            f"{URL}/{mine}/film/text", json=insert("value:video01Setting", url)
+        )
+        chosen = await client.put(
+            f"{URL}/{mine}/film/image",
+            json={"node": "scene", "url": url, "filmVersion": 1, "runVersion": 1},
+        )
+        assert (inserted.status_code, chosen.status_code) == (422, 422)
+        assert reason in inserted.json()["detail"] and reason in chosen.json()["detail"]
+    assert (await client.get(f"{URL}/{mine}/film")).json()["film"] == opened
+
+    # A chosen view is written into both the film and the run
+    view_cid = await plant_film(client, engine, user_id, run_of("no-view04"), film=FILM_NO_VIEW04)
+    added = await client.put(
+        f"{URL}/{view_cid}/film/image",
+        json={"node": "view04", "url": VIEW04, "filmVersion": 1, "runVersion": 1},
+    )
+    assert added.status_code == 200, added.text
+    film = added.json()["film"]
+    assert (film["filmVersion"], film["runVersion"]) == (2, 2)
+    assert {f["node"]: f["url"] for f in film["groups"][1]["frames"]}["view04"] == VIEW04
 
 
 async def test_film_permissions_and_generation_guards(
