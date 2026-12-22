@@ -108,6 +108,10 @@ export const tasksQueryKeys = {
 export const taskNameOf = (task: Pick<Task, 'number' | 'title'>): string =>
   task.title ?? `#${task.number}`
 
+/** 下一次交付是第几版。 */
+export const nextVersionOf = (task: Pick<Task, 'deliveries'>): number =>
+  (task.deliveries.at(-1)?.version ?? 0) + 1
+
 /** 待验收的那一版：需求单待验收时最新的一版（`deliveries` 按版本号升序），其余状态为 null。 */
 export const pendingDeliveryOf = (
   task: Pick<Task, 'deliveries' | 'status'>,
@@ -502,4 +506,17 @@ export const useReplaceTaskProductImages = () =>
         fallbackErrorMessage: '保存产品图失败',
         method: 'PUT',
       }),
+  )
+
+/**
+ * 制作人在进行中整组替换参考视频，可以清空。已有的几条传回各自对外的地址，后端原样保留、不重新转存；
+ * 新的短视频平台链接会排队转存。
+ */
+export const useReplaceTaskReferences = () =>
+  useTaskMutation(({ referenceUrls, taskId }: { taskId: string; referenceUrls: string[] }) =>
+    apiFetch(`${taskPath(taskId)}/references`, taskSchema, {
+      body: { referenceUrls },
+      fallbackErrorMessage: '保存参考视频失败',
+      method: 'PUT',
+    }),
   )

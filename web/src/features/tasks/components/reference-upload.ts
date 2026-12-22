@@ -2,7 +2,7 @@ import { errorMessageOf } from '@/shared/api/client'
 import { uploadMediaFile } from '@/shared/api/media-upload'
 import { mintUuid } from '@/shared/lib/uuid'
 import type { ReferenceForm } from '../task-form'
-import { readVideoDurationMs } from './use-delivery-uploads'
+import { readVideoFacts } from './delivery-uploads'
 
 /** 改弹窗里的参考项；按最新的列表改。 */
 export type ChangeReferences = (update: (items: ReferenceForm[]) => ReferenceForm[]) => void
@@ -40,7 +40,7 @@ export function uploadReferences(files: readonly File[], change: ChangeReference
             : { ...item, upload: { ...item.upload, error: errorMessageOf(cause, '上传失败') } },
         ),
     )
-    void readVideoDurationMs(file).then((durationMs) => {
+    void readVideoFacts(file).then(({ durationMs }) => {
       if (durationMs !== null) patch((item) => ({ ...item, durationMs }))
     })
   }

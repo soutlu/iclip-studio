@@ -1,4 +1,5 @@
 import { Fragment, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
 import { Icon, type IconName } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
@@ -19,8 +20,10 @@ import {
 } from '../task-labels'
 import { taskNameLinesOf } from '../task-name'
 import { taskNameOf, type Task } from '../tasks.api'
+import { useDeliveryDraft, useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
 import { TaskCover } from './task-cover'
-import { DeliveryPlayer, type DeliveryVideo } from './task-delivery-videos'
+import { DeliveryPlayer, PlayMark, type DeliveryVideo } from './task-delivery-videos'
+import { FileInput } from './task-product-wall'
 import { TaskStageMark } from './task-stage-mark'
 import { useEscape } from './use-escape'
 import type { RowPick } from './use-task-selection'
@@ -73,7 +76,8 @@ type TaskRowProps = {
   quickAction: TaskQuickAction
   /** 验收通过那一版的发布记录（行上「N 播放」用），没有或还没读回来为 undefined。 */
   publication: Publication | undefined
-  /** 交付：点按钮时没有文件，拖进来时带上。 */
+  uploads: DeliveryUploads
+  /** 选好或拖进来的交付视频，至少一个文件。 */
   onDeliver: (files: readonly File[]) => void
   onReveal: () => void
   onOpenData: (publication: Publication) => void
@@ -98,6 +102,7 @@ export function TaskRow({
   selecting,
   task,
   today,
+  uploads,
 }: TaskRowProps) {
   const toggleRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
@@ -163,7 +168,7 @@ export function TaskRow({
             <span className="truncate text-body">{DELIVERY_TYPE_LABELS[task.deliveryType]}</span>
             <span className={MINOR_CLASS}>{spec.join(' · ')}</span>
           </span>
-          <LatestVideo task={task} />
+          <LatestVideo hidden={expanded} task={task} />
         </div>
         <div className={cn('task-cell task-cell-stage', STACK_CLASS)}>
           <TaskStageMark stage={task.stage} />
@@ -195,11 +200,13 @@ export function TaskRow({
             <span className="task-quick">
               <TaskQuickActionButton
                 action={action}
-                onDeliver={() => onDeliver([])}
+                onDeliver={onDeliver}
+                onExpand={onToggle}
                 onOpenData={onOpenData}
                 onReveal={onReveal}
                 publication={publication}
                 task={task}
+                uploads={uploads}
               />
             </span>
           )}
@@ -322,15 +329,20 @@ function PlatformMark({ platform }: { platform: string | null }) {
   )
 }
 
-/** 最新一版交付视频的缩略图，点了放大播放；没有视频时不占地方。 */
-function LatestVideo({ task }: { task: Task }) {
+/** 最新一版交付视频的缩略图，点了放大播放；没有视频时不占地方。展开后面板里有大的，这里只留位置。 */
+function LatestVideo({ hidden, task }: { task: Task; hidden: boolean }) {
   const [playing, setPlaying] = useState<DeliveryVideo | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const video = task.deliveries.at(-1)?.video ?? null
   if (video === null) return null
   const poster = videoSnapshotUrl(video.url, 160)
   return (
-    <span className="task-video grid w-(--task-video-width) shrink-0 place-items-center">
+    <span
+      className={cn(
+        'task-video grid w-(--task-video-width) shrink-0 place-items-center',
+        hidden && 'invisible',
+      )}
+    >
       <button
         aria-label={`播放 ${video.fileName}`}
         className="relative grid cursor-pointer place-items-center overflow-hidden rounded-sm bg-surface-container-high ui-focus"
@@ -349,9 +361,7 @@ function LatestVideo({ task }: { task: Task }) {
             src={poster}
           />
         )}
-        <span className="absolute grid size-5.5 place-items-center rounded-full bg-surface-container-lowest/90 text-on-surface">
-          <Icon decorative name="play" size="xs" />
-        </span>
+        <PlayMark className="size-5.5 [&>svg]:size-3" />
       </button>
       <DeliveryPlayer name={video.fileName} onClose={() => setPlaying(null)} video={playing} />
     </span>
@@ -394,7 +404,9 @@ type QuickActionProps = {
   action: Exclude<TaskQuickAction, null>
   task: Task
   publication: Publication | undefined
-  onDeliver: () => void
+  uploads: DeliveryUploads
+  onDeliver: (files: readonly File[]) => void
+  onExpand: () => void
   onReveal: () => void
   onOpenData: (publication: Publication) => void
 }
@@ -403,27 +415,23 @@ type QuickActionProps = {
 function TaskQuickActionButton({
   action,
   onDeliver,
+  onExpand,
   onOpenData,
   onReveal,
   publication,
   task,
+  uploads,
 }: QuickActionProps) {
   const subject = `#${task.number}`
   if (action === 'deliver') {
     return (
-      <Button
-        aria-label={`上传交付 ${subject}`}
-        className="task-deliver text-ui"
-        leadingIcon="upload"
-        onClick={onDeliver}
-        size="compact"
-        title="点击或拖入视频"
-        variant="ghost"
-      >
-        <span>
-          <span className="task-deliver-verb">上传</span>交付
-        </span>
-      </Button>
+      <DeliverButton
+        onExpand={onExpand}
+        onFiles={onDeliver}
+        subject={subject}
+        taskId={task.id}
+        uploads={uploads}
+      />
     )
   }
   if (action === 'published') {
@@ -453,5 +461,67 @@ function TaskQuickActionButton({
     >
       {label}
     </Button>
+  )
+}
+
+/** 行上的「上传交付」；已经选好视频的写到了哪一步，点了展开接着提交。 */
+function DeliverButton({
+  onExpand,
+  onFiles,
+  subject,
+  taskId,
+  uploads,
+}: {
+  subject: string
+  taskId: string
+  uploads: DeliveryUploads
+  onFiles: (files: readonly File[]) => void
+  onExpand: () => void
+}) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const { upload } = useDeliveryDraft(uploads, taskId)
+  const percent = useDeliveryPercent(uploads, taskId)
+  if (upload !== null) {
+    const text =
+      upload.state === 'uploading'
+        ? `上传中 ${percent}%`
+        : upload.state === 'failed'
+          ? '上传失败'
+          : '待提交'
+    return (
+      <Button
+        aria-label={`${text} ${subject}`}
+        className={cn('-mr-2.5 text-ui tabular-nums', upload.state === 'failed' && 'text-error')}
+        onClick={onExpand}
+        size="compact"
+        variant="ghost"
+      >
+        {text}
+      </Button>
+    )
+  }
+  return (
+    <>
+      <Button
+        aria-label={`上传交付 ${subject}`}
+        className="task-deliver text-ui"
+        leadingIcon="upload"
+        onClick={() => fileRef.current?.click()}
+        size="compact"
+        title="点击或拖入视频"
+        variant="ghost"
+      >
+        <span>
+          <span className="task-deliver-verb">上传</span>交付
+        </span>
+      </Button>
+      <FileInput
+        accept={MEDIA_VIDEO_ACCEPT}
+        fileRef={fileRef}
+        label={`交付视频 ${subject}`}
+        multiple={false}
+        onFiles={onFiles}
+      />
+    </>
   )
 }

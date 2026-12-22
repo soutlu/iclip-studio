@@ -1,8 +1,7 @@
 import { momentLabel } from '@/shared/publications'
 import { acceptedDeliveryOf, type Task } from '../tasks.api'
-import { CONFIRMS } from './task-action-looks'
+import { CONFIRMS, isBarConfirm } from './task-action-looks'
 import { TaskConfirmDialog } from './task-confirm-dialog'
-import { TaskDeliverDialog } from './task-deliver-dialog'
 import { TaskDialogContext } from './task-dialog-context'
 import { TaskEditorDialog } from './task-editor-dialog'
 import { TaskPublishDialog } from './task-publish-dialog'
@@ -12,8 +11,8 @@ import type { TaskActionRunner } from './use-task-action-runner'
 /** 面板动作的各个弹窗，按 `runner` 里的开关状态画出来，每个面板挂一次。 */
 export function TaskActionDialogs({ runner, task }: { task: Task; runner: TaskActionRunner }) {
   const accepted = acceptedDeliveryOf(task)
-  const { cancel, confirm, delivering, editor, publishing, requestingChanges } = runner
-  const look = confirm.kind === null ? null : CONFIRMS[confirm.kind]
+  const { cancel, confirm, editor, publishing, requestingChanges } = runner
+  const look = confirm.kind === null || isBarConfirm(confirm.kind) ? null : CONFIRMS[confirm.kind]
   const scheduled = cancel.state?.scheduled
   const changes = requestingChanges.state
   return (
@@ -60,9 +59,6 @@ export function TaskActionDialogs({ runner, task }: { task: Task; runner: TaskAc
           title={look.title}
         />
       )}
-      {task.status === 'producing' ? (
-        <TaskDeliverDialog onOpenChange={delivering.setOpen} open={delivering.open} task={task} />
-      ) : null}
       {changes === null ? null : (
         <TaskRequestChangesDialog
           delivery={changes.delivery}

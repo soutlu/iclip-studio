@@ -106,8 +106,6 @@ const recordWrites = () => {
 
 const panel = () => screen.getByRole('region', { name: '需求详情' })
 const button = (name: string) => within(panel()).getByRole('button', { name })
-/** 底部动作行：左侧是还没发布完成的发布状态，右侧是动作。 */
-const footer = () => within(panel()).getByRole('group', { name: '需求单操作' })
 const PUBLISH_ACTIONS = ['发布到 TikTok', '重新发布', '取消排期']
 
 const expectNoPublishActions = () => {
@@ -135,7 +133,7 @@ const chooseChannel = async (
   await user.click(await screen.findByRole('menuitemradio', { name }))
 }
 
-describe('动作行里的发布', () => {
+describe('面板里的发布动作', () => {
   it.each([
     ['发布失败', 'failed', '重新发布', '发布失败：账号连接已断开'],
     [
@@ -144,7 +142,7 @@ describe('动作行里的发布', () => {
       '取消排期',
       `已排期 · ${momentLabel('2099-01-01T02:00:00Z')} · iris_1017_`,
     ],
-  ] as const)('%s：发布动作只有「%s」，左侧照实写状态', async (_, status, shown, text) => {
+  ] as const)('%s：发布动作只有「%s」，描述下面照实写状态', async (_, status, shown, text) => {
     const task = acceptedTask()
     recordFor(task, {
       error: status === 'failed' ? '账号连接已断开' : null,
@@ -153,7 +151,7 @@ describe('动作行里的发布', () => {
     })
     await openPanel(task)
     expect(await within(panel()).findByRole('button', { name: shown })).toBeVisible()
-    expect(within(footer()).getByText(text)).toBeVisible()
+    expect(within(panel()).getByText(text)).toBeVisible()
     for (const name of PUBLISH_ACTIONS.filter((each) => each !== shown)) {
       expect(screen.queryByRole('button', { name }), name).toBeNull()
     }
@@ -175,7 +173,7 @@ describe('动作行里的发布', () => {
     const task = acceptedTask(overrides())
     recordFor(task, { error: '账号连接已断开', status: 'failed' })
     await openPanel(task, { canPublish })
-    expect(await within(footer()).findByText('发布失败：账号连接已断开')).toBeVisible()
+    expect(await within(panel()).findByText('发布失败：账号连接已断开')).toBeVisible()
     expectNoPublishActions()
   })
 
@@ -185,7 +183,7 @@ describe('动作行里的发布', () => {
     })
     recordFor(task, { error: '账号连接已断开', status: 'failed' })
     await openPanel(task)
-    expect(await within(panel()).findByRole('list', { name: '交付时间线' })).toBeVisible()
+    expect(await within(panel()).findByRole('link', { name: '打开交付链接' })).toBeVisible()
     expect(within(panel()).queryByText(/发布失败/)).toBeNull()
     expectNoPublishActions()
   })
@@ -229,7 +227,7 @@ describe('已发布的单', () => {
     return task
   }
 
-  it('右栏分「发布数据」「交付时间线」两页：帖子一行与四项数据；另一页是各版', async () => {
+  it('描述旁写四项数据里已有的几项；「数据详情」里有帖子链接、下载和更新时间', async () => {
     const task = publishedTask([
       {
         capturedAt: '2026-12-16T23:00:00Z',
@@ -243,28 +241,20 @@ describe('已发布的单', () => {
       },
     ])
     const user = await openPanel(task)
-    const tabs = await within(panel()).findByRole('tablist', { name: '已发布需求单' })
-    const post = within(panel()).getByRole('group', { name: '已发布的帖子' })
+    const data = await within(panel()).findByRole('group', { name: '发布数据' })
+    expect(data).toHaveTextContent('播放160点赞12评论4')
+    expect(data).not.toHaveTextContent('分享')
+    expect(within(panel()).getByRole('list', { name: '进度' })).toHaveTextContent(/发布12\/16/)
+
+    await user.click(button('数据详情'))
+    const dialog = await screen.findByRole('dialog', { name: '发布数据' })
+    const post = within(dialog).getByRole('group', { name: '已发布的帖子' })
     expect(post).toHaveTextContent('iris_1017_')
-    expect(post).toHaveTextContent('第 1 版已发布')
     const link = within(post).getByRole('link', { name: '在 TikTok 打开' })
     expect(link).toHaveAttribute('href', 'https://social.example.test/p/1')
     expect(link).toHaveAttribute('target', '_blank')
     expect(within(post).getByRole('button', { name: `下载 ${FILE_NAME}` })).toBeVisible()
-
-    const data = within(panel()).getByRole('group', { name: '发布数据' })
-    expect(data).toHaveTextContent('播放160')
-    expect(data).toHaveTextContent('点赞12')
-    expect(data).toHaveTextContent('评论4')
-    expect(data).toHaveTextContent('分享暂无')
-    expect(within(panel()).getByText(`更新于 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
-    // 已发布的不再在动作行写发布状态
-    expect(within(panel()).queryByRole('group', { name: '需求单操作' })).toBeNull()
-
-    await user.click(within(tabs).getByRole('tab', { name: '交付时间线' }))
-    expect(within(panel()).getByRole('list', { name: '交付时间线' })).toHaveTextContent(
-      '第 1 版已验收',
-    )
+    expect(within(dialog).getByText(`更新于 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
   })
 })
 
@@ -453,7 +443,7 @@ describe('重新发布与取消排期', () => {
       caption: '上次的文案',
       channelId: 'mock-channel-urban',
     })
-    expect(await within(footer()).findByText('正在发布到 TikTok…')).toBeVisible()
+    expect(await within(panel()).findByText('正在发布到 TikTok…')).toBeVisible()
   })
 
   it('取消排期：确认后发出取消请求，记录消失，回到「发布到 TikTok」', async () => {
@@ -462,7 +452,7 @@ describe('重新发布与取消排期', () => {
     const record = recordFor(task, { scheduledAt, status: 'scheduled' })
     const sent = recordWrites()
     const user = await openPanel(task)
-    expect(await within(footer()).findByText(/^已排期/)).toBeVisible()
+    expect(await within(panel()).findByText(/^已排期/)).toBeVisible()
 
     await user.click(button('取消排期'))
     const dialog = await screen.findByRole('dialog', { name: '取消排期？' })
@@ -514,14 +504,14 @@ describe('发布中的自动刷新', () => {
     const record = recordFor(task, { scheduledAt, status: 'publishing' })
     await openPanel(task)
     expect(
-      await within(footer()).findByText(`正在排期 · ${momentLabel(scheduledAt)} · iris_1017_`),
+      await within(panel()).findByText(`正在排期 · ${momentLabel(scheduledAt)} · iris_1017_`),
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: '取消排期' })).toBeNull()
 
     Object.assign(record, { status: 'scheduled' })
     await act(() => vi.advanceTimersByTimeAsync(3000))
     expect(
-      await within(footer()).findByText(`已排期 · ${momentLabel(scheduledAt)} · iris_1017_`),
+      await within(panel()).findByText(`已排期 · ${momentLabel(scheduledAt)} · iris_1017_`),
     ).toBeVisible()
     expect(button('取消排期')).toBeVisible()
   })
@@ -551,7 +541,7 @@ describe('待验收那一版的发布情况', () => {
     const user = await openPanel(deliveredWith(status), { canPublish: false })
     if (!blocked) {
       // 发布记录读回来之前按钮也能点，先等到这一版的发布状态
-      expect(await within(footer()).findByText('发布失败：账号连接已断开')).toBeVisible()
+      expect(await within(panel()).findByText('发布失败：账号连接已断开')).toBeVisible()
       expect(button('撤回交付')).not.toHaveAttribute('aria-disabled')
       await user.click(button('撤回交付'))
       expect(await screen.findByRole('dialog', { name: '撤回交付？' })).toBeVisible()
@@ -567,25 +557,23 @@ describe('待验收那一版的发布情况', () => {
   })
 })
 
-describe('交付弹窗的 TikTok 大小上限', () => {
+describe('交付视频的 TikTok 大小上限', () => {
   const bigVideo = () => {
     const file = new File(['mp4'], '成片.mp4', { type: 'video/mp4' })
     Object.defineProperty(file, 'size', { value: 100 * MIB + 1 })
     return file
   }
+  const picker = () => within(panel()).getByLabelText('上传交付视频', { selector: 'input' })
 
   it('投放 TikTok 的单：选了超过 100 MB 的视频当场报错，不上传', async () => {
     const task = addMockTask('TikTok 交付', { platform: 'TikTok' })
     const sent = recordWrites()
     const user = await openPanel(task, { canPublish: false })
-    await user.click(button('提交交付物'))
-    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
-    expect(within(dialog).getByText('mp4、mov，一个视频，不超过 100 MB')).toBeVisible()
-    await user.upload(within(dialog).getByLabelText('选择交付视频'), bigVideo())
-    expect(
-      await within(dialog).findByText('投放平台为 TikTok 的需求单，交付视频不能超过 100 MB'),
-    ).toBeVisible()
-    expect(within(dialog).getByRole('button', { name: '确认交付' })).toBeDisabled()
+    await user.upload(picker(), bigVideo())
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent(
+      '投放平台为 TikTok 的需求单，交付视频不能超过 100 MB',
+    )
+    expect(within(panel()).queryByRole('button', { name: '提交第 1 版' })).toBeNull()
     expect(sent).toEqual([])
   })
 
@@ -593,11 +581,8 @@ describe('交付弹窗的 TikTok 大小上限', () => {
     const task = addMockTask('亚马逊交付', { platform: 'Amazon' })
     const sent = recordWrites()
     const user = await openPanel(task, { canPublish: false })
-    await user.click(button('提交交付物'))
-    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
-    expect(within(dialog).getByText('mp4、mov，一个视频，不超过 512 MB')).toBeVisible()
-    await user.upload(within(dialog).getByLabelText('选择交付视频'), bigVideo())
+    await user.upload(picker(), bigVideo())
     await waitFor(() => expect(sent.map((each) => each.path)).toEqual(['/api/uploads/sign']))
-    expect(within(dialog).queryByText(/交付视频不能超过/)).toBeNull()
+    expect(within(panel()).queryByRole('alert')).toBeNull()
   })
 })

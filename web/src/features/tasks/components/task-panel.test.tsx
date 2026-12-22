@@ -101,27 +101,27 @@ const panel = () => screen.getByRole('region', { name: '需求详情' })
 /** 行按钮的名称是「#编号 标题 状态」。 */
 const row = (task: MockTask) =>
   screen.getByRole('button', { name: new RegExp(`^#${task.number} `), expanded: true })
-// 头部的人员一行：「下单人 某某 · 制作人 某某」
-const people = () => within(panel()).getByText('下单人').closest('p')
+/** 时间轴：各步写着时刻和人名。 */
+const steps = () => within(panel()).getByRole('list', { name: '进度' })
 const button = (name: string) => within(panel()).getByRole('button', { name })
-const timelineItems = () =>
-  within(within(panel()).getByRole('list', { name: '交付时间线' })).getAllByRole('listitem')
+const picker = () => within(panel()).getByLabelText('上传交付视频', { selector: 'input' })
 
-/** 面板里能做的动作：底部动作行的按钮加「⋯」菜单里的动作（复制编号、复制标题不算）。 */
+// 底部栏左侧的入口，不算动作
+const LINKS = ['', '关联对话', '处理记录', '复制名称']
+
+/** 面板里能做的动作：底部栏右侧的按钮加「⋯」菜单里的动作（复制编号不算）。 */
 const panelActions = async (user: User) => {
-  const footer = within(panel()).queryByRole('group', { name: '需求单操作' })
-  const buttons =
-    footer === null
-      ? []
-      : within(footer)
-          .getAllByRole('button')
-          .map((each) => each.textContent)
+  const footer = within(panel()).getByRole('group', { name: '需求单操作' })
+  const buttons = within(footer)
+    .getAllByRole('button')
+    .map((each) => each.textContent)
+    .filter((name) => !LINKS.includes(name))
   await user.click(button('更多操作'))
   const menu = await screen.findByRole('menu')
   const items = within(menu)
     .getAllByRole('menuitem')
     .map((each) => each.textContent)
-    .filter((name) => name !== '复制编号' && name !== '复制完整标题')
+    .filter((name) => name !== '复制编号')
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   return [...buttons, ...items].sort()
@@ -173,11 +173,7 @@ const accepted = (version = 1) => ({
 type Row = [string, () => Partial<MockTask>, string[]]
 
 const MATRIX: Row[] = [
-  [
-    '草稿 · 下单人',
-    () => ({ creator: me(), producer: null, status: 'draft' }),
-    ['删除草稿', '继续编辑'],
-  ],
+  ['草稿 · 下单人', () => ({ creator: me(), producer: null, status: 'draft' }), ['删除', '编辑']],
   [
     '待认领 · 下单人 · 交付过后被放弃认领',
     () => ({ creator: me(), deliveries: [sentBackV1()], producer: null, status: 'submitted' }),
@@ -187,12 +183,12 @@ const MATRIX: Row[] = [
   [
     '待认领 · 下单人',
     () => ({ creator: me(), producer: null, status: 'submitted' }),
-    ['删除需求', '撤回需求', '复制为新单', '认领需求'],
+    ['删除', '撤回', '复制为新单', '认领需求'],
   ],
   [
     '已认领 · 下单人',
     () => ({ creator: me(), producer: governor() }),
-    ['删除需求', '撤回需求', '复制为新单'],
+    ['删除', '撤回', '复制为新单'],
   ],
   [
     '制作中 · 下单人',
@@ -202,7 +198,7 @@ const MATRIX: Row[] = [
   [
     '待修改 · 下单人兼制作人',
     () => ({ creator: me(), deliveries: [sentBackV1()], producer: me() }),
-    ['放弃认领', '复制为新单', '开始创作', '提交交付物'],
+    ['放弃认领', '复制为新单', '开始创作', '上传第 2 版'],
   ],
   ['进行中 · 旁人', () => ({ producer: wang() }), []],
   ['待验收 · 制作人', () => delivered(), ['撤回交付']],
@@ -238,7 +234,7 @@ describe('面板的动作', () => {
     ['待认领', { producer: null, status: 'submitted' } as const, []],
     ['进行中 · 制作人', {}, []],
     ['待验收 · 下单人', { ...delivered(), creator: me() }, []],
-  ])('只能查看的用户（%s）没有写按钮，也不能改产品图', async (_, overrides, shown) => {
+  ])('只能查看的用户（%s）没有写按钮，也不能改素材', async (_, overrides, shown) => {
     const task = addMockTask('只读需求单', {
       ...overrides,
       products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
@@ -247,7 +243,7 @@ describe('面板的动作', () => {
       permissions: [PERMISSION.agentRead, PERMISSION.agentRun, PERMISSION.tasksRead],
     })
     expect(await panelActions(user)).toEqual(shown)
-    await expectImageEditing(user, false)
+    expectMaterialEditing(false)
   })
 
   it.each([
@@ -255,31 +251,20 @@ describe('面板的动作', () => {
     ['进行中 · 下单人', { creator: me(), producer: governor() }, false],
     ['进行中 · 旁人', { producer: wang() }, false],
     ['待验收 · 制作人', delivered(), false],
-  ])('有写权限时，只有进行中单的制作人能改产品图（%s）', async (_, overrides, editable) => {
+  ])('有写权限时，只有进行中单的制作人能改素材（%s）', async (_, overrides, editable) => {
     const task = addMockTask('改图权限', {
       ...overrides,
       products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
     })
-    const { user } = await openPanel(task)
-    await expectImageEditing(user, editable)
+    await openPanel(task)
+    expectMaterialEditing(editable)
   })
 })
 
-const expectImageEditing = async (user: User, editable: boolean) => {
+const expectMaterialEditing = (editable: boolean) => {
   expect(button('查看第 1 款商品的产品图 1')).toBeVisible()
-  const edit = within(panel()).queryByRole('button', { name: '编辑产品图' })
-  if (!editable) {
-    expect(edit).toBeNull()
-    return
-  }
-  if (edit === null) throw new Error('缺「编辑产品图」')
-  await user.click(edit)
-  for (const name of [
-    '添加第 1 款商品的产品图',
-    '移除第 1 款商品的产品图 1',
-    '清空第 1 款商品的产品图',
-  ]) {
-    expect(button(name), name).toBeVisible()
+  for (const name of ['添加第 1 款商品的产品图', '移除第 1 款商品的产品图 1', '添加参考视频']) {
+    expect(within(panel()).queryAllByRole('button', { name }), name).toHaveLength(editable ? 1 : 0)
   }
 }
 
@@ -296,11 +281,11 @@ describe('面板里跑动作', () => {
     await user.click(button('认领需求'))
     expect(await screen.findByText(/需求单不在待认领状态/)).toBeVisible()
     await waitFor(() => expect(row(task)).toHaveAccessibleName(/已认领$/))
-    expect(people()).toHaveTextContent('制作人小王')
+    expect(steps()).toHaveTextContent('小王')
     expect(within(panel()).queryByRole('button', { name: '认领需求' })).toBeNull()
   })
 
-  it('提交交付物：一次一个视频，可以移除重选；被提意见后再交付是下一版', async () => {
+  it('上传交付视频：选好就上传，可以移除重选；被提意见后再交付是下一版', async () => {
     const task = addMockTask('视频交付', {
       deliveries: [
         mockDelivery({ outcome: 'changes_requested', feedback: '换背景', resolvedBy: governor() }),
@@ -309,34 +294,25 @@ describe('面板里跑动作', () => {
     })
     const sent = recordWrites()
     const { user } = await openPanel(task)
-    await user.click(button('提交交付物'))
-    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
     // 撤回的版本也占号
-    expect(within(dialog).getByText('本次交付为第 3 版')).toBeVisible()
-    const confirm = within(dialog).getByRole('button', { name: '确认交付' })
-    expect(confirm).toBeDisabled()
-    const picker = within(dialog).getByLabelText('选择交付视频')
-    await user.upload(picker, file('初剪.mp4', 'first-cut'))
-    const chosen = within(dialog).getByRole('group', { name: '交付视频' })
-    expect(await within(chosen).findByText('9 B')).toBeVisible()
-    // 选了一个之后不再有添加入口
-    expect(within(dialog).queryByRole('button', { name: /选择视频/ })).toBeNull()
+    expect(button('上传第 3 版')).toBeVisible()
+    await user.upload(picker(), file('初剪.mp4', 'first-cut'))
+    expect(await within(panel()).findByRole('button', { name: '提交第 3 版' })).toBeEnabled()
 
-    await user.click(within(chosen).getByRole('button', { name: '移除 初剪.mp4' }))
-    expect(confirm).toBeDisabled()
-    await user.click(within(dialog).getByRole('button', { name: /选择视频/ }))
-    await user.upload(picker, file('成片.MOV', 'second', 'video/quicktime'))
-    expect(await within(dialog).findByText('6 B')).toBeVisible()
+    await user.click(button('移除'))
+    expect(within(panel()).queryByRole('button', { name: '提交第 3 版' })).toBeNull()
+    await user.upload(picker(), file('成片.MOV', 'second', 'video/quicktime'))
+    await user.click(await within(panel()).findByRole('button', { name: '提交第 3 版' }))
 
-    await user.click(confirm)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('已提交第 3 版')).toBeVisible()
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/待验收$/))
     expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/deliver`])
     expect(await lastWrite(sent)).toEqual({
       video: { fileName: '成片.MOV', uploadId: expect.any(String) },
     })
   })
 
-  it('提交交付物：视频没传完不能确认，失败的视频显示原因且要移除后才能确认', async () => {
+  it('上传交付视频：没传完不能提交；再选一个不能用的文件时写出原因，已传好的那个还在', async () => {
     let release = () => {}
     const held = new Promise<void>((resolve) => {
       release = resolve
@@ -347,89 +323,73 @@ describe('面板里跑动作', () => {
         return new HttpResponse(null, { status: 200 })
       }),
     )
-    const task = addMockTask('慢上传')
-    const { user } = await openPanel(task)
-    await user.click(button('提交交付物'))
-    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
-    const picker = within(dialog).getByLabelText('选择交付视频')
-    await user.upload(picker, [file('慢.mp4')])
+    await openPanel(addMockTask('慢上传'))
+    // 选文件框只收视频；拖进来的文件不经它过滤，这里关掉过滤模拟拖入一张图
+    const user = userEvent.setup({ applyAccept: false, delay: null })
+    await user.upload(picker(), file('慢.mp4'))
     expect(
-      await within(dialog).findByRole('progressbar', { name: '慢.mp4 上传进度' }),
+      await within(panel()).findByRole('progressbar', { name: '慢.mp4 上传进度' }),
     ).toBeVisible()
-    expect(within(dialog).getByText('视频上传中')).toBeVisible()
-    const confirm = within(dialog).getByRole('button', { name: '确认交付' })
-    expect(confirm).toBeDisabled()
+    expect(within(panel()).getByText(/^上传中/)).toBeVisible()
+    expect(within(panel()).queryByRole('button', { name: '提交第 1 版' })).toBeNull()
 
     release()
-    await waitFor(() => expect(confirm).toBeEnabled())
-    expect(within(dialog).queryByRole('progressbar')).toBeNull()
-    await user.click(within(dialog).getByRole('button', { name: '移除 慢.mp4' }))
+    const submit = await within(panel()).findByRole('button', { name: '提交第 1 版' })
+    expect(within(panel()).queryByRole('progressbar')).toBeNull()
 
-    // 选文件框只收视频；拖进来的文件不经它过滤，这里关掉过滤模拟拖入一张图
-    const dropping = userEvent.setup({ applyAccept: false, delay: null })
-    await dropping.upload(picker, [file('封面.png', 'png', 'image/png')])
-    expect(
-      await within(dialog).findByText('文件格式不受支持，无法上传；请选择 MP4 或 MOV 视频'),
-    ).toBeVisible()
-    expect(confirm).toBeDisabled()
-    await user.click(within(dialog).getByRole('button', { name: '移除 封面.png' }))
-    expect(within(dialog).queryByRole('alert')).toBeNull()
+    await user.upload(picker(), file('封面.png', 'png', 'image/png'))
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent(
+      '文件格式不受支持，无法上传；请选择 MP4 或 MOV 视频',
+    )
+    expect(submit).toBeEnabled()
   })
 
-  it.each([
-    {
-      name: '撤回需求',
-      overrides: () => ({ creator: me(), producer: governor() }),
-      title: '撤回到草稿箱？',
-      context: /^#\d+$/,
-      confirm: '确认撤回',
-      path: () => 'withdraw',
-      after: { status: '草稿', producer: null, actions: ['删除草稿', '继续编辑'], version: null },
-    },
-    {
-      name: '撤回交付',
-      overrides: delivered,
-      title: '撤回交付？',
-      context: /^#\d+ · 第 2 版 · 测试用户 · \d\d\/\d\d \d\d:\d\d$/,
-      confirm: '确认撤回',
-      path: (id: string) => `${id}/withdraw-delivery`,
-      after: {
-        status: '待重交',
-        producer: '测试用户',
-        actions: ['放弃认领', '开始创作', '提交交付物'],
-        version: '第 2 版已撤回',
-      },
-    },
-  ])('$name：经确认弹窗后发出请求', async (each) => {
-    const task = addMockTask('确认需求单', each.overrides())
+  it('撤回需求：在底部栏里确认，取消后焦点回到「撤回」；确认后回到草稿', async () => {
+    const task = addMockTask('确认需求单', { creator: me(), producer: governor() })
     const sent = recordWrites()
     const { user } = await openPanel(task)
-    await user.click(button(each.name))
-    const dialog = await screen.findByRole('dialog', { name: each.title })
+    await user.click(button('撤回'))
+    const ask = await within(panel()).findByRole('alertdialog', { name: '撤回到草稿箱？' })
+    expect(ask).toHaveTextContent(`${governor().name}已认领，编号不变，改完可重新提交`)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(button('撤回')).toHaveFocus())
+    expect(writesOf(sent)).toEqual([])
+
+    await user.click(button('撤回'))
+    const again = await within(panel()).findByRole('alertdialog', { name: '撤回到草稿箱？' })
+    await user.click(within(again).getByRole('button', { name: '撤回' }))
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/草稿$/))
+    expect(writesOf(sent)).toEqual(['POST /api/tasks/withdraw'])
+    expect(steps()).not.toHaveTextContent(governor().name)
+    expect(await panelActions(user)).toEqual(['删除', '编辑'].sort())
+  })
+
+  it('撤回交付：经确认弹窗后发出请求，这一版留着', async () => {
+    const task = addMockTask('确认需求单', delivered())
+    const sent = recordWrites()
+    const { user } = await openPanel(task)
+    await user.click(button('撤回交付'))
+    const dialog = await screen.findByRole('dialog', { name: '撤回交付？' })
     // 上下文行写明是哪一张单、哪一版
     const context = within(dialog).getByRole('group', { name: '对象' })
     expect(within(context).getByText('确认需求单')).toBeVisible()
-    expect(within(context).getByText(each.context)).toBeVisible()
-    expect(writesOf(sent)).toEqual([])
+    expect(
+      within(context).getByText(/^#\d+ · 第 2 版 · 测试用户 · \d\d\/\d\d \d\d:\d\d$/),
+    ).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: '取消' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect(button(each.name)).toHaveFocus())
+    await waitFor(() => expect(button('撤回交付')).toHaveFocus())
+    expect(writesOf(sent)).toEqual([])
 
-    await user.click(button(each.name))
-    const again = await screen.findByRole('dialog', { name: each.title })
-    await user.click(within(again).getByRole('button', { name: each.confirm }))
-    await waitFor(() => expect(row(task)).toHaveAccessibleName(new RegExp(`${each.after.status}$`)))
-    expect(writesOf(sent)).toEqual([`POST /api/tasks/${each.path(task.id)}`])
-    if (each.after.producer === null) expect(people()).not.toHaveTextContent('制作人')
-    else expect(people()).toHaveTextContent(`制作人${each.after.producer}`)
-    expect(await panelActions(user)).toEqual([...each.after.actions].sort())
-    if (each.after.version !== null) {
-      // 版本只增不删，这一版留着并标出结论
-      expect(timelineItems().at(-1)).toHaveTextContent(each.after.version)
-    }
+    await user.click(button('撤回交付'))
+    const again = await screen.findByRole('dialog', { name: '撤回交付？' })
+    await user.click(within(again).getByRole('button', { name: '确认撤回' }))
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/待重交$/))
+    expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/withdraw-delivery`])
+    expect(await panelActions(user)).toEqual(['放弃认领', '开始创作', '上传第 3 版'].sort())
+    expect(within(panel()).getByRole('radio', { name: '第 2 版' })).toBeChecked()
   })
 
-  it('继续编辑：弹窗按草稿预填', async () => {
+  it('编辑草稿：弹窗按草稿预填', async () => {
     const draft = addMockTask('', {
       creator: me(),
       description: '还在整理参考',
@@ -438,7 +398,7 @@ describe('面板里跑动作', () => {
       status: 'draft',
     })
     const { user } = await openPanel(draft)
-    await user.click(button('继续编辑'))
+    await user.click(button('编辑'))
     const dialog = await screen.findByRole('dialog', { name: '编辑草稿' })
     expect(within(dialog).getByRole('button', { name: /^SDLS26012W，第 1 款商品/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue('还在整理参考')

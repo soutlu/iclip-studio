@@ -19,6 +19,7 @@ import {
   type TaskListQuery,
   type TaskScope,
 } from '../tasks.api'
+import { createDeliveryUploads } from './delivery-uploads'
 import { TaskEditorDialog } from './task-editor-dialog'
 import { TaskFilters } from './task-filters'
 import { TaskList } from './task-list'
@@ -82,6 +83,7 @@ export function TasksRoute({
     collapse()
   }, [missing])
   const [reveal, setReveal] = useState<string | null>(null)
+  const [uploads] = useState(createDeliveryUploads)
   // 查看者只读：不建单，也没有草稿和收到的交付
   const user = useUser().data
   const canWrite = hasPermission(user, PERMISSION.tasksWrite)
@@ -241,10 +243,12 @@ export function TasksRoute({
                 relatedContent={relatedContent}
                 revealActions={reveal === task.id}
                 task={task}
+                uploads={uploads}
               />
             )}
             scope={list.scope}
             selection={selection}
+            uploads={uploads}
           />
         </section>
       </div>

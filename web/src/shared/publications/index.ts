@@ -1,6 +1,6 @@
 export {
-  PublicationDataBrief,
   PublicationDataFull,
+  PublicationDataLine,
   PublicationLink,
   PublicationPanel,
   PublicationStatusLine,

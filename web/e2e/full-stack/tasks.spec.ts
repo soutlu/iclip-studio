@@ -2,12 +2,14 @@ import { expect, test, type Browser } from '@playwright/test'
 import { login } from '../login'
 import {
   deliverVideo,
+  deliveryOf,
   expectStage,
+  feedbackOf,
   openScope,
   panelOf,
   playButtonOf,
   rowOf,
-  versionsOf,
+  stepsOf,
 } from '../tasks'
 
 const STYLE_NO = 'DEMO24001W'
@@ -65,7 +67,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     await producer.reload()
     await openScope(producer, '待认领')
     await rowOf(producer, number).click()
-    await expect(panelOf(producer)).toContainText('下单人')
+    await expect(stepsOf(producer)).toContainText('提交')
     await panelOf(producer).getByRole('button', { name: '认领需求' }).click()
     await expectStage(producer, number, '已认领')
     await deliverVideo(producer, 1)
@@ -88,7 +90,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
   await test.step('制作人看到意见，交付第 2 版', async () => {
     await producer.reload()
     await expectStage(producer, number, '待修改')
-    await expect(versionsOf(producer).first()).toContainText(FEEDBACK)
+    await expect(feedbackOf(producer, 1)).toContainText(FEEDBACK)
     await deliverVideo(producer, 2)
     await expectStage(producer, number, '待验收')
   })
@@ -105,8 +107,8 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
 
     await requester.reload()
     await expectStage(requester, number, '已验收')
-    await expect(versionsOf(requester)).toHaveCount(2)
-    await expect(versionsOf(requester).first()).toContainText(FEEDBACK)
-    await expect(versionsOf(requester).last()).toContainText('第 2 版已验收')
+    await expect(deliveryOf(requester).getByRole('radio')).toHaveCount(2)
+    await expect(playButtonOf(requester, 2)).toBeVisible()
+    await expect(feedbackOf(requester, 1)).toContainText(FEEDBACK)
   })
 })

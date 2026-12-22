@@ -14,7 +14,7 @@ import { DeliveryDownload, DeliveryThumb, PlayableDeliveryThumb } from './task-d
 /**
  * 已发布的那条帖子一行：封面（点了播放）、平台与账号，下面是版本、「已发布」和发布时刻；右侧下载与在平台打开。
  */
-export function PublishedPost({ publication, task }: { task: Task; publication: Publication }) {
+function PublishedPost({ publication, task }: { task: Task; publication: Publication }) {
   const delivery = task.deliveries.find((each) => each.id === publication.deliveryId) ?? null
   const video = delivery?.video ?? null
   const meta = [
