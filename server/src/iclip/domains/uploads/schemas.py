@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
@@ -19,11 +19,15 @@ class CamelModel(BaseModel):
 
 
 class UploadSignIn(CamelModel):
-    """要传什么类型、图有多大。类型的取值范围见 ``models.UPLOAD_TYPES``。"""
+    """要传什么类型、图有多大。类型的取值范围见 ``models.UPLOAD_TYPES``。
+
+    ``purpose`` 为 ``feedback`` 是反馈附带的截图，只给人看，不限最小尺寸，确认时不报宽高。
+    """
 
     content_type: str = Field(min_length=1, max_length=100)
     width: int | None = Field(default=None, ge=1)
     height: int | None = Field(default=None, ge=1)
+    purpose: Literal["feedback"] | None = None
 
 
 class UploadConfirmIn(CamelModel):

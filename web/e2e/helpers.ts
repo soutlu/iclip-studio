@@ -50,8 +50,12 @@ export const canvasPng = async (
   return Buffer.from(base64, 'base64')
 }
 
-export const pngTransfer = async (page: Page, name: string) => {
-  const bytes = Array.from(await canvasPng(page, { fill: '#dfe8dd' }))
+export const pngTransfer = async (
+  page: Page,
+  name: string,
+  size: { height?: number; width?: number } = {},
+) => {
+  const bytes = Array.from(await canvasPng(page, { fill: '#dfe8dd', ...size }))
   return page.evaluateHandle(
     ({ bytes, name }) => {
       const transfer = new DataTransfer()

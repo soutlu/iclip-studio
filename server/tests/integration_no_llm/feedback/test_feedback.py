@@ -23,15 +23,22 @@ from iclip.domains.feedback.infra_sql import SqlFeedbackRepository
 from iclip.domains.feedback.models import Feedback, FeedbackContent
 from iclip.domains.feedback.queue import NOTIFY_TASK, FeedbackQueue
 from tests.helpers.agents import CONVERSABLE_SEEDS, AgentSeed, model_builder, seed_agents
-from tests.helpers.app import make_client, make_runtime_config
+from tests.helpers.app import (
+    OBJECT_STORE_KEYS,
+    TEST_OBJECT_STORE,
+    make_client,
+    make_runtime_config,
+)
 from tests.helpers.auth import (
     login_as_editor,
     register_and_login,
     set_display_name_in_db,
     set_roles_in_db,
 )
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.runtime_backed import build_backed_app, config_services_of
+from tests.helpers.task_deliveries import upload_file
 
 WEBHOOK_URL = "https://open.feishu.example/hook/test-token"
 SECRET = "test-secret"
@@ -56,6 +63,11 @@ def cards() -> list[dict[str, Any]]:
 
 
 @pytest.fixture
+def bucket() -> MemoryObjectStore:
+    return MemoryObjectStore()
+
+
+@pytest.fixture
 async def feishu_app(
     base_env: None,
     engine: AsyncEngine,
@@ -64,6 +76,7 @@ async def feishu_app(
     runtime_plugins: PluginRegistry | PluginBinder,
     connector: InMemoryConnector,
     cards: list[dict[str, Any]],
+    bucket: MemoryObjectStore,
     tmp_path: Path,
 ) -> FastAPI:
     def feishu(request: httpx.Request) -> httpx.Response:
@@ -73,10 +86,15 @@ async def feishu_app(
 
     monkeypatch.setenv("FEISHU_FEEDBACK_WEBHOOK_URL", WEBHOOK_URL)
     monkeypatch.setenv("FEISHU_FEEDBACK_SECRET", SECRET)
-    config = make_runtime_config().model_copy(update={"feishu_feedback": FeishuFeedbackSection()})
+    for name, value in OBJECT_STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    config = make_runtime_config(object_store=TEST_OBJECT_STORE).model_copy(
+        update={"feishu_feedback": FeishuFeedbackSection()}
+    )
     built = build_backed_app(
         config,
         engine=engine,
+        object_store=bucket,
         build_model=model_builder(models),
         credential_probe=KeyCheckingProbe({GOOD_KEY}),
         plugins=runtime_plugins,
@@ -122,8 +140,8 @@ async def rows(engine: AsyncEngine) -> list[Row]:
     async with engine.connect() as conn:
         result = await conn.execute(
             text(
-                "SELECT id, conversation_id, prompt_id, turn, user_id, tags, comment, error,"
-                " created_at, updated_at FROM iclip.conversation_feedback ORDER BY created_at"
+                "SELECT id, conversation_id, prompt_id, turn, user_id, tags, comment, images,"
+                " error, created_at, updated_at FROM iclip.conversation_feedback ORDER BY created_at"
             )
         )
         return [dict(row) for row in result.mappings()]
@@ -264,6 +282,64 @@ async def test_new_issue_content_is_queued_and_pushed_as_a_card(
         await submit(owner, conversation_id, tags=["storyboard"], comment="再补一句")
     ).status_code == 204
     assert len(notify_jobs(connector)) == 2
+
+
+async def test_images_are_saved_and_each_new_one_is_pushed_again(
+    owner: httpx.AsyncClient,
+    engine: AsyncEngine,
+    connector: InMemoryConnector,
+    queue: FeedbackQueue,
+    cards: list[dict[str, Any]],
+    bucket: MemoryObjectStore,
+) -> None:
+    conversation_id = await new_conversation(owner)
+
+    async def image(content: bytes) -> dict[str, Any]:
+        return await upload_file(owner, bucket, content, content_type="image/png", ext="png")
+
+    first, second = await image(b"first"), await image(b"second")
+    only_image = await submit(owner, conversation_id, imageUploadIds=[first["id"]])
+    assert only_image.status_code == 204, only_image.text
+    (saved,) = await rows(engine)
+    assert saved["images"] == [first["url"]]
+    (job,) = notify_jobs(connector)
+    settle(connector)
+
+    both = [second["id"], first["id"]]
+    assert (await submit(owner, conversation_id, imageUploadIds=both)).status_code == 204
+    (saved,) = await rows(engine)
+    assert saved["images"] == [second["url"], first["url"]]
+    assert len(notify_jobs(connector)) == 2
+    await queue.run_notify(job["args"]["feedback_id"])
+    (card,) = cards
+    assert card_lines(card)[-1] == f"图片：[图 1]({second['url']})　[图 2]({first['url']})"
+    settle(connector)
+
+    assert (await submit(owner, conversation_id, imageUploadIds=[first["id"]])).status_code == 204
+    (saved,) = await rows(engine)
+    assert saved["images"] == [first["url"]]
+    assert len(notify_jobs(connector)) == 2
+
+
+async def test_only_images_uploaded_by_the_owner_can_be_attached(
+    feishu_app: FastAPI,
+    owner: httpx.AsyncClient,
+    engine: AsyncEngine,
+    bucket: MemoryObjectStore,
+    pg_url: str,
+) -> None:
+    conversation_id = await new_conversation(owner)
+    mine = await upload_file(owner, bucket, b"mine", content_type="image/png", ext="png")
+    video = await upload_file(owner, bucket, b"video")
+    async with make_client(feishu_app) as stranger:
+        await login_as_editor(stranger, pg_url, username="mallory")
+        theirs = await upload_file(stranger, bucket, b"theirs", content_type="image/png", ext="png")
+
+    for refused in (theirs["id"], video["id"], str(uuid.uuid4())):
+        response = await submit(owner, conversation_id, imageUploadIds=[mine["id"], refused])
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == "图片须为本人上传的图片"
+    assert await rows(engine) == []
 
 
 async def test_a_job_for_feedback_without_issue_content_sends_nothing(

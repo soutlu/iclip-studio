@@ -1162,11 +1162,13 @@ export const zFaceOut = z.object({
  * FeedbackIn
  *
  * 对一轮回复的反馈。``turn`` 是第几轮，只用于展示；``tags`` 不能重复，「效果很好」不能与其他标签同时选；
- * ``comment`` 去掉首尾空白后为空视为没写；``tags`` 为空时必须写 ``comment``。``error`` 是失败轮次的错误信息。
+ * ``comment`` 去掉首尾空白后为空视为没写；``imageUploadIds`` 是附带的图片，须是调用者本人上传的，不能重复；
+ * ``tags`` 为空时必须写 ``comment`` 或附图片。``error`` 是失败轮次的错误信息。
  */
 export const zFeedbackIn = z.object({
   comment: z.string().max(500).nullish(),
   error: z.string().max(2000).nullish(),
+  imageUploadIds: z.array(z.uuid()).max(4).optional().default([]),
   tags: z.array(z.enum(['good', 'misunderstood', 'storyboard', 'error', 'suggestion'])),
   turn: z.int().gte(1),
 })
@@ -3791,10 +3793,13 @@ export const zUploadOut = z.object({
  * UploadSignIn
  *
  * 要传什么类型、图有多大。类型的取值范围见 ``models.UPLOAD_TYPES``。
+ *
+ * ``purpose`` 为 ``feedback`` 是反馈附带的截图，只给人看，不限最小尺寸，确认时不报宽高。
  */
 export const zUploadSignIn = z.object({
   contentType: z.string().min(1).max(100),
   height: z.int().gte(1).nullish(),
+  purpose: z.literal('feedback').nullish(),
   width: z.int().gte(1).nullish(),
 })
 

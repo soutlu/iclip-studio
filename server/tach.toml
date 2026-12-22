@@ -140,7 +140,8 @@ depends_on = [
 path = "iclip.domains.tracking"
 depends_on = ["iclip.common", "iclip.platform.db", "iclip.domains.identity"]
 
-# 对话反馈：读对话的权限与推送卡片上的显示名、对话标题都是端口，由组合根接到 conversations 与 identity 上。
+# 对话反馈：读对话的权限、附带的图片与推送卡片上的显示名、对话标题都是端口，由组合根接到 conversations、uploads 与
+# identity 上。
 [[modules]]
 path = "iclip.domains.feedback"
 depends_on = [

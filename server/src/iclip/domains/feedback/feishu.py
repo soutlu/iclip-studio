@@ -42,7 +42,8 @@ def _text(content: str) -> dict[str, str]:
 
 
 def feedback_card(feedback: Feedback, *, reporter: str, title: str) -> dict[str, object]:
-    """一条反馈的消息卡片（卡片 JSON 1.0 结构）。用户写的内容一律用纯文本，不会被解析成 @ 或链接。"""
+    """一条反馈的消息卡片（卡片 JSON 1.0 结构）。用户写的内容一律用纯文本，不会被解析成 @ 或链接；图片列成可点开的
+    链接。"""
 
     content = feedback.content
     lines = [f"反馈人：{reporter}", f"任务：{title}（第 {feedback.turn} 轮）"]
@@ -52,11 +53,15 @@ def feedback_card(feedback: Feedback, *, reporter: str, title: str) -> dict[str,
         lines.append(f"说明：{content.comment}")
     if feedback.error:
         lines.append(f"报错：{feedback.error[:MAX_CARD_ERROR_CHARS]}")
+    texts = [_text(line) for line in lines]
+    if content.images:
+        links = "　".join(f"[图 {at}]({url})" for at, url in enumerate(content.images, start=1))
+        texts.append({"tag": "lark_md", "content": f"图片：{links}"})
     shown_at = feedback.updated_at.astimezone(BUSINESS_TIMEZONE).strftime("%Y-%m-%d %H:%M")
     return {
         "header": {"template": CARD_TEMPLATE, "title": _text(CARD_TITLE)},
         "elements": [
-            *({"tag": "div", "text": _text(line)} for line in lines),
+            *({"tag": "div", "text": text} for text in texts),
             {"tag": "note", "elements": [_text(f"{shown_at} · 对话 {feedback.conversation_id}")]},
         ],
     }

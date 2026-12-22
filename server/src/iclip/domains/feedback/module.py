@@ -9,7 +9,7 @@ from iclip.domains.feedback.api import create_feedback_router
 from iclip.domains.feedback.feishu import FeishuWebhook
 from iclip.domains.feedback.queue import ConversationTitle, FeedbackQueue, ReporterName
 from iclip.domains.feedback.repository import FeedbackRepository
-from iclip.domains.feedback.service import ConversationWritable, FeedbackService
+from iclip.domains.feedback.service import ConversationWritable, FeedbackService, OwnImages
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +34,7 @@ def build_feedback_module(
     repo: FeedbackRepository,
     *,
     conversation_writable: ConversationWritable,
+    own_images: OwnImages,
     setup: FeedbackSetup | None,
 ) -> FeedbackModule:
     """``setup`` 为 None 时反馈只入库，不建队列也不推送。"""
@@ -52,6 +53,7 @@ def build_feedback_module(
     service = FeedbackService(
         repo,
         conversation_writable=conversation_writable,
+        own_images=own_images,
         enqueue=None if queue is None else queue.enqueue_notify,
     )
     return FeedbackModule(routers=(create_feedback_router(service),), service=service, queue=queue)

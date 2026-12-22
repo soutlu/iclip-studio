@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 import httpx
@@ -95,8 +96,16 @@ async def test_an_enqueue_failure_still_saves_and_logs_one_error() -> None:
     async def broken_enqueue(_: uuid.UUID) -> None:
         raise ConnectionError(f"queue down while sending {COMMENT}")
 
+    async def no_images(
+        _principal: Principal, _upload_ids: Sequence[uuid.UUID]
+    ) -> Mapping[uuid.UUID, str]:
+        return {}
+
     service = FeedbackService(
-        OneFeedback(feedback), conversation_writable=writable, enqueue=broken_enqueue
+        OneFeedback(feedback),
+        conversation_writable=writable,
+        own_images=no_images,
+        enqueue=broken_enqueue,
     )
     principal = Principal(
         kind="user",

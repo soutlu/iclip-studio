@@ -957,6 +957,14 @@ def build_app(
         found = await conversation_repo.get(conversation_id, owner=None, include_deleted=True)
         return found.title
 
+    async def own_images(
+        principal: Principal, upload_ids: Sequence[uuid.UUID]
+    ) -> Mapping[uuid.UUID, str]:
+        if uploads is None:
+            return {}
+        found = await uploads.service.own_uploads(principal, upload_ids, kind="image")
+        return {upload_id: upload.url for upload_id, upload in found.items()}
+
     feishu_webhook: FeishuWebhook | None = None
     feedback_setup: FeedbackSetup | None = None
     if settings.feishu_feedback is not None:
@@ -980,6 +988,7 @@ def build_app(
     feedback = build_feedback_module(
         SqlFeedbackRepository(active_engine),
         conversation_writable=conversation_writable,
+        own_images=own_images,
         setup=feedback_setup,
     )
 

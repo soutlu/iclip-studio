@@ -1,6 +1,11 @@
 import type { z } from 'zod'
 import { ApiError, apiFetch, NETWORK_FAILURE, UserFacingError } from './client'
-import { zUploadOut, zUploadsPageOut, zUploadTicketOut } from './generated/zod.gen'
+import {
+  zUploadOut,
+  type zUploadSignIn,
+  zUploadsPageOut,
+  zUploadTicketOut,
+} from './generated/zod.gen'
 import { drainPages } from './paging'
 
 const MIB = 1024 * 1024
@@ -91,9 +96,16 @@ export const checkUploadFile = (file: Pick<File, 'name' | 'type' | 'size'>, kind
 
 const UPLOAD_FAILED = '上传失败'
 
+/** 图片的用途；`feedback` 是反馈附带的截图，不限最小尺寸。 */
+export type UploadPurpose = NonNullable<z.infer<typeof zUploadSignIn>['purpose']>
+
 type SignedMedia = { contentType: string; width: number | null; height: number | null }
 
-const signedMediaOf = async (file: File, kind: UploadKind): Promise<SignedMedia> => {
+const signedMediaOf = async (
+  file: File,
+  kind: UploadKind,
+  purpose: UploadPurpose | undefined,
+): Promise<SignedMedia> => {
   const contentType = checkUploadFile(file, kind)
   if (kind !== 'image') return { contentType, height: null, width: null }
   let bitmap: ImageBitmap
@@ -104,12 +116,14 @@ const signedMediaOf = async (file: File, kind: UploadKind): Promise<SignedMedia>
   }
   const { width, height } = bitmap
   bitmap.close()
+  const limitsShortEdge = purpose !== 'feedback'
   if (
-    Math.min(width, height) < IMAGE_MIN_SHORT_EDGE ||
+    (limitsShortEdge && Math.min(width, height) < IMAGE_MIN_SHORT_EDGE) ||
     Math.max(width, height) > IMAGE_MAX_LONG_EDGE
   ) {
+    const shortEdge = limitsShortEdge ? `短边至少 ${IMAGE_MIN_SHORT_EDGE} 像素、` : ''
     throw new UserFacingError(
-      `图片尺寸不符，无法上传；请使用短边至少 ${IMAGE_MIN_SHORT_EDGE} 像素、长边不超过 ${IMAGE_MAX_LONG_EDGE} 像素的图片`,
+      `图片尺寸不符，无法上传；请使用${shortEdge}长边不超过 ${IMAGE_MAX_LONG_EDGE} 像素的图片`,
     )
   }
   return { contentType, height, width }
@@ -155,19 +169,24 @@ export const uploadMediaFile = async (
   {
     onProgress,
     conversationId,
-  }: { onProgress?: (ratio: number) => void; conversationId?: string } = {},
+    purpose,
+  }: {
+    onProgress?: (ratio: number) => void
+    conversationId?: string
+    purpose?: UploadPurpose
+  } = {},
 ): Promise<UploadedMedia> => {
-  const signed = await signedMediaOf(file, kind)
+  const signed = await signedMediaOf(file, kind, purpose)
   const ticket = await apiFetch('/uploads/sign', zUploadTicketOut, {
-    body: signed,
+    body: { ...signed, ...(purpose === undefined ? {} : { purpose }) },
     fallbackErrorMessage: UPLOAD_FAILED,
     method: 'POST',
   })
   await putToStorage(ticket.upload, file, onProgress)
-  // 图片的宽高在台账里记的就是签名时报的这两个数
+  // 图片的宽高在台账里记的就是签名时报的这两个数；反馈截图不报，确认时会按普通图片的最小尺寸核对
   const body = {
     ...(conversationId === undefined ? {} : { conversationId }),
-    ...(signed.width === null || signed.height === null
+    ...(signed.width === null || signed.height === null || purpose === 'feedback'
       ? {}
       : { height: signed.height, width: signed.width }),
   }

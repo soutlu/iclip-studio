@@ -23,6 +23,7 @@ def feedback(
     *tags: FeedbackTag,
     comment: str | None = None,
     error: str | None = None,
+    images: tuple[str, ...] = (),
     updated_at: datetime = datetime(2026, 12, 17, 16, 5, 59, tzinfo=UTC),
 ) -> Feedback:
     return Feedback(
@@ -31,7 +32,7 @@ def feedback(
         prompt_id="prompt-1",
         turn=3,
         user_id=uuid.uuid4(),
-        content=FeedbackContent(tags=tags, comment=comment),
+        content=FeedbackContent(tags=tags, comment=comment, images=images),
         error=error,
         created_at=updated_at,
         updated_at=updated_at,
@@ -80,6 +81,20 @@ def test_card_lists_reporter_task_tags_comment_and_error_as_plain_text() -> None
         part["tag"] for part in elements[-1]["elements"]
     }
     assert text_tags == {"plain_text"}
+
+
+def test_card_links_each_image_after_the_plain_text_lines() -> None:
+    urls = ("https://cdn.example.test/uploads/a.png", "https://cdn.example.test/uploads/b.png")
+
+    card = feedback_card(feedback(images=urls), reporter="陈一", title="春季新品")
+
+    elements = card["elements"]
+    assert isinstance(elements, list)
+    assert [element["text"] for element in elements if element["tag"] == "div"] == [
+        {"tag": "plain_text", "content": "反馈人：陈一"},
+        {"tag": "plain_text", "content": "任务：春季新品（第 3 轮）"},
+        {"tag": "lark_md", "content": f"图片：[图 1]({urls[0]})　[图 2]({urls[1]})"},
+    ]
 
 
 def webhook(handler: Callable[[httpx.Request], httpx.Response]) -> FeishuWebhook:

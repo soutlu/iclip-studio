@@ -4510,7 +4510,7 @@
       },
       "FeedbackIn": {
         "additionalProperties": false,
-        "description": "对一轮回复的反馈。``turn`` 是第几轮，只用于展示；``tags`` 不能重复，「效果很好」不能与其他标签同时选；\n``comment`` 去掉首尾空白后为空视为没写；``tags`` 为空时必须写 ``comment``。``error`` 是失败轮次的错误信息。",
+        "description": "对一轮回复的反馈。``turn`` 是第几轮，只用于展示；``tags`` 不能重复，「效果很好」不能与其他标签同时选；\n``comment`` 去掉首尾空白后为空视为没写；``imageUploadIds`` 是附带的图片，须是调用者本人上传的，不能重复；\n``tags`` 为空时必须写 ``comment`` 或附图片。``error`` 是失败轮次的错误信息。",
         "properties": {
           "comment": {
             "anyOf": [
@@ -4535,6 +4535,16 @@
               }
             ],
             "title": "Error"
+          },
+          "imageUploadIds": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Imageuploadids",
+            "type": "array"
           },
           "tags": {
             "items": {
@@ -15670,7 +15680,7 @@
       },
       "UploadSignIn": {
         "additionalProperties": false,
-        "description": "要传什么类型、图有多大。类型的取值范围见 ``models.UPLOAD_TYPES``。",
+        "description": "要传什么类型、图有多大。类型的取值范围见 ``models.UPLOAD_TYPES``。\n\n``purpose`` 为 ``feedback`` 是反馈附带的截图，只给人看，不限最小尺寸，确认时不报宽高。",
         "properties": {
           "contentType": {
             "maxLength": 100,
@@ -15689,6 +15699,18 @@
               }
             ],
             "title": "Height"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "const": "feedback",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
           },
           "width": {
             "anyOf": [
@@ -20767,7 +20789,7 @@
     },
     "/conversations/{conversation_id}/feedback/{prompt_id}": {
       "put": {
-        "description": "对一轮回复提交反馈。``prompt_id`` 是这轮回复的触发消息编号；同一轮再提交覆盖原来的标签、说明、报错与\n轮次。\n\n只有对话属主可以提交：对话不存在或无权查看是 ``404``，看得见但不是属主是 ``403``；已删除的对话属主看不到，\n是 ``404``。",
+        "description": "对一轮回复提交反馈。``prompt_id`` 是这轮回复的触发消息编号；同一轮再提交覆盖原来的标签、说明、图片、\n报错与轮次。\n\n只有对话属主可以提交：对话不存在或无权查看是 ``404``，看得见但不是属主是 ``403``；已删除的对话属主看不到，\n是 ``404``。图片不是本人上传的是 ``422``。",
         "operationId": "put_feedback_conversations__conversation_id__feedback__prompt_id__put",
         "parameters": [
           {
