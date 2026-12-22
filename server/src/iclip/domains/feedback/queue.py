@@ -8,8 +8,16 @@ import procrastinate
 import structlog
 from procrastinate.exceptions import AlreadyEnqueued
 
-from iclip.domains.feedback.feishu import FeishuFailure, FeishuWebhook, feedback_card
+from iclip.domains.feedback.feishu import (
+    MAX_IMAGE_BYTES,
+    FeishuApp,
+    FeishuFailure,
+    FeishuWebhook,
+    feedback_card,
+)
+from iclip.domains.feedback.models import Feedback
 from iclip.domains.feedback.repository import FeedbackRepository
+from iclip.platform.outbound.guard import FetchFailed
 from iclip.platform.queue_workers import QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -30,6 +38,12 @@ class ConversationTitle(Protocol):
     async def __call__(self, conversation_id: uuid.UUID, /) -> str: ...
 
 
+class FetchImage(Protocol):
+    """按地址取图片内容，超过 ``max_bytes`` 或取不到时抛 ``FetchFailed``。"""
+
+    async def __call__(self, url: str, *, max_bytes: int) -> bytes: ...
+
+
 class FeedbackQueue:
     """把有问题内容的反馈推送到飞书群。任务只带反馈 id，执行时读当前内容；不自动重试。"""
 
@@ -38,12 +52,16 @@ class FeedbackQueue:
         repo: FeedbackRepository,
         *,
         feishu: FeishuWebhook,
+        feishu_app: FeishuApp,
+        fetch_image: FetchImage,
         reporter_name: ReporterName,
         conversation_title: ConversationTitle,
         connector: procrastinate.BaseConnector,
     ) -> None:
         self._repo = repo
         self._feishu = feishu
+        self._feishu_app = feishu_app
+        self._fetch_image = fetch_image
         self._reporter_name = reporter_name
         self._conversation_title = conversation_title
         self._app = procrastinate.App(connector=connector)
@@ -87,9 +105,30 @@ class FeedbackQueue:
             feedback,
             reporter=await self._reporter_name(feedback.user_id),
             title=await self._conversation_title(feedback.conversation_id),
+            image_keys=[
+                await self._image_key(feedback, at)
+                for at in range(1, len(feedback.content.images) + 1)
+            ],
         )
         await self._feishu.send(card)
         _logger.info("反馈已推送到飞书", feedback_id=str(feedback_id))
+
+    async def _image_key(self, feedback: Feedback, at: int) -> str | None:
+        """把第 ``at`` 张图片传到飞书。没传成时记一条错误并交回 None，不拦住反馈本身的推送。"""
+
+        try:
+            content = await self._fetch_image(
+                feedback.content.images[at - 1], max_bytes=MAX_IMAGE_BYTES
+            )
+            return await self._feishu_app.upload_image(content)
+        except (FetchFailed, FeishuFailure) as exc:
+            _logger.error(
+                "反馈图片未能传到飞书，卡片里改放链接",
+                feedback_id=str(feedback.id),
+                image=at,
+                reason=str(exc),
+            )
+            return None
 
     def start(self) -> None:
         self._workers.start()
@@ -103,5 +142,6 @@ __all__ = [
     "QUEUE",
     "ConversationTitle",
     "FeedbackQueue",
+    "FetchImage",
     "ReporterName",
 ]

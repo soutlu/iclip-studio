@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from structlog.testing import capture_logs
 
 from iclip.config import FeishuFeedbackSection
+from iclip.domains.feedback.feishu import OPEN_API_URL
 from iclip.domains.feedback.infra_sql import SqlFeedbackRepository
 from iclip.domains.feedback.models import Feedback, FeedbackContent
 from iclip.domains.feedback.queue import NOTIFY_TASK, FeedbackQueue
@@ -79,13 +80,24 @@ async def feishu_app(
     bucket: MemoryObjectStore,
     tmp_path: Path,
 ) -> FastAPI:
+    async def fetch(url: str, *, max_bytes: int) -> bytes:
+        content, _ = bucket.objects[url.removeprefix(f"{bucket.base}/")]
+        return content
+
     def feishu(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == f"{OPEN_API_URL}/auth/v3/tenant_access_token/internal":
+            return httpx.Response(200, json={"code": 0, "tenant_access_token": "test-token"})
+        if str(request.url) == f"{OPEN_API_URL}/im/v1/images":
+            (name,) = (name for name in ("first", "second") if name.encode() in request.content)
+            return httpx.Response(200, json={"code": 0, "data": {"image_key": f"img_{name}"}})
         assert str(request.url) == WEBHOOK_URL
         cards.append(json.loads(request.content)["card"])
         return httpx.Response(200, json={"code": 0, "data": {}, "msg": "success"})
 
     monkeypatch.setenv("FEISHU_FEEDBACK_WEBHOOK_URL", WEBHOOK_URL)
     monkeypatch.setenv("FEISHU_FEEDBACK_SECRET", SECRET)
+    monkeypatch.setenv("FEISHU_APP_ID", "test-app-id")
+    monkeypatch.setenv("FEISHU_APP_SECRET", "test-app-secret")
     for name, value in OBJECT_STORE_KEYS.items():
         monkeypatch.setenv(name, value)
     config = make_runtime_config(object_store=TEST_OBJECT_STORE).model_copy(
@@ -100,6 +112,7 @@ async def feishu_app(
         plugins=runtime_plugins,
         skill_cache_dir=tmp_path / "skills",
         queue_connector=connector,
+        image_fetcher=fetch,
         feishu_transport=httpx.MockTransport(feishu),
     )
     await seed_agents(config_services_of(built), engine, CONVERSABLE_SEEDS)
@@ -312,7 +325,8 @@ async def test_images_are_saved_and_each_new_one_is_pushed_again(
     assert len(notify_jobs(connector)) == 2
     await queue.run_notify(job["args"]["feedback_id"])
     (card,) = cards
-    assert card_lines(card)[-1] == f"图片：[图 1]({second['url']})　[图 2]({first['url']})"
+    (images,) = (element for element in card["elements"] if element["tag"] == "img_combination")
+    assert images["img_list"] == [{"img_key": "img_second"}, {"img_key": "img_first"}]
     settle(connector)
 
     assert (await submit(owner, conversation_id, imageUploadIds=[first["id"]])).status_code == 204

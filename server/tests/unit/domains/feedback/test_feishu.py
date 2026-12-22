@@ -6,16 +6,29 @@ import traceback
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import pytest
 from structlog.testing import capture_logs
 
-from iclip.domains.feedback.feishu import FeishuFailure, FeishuWebhook, feedback_card, sign
-from iclip.domains.feedback.models import Feedback, FeedbackContent, FeedbackTag
+from iclip.domains.feedback.feishu import (
+    OPEN_API_URL,
+    FeishuApp,
+    FeishuFailure,
+    FeishuWebhook,
+    feedback_card,
+    sign,
+)
+from iclip.domains.feedback.models import MAX_IMAGES, Feedback, FeedbackContent, FeedbackTag
 
 WEBHOOK_URL = "https://open.feishu.example/hook/test-token"
 SECRET = "test-secret"
+APP_ID = "test-app-id"
+APP_SECRET = "test-app-secret"
+TOKEN = "test-tenant-token"
+TOKEN_URL = f"{OPEN_API_URL}/auth/v3/tenant_access_token/internal"
+IMAGE_URL = f"{OPEN_API_URL}/im/v1/images"
 CONVERSATION_ID = uuid.UUID("0b8c7f7e-3c1a-4a51-9d0f-5f3a2e6b9c10")
 
 
@@ -83,18 +96,86 @@ def test_card_lists_reporter_task_tags_comment_and_error_as_plain_text() -> None
     assert text_tags == {"plain_text"}
 
 
-def test_card_links_each_image_after_the_plain_text_lines() -> None:
-    urls = ("https://cdn.example.test/uploads/a.png", "https://cdn.example.test/uploads/b.png")
+def card_with_images(*keys: str | None) -> list[dict[str, Any]]:
+    """带图反馈的卡片里，两行基本信息与末尾时间之间的内容。"""
 
-    card = feedback_card(feedback(images=urls), reporter="陈一", title="春季新品")
-
+    urls = tuple(f"https://cdn.example.test/uploads/{at}.png" for at in range(1, len(keys) + 1))
+    card = feedback_card(feedback(images=urls), reporter="陈一", title="春季新品", image_keys=keys)
     elements = card["elements"]
     assert isinstance(elements, list)
-    assert [element["text"] for element in elements if element["tag"] == "div"] == [
-        {"tag": "plain_text", "content": "反馈人：陈一"},
-        {"tag": "plain_text", "content": "任务：春季新品（第 3 轮）"},
-        {"tag": "lark_md", "content": f"图片：[图 1]({urls[0]})　[图 2]({urls[1]})"},
+    return elements[2:-1]
+
+
+def test_a_single_image_is_shown_large_and_opens_on_click() -> None:
+    assert card_with_images("img_1") == [
+        {
+            "tag": "img",
+            "img_key": "img_1",
+            "alt": {"tag": "plain_text", "content": ""},
+            "scale_type": "crop_top",
+            "size": "stretch",
+            "preview": True,
+        }
     ]
+
+
+@pytest.mark.parametrize(("count", "layout"), [(2, "double"), (3, "triple"), (4, "bisect")])
+def test_several_images_are_laid_out_as_thumbnails_in_order(count: int, layout: str) -> None:
+    assert count <= MAX_IMAGES
+    keys = [f"img_{at}" for at in range(count)]
+    assert card_with_images(*keys) == [
+        {
+            "tag": "img_combination",
+            "combination_mode": layout,
+            "img_list": [{"img_key": key} for key in keys],
+        }
+    ]
+
+
+def test_an_image_feishu_did_not_take_is_named_with_a_link() -> None:
+    missing, shown = card_with_images("img_1", None)
+    assert missing["text"] == {
+        "tag": "lark_md",
+        "content": "第 2 张图片未能显示，[打开图片](https://cdn.example.test/uploads/2.png)",
+    }
+    assert (shown["tag"], shown["img_key"]) == ("img", "img_1")
+
+
+async def test_uploads_an_image_with_the_app_token() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if str(request.url) == TOKEN_URL:
+            return httpx.Response(200, json={"code": 0, "tenant_access_token": TOKEN})
+        return httpx.Response(200, json={"code": 0, "data": {"image_key": "img_1"}})
+
+    app = FeishuApp(APP_ID, APP_SECRET, transport=httpx.MockTransport(answer))
+    assert await app.upload_image(b"image-bytes") == "img_1"
+    await app.aclose()
+
+    token, upload = seen
+    assert json.loads(token.content) == {"app_id": APP_ID, "app_secret": APP_SECRET}
+    assert (upload.method, str(upload.url)) == ("POST", IMAGE_URL)
+    assert upload.headers["authorization"] == f"Bearer {TOKEN}"
+    assert b'name="image_type"\r\n\r\nmessage\r\n' in upload.content
+    assert b"image-bytes" in upload.content
+
+
+async def test_a_refused_upload_reports_the_feishu_code() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == TOKEN_URL:
+            return httpx.Response(200, json={"code": 0, "tenant_access_token": TOKEN})
+        return httpx.Response(400, json={"code": 99991672, "msg": f"no scope for {APP_ID}"})
+
+    app = FeishuApp(APP_ID, APP_SECRET, transport=httpx.MockTransport(answer))
+    with pytest.raises(FeishuFailure) as raised:
+        await app.upload_image(b"image-bytes")
+    await app.aclose()
+
+    failure = raised.value
+    assert (failure.error, failure.status, failure.code) == ("HTTPStatus", 400, 99991672)
+    assert APP_ID not in str(failure)
 
 
 def webhook(handler: Callable[[httpx.Request], httpx.Response]) -> FeishuWebhook:

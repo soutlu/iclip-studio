@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from iclip.config import RuntimeConfig, load_runtime_config, resolve_settings
+from iclip.config import (
+    ResolvedFeishuFeedback,
+    RuntimeConfig,
+    load_runtime_config,
+    resolve_settings,
+)
 from tests.unit.config.fixtures import (
     DB_URL,
     DEFAULT,
@@ -281,19 +286,31 @@ def test_the_buffer_section_needs_its_organization(tmp_path: Path) -> None:
             load_runtime_config(write(tmp_path, f"{VALID}\n{section}\n"))
 
 
-@pytest.mark.parametrize("missing", ["FEISHU_FEEDBACK_WEBHOOK_URL", "FEISHU_FEEDBACK_SECRET"])
-def test_the_feishu_feedback_section_needs_its_webhook_and_secret(
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "FEISHU_FEEDBACK_WEBHOOK_URL",
+        "FEISHU_FEEDBACK_SECRET",
+        "FEISHU_APP_ID",
+        "FEISHU_APP_SECRET",
+    ],
+)
+def test_the_feishu_feedback_section_needs_its_webhook_and_app_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     core_env(monkeypatch)
     feishu_cfg = load_runtime_config(write(tmp_path, VALID + "\nfeishu_feedback: {}\n"))
     monkeypatch.setenv("FEISHU_FEEDBACK_WEBHOOK_URL", "https://open.feishu.example/hook/test-token")
     monkeypatch.setenv("FEISHU_FEEDBACK_SECRET", " test-secret ")
+    monkeypatch.setenv("FEISHU_APP_ID", "test-app-id")
+    monkeypatch.setenv("FEISHU_APP_SECRET", " test-app-secret ")
     settings = resolve_settings(feishu_cfg)
     assert settings.feishu_feedback is not None
-    assert (settings.feishu_feedback.webhook_url, settings.feishu_feedback.secret) == (
-        "https://open.feishu.example/hook/test-token",
-        "test-secret",
+    assert settings.feishu_feedback == ResolvedFeishuFeedback(
+        webhook_url="https://open.feishu.example/hook/test-token",
+        secret="test-secret",
+        app_id="test-app-id",
+        app_secret="test-app-secret",
     )
     monkeypatch.delenv(missing)
     with pytest.raises(ValidationError, match=missing):

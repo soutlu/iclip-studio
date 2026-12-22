@@ -103,7 +103,7 @@ from iclip.domains.conversations.service import (
     CollectionInfo,
     ConversationActivity,
 )
-from iclip.domains.feedback.feishu import FeishuWebhook
+from iclip.domains.feedback.feishu import FeishuApp, FeishuWebhook
 from iclip.domains.feedback.infra_sql import SqlFeedbackRepository
 from iclip.domains.feedback.module import FeedbackSetup, build_feedback_module
 from iclip.domains.generation.infra_sql import SqlGenerationRepository, SqlVideoModelChoiceStore
@@ -532,6 +532,7 @@ def build_app(
     http_client = httpx.AsyncClient(follow_redirects=True)
     public_http_client = public_client(timeout=TOTAL_TIMEOUT_SECONDS)
     public_fetcher = PublicFetcher()
+    fetch_image = image_fetcher if image_fetcher is not None else public_fetcher.fetch
     model_url_downloads = MediaDownloads(
         internal=http_client, public=public_http_client, fetch_url=fetch_url, owns=owns_url
     )
@@ -573,7 +574,7 @@ def build_app(
             public_objects,
             SqlUploadRepository(active_engine),
             act_as=identity.act_as,
-            fetch=image_fetcher if image_fetcher is not None else public_fetcher.fetch,
+            fetch=fetch_image,
             conversation_writable=conversation_writable,
             lineage=fork_lineage,
         )
@@ -966,6 +967,7 @@ def build_app(
         return {upload_id: upload.url for upload_id, upload in found.items()}
 
     feishu_webhook: FeishuWebhook | None = None
+    feishu_app: FeishuApp | None = None
     feedback_setup: FeedbackSetup | None = None
     if settings.feishu_feedback is not None:
         if connector is None:
@@ -975,8 +977,15 @@ def build_app(
             settings.feishu_feedback.secret,
             transport=feishu_transport,
         )
+        feishu_app = FeishuApp(
+            settings.feishu_feedback.app_id,
+            settings.feishu_feedback.app_secret,
+            transport=feishu_transport,
+        )
         feedback_setup = FeedbackSetup(
             feishu=feishu_webhook,
+            feishu_app=feishu_app,
+            fetch_image=fetch_image,
             connector=connector,
             reporter_name=reporter_name,
             conversation_title=conversation_title,
@@ -1049,6 +1058,8 @@ def build_app(
                 await tikhub_client.aclose()
             if feishu_webhook is not None:
                 await feishu_webhook.aclose()
+            if feishu_app is not None:
+                await feishu_app.aclose()
             await public_fetcher.aclose()
             if owns_catalog_engine and catalog_engine is not None:
                 await catalog_engine.dispose()
