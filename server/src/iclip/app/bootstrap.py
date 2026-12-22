@@ -760,7 +760,7 @@ def build_app(
         return identity.service.principal_for_user(await identity.service.get_account(user_id))
 
     async def style_facts(
-        principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
+        principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[tuple[str, str]]
     ) -> dict[str, ProductFacts | StyleGap]:
         snapshots = await products.style_snapshots.snapshot(
             principal, style_nos, cover_for=cover_for
@@ -771,7 +771,7 @@ def build_app(
             else ProductFacts(
                 brand=None if found.brand is None else TaskBrand(found.brand.id, found.brand.name),
                 ct=None if found.ct is None else TaskCt(found.ct.code, found.ct.name),
-                cover_url=found.cover_url,
+                covers=found.covers,
             )
             for style_no, found in snapshots.items()
         }

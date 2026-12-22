@@ -153,12 +153,12 @@ async def world(engine: AsyncEngine) -> AsyncGenerator[World]:
 async def test_snapshot_keeps_brand_ct_and_a_cover_stored_once(world: World) -> None:
     snapshots = world.snapshots()
     first = await snapshots.snapshot(
-        world.principal, ["A1001", "B2002"], cover_for={"A1001", "B2002"}
+        world.principal, ["A1001", "B2002"], cover_for=[("A1001", "BLACK"), ("B2002", "RED")]
     )
     assert first == {
-        "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=stored(BOOT)),
+        "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={"BLACK": stored(BOOT)}),
         # 该款没有商品图
-        "B2002": StyleSnapshot(brand=OTHER_BRAND, ct=None, cover_url=None),
+        "B2002": StyleSnapshot(brand=OTHER_BRAND, ct=None, covers={}),
     }
     # 取首图只查一次原图，用查到的原图地址下载
     assert sorted(
@@ -167,32 +167,36 @@ async def test_snapshot_keeps_brand_ct_and_a_cover_stored_once(world: World) -> 
     ) == [("A1001", "true"), ("B2002", "true")]
     assert world.fetch.calls == [original_url(BOOT)]
 
-    again = await snapshots.snapshot(world.principal, ["A1001"], cover_for={"A1001"})
+    again = await snapshots.snapshot(world.principal, ["A1001"], cover_for=[("A1001", "BLACK")])
     assert again == {"A1001": first["A1001"]}
     assert world.fetch.calls == [original_url(BOOT)]
 
 
 async def test_only_style_nos_asked_for_a_cover_query_catalog_images(world: World) -> None:
     found = await world.snapshots().snapshot(
-        world.principal, ["A1001", "C3003"], cover_for={"C3003"}
+        world.principal, ["A1001", "C3003"], cover_for=[("C3003", "RED")]
     )
     assert found == {
-        "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None),
-        "C3003": StyleSnapshot(brand=None, ct=None, cover_url=stored(SANDAL)),
+        "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={}),
+        "C3003": StyleSnapshot(brand=None, ct=None, covers={"RED": stored(SANDAL)}),
     }
     assert [request.url.params["code"] for request in world.images.requests] == ["C3003"]
 
     world.images.requests.clear()
     without = await world.snapshots().snapshot(world.principal, ["A1001"], cover_for=())
-    assert without == {"A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)}
+    assert without == {"A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={})}
     assert world.images.requests == [] and world.fetch.calls == [original_url(SANDAL)]
 
 
 async def test_repeated_style_nos_are_queried_once(world: World) -> None:
     snapshots = world.snapshots()
     assert await snapshots.snapshot(world.principal, [], cover_for=()) == {}
-    found = await snapshots.snapshot(world.principal, ["A1001", "A1001"], cover_for={"A1001"})
-    assert list(found) == ["A1001"]
+    world.images.styles["A1001"].append((SANDAL, "RED"))
+    found = await snapshots.snapshot(
+        world.principal, ["A1001", "A1001"], cover_for=[("A1001", "black"), ("A1001", "RED")]
+    )
+    covers = {"black": stored(BOOT), "RED": stored(SANDAL)}
+    assert found == {"A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers=covers)}
     assert (len(world.catalog.requests), len(world.images.requests)) == (1, 1)
 
 
@@ -224,7 +228,8 @@ def _covers_off(world: World) -> None:
     world.covers_on = False
 
 
-BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)
+ANY_COLOR = "不限颜色"
+BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={})
 
 
 @pytest.mark.parametrize(
@@ -233,7 +238,7 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)
         pytest.param(
             "C3003",
             _as_is,
-            StyleSnapshot(brand=None, ct=None, cover_url=stored(SANDAL)),
+            StyleSnapshot(brand=None, ct=None, covers={ANY_COLOR: stored(SANDAL)}),
             None,
             id="style-without-brand-and-ct",
         ),
@@ -271,7 +276,7 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=None)
         pytest.param(
             "A1001",
             _styles_off,
-            StyleSnapshot(brand=None, ct=None, cover_url=stored(BOOT)),
+            StyleSnapshot(brand=None, ct=None, covers={ANY_COLOR: stored(BOOT)}),
             "未配置款号资料查询，快照不含品牌与 CT",
             id="styles-unconfigured",
         ),
@@ -293,7 +298,9 @@ async def test_an_unreadable_source_marks_the_style_and_the_rest_leave_fields_em
 ) -> None:
     breaks(world)
     with capture_logs() as logs:
-        found = await world.snapshots().snapshot(world.principal, [style_no], cover_for={style_no})
+        found = await world.snapshots().snapshot(
+            world.principal, [style_no], cover_for=[(style_no, ANY_COLOR)]
+        )
     assert found == {style_no: expected}
     warnings = [line["event"] for line in logs if line["log_level"] == "warning"]
     assert warning is None or warning in warnings
@@ -311,10 +318,12 @@ async def test_styles_unfinished_at_the_deadline_are_unreadable(world: World) ->
             found = await world.snapshots(deadline_seconds=1.0).snapshot(
                 world.principal,
                 ["A1001", "B2002", "C3003", "Z9999"],
-                cover_for={"A1001", "B2002", "C3003", "Z9999"},
+                cover_for=[(one, ANY_COLOR) for one in ("A1001", "B2002", "C3003", "Z9999")],
             )
     assert found == {
-        "A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, cover_url=stored(BOOT)),
+        "A1001": StyleSnapshot(
+            brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={ANY_COLOR: stored(BOOT)}
+        ),
         "B2002": "unreadable",
         "C3003": "unreadable",
         "Z9999": "missing",

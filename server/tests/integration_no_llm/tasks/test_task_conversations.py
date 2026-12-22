@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
 import httpx
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import text
 
 from iclip.domains.conversations.repository import MISSING_TASK
 from tests.helpers.agents import CONVERSABLE_SEEDS, AgentSeed
 from tests.helpers.audit import Plant
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.pg import connected
-from tests.helpers.tasks import URL, People, act, drafted, people_of, producing, submitted
+from tests.helpers.tasks import URL, People, act, deliver_video, drafted, producing, submitted
 
 CONVERSATIONS = "/conversations"
 
@@ -21,12 +20,6 @@ CONVERSATIONS = "/conversations"
 @pytest.fixture
 def agent_seeds() -> tuple[AgentSeed, ...]:
     return CONVERSABLE_SEEDS
-
-
-@pytest.fixture
-async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
-    async with people_of(app, pg_url) as found:
-        yield found
 
 
 async def _open(client: httpx.AsyncClient, task_id: str | None = None) -> httpx.Response:
@@ -47,7 +40,9 @@ async def _loose(client: httpx.AsyncClient) -> str:
     return str(opened.json()["conversation"]["id"])
 
 
-async def test_only_the_producer_attaches_while_producing(people: People) -> None:
+async def test_only_the_producer_attaches_while_producing(
+    people: People, bucket: MemoryObjectStore
+) -> None:
     task = await producing(people.creator, people.producer)
     task_id = task["id"]
 
@@ -66,7 +61,7 @@ async def test_only_the_producer_attaches_while_producing(people: People) -> Non
         )
         assert await _attach(outsider, await _loose(outsider), task_id) == 403
 
-    await act(people.producer, task_id, "deliver", deliveryUrl="https://example.com/v")
+    await deliver_video(people.producer, bucket, task_id)
     closed = await _open(people.producer, task_id)
     assert closed.status_code == 409
     assert await _attach(people.producer, second, None) == 200

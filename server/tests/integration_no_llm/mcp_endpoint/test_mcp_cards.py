@@ -27,6 +27,7 @@ from tests.helpers.mcp_endpoint import (
     stored_cover,
     with_view,
 )
+from tests.helpers.task_deliveries import replace_video_with_link
 from tests.integration_no_llm.mcp_endpoint.conftest import (
     CARD_FILES,
     CATALOG_IMAGES,
@@ -202,7 +203,7 @@ async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
 
 
 async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_card(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -298,7 +299,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         assert drafts["next_cursor"] is None
         assert _steady(modern_view) == _steady(view)
 
-        task = await task_api.delivered(alice, bob, referenceUrls=[BRIEF])
+        task = await task_api.delivered(alice, bob, bucket, referenceUrls=[BRIEF])
         listed, list_view = await tools.card("list_video_tasks")
         _model_sees_no_view_data(listed)
         (item,) = listed["tasks"]
@@ -313,7 +314,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         assert {key: row[key] for key in item} == item
         assert {key: row[key] for key in row if key not in item} == {
             "cover_urls": [stored_cover(DEMO_IMAGE)],
-            "latest_delivery_file_name": None,
+            "latest_delivery_file_name": f"{task['title']}_V1.mp4",
             "products": [
                 {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
             ],
@@ -344,7 +345,7 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
 
 
 async def test_view_tools_give_the_same_views_under_the_same_access_rules(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -359,9 +360,9 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
         await set_roles_in_db(migrated_pg, "vera@example.com", ["viewer"])
         tools = await _tools(client, alice)
         (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
-        delivered = (await task_api.delivered(alice, bob))["number"]
+        delivered = (await task_api.delivered(alice, bob, bucket))["number"]
         foreign_draft = (await task_api.drafted(bob))["number"]
-        foreign_delivered = (await task_api.delivered(bob, alice))["number"]
+        foreign_delivered = (await task_api.delivered(bob, alice, bucket))["number"]
 
         for card, view_tool, arguments in (
             ("get_video_task_drafts", "app_get_video_task_drafts_view", {}),
@@ -399,30 +400,6 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
         ) == await reader.error("get_video_task", number=delivered)
 
 
-async def _deliver_video(
-    producer: httpx.AsyncClient, bucket: MemoryObjectStore, task_id: str, file_name: str
-) -> None:
-    """制作人上传一段视频并作为新一版交付。"""
-
-    signed = await producer.post(
-        "/uploads/sign", json={"contentType": "video/mp4", "width": 1080, "height": 1920}
-    )
-    upload_id = signed.json()["uploadId"]
-    await bucket.put_public_object(
-        object_key=f"iclip/agent/uploads/{upload_id}.mp4",
-        content=b"final-cut",
-        content_type="video/mp4",
-    )
-    confirmed = await producer.post(f"/uploads/{upload_id}/confirm")
-    assert confirmed.status_code == 200, confirmed.text
-    await task_api.act(
-        producer,
-        task_id,
-        "deliver",
-        video={"uploadId": upload_id, "fileName": file_name, "durationMs": 15000},
-    )
-
-
 async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versions_were_resolved(
     mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
@@ -451,11 +428,11 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
             ],
         )
         number = task["number"]
-        await _deliver_video(bob, bucket, task["id"], "成片-A.mp4")
+        await task_api.deliver_video(bob, bucket, task["id"])
         before_changes = datetime.now(UTC)
         await task_api.act(alice, task["id"], "request-changes", feedback="背景换成白色")
         after_changes = datetime.now(UTC)
-        await _deliver_video(bob, bucket, task["id"], "成片-B.mp4")
+        await task_api.deliver_video(bob, bucket, task["id"])
         before_withdrawal = datetime.now(UTC)
         await task_api.act(bob, task["id"], "withdraw-delivery")
         after_withdrawal = datetime.now(UTC)
@@ -479,7 +456,8 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         assert before_withdrawal <= withdrawn_at <= after_withdrawal
 
         # 新交的一版没带视频时没有文件名，不回退到更早的版本；还没有结论的一版没有结论时刻
-        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v3.mp4")
+        latest = (await task_api.deliver_video(bob, bucket, task["id"]))["deliveries"][-1]
+        await replace_video_with_link(migrated_pg, latest["id"], "https://example.com/v3.mp4")
         assert (await row())["latest_delivery_file_name"] is None
         detail = await tools.view("app_get_video_task_view", number=number)
         assert detail["deliveries"][-1]["resolved_at"] is None
@@ -502,7 +480,7 @@ def _page(view: dict[str, Any], rows: str) -> tuple[list[int], int, str | None, 
 
 
 async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_back(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -517,7 +495,7 @@ async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_b
         # 正式需求单：五张待认领，之后两张待验收；按编号从新到旧，待验收的两张排在待认领的前面
         queued = [(await task_api.submitted(alice))["number"] for _ in range(5)]
         for _ in range(2):
-            await task_api.delivered(alice, bob)
+            await task_api.delivered(alice, bob, bucket)
         newest = sorted(queued, reverse=True)
 
         async def tasks(**arguments: Any) -> tuple[list[int], int, str | None, str | None]:

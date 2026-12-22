@@ -16,12 +16,16 @@ def _draft(**overrides: Any) -> TaskDraftIn:
     return TaskDraftIn.model_validate(draft_body(**overrides))
 
 
-def test_style_numbers_are_trimmed_upper_cased_and_unique() -> None:
+def test_style_numbers_are_trimmed_upper_cased_and_unique_per_color() -> None:
     draft = _draft(products=[{"styleNo": "  demo24001w "}, {"styleNo": "Demo24002W"}])
     assert [product.style_no for product in draft.products] == ["DEMO24001W", "DEMO24002W"]
 
+    two_colors = [{"styleNo": "demo1", "color": "RED"}, {"styleNo": "demo1", "color": "BLACK"}]
+    assert len(_draft(products=two_colors).products) == 2
     with pytest.raises(ValidationError, match="不能重复"):
         _draft(products=[{"styleNo": "demo1"}, {"styleNo": " DEMO1"}])
+    with pytest.raises(ValidationError, match="不能重复"):
+        _draft(products=[*two_colors, {"styleNo": "DEMO1", "color": " red "}])
     with pytest.raises(ValidationError, match="款号不能为空"):
         _draft(products=[{"styleNo": "   "}])
     with pytest.raises(ValidationError, match="最长 64"):
@@ -69,7 +73,7 @@ def test_rejects_out_of_range_fields(overrides: dict[str, Any]) -> None:
             },
             id="duration-overflow",
         ),
-        pytest.param({"deliveryUrl": "ftp://example.com/v"}, id="link-scheme"),
+        pytest.param({"deliveryUrl": "https://example.com/v"}, id="link-without-video"),
     ],
 )
 def test_delivery_rejects_out_of_range_fields(body: dict[str, Any]) -> None:

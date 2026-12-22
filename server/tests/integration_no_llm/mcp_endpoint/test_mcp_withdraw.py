@@ -4,11 +4,12 @@ from fastapi import FastAPI
 
 from tests.helpers import tasks as task_api
 from tests.helpers.auth import login_as_editor
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import Tools, grant, site
 
 
 async def test_withdrawing_and_deleting_several_tasks_is_all_or_nothing(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -20,7 +21,7 @@ async def test_withdrawing_and_deleting_several_tasks_is_all_or_nothing(
         await login_as_editor(bob, migrated_pg, username="bob")
         queued = (await task_api.submitted(alice))["number"]
         claimed = (await task_api.producing(alice, bob))["number"]
-        delivered = (await task_api.delivered(alice, bob))["number"]
+        delivered = (await task_api.delivered(alice, bob, bucket))["number"]
         tools = Tools(client, (await grant(client, alice))["access_token"])
 
         for name, undone in (("withdraw_video_tasks", "撤回"), ("delete_video_tasks", "删除")):

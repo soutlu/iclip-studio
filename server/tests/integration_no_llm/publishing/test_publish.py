@@ -46,8 +46,12 @@ from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.model_providers import GOOD_KEY, KeyCheckingProbe
 from tests.helpers.pg import connected
 from tests.helpers.runtime_backed import build_backed_app
-from tests.helpers.task_deliveries import build_uploads_app, upload_file
-from tests.helpers.tasks import People, act, people_of, producing
+from tests.helpers.task_deliveries import (
+    build_uploads_app,
+    replace_video_with_link,
+    upload_file,
+)
+from tests.helpers.tasks import People, act, delivered, people_of, producing
 
 PUBLICATIONS = "/publications"
 CHANNELS = "/publishing/channels"
@@ -435,23 +439,15 @@ async def test_what_can_be_published_and_with_which_parameters(
         "只有投放平台为 TikTok 的需求单可以发布到 TikTok",
     )
 
-    pending = await producing(people.creator, people.producer)
-    upload = await upload_file(people.producer, bucket, b"pending-cut")
-    delivered = await act(
-        people.producer,
-        pending["id"],
-        "deliver",
-        video={"uploadId": upload["id"], "fileName": "cut.mp4"},
-    )
-    assert await refused(admin, delivered["deliveries"][-1]["id"]) == (
+    pending = await delivered(people.creator, people.producer, bucket)
+    assert await refused(admin, pending["deliveries"][-1]["id"]) == (
         409,
         "只有验收通过的版本可以发布",
     )
 
-    link_only = await producing(people.creator, people.producer)
-    await act(people.producer, link_only["id"], "deliver", deliveryUrl="https://example.com/v")
-    linked = await act(people.creator, link_only["id"], "accept")
-    assert await refused(admin, linked["deliveries"][-1]["id"]) == (
+    link_only = await accepted(people, bucket)
+    await replace_video_with_link(pg_url, link_only.delivery_id, "https://example.com/v")
+    assert await refused(admin, link_only.delivery_id) == (
         409,
         "该版本没有视频，不能发布",
     )

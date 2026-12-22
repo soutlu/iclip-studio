@@ -241,9 +241,9 @@ def drafts_sample() -> BaseModel:
     # 加业务线之前提交的单，这一项为空
     submitted = _submitted(1203, business_line=None)
     facts = {
-        "A1001": ProductFacts(brand=BRAND, ct=CT, cover_url=None),
-        "B2002": ProductFacts(brand=None, ct=None, cover_url=None),
-        "C3003": ProductFacts(brand=None, ct=None, cover_url=None),
+        "A1001": ProductFacts(brand=BRAND, ct=CT, covers={}),
+        "B2002": ProductFacts(brand=None, ct=None, covers={}),
+        "C3003": ProductFacts(brand=None, ct=None, covers={}),
     }
     colors = {
         "A1001": _colors("A1001", "BLACK", "WHITE", "NAVY", "BEIGE"),

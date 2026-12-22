@@ -678,6 +678,10 @@ class SqlTaskRepository:
             return None
         return (await self._hydrate(conn, [row]))[0]
 
+    async def _lock_and_read(self, conn: AsyncConnection, task_id: uuid.UUID) -> Task | None:
+        statement = select(tasks_table).where(_T.id == task_id).with_for_update()
+        return await self._one(conn, (await conn.execute(statement)).mappings().one_or_none())
+
     async def create_if_absent(
         self,
         task_id: uuid.UUID,
@@ -1215,12 +1219,7 @@ class SqlTaskRepository:
         now: datetime,
     ) -> tuple[Task | None, bool]:
         async with self._engine.begin() as conn:
-            row = (
-                (await conn.execute(select(tasks_table).where(_T.id == task_id).with_for_update()))
-                .mappings()
-                .one_or_none()
-            )
-            locked = await self._one(conn, row)
+            locked = await self._lock_and_read(conn, task_id)
             if (
                 locked is None
                 or locked.status != STATUS_PRODUCING
@@ -1235,6 +1234,29 @@ class SqlTaskRepository:
             )
             updated = await self._update(conn, task_id, (), {"updated_at": now})
             return await self._one(conn, updated), True
+
+    async def replace_references(
+        self,
+        task_id: uuid.UUID,
+        *,
+        producer: uuid.UUID,
+        urls: Sequence[str],
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task | None, frozenset[uuid.UUID] | None]:
+        async with self._engine.begin() as conn:
+            locked = await self._lock_and_read(conn, task_id)
+            if (
+                locked is None
+                or locked.status != STATUS_PRODUCING
+                or locked.producer_user_id != producer
+            ):
+                return locked, None
+            added = await _place_references(
+                conn, task_id, locked.references, urls, fresh=fresh, now=now
+            )
+            updated = await self._update(conn, task_id, (), {"updated_at": now})
+            return await self._one(conn, updated), added
 
     async def _write_reference(
         self, conditions: Sequence[ColumnElement[bool]], values: Mapping[str, Any]

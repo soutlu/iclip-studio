@@ -5,9 +5,10 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Annotated, Final, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
+from iclip.common.colors import color_key
 from iclip.common.time import UtcDatetime
 from iclip.common.urls import is_http_url
 from iclip.domains.identity.public import UserProfile
@@ -45,7 +46,6 @@ MAX_BATCH: Final = 20
 MAX_FILE_NAME_CHARS: Final = 255
 # 时长列是 integer
 MAX_DURATION_MS: Final = 2**31 - 1
-NOTHING_DELIVERED: Final = "请上传视频或填写交付链接"
 
 TaskScope = Literal["all", "mine", "claimed", "queue", "drafts", "deliveries", "todo", "published"]
 
@@ -141,10 +141,10 @@ class TaskDraftIn(CamelModel):
 
     @field_validator("products")
     @classmethod
-    def unique_style_nos(cls, products: list[TaskProductIn]) -> list[TaskProductIn]:
-        style_nos = [product.style_no for product in products]
-        if len(set(style_nos)) != len(style_nos):
-            raise ValueError("同一张需求单里的商品款号不能重复")
+    def unique_products(cls, products: list[TaskProductIn]) -> list[TaskProductIn]:
+        chosen = {(product.style_no, color_key(product.color)) for product in products}
+        if len(chosen) != len(products):
+            raise ValueError("同一张需求单里，款号和颜色都相同的商品不能重复")
         return products
 
     @field_validator("description")
@@ -230,29 +230,12 @@ class TaskDeliveryVideoIn(CamelModel):
 
 
 class TaskDeliverIn(CamelModel):
-    """一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。
-    ``deliveryUrl`` 为空串按没填处理。"""
+    """一版交付，即一个视频。"""
 
-    video: TaskDeliveryVideoIn | None = None
-    delivery_url: str | None = None
+    video: TaskDeliveryVideoIn
 
-    @field_validator("delivery_url")
-    @classmethod
-    def http_only(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        return _http_urls([value])[0]
-
-    @model_validator(mode="after")
-    def something_delivered(self) -> TaskDeliverIn:
-        if self.video is None and self.delivery_url is None:
-            raise ValueError(NOTHING_DELIVERED)
-        return self
-
-    def choice(self) -> DeliveryVideoChoice | None:
+    def choice(self) -> DeliveryVideoChoice:
         video = self.video
-        if video is None:
-            return None
         return DeliveryVideoChoice(
             upload_id=video.upload_id, file_name=video.file_name, duration_ms=video.duration_ms
         )
@@ -278,6 +261,14 @@ class TaskImagesIn(CamelModel):
     image_urls: HttpUrls
 
     _check_images = field_validator("image_urls")(_http_urls)
+
+
+class TaskReferencesIn(CamelModel):
+    """一张单的全部参考视频，整组替换；可以为空。"""
+
+    reference_urls: HttpUrls
+
+    _check_references = field_validator("reference_urls")(_http_urls)
 
 
 class TaskUserOut(CamelModel):
@@ -609,7 +600,6 @@ __all__ = [
     "MAX_STYLE_NO_CHARS",
     "MAX_URLS",
     "MIN_DURATION_SECONDS",
-    "NOTHING_DELIVERED",
     "ListedStage",
     "ListedStatus",
     "TaskBatchIn",
@@ -637,6 +627,7 @@ __all__ = [
     "TaskProductIn",
     "TaskProductOut",
     "TaskReferenceOut",
+    "TaskReferencesIn",
     "TaskRequestChangesIn",
     "TaskRequesterOptionOut",
     "TaskSaveIn",

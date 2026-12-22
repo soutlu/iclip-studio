@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -160,12 +160,6 @@ def queue(app: FastAPI) -> TaskReferenceQueue:
     found = app.state.tasks.reference_queue
     assert found is not None
     return found
-
-
-@pytest.fixture
-async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
-    async with people_of(app, pg_url) as found:
-        yield found
 
 
 def transfer_jobs(connector: InMemoryConnector) -> list[str]:
@@ -619,6 +613,42 @@ async def test_retrying_a_failed_reference_queues_it_once_for_the_creator_or_pro
     draft = await drafted(people.creator, [SHORT_LINK])
     hidden = await retry(people.stranger, draft["id"], draft["references"][0]["id"])
     assert hidden.status_code == 404
+
+
+async def test_the_producer_replaces_references_without_transferring_kept_ones_again(
+    people: People,
+    bucket: MemoryObjectStore,
+    tikhub: FakeTikHub,
+    host: FakeVideoHost,
+    connector: InMemoryConnector,
+    queue: TaskReferenceQueue,
+) -> None:
+    serve_tiktok(tikhub, host, b"tiktok-video")
+    task = await producing(people.creator, people.producer, referenceUrls=[SHORT_LINK, BRIEF])
+    reference_id = task["references"][0]["id"]
+    await queue.run_transfer(reference_id)
+    ready = stored(bucket, reference_id)
+    path = f"{URL}/{task['id']}/references"
+
+    replaced = await people.producer.put(path, json={"referenceUrls": [REEL, ready, REEL]})
+    assert replaced.status_code == 200, replaced.text
+    changed = replaced.json()["task"]
+    assert shapes(changed) == [
+        (REEL, REEL, "pending", None),
+        (ready, SHORT_LINK, "ready", None),
+    ]
+    assert changed["references"][1]["id"] == reference_id
+    assert transfer_jobs(connector) == [reference_id, changed["references"][0]["id"]]
+    assert shapes(await read(people.creator, task["id"])) == shapes(changed)
+
+    refused = await people.creator.put(path, json={"referenceUrls": []})
+    assert (refused.status_code, refused.json()["detail"]) == (403, "只有制作人可以修改参考视频")
+    malformed = await people.producer.put(path, json={"referenceUrls": ["ftp://example.com/a"]})
+    assert malformed.status_code == 422
+    assert shapes(await read(people.creator, task["id"])) == shapes(changed)
+
+    cleared = await people.producer.put(path, json={"referenceUrls": []})
+    assert cleared.json()["task"]["references"] == []
 
 
 async def test_instagram_videos_are_transferred_without_a_duration(

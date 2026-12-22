@@ -26,6 +26,7 @@ from iclip.domains.tasks.schemas import (
     TaskFilterOptionsOut,
     TaskImagesIn,
     TaskListOut,
+    TaskReferencesIn,
     TaskRequestChangesIn,
     TaskRequesterOptionOut,
     TaskSaveIn,
@@ -308,13 +309,11 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     ) -> TaskEnvelope:
         """制作人交付进行中的需求单，需求单变为待验收，这次交付记为新的一版。
 
-        一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大
-        版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是
-        调用者本人上传的视频（先经 ``/uploads`` 直传并确认），否则答 422；地址与大小取上传台账里的。没有
-        配置对象存储时带视频的交付答 409。已验收的需求单不能再交付。"""
+        一次交付一个视频。版本号是该单已有的最大版本号加 1，已撤回的版本也占号；视频文件名为
+        ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是调用者本人上传的视频（先经 ``/uploads`` 直传并
+        确认），否则答 422；地址与大小取上传台账里的。没有配置对象存储时答 409。已验收的需求单不能再交付。"""
 
-        task = await service.deliver(principal, task_id, body.choice(), body.delivery_url)
-        return await envelope(task)
+        return await envelope(await service.deliver(principal, task_id, body.choice()))
 
     @router.post("/{task_id}/accept", response_model=TaskEnvelope)
     async def accept_task(
@@ -389,6 +388,19 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
 
         task = await service.replace_images(principal, task_id, position, body.image_urls)
         return await envelope(task)
+
+    @router.put("/{task_id}/references", response_model=TaskEnvelope)
+    async def replace_task_references(
+        task_id: uuid.UUID,
+        body: TaskReferencesIn,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> TaskEnvelope:
+        """制作人在进行中整组替换参考视频，可以加、删、换顺序或清空，规则同保存草稿：给出的地址是某一条的
+        原链接或转存后的地址时保留那一条，不重新转存；新的 TikTok / Instagram 视频链接排队转存。"""
+
+        return await envelope(
+            await service.replace_references(principal, task_id, body.reference_urls)
+        )
 
     return router
 

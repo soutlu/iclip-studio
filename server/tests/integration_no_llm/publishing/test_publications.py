@@ -17,8 +17,8 @@ from iclip.domains.publishing.public import PublicationService, PublicationStatu
 from tests.helpers.app import make_client
 from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.generation import MemoryObjectStore
-from tests.helpers.task_deliveries import build_uploads_app, upload_file
-from tests.helpers.tasks import URL, People, act, people_of, producing
+from tests.helpers.task_deliveries import build_uploads_app, replace_video_with_link
+from tests.helpers.tasks import URL, People, act, deliver_video, delivered, people_of
 
 PUBLICATIONS = "/publications"
 WITHDRAW_BLOCKED = "视频正在发布、已排期或已发布，无法撤回交付"
@@ -47,21 +47,8 @@ def publishing(uploads_app: FastAPI) -> PublicationService:
     return uploads_app.state.publishing.service
 
 
-async def delivered_with_video(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
-    """走真实的认领、上传与交付，交回待验收、带一个视频的需求单。"""
-
-    task = await producing(people.creator, people.producer)
-    upload = await upload_file(people.producer, bucket, f"cut-{uuid.uuid4()}".encode())
-    return await act(
-        people.producer,
-        task["id"],
-        "deliver",
-        video={"uploadId": upload["id"], "fileName": "cut.mp4"},
-    )
-
-
 async def accepted_with_video(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
-    task = await delivered_with_video(people, bucket)
+    task = await delivered(people.creator, people.producer, bucket)
     return await act(people.creator, task["id"], "accept")
 
 
@@ -197,9 +184,9 @@ async def test_published_video_reads_back_with_latest_metrics_and_daily_incremen
 
 
 async def test_only_an_accepted_version_with_a_video_can_be_published(
-    people: People, bucket: MemoryObjectStore, publishing: PublicationService
+    people: People, bucket: MemoryObjectStore, publishing: PublicationService, pg_url: str
 ) -> None:
-    task = await delivered_with_video(people, bucket)
+    task = await delivered(people.creator, people.producer, bucket)
     pending = latest(task)
     with pytest.raises(Conflict, match="只有验收通过的版本可以发布"):
         await publish(publishing, people, pending)
@@ -208,26 +195,17 @@ async def test_only_an_accepted_version_with_a_video_can_be_published(
     with pytest.raises(Conflict, match="只有验收通过的版本可以发布"):
         await publish(publishing, people, pending)
 
-    second = await act(
-        people.producer,
-        task["id"],
-        "deliver",
-        video={
-            "uploadId": (await upload_file(people.producer, bucket, b"second-cut"))["id"],
-            "fileName": "cut.mp4",
-        },
-    )
+    second = await deliver_video(people.producer, bucket, task["id"])
     await act(people.creator, task["id"], "accept")
     await publish(publishing, people, latest(second))
     assert [item["deliveryId"] for item in await listed(people.stranger, taskId=task["id"])] == [
         latest(second)
     ]
 
-    link_only = await producing(people.creator, people.producer)
-    await act(people.producer, link_only["id"], "deliver", deliveryUrl="https://example.com/v")
-    accepted = await act(people.creator, link_only["id"], "accept")
+    link_only = latest(await accepted_with_video(people, bucket))
+    await replace_video_with_link(pg_url, link_only, "https://example.com/v")
     with pytest.raises(Conflict, match="该版本没有视频，不能发布"):
-        await publish(publishing, people, latest(accepted))
+        await publish(publishing, people, link_only)
 
 
 async def test_recording_rejects_duplicates_missing_versions_and_unknown_metrics(
@@ -325,7 +303,7 @@ async def test_withdrawing_a_delivery_is_blocked_while_its_video_is_publishing_o
     status: PublicationStatus | None,
     blocked: bool,
 ) -> None:
-    task = await delivered_with_video(people, bucket)
+    task = await delivered(people.creator, people.producer, bucket)
     if status is not None:
         await plant_publication(engine, people, task, status)
 
@@ -344,7 +322,7 @@ async def test_withdrawing_a_delivery_is_blocked_while_its_video_is_publishing_o
 async def test_strangers_still_get_403_before_the_publication_guard(
     people: People, bucket: MemoryObjectStore, engine: AsyncEngine
 ) -> None:
-    task = await delivered_with_video(people, bucket)
+    task = await delivered(people.creator, people.producer, bucket)
     await plant_publication(engine, people, task, "published")
     response = await people.stranger.post(
         f"{URL}/{task['id']}/withdraw-delivery", json={"expectedVersion": 1}

@@ -21,6 +21,24 @@ export const expectStage = (
 export const versionsOf = (page: Page) =>
   panelOf(page).getByRole('list', { name: '交付时间线' }).getByRole('listitem')
 
+/** 制作人在展开的面板里上传一个视频，交付为第 `version` 版。 */
+export const deliverVideo = async (page: Page, version: number) => {
+  await panelOf(page).getByRole('button', { name: '提交交付物' }).click()
+  const dialog = page.getByRole('dialog', { name: '提交交付物' })
+  await expect(dialog.getByText(`本次交付为第 ${version} 版`)).toBeVisible()
+  await dialog.getByLabel('选择交付视频').setInputFiles({
+    buffer: Buffer.from(`cut-${version}`),
+    mimeType: 'video/mp4',
+    name: 'cut.mp4',
+  })
+  await dialog.getByRole('button', { name: '确认交付' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+/** 交付时间线里第 `version` 版的播放按钮。 */
+export const playButtonOf = (page: Page, version: number) =>
+  versionsOf(page).getByRole('button', { name: new RegExp(`^播放 .*_V${version}\\.mp4$`) })
+
 export const openScope = async (page: Page, scope: string) => {
   await page
     .getByRole('tablist', { name: '需求单范围' })

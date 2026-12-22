@@ -13,6 +13,7 @@ from typing import Final
 
 from pydantic import BaseModel
 
+from iclip.common.colors import same_color
 from iclip.domains.mcp_endpoint.tool_schemas import (
     BusinessLineLabel,
     DeliveryLabel,
@@ -43,7 +44,6 @@ from iclip.domains.tasks.public import (
     Task,
     TaskProduct,
     TaskReference,
-    same_color,
 )
 
 _StyleColorsOf = Mapping[str, tuple[StyleColor, ...] | None]

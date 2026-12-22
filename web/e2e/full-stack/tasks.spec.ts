@@ -1,10 +1,16 @@
 import { expect, test, type Browser } from '@playwright/test'
 import { login } from '../login'
-import { expectStage, openScope, panelOf, rowOf, versionsOf } from '../tasks'
+import {
+  deliverVideo,
+  expectStage,
+  openScope,
+  panelOf,
+  playButtonOf,
+  rowOf,
+  versionsOf,
+} from '../tasks'
 
 const STYLE_NO = 'DEMO24001W'
-const FIRST_URL = 'https://drive.example.com/full-stack-v1'
-const SECOND_URL = 'https://drive.example.com/full-stack-v2'
 const FEEDBACK = '片头节奏偏慢，鞋的特写再靠前一点。'
 
 /** 用自己的浏览器会话登录一个账号并打开需求单页；账号由 server/tests/helpers/full_stack.py 放好。 */
@@ -55,16 +61,6 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     return found
   })
 
-  const deliver = async (url: string, version: number) => {
-    await panelOf(producer).getByRole('button', { name: '提交交付物' }).click()
-    const dialog = producer.getByRole('dialog', { name: '提交交付物' })
-    await expect(dialog.getByText(`本次交付为第 ${version} 版`)).toBeVisible()
-    await dialog.getByRole('textbox', { name: '交付链接' }).fill(url)
-    await dialog.getByRole('button', { name: '确认交付' }).click()
-    await expect(dialog).toBeHidden()
-    await expectStage(producer, number, '待验收')
-  }
-
   await test.step('制作人认领并交付第 1 版', async () => {
     await producer.reload()
     await openScope(producer, '待认领')
@@ -72,14 +68,15 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     await expect(panelOf(producer)).toContainText('下单人')
     await panelOf(producer).getByRole('button', { name: '认领需求' }).click()
     await expectStage(producer, number, '已认领')
-    await deliver(FIRST_URL, 1)
+    await deliverVideo(producer, 1)
+    await expectStage(producer, number, '待验收')
   })
 
   await test.step('下单人看到第 1 版，提修改意见', async () => {
     await requester.reload()
     await expectStage(requester, number, '待验收')
     await rowOf(requester, number).click()
-    await expect(versionsOf(requester).first().getByRole('link', { name: FIRST_URL })).toBeVisible()
+    await expect(playButtonOf(requester, 1)).toBeVisible()
     await panelOf(requester).getByRole('button', { name: '提修改意见' }).click()
     const dialog = requester.getByRole('dialog', { name: '提修改意见' })
     await dialog.getByRole('textbox', { name: '修改意见' }).fill(FEEDBACK)
@@ -92,7 +89,8 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     await producer.reload()
     await expectStage(producer, number, '待修改')
     await expect(versionsOf(producer).first()).toContainText(FEEDBACK)
-    await deliver(SECOND_URL, 2)
+    await deliverVideo(producer, 2)
+    await expectStage(producer, number, '待验收')
   })
 
   await test.step('下单人验收，刷新后仍是已验收、两版都在', async () => {

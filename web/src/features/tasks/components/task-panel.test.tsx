@@ -300,33 +300,6 @@ describe('面板里跑动作', () => {
     expect(within(panel()).queryByRole('button', { name: '认领需求' })).toBeNull()
   })
 
-  it('提交交付物：非法链接就地提示不发请求；只填链接也能交付', async () => {
-    const task = addMockTask('交付需求单')
-    const sent = recordWrites()
-    const { user } = await openPanel(task)
-    await user.click(button('提交交付物'))
-    const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
-    expect(within(dialog).getByText('视频和交付链接至少填一项')).toBeVisible()
-    const confirm = within(dialog).getByRole('button', { name: '确认交付' })
-    expect(confirm).toBeDisabled()
-
-    const input = within(dialog).getByRole('textbox', { name: '交付链接' })
-    await user.type(input, 'drive.example.com/final')
-    await user.click(confirm)
-    expect(within(dialog).getByText('请填写 http 或 https 开头的链接')).toBeVisible()
-    expect(writesOf(sent)).toEqual([])
-
-    await user.clear(input)
-    await user.type(input, 'https://drive.example.com/final')
-    await user.click(confirm)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/deliver`])
-    expect(await lastWrite(sent)).toEqual({
-      deliveryUrl: 'https://drive.example.com/final',
-      video: null,
-    })
-  })
-
   it('提交交付物：一次一个视频，可以移除重选；被提意见后再交付是下一版', async () => {
     const task = addMockTask('视频交付', {
       deliveries: [
@@ -340,6 +313,8 @@ describe('面板里跑动作', () => {
     const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
     // 撤回的版本也占号
     expect(within(dialog).getByText('本次交付为第 3 版')).toBeVisible()
+    const confirm = within(dialog).getByRole('button', { name: '确认交付' })
+    expect(confirm).toBeDisabled()
     const picker = within(dialog).getByLabelText('选择交付视频')
     await user.upload(picker, file('初剪.mp4', 'first-cut'))
     const chosen = within(dialog).getByRole('group', { name: '交付视频' })
@@ -348,15 +323,15 @@ describe('面板里跑动作', () => {
     expect(within(dialog).queryByRole('button', { name: /选择视频/ })).toBeNull()
 
     await user.click(within(chosen).getByRole('button', { name: '移除 初剪.mp4' }))
+    expect(confirm).toBeDisabled()
     await user.click(within(dialog).getByRole('button', { name: /选择视频/ }))
     await user.upload(picker, file('成片.MOV', 'second', 'video/quicktime'))
     expect(await within(dialog).findByText('6 B')).toBeVisible()
 
-    await user.click(within(dialog).getByRole('button', { name: '确认交付' }))
+    await user.click(confirm)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/deliver`])
     expect(await lastWrite(sent)).toEqual({
-      deliveryUrl: null,
       video: { fileName: '成片.MOV', uploadId: expect.any(String) },
     })
   })
@@ -376,10 +351,6 @@ describe('面板里跑动作', () => {
     const { user } = await openPanel(task)
     await user.click(button('提交交付物'))
     const dialog = await screen.findByRole('dialog', { name: '提交交付物' })
-    await user.type(
-      within(dialog).getByRole('textbox', { name: '交付链接' }),
-      'https://drive.example.com/a',
-    )
     const picker = within(dialog).getByLabelText('选择交付视频')
     await user.upload(picker, [file('慢.mp4')])
     expect(
@@ -402,7 +373,7 @@ describe('面板里跑动作', () => {
     ).toBeVisible()
     expect(confirm).toBeDisabled()
     await user.click(within(dialog).getByRole('button', { name: '移除 封面.png' }))
-    expect(confirm).toBeEnabled()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
   })
 
   it.each([

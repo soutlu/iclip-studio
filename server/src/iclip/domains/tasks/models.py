@@ -240,12 +240,14 @@ class TaskProduct:
 
 @dataclass(frozen=True, slots=True)
 class ProductFacts:
-    """一个款号在商品库里的品牌、CT 与转存的封面；来源未配置或商品库里没有对应资料时字段为空，封面
-    转存失败时 ``cover_url`` 为空。"""
+    """一个款号在商品库里的品牌、CT 与转存的封面；来源未配置或商品库里没有对应资料时字段为空。
+
+    ``covers`` 的键是要封面时给的颜色名，值是转存后的地址；没要封面、没有图或转存失败的颜色不在其中。
+    """
 
     brand: TaskBrand | None
     ct: TaskCt | None
-    cover_url: str | None
+    covers: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)

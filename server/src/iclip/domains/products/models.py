@@ -15,12 +15,12 @@ class StyleGrouping:
 class StyleSnapshot:
     """提交时为一个款号留下的资料，各字段在来源未配置或商品库里没有对应资料时为空。
 
-    ``cover_url`` 是该款第一张原图转存进本系统后的地址；没要封面、没有图或封面转存失败时为空。
+    ``covers`` 是要封面的各个颜色转存进本系统后的地址；没要封面、没有图或转存失败的颜色不在其中。
     """
 
     brand: StyleBrand | None
     ct: StyleCt | None
-    cover_url: str | None
+    covers: dict[str, str]
 
 
 __all__ = ["StyleGrouping", "StyleSnapshot"]

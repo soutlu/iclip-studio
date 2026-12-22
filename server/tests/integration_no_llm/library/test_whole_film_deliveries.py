@@ -12,8 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.library import at, plant_conversation, plant_whole_film
-from tests.helpers.task_deliveries import build_uploads_app, upload_file
-from tests.helpers.tasks import People, act, insert_task, people_of, producing
+from tests.helpers.task_deliveries import build_uploads_app, replace_video_with_link
+from tests.helpers.tasks import (
+    People,
+    act,
+    deliver_video,
+    delivered,
+    insert_task,
+    people_of,
+    producing,
+)
 
 WHOLE_FILMS = "/library/whole-films"
 WHOLE_FILM_AUTHORS = "/library/whole-films/authors"
@@ -78,18 +86,6 @@ async def listed(client: httpx.AsyncClient, **params: Any) -> tuple[list[str], i
     return [item["id"] for item in body["items"]], body["total"]
 
 
-async def _deliver_video(
-    people: People, bucket: MemoryObjectStore, task_id: str, name: str, **extra: Any
-) -> dict[str, Any]:
-    upload = await upload_file(people.producer, bucket, f"cut-{uuid.uuid4()}".encode())
-    return await act(
-        people.producer,
-        task_id,
-        "deliver",
-        video={"uploadId": upload["id"], "fileName": name, **extra},
-    )
-
-
 def _version_of(delivery: dict[str, Any]) -> dict[str, Any]:
     """需求单里的一版在成片卡里的样子。"""
 
@@ -114,20 +110,20 @@ async def _only_card(client: httpx.AsyncClient) -> dict[str, Any]:
 
 
 async def test_one_card_per_task_follows_its_versions(
-    people: People, bucket: MemoryObjectStore
+    people: People, bucket: MemoryObjectStore, pg_url: str
 ) -> None:
-    link_only = await producing(people.creator, people.producer)
-    await act(
-        people.producer, link_only["id"], "deliver", deliveryUrl="https://drive.example.com/a"
+    link_only = await delivered(people.creator, people.producer, bucket)
+    await replace_video_with_link(
+        pg_url, link_only["deliveries"][0]["id"], "https://drive.example.com/a"
     )
     withdrawn_only = await producing(people.creator, people.producer)
-    await _deliver_video(people, bucket, withdrawn_only["id"], "撤回.mp4")
+    await deliver_video(people.producer, bucket, withdrawn_only["id"], "撤回.mp4")
     await act(people.producer, withdrawn_only["id"], "withdraw-delivery")
     # 只有链接或只有撤回的版本，都不出卡
     assert (await people.stranger.get(WHOLE_FILMS)).json() == EMPTY
 
     task = await producing(people.creator, people.producer)
-    await _deliver_video(people, bucket, task["id"], "成片-A.mp4", durationMs=15000)
+    await deliver_video(people.producer, bucket, task["id"], "成片-A.mp4", durationMs=15000)
     sent_back = await act(people.creator, task["id"], "request-changes", feedback="换个背景")
     # 被提意见回到进行中，卡还在
     card = await _only_card(people.stranger)
@@ -143,9 +139,9 @@ async def test_one_card_per_task_follows_its_versions(
         "versions": [v1],
     }
 
-    await _deliver_video(people, bucket, task["id"], "成片-B.mov")
+    await deliver_video(people.producer, bucket, task["id"], "成片-B.mov")
     reopened = await act(people.producer, task["id"], "withdraw-delivery")
-    third = await _deliver_video(people, bucket, task["id"], "成片-C.mp4")
+    third = await deliver_video(people.producer, bucket, task["id"], "成片-C.mp4")
     accepted = await act(people.creator, task["id"], "accept")
     assert [item["outcome"] for item in reopened["deliveries"]] == [
         "changes_requested",

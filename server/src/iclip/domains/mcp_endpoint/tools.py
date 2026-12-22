@@ -10,6 +10,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 
+from iclip.common.colors import color_key
 from iclip.common.errors import ValidationFailed
 from iclip.domains.mcp_endpoint.app_tools import register_app_tools
 from iclip.domains.mcp_endpoint.calls import Caller, answer, success
@@ -263,12 +264,18 @@ def build_mcp_server(
             draft = to_draft(draft_fields(task) | coded(changes.model_dump(include=changed)))
             facts = None
             if "products" in changed:
-                # 款号（标准化后）相同的保留原有产品图，新款号不继承别的款的图
-                kept = {product.style_no: product.image_urls for product in task.products}
+                # 款号（标准化后）和颜色都相同的保留原有产品图，新的一款不继承别的款的图
+                kept = {
+                    (product.style_no, color_key(product.color)): product.image_urls
+                    for product in task.products
+                }
                 draft = dataclasses.replace(
                     draft,
                     products=tuple(
-                        dataclasses.replace(product, image_urls=kept.get(product.style_no, ()))
+                        dataclasses.replace(
+                            product,
+                            image_urls=kept.get((product.style_no, color_key(product.color)), ()),
+                        )
                         for product in draft.products
                     ),
                 )

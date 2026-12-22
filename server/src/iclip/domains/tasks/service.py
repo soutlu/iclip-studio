@@ -9,6 +9,7 @@ from typing import Final, Literal, NoReturn, Protocol
 
 import structlog
 
+from iclip.common.colors import same_color
 from iclip.common.errors import (
     Conflict,
     DomainError,
@@ -83,7 +84,8 @@ StyleGap = Literal["unreadable", "missing"]
 
 
 class StyleFacts(Protocol):
-    """按款号带出品牌、CT 与封面；只为 ``cover_for`` 里的款号转存封面，返回的键是传入的款号。
+    """按款号带出品牌、CT 与封面，返回的键是传入的款号；只为 ``cover_for`` 里的 ``(款号, 颜色)`` 转存封面，
+    取这款这个颜色的第一张图，没有这个颜色的图时取这款的第一张。
 
     款号资料接口答商品库里没有这个款号时这款为 ``"missing"``；否则资料读不到（款号资料或商品图接口连不上、
     超时）时为 ``"unreadable"``；由调用方决定报错还是降级。来源未配置或这款没有对应资料时字段为空（见
@@ -91,7 +93,11 @@ class StyleFacts(Protocol):
     """
 
     async def __call__(
-        self, principal: Principal, style_nos: Sequence[str], *, cover_for: Collection[str]
+        self,
+        principal: Principal,
+        style_nos: Sequence[str],
+        *,
+        cover_for: Collection[tuple[str, str]],
     ) -> Mapping[str, ProductFacts | StyleGap]: ...
 
 
@@ -200,7 +206,7 @@ MISSING_FEEDBACK: Final = "请填写修改意见"
 
 
 class DeliveryUploadsUnconfigured(Conflict):
-    """没有配置对象存储，交付不收视频；只填交付链接不受影响。"""
+    """没有配置对象存储，不能上传视频，也就不能交付。"""
 
     code = "delivery_uploads_unconfigured"
 
@@ -258,6 +264,7 @@ Action = Literal[
     "withdraw",
     "withdraw_delivery",
     "images",
+    "references",
 ]
 
 Role = Literal["anyone", "creator", "producer"]
@@ -313,6 +320,12 @@ _RULES: Final[Mapping[Action, _Rule]] = {
         (STATUS_PRODUCING,),
         "只有制作人可以修改产品图",
         "只有进行中的需求单可以修改产品图",
+    ),
+    "references": _Rule(
+        "producer",
+        (STATUS_PRODUCING,),
+        "只有制作人可以修改参考视频",
+        "只有进行中的需求单可以修改参考视频",
     ),
 }
 
@@ -393,12 +406,6 @@ def _require_complete(
         raise ValidationFailed("期望交付日不能早于今天")
 
 
-def same_color(a: str, b: str) -> bool:
-    """两个颜色名是不是同一个颜色：去首尾空格、不分大小写（与前端 sameColor 一致）。"""
-
-    return a.strip().casefold() == b.strip().casefold()
-
-
 async def _per_style[T](
     style_nos: Iterable[str], lookup: Callable[[str], Awaitable[T]]
 ) -> dict[str, T]:
@@ -450,7 +457,7 @@ def _require_known_colors(
         )
 
 
-_NO_FACTS: Final = ProductFacts(brand=None, ct=None, cover_url=None)
+_NO_FACTS: Final = ProductFacts(brand=None, ct=None, covers={})
 
 
 def _style_problems(
@@ -465,7 +472,9 @@ def _style_problems(
         raise ValidationFailed(STYLE_LOOKUP_FAILED)
     problems: list[ValidationFailed | None] = []
     for products in groups:
-        missing = [product.style_no for product in products if found[product.style_no] == "missing"]
+        missing = dict.fromkeys(
+            product.style_no for product in products if found[product.style_no] == "missing"
+        )
         problems.append(ValidationFailed(_missing_styles(missing)) if missing else None)
     return problems
 
@@ -482,7 +491,7 @@ def _submission(task: Task, facts: Mapping[str, ProductFacts], now: datetime) ->
             product,
             brand=facts[product.style_no].brand,
             ct=facts[product.style_no].ct,
-            cover_url=facts[product.style_no].cover_url,
+            cover_url=facts[product.style_no].covers.get(product.color),
         )
         for product in task.products
     )
@@ -1025,7 +1034,9 @@ class TaskService:
         found = await self._styles(
             principal,
             [product.style_no for product in products],
-            cover_for=[product.style_no for product in products if not product.image_urls],
+            cover_for=[
+                (product.style_no, product.color) for product in products if not product.image_urls
+            ],
         )
         (problem,) = _style_problems(found, [products])
         if problem is not None:
@@ -1069,15 +1080,13 @@ class TaskService:
         self,
         principal: Principal,
         task_id: uuid.UUID,
-        video: DeliveryVideoChoice | None,
-        delivery_url: str | None,
+        video: DeliveryVideoChoice,
     ) -> Task:
         """进行中 → 待验收，记为新的一版，版本号是该单已有的最大版本号加 1。
 
-        视频与链接至少一项已在入参层查过。视频须是调用者本人上传的视频，地址与大小取上传台账里的，不合格
-        ``ValidationFailed``；投放平台为 TikTok 的单，视频超过 ``TIKTOK_MAX_VIDEO_BYTES`` 同样
-        ``ValidationFailed``；文件名见 ``delivery_file_name``。没有配置对象存储时带视频的交付答
-        ``DeliveryUploadsUnconfigured``。
+        视频须是调用者本人上传的视频，地址与大小取上传台账里的，不合格 ``ValidationFailed``；投放平台为
+        TikTok 的单，视频超过 ``TIKTOK_MAX_VIDEO_BYTES`` 同样 ``ValidationFailed``；文件名见
+        ``delivery_file_name``。没有配置对象存储时 ``DeliveryUploadsUnconfigured``。
         """
 
         user_id = principal.user_id
@@ -1090,7 +1099,7 @@ class TaskService:
                 version=version,
                 producer_user_id=user_id,
                 delivered_at=datetime.now(UTC),
-                url=delivery_url,
+                url=None,
                 video=await self._delivery_video(principal, task, version, video),
                 outcome=None,
                 feedback=None,
@@ -1105,15 +1114,13 @@ class TaskService:
         principal: Principal,
         task: Task,
         version: int,
-        video: DeliveryVideoChoice | None,
-    ) -> DeliveryVideo | None:
-        if video is None:
-            return None
+        video: DeliveryVideoChoice,
+    ) -> DeliveryVideo:
         # 进行中的单都已提交过，提交时生成了标题
         title = task.title
         assert title is not None
         if self._uploads is None:
-            raise DeliveryUploadsUnconfigured("未配置对象存储，无法交付视频；请改为填写交付链接")
+            raise DeliveryUploadsUnconfigured("未配置对象存储，无法交付视频")
         uploaded = (await self._uploads(principal, [video.upload_id])).get(video.upload_id)
         if uploaded is None:
             raise ValidationFailed("视频须为本人上传的视频")
@@ -1251,6 +1258,27 @@ class TaskService:
         if written and task is not None:
             return task
         _guard(task, principal.user_id, "images", position=position)
+        raise Conflict(RACED)
+
+    async def replace_references(
+        self, principal: Principal, task_id: uuid.UUID, reference_urls: Sequence[str]
+    ) -> Task:
+        """制作人在进行中整组替换参考视频。
+
+        与保存草稿同一套规则：已有的那几条按原链接或转存后的地址认出来，原样保留、不重新转存；新链接需要
+        转存的排进队列；没给的删除。
+        """
+
+        task, added = await self._repo.replace_references(
+            task_id,
+            producer=principal.user_id,
+            urls=reference_urls,
+            now=datetime.now(UTC),
+            fresh=self._fresh_reference,
+        )
+        if task is not None and added is not None:
+            return await self._start_transfers(task, added)
+        _guard(task, principal.user_id, "references")
         raise Conflict(RACED)
 
     async def list(
@@ -1409,5 +1437,4 @@ __all__ = [
     "can_resolve",
     "decode_task_cursor",
     "encode_task_cursor",
-    "same_color",
 ]

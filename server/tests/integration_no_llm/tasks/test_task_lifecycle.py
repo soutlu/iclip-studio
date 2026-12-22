@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -19,29 +18,24 @@ from iclip.domains.tasks.repository import TaskSubmission
 from tests.helpers.app import make_client
 from tests.helpers.auth import register_and_login, set_roles_in_db
 from tests.helpers.fork_lineage import make_user
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.pg import connected
+from tests.helpers.task_deliveries import upload_file
 from tests.helpers.tasks import (
     URL,
     People,
     act,
     create,
+    deliver_video,
     delivered,
     draft_body,
     drafted,
     insert_task,
-    people_of,
     producing,
     started,
     submitted,
     withdraw,
 )
-
-
-@pytest.fixture
-async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
-    async with people_of(app, pg_url) as found:
-        yield found
-
 
 Status = str
 Actor = str
@@ -145,6 +139,14 @@ EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
         "delivered": (403, 409, 403),
         "accepted": (403, 409, 403),
     },
+    "references": {
+        "draft": (403, 404, 404),
+        "submitted": (403, 403, 403),
+        "claimed": (403, 200, 403),
+        "started": (403, 200, 403),
+        "delivered": (403, 409, 403),
+        "accepted": (403, 409, 403),
+    },
 }
 
 AFTER_SUCCESS: dict[str, str | None] = {
@@ -158,10 +160,17 @@ AFTER_SUCCESS: dict[str, str | None] = {
     "withdraw": "draft",
     "withdraw-delivery": "producing",
     "images": "producing",
+    "references": "producing",
 }
 
 
-async def _perform(client: httpx.AsyncClient, action: str, task: dict[str, Any]) -> httpx.Response:
+async def _perform(
+    client: httpx.AsyncClient,
+    action: str,
+    task: dict[str, Any],
+    *,
+    upload_id: str | None = None,
+) -> httpx.Response:
     """以 ``task``（调用方读到的这张单）的更新时间与待验收版本为条件做一个动作。"""
 
     path = f"{URL}/{task['id']}"
@@ -182,7 +191,8 @@ async def _perform(client: httpx.AsyncClient, action: str, task: dict[str, Any])
             return await client.post(f"{URL}/{action}", json={"ids": [task["id"]]})
         case "deliver":
             return await client.post(
-                f"{path}/deliver", json={"deliveryUrl": "https://example.com/v.mp4"}
+                f"{path}/deliver",
+                json={"video": {"uploadId": upload_id or str(uuid.uuid4()), "fileName": "v.mp4"}},
             )
         case "accept" | "withdraw-delivery":
             return await client.post(f"{path}/{action}", json={"expectedVersion": version})
@@ -195,19 +205,26 @@ async def _perform(client: httpx.AsyncClient, action: str, task: dict[str, Any])
             return await client.put(
                 f"{path}/products/0/images", json={"imageUrls": ["https://example.com/p.png"]}
             )
+        case "references":
+            return await client.put(
+                f"{path}/references", json={"referenceUrls": ["https://example.com/brief"]}
+            )
         case _:
             return await client.post(f"{path}/{action}")
 
 
-async def test_every_action_by_every_role_in_every_status(people: People) -> None:
+async def test_every_action_by_every_role_in_every_status(
+    people: People, bucket: MemoryObjectStore
+) -> None:
     makers: dict[Status, Callable[[], Awaitable[dict[str, Any]]]] = {
         "draft": lambda: drafted(people.creator),
         "submitted": lambda: submitted(people.creator),
         "claimed": lambda: producing(people.creator, people.producer),
-        "started": lambda: started(people.creator, people.producer),
-        "delivered": lambda: delivered(people.creator, people.producer),
-        "accepted": lambda: _accepted(people),
+        "started": lambda: started(people.creator, people.producer, bucket),
+        "delivered": lambda: delivered(people.creator, people.producer, bucket),
+        "accepted": lambda: _accepted(people, bucket),
     }
+    upload_id = (await upload_file(people.producer, bucket, b"final-cut"))["id"]
     actors: dict[Actor, httpx.AsyncClient] = {
         "creator": people.creator,
         "producer": people.producer,
@@ -220,7 +237,7 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
             for (actor, client), expected in zip(actors.items(), codes, strict=True):
                 if status not in fresh:
                     fresh[status] = await makers[status]()
-                response = await _perform(client, action, fresh[status])
+                response = await _perform(client, action, fresh[status], upload_id=upload_id)
                 if response.status_code != expected:
                     mismatches.append(
                         f"{action} by {actor} on {status}: {response.status_code} != {expected}"
@@ -243,12 +260,14 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
         assert (await _perform(people.creator, action, missing)).status_code == 404, action
 
 
-async def _accepted(people: People) -> dict[str, Any]:
-    task = await delivered(people.creator, people.producer)
+async def _accepted(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
+    task = await delivered(people.creator, people.producer, bucket)
     return await act(people.creator, task["id"], "accept")
 
 
-async def test_full_lifecycle_records_events_and_shows_people(people: People, pg_url: str) -> None:
+async def test_full_lifecycle_records_events_and_shows_people(
+    people: People, bucket: MemoryObjectStore, pg_url: str
+) -> None:
     async with connected(pg_url) as conn:
         await conn.execute(
             text(
@@ -278,8 +297,8 @@ async def test_full_lifecycle_records_events_and_shows_people(people: People, pg
         "avatarUrl": "https://cdn.example.test/peter.png",
         "departments": ["视频组", "市场部"],
     }
-    task = await act(people.producer, task["id"], "deliver", deliveryUrl="https://example.com/1")
-    assert (task["status"], task["deliveries"][0]["url"]) == ("delivered", "https://example.com/1")
+    task = await deliver_video(people.producer, bucket, task["id"])
+    assert (task["status"], task["deliveries"][0]["version"]) == ("delivered", 1)
     assert task["deliveries"][0]["producer"] == task["producer"]
     assert [(event["kind"], event["user"]["id"], event["version"]) for event in task["events"]] == [
         ("delivered", people.producer_id, 1),
@@ -299,24 +318,24 @@ async def test_full_lifecycle_records_events_and_shows_people(people: People, pg
         "submitted",
     ]
 
-    again = await act(people.producer, task["id"], "deliver", deliveryUrl="https://example.com/2")
+    again = await deliver_video(people.producer, bucket, task["id"])
     assert again["status"] == "delivered"
-    assert [(item["version"], item["url"]) for item in again["deliveries"]] == [
-        (1, "https://example.com/1"),
-        (2, "https://example.com/2"),
-    ]
+    assert [item["version"] for item in again["deliveries"]] == [1, 2]
+    assert again["deliveries"][0]["video"] == task["deliveries"][0]["video"]
     assert again["deliveries"][1]["deliveredAt"] > task["deliveries"][0]["deliveredAt"]
     assert again["startedAt"] == task["deliveries"][0]["deliveredAt"]
 
 
-async def test_one_account_submits_claims_delivers_and_accepts_its_own_task(people: People) -> None:
+async def test_one_account_submits_claims_delivers_and_accepts_its_own_task(
+    people: People, bucket: MemoryObjectStore
+) -> None:
     carol = people.creator
     task = await submitted(carol)
 
     claimed = await act(carol, task["id"], "claim")
     assert (claimed["status"], claimed["producer"]["id"]) == ("producing", people.creator_id)
 
-    handed = await act(carol, task["id"], "deliver", deliveryUrl="https://example.com/own.mp4")
+    handed = await deliver_video(carol, bucket, task["id"])
     assert handed["status"] == "delivered"
 
     accepted = await act(carol, task["id"], "accept")
@@ -351,13 +370,15 @@ async def test_unclaim_returns_the_task_to_the_queue(people: People) -> None:
     assert (after["queue"], after["claimed"]) == (before["queue"] + 1, before["claimed"] - 1)
 
 
-async def test_only_the_producer_unclaims_a_task_in_progress(people: People) -> None:
+async def test_only_the_producer_unclaims_a_task_in_progress(
+    people: People, bucket: MemoryObjectStore
+) -> None:
     task = await producing(people.creator, people.producer)
     for outsider in (people.creator, people.stranger):
         refused = await outsider.post(f"{URL}/{task['id']}/unclaim")
         assert (refused.status_code, refused.json()["detail"]) == (403, "只有制作人可以放弃认领")
 
-    done = await delivered(people.creator, people.producer)
+    done = await delivered(people.creator, people.producer, bucket)
     refused = await people.producer.post(f"{URL}/{done['id']}/unclaim")
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
@@ -415,6 +436,7 @@ async def test_viewer_reads_tasks_but_every_write_is_refused(
             "withdraw",
             "withdraw-delivery",
             "images",
+            "references",
         ):
             writes.append(await _perform(viewer, action, task))
         for response in writes:

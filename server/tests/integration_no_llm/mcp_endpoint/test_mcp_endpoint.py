@@ -12,6 +12,7 @@ from structlog.testing import capture_logs
 
 from tests.helpers import tasks as task_api
 from tests.helpers.auth import login_as_editor, set_display_name_in_db, set_roles_in_db
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import (
     REDIRECT,
     RESOURCE,
@@ -88,7 +89,7 @@ async def test_registration_refuses_redirects_that_would_run_script(mcp_app: Fas
 
 
 async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -102,7 +103,7 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
         await task_api.drafted(alice)
         queued = await task_api.submitted(alice)
         in_progress = await task_api.producing(alice, bob)
-        done = await task_api.delivered(alice, bob)
+        done = await task_api.delivered(alice, bob, bucket)
         await task_api.withdraw(alice, (await task_api.submitted(alice))["id"])
         # alice 认领了 bob 的单：她是制作人但不是下单人，不在她的列表里
         await task_api.act(alice, (await task_api.submitted(bob))["id"], "claim")

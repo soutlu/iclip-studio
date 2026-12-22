@@ -7036,15 +7036,10 @@ export type TaskCtOut = {
 /**
  * TaskDeliverIn
  *
- * 一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。
- * ``deliveryUrl`` 为空串按没填处理。
+ * 一版交付，即一个视频。
  */
 export type TaskDeliverIn = {
-  /**
-   * Deliveryurl
-   */
-  deliveryUrl?: string | null
-  video?: TaskDeliveryVideoIn | null
+  video: TaskDeliveryVideoIn
 }
 
 /**
@@ -7455,6 +7450,18 @@ export type TaskReferenceOut = {
    * Url
    */
   url: string
+}
+
+/**
+ * TaskReferencesIn
+ *
+ * 一张单的全部参考视频，整组替换；可以为空。
+ */
+export type TaskReferencesIn = {
+  /**
+   * Referenceurls
+   */
+  referenceUrls: Array<string>
 }
 
 /**
@@ -15766,6 +15773,38 @@ export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse
 
 export type ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse =
   ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses[keyof ReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponses]
+
+export type ReplaceTaskReferencesTasksTaskIdReferencesPutData = {
+  body: TaskReferencesIn
+  path: {
+    /**
+     * Task Id
+     */
+    task_id: string
+  }
+  query?: never
+  url: '/tasks/{task_id}/references'
+}
+
+export type ReplaceTaskReferencesTasksTaskIdReferencesPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ReplaceTaskReferencesTasksTaskIdReferencesPutError =
+  ReplaceTaskReferencesTasksTaskIdReferencesPutErrors[keyof ReplaceTaskReferencesTasksTaskIdReferencesPutErrors]
+
+export type ReplaceTaskReferencesTasksTaskIdReferencesPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: TaskEnvelope
+}
+
+export type ReplaceTaskReferencesTasksTaskIdReferencesPutResponse =
+  ReplaceTaskReferencesTasksTaskIdReferencesPutResponses[keyof ReplaceTaskReferencesTasksTaskIdReferencesPutResponses]
 
 export type RetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostData = {
   body?: never
