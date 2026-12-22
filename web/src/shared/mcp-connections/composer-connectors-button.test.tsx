@@ -159,7 +159,6 @@ describe('ComposerConnectorsButton', () => {
     expect(open).toHaveBeenCalledTimes(before + 1)
     await waitFor(() => expect(windows.at(-1)?.close).toHaveBeenCalledTimes(1))
     toast.dismiss()
-    // sonner 退场的 200ms 定时器卸载时不清，留到环境拆掉后才触发会报 window is not defined
     await waitFor(() => expect(screen.queryAllByText(/^PickFu /)).toEqual([]))
     v1.unmount()
 
@@ -178,7 +177,5 @@ describe('ComposerConnectorsButton', () => {
     expect(authCalls).toBe(0)
     await v2.user.click(screen.getByRole('button', { name: '重试' }))
     expect(blockedOpen).toHaveBeenCalledTimes(2)
-    toast.dismiss()
-    await waitFor(() => expect(screen.queryAllByText(/无法连接 PickFu/)).toEqual([]))
   })
 })
