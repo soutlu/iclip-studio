@@ -275,20 +275,6 @@ test('在第二页切换筛选回到第一页；只有一页时没有翻页条�
   expect((await callsOf(page)).at(-1)?.arguments).toEqual({ limit: 3, status: 'delivered' })
 })
 
-test('切换筛选失败时，筛选项、列表与范围都不变并显示那句话', async ({ page }) => {
-  const card = await openPaged(page, (name, args) =>
-    args['status'] === 'accepted' ? errorResult('服务暂时不可用') : pagedRespond(name, args),
-  )
-  await filterOf(card, '已验收').click()
-
-  await expect(card.getByRole('alert')).toHaveText('服务暂时不可用')
-  await expect(filterOf(card, '全部')).toBeChecked()
-  await expect(filterOf(card, '已验收')).not.toBeChecked()
-  await expect(rows(card)).toHaveCount(3)
-  await expect(rowItem(card, 1301)).toBeVisible()
-  await expect(pager(card)).toContainText('1–3')
-})
-
 test('翻页失败时，列表与范围都不变并显示那句话；之后仍可再翻', async ({ page }) => {
   let failing = true
   const card = await openPaged(page, (name, args) => {

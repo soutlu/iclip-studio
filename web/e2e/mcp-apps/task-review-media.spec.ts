@@ -33,10 +33,12 @@ test('一款 16 张图：预览只排一行，最后一张上写还有几张', a
   expect(new Set(tops).size).toBe(1)
 })
 
-test('宿主不支持全屏时在图片行下原位浏览这一款的全部图片，方向键走到最后一张，可收起', async ({
+test('宿主不支持全屏时播放器没有放大，在图片行下原位浏览这一款的全部图片，方向键走到最后一张，可收起', async ({
   page,
 }) => {
   const card = await openDetail(page, manyImagesView(), { fullscreen: false, width: 720 })
+  await expect(card.getByRole('group', { name: /^播放器/ }).first()).toBeVisible()
+  await expect(card.getByRole('button', { name: '放大' })).toHaveCount(0)
   await tilesOf(card).last().click()
   const browser = card.getByRole('group', { name: 'A1001 的图片' })
   await expect(browser).toContainText('A1001 · 4 / 16')
@@ -55,7 +57,9 @@ test('宿主不支持全屏时在图片行下原位浏览这一款的全部图�
   await expect(browser).toBeHidden()
 })
 
-test('宿主支持全屏时先切到全屏，再在放大层里浏览这一款的全部图片', async ({ page }) => {
+test('宿主支持全屏时先切到全屏，再在放大层里浏览这一款的全部图片；关闭后切回内嵌，宿主退出全屏也同步关闭', async ({
+  page,
+}) => {
   const card = await openDetail(page, manyImagesView())
   await tilesOf(card).first().click()
   const dialog = card.getByRole('dialog', { name: 'A1001' })
@@ -70,6 +74,11 @@ test('宿主支持全屏时先切到全屏，再在放大层里浏览这一款�
   await expect
     .poll(async () => (await hostLog(page)).displayModes)
     .toEqual(['fullscreen', 'inline'])
+
+  await tilesOf(card).first().click()
+  await expect(dialog).toBeVisible()
+  await page.evaluate(() => window.hostControl?.exitFullscreen())
+  await expect(dialog).toBeHidden()
 })
 
 test('360 宽时卡片没有横向溢出，名称截在中间，结尾的版本号始终看得见', async ({ page }) => {

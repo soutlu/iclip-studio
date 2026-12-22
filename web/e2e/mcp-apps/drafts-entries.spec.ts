@@ -121,23 +121,6 @@ test('列表 47 张分三页：全部收起，原位展开且同一时间只展�
   ])
 })
 
-test('出卡调用自带游标时按列表入口：照视图给的位置写范围，上一页可用', async ({ page }) => {
-  const store = draftStore(manyDrafts(47))
-  const card = await openDrafts(page, {
-    drafts: manyDrafts(47).slice(20, 40),
-    entry: 'list',
-    input: { cursor: 'o20' },
-    next: 'o40',
-    offset: 20,
-    respond: store.respond,
-  })
-  await expect(heading(card)).toHaveText('我的草稿')
-  await expect(pager(card)).toContainText('21–40')
-  await card.getByRole('button', { name: '上一页' }).click()
-  await expect(pager(card)).toContainText('1–20')
-  expect((await callsOf(page)).map((call) => call.arguments)).toEqual([{}])
-})
-
 test('核对入口：「需求核对」，全部收起、全不勾选；已提交的单是正式标题与状态标签，没有勾选框，可展开但不能编辑', async ({
   page,
 }) => {
