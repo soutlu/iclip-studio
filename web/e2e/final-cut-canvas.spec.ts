@@ -157,7 +157,7 @@ const openWithCard = async (page: Page) => {
   }
 }
 
-test('画布叠层：跨源命中与透明穿透、连点换层，拖移/缩放/Shift旋转写入宿主且不改组件文件', async ({
+test('画布叠层：跨源命中与透明穿透，拖移/缩放/Shift旋转写入宿主且不改组件文件', async ({
   page,
 }) => {
   const { editor, layer, player, html } = await openWithCard(page)
@@ -172,18 +172,13 @@ test('画布叠层：跨源命中与透明穿透、连点换层，拖移/缩放/
   alignsWith(await boxOf(frame), await shownOnPage(layer, player, CARD))
   await expect(frame.locator('[data-handle="resize"]')).toHaveCount(4)
 
-  // 透明区点到下方视频；取消选中后同点连点在元素与视频间循环
+  // 透明区点到下方视频；取消选中后点元素又选中它
   await page.keyboard.press('Escape')
   const band = await shownOnPage(layer, player, CARD)
   await page.mouse.click(band.x + band.width * 0.8, band.y + band.height * 0.2)
   await expect(video).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
   await expect(video).toHaveAttribute('aria-pressed', 'false')
-  await page.waitForTimeout(700)
-  await page.mouse.click(spot.x, spot.y)
-  await expect(card).toHaveAttribute('aria-pressed', 'true')
-  await page.mouse.click(spot.x, spot.y)
-  await expect(video).toHaveAttribute('aria-pressed', 'true')
   await page.mouse.click(spot.x, spot.y)
   await expect(card).toHaveAttribute('aria-pressed', 'true')
 

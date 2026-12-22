@@ -4,9 +4,11 @@ import { expect, test, type Locator, type Page, type Response } from '@playwrigh
 import { pauseMockResponses, releaseMockResponses } from './helpers'
 import { login } from './login'
 
-const COLLECTION_NAME = '千条历史任务'
+const COLLECTION_NAME = '历史任务合集'
 const COLLECTION_ID = '10000000-0000-4000-8000-000000000000'
 const SESSION_COUNT = 1000
+// 每次拖动都会重读合集的全部分页；这个条数够让拖拽源滚出视口，又不用等上百页
+const DRAG_SESSION_COUNT = 60
 const sessionTitle = (number: number) => `历史任务 ${String(number).padStart(4, '0')}`
 const paginationPath = `/api/conversations/by-collection/${COLLECTION_ID}`
 const listOf = (page: Page) =>
@@ -20,23 +22,21 @@ const pageEnded = async (response: Response) => {
   return payload.nextCursor === null
 }
 
-const prepareHistory = async (page: Page) => {
+const prepareHistory = async (page: Page, count = SESSION_COUNT) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.addInitScript(() => {
-    window.localStorage.setItem('cue.mock.sidebar-large-collection', 'true')
-  })
+  await page.addInitScript((value) => {
+    window.localStorage.setItem('cue.mock.sidebar-history-count', value)
+  }, String(count))
   await page.goto('/')
   await login(page)
   await expect(
-    page.getByRole('button', { name: `${COLLECTION_NAME} (${SESSION_COUNT})`, exact: true }),
+    page.getByRole('button', { name: `${COLLECTION_NAME} (${count})`, exact: true }),
   ).toBeVisible()
 }
 
-const expandHistory = async (page: Page) => {
+const expandHistory = async (page: Page, count = SESSION_COUNT) => {
   const complete = page.waitForResponse(pageEnded)
-  await page
-    .getByRole('button', { name: `${COLLECTION_NAME} (${SESSION_COUNT})`, exact: true })
-    .click()
+  await page.getByRole('button', { name: `${COLLECTION_NAME} (${count})`, exact: true }).click()
   await complete
   await expect(listOf(page).getByRole('link', { name: sessionTitle(1), exact: true })).toBeVisible()
 }
@@ -104,8 +104,8 @@ test('上方合集继续追加分页时，下方正在阅读的未分组会话�
 })
 
 test('虚拟列表中把对话拖出合集再拖回原合集，跨滚出源行仍生效且不误打开会话', async ({ page }) => {
-  await prepareHistory(page)
-  await expandHistory(page)
+  await prepareHistory(page, DRAG_SESSION_COUNT)
+  await expandHistory(page, DRAG_SESSION_COUNT)
   const list = listOf(page)
   const title = sessionTitle(1)
 
@@ -141,11 +141,14 @@ test('虚拟列表中把对话拖出合集再拖回原合集，跨滚出源行�
   await dragAcrossList(
     source,
     false,
-    list.getByRole('button', { name: `${COLLECTION_NAME} (999)`, exact: true }),
+    list.getByRole('button', {
+      name: `${COLLECTION_NAME} (${DRAG_SESSION_COUNT - 1})`,
+      exact: true,
+    }),
   )
   await movedBack
   await expect(page).toHaveURL('/')
   await expect(
-    list.getByRole('button', { name: `${COLLECTION_NAME} (1000)`, exact: true }),
+    list.getByRole('button', { name: `${COLLECTION_NAME} (${DRAG_SESSION_COUNT})`, exact: true }),
   ).toBeVisible()
 })

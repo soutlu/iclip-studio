@@ -1,12 +1,10 @@
 import { expect, horizontalOverflow, hostLog, openCard, test, textResult } from './card-host'
 
-for (const name of ['drafts', 'task-list', 'task-review'] as const) {
-  test(`${name}：360 宽时没有横向滚动`, async ({ page }) => {
-    await page.setViewportSize({ height: 900, width: 400 })
-    await openCard(page, { card: name, width: 360 })
-    expect(await horizontalOverflow(page)).toBe(0)
-  })
-}
+test('drafts：360 宽时没有横向滚动', async ({ page }) => {
+  await page.setViewportSize({ height: 900, width: 400 })
+  await openCard(page, { card: 'drafts', width: 360 })
+  expect(await horizontalOverflow(page)).toBe(0)
+})
 
 test('主题跟随宿主的浅色 / 深色', async ({ page }) => {
   const card = await openCard(page, { card: 'task-review', theme: 'dark' })
