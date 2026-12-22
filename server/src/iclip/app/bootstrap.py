@@ -131,7 +131,6 @@ from iclip.domains.generation.speech import QwenSpeechSynthesizer
 from iclip.domains.generation.video import VideoProviderSettings
 from iclip.domains.generation.video_model_groups import VideoModelChoiceStore
 from iclip.domains.identity.accounts import CookieAuthSettings
-from iclip.domains.identity.infra_sql import DB_SCHEMA
 from iclip.domains.identity.middleware import (
     PrincipalMiddleware,
     WriteOriginCheck,
@@ -204,6 +203,7 @@ from iclip.domains.uploads.infra_sql import SqlUploadRepository
 from iclip.domains.uploads.module import UploadsModule, build_uploads_module
 from iclip.domains.uploads.service import FetchBytes
 from iclip.platform.db.engine import build_engine
+from iclip.platform.db.schema import DB_SCHEMA
 from iclip.platform.media.codec import MediaCodec, detect_codec
 from iclip.platform.media.fetch import MediaDownloads
 from iclip.platform.media.process import ffmpeg_available

@@ -29,6 +29,7 @@ from iclip.domains.generation.queue import (
 )
 from iclip.platform.db.engine import build_engine
 from iclip.platform.media.codec import SOFTWARE
+from iclip.platform.queue_workers import STALLED_WORKER_SECONDS
 from tests.helpers.fork_lineage import make_user
 from tests.helpers.generation import (
     FAKE_IMAGE_PROVIDER,
@@ -217,7 +218,7 @@ async def test_a_hard_killed_worker_is_found_by_heartbeat(
                 "UPDATE procrastinate_workers"
                 " SET last_heartbeat = NOW() - make_interval(secs => :seconds)"
             ),
-            {"seconds": SETTINGS.stalled_worker_timeout_seconds + 15},
+            {"seconds": STALLED_WORKER_SECONDS + 15},
         )
     assert await queue.heal_stalled() == 1
     assert await _submit_task_statuses(engine) == ["todo"]

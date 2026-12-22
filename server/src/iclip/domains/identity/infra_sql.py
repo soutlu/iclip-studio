@@ -22,10 +22,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 from iclip.domains.identity.models import ApiKeyRecord, PmsDepartment, UserAccount, UserProfile
 from iclip.domains.identity.rbac import DEFAULT_ROLES
 from iclip.platform.db.ownership import scope_to_owner
+from iclip.platform.db.schema import DB_SCHEMA
 
 _logger = structlog.stdlib.get_logger(__name__)
-
-DB_SCHEMA = "iclip"
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
@@ -395,7 +394,6 @@ async def get_user_row_by_username(session: AsyncSession, username: str) -> User
 
 
 __all__ = [
-    "DB_SCHEMA",
     "ApiKeyRow",
     "Base",
     "OAuthAccount",

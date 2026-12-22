@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -43,6 +42,7 @@ from iclip.domains.publishing.repository import PublicationRepository
 from iclip.domains.publishing.service import DeliveryTaskOf, PublicationService
 from iclip.domains.publishing.videos import DeliveryVideoFiles, VideoUnreadable
 from iclip.domains.tasks.public import TIKTOK_MAX_VIDEO_BYTES
+from iclip.platform.queue_workers import QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
 
@@ -57,17 +57,8 @@ _POST_SENT: Final = "sent"
 _POST_ERROR: Final = "error"
 _POST_SCHEDULED: Final = "scheduled"
 
-_STOP_MARGIN_SECONDS: Final = 5
-
-
-@dataclass(frozen=True, slots=True)
-class PublishingQueueSettings:
-    # 一次上传可能要好几分钟，多留几个并发，免得每分钟的跟踪排在上传后面
-    concurrency: int = 4
-
-    shutdown_grace_seconds: int = 15
-    heartbeat_interval_seconds: int = 10
-    stalled_worker_timeout_seconds: int = 30
+# 一次上传可能要好几分钟，多留几个并发，免得每分钟的跟踪排在上传后面
+_CONCURRENCY: Final = 4
 
 
 def _whole_second(moment: datetime | None) -> datetime | None:
@@ -92,7 +83,6 @@ class PublishingQueue:
         delivery_task_of: DeliveryTaskOf,
         videos: DeliveryVideoFiles | None,
         connector: procrastinate.BaseConnector,
-        settings: PublishingQueueSettings | None = None,
     ) -> None:
         self._repo = repo
         self._service = service
@@ -100,9 +90,8 @@ class PublishingQueue:
         self._organization_id = organization_id
         self._delivery_task_of = delivery_task_of
         self._videos = videos
-        self._settings = settings or PublishingQueueSettings()
         self._app = procrastinate.App(connector=connector)
-        self._worker: asyncio.Task[None] | None = None
+        self._workers = QueueWorkers(self._app, {QUEUE: _CONCURRENCY})
 
         self._publish = self._app.task(name="publishing.publish", queue=QUEUE)(self.run_publish)
         track = self._app.task(name="publishing.track", queue=QUEUE, pass_context=True)(
@@ -361,33 +350,10 @@ class PublishingQueue:
         await self.review_scheduled()
 
     def start(self) -> None:
-        if self._worker is not None:
-            return
-        settings = self._settings
-        self._worker = asyncio.create_task(
-            self._app.run_worker_async(
-                queues=[QUEUE],
-                name=QUEUE,
-                concurrency=settings.concurrency,
-                shutdown_graceful_timeout=settings.shutdown_grace_seconds,
-                update_heartbeat_interval=settings.heartbeat_interval_seconds,
-                stalled_worker_timeout=settings.stalled_worker_timeout_seconds,
-                install_signal_handlers=False,
-                delete_jobs="successful",
-            ),
-            name="publishing-worker",
-        )
+        self._workers.start()
 
     async def stop(self) -> None:
-        if self._worker is None:
-            return
-        worker, self._worker = self._worker, None
-        worker.cancel()
-        _, pending = await asyncio.wait(
-            {worker}, timeout=self._settings.shutdown_grace_seconds + _STOP_MARGIN_SECONDS
-        )
-        if pending:
-            _logger.warning("发布 worker 没在关停宽限期内收干净，不再等它")
+        await self._workers.stop()
 
 
 __all__ = [
@@ -395,5 +361,4 @@ __all__ = [
     "REFRESH_CRON",
     "TRACK_CRON",
     "PublishingQueue",
-    "PublishingQueueSettings",
 ]

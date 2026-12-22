@@ -20,8 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.tracking.models import VIDEO_DOWNLOADED, TrackingEvent
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -122,4 +121,4 @@ class SqlTrackingRepository:
             )
 
 
-__all__ = ["DB_SCHEMA", "SqlTrackingRepository", "metadata_obj", "tracking_events_table"]
+__all__ = ["SqlTrackingRepository", "metadata_obj", "tracking_events_table"]

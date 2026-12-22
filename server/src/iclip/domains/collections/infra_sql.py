@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import Final
 
 from sqlalchemy import (
     Column,
@@ -24,8 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from iclip.common.errors import NotFound
 from iclip.domains.collections.models import Collection
 from iclip.platform.db.ownership import owner_conditions
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -134,7 +132,6 @@ class SqlCollectionRepository:
 
 
 __all__ = [
-    "DB_SCHEMA",
     "SqlCollectionRepository",
     "collections_table",
     "metadata_obj",

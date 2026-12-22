@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Final
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -79,8 +79,8 @@ from iclip.domains.tasks.repository import (
     TaskSubmission,
 )
 from iclip.domains.tasks.schemas import LISTED_STAGES, ListedStage, TaskScope, TaskSort
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.like import LIKE_ESCAPE, contains_pattern
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -233,8 +233,6 @@ Index(
     _R.requested_at,
     postgresql_where=text(f"status = '{REFERENCE_PENDING}'"),
 )
-
-_LIKE_ESCAPE: Final = "\\"
 
 
 def _product(mapping: RowMapping) -> TaskProduct:
@@ -525,16 +523,11 @@ def _has_product(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
 
 
 def _search(q: str) -> ColumnElement[bool]:
-    escaped = (
-        q.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
-        .replace("%", f"{_LIKE_ESCAPE}%")
-        .replace("_", f"{_LIKE_ESCAPE}_")
-    )
-    pattern = f"%{escaped}%"
+    pattern = contains_pattern(q)
     by_product = _has_product(
         or_(
-            _P.style_no.ilike(pattern, escape=_LIKE_ESCAPE),
-            _P.ct_code.ilike(pattern, escape=_LIKE_ESCAPE),
+            _P.style_no.ilike(pattern, escape=LIKE_ESCAPE),
+            _P.ct_code.ilike(pattern, escape=LIKE_ESCAPE),
         )
     )
     # 只认 ASCII 数字（「²」之类 isdigit 为真却转不成整数）；编号是 bigint，超长的数字串只按款号与 CT 搜。
@@ -1293,7 +1286,6 @@ class SqlTaskRepository:
 
 
 __all__ = [
-    "DB_SCHEMA",
     "PublishedDeliveryIds",
     "SqlTaskRepository",
     "metadata_obj",

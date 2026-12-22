@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection, Mapping
-from typing import Any, Final
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -28,8 +28,7 @@ from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.uploads.models import Inheritance, MediaKind, MediaUpload
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -197,4 +196,4 @@ def _upload_from_row(row: RowMapping) -> MediaUpload:
     )
 
 
-__all__ = ["DB_SCHEMA", "SqlUploadRepository", "media_uploads_table", "metadata_obj"]
+__all__ = ["SqlUploadRepository", "media_uploads_table", "metadata_obj"]

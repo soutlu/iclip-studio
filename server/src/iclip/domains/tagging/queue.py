@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
-from dataclasses import dataclass
 from typing import Final
 
 import procrastinate
@@ -16,21 +14,13 @@ from iclip.domains.tagging.models import (
     TaggingFailed,
 )
 from iclip.domains.tagging.repository import SourceText, Tagger, TagStore
+from iclip.platform.queue_workers import QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
 
 QUEUE: Final = "tagging"
 
-_STOP_MARGIN_SECONDS: Final = 5
-
-
-@dataclass(frozen=True, slots=True)
-class TaggingQueueSettings:
-    concurrency: int = 4
-
-    shutdown_grace_seconds: int = 15
-    heartbeat_interval_seconds: int = 10
-    stalled_worker_timeout_seconds: int = 30
+_CONCURRENCY: Final = 4
 
 
 class TaggingQueue:
@@ -42,15 +32,13 @@ class TaggingQueue:
         tagger: Tagger,
         model_group_of: ModelGroupOf,
         connector: procrastinate.BaseConnector,
-        settings: TaggingQueueSettings | None = None,
     ) -> None:
         self._store = store
         self._source_text = source_text
         self._tagger = tagger
         self._model_group_of = model_group_of
-        self._settings = settings or TaggingQueueSettings()
         self._app = procrastinate.App(connector=connector)
-        self._worker: asyncio.Task[None] | None = None
+        self._workers = QueueWorkers(self._app, {QUEUE: _CONCURRENCY})
 
         self._run = self._app.task(name="tagging.run_tagging", queue=QUEUE)(self.run_tagging)
         heal = self._app.task(name="tagging.time_out_stalled", queue=QUEUE, pass_context=True)(
@@ -105,33 +93,10 @@ class TaggingQueue:
         await self.time_out_stalled()
 
     def start(self) -> None:
-        if self._worker is not None:
-            return
-        settings = self._settings
-        self._worker = asyncio.create_task(
-            self._app.run_worker_async(
-                queues=[QUEUE],
-                name=QUEUE,
-                concurrency=settings.concurrency,
-                shutdown_graceful_timeout=settings.shutdown_grace_seconds,
-                update_heartbeat_interval=settings.heartbeat_interval_seconds,
-                stalled_worker_timeout=settings.stalled_worker_timeout_seconds,
-                install_signal_handlers=False,
-                delete_jobs="successful",
-            ),
-            name="tagging-worker",
-        )
+        self._workers.start()
 
     async def stop(self) -> None:
-        if self._worker is None:
-            return
-        worker, self._worker = self._worker, None
-        worker.cancel()
-        _, pending = await asyncio.wait(
-            {worker}, timeout=self._settings.shutdown_grace_seconds + _STOP_MARGIN_SECONDS
-        )
-        if pending:
-            _logger.warning("打标 worker 没在关停宽限期内收干净，不再等它")
+        await self._workers.stop()
 
 
-__all__ = ["QUEUE", "TaggingQueue", "TaggingQueueSettings"]
+__all__ = ["QUEUE", "TaggingQueue"]

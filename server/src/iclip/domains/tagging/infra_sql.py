@@ -44,8 +44,7 @@ from iclip.domains.tagging.models import (
     TagErrorCode,
     TagNode,
 )
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -570,7 +569,6 @@ def entry_filter_sql(
 
 
 __all__ = [
-    "DB_SCHEMA",
     "SqlTagStore",
     "entry_columns_sql",
     "entry_filter_sql",

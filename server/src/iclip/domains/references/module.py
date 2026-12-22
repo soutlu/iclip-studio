@@ -10,7 +10,7 @@ from iclip.domains.references.api import (
     create_reference_audios_router,
     create_reference_videos_router,
 )
-from iclip.domains.references.queue import ReferenceQueue, ReferenceQueueSettings
+from iclip.domains.references.queue import ReferenceQueue
 from iclip.domains.references.repository import (
     AudioMeasure,
     MediaSources,
@@ -62,7 +62,7 @@ def build_references_module(
             tagging=tagging,
             model_group_of=breakdown.model_group_of,
             connector=breakdown.connector,
-            settings=ReferenceQueueSettings(concurrency=breakdown.concurrency),
+            concurrency=breakdown.concurrency,
         )
         if breakdown is not None
         else None

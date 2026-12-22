@@ -13,6 +13,10 @@ path = "iclip.platform.paging"
 depends_on = ["iclip.common"]
 
 [[modules]]
+path = "iclip.platform.queue_workers"
+depends_on = []
+
+[[modules]]
 path = "iclip.platform.object_store"
 depends_on = []
 
@@ -91,12 +95,24 @@ depends_on = [
 
 [[modules]]
 path = "iclip.domains.tasks"
-depends_on = ["iclip.common", "iclip.platform.paging", "iclip.domains.identity"]
+depends_on = [
+    "iclip.common",
+    "iclip.platform.db",
+    "iclip.platform.paging",
+    "iclip.platform.queue_workers",
+    "iclip.domains.identity",
+]
 
 # 交付版本的发布记录与每日数据；记发布时按交付版本取所属需求单，由组合根接到 tasks 的服务上。
 [[modules]]
 path = "iclip.domains.publishing"
-depends_on = ["iclip.common", "iclip.domains.identity", "iclip.domains.tasks"]
+depends_on = [
+    "iclip.common",
+    "iclip.platform.db",
+    "iclip.platform.queue_workers",
+    "iclip.domains.identity",
+    "iclip.domains.tasks",
+]
 
 # 审计报表是跨模块的只读读模型，按表名直接查，不依赖各业务模块。
 [[modules]]
@@ -113,6 +129,7 @@ depends_on = [
 path = "iclip.domains.library"
 depends_on = [
     "iclip.common",
+    "iclip.platform.db",
     "iclip.platform.paging",
     "iclip.domains.identity",
     "iclip.domains.tagging",
@@ -121,17 +138,23 @@ depends_on = [
 # 埋点核对主语资格时按表名读生成记录，不依赖生成域。
 [[modules]]
 path = "iclip.domains.tracking"
-depends_on = ["iclip.common", "iclip.domains.identity"]
+depends_on = ["iclip.common", "iclip.platform.db", "iclip.domains.identity"]
 
 # 对话反馈：读对话的权限与推送卡片上的显示名、对话标题都是端口，由组合根接到 conversations 与 identity 上。
 [[modules]]
 path = "iclip.domains.feedback"
-depends_on = ["iclip.common", "iclip.domains.identity"]
+depends_on = [
+    "iclip.common",
+    "iclip.platform.db",
+    "iclip.platform.queue_workers",
+    "iclip.domains.identity",
+]
 
 [[modules]]
 path = "iclip.domains.uploads"
 depends_on = [
     "iclip.common",
+    "iclip.platform.db",
     "iclip.platform.media",
     "iclip.platform.object_store",
     "iclip.platform.outbound",
@@ -147,20 +170,28 @@ depends_on = [
     "iclip.platform.media",
     "iclip.platform.object_store",
     "iclip.platform.paging",
+    "iclip.platform.queue_workers",
     "iclip.domains.identity",
 ]
 
 # 资料库标签：取打标文字与打标都是端口，由组合根接到各库与视频拆解的模型适配器上；条数按表名读参考视频的移除标记。
 [[modules]]
 path = "iclip.domains.tagging"
-depends_on = ["iclip.common", "iclip.domains.identity"]
+depends_on = [
+    "iclip.common",
+    "iclip.platform.db",
+    "iclip.platform.queue_workers",
+    "iclip.domains.identity",
+]
 
 # 参考资产（参考视频与参考音频）：拆解、上传与生成记录的来源、量音频的时长与波形都是端口，由组合根接到视频拆解、上传与生成域上；标签经 tagging。
 [[modules]]
 path = "iclip.domains.references"
 depends_on = [
     "iclip.common",
+    "iclip.platform.db",
     "iclip.platform.paging",
+    "iclip.platform.queue_workers",
     "iclip.domains.identity",
     "iclip.domains.tagging",
 ]
@@ -177,7 +208,7 @@ depends_on = ["iclip.common", "iclip.domains.identity", "iclip.platform.runtime_
 # 对外提供的 MCP 入口与它的授权端点；需求单经 tasks 的服务读，查用户由组合根注入。
 [[modules]]
 path = "iclip.domains.mcp_endpoint"
-depends_on = ["iclip.common", "iclip.domains.identity", "iclip.domains.tasks"]
+depends_on = ["iclip.common", "iclip.platform.db", "iclip.domains.identity", "iclip.domains.tasks"]
 
 [[modules]]
 path = "iclip.domains.skills"
@@ -193,7 +224,7 @@ depends_on = ["iclip.common", "iclip.domains.identity"]
 
 [[modules]]
 path = "iclip.domains.inspirations"
-depends_on = ["iclip.common", "iclip.domains.identity", "iclip.domains.products"]
+depends_on = ["iclip.common", "iclip.platform.db", "iclip.domains.identity", "iclip.domains.products"]
 
 [[modules]]
 path = "iclip.platform.live"

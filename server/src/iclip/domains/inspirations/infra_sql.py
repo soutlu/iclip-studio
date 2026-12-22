@@ -22,8 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.inspirations.models import MetricFilters, SortKey
 from iclip.domains.products.public import StyleGrouping
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -144,4 +143,4 @@ def _thresholds(filters: MetricFilters) -> list[ColumnElement[bool]]:
     return [column >= value for column, value in pairs if value is not None]
 
 
-__all__ = ["DB_SCHEMA", "PgInspirationVideos", "inspiration_videos_table"]
+__all__ = ["PgInspirationVideos", "inspiration_videos_table"]

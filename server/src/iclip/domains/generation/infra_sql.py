@@ -57,8 +57,7 @@ from iclip.domains.generation.schemas import (
 from iclip.domains.generation.stored_requests import request_from_payload
 from iclip.domains.generation.video_model_groups import VideoModelChoice
 from iclip.platform.db.ownership import owner_conditions
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -724,7 +723,6 @@ def _choice_from_row(row: RowMapping) -> VideoModelChoice:
 
 
 __all__ = [
-    "DB_SCHEMA",
     "SqlGenerationRepository",
     "SqlVideoModelChoiceStore",
     "generation_jobs_table",

@@ -3,7 +3,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Final
 
 from sqlalchemy import (
     Boolean,
@@ -39,8 +38,7 @@ from iclip.domains.publishing.models import (
     MetricSnapshot,
     Publication,
 )
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -287,7 +285,6 @@ class SqlPublicationRepository:
 
 
 __all__ = [
-    "DB_SCHEMA",
     "SqlPublicationRepository",
     "metadata_obj",
     "publication_daily_metrics_table",

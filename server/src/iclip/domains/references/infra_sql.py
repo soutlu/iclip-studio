@@ -60,8 +60,8 @@ from iclip.domains.tagging.public import (
     entry_filter_sql,
     entry_join_sql,
 )
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.like import contains_pattern
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -468,13 +468,6 @@ def _text_array(values: Sequence[str]) -> list[str] | None:
     return list(values) or None
 
 
-def _like_pattern(q: str | None) -> str | None:
-    if q is None:
-        return None
-    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _page_params(after: ReferenceCursor | None, limit: int) -> dict[str, Any]:
     return {
         "after_at": after.at if after else None,
@@ -486,7 +479,7 @@ def _page_params(after: ReferenceCursor | None, limit: int) -> dict[str, Any]:
 def _video_scope_params(scope: Scope) -> dict[str, Any]:
     return {
         "user_name": scope.user_name,
-        "pattern": _like_pattern(scope.q),
+        "pattern": None if scope.q is None else contains_pattern(scope.q),
         "since": scope.since,
         "until": scope.until,
     }
@@ -505,7 +498,7 @@ def _audio_scope_params(scope: AudioScope) -> dict[str, Any]:
         "tempos": _text_array(scope.tempos),
         "sfx_categories": _text_array(scope.sfx_categories),
         "user_name": scope.user_name,
-        "pattern": _like_pattern(scope.q),
+        "pattern": None if scope.q is None else contains_pattern(scope.q),
         "since": scope.since,
         "until": scope.until,
     }
@@ -852,7 +845,6 @@ class SqlReferenceLookup:
 
 
 __all__ = [
-    "DB_SCHEMA",
     "SqlReferenceAudioStore",
     "SqlReferenceLookup",
     "SqlReferenceStore",
