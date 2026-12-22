@@ -1,5 +1,5 @@
+import type { PromptContent } from '@soutlu/cue-sdk'
 import { useState } from 'react'
-import type { PromptContentPart } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
 import { fileNameOfUrl } from '@/shared/lib/media-url'
 import { serializePromptContent } from '@/shared/lib/prompt-clipboard'
@@ -14,26 +14,22 @@ import {
   mediaThumbnailUrl,
   useHoverPreview,
 } from '@/shared/ui/media-preview'
+import { promptText } from '../conversations.api'
 import { CopyButton } from './copy-button'
 import { TOUCH_HIT_40 } from './touch-hit'
 import { useClampable } from './use-clampable'
 
 type UserBubbleProps = {
-  content: readonly PromptContentPart[]
+  content: PromptContent
   className?: string
   onEdit?: (() => void) | undefined
   editDisabled?: boolean | undefined
 }
 
-const plainText = (content: readonly PromptContentPart[]): string =>
-  content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
-
-const copyText = (content: readonly PromptContentPart[]): string =>
+const copyText = (content: PromptContent): string =>
   content.some((part) => part.type !== 'text')
     ? serializePromptContent(content)
-    : plainText(content)
-
-type MediaPart = Extract<PromptContentPart, { type: 'image' | 'video' }>
+    : promptText(content)
 
 export function UserBubble({ className, content, editDisabled = false, onEdit }: UserBubbleProps) {
   const [expanded, setExpanded] = useState(false)
@@ -74,9 +70,14 @@ export function UserBubble({ className, content, editDisabled = false, onEdit }:
                 part.type === 'text' ? (
                   // eslint-disable-next-line @eslint-react/no-array-index-key -- 片段没有唯一标识且可能重复，子项也不持有绑定某个片段的状态
                   <span key={index}>{part.text}</span>
-                ) : (
-                  // eslint-disable-next-line @eslint-react/no-array-index-key -- 片段没有唯一标识且可能重复，子项也不持有绑定某个片段的状态
-                  <MediaChip key={index} onOpen={setViewing} part={part} />
+                ) : part.source.url === undefined ? null : (
+                  <MediaChip
+                    // eslint-disable-next-line @eslint-react/no-array-index-key -- 片段没有唯一标识且可能重复，子项也不持有绑定某个片段的状态
+                    key={index}
+                    kind={part.type}
+                    onOpen={setViewing}
+                    url={part.source.url}
+                  />
                 ),
               )}
             </div>
@@ -92,16 +93,21 @@ export function UserBubble({ className, content, editDisabled = false, onEdit }:
   )
 }
 
-function MediaChip({ onOpen, part }: { part: MediaPart; onOpen: (media: LightboxMedia) => void }) {
+type MediaChipProps = {
+  kind: 'image' | 'video'
+  url: string
+  onOpen: (media: LightboxMedia) => void
+}
+
+function MediaChip({ kind, onOpen, url }: MediaChipProps) {
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null)
   const tip = useHoverPreview()
-  const url = part.source.url
-  const media: MediaDescriptor = { kind: part.type, name: fileNameOfUrl(url), previewUrl: url }
+  const media: MediaDescriptor = { kind, name: fileNameOfUrl(url), previewUrl: url }
   const name = mediaDisplayName(media)
   const thumbnail = mediaThumbnailUrl(media)
   const open = () => {
     tip.close()
-    onOpen({ kind: part.type, name, url })
+    onOpen({ kind, name, url })
   }
 
   return (

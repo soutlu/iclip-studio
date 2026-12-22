@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-web
         with:
+          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
           playwright: 'true'
 
   server:

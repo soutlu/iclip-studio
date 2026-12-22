@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { TranscriptInteraction, TranscriptTask } from '@/shared/transcript/vendor'
 import { cn } from '@/shared/lib/utils'
 import {
   failedTools,
@@ -10,14 +9,14 @@ import {
   type TurnEntry,
 } from './activity-group'
 import { DisclosureBody, DisclosureChevron } from './disclosure'
-import { TurnFrame } from './turn-frame'
+import { TurnItem } from './turn-item'
+import type { BackgroundTasks } from './turn-items'
 
 type ActivityRunProps = {
   items: readonly TurnEntry[]
-  liveFrameId: string | undefined
+  liveItemId: string | undefined
   settled: boolean
-  interactions: ReadonlyMap<string, TranscriptInteraction>
-  toolTasks: ReadonlyMap<string, TranscriptTask>
+  backgroundTasks: BackgroundTasks
 }
 
 function useActivityMs(running: boolean, historyMs: number | undefined): number | undefined {
@@ -48,21 +47,14 @@ const CLAUSE_TONE_CLASS = {
 const toneClass = (clause: SummaryClause) =>
   clause.tone === undefined ? undefined : CLAUSE_TONE_CLASS[clause.tone]
 
-export function ActivityRun({
-  interactions,
-  items,
-  liveFrameId,
-  settled,
-  toolTasks,
-}: ActivityRunProps) {
+export function ActivityRun({ backgroundTasks, items, liveItemId, settled }: ActivityRunProps) {
   const running =
     !settled &&
     items.some(
-      (entry) =>
-        entry.frame.frameId === liveFrameId ||
-        (entry.frame.kind === 'tool' && entry.frame.state === 'running'),
+      ({ item }) =>
+        item.item_id === liveItemId || (item.type === 'tool_call' && item.status === 'running'),
     )
-  const failed = failedTools(items, interactions)
+  const failed = failedTools(items)
 
   const [open, setOpen] = useState(running)
   const [prevRunning, setPrevRunning] = useState(running)
@@ -73,8 +65,8 @@ export function ActivityRun({
 
   const elapsedMs = useActivityMs(running, runHistoryMs(items))
   const clauses = running
-    ? summarizeRunning(items, liveFrameId, elapsedMs, interactions)
-    : summarizeDone(items, elapsedMs, interactions)
+    ? summarizeRunning(items, liveItemId, elapsedMs)
+    : summarizeDone(items, elapsedMs)
   const stateLabel = running ? '进行中' : failed.length > 0 ? '有失败' : '已完成'
   const summaryText = clauses.map((clause) => clause.text).join(' · ')
   const seen = new Map<string, number>()
@@ -87,13 +79,12 @@ export function ActivityRun({
   const flowing = keyed.filter(({ clause }) => clause.pinned !== true)
   const pinned = keyed.filter(({ clause }) => clause.pinned === true)
 
-  const frameOf = (entry: TurnEntry) => (
-    <TurnFrame
-      frame={entry.frame}
-      interactions={interactions}
-      key={entry.frame.frameId}
-      live={entry.frame.frameId === liveFrameId}
-      toolTasks={toolTasks}
+  const rowOf = ({ item }: TurnEntry) => (
+    <TurnItem
+      backgroundTasks={backgroundTasks}
+      item={item}
+      key={item.item_id}
+      live={item.item_id === liveItemId}
     />
   )
 
@@ -126,7 +117,7 @@ export function ActivityRun({
         />
       </button>
       <DisclosureBody open={open}>
-        <div className="flex flex-col gap-2 pt-2.5">{items.map(frameOf)}</div>
+        <div className="flex flex-col gap-2 pt-2.5">{items.map(rowOf)}</div>
       </DisclosureBody>
     </div>
   )

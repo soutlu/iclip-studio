@@ -10,7 +10,7 @@ import type {
   FilmVideoGenerationIn,
 } from '@/shared/api/generated/types.gen'
 import { zFilmJobOut, zFilmViewEnvelope } from '@/shared/api/generated/zod.gen'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
 import { storyboardQueryKeys } from '../storyboard.api'
 
 export type FilmView = z.infer<typeof zFilmViewEnvelope>['film']
@@ -40,14 +40,14 @@ export const useFilmView = (conversationId: string) =>
   useQuery({ ...filmViewQuery(conversationId), select: (envelope) => envelope.film })
 
 export const useFilmFileChanges = (conversationId: string): void => {
-  const connection = use(TranscriptConnectionContext)
+  const updates = use(SessionUpdatesContext)
   const queryClient = useQueryClient()
   useEffect(() => {
-    if (connection === null) return undefined
-    return connection.watchFs(conversationId, [FILM_PATH, FILM_RUN_PATH], () => {
+    if (updates === null) return undefined
+    return updates.watchFs(conversationId, [FILM_PATH, FILM_RUN_PATH], () => {
       void queryClient.invalidateQueries({ queryKey: filmQueryKey(conversationId) })
     })
-  }, [connection, conversationId, queryClient])
+  }, [conversationId, queryClient, updates])
 }
 
 export const editFilmText = async (

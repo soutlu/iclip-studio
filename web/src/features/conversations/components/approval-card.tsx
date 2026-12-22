@@ -1,3 +1,4 @@
+import type { Chat } from '@soutlu/cue-sdk'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ApiError, errorMessageOf, isConflict } from '@/shared/api/client'
 import { Icon } from '@/shared/icons'
@@ -8,22 +9,21 @@ import { isBehindModal } from '@/shared/ui/dialog'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
 import { toast } from '@/shared/ui/toast'
 import { respondInteraction } from '../conversations.api'
-import type { ApprovalItem } from './approval-batch'
+import type { ApprovalCall } from './approval-batch'
 import { ApprovalItemBody } from './approval-item'
 import { mcpServerIdOf } from './approval-params'
 import { toolCard } from './tool-display'
 
 type ApprovalCardProps = {
-  conversationId: string
-  items: readonly ApprovalItem[]
-  onRefresh: () => void
+  chat: Chat
+  calls: readonly ApprovalCall[]
   readOnly: boolean
   connections: McpConnectionsScope | undefined
 }
 
 type Decision = 'approved' | 'rejected'
 
-type ItemState = 'pending' | Decision
+type CallState = 'pending' | Decision
 
 const DECISION_LABELS: Record<Decision, string> = { approved: '已同意', rejected: '已拒绝' }
 
@@ -34,12 +34,14 @@ const DECISION_BUTTONS = [
 
 const MCP_TITLE_SEPARATOR = ' · '
 
-const tabLabel = ({ frame }: ApprovalItem): string => {
-  const { label } = toolCard(frame?.display, frame?.view)
-  if (mcpServerIdOf(frame?.name ?? '') === undefined) return label
+const tabLabel = ({ display, name, view }: ApprovalCall): string => {
+  const { label } = toolCard(display, view)
+  if (mcpServerIdOf(name) === undefined) return label
   const cut = label.indexOf(MCP_TITLE_SEPARATOR)
   return cut === -1 ? label : label.slice(cut + MCP_TITLE_SEPARATOR.length)
 }
+
+const idOf = (call: ApprovalCall): string => call.approval.interaction_id
 
 const inEditor = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -59,46 +61,39 @@ function useInViewRef(targetRef: RefObject<HTMLElement | null>): RefObject<boole
   return inViewRef
 }
 
-export function ApprovalCard({
-  connections,
-  conversationId,
-  items,
-  onRefresh,
-  readOnly,
-}: ApprovalCardProps) {
+export function ApprovalCard({ calls, chat, connections, readOnly }: ApprovalCardProps) {
   const cardRef = useRef<HTMLElement | null>(null)
   const inViewRef = useInViewRef(cardRef)
   const [selected, setSelected] = useState<string | null>(null)
   const [sending, setSending] = useState<{ interactionId: string; approved: boolean } | null>(null)
   const [submitted, setSubmitted] = useState<ReadonlyMap<string, Decision>>(() => new Map())
 
-  const stateOf = (item: ApprovalItem, decisions = submitted): ItemState => {
-    if (item.state === 'pending') return decisions.get(item.interactionId) ?? 'pending'
-    return item.state === 'approved' ? 'approved' : 'rejected'
+  const stateOf = (call: ApprovalCall, decisions = submitted): CallState => {
+    const { state } = call.approval
+    if (state === 'pending') return decisions.get(idOf(call)) ?? 'pending'
+    return state === 'approved' ? 'approved' : 'rejected'
   }
   const current =
-    items.find((item) => item.interactionId === selected) ??
-    items.find((item) => stateOf(item) === 'pending') ??
-    items[0]
+    calls.find((call) => idOf(call) === selected) ??
+    calls.find((call) => stateOf(call) === 'pending') ??
+    calls[0]
 
-  const respond = async (item: ApprovalItem, approved: boolean) => {
-    setSending({ approved, interactionId: item.interactionId })
+  const respond = async (call: ApprovalCall, approved: boolean) => {
+    const interactionId = idOf(call)
+    setSending({ approved, interactionId })
     try {
-      await respondInteraction(conversationId, item.interactionId, approved)
-      const decisions = new Map(submitted).set(
-        item.interactionId,
-        approved ? 'approved' : 'rejected',
-      )
+      await respondInteraction(chat, interactionId, approved)
+      const decisions = new Map(submitted).set(interactionId, approved ? 'approved' : 'rejected')
       setSubmitted(decisions)
-      const index = items.indexOf(item)
-      const next = [...items.slice(index + 1), ...items.slice(0, index)].find(
+      const index = calls.indexOf(call)
+      const next = [...calls.slice(index + 1), ...calls.slice(0, index)].find(
         (candidate) => stateOf(candidate, decisions) === 'pending',
       )
-      if (next !== undefined) setSelected(next.interactionId)
+      if (next !== undefined) setSelected(idOf(next))
     } catch (error) {
       if (isConflict(error)) {
         toast.error('该步骤已做出决定，无法再次提交')
-        onRefresh()
+        chat.reload()
       } else if (error instanceof ApiError && error.status === 404) {
         toast.error('该步骤已处理，无法再次提交')
       } else {
@@ -129,8 +124,8 @@ export function ApprovalCard({
 
   if (current === undefined) return null
 
-  const body = (item: ApprovalItem) => {
-    const serverId = mcpServerIdOf(item.frame?.name ?? '')
+  const body = (call: ApprovalCall) => {
+    const serverId = mcpServerIdOf(call.name)
     return (
       <ApprovalItemBody
         account={
@@ -143,12 +138,12 @@ export function ApprovalCard({
             busy={sending !== null}
             onDecide={decide}
             readOnly={readOnly}
-            sending={sending?.interactionId === item.interactionId ? sending.approved : null}
-            state={stateOf(item)}
+            sending={sending?.interactionId === idOf(call) ? sending.approved : null}
+            state={stateOf(call)}
           />
         }
-        item={item}
-        single={items.length === 1}
+        call={call}
+        single={calls.length === 1}
       />
     )
   }
@@ -159,30 +154,30 @@ export function ApprovalCard({
       className="@container animate-in overflow-clip rounded-lg border-[0.5px] border-chat-hairline bg-chat-soft-card shadow-[var(--shadow-chat-soft-card)] duration-(--dur-m) ease-(--ease-decel) fade-in slide-in-from-bottom-2"
       ref={cardRef}
     >
-      {items.length === 1 ? (
+      {calls.length === 1 ? (
         body(current)
       ) : (
-        <TabsRoot onValueChange={setSelected} value={current.interactionId}>
+        <TabsRoot onValueChange={setSelected} value={idOf(current)}>
           <div className="flex items-center justify-between gap-3 border-b-[0.5px] border-chat-hairline pr-4 pl-2">
             <TabsList aria-label="待审批的调用" className="h-(--control-height-md)">
-              {items.map((item) => (
+              {calls.map((call) => (
                 <TabsTrigger
                   className="gap-1.5"
-                  key={item.interactionId}
-                  leading={<StateMark state={stateOf(item)} />}
-                  value={item.interactionId}
+                  key={idOf(call)}
+                  leading={<StateMark state={stateOf(call)} />}
+                  value={idOf(call)}
                 >
-                  {tabLabel(item)}
+                  {tabLabel(call)}
                 </TabsTrigger>
               ))}
             </TabsList>
             <span className="shrink-0 text-caption text-chat-muted-text tabular-nums">
-              {items.indexOf(current) + 1} / {items.length}
+              {calls.indexOf(current) + 1} / {calls.length}
             </span>
           </div>
-          {items.map((item) => (
-            <TabsContent key={item.interactionId} value={item.interactionId}>
-              {body(item)}
+          {calls.map((call) => (
+            <TabsContent key={idOf(call)} value={idOf(call)}>
+              {body(call)}
             </TabsContent>
           ))}
         </TabsRoot>
@@ -191,7 +186,7 @@ export function ApprovalCard({
   )
 }
 
-function StateMark({ state }: { state: ItemState }) {
+function StateMark({ state }: { state: CallState }) {
   if (state === 'pending')
     return (
       <span aria-label="待决定" className="size-1.5 shrink-0 rounded-full bg-warning" role="img" />
@@ -220,7 +215,7 @@ function DecisionArea({
   onDecide: (approved: boolean) => void
   readOnly: boolean
   sending: boolean | null
-  state: ItemState
+  state: CallState
 }) {
   if (state !== 'pending')
     return (

@@ -8,6 +8,7 @@ import { audioHandlers } from './audio'
 import { auditHandlers } from './audit'
 import { catalogImageHandlers } from './catalog-images'
 import { catalogStyleHandlers } from './catalog-styles'
+import { chatHandlers } from './chat-handlers'
 import { enhancementHandlers } from './enhancements'
 import { filmHandlers } from './film'
 import { libraryHandlers } from './library'
@@ -39,7 +40,6 @@ import { skillHandlers } from './skills'
 import { publicationHandlers } from './publications'
 import { mockStartTask, taskHandlers } from './task-handlers'
 import { addMockTask, mockTasks, resetMockTasks } from './tasks'
-import { transcriptHandlers } from './transcript'
 import { resetMockUploads, uploadHandlers } from './uploads'
 import { videoModelGroupHandlers } from './video-model-groups'
 import { wholeFilmHandlers } from './whole-film'
@@ -380,7 +380,10 @@ export const handlers = [
   }),
 
   http.get('*/api/conversations/:conversationId', ({ params }) => {
-    const conversation = liveMockConversation(String(params['conversationId']))
+    const everyone = activeUser().permissions.includes(PERMISSION.usersManage)
+    const conversation = mockConversations.find(
+      (item) => item.id === params['conversationId'] && (everyone || item.deletedAt === null),
+    )
     if (!conversation) return HttpResponse.json({ detail: '没有这段对话' }, { status: 404 })
     return HttpResponse.json({ conversation })
   }),
@@ -436,7 +439,7 @@ export const handlers = [
   ...enhancementHandlers(activeUserId),
   ...audioHandlers,
 
-  ...transcriptHandlers,
+  ...chatHandlers,
 
   ...auditHandlers((taskId) => mockTasks.find((task) => task.id === taskId)?.title ?? null),
 

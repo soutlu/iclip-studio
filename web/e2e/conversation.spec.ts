@@ -43,7 +43,7 @@ test('点派活卡的「查看」：右侧打开子代理的过程，地址记�
   await expect(page).toHaveURL(/artifact=frame(%3A|:)call_t2_delegate/)
 })
 
-test('长对话首屏只铺最近 10 轮，点「加载更早」接上前面几轮，眼前那一轮不跳', async ({ page }) => {
+test('长对话首屏只铺最近 20 轮，点「加载更早」接上前面几轮，眼前那一轮不跳', async ({ page }) => {
   await page.setViewportSize({ height: 900, width: 1440 })
   await page.goto('/')
   await login(page)
@@ -52,7 +52,7 @@ test('长对话首屏只铺最近 10 轮，点「加载更早」接上前面几�
     window.dispatchEvent(new PopStateEvent('popstate'))
   }, LONG_CONVERSATION)
 
-  await expect(page.getByText('长对话第 14 轮的回复。')).toBeVisible()
+  await expect(page.getByText('长对话第 24 轮的回复。')).toBeVisible()
   await expect(page.getByText('长对话第 4 轮的回复。')).toHaveCount(0)
 
   const scroller = page.getByTestId('chat-scroller')

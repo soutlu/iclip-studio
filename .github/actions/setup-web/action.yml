@@ -1,7 +1,10 @@
 name: setup-web
-description: 安装 pnpm、Node 与 web 依赖；按需准备带缓存的 Playwright Chromium。
+description: 检出运行时，安装 pnpm、Node 与 web 依赖；按需准备带缓存的 Playwright Chromium。
 
 inputs:
+  cue-deploy-key:
+    description: 运行时项目 Cue 的只读部署私钥
+    required: true
   playwright:
     description: 为 true 时安装 Playwright Chromium 与中文字体。
     default: 'false'
@@ -9,6 +12,10 @@ inputs:
 runs:
   using: composite
   steps:
+    # 前端直接用 runtime/sdk 的源码。
+    - uses: ./.github/actions/checkout-runtime
+      with:
+        cue-deploy-key: ${{ inputs.cue-deploy-key }}
     - name: Install pnpm
       # 使用 packageManager 指定的完整发布包，避免 npm 引导安装。
       shell: bash

@@ -163,7 +163,6 @@ const OVERSIZED_FILES = {
   'src/features/storyboard/video-editor/editor-timeline.tsx': 1393,
   'src/features/storyboard/video-editor/video-editor.tsx': 1027,
   'src/routes/-sidebar-conversations.tsx': 798,
-  'src/shared/transcript/connection.ts': 501,
 }
 
 // 测试文件的有效行上限，算法同上（src/testing/ 下的辅助与 Mock 数据不算）。超了就按场景拆成几个测试文件
@@ -189,7 +188,6 @@ export default tseslint.config(
       // 文档示例不属于项目 tsconfig，排除类型感知检查。
       'docs',
       // vendor 按上游风格维护、不套本仓 lint，维护约定见目录内文件头说明。
-      'src/shared/transcript/vendor/**',
       'src/features/storyboard/final-cut/vendor/hyperframes-studio/**',
     ],
   },
@@ -338,6 +336,8 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}'],
     plugins: { boundaries },
     settings: {
+      // SDK 链接到 web/ 之外的源码，按外部依赖看待，不参与分层。
+      'boundaries/include': ['src/**/*'],
       // src 根目录文件归入 app；更深路径的 feature/shared/testing 匹配优先。
       'boundaries/elements': [
         { type: 'feature', pattern: 'src/features/*', capture: ['featureName'] },

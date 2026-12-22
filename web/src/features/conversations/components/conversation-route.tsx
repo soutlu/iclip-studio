@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { useUser, useUsersDirectory } from '@/shared/auth'
-import { useConversationReadOnly } from '@/shared/transcript/use-conversation-read-only'
-import { useConversationTitle } from '@/shared/transcript/use-conversation-title'
-import { useTranscript } from '@/shared/transcript/use-transcript'
+import {
+  useConversation,
+  useConversationReadOnly,
+  useConversationRefresh,
+} from '@/shared/conversation/use-conversation'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
@@ -28,15 +30,16 @@ export function ConversationRoute({
   prefill,
   sourceLink,
 }: ConversationRouteProps) {
-  const { view } = useTranscript(conversationId)
-  const title = useConversationTitle(conversationId, view.title)
+  const conversation = useConversation(conversationId)
+  useConversationRefresh(conversationId)
   const collection = useCachedConversationCollection(conversationId)
-  const readOnly = useConversationReadOnly(view)
+  const readOnly = useConversationReadOnly(conversationId)
   const { data: user } = useUser()
-  const ownMine = view.ownerUserId !== null && view.ownerUserId === user?.id
+  const ownMine = conversation !== undefined && conversation.ownerUserId === user?.id
   const { nameOf } = useUsersDirectory(readOnly && !ownMine)
-  const ownerName = view.ownerUserId === null ? undefined : nameOf(view.ownerUserId)
-  const deleted = view.deletedAt !== null
+  const ownerName = conversation === undefined ? undefined : nameOf(conversation.ownerUserId)
+  const forkedFrom = conversation?.forkedFrom ?? undefined
+  const deleted = conversation !== undefined && conversation.deletedAt !== null
   const readOnlyLabel = deleted ? '已删除' : '只读'
   const ownerPhrase = ownMine
     ? '自己的任务'
@@ -56,7 +59,9 @@ export function ConversationRoute({
         )}
         data-pane-drag-handle
       >
-        <h1 className="min-w-0 truncate text-body font-semibold text-on-surface">{title}</h1>
+        <h1 className="min-w-0 truncate text-body font-semibold text-on-surface">
+          {conversation?.title}
+        </h1>
         {collection === undefined ? null : (
           <Tag className="max-w-40 shrink-0" title={`所属合集：${collection.name}`} variant="soft">
             <Icon decorative name="folder" size="xs" />
@@ -92,10 +97,14 @@ export function ConversationRoute({
         connections={{ conversationId }}
         conversationId={conversationId}
         feedback
+        forkedFrom={
+          forkedFrom === undefined || sourceLink === undefined
+            ? undefined
+            : { link: sourceLink(forkedFrom), turn: conversation?.forkTurn ?? 0 }
+        }
         onForked={onForked}
         prefill={prefill}
         readOnly={readOnly ? { backLink, note: readOnlyNote } : undefined}
-        sourceLink={sourceLink}
       />
     </main>
   )

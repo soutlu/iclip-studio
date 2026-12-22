@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw'
 import type { AgentPreviewOut } from '@/shared/api/generated/types.gen'
-import { markMockScript, markMockShowcase, type MockScript } from './transcript'
+import { say, toolCall, withItems, withNewStep, withStepEnded } from '../chat-turns'
+import { markMockScript, type TurnBeat } from './chat-playback'
+import { markMockShowcase } from './chats'
 
 const PREVIEW_TITLE = '测试预览'
 
@@ -13,99 +15,39 @@ const REPLY =
   '补充产品图后，就可以继续细化每个镜头。'
 
 const toolStep = (
-  turnId: string,
-  ordinal: number,
-  tool: { callId: string; summary: string; detail: string; output: string },
+  id: string,
+  tool: { name: string; summary: string; detail: string; output: string },
   waitBeats = 0,
-) => {
-  const stepId = `${turnId}.${ordinal}`
-  let startedAt = ''
-  const frame = (state: 'running' | 'done') => ({
-    frame: {
-      display: { detail: tool.detail, kind: 'generic', summary: tool.summary },
-      frameId: `${stepId}.call`,
-      kind: 'tool',
-      name: tool.callId,
-      state,
-      toolCallId: `${turnId}-${tool.callId}`,
-      ...(state === 'done' ? { output: tool.output } : {}),
-    },
-    op: 'frame.upsert',
-    stepId,
-    turnId,
-  })
-  const step = (state: 'running' | 'completed') => ({
-    op: 'step.upsert',
-    step: {
-      kind: 'step',
-      ordinal,
-      startedAt,
-      state,
-      stepId,
-      turnId,
-      ...(state === 'completed' ? { endedAt: new Date().toISOString() } : {}),
-    },
-    turnId,
-  })
+): TurnBeat[] => {
+  const display = { detail: tool.detail, kind: 'generic', summary: tool.summary }
   return [
-    () => {
-      startedAt = new Date().toISOString()
-      return [step('running'), frame('running')]
-    },
-    ...Array.from({ length: waitBeats }, () => () => [frame('running')]),
-    () => [frame('done'), step('completed')],
+    (turn) => withItems(withNewStep(turn), toolCall(id, tool.name, { display, status: 'running' })),
+    ...Array.from({ length: waitBeats }, (): TurnBeat => (turn) => turn),
+    (turn) =>
+      withStepEnded(withItems(turn, toolCall(id, tool.name, { display, output: tool.output }))),
   ]
 }
 
-const previewRun: MockScript = ({ turnId }) => {
-  const stepId = `${turnId}.3`
-  let startedAt = ''
-  const reply = (state: 'running' | 'completed') => ({
-    op: 'step.upsert',
-    step: {
-      kind: 'step',
-      ordinal: 3,
-      startedAt,
-      state,
-      stepId,
-      turnId,
-      ...(state === 'completed' ? { endedAt: new Date().toISOString() } : {}),
+const previewRun = (turnId: string): TurnBeat[] => [
+  ...toolStep(`${turnId}-read_reference`, {
+    detail: '跑道试穿.mp4',
+    name: 'read_reference',
+    output: '已读取',
+    summary: '读取参考素材',
+  }),
+  ...toolStep(
+    `${turnId}-understand_video`,
+    {
+      detail: '识别镜头顺序、运镜与视觉风格',
+      name: 'understand_video',
+      output: '已理解',
+      summary: '理解视频',
     },
-    turnId,
-  })
-  return [
-    ...toolStep(turnId, 1, {
-      callId: 'read_reference',
-      detail: '跑道试穿.mp4',
-      output: '已读取',
-      summary: '读取参考素材',
-    }),
-    ...toolStep(
-      turnId,
-      2,
-      {
-        callId: 'understand_video',
-        detail: '识别镜头顺序、运镜与视觉风格',
-        output: '已理解',
-        summary: '理解视频',
-      },
-      2,
-    ),
-    () => {
-      startedAt = new Date().toISOString()
-      return [
-        reply('running'),
-        {
-          frame: { frameId: `${stepId}.f1`, kind: 'text', role: 'assistant', text: REPLY },
-          op: 'frame.upsert',
-          stepId,
-          turnId,
-        },
-      ]
-    },
-    () => [reply('completed')],
-  ]
-}
+    2,
+  ),
+  (turn) => withItems(withNewStep(turn), say(`${turnId}.reply`, REPLY)),
+  withStepEnded,
+]
 
 const previews = new Map<string, AgentPreviewOut>()
 

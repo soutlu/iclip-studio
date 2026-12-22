@@ -14,7 +14,13 @@ from wsproto.utilities import LocalProtocolError
 
 from iclip.platform.runtime_api.client.errors import RuntimeUnavailable, StreamClosed
 from iclip.platform.runtime_api.live.frames import Ping, Pong, SessionWorkChanged
-from iclip.platform.runtime_api.transcript.wire import Envelope, Subscribe, Unsubscribe
+from iclip.platform.runtime_api.transcript.wire import (
+    Envelope,
+    Subscribe,
+    TurnsSubscribe,
+    TurnsUnsubscribe,
+    Unsubscribe,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,10 +93,10 @@ class TranscriptChannel:
     def __init__(self, ws: AsyncWebSocketSession) -> None:
         self._socket = _Socket(ws)
 
-    async def subscribe(self, frame: Subscribe) -> None:
+    async def subscribe(self, frame: Subscribe | TurnsSubscribe) -> None:
         await self._socket.send(frame)
 
-    async def unsubscribe(self, frame: Unsubscribe) -> None:
+    async def unsubscribe(self, frame: Unsubscribe | TurnsUnsubscribe) -> None:
         await self._socket.send(frame)
 
     async def receive(self) -> RawFrame:

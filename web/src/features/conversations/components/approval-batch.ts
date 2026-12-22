@@ -1,52 +1,15 @@
-import type {
-  InteractionState,
-  ToolCallFrame,
-  TranscriptFrame,
-  TranscriptInteraction,
-  TranscriptTurn,
-} from '@/shared/transcript/vendor'
+import type { Approval, Item, ToolCall, Turn } from '@soutlu/cue-sdk'
 
-export type ApprovalItem = {
-  interactionId: string
-  frame: ToolCallFrame | undefined
-  state: InteractionState
-}
+export type ApprovalCall = ToolCall & { approval: Approval }
 
-type ApprovalFrame = ToolCallFrame & { approvalId: string }
+const isApprovalCall = (item: Item): item is ApprovalCall =>
+  item.type === 'tool_call' && item.approval !== undefined
 
-const approvalFrames = (frames: readonly TranscriptFrame[]): ApprovalFrame[] =>
-  frames.filter(
-    (frame): frame is ApprovalFrame => frame.kind === 'tool' && frame.approvalId !== undefined,
+/** 正在等审批的那一步里所有要审批的调用，含已经决定的。 */
+export const approvalBatch = (turns: readonly Turn[]): ApprovalCall[] => {
+  const calls = turns.at(-1)?.items.filter(isApprovalCall) ?? []
+  const waiting = new Set(
+    calls.flatMap((call) => (call.approval.state === 'pending' ? [call.step_index] : [])),
   )
-
-export const approvalBatch = (
-  turns: readonly TranscriptTurn[],
-  interactions: ReadonlyMap<string, TranscriptInteraction>,
-  pending: readonly TranscriptInteraction[],
-): ApprovalItem[] => {
-  const open = new Set(
-    pending
-      .filter((interaction) => interaction.interactionKind === 'approval')
-      .map((interaction) => interaction.interactionId),
-  )
-  if (open.size === 0) return []
-  const steps = turns.flatMap((turn) => turn.steps)
-  const step = steps.findLast((candidate) =>
-    approvalFrames(candidate.frames).some((frame) => open.has(frame.approvalId)),
-  )
-  const items: ApprovalItem[] = approvalFrames(step?.frames ?? []).map((frame) => ({
-    frame,
-    interactionId: frame.approvalId,
-    state: interactions.get(frame.approvalId)?.state ?? 'pending',
-  }))
-  const listed = new Set(items.map((item) => item.interactionId))
-  const everyFrame = approvalFrames(steps.flatMap((candidate) => candidate.frames))
-  const rest = [...open]
-    .filter((interactionId) => !listed.has(interactionId))
-    .map((interactionId): ApprovalItem => ({
-      frame: everyFrame.findLast((frame) => frame.approvalId === interactionId),
-      interactionId,
-      state: 'pending',
-    }))
-  return [...items, ...rest]
+  return calls.filter((call) => waiting.has(call.step_index))
 }

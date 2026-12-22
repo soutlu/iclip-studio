@@ -5,7 +5,7 @@ import { cn } from '@/shared/lib/utils'
 import { Markdown } from '@/shared/ui/markdown'
 import { type LightboxMedia, MediaLightbox } from '@/shared/ui/media-lightbox'
 import { workspacePathOf } from '@/shared/workbench'
-import type { ApprovalItem } from './approval-batch'
+import type { ApprovalCall } from './approval-batch'
 import {
   approvalParams,
   isAsciiIdentifier,
@@ -19,25 +19,24 @@ import { fileChangeOf, toolCard, type FileChange } from './tool-display'
 import { useClampable } from './use-clampable'
 
 type ApprovalItemBodyProps = {
-  item: ApprovalItem
+  call: ApprovalCall
   actions: ReactNode
   account: ReactNode
   single: boolean
 }
 
-export function ApprovalItemBody({ account, actions, item, single }: ApprovalItemBodyProps) {
-  const change = fileChangeOf(item.frame?.display)
+export function ApprovalItemBody({ account, actions, call, single }: ApprovalItemBodyProps) {
+  const change = fileChangeOf(call.display)
   return change === undefined ? (
-    <ToolItem account={account} actions={actions} item={item} single={single} />
+    <ToolItem account={account} actions={actions} call={call} single={single} />
   ) : (
-    <FileItem actions={actions} change={change} item={item} />
+    <FileItem actions={actions} call={call} change={change} />
   )
 }
 
-function ToolItem({ account, actions, item, single }: ApprovalItemBodyProps) {
-  const { frame } = item
-  const card = toolCard(frame?.display, frame?.view)
-  const params = approvalParams(frame?.input)
+function ToolItem({ account, actions, call, single }: ApprovalItemBodyProps) {
+  const card = toolCard(call.display, call.view)
+  const params = approvalParams(call.input)
   const images = params === undefined ? [] : paramImages(params)
   const [expanded, setExpanded] = useState(false)
   const listId = useId()
@@ -45,7 +44,7 @@ function ToolItem({ account, actions, item, single }: ApprovalItemBodyProps) {
   const thumbs = !listed && images.length > 0
   const tight = !listed && !thumbs
   const compact = single && tight
-  const icon: IconName = frame?.name.startsWith('mcp_') === true ? 'mcp-server' : card.icon
+  const icon: IconName = call.name.startsWith('mcp_') ? 'mcp-server' : card.icon
 
   return (
     <div className={cn('flex flex-col', compact && '@lg:flex-row @lg:items-center')}>
@@ -94,14 +93,14 @@ const PREVIEW_LINES = 12
 
 function FileItem({
   actions,
+  call,
   change,
-  item,
 }: {
   actions: ReactNode
+  call: ApprovalCall
   change: FileChange
-  item: ApprovalItem
 }) {
-  const card = toolCard(item.frame?.display, item.frame?.view)
+  const card = toolCard(call.display, call.view)
   const [expanded, setExpanded] = useState(false)
   const text = 'content' in change ? change.content : `${change.before}\n${change.after}`
   const { clampable, ref } = useClampable(PREVIEW_LINES, text)

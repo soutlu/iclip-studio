@@ -129,7 +129,7 @@ export class ArtifactRegistry {
         toolCallId: frame.toolCallId,
         view: frame.view,
         ...(frame.display === undefined ? {} : { display: frame.display }),
-        ...(frame.agentRefs === undefined ? {} : { agentRefs: frame.agentRefs }),
+        ...(frame.agentId === undefined ? {} : { agentId: frame.agentId }),
       }
       return [
         {

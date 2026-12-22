@@ -5,25 +5,22 @@ import {
   type QueryClient,
   type QueryFilters,
 } from '@tanstack/react-query'
+import type { Chat, PromptContent } from '@soutlu/cue-sdk'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
-import type { PromptContentPart } from '@/shared/transcript/vendor'
+import { chatRequest } from '@/shared/conversation/chat-request'
+import { useConversationClient } from '@/shared/conversation/conversation-client-context'
 import { mintUuid } from '@/shared/lib/uuid'
 import { conversationRowsOf, type ConversationRowStore, type RowBook } from './conversation-rows'
 import type { ComposerPart } from '@/shared/ui/composer'
 import {
-  zApproveConversationsConversationIdInteractionsInteractionIdPostResponse,
   zConversationAgentsOut,
   zConversationEnvelope,
   type zConversationPageOut,
   zConversationsPageOut,
-  zImageContent,
-  zPrompt,
   zReadSidebarConversationsGetQuery,
   zSidebarOut,
-  zTextContent,
-  zVideoContent,
   type zConversationIn,
 } from '@/shared/api/generated/zod.gen'
 
@@ -247,6 +244,7 @@ export const useStartConversation = (
   onCreated: (conversationId: string) => void,
 ) => {
   const queryClient = useQueryClient()
+  const client = useConversationClient()
   const attemptRef = useRef<{
     fingerprint: string
     conversationId: string
@@ -267,7 +265,7 @@ export const useStartConversation = (
         title: title ?? null,
       })
       if (attemptRef.current?.fingerprint !== fingerprint) {
-        attemptRef.current = { fingerprint, conversationId: mintUuid(), promptId: mintPromptId() }
+        attemptRef.current = { fingerprint, conversationId: mintUuid(), promptId: mintUuid() }
       }
       const current = attemptRef.current
       try {
@@ -282,7 +280,7 @@ export const useStartConversation = (
             title,
           }))
         current.conversation = conversation
-        await submitPrompt(conversation.id, { content, promptId: current.promptId })
+        await sendPrompt(client.open(conversation.id), content, current.promptId)
         return conversation
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) attemptRef.current = null
@@ -297,10 +295,8 @@ export const useStartConversation = (
   })
 }
 
-export const mintPromptId = (): string => mintUuid()
-
-export const partsContent = (parts: readonly ComposerPart[]): PromptContentPart[] =>
-  parts.flatMap((part): PromptContentPart[] => {
+export const partsContent = (parts: readonly ComposerPart[]): PromptContent =>
+  parts.flatMap((part): PromptContent => {
     if (part.kind === 'text') return part.text === '' ? [] : [{ text: part.text, type: 'text' }]
     const { kind, url } = part.media
     return url !== undefined && (kind === 'image' || kind === 'video')
@@ -308,90 +304,49 @@ export const partsContent = (parts: readonly ComposerPart[]): PromptContentPart[
       : []
   })
 
-export const submitPrompt = async (
-  conversationId: string,
-  { content, promptId }: { promptId: string; content: readonly PromptContentPart[] },
+export const sendPrompt = async (
+  chat: Chat,
+  content: PromptContent,
+  promptId?: string,
 ): Promise<void> => {
-  await apiFetch(`/conversations/${conversationId}/prompts`, zPrompt, {
-    body: { content, prompt_id: promptId },
-    fallbackErrorMessage: '发送失败',
-    method: 'POST',
-  })
+  await chatRequest(chat.send(content, promptId), '发送失败')
 }
 
-export const abortPrompt = async (conversationId: string, promptId: string): Promise<void> => {
+const ignoring = async (statuses: readonly number[], work: Promise<void>): Promise<void> => {
   try {
-    await apiFetch(`/conversations/${conversationId}/prompts/${promptId}:abort`, z.unknown(), {
-      fallbackErrorMessage: '停止失败',
-      method: 'POST',
-    })
+    await work
   } catch (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return
-    throw error
+    if (!(error instanceof ApiError) || !statuses.includes(error.status)) throw error
   }
 }
 
-export const steerPrompt = async (conversationId: string, promptId: string): Promise<void> => {
-  try {
-    await apiFetch(`/conversations/${conversationId}/prompts:steer`, z.unknown(), {
-      body: { prompt_ids: [promptId] },
-      fallbackErrorMessage: '追加失败',
-      method: 'POST',
-    })
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return
-    throw error
-  }
-}
+export const abortPrompt = (chat: Chat, promptId: string): Promise<void> =>
+  ignoring([404, 409], chatRequest(chat.abortPrompt(promptId), '停止失败'))
 
-export const respondInteraction = async (
-  conversationId: string,
+export const steerPrompt = (chat: Chat, promptId: string): Promise<void> =>
+  ignoring([404], chatRequest(chat.steer([promptId]), '追加失败'))
+
+export const respondInteraction = (
+  chat: Chat,
   interactionId: string,
   approved: boolean,
-): Promise<void> => {
-  await apiFetch(
-    `/conversations/${conversationId}/interactions/${interactionId}`,
-    zApproveConversationsConversationIdInteractionsInteractionIdPostResponse,
-    { body: { approved }, fallbackErrorMessage: '提交决定失败', method: 'POST' },
-  )
-}
+): Promise<void> => chatRequest(chat.approve(interactionId, approved), '提交决定失败')
 
-export const regeneratePrompt = async (
-  conversationId: string,
+export const regenerateTurn = async (
+  chat: Chat,
   turnId: string,
-  edit?: { promptId: string; content: readonly PromptContentPart[] },
+  content?: PromptContent,
 ): Promise<void> => {
-  await apiFetch(`/conversations/${conversationId}/turns/${turnId}:regenerate`, zPrompt, {
-    ...(edit === undefined ? {} : { body: { content: edit.content, prompt_id: edit.promptId } }),
-    fallbackErrorMessage: '重新生成失败',
-    method: 'POST',
-  })
+  await chatRequest(chat.regenerate(turnId, content), '重新生成失败')
 }
 
-export const promptText = (content: unknown): string => {
-  const parsed = z.array(z.unknown()).safeParse(content)
-  if (!parsed.success) return ''
-  return parsed.data
-    .flatMap((part) => {
-      const text = zTextContent.safeParse(part)
-      return text.success ? [text.data.text] : []
-    })
-    .join('')
-}
+export const promptText = (content: PromptContent): string =>
+  content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
 
-export const promptMedia = (content: unknown): { kind: 'image' | 'video'; url: string }[] => {
-  const parsed = z.array(z.unknown()).safeParse(content)
-  if (!parsed.success) return []
-  const out: { kind: 'image' | 'video'; url: string }[] = []
-  for (const part of parsed.data) {
-    const image = zImageContent.safeParse(part)
-    const video = zVideoContent.safeParse(part)
-    const media = image.success ? image.data : video.success ? video.data : undefined
-    if (media === undefined || media.source.kind !== 'url' || !media.source.url) continue
-    out.push({ kind: image.success ? 'image' : 'video', url: media.source.url })
-  }
-  return out
-}
+export const promptMedia = (content: PromptContent): { kind: 'image' | 'video'; url: string }[] =>
+  content.flatMap((part) =>
+    part.type === 'text' || !part.source.url ? [] : [{ kind: part.type, url: part.source.url }],
+  )
 
 type Membership = {
   collectionId?: string | null

@@ -11453,6 +11453,48 @@ export type CatchupConversationsConversationIdTranscriptOpsGetResponses = {
 export type CatchupConversationsConversationIdTranscriptOpsGetResponse =
   CatchupConversationsConversationIdTranscriptOpsGetResponses[keyof CatchupConversationsConversationIdTranscriptOpsGetResponses]
 
+export type TurnsConversationsConversationIdTurnsGetData = {
+  body?: never
+  path: {
+    /**
+     * Conversation Id
+     */
+    conversation_id: string
+  }
+  query?: {
+    /**
+     * Agent
+     */
+    agent?: string
+    /**
+     * Before
+     */
+    before?: number | null
+    /**
+     * Limit
+     */
+    limit?: number
+  }
+  url: '/conversations/{conversation_id}/turns'
+}
+
+export type TurnsConversationsConversationIdTurnsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type TurnsConversationsConversationIdTurnsGetError =
+  TurnsConversationsConversationIdTurnsGetErrors[keyof TurnsConversationsConversationIdTurnsGetErrors]
+
+export type TurnsConversationsConversationIdTurnsGetResponses = {
+  /**
+   * 一页轮次
+   */
+  200: unknown
+}
+
 export type RegenerateConversationsConversationIdTurnsTurnIdRegeneratePostData = {
   /**
    * Body

@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { zConversationOut } from '@/shared/api/generated/zod.gen'
-import type { SessionRow } from '@/shared/transcript/connection'
+import type { SessionRow } from '@/shared/conversation/session-updates'
 
 type Row = SessionRow
 type Turn = Pick<Row['activity'], 'busy' | 'lastTurnReason' | 'pendingInteraction'>

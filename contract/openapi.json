@@ -21730,6 +21730,99 @@
         ]
       }
     },
+    "/conversations/{conversation_id}/turns": {
+      "get": {
+        "description": "一页轮次，按先后排列。不给 ``before`` 就是最新那几轮，往上翻时给手上最早那一轮的序号。\n\n``agent`` 默认主 agent，不属于这段对话的 id 是 404。答复原样转自运行时。",
+        "operationId": "turns_conversations__conversation_id__turns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "default": "main",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$",
+              "title": "Agent",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {}
+            },
+            "description": "一页轮次"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "agent:read"
+            ]
+          },
+          {
+            "BearerToken": [
+              "agent:read"
+            ]
+          }
+        ],
+        "summary": "Turns",
+        "tags": [
+          "transcript",
+          "transcript"
+        ]
+      }
+    },
     "/conversations/{conversation_id}/turns/{turn_id}:regenerate": {
       "post": {
         "description": "重新生成最后一轮：把它从历史里抹掉重跑一次，答复是重跑那条的记录。\n\n``turn_id`` 是协议里的轮 id（``t{N}``），客户端从轮头部直接拿得到。请求体可以不带：\n带 ``content`` 就换成新内容重跑，带 ``prompt_id`` 就与发消息同一套幂等；新内容里的图片附件\n与发消息一样先转存。",

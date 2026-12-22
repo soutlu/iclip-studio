@@ -1,17 +1,21 @@
+import type { Approval, Item, PromptContent, ToolCall, Turn } from '@soutlu/cue-sdk'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { parsePromptContent } from '@/shared/lib/prompt-clipboard'
-import type {
-  PromptContentPart,
-  ToolCallFrame,
-  TranscriptInteraction,
-  TranscriptTask,
-  TranscriptTurn,
-} from '@/shared/transcript/vendor'
 import { ArtifactRegistry } from '@/shared/workbench'
+import {
+  fileCall,
+  say,
+  textContent,
+  think,
+  toolCall,
+  type TurnInfo,
+  turnOf,
+} from '@/testing/chat-turns'
 import { renderWithProviders, renderWithTooltip } from '@/testing/render'
 import { ConversationTurn } from './conversation-turn'
+import type { BackgroundTasks } from './turn-items'
 import { UserBubble } from './user-bubble'
 
 const stubClipboard = () => {
@@ -19,46 +23,11 @@ const stubClipboard = () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
   return writeText
 }
-const txt = (v: string): PromptContentPart => ({ text: v, type: 'text' })
 const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 const qBtn = (name: string | RegExp) => screen.queryByRole('button', { name })
 
-const turnOf = (
-  frames: TranscriptTurn['steps'][number]['frames'],
-  extra: Partial<TranscriptTurn> = {},
-): TranscriptTurn => ({
-  content: [txt('开场')],
-  kind: 'turn',
-  ordinal: 1,
-  origin: { kind: 'user' },
-  state: 'completed',
-  steps: [
-    {
-      frames: [...frames],
-      kind: 'step',
-      ordinal: 1,
-      state: 'completed',
-      stepId: 't1.1',
-      turnId: 't1',
-    },
-  ],
-  turnId: 't1',
-  ...extra,
-})
-const tool = (id: string, name: string, fields: Partial<ToolCallFrame> = {}): ToolCallFrame => ({
-  frameId: id,
-  kind: 'tool',
-  name,
-  state: 'done',
-  toolCallId: id,
-  ...fields,
-})
-const fileTool = (
-  id: string,
-  op: 'read' | 'write' | 'edit',
-  path: string,
-  fields: Partial<ToolCallFrame> = {},
-) => tool(id, `${op}_file`, { display: { kind: 'file_io', operation: op, path }, ...fields })
+const turnWith = (items: readonly Item[], info: TurnInfo = {}) =>
+  turnOf({ prompt: '开场', steps: [items], ...info })
 const registry = () => {
   const r = new ArtifactRegistry()
   r.register({
@@ -73,25 +42,16 @@ const registry = () => {
   return r
 }
 type TurnOpts = {
-  hiddenFrameIds?: ReadonlySet<string>
-  interactions?: ReadonlyMap<string, TranscriptInteraction>
+  backgroundTasks?: BackgroundTasks
+  hiddenItemIds?: ReadonlySet<string>
   latest?: boolean
   onContinue?: () => void
   onRegenerate?: () => void
-  toolTasks?: ReadonlyMap<string, TranscriptTask>
 }
-const turnEl = (turn: TranscriptTurn, opts: TurnOpts = {}) => (
-  <ConversationTurn
-    hiddenFrameIds={opts.hiddenFrameIds}
-    interactions={opts.interactions ?? new Map()}
-    latest={opts.latest}
-    onContinue={opts.onContinue}
-    onRegenerate={opts.onRegenerate}
-    toolTasks={opts.toolTasks ?? new Map()}
-    turn={turn}
-  />
+const turnEl = (turn: Turn, { backgroundTasks = new Map(), ...opts }: TurnOpts = {}) => (
+  <ConversationTurn backgroundTasks={backgroundTasks} turn={turn} {...opts} />
 )
-const renderTurn = (turn: TranscriptTurn, opts: TurnOpts = {}) =>
+const renderTurn = (turn: Turn, opts: TurnOpts = {}) =>
   renderWithProviders(turnEl(turn, opts), { initialPath: '/c/conv-1', registry: registry() })
 
 describe('UserBubble', () => {
@@ -100,8 +60,8 @@ describe('UserBubble', () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(240)
     const user = userEvent.setup()
     const writeText = stubClipboard()
-    const mixed: PromptContentPart[] = [
-      txt('长说明\n'.repeat(20)),
+    const mixed: PromptContent = [
+      ...textContent('长说明\n'.repeat(20)),
       { source: { kind: 'url', url: 'https://example.com/v.mp4' }, type: 'video' },
     ]
     renderWithTooltip(<UserBubble content={mixed} />)
@@ -121,56 +81,58 @@ describe('ConversationTurn', () => {
   it('助手复制跳过后台完成通知、被中断后台调用标失败', async () => {
     const user = userEvent.setup()
     const writeText = stubClipboard()
-    const bd = (f: Partial<ToolCallFrame> = {}) =>
-      tool('f1', 'breakdown_video', {
+    const breakdown = (fields: Partial<ToolCall> = {}) =>
+      toolCall('call_bd', 'breakdown_video', {
         display: { detail: 'ugg.mp4', kind: 'generic', summary: '拆解视频' },
         output: 'bg (task call_bd).',
-        toolCallId: 'call_bd',
-        ...f,
+        ...fields,
       })
-    const task = (
-      state: TranscriptTask['state'] = 'completed',
-    ): ReadonlyMap<string, TranscriptTask> =>
+    const task = (outcome: 'completed' | 'interrupted'): BackgroundTasks =>
       new Map([
         [
           'call_bd',
           {
-            description: '拆解',
-            detached: true,
-            endedAt: '2026-10-11T08:03:12Z',
-            kind: 'tool',
-            outputTail: '',
-            startedAt: '2026-10-11T08:00:00Z',
-            state,
-            taskId: 'call_bd',
+            ended_at: '2026-10-11T08:03:12Z',
+            outcome,
+            started_at: '2026-10-11T08:00:00Z',
+            status: 'ended',
+            title: '拆解',
           },
         ],
       ])
 
     const { rerender } = await renderTurn(
-      turnOf([
-        { frameId: 'f0', kind: 'text', role: 'assistant', text: '旧段' },
-        { content: [txt('插话')], frameId: 'f1', kind: 'text', role: 'user', text: '插话' },
-        bd(),
-        { frameId: 'f2', kind: 'text', role: 'assistant', text: '## 最终回复' },
+      turnWith([
+        say('f0', '旧段'),
         {
-          content: [txt('已拆解')],
-          frameId: 'f3',
-          kind: 'text',
-          role: 'user',
-          taskId: 'call_bd',
-          text: '已拆解',
+          content: textContent('插话'),
+          item_id: 'f1',
+          outcome: 'completed',
+          placement: 'steer',
+          prompt_ids: ['p_steer'],
+          status: 'ended',
+          type: 'user_message',
         },
-        { frameId: 'f4', kind: 'text', role: 'assistant', text: '补充' },
+        breakdown(),
+        say('f2', '## 最终回复'),
+        {
+          item_id: 'f3',
+          outcome: 'completed',
+          status: 'ended',
+          text: '已拆解',
+          tool_call_id: 'call_bd',
+          type: 'notification',
+        },
+        say('f4', '补充'),
       ]),
-      { toolTasks: task() },
+      { backgroundTasks: task('completed') },
     )
     await user.click(btn('复制'))
     expect(writeText).toHaveBeenCalledWith('## 最终回复\n\n补充')
 
     rerender(
-      turnEl(turnOf([bd({ error: '中断', output: undefined, state: 'error' })]), {
-        toolTasks: task('killed'),
+      turnEl(turnWith([breakdown({ error: '中断', outcome: 'interrupted', output: undefined })]), {
+        backgroundTasks: task('interrupted'),
       }),
     )
     expect(screen.getByRole('img', { name: '失败' })).toBeInTheDocument()
@@ -184,19 +146,19 @@ describe('ConversationTurn', () => {
       { caption: 'S02 · 全景', url: 'https://example.com/b.png' },
     ]
     const { router } = await renderTurn(
-      turnOf([
-        fileTool('fr', 'read', 'shots/storyboard.md', {
+      turnWith([
+        fileCall('fr', 'read', 'shots/storyboard.md', {
           metadata: { lines: 3, path: 'shots/storyboard.md', truncated: true },
           output: '     1\t# 分镜\n     2\t\n     3\tS01 特写\n[还有 6 行没读，接着从第 4 行读]',
           view: 'file_content',
         }),
-        tool('fm', 'generate_shot_frames', {
+        toolCall('fm', 'generate_shot_frames', {
           display: { kind: 'generic', summary: '出镜头帧' },
           metadata: { items },
           output: 'ok',
           view: 'media_grid',
         }),
-        fileTool('fe', 'edit', 'shots/storyboard.md', {
+        fileCall('fe', 'edit', 'shots/storyboard.md', {
           display: {
             after: '镜头 2\n中景',
             before: '镜头 2\n近景',
@@ -206,7 +168,7 @@ describe('ConversationTurn', () => {
           },
           metadata: { added: 1, removed: 1 },
         }),
-        tool('fs', 'search_files', {
+        toolCall('fs', 'search_files', {
           display: { kind: 'search', query: '夜景' },
           metadata: {
             matches: [{ file: 'shots/s01.md', line: 4, text: '开场夜景' }],
@@ -215,7 +177,7 @@ describe('ConversationTurn', () => {
           },
           view: 'search_results',
         }),
-        fileTool('fw', 'write', '/notes//剪辑说明.md', {
+        fileCall('fw', 'write', '/notes//剪辑说明.md', {
           display: {
             content: '节奏',
             kind: 'file_io',
@@ -223,8 +185,8 @@ describe('ConversationTurn', () => {
             path: '/notes//剪辑说明.md',
           },
         }),
-        fileTool('fa', 'edit', 'video_shot.json'),
-        fileTool('fb', 'read', 'shots/../a.md'),
+        fileCall('fa', 'edit', 'video_shot.json'),
+        fileCall('fb', 'read', 'shots/../a.md'),
       ]),
     )
     expect(screen.getAllByRole('figure')).toHaveLength(2)
@@ -253,8 +215,8 @@ describe('ConversationTurn', () => {
   it('图片墙条目只有 media_id 时从取图接口显示图片', async () => {
     const mediaId = 'ab'.repeat(32)
     await renderTurn(
-      turnOf([
-        tool('fx', 'extract_images', {
+      turnWith([
+        toolCall('fx', 'extract_images', {
           metadata: { items: [{ media_id: mediaId }] },
           output: '抽出一张图',
           view: 'media_grid',
@@ -270,43 +232,42 @@ describe('ConversationTurn', () => {
   it('运行隐藏复制、审批态/隐藏待审/活动组自动收起与结果入口、失败轮复制与重试', async () => {
     const user = userEvent.setup()
     const writeText = stubClipboard()
-    const mk = (
-      id: string,
-      state: 'rejected' | 'approved',
-      toolCallId: string,
-    ): [string, TranscriptInteraction] => [
-      id,
-      { interactionId: id, interactionKind: 'approval', state, toolCallId },
-    ]
-    const interactions = new Map([mk('a_rej', 'rejected', 'f_rej'), mk('a_ok', 'approved', 'f_ok')])
-    const frames = (state: 'running' | 'done') => [
-      { frameId: 'f0', kind: 'thinking' as const, text: '思考' },
-      fileTool('f_rej', 'write', 'shots/rej.md', {
-        approvalId: 'a_rej',
-        error: '用户拒绝',
-        state: 'error',
-      }),
-      fileTool('f_err', 'write', 'shots/err.md', {
-        approvalId: 'a_err',
-        error: '运行中断',
-        state: 'error',
-      }),
-      fileTool('f_ok', 'write', 'shots/ok.md', { approvalId: 'a_ok' }),
-      fileTool('f_hide', 'write', 'shots/hide.md', { approvalId: 'a_hide', state: 'running' }),
-      fileTool('f_art', 'edit', 'video_shot.json', { state }),
-      fileTool('f_run', 'read', 'shots/run.md', { state }),
-      { frameId: 'ft', kind: 'text' as const, role: 'assistant' as const, text: '输出中' },
-    ]
-    const hidden = new Set(['f_hide'])
-    const { rerender, router } = await renderTurn(turnOf(frames('running'), { state: 'running' }), {
-      hiddenFrameIds: hidden,
-      interactions,
+    const approval = (id: string, state: Approval['state']) => ({
+      approval: { interaction_id: id, state },
     })
+    const items = (status: 'running' | 'ended') => [
+      think('f0', '思考'),
+      fileCall('f_rej', 'write', 'shots/rej.md', {
+        ...approval('a_rej', 'rejected'),
+        error: '用户拒绝',
+        outcome: 'failed',
+      }),
+      fileCall('f_err', 'write', 'shots/err.md', {
+        ...approval('a_err', 'cancelled'),
+        error: '运行中断',
+        outcome: 'interrupted',
+      }),
+      fileCall('f_ok', 'write', 'shots/ok.md', approval('a_ok', 'approved')),
+      fileCall('f_hide', 'write', 'shots/hide.md', {
+        ...approval('a_hide', 'pending'),
+        status: 'running',
+      }),
+      fileCall('f_art', 'edit', 'video_shot.json', { status }),
+      fileCall('f_run', 'read', 'shots/run.md', { status }),
+      say('ft', '输出中'),
+    ]
+    const hiddenItemIds = new Set(['f_hide'])
+    const { rerender, router } = await renderTurn(
+      turnWith(items('running'), { status: 'running' }),
+      {
+        hiddenItemIds,
+      },
+    )
     expect(qBtn('复制')).toBeNull()
     expect(btn(/^进行中：/)).toHaveAttribute('aria-expanded', 'true')
     expect(screen.queryByRole('list', { name: '本轮结果' })).toBeNull()
 
-    rerender(turnEl(turnOf(frames('done')), { hiddenFrameIds: hidden, interactions }))
+    rerender(turnEl(turnWith(items('ended')), { hiddenItemIds }))
     const header = btn('有失败：写入 1 个文件 · 编辑 1 处 · 读取 1 个文件')
     expect(header).toHaveAttribute('aria-expanded', 'false')
     expect(header).not.toHaveTextContent('失败')
@@ -326,10 +287,7 @@ describe('ConversationTurn', () => {
     const onContinue = vi.fn()
     const onRegen = vi.fn()
     const err = 'UnexpectedModelBehavior("max retries")'
-    const failedTurn = turnOf([{ frameId: 'f1', kind: 'text', role: 'assistant', text: '一半' }], {
-      error: err,
-      state: 'failed',
-    })
+    const failedTurn = turnWith([say('f1', '一半')], { error: err, outcome: 'failed' })
     rerender(turnEl(failedTurn, { latest: true }))
     expect(screen.getByText('该轮未完成')).toBeInTheDocument()
     expect(btn('复制错误信息')).toBeInTheDocument()

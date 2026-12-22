@@ -64,6 +64,7 @@
     "@hyperframes/sdk": "0.9.59",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@soutlu/cue-sdk": "link:../runtime/sdk",
     "@tanstack/react-query": "^5.102.8",
     "@tanstack/react-router": "^1.170.32",
     "@tanstack/react-virtual": "^3.14.13",

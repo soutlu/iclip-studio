@@ -49,6 +49,7 @@ from iclip.platform.runtime_api.live.frames import (
     Ack,
     Ping,
     PingPayload,
+    ResponseFrame,
     SubscribeAckPayload,
     timestamp_now,
 )
@@ -63,6 +64,8 @@ from iclip.platform.runtime_api.transcript.wire import (
     RunStatusOut,
     SteerRequest,
     Subscribe,
+    TurnsSubscribe,
+    TurnsUnsubscribe,
     Unsubscribe,
 )
 from iclip.platform.runtime_api.transcript.wire import TranscriptPage as SessionTranscriptPage
@@ -446,6 +449,28 @@ def create_transcript_router(
             uuid.UUID(conversation_id), interaction_id, ApprovalRequest(approved=body.approved)
         )
 
+    @router.get(
+        "/turns",
+        response_class=Response,
+        responses={200: {"content": {"application/json": {}}, "description": "一页轮次"}},
+    )
+    async def turns(
+        conversation_id: ConversationId,
+        principal: Annotated[Principal, require_permission("agent:read")],
+        agent: AgentId = MAIN_AGENT_ID,
+        before: Annotated[int | None, Query(ge=1)] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    ) -> Response:
+        """一页轮次，按先后排列。不给 ``before`` 就是最新那几轮，往上翻时给手上最早那一轮的序号。
+
+        ``agent`` 默认主 agent，不属于这段对话的 id 是 404。答复原样转自运行时。"""
+
+        await _readable(principal, conversation_id)
+        content = await runtime.turns_page(
+            uuid.UUID(conversation_id), agent=agent, before=before, limit=limit
+        )
+        return Response(content=content, media_type="application/json")
+
     @router.get("/transcript", response_model=TranscriptPage)
     async def page(
         conversation_id: ConversationId,
@@ -538,8 +563,8 @@ def create_transcript_router(
             )
             await websocket.close(code=1008)
             return
-        if not principal.has("agent:run"):
-            _logger.info("订阅连接被拒：没有 agent:run", user_id=principal.user_id)
+        if not (principal.has("agent:read") or principal.has("agent:run")):
+            _logger.info("订阅连接被拒：没有 agent:read 或 agent:run", user_id=principal.user_id)
             await websocket.close(code=1008)
             return
         await _serve(websocket, runtime, conversations, principal, live)
@@ -618,14 +643,23 @@ class _Connection:
                 self.drop(GOING_AWAY)
 
     async def _handle(self, frame: Any, upstream: TranscriptChannel) -> None:
-        if isinstance(frame, Subscribe):
-            await self._subscribe(frame, upstream)
-        elif isinstance(frame, Unsubscribe):
-            raw = frame.payload.session_id
-            payload = frame.payload.model_copy(
-                update={"session_id": _canonical_session_id(raw) or raw}
-            )
-            await upstream.unsubscribe(frame.model_copy(update={"payload": payload}))
+        match frame:
+            case TurnsSubscribe():
+                await self._subscribe_turns(frame, upstream)
+            case TurnsUnsubscribe(session_id=raw):
+                await upstream.unsubscribe(
+                    frame.model_copy(update={"session_id": _canonical_session_id(raw) or raw})
+                )
+            case Subscribe():
+                await self._subscribe(frame, upstream)
+            case Unsubscribe(payload=payload):
+                raw = payload.session_id
+                payload = payload.model_copy(
+                    update={"session_id": _canonical_session_id(raw) or raw}
+                )
+                await upstream.unsubscribe(frame.model_copy(update={"payload": payload}))
+            case _:
+                pass
 
     async def _visible(self, session_id: str) -> str | None:
         conversation_id = _canonical_session_id(session_id)
@@ -636,6 +670,19 @@ class _Connection:
         except DomainError:
             return None
         return conversation_id
+
+    async def _subscribe_turns(self, frame: TurnsSubscribe, upstream: TranscriptChannel) -> None:
+        conversation_id = await self._visible(frame.session_id)
+        if conversation_id is None:
+            self.offer(
+                ResponseFrame(
+                    request_id=frame.request_id,
+                    code=404,
+                    msg=f"session not found: {frame.session_id}",
+                )
+            )
+            return
+        await upstream.subscribe(frame.model_copy(update={"session_id": conversation_id}))
 
     async def _subscribe(self, frame: Subscribe, upstream: TranscriptChannel) -> None:
         conversation_id = await self._visible(frame.payload.session_id)

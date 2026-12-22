@@ -1,8 +1,9 @@
 import { http, HttpResponse } from 'msw'
 import { zMcpCompleteIn } from '@/shared/api/generated/zod.gen'
+import { say, toolCall, turnOf } from '../chat-turns'
 import { mockAuthUser } from './auth-user'
+import type { MockShowcase } from './chats'
 import type { MockMcpUserServer } from './mcp-servers'
-import type { MockShowcase } from './transcript'
 
 // 「用户的连接」的 Mock。有哪些服务出自 mcp-servers.ts，这里只管各人的连接。
 //
@@ -137,47 +138,23 @@ export const seedMockMcpConnections = (persistIn: Storage) => {
 export const mcpExpiredShowcase: MockShowcase = {
   title: '首帧吸引力调研',
   turns: () => [
-    {
-      content: [{ text: '拿这两版首帧做个调研，看哪版更吸引人', type: 'text' }],
-      durationMs: 6_000,
-      endedAt: '2026-11-10T02:00:06Z',
-      kind: 'turn',
-      ordinal: 1,
-      origin: { kind: 'user' },
-      startedAt: '2026-11-10T02:00:00Z',
-      state: 'completed',
+    turnOf({
+      duration_ms: 6_000,
+      ended_at: '2026-11-10T02:00:06Z',
+      prompt: '拿这两版首帧做个调研，看哪版更吸引人',
+      started_at: '2026-11-10T02:00:00Z',
       steps: [
-        {
-          endedAt: '2026-11-10T02:00:06Z',
-          frames: [
-            {
-              display: { kind: 'generic', summary: 'PickFu · 查看调研' },
-              error: 'PickFu 连接已失效，请重新连接',
-              frameId: 't1.1.f1',
-              input: { survey_id: 'svy_demo' },
-              kind: 'tool',
-              name: 'mcp_pickfu_get_survey',
-              state: 'error',
-              toolCallId: 'call_mcp_pickfu_1',
-            },
-            {
-              frameId: 't1.1.f2',
-              kind: 'text',
-              role: 'assistant',
-              text: 'PickFu 的连接已失效，重新连接后我再继续。',
-            },
-          ],
-          kind: 'step',
-          ordinal: 1,
-          startedAt: '2026-11-10T02:00:00Z',
-          state: 'completed',
-          stepId: 't1.1',
-          turnId: 't1',
-        },
+        [
+          toolCall('call_mcp_pickfu_1', 'mcp_pickfu_get_survey', {
+            display: { kind: 'generic', summary: 'PickFu · 查看调研' },
+            error: 'PickFu 连接已失效，请重新连接',
+            input: { survey_id: 'svy_demo' },
+            outcome: 'failed',
+          }),
+          say('t1.1.f2', 'PickFu 的连接已失效，重新连接后我再继续。'),
+        ],
       ],
-      triggerPromptId: 'p_mcp_showcase_1',
-      turnId: 't1',
-    },
+    }),
   ],
 }
 
