@@ -3,6 +3,8 @@ import { useParams } from '@tanstack/react-router'
 import { Link } from '@tanstack/react-router'
 import { memo, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { maxOf } from '@/shared/api/contract-limits'
+import { zConversationRename } from '@/shared/api/generated/zod.gen'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
@@ -28,6 +30,8 @@ import {
 } from './sidebar-row-classes'
 import { SidebarRowEditor } from './sidebar-row-editor'
 import { useSidebarRowEditing } from './use-sidebar-row-editing'
+
+const MAX_TITLE_CHARS = maxOf(zConversationRename.shape.title)
 
 const UNREAD_LABEL = '有新回复'
 
@@ -86,6 +90,7 @@ export const SidebarConversationRow = memo(function SidebarConversationRow({
         failureMessage="重命名失败"
         initialValue={conversation.title}
         label={`重命名 ${conversation.title}`}
+        maxLength={MAX_TITLE_CHARS}
         onClose={close}
         onSubmit={(title) => rename.mutateAsync({ conversationId: conversation.id, title })}
       />

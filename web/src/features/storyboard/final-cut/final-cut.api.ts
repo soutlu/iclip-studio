@@ -1,6 +1,7 @@
 import { queryOptions, useInfiniteQuery, useQuery, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError, apiFetch, UserFacingError } from '@/shared/api/client'
+import { maxOf } from '@/shared/api/contract-limits'
 import type {
   DubbingIn,
   FinalCutPreviewOut,
@@ -22,6 +23,7 @@ import {
   zFinalCutTranslationsOut,
   zGenerationEnvelope,
   zLatestWholeFilmExportConversationsConversationIdWholeFilmExportsLatestGetResponse as zLatestExport,
+  zMusicIn,
   zWholeFilmExportStartedOut,
 } from '@/shared/api/generated/zod.gen'
 import { readConversationUploads } from '@/shared/api/media-upload'
@@ -387,6 +389,8 @@ export const useConversationTaskId = (conversationId: string) =>
       ).conversation.taskId,
     staleTime: Infinity,
   })
+
+export const MAX_MUSIC_PROMPT_CHARS = maxOf(zMusicIn.shape.prompt)
 
 export const submitMusic = async (body: MusicIn): Promise<GenerationJob> =>
   (

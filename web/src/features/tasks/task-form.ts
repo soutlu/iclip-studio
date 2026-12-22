@@ -1,16 +1,17 @@
+import { maxOf, minOf } from '@/shared/api/contract-limits'
+import { zTaskCreateIn, zTaskProductIn } from '@/shared/api/generated/zod.gen'
 import { mintUuid } from '@/shared/lib/uuid'
 import type { Task, TaskDraftIn } from './tasks.api'
 
-// 上限与后端 schemas.py 一致
-export const MAX_PRODUCTS = 20
-export const MAX_PRODUCT_IMAGES = 16
-export const MAX_REFERENCE_URLS = 16
-export const MAX_STYLE_NO_CHARS = 64
-export const MAX_DESCRIPTION_CHARS = 4000
-export const MAX_PLATFORM_CHARS = 60
-export const MAX_URL_CHARS = 2000
-export const MIN_DURATION_SECONDS = 3
-export const MAX_DURATION_SECONDS = 50
+export const MAX_PRODUCTS = maxOf(zTaskCreateIn.shape.products)
+export const MAX_PRODUCT_IMAGES = maxOf(zTaskProductIn.shape.imageUrls)
+export const MAX_REFERENCE_URLS = maxOf(zTaskCreateIn.shape.referenceUrls)
+export const MAX_STYLE_NO_CHARS = maxOf(zTaskProductIn.shape.styleNo)
+export const MAX_DESCRIPTION_CHARS = maxOf(zTaskCreateIn.shape.description)
+export const MAX_PLATFORM_CHARS = maxOf(zTaskCreateIn.shape.platform)
+export const MAX_URL_CHARS = maxOf(zTaskCreateIn.shape.referenceUrls.unwrap().element)
+export const MIN_DURATION_SECONDS = minOf(zTaskCreateIn.shape.durationSeconds)
+export const MAX_DURATION_SECONDS = maxOf(zTaskCreateIn.shape.durationSeconds)
 export const DEFAULT_COUNTRY = 'US'
 
 /** 「不限颜色」就是把这四个字作为颜色存下去。 */

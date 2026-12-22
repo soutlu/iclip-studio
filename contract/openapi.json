@@ -6600,6 +6600,7 @@
           "guide": {
             "anyOf": [
               {
+                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -6609,6 +6610,7 @@
             "title": "Guide"
           },
           "name": {
+            "maxLength": 50,
             "title": "Name",
             "type": "string"
           },
@@ -6724,6 +6726,7 @@
           "guide": {
             "anyOf": [
               {
+                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -6735,6 +6738,7 @@
           "name": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -9873,6 +9877,7 @@
             "type": "boolean"
           },
           "caption": {
+            "maxLength": 2200,
             "title": "Caption",
             "type": "string"
           },
@@ -12870,8 +12875,10 @@
           },
           "referenceUrls": {
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Referenceurls",
             "type": "array"
           },
@@ -13279,8 +13286,10 @@
         "properties": {
           "imageUrls": {
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Imageurls",
             "type": "array"
           }
@@ -13596,12 +13605,15 @@
           },
           "imageUrls": {
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Imageurls",
             "type": "array"
           },
           "styleNo": {
+            "maxLength": 64,
             "title": "Styleno",
             "type": "string"
           }
@@ -13763,6 +13775,7 @@
             "type": "integer"
           },
           "feedback": {
+            "maxLength": 2000,
             "title": "Feedback",
             "type": "string"
           }
@@ -13921,8 +13934,10 @@
           },
           "referenceUrls": {
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Referenceurls",
             "type": "array"
           }

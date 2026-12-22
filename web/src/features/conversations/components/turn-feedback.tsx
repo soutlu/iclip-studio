@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { maxOf } from '@/shared/api/contract-limits'
+import { zFeedbackIn } from '@/shared/api/generated/zod.gen'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import type { TranscriptTurn } from '@/shared/transcript/vendor'
@@ -19,8 +21,8 @@ const PROBLEM_TAGS: readonly { tag: ProblemTag; label: string }[] = [
   { label: '提建议', tag: 'suggestion' },
 ]
 
-const COMMENT_MAX = 500
-const ERROR_MAX = 2000
+const COMMENT_MAX = maxOf(zFeedbackIn.shape.comment)
+const ERROR_MAX = maxOf(zFeedbackIn.shape.error)
 
 type Draft = { tags: ProblemTag[]; comment: string; good: boolean }
 

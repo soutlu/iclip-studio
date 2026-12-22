@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { maxOf } from '@/shared/api/contract-limits'
+import { zPublishIn } from '@/shared/api/generated/zod.gen'
 import { Icon, type IconName } from '@/shared/icons'
 import { formatLocalDate, parseLocalDate } from '@/shared/lib/date-range'
 import { formatLocalClock } from '@/shared/lib/date-time'
@@ -29,8 +31,7 @@ import { taskNameOf, type Task, type TaskDelivery } from '../tasks.api'
 import { PlayableDeliveryThumb } from './task-delivery-videos'
 import { DateField, FIELD_BUTTON, FieldError, FieldLabel } from './task-field-controls'
 
-// 与后端的上限一致
-const MAX_CAPTION_CHARS = 2200
+const MAX_CAPTION_CHARS = maxOf(zPublishIn.shape.caption)
 const MINUTE = 60_000
 const MIN_LEAD = 15 * MINUTE
 const TOO_SOON = `请选择至少 ${MIN_LEAD / MINUTE} 分钟后的时间`

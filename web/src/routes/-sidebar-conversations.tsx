@@ -13,7 +13,6 @@ import {
   SIDEBAR_ROW_MENU_OPEN,
   SIDEBAR_ROW_TITLE_CLASS,
   SIDEBAR_ROW_TRAILING_SHOWN,
-  SidebarRowEditor,
   useSidebarRowEditing,
   useRecordOpenedConversation,
   useSetConversationMembership,
@@ -29,13 +28,14 @@ import {
 import { tasksQueryKeys, useTaskOptions } from '@/features/tasks'
 import { ApiError, errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
-import { Icon, type IconName } from '@/shared/icons'
+import type { IconName } from '@/shared/icons'
 import { groupByRecency, RECENCY_LABEL } from '@/shared/lib/recency-group'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { MenuItem, MenuRoot, MenuSeparator, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
+import { CollectionIcon, CollectionNameEditor } from './-collection-name-editor'
 import {
   SidebarVirtualList,
   type SidebarSection,
@@ -288,11 +288,10 @@ export function SidebarConversations({
       focusable: true,
       retain: true,
       render: () => (
-        <SidebarRowEditor
+        <CollectionNameEditor
           failureMessage="新建合集失败"
           initialValue=""
           label="新合集名称"
-          leading={<CollectionIcon />}
           onClose={closeCollectionDraft}
           onSubmit={async (name) => {
             createdCollectionRef.current = (await saveCollection.mutateAsync({ name })).id
@@ -761,11 +760,10 @@ function CollectionHeader({
   return (
     <div className="flex flex-col">
       {editing ? (
-        <SidebarRowEditor
+        <CollectionNameEditor
           failureMessage="重命名合集失败"
           initialValue={collection.name}
           label={`重命名 ${collection.name}`}
-          leading={<CollectionIcon />}
           onClose={close}
           onSubmit={onRename}
           trailing={<CollectionCount count={collection.conversationCount} />}
@@ -823,12 +821,6 @@ function CollectionHeader({
         </div>
       )}
     </div>
-  )
-}
-
-function CollectionIcon() {
-  return (
-    <Icon className="shrink-0 text-on-surface-variant" decorative name="collection" size="md" />
   )
 }
 

@@ -1,3 +1,5 @@
+import { maxOf, minOf } from '@/shared/api/contract-limits'
+import { zReferenceAudioCreateIn } from '@/shared/api/generated/zod.gen'
 import type { AudioKind, AudioLocale, ReferenceAudio } from '@/shared/api/reference-audios'
 import type { ReferenceAudioChange, ReferenceAudioDraft } from './reference-audios.api'
 
@@ -20,11 +22,14 @@ export type AudioFormValues = {
   sfxCategory: Trait<'sfxCategory'> | null
 }
 
-export const MAX_TITLE_CHARS = 200
-export const MAX_TEXT_CHARS = 2000
-export const MAX_SCENARIOS = 2
-export const BPM_MIN = 20
-export const BPM_MAX = 300
+const FIELDS = zReferenceAudioCreateIn.shape
+
+export const MAX_TITLE_CHARS = maxOf(FIELDS.title)
+/** 描述与台词的字数上限相同。 */
+export const MAX_TEXT_CHARS = maxOf(FIELDS.description)
+export const MAX_SCENARIOS = maxOf(FIELDS.scenarios)
+export const BPM_MIN = minOf(FIELDS.bpm)
+export const BPM_MAX = maxOf(FIELDS.bpm)
 
 export const emptyAudioForm = (kind: AudioKind): AudioFormValues => ({
   kind,

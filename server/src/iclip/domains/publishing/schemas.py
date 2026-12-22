@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from iclip.common.time import UtcDatetime
 from iclip.domains.publishing.buffer import BufferChannel
-from iclip.domains.publishing.models import MetricValues, PublicationStatus
+from iclip.domains.publishing.models import MAX_CAPTION_CHARS, MetricValues, PublicationStatus
 from iclip.domains.publishing.service import PublicationView
 
 
@@ -80,7 +80,8 @@ class PublishIn(CamelModel):
 
     delivery_id: uuid.UUID
     channel_id: str
-    caption: str
+    # 上限由发布服务检查，这里只写进合同，供前端读取
+    caption: Annotated[str, Field(json_schema_extra={"maxLength": MAX_CAPTION_CHARS})]
     ai_generated: bool
     scheduled_at: UtcDatetime | None = None
 

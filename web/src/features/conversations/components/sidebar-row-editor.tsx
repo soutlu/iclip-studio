@@ -4,11 +4,10 @@ import { cn } from '@/shared/lib/utils'
 import { toast } from '@/shared/ui/toast'
 import { SIDEBAR_ROW_BOX } from './sidebar-row-classes'
 
-const MAX_NAME_CHARS = 200
-
 type SidebarRowEditorProps = {
   label: string
   initialValue: string
+  maxLength: number
   placeholder?: string
   leading?: ReactNode
   trailing?: ReactNode
@@ -21,6 +20,7 @@ type SidebarRowEditorProps = {
 export function SidebarRowEditor({
   label,
   initialValue,
+  maxLength,
   placeholder,
   leading,
   trailing,
@@ -90,7 +90,7 @@ export function SidebarRowEditor({
           aria-label={label}
           className="sidebar-row-input h-5 min-w-0 flex-1 bg-transparent p-0 ui-focus-no-halo placeholder:text-on-surface-faint"
           defaultValue={initialValue}
-          maxLength={MAX_NAME_CHARS}
+          maxLength={maxLength}
           onBlur={(event) => void submit(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

@@ -11,10 +11,9 @@ import {
 } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/field'
 import { toast } from '@/shared/ui/toast'
-import { useSaveCollection, type Collection } from '../collections.api'
+import { MAX_COLLECTION_NAME_CHARS, useSaveCollection, type Collection } from '../collections.api'
 
-const MAX_NAME_CHARS = 200
-const COUNT_HINT_FROM = MAX_NAME_CHARS - 20
+const COUNT_HINT_FROM = MAX_COLLECTION_NAME_CHARS - 20
 
 type CollectionFormDialogProps = {
   initialName?: string
@@ -89,7 +88,7 @@ function CollectionForm({
         <Input
           aria-label="合集名称"
           className="h-(--control-height-sm) rounded-sm"
-          maxLength={MAX_NAME_CHARS}
+          maxLength={MAX_COLLECTION_NAME_CHARS}
           disabled={saveMutation.isPending}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -103,10 +102,10 @@ function CollectionForm({
           <span
             className={cn(
               'self-end text-caption',
-              name.length >= MAX_NAME_CHARS ? 'text-error' : 'text-on-surface-variant',
+              name.length >= MAX_COLLECTION_NAME_CHARS ? 'text-error' : 'text-on-surface-variant',
             )}
           >
-            {name.length}/{MAX_NAME_CHARS}
+            {name.length}/{MAX_COLLECTION_NAME_CHARS}
           </span>
         )}
       </DialogBody>

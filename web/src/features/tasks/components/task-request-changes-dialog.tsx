@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { maxOf } from '@/shared/api/contract-limits'
+import { zTaskRequestChangesIn } from '@/shared/api/generated/zod.gen'
 import { Button } from '@/shared/ui/button'
 import {
   DialogBody,
@@ -15,8 +17,7 @@ import { useRequestTaskChanges, type Task, type TaskDelivery } from '../tasks.ap
 import { TaskDialogContext } from './task-dialog-context'
 import { FieldError, FieldLabel } from './task-field-controls'
 
-// 与后端的上限一致
-const MAX_FEEDBACK_CHARS = 2000
+const MAX_FEEDBACK_CHARS = maxOf(zTaskRequestChangesIn.shape.feedback)
 
 type TaskRequestChangesDialogProps = {
   task: Task
