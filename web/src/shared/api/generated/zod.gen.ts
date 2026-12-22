@@ -1964,9 +1964,7 @@ export const zMetricFiltersIn = z.object({
   minClicks: z.int().gte(0).nullish(),
   minImpressions: z.int().gte(0).nullish(),
   minOrders: z.int().gte(0).nullish(),
-  minRevenue: z
-    .union([z.number().gte(0), z.string().regex(/^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$/)])
-    .nullish(),
+  minRevenue: z.union([z.number().gte(0), z.string()]).nullish(),
   minViews: z.int().gte(0).nullish(),
 })
 
