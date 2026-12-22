@@ -19,7 +19,6 @@ from agent_runtime.harness.jobs import JobQueue, JobRow
 from agent_runtime.harness.skills import skill_display_table
 from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
 from agent_runtime.harness.transcript.runner import ConversationRunner
-from agent_runtime.harness.transcript.store import TranscriptStore
 from agent_runtime.plugins.workspace.scope import workspace_namespace
 from agent_runtime.run_deps import AgentRunDeps
 from agent_runtime.transcript.display import (
@@ -29,14 +28,10 @@ from agent_runtime.transcript.display import (
     ToolDisplayEntry,
     ToolDisplayRegistry,
 )
-from agent_runtime.transcript.ops import (
-    MAIN_AGENT_ID,
-    TextContent,
-    TextFrame,
-    ToolFrame,
-    TranscriptTask,
-)
-from agent_runtime.transcript.wire import TranscriptPage
+from agent_runtime.transcript.legacy.ops import TextFrame, ToolFrame, TranscriptTask
+from agent_runtime.transcript.legacy.wire import TranscriptPage
+from agent_runtime.transcript.prompts import TextContent
+from agent_runtime.transcript.turns import MAIN_AGENT_ID
 from iclip_video.video_breakdown.capability import VideoBreakdown
 from iclip_video.video_breakdown.ports import FailedBreakdown
 from pydantic_ai import Tool
@@ -70,6 +65,7 @@ from tests.helpers.runtime import (
     tool_cards,
 )
 from tests.helpers.transcript import (
+    RecordingLive,
     check_golden,
     cold_page,
     comparable,
@@ -133,7 +129,7 @@ def read_tool() -> Tool[Any]:
 
 
 async def both_pages(
-    store: TranscriptStore,
+    recorded: RecordingLive,
     step_store: PgStepStore,
     queue: JobQueue,
     runner: ConversationRunner,
@@ -141,7 +137,7 @@ async def both_pages(
     agent_id: str = MAIN_AGENT_ID,
 ) -> tuple[TranscriptPage, TranscriptPage]:
     live = await live_page(
-        store,
+        recorded,
         conversation_id,
         agent_id,
         queue=queue,
@@ -286,11 +282,11 @@ class FailingBreakdowns:
 
 
 async def test_a_tool_call_then_a_reply_make_two_steps(engine: AsyncEngine) -> None:
-    store = TranscriptStore()
+    recorded = RecordingLive()
     runner, step_store, queue = build_runner(
         engine,
         reads_then_says("brief.md", "读完了，开拆。"),
-        store=store,
+        live=recorded,
         tools=[read_tool()],
         display=DISPLAYS,
         context_limits={},
@@ -300,7 +296,7 @@ async def test_a_tool_call_then_a_reply_make_two_steps(engine: AsyncEngine) -> N
     await submit_text(runner, queue, conversation_id, "先看简报再拆")
     await drained(queue, conversation_id)
     await runner.shutdown()
-    live, cold = await both_pages(store, step_store, queue, runner, conversation_id)
+    live, cold = await both_pages(recorded, step_store, queue, runner, conversation_id)
 
     assert [step.step_id for step in live.items[0].steps] == ["t1.1", "t1.2"]
     card = frames_of(live, "t1", "t1.1")[0]
@@ -311,20 +307,19 @@ async def test_a_tool_call_then_a_reply_make_two_steps(engine: AsyncEngine) -> N
         FileIoDisplay(operation="read", path="brief.md"),
     )
     assert card.metadata == {"path": "brief.md", "lines": 2}
-    check_golden(
-        "tool-turn", {"ws": normalize(ws_frames(store, conversation_id)), "rest": comparable(cold)}
-    )
+    sample = {"ws": normalize(ws_frames(recorded, conversation_id)), "rest": comparable(cold)}
+    check_golden("tool-turn", sample)
 
 
 async def test_a_background_breakdown_lets_the_model_write_first_and_settles_later(
     engine: AsyncEngine,
 ) -> None:
     ended, release = asyncio.Event(), asyncio.Event()
-    store = TranscriptStore()
+    recorded = RecordingLive()
     runner, step_store, queue = build_runner(
         engine,
         waits_for_breakdown(ended, write=True),
-        store=store,
+        live=recorded,
         tools=[slow_breakdown(release), sequential_write()],
         capabilities=[BackgroundTools()],
         display=DISPLAYS,
@@ -337,7 +332,7 @@ async def test_a_background_breakdown_lets_the_model_write_first_and_settles_lat
     release.set()
     await drained(queue, conversation_id)
     await runner.shutdown()
-    live, cold = await both_pages(store, step_store, queue, runner, conversation_id)
+    live, cold = await both_pages(recorded, step_store, queue, runner, conversation_id)
 
     assert [step.step_id for step in live.items[0].steps] == ["t1.1", "t1.2", "t1.3"]
     messages = await _history(step_store, conversation_id)
@@ -368,7 +363,7 @@ async def test_a_background_breakdown_lets_the_model_write_first_and_settles_lat
     delivered = next(index for index, message in enumerate(messages) if _outcomes([message]))
     assert written < delivered
 
-    sample = {"ws": normalize(ws_frames(store, conversation_id)), "rest": comparable(cold)}
+    sample = {"ws": normalize(ws_frames(recorded, conversation_id)), "rest": comparable(cold)}
     rest = sample["rest"]
     frames = [frame for turn in rest["items"] for step in turn["steps"] for frame in step["frames"]]
     assert [frame["taskId"] for frame in frames if "taskId" in frame] == [BREAKDOWN_CALL]
@@ -407,11 +402,11 @@ async def test_a_retryable_breakdown_failure_reaches_the_model_and_errors_the_ca
             user_id=row.owner_user_id, conversation_id=row.conversation_id, user_name="logan"
         )
 
-    store = TranscriptStore()
+    recorded = RecordingLive()
     runner, step_store, queue = build_runner(
         engine,
         FunctionModel(stream_function=stream),
-        store=store,
+        live=recorded,
         capabilities=[capability, BackgroundTools()],
         deps_for=deps_for,
         display=DISPLAYS,
@@ -422,7 +417,7 @@ async def test_a_retryable_breakdown_failure_reaches_the_model_and_errors_the_ca
     await submit_text(runner, queue, conversation_id, "拆一下这条视频")
     await drained(queue, conversation_id)
     await runner.shutdown()
-    live, _cold = await both_pages(store, step_store, queue, runner, conversation_id)
+    live, _cold = await both_pages(recorded, step_store, queue, runner, conversation_id)
 
     messages = await _history(step_store, conversation_id)
     assert [(item.tool_call_id, item.state, item.text) for item in _outcomes(messages)] == [
@@ -444,14 +439,14 @@ async def test_a_retryable_breakdown_failure_reaches_the_model_and_errors_the_ca
 
 
 async def test_a_delegation_becomes_its_own_stream(engine: AsyncEngine) -> None:
-    store = TranscriptStore()
+    recorded = RecordingLive()
     writer = says("S3-1 特写；S3-2 中景；S3-3 全景")
     step_store = PgStepStore(engine)
     agent = delegating_agent(
         parent=delegates((WRITER, TASK)),
         children={WRITER: writer},
         step_store=step_store,
-        live=store,
+        live=recorded,
         media=PgMediaStore(engine),
         display=DISPLAYS,
     )
@@ -459,7 +454,7 @@ async def test_a_delegation_becomes_its_own_stream(engine: AsyncEngine) -> None:
         engine,
         agents={AGENT_ID: agent},
         step_store=step_store,
-        store=store,
+        live=recorded,
         display=DISPLAYS,
         context_limits={},
     )
@@ -468,7 +463,7 @@ async def test_a_delegation_becomes_its_own_stream(engine: AsyncEngine) -> None:
     prompt_id = await submit_text(runner, queue, conversation_id, "给这条视频做分镜")
     await drained(queue, conversation_id)
     await runner.shutdown()
-    live, cold = await both_pages(store, step_store, queue, runner, conversation_id)
+    live, cold = await both_pages(recorded, step_store, queue, runner, conversation_id)
 
     card = frames_of(live, "t1", "t1.1")[0]
     assert isinstance(card, ToolFrame)
@@ -484,7 +479,7 @@ async def test_a_delegation_becomes_its_own_stream(engine: AsyncEngine) -> None:
     ]
     assert live.tasks[0].ended_at is not None
     child_live = await live_page(
-        store,
+        recorded,
         conversation_id,
         child_id,
         queue=queue,

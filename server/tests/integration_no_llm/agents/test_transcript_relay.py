@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from agent_runtime.harness.transcript.store import TranscriptStore
+from agent_runtime.harness.transcript.live import LiveConversations
 from agent_runtime.plugins.base import PluginHost, PluginRegistry
 from agent_runtime.transcript.wire import Envelope
 from fastapi import FastAPI
@@ -154,9 +154,9 @@ def _ack(ws: Any, frame_id: str) -> dict[str, Any]:
     raise AssertionError(f"没等到 {frame_id} 的回执")
 
 
-def _wait_released(store: TranscriptStore, conversation_id: str) -> None:
+def _wait_released(live: LiveConversations, conversation_id: str) -> None:
     for _ in range(100):
-        if not store.holds(conversation_id):
+        if not live.pinned(conversation_id):
             return
         threading.Event().wait(0.02)
     raise AssertionError("运行时那边的实时状态没放开")
@@ -363,7 +363,7 @@ def test_a_dropped_transcript_upstream_closes_the_browser_with_1001_and_releases
         return frame
 
     monkeypatch.setattr(TranscriptChannel, "receive", flaky)
-    store: TranscriptStore = ws_agent_app.state.transcript_store
+    live: LiveConversations = ws_agent_app.state.live_conversations
     with TestClient(ws_agent_app) as tc:
         sign_in(tc, pg_url)
         conversation_id = open_conversation(tc)
@@ -371,11 +371,11 @@ def test_a_dropped_transcript_upstream_closes_the_browser_with_1001_and_releases
             assert ws.receive_json()["type"] == "server_hello"
             subscribe(ws, conversation_id, frame_id="s1")
             until(ws, "transcript.reset")
-            assert store.holds(conversation_id)
+            assert live.pinned(conversation_id)
             dropping.set()
             subscribe(ws, conversation_id, frame_id="s2")
             assert _closed_with(ws) == 1001
-        _wait_released(store, conversation_id)
+        _wait_released(live, conversation_id)
 
 
 def test_dropped_event_stream_closes_existing_and_mid_outage_browsers_then_reconnects(
@@ -468,7 +468,7 @@ def test_an_overflowed_connection_ends_even_with_a_local_ack_pending(
 
     monkeypatch.setattr(LiveConnections, "add", recording_add)
     monkeypatch.setattr(ConversationService, "agent_of", held_agent_of)
-    store: TranscriptStore = ws_agent_app.state.transcript_store
+    live: LiveConversations = ws_agent_app.state.live_conversations
 
     def offer(times: int) -> None:
         [connection] = connections
@@ -482,7 +482,7 @@ def test_an_overflowed_connection_ends_even_with_a_local_ack_pending(
             assert ws.receive_json()["type"] == "server_hello"
             subscribe(ws, conversation_id, frame_id="s1")
             _ack(ws, "s1")
-            assert store.holds(conversation_id)
+            assert live.pinned(conversation_id)
             subscribe(ws, blocked, frame_id="held")
             try:
                 assert looking_up.wait(10), "读循环没有去核可见性"
@@ -492,7 +492,7 @@ def test_an_overflowed_connection_ends_even_with_a_local_ack_pending(
                 tc.portal.call(offer, MAX_EVENT_BUFFER)
             finally:
                 released.set()
-            _wait_released(store, conversation_id)
+            _wait_released(live, conversation_id)
 
 
 async def _seed_film(pg_url: str, namespace: str) -> None:

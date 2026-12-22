@@ -14,11 +14,12 @@ import pytest
 from agent_runtime.file_store.store import FileSpace
 from agent_runtime.harness.media import media_tag
 from agent_runtime.harness.transcript.from_messages import turns_from_messages
+from agent_runtime.harness.transcript.live import LiveConversations
 from agent_runtime.harness.transcript.projector import TranscriptEventStream
-from agent_runtime.harness.transcript.store import TranscriptStore
 from agent_runtime.plugins.workspace.scope import workspace_namespace
 from agent_runtime.run_deps import AgentRunDeps
-from agent_runtime.transcript.ops import MAIN_AGENT_ID, TextContent, ToolFrame
+from agent_runtime.transcript.prompts import TextContent
+from agent_runtime.transcript.turns import MAIN_AGENT_ID, ToolCall
 from iclip_video.shot_video.capability import GenerationPolicy
 from iclip_video.shot_video.ports import (
     AnchorSheets,
@@ -312,7 +313,7 @@ async def test_processing_failure_is_an_error_in_real_agent_live_and_history(
 
     run_id = "anchor-failed-run"
     prompt = "请生成设定图。"
-    store = TranscriptStore()
+    conversations = LiveConversations()
     projector = TranscriptEventStream(
         media=FileMediaStore(tmp_path), run_id=run_id, content=(TextContent(text=prompt),)
     )
@@ -328,19 +329,19 @@ async def test_processing_failure_is_an_error_in_real_agent_live_and_history(
             prompt, deps=make_context().deps, run_id=run_id
         ) as events:
             async for batch in projector.transform_stream(events):
-                store.append("thread-1", MAIN_AGENT_ID, batch)
+                conversations.append("thread-1", MAIN_AGENT_ID, batch)
             result = events.result
 
     assert result is not None and result.output == "本次设定图没有完成。"
     assert len(received) == 1 and received[0].outcome == "failed"
     told = received[0].content
     assert isinstance(told, str) and told and secret_detail not in told
-    live = store.subscribe_view("thread-1", MAIN_AGENT_ID).live_turns
+    live = conversations.agent("thread-1", MAIN_AGENT_ID).turns
     history = turns_from_messages(result.all_messages(), turn_states={run_id: "completed"})
     for turns in (live, history):
-        assert len(turns) == 1 and turns[0].state == "completed"
-        cards = [f for step in turns[0].steps for f in step.frames if isinstance(f, ToolFrame)]
-        assert len(cards) == 1 and cards[0].state == "error" and cards[0].output == told
+        assert len(turns) == 1 and turns[0].outcome == "completed"
+        calls = [item for item in turns[0].items if isinstance(item, ToolCall)]
+        assert len(calls) == 1 and calls[0].outcome == "failed" and calls[0].output == told
         assert secret_detail not in turns[0].model_dump_json()
         assert str(generations.job_ids[0]) not in turns[0].model_dump_json()
 
