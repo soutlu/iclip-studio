@@ -54,6 +54,7 @@ AGENT_RUNTIME_TABLES = (
     "agent_runtime.events",
     "agent_runtime.snapshots",
     "agent_runtime.snapshot_messages",
+    "agent_runtime.snapshot_instructions",
     "agent_runtime.snapshot_idempotency_keys",
     "agent_runtime.conversation_heads",
     "agent_runtime.tool_effects",
