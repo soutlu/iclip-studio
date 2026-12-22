@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './login'
+import { expectStage, openScope, panelOf, rowOf, versionsOf } from './tasks'
 
 const STYLE_NO = 'SDLS26012W'
 const DELIVERY_URL = 'https://drive.example.com/e2e-delivery'
@@ -11,29 +12,12 @@ const DEMO_V1_URL = 'https://drive.example.com/deliveries/10004/v1'
 // 演示数据里的 #10009：测试用户下单、治理者制作，已验收、投放 TikTok，还没发布
 const UNPUBLISHED_NUMBER = '10009'
 
-/** 列表里的一行，点它在原位展开或收起这张单的面板。 */
-const rowOf = (page: Page, number: string) =>
-  page
-    .getByRole('list', { name: '需求单' })
-    .getByRole('button', { name: new RegExp(`^#${number} `) })
-
-/** 展开的那张单的面板，同时只有一张。 */
-const panelOf = (page: Page) => page.getByRole('region', { name: '需求详情' })
-
-/** 状态写在行上，是行名字的最后一段。 */
-const expectStage = (page: Page, number: string, stage: string, options?: { timeout: number }) =>
-  expect(rowOf(page, number)).toHaveAccessibleName(new RegExp(` ${stage}$`), options)
-
 /** 面板头部的人员一行：下单人，有制作人时后面接制作人。 */
 const peopleOf = (page: Page) => panelOf(page).getByText('下单人', { exact: true }).locator('..')
 
 /** 还没有交付时右栏的处理记录，逐条是人、动作和时刻，从旧到新。 */
 const eventsOf = (page: Page) =>
   panelOf(page).getByRole('list', { name: '处理记录' }).getByRole('listitem')
-
-/** 交付时间线里逐版的条目，从旧到新。 */
-const versionsOf = (page: Page) =>
-  panelOf(page).getByRole('list', { name: '交付时间线' }).getByRole('listitem')
 
 /** 「处理记录」弹窗里完整的记录，逐条是时刻、人和动作，从旧到新；看完关掉。 */
 const expectRecords = async (page: Page, expected: RegExp[]) => {
@@ -42,17 +26,6 @@ const expectRecords = async (page: Page, expected: RegExp[]) => {
   await expect(dialog.getByRole('listitem')).toHaveText(expected)
   await dialog.getByRole('button', { name: '关闭' }).click()
   await expect(dialog).toBeHidden()
-}
-
-const openScope = async (page: Page, scope: string) => {
-  await page
-    .getByRole('tablist', { name: '需求单范围' })
-    .getByRole('tab', { name: new RegExp(`^${scope}`) })
-    .click()
-  await expect(page.getByRole('tab', { name: new RegExp(`^${scope}`) })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
 }
 
 /** 走界面退出再登录另一个账号；桩数据在页面内存里，不整页刷新就还在。 */

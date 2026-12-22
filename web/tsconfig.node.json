@@ -26,6 +26,7 @@
     "vitest.config.ts",
     "playwright.config.ts",
     "playwright.mcp-apps.config.ts",
+    "playwright.full-stack.config.ts",
     "vite",
     "e2e"
   ]

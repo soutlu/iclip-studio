@@ -9,10 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from agent_runtime.migrations.runner import upgrade as upgrade_runtime
 from agent_runtime.plugins.base import PluginBinder, PluginRegistry
-from alembic import command
-from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pydantic_ai import models as pydantic_ai_models
@@ -39,6 +36,7 @@ from tests.helpers.pg import (
     connected,
     drop_worker_database,
     reset_database,
+    run_migrations,
 )
 from tests.helpers.runtime_backed import (
     RUNTIME_APP_KEY,
@@ -48,7 +46,6 @@ from tests.helpers.runtime_backed import (
     standard_plugins,
 )
 
-SERVER_DIR = Path(__file__).resolve().parents[2]
 INTEGRATION_DIR = Path(__file__).resolve().parent
 MAX_LOCAL_FILES = 3
 
@@ -94,14 +91,6 @@ def _offline_media_checks(monkeypatch: pytest.MonkeyPatch) -> None:
 TEST_SECRET = "test-secret-0123456789-0123456789-xyz"
 
 
-def _run_migrations(url: str) -> None:
-    cfg = AlembicConfig(str(SERVER_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
-    cfg.attributes["sqlalchemy_url"] = url
-    command.upgrade(cfg, "head")
-    upgrade_runtime(url)
-
-
 @pytest.fixture(scope="session")
 def pg_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Generator[str]:
     explicit = os.environ.get("TEST_DATABASE_URL", "").strip()
@@ -118,7 +107,7 @@ def pg_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Generato
             fcntl.flock(lock_file, fcntl.LOCK_EX)
             try:
                 if not done_path.exists():
-                    _run_migrations(explicit)
+                    run_migrations(explicit)
                     done_path.write_text("ok", encoding="utf-8")
                 worker_url = clone_worker_database(explicit, worker_id)
             finally:
@@ -146,7 +135,7 @@ def pg_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Generato
 @pytest.fixture(scope="session")
 def migrated_pg(pg_url: str, worker_id: str) -> str:
     if worker_id == "master" or not os.environ.get("TEST_DATABASE_URL", "").strip():
-        _run_migrations(pg_url)
+        run_migrations(pg_url)
     return pg_url
 
 
