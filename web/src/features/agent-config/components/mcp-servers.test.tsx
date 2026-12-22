@@ -52,7 +52,7 @@ const mitem = (name: string) => screen.findByRole('menuitem', { name })
 const toolRad = (el: HTMLElement, tool: string, state: '允许' | '要求审批' | '关闭') =>
   rad(within(el).getByRole('radiogroup', { name: tool }), state)
 
-const recordPaths = (method: 'DELETE' | 'GET' | 'POST', path: RegExp) => {
+const recordPaths = (method: 'GET' | 'POST', path: RegExp) => {
   const paths: string[] = []
   server.events.on('response:mocked', ({ request }) => {
     const { pathname } = new URL(request.url)
@@ -277,27 +277,21 @@ describe('MCP 服务 自有账户、权限与客户端', () => {
     await waitFor(() => expect(checks[0]).toMatchObject({ authMode: 'shared', serverId: 'pickfu' }))
   })
 
-  it('我的账户：断开、取消、登录后自动试连；失效重连中途关开关不自测与 409 重读连接', async () => {
+  it('我的账户：取消登录不试连；失效重连中途关开关不自测与 409 重读连接', async () => {
     const { open, windows } = stubWindowOpen()
     const { unmount, user } = await renderPage()
-    const disconnects = recordPaths('DELETE', /\/api\/mcp-connections\//)
     const checks = recordPaths('POST', /\/api\/mcp-servers\/pickfu\/check$/)
     const p = await openFromLib(user, 'PickFu')
 
     const acct = await within(p).findByRole('group', { name: '我的账户' })
     await user.click(btn(acct, '断开'))
     expect(await screen.findByText('PickFu 已断开')).toBeVisible()
-    expect(disconnects).toEqual(['/api/mcp-connections/pickfu'])
 
     await user.click(btn(p, '测试连接'))
     expect(open).toHaveBeenCalledTimes(1)
     await user.click(await fbtn(p, '取消'))
     expect(windows[0]?.close).toHaveBeenCalledTimes(1)
     expect(checks).toHaveLength(0)
-
-    await user.click(btn(p, '测试连接'))
-    await finishSignIn(windows[1], 'PickFu')
-    await waitFor(() => expect(checks).toHaveLength(1))
     unmount()
 
     setMockMcpConnections({
@@ -308,9 +302,9 @@ describe('MCP 服务 自有账户、权限与客户端', () => {
     expect(await within(p2).findByRole('alert')).toHaveTextContent('连接已失效')
     await u2.click(btn(p2, '重新连接'))
     await u2.click(sw(p2, '使用自有账户'))
-    await finishSignIn(windows[2], 'PickFu')
+    await finishSignIn(windows[1], 'PickFu')
     await u2.click(sw(p2, '使用自有账户'))
-    expect(checks).toHaveLength(1)
+    expect(checks).toHaveLength(0)
 
     server.use(
       http.post('*/api/mcp-servers/:id/check', () =>

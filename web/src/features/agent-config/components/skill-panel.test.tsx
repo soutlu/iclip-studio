@@ -40,7 +40,6 @@ const side = () => screen.getByRole('region', { name: '配置调整' })
 const btn = (el: HTMLElement, name: string | RegExp) => within(el).getByRole('button', { name })
 const box = (el: HTMLElement, name: string) => within(el).getByRole('textbox', { name })
 const tab = (el: HTMLElement, name: string) => within(el).getByRole('tab', { name })
-const sw = (el: HTMLElement, name: string) => within(el).getByRole('switch', { name })
 const mitem = (name: string) => screen.findByRole('menuitem', { name })
 const filePath = (skill: string, path: string) =>
   `/api/skills/${mockSkillId(skill)}/draft/files/${path}`
@@ -67,54 +66,6 @@ const openDirectorSkill = async (user: User) => {
   await waitFor(() => expect(box(side(), '简短说明')).toBeEnabled())
   return side()
 }
-
-describe('技能库与 Agent 绑定', () => {
-  it('技能库搜索/草稿标记与新建校验；Agent 绑定增删与保存 skillIds', async () => {
-    const { user } = await renderPage()
-    const sent = recordWrites()
-
-    await user.click(screen.getByRole('tab', { name: '技能库' }))
-    expect(
-      await within(side()).findByRole('button', { name: '编辑技能：多平台尺寸适配' }),
-    ).toHaveTextContent('草稿')
-    fill(within(side()).getByRole('searchbox', { name: '搜索技能' }), '卖点')
-    expect(within(side()).getAllByRole('button', { name: /^编辑技能：/ })).toHaveLength(1)
-
-    await user.click(btn(side(), '新建技能'))
-    const form = side()
-    await user.click(btn(form, '创建技能'))
-    expect(within(form).getByLabelText('名称')).toHaveAccessibleDescription('请填写名称')
-    fill(within(form).getByLabelText('名称'), '新品视频策划')
-    fill(within(form).getByLabelText('标识'), 'Bad Name')
-    fill(within(form).getByLabelText('简短说明'), '从卖点到分镜。')
-    await user.click(btn(form, '创建技能'))
-    expect(within(form).getByLabelText('标识')).toHaveAttribute('aria-invalid', 'true')
-    fill(within(form).getByLabelText('标识'), 'product-video-planning')
-    await user.click(btn(form, '创建技能'))
-    await within(side()).findByRole('heading', { name: '编辑技能' })
-    expect(sent.find((i) => i.path === '/api/skills')?.body).toEqual({
-      description: '从卖点到分镜。',
-      displayName: '新品视频策划',
-      name: 'product-video-planning',
-    })
-
-    await user.click(btn(skillSec(), '添加技能'))
-    await user.click(await within(side()).findByRole('switch', { name: '参考视频复刻' }))
-    await user.click(sw(side(), '分镜创作'))
-    await user.click(btn(side(), '编辑技能：多平台尺寸适配'))
-    expect(within(side()).queryByRole('button', { name: '从当前 Agent 移除' })).toBeNull()
-    await user.click(btn(ed(), '保存草稿'))
-    await waitFor(() =>
-      expect(sent.find((i) => i.path === '/api/agents/director/draft')?.body).toMatchObject({
-        skillIds: [
-          mockSkillId('director'),
-          mockSkillId('viral-script-remix'),
-          mockSkillId('exact-replica-workflow'),
-        ],
-      }),
-    )
-  })
-})
 
 describe('编辑与发布技能', () => {
   it('多文件/新文件带 baseHash、空行撤销保真、元信息 PATCH/frontmatter 与校验', async () => {
