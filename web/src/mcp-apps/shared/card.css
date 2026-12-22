@@ -3,14 +3,24 @@
 @import '../../app/globals.css';
 
 @source '..';
-@source '../../shared/ui';
+@source '../../shared/ui/{button,chip,date-range-picker,dialog,field,file-drop,inline-alert,media-buffering,media-fallback,media-lightbox,popup,segmented,tag,tooltip,user-avatar,video-player}';
 @source '../../shared/icons/icon.tsx';
-@source '../../shared/deliveries';
-@source '../../features/tasks/components/task-status-tag.tsx';
+@source '../../features/tasks/components/bar-confirm.tsx';
+@source '../../features/tasks/components/delivery-versions.tsx';
+@source '../../features/tasks/components/material-group.tsx';
+@source '../../features/tasks/components/material-tile.tsx';
 @source '../../features/tasks/components/overlay-button.tsx';
 @source '../../features/tasks/components/play-mark.tsx';
+@source '../../features/tasks/components/reference-link-body.tsx';
 @source '../../features/tasks/components/reference-popup.tsx';
+@source '../../features/tasks/components/task-brief-parts.tsx';
 @source '../../features/tasks/components/task-cover.tsx';
+@source '../../features/tasks/components/task-line-parts.tsx';
+@source '../../features/tasks/components/task-record-list.tsx';
+@source '../../features/tasks/components/task-row-motion.ts';
+@source '../../features/tasks/components/task-selection-parts.tsx';
+@source '../../features/tasks/components/task-stage-mark.tsx';
+@source '../../features/tasks/components/task-step-line.tsx';
 @source '../../features/tasks/components/task-editor-body.tsx';
 @source '../../features/tasks/components/task-editor-fields.tsx';
 @source '../../features/tasks/components/task-editor-references.tsx';
@@ -20,6 +30,9 @@
 @source '../../features/tasks/components/task-style-picker.tsx';
 @source '../../features/tasks/components/task-style-tabs.tsx';
 @source '../../features/tasks/components/task-style-tile.tsx';
+
+/* 展开的行在样式文件里直接用 --radius-xl；主题变量要有工具类用到才会输出 */
+@source inline('rounded-xl');
 
 /* 卡片在宿主的 iframe 里随内容定高、自己画底：页面不撑满视口，也不铺页面底色。 */
 html,

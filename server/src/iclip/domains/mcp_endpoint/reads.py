@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 from iclip.common.errors import ValidationFailed
-from iclip.domains.identity.public import Principal
+from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.mcp_endpoint.calls import TaskIsDraft
 from iclip.domains.mcp_endpoint.tool_schemas import StatusFilter
 from iclip.domains.mcp_endpoint.tool_views import draft_style_nos
@@ -19,6 +19,7 @@ from iclip.domains.mcp_endpoint.views import (
     TaskDetailView,
     TaskListView,
     drafts_view,
+    shown_names,
     task_detail_view,
     task_list_view,
 )
@@ -29,9 +30,10 @@ from iclip.domains.tasks.public import (
     TaskFilter,
     TaskService,
     can_resolve,
+    can_take_back,
 )
 
-DisplayNames = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, str]]]
+Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
 
 _NUMBERS_WITH_CURSOR: Final = (
     "numbers 与 cursor 不能同时传：按编号查询时不传 cursor，继续翻页时不传 numbers"
@@ -51,30 +53,40 @@ class FoundDrafts:
 
 @dataclass(frozen=True, slots=True)
 class TaskListing:
-    """一页已提交的单及其分页位置（口径同 ``TaskPagePosition``）；``names`` 含调用者与各单制作人的显示名。"""
+    """``caller`` 的一页已提交的单及其分页位置（口径同 ``TaskPagePosition``）；``people`` 含调用者与各单的
+    制作人。"""
 
-    account: str
+    caller: Principal
     tasks: tuple[Task, ...]
     next_cursor: str | None
     offset: int
     previous_cursor: str | None
-    names: Mapping[uuid.UUID, str]
+    people: Mapping[uuid.UUID, UserProfile]
+
+    @property
+    def names(self) -> Mapping[uuid.UUID, str]:
+        return shown_names(self.people)
 
 
 @dataclass(frozen=True, slots=True)
 class SubmittedTask:
-    """一张已提交的单；``names`` 含下单人、制作人与各版交付人的显示名，``can_resolve`` 是调用者能否验收与
-    提修改意见：有写权限且担任这两个操作的角色。"""
+    """一张已提交的单；``people`` 含单里出现的所有人。``can_take_back`` 是调用者此刻能否撤回或删除它，
+    ``can_resolve`` 是调用者能否验收与提修改意见：有写权限且担任这两个操作的角色。"""
 
     task: Task
-    names: Mapping[uuid.UUID, str]
+    people: Mapping[uuid.UUID, UserProfile]
+    can_take_back: bool
     can_resolve: bool
+
+    @property
+    def names(self) -> Mapping[uuid.UUID, str]:
+        return shown_names(self.people)
 
 
 class TaskReads:
-    def __init__(self, tasks: TaskService, display_names: DisplayNames) -> None:
+    def __init__(self, tasks: TaskService, profiles: Profiles) -> None:
         self._tasks = tasks
-        self._display_names = display_names
+        self._profiles = profiles
 
     async def drafts(
         self, principal: Principal, numbers: Sequence[int] | None, cursor: str | None
@@ -117,9 +129,10 @@ class TaskReads:
         品牌与 CT、颜色是商品库的两路查询，同时进行。
         """
 
-        facts, colors = await asyncio.gather(
+        facts, colors, people = await asyncio.gather(
             self.live_facts(principal, found.tasks),
             self._tasks.style_colors(draft_style_nos(found.tasks)),
+            self._tasks.people(found.tasks),
         )
         view = drafts_view(
             found.tasks,
@@ -128,6 +141,7 @@ class TaskReads:
             offset=found.offset,
             previous_cursor=found.previous_cursor,
             next_cursor=found.next_cursor,
+            people=people,
             can_write=principal.has("tasks:write"),
             generated_at=datetime.now(UTC),
         )
@@ -148,25 +162,24 @@ class TaskReads:
             self._tasks.list(principal, where, cursor=cursor, limit=limit),
             self._tasks.position(principal, where, cursor=cursor, limit=limit),
         )
-        people = {principal.user_id}
-        people.update(
+        shown = {principal.user_id}
+        shown.update(
             task.producer_user_id for task in page.items if task.producer_user_id is not None
         )
-        names = await self._display_names(people)
         return TaskListing(
-            account=names[principal.user_id],
+            caller=principal,
             tasks=page.items,
             next_cursor=page.next_cursor,
             offset=position.offset,
             previous_cursor=position.previous_cursor,
-            names=names,
+            people=await self._profiles(shown),
         )
 
     def listing_view(self, listing: TaskListing) -> TaskListView:
         return task_list_view(
-            listing.account,
+            listing.caller,
             listing.tasks,
-            listing.names,
+            listing.people,
             offset=listing.offset,
             previous_cursor=listing.previous_cursor,
             next_cursor=listing.next_cursor,
@@ -179,23 +192,22 @@ class TaskReads:
         task = await self._tasks.own_by_number(principal, number)
         if task.status == "draft":
             raise TaskIsDraft(f"#{number} 是尚未提交的草稿，请使用 get_video_task_drafts 查看")
-        people = {task.creator_user_id}
-        if task.producer_user_id is not None:
-            people.add(task.producer_user_id)
-        people.update(delivery.producer_user_id for delivery in task.deliveries)
+        can_write = principal.has("tasks:write")
         return SubmittedTask(
             task=task,
-            names=await self._display_names(people),
-            can_resolve=principal.has("tasks:write") and can_resolve(task, principal.user_id),
+            people=await self._tasks.people([task]),
+            can_take_back=can_write and can_take_back(task, principal.user_id),
+            can_resolve=can_write and can_resolve(task, principal.user_id),
         )
 
     def detail_view(self, found: SubmittedTask) -> TaskDetailView:
         return task_detail_view(
             found.task,
-            found.names,
+            found.people,
+            can_take_back=found.can_take_back,
             can_resolve=found.can_resolve,
             generated_at=datetime.now(UTC),
         )
 
 
-__all__ = ["DisplayNames", "FoundDrafts", "TaskReads"]
+__all__ = ["FoundDrafts", "Profiles", "TaskReads"]

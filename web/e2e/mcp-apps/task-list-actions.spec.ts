@@ -1,11 +1,12 @@
 import { type Card, callsOf, errorResult, expect, hostLog, test, textResult } from './card-host'
-import { acceptedView, changesRequestedView, detailView } from './task-detail-views'
+import { acceptedView, changesRequestedView, confirmAccept, detailView } from './task-detail-views'
 import {
   DELIVERED,
   type ListRow,
   listResult,
   openList,
   pager,
+  rowButton,
   rowItem,
   rowOf,
 } from './task-list-views'
@@ -13,18 +14,13 @@ import {
 // 需求查询卡：在展开的行里验收或提修改意见之后
 test.use({ timezoneId: 'Asia/Shanghai' })
 
-/** 处理过的单离开列表后，列表上方的那句结果说明。 */
+/** 处理过的单离开列表后，卡片底部的那句结果说明。 */
 const resultLine = (card: Card) => card.getByRole('status').filter({ hasText: '已验收通过' })
 
 /** 展开一行，验收通过并确认。 */
 const acceptIn = async (card: Card, number: number) => {
-  const row = rowItem(card, number)
-  await row.getByRole('button', { expanded: false }).click()
-  await row.getByRole('button', { name: '验收通过' }).click()
-  await row
-    .getByRole('group', { name: '确认验收' })
-    .getByRole('button', { name: '确认验收' })
-    .click()
+  await rowButton(card, number).click()
+  await confirmAccept(card)
 }
 
 /**
@@ -75,7 +71,7 @@ test('在「待验收」下验收一张单：重新读取当前筛选，它离�
   await expect(rowItem(card, DELIVERED.number)).toHaveCount(0)
   await expect(rowItem(card, other.number)).toBeVisible()
   await expect(pager(card)).toHaveCount(0)
-  await expect(card.getByText('1 条', { exact: true })).toHaveCount(0)
+  await expect(card.getByText('1 条', { exact: true })).toBeVisible()
   const log = await hostLog(page)
   expect(log.calls).toEqual([
     { arguments: { number: 1108 }, name: 'app_get_video_task_view' },
@@ -109,7 +105,7 @@ test('第二页只剩这一张：处理完退回第一页', async ({ page }) => 
   await expect(rowItem(card, 1201)).toBeVisible()
   await expect(rowItem(card, 1202)).toBeVisible()
   await expect(pager(card)).toHaveCount(0)
-  await expect(card.getByText('2 条', { exact: true })).toHaveCount(0)
+  await expect(card.getByText('2 条', { exact: true })).toBeVisible()
   expect((await callsOf(page)).slice(-2)).toEqual([
     {
       arguments: { cursor: 'c2', limit: 2, status: 'delivered' },
@@ -171,14 +167,14 @@ test('在「全部」下提修改意见：这一行留在列表、状态跟着�
     tasks: [DELIVERED],
   })
   const row = rowItem(card, DELIVERED.number)
-  await row.getByRole('button', { expanded: false }).click()
+  await rowButton(card, DELIVERED.number).click()
   await row.getByRole('button', { name: '提修改意见' }).click()
   const form = row.getByRole('region', { name: '提修改意见' })
   await form.getByLabel('修改意见').fill('片头节奏偏慢')
   await form.getByRole('button', { name: '提交意见' }).click()
 
-  await expect(row.getByRole('button', { expanded: true })).toContainText('待修改')
-  await expect(row.getByText('等待新版交付')).toBeVisible()
+  await expect(row.getByText('待修改', { exact: true })).toBeVisible()
+  await expect(row.getByRole('note', { name: '第 2 版的修改意见' })).toContainText('片头节奏偏慢')
   await expect(card.getByText(/修改意见已提交/)).toHaveCount(0)
   expect((await callsOf(page)).map((call) => call.name)).toEqual([
     'app_get_video_task_view',

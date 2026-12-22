@@ -1,19 +1,31 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { z } from 'zod'
+import { collapseRows } from '@/features/tasks/components/task-row-motion'
 import { TASK_STAGE_LABELS } from '@/features/tasks/task-labels'
-import { Icon } from '@/shared/icons'
+import { claimedNoteOf } from '@/features/tasks/task-selection-text'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
-import { IconButton } from '@/shared/ui/button'
+import { Button, IconButton } from '@/shared/ui/button'
 import { InlineAlert } from '@/shared/ui/inline-alert'
+import { ActionBar, AskBar, BarRule, DoneBar } from '../shared/action-bar'
 import { useCardRuntime } from '../shared/card-runtime-context'
 import { CardHeader, CardNotice, CardShell, CardSurface } from '../shared/card-frame'
+import { CardTable } from '../shared/card-row'
 import { Pager } from '../shared/pager'
-import { RESOLVED_TEXT } from '../shared/task-format'
+import { resolvedTextOf } from '../shared/resolution'
 import { callCardTool } from '../shared/tool-calls'
 import { type CardSource, type ToolArgs, useCard } from '../shared/use-card'
+import { useDoneNote } from '../shared/use-done-note'
 import { type ShownPage, usePagedView } from '../shared/use-paged-view'
-import { type TaskListView, taskListViewSchema } from '../shared/views'
-import { TaskListHead, TaskListRow } from './task-list-row'
+import { useRowMotion } from '../shared/use-row-motion'
+import { type TakeBackAction, useBatchTakeBack } from '../shared/use-take-back'
+import {
+  type TaskListView,
+  type TaskRow,
+  taskDetailViewSchema,
+  taskListViewSchema,
+} from '../shared/views'
+import { pickedOf } from './row-picked'
+import { type RowDetail, TaskListRow } from './task-list-row'
 
 const STATUS_FILTERS = ['all', 'submitted', 'producing', 'delivered', 'accepted'] as const
 type StatusFilter = (typeof STATUS_FILTERS)[number]
@@ -73,7 +85,7 @@ const SOURCE: CardSource<TaskListView> = {
 type Page = ShownPage<Conditions, TaskListView>
 
 /**
- * 需求查询卡：按六种状态筛选已提交的需求单，标题旁翻页，行内展开详情与验收。
+ * 需求查询卡：按状态筛选已提交的需求单，标题旁翻页，行内展开详情与验收，勾选后批量撤回、删除。
  * 出卡调用带了游标时，照视图给的位置显示范围，也能往前翻；带了搜索词时写在标题里，可以清空。
  */
 export function TaskListCard() {
@@ -86,8 +98,7 @@ export function TaskListCard() {
   )
 }
 
-/** 刚在卡片上处理过的单：一句结果说明；处理后重新读取列表失败时 `stale` 为真。 */
-type Handled = { number: number; text: string; stale: boolean }
+type Expanded = { number: number; detail: RowDetail }
 
 function TaskListBoard({ initial, limit }: { initial: Page; limit: number | undefined }) {
   const { app } = useCardRuntime()
@@ -102,62 +113,130 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
     initial,
     sizeOf: (view) => view.tasks.length,
   })
+  const { query, status } = page.query
+  const { next_cursor: next, offset, previous_cursor: previous, tasks } = page.view
   const [failure, setFailure] = useState<string | null>(null)
-  const [handled, setHandled] = useState<Handled | null>(null)
-  const [expanded, setExpanded] = useState<number | null>(null)
+  // 处理成功、但重新读取列表失败时留着的结果，读到之后去掉
+  const [stale, setStale] = useState<string | null>(null)
+  const done = useDoneNote()
+  const [checked, setChecked] = useState<readonly number[]>([])
+  const [expanded, setExpanded] = useState<Expanded | null>(null)
+  const [opening, setOpening] = useState<number | null>(null)
+  const openingRef = useRef<number | null>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const captureRows = useRowMotion(listRef, String(expanded?.number ?? ''))
 
-  /**
-   * 切换筛选、翻页或清空搜索：成功后收起展开的行，失败时显示那句话、查询条件不变；上一次处理的结果说明不再
-   * 留着。
-   */
+  const free = tasks.filter((task) => task.take_back === 'free')
+  const picked = free.filter((task) => checked.includes(task.number)).map(pickedOf)
+
+  const show = (row: Expanded | null) => {
+    captureRows()
+    setExpanded(row)
+  }
+
+  /** 详情读到之后才展开，展开的就是完整的内容；读取中又点了别的行时只认最后一次。 */
+  const toggle = async (number: number) => {
+    const closing = expanded?.number === number || opening === number
+    openingRef.current = closing ? null : number
+    setOpening(openingRef.current)
+    if (closing) {
+      if (expanded?.number === number) show(null)
+      return
+    }
+    const loaded = await callCardTool(
+      app,
+      'app_get_video_task_view',
+      { number },
+      taskDetailViewSchema,
+    )
+    if (openingRef.current !== number) return
+    openingRef.current = null
+    setOpening(null)
+    show({ detail: loaded.ok ? { view: loaded.data } : { failure: loaded.message }, number })
+  }
+
+  const collapse = () => {
+    openingRef.current = null
+    setOpening(null)
+    setExpanded(null)
+  }
+
+  /** 切换筛选、翻页或清空搜索：成功后收起展开的行、清空勾选，失败时显示那句话、查询条件不变。 */
   const go = async (conditions: Conditions, cursor: string | null) => {
     setFailure(null)
-    setHandled(null)
+    setStale(null)
     const loaded = await load(conditions, cursor)
-    if (loaded.kind === 'done') setExpanded(null)
+    if (loaded.kind === 'done') {
+      collapse()
+      setChecked([])
+    }
     if (loaded.kind === 'failed') setFailure(loaded.message)
   }
 
-  /**
-   * 验收或提修改意见成功后按当前筛选与当前页重新读取，已不在本页的展开行收起；读取失败时保留结果说明并给出
-   * 重新读取的入口。
-   */
-  const reread = async (number: number, text: string) => {
+  /** 按当前筛选与当前页重新读取，已不在本页的展开行收起。 */
+  const reread = async () => {
     setFailure(null)
-    setHandled({ number, stale: false, text })
     const loaded = await reload()
-    if (loaded.kind === 'failed') setHandled({ number, stale: true, text })
     if (loaded.kind === 'done') {
       const shown = loaded.page.view.tasks
-      setExpanded((open) => (shown.some((task) => task.number === open) ? open : null))
+      setExpanded((open) =>
+        open !== null && shown.some((task) => task.number === open.number) ? open : null,
+      )
     }
+    return loaded
   }
 
-  const { query, status } = page.query
-  const { next_cursor: next, offset, previous_cursor: previous, tasks } = page.view
-  // 处理过的单离开了本页才写结果说明；还在本页时行上与展开的详情已经说明了
-  const outcome =
-    handled === null
-      ? null
-      : handled.stale
-        ? 'stale'
-        : tasks.some((task) => task.number === handled.number)
-          ? null
-          : 'left'
+  /** 处理成功之后重新读取：`worthNoting` 按新的一页定底部要不要写一句结果，没读到时结果留在上面。 */
+  const settle = async (text: string, worthNoting: (shown: readonly TaskRow[]) => boolean) => {
+    const loaded = await reread()
+    setStale(loaded.kind === 'failed' ? text : null)
+    if (loaded.kind === 'done' && worthNoting(loaded.page.view.tasks)) done.show(text)
+  }
+
+  const takenBack = async (action: TakeBackAction, numbers: readonly number[]) => {
+    await collapseRows(listRef.current, numbers.map(String))
+    setChecked((current) => current.filter((number) => !numbers.includes(number)))
+    await settle(
+      action === 'withdraw' ? `已撤回 ${numbers.length} 条到草稿箱` : `已删除 ${numbers.length} 条`,
+      () => true,
+    )
+  }
+
+  const takeBack = useBatchTakeBack({
+    onDone: (action, batch) =>
+      takenBack(
+        action,
+        batch.map(({ number }) => number),
+      ),
+    onRefused: async () => {
+      const loaded = await reread()
+      const shown = loaded.kind === 'done' ? loaded.page.view.tasks : []
+      return new Set(shown.flatMap((task) => (task.take_back === 'locked' ? [task.number] : [])))
+    },
+    onUnsure: async (message) => {
+      const loaded = await reread()
+      setFailure(loaded.kind === 'done' ? '没有收到处理结果，已按最新状态显示' : message)
+    },
+  })
+
+  const only = offset === 0 && next === null
   return (
     <CardSurface label="我的需求">
       <CardHeader
+        count={only && tasks.length > 0 ? `${tasks.length} 条` : undefined}
         meta={
-          <Pager
-            count={tasks.length}
-            disabled={loading}
-            hasNext={next !== null}
-            offset={offset}
-            onNext={() => {
-              if (next !== null) void go(page.query, next)
-            }}
-            onPrevious={() => void go(page.query, previous)}
-          />
+          only ? undefined : (
+            <Pager
+              count={tasks.length}
+              disabled={loading || takeBack.pending}
+              hasNext={next !== null}
+              offset={offset}
+              onNext={() => {
+                if (next !== null) void go(page.query, next)
+              }}
+              onPrevious={() => void go(page.query, previous)}
+            />
+          )
         }
         title={
           query === null ? (
@@ -176,7 +255,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
         titleAction={
           query === null ? undefined : (
             <IconButton
-              disabled={loading}
+              disabled={loading || takeBack.pending}
               label="清空搜索"
               name="close"
               onClick={() => void go({ query: null, status }, null)}
@@ -189,9 +268,9 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
           aria-label="按状态筛选"
           className="@max-2xl:w-full"
           onValueChange={(value) => {
-            const picked = STATUS_FILTERS.find((each) => each === value)
-            if (picked === undefined || loading) return
-            void go({ query, status: picked }, null)
+            const next = STATUS_FILTERS.find((each) => each === value)
+            if (next === undefined || loading || takeBack.pending) return
+            void go({ query, status: next }, null)
           }}
           type="single"
           value={status}
@@ -209,48 +288,106 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
           ))}
         </ChipGroup>
       </CardHeader>
-      {failure === null && outcome === null ? null : (
+      {failure === null && stale === null ? null : (
         <div className="flex flex-col gap-2 border-b border-hairline px-4 py-2.5 @lg:px-5">
           {failure === null ? null : <InlineAlert message={failure} />}
-          {handled === null ? null : outcome === 'stale' ? (
+          {stale === null ? null : (
             <InlineAlert
-              action={{
-                label: '重新读取',
-                onClick: () => void reread(handled.number, handled.text),
-              }}
-              message={`${handled.text}，列表暂时没有更新`}
+              action={{ label: '重新读取', onClick: () => void settle(stale, () => true) }}
+              message={`${stale}，列表暂时没有更新`}
             />
-          ) : outcome === 'left' ? (
-            <p
-              className="flex items-center gap-1.5 text-body-sm text-on-surface-variant"
-              role="status"
-            >
-              <Icon decorative name="check" size="sm" />
-              {handled.text}
-            </p>
-          ) : null}
+          )}
         </div>
       )}
       {tasks.length === 0 ? (
         <CardNotice>没有符合条件的需求单</CardNotice>
       ) : (
-        <div aria-busy={loading}>
-          <TaskListHead />
-          <ul aria-label="需求单列表" className="flex flex-col">
-            {tasks.map((row) => (
+        <CardTable
+          busy={loading}
+          label="需求单列表"
+          lead
+          listRef={listRef}
+          moment="状态"
+          subject="需求"
+        >
+          {tasks.map((row) => {
+            const { number } = row
+            return (
               <TaskListRow
-                expanded={expanded === row.number}
-                key={row.number}
-                onResolved={(resolution) =>
-                  void reread(row.number, `#${row.number} ${RESOLVED_TEXT[resolution]}`)
+                detail={expanded?.number === number ? expanded.detail : null}
+                key={number}
+                onPick={(on) =>
+                  setChecked(on ? [...checked, number] : checked.filter((each) => each !== number))
                 }
-                onToggle={() => setExpanded((open) => (open === row.number ? null : row.number))}
+                onRefreshed={(view) =>
+                  setExpanded((open) =>
+                    open?.number === number ? { detail: { view }, number } : open,
+                  )
+                }
+                onResolved={(resolution) =>
+                  // 还在本页时行上与展开的详情已经说明了，离开了本页才写结果
+                  void settle(
+                    resolvedTextOf(number, resolution),
+                    (shown) => !shown.some((task) => task.number === number),
+                  )
+                }
+                onTakenBack={(action) => void takenBack(action, [number])}
+                onToggle={() => void toggle(number)}
+                opening={opening === number}
+                pickLocked={takeBack.asking !== null}
+                picked={checked.includes(number) && row.take_back === 'free'}
                 row={row}
               />
-            ))}
-          </ul>
-        </div>
+            )
+          })}
+        </CardTable>
       )}
+      {takeBack.asking !== null ? (
+        <AskBar drafts={false} takeBack={takeBack} />
+      ) : picked.length > 0 ? (
+        <ActionBar
+          buttons={
+            <>
+              {picked.length === free.length ? null : (
+                <Button
+                  className="px-3"
+                  onClick={() => setChecked(free.map((task) => task.number))}
+                  size="md"
+                  variant="ghost"
+                >
+                  全选
+                </Button>
+              )}
+              <Button
+                className="bg-state-active"
+                disabled={loading}
+                leadingIcon="undo"
+                onClick={() => takeBack.ask('withdraw', picked)}
+                size="md"
+                variant="ghost"
+              >
+                撤回
+              </Button>
+              <Button
+                disabled={loading}
+                leadingIcon="delete"
+                onClick={() => takeBack.ask('delete', picked)}
+                size="md"
+                variant="ghost"
+              >
+                删除
+              </Button>
+              <BarRule />
+              <IconButton label="清空选择" name="close" onClick={() => setChecked([])} size="md" />
+            </>
+          }
+          note={claimedNoteOf(picked)}
+          tasks={picked}
+          title={`已选 ${picked.length} 条`}
+        />
+      ) : done.text !== null ? (
+        <DoneBar text={done.text} />
+      ) : null}
     </CardSurface>
   )
 }

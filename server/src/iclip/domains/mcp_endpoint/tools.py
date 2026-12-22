@@ -14,7 +14,7 @@ from iclip.common.colors import color_key
 from iclip.common.errors import ValidationFailed
 from iclip.domains.mcp_endpoint.app_tools import register_app_tools
 from iclip.domains.mcp_endpoint.calls import Caller, answer, success
-from iclip.domains.mcp_endpoint.reads import DisplayNames, FoundDrafts, TaskReads
+from iclip.domains.mcp_endpoint.reads import FoundDrafts, Profiles, TaskReads
 from iclip.domains.mcp_endpoint.resources import (
     DRAFTS_CARD,
     TASK_LIST_CARD,
@@ -108,14 +108,14 @@ def build_mcp_server(
     auth: AuthSettings,
     tasks: TaskService,
     principal_of: PrincipalOf,
-    display_names: DisplayNames,
+    profiles: Profiles,
     ui_dir: Path,
     media_origins: Sequence[str],
 ) -> MCPServer:
     """``ui_dir`` 是卡片页面所在的绝对路径；``media_origins`` 是卡片可加载图片与视频的源。"""
 
     caller = Caller(principal_of)
-    reads = TaskReads(tasks, display_names)
+    reads = TaskReads(tasks, profiles)
     # 库在构造 MCPServer 时收下扩展里的工具与资源，所以出卡工具与卡片页面要先登记到 apps 上
     apps = Apps()
     add_card_pages(apps, ui_dir, media_origins)
@@ -195,7 +195,7 @@ def build_mcp_server(
             listing = await reads.listing(principal, status, query, cursor, limit)
             return success(
                 TaskList(
-                    account=listing.account,
+                    account=listing.names[principal.user_id],
                     tasks=[task_item(task, listing.names) for task in listing.tasks],
                     next_cursor=listing.next_cursor,
                 ),

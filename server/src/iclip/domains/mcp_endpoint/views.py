@@ -9,11 +9,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from typing import Final
+from typing import Literal
 
 from pydantic import BaseModel
 
 from iclip.common.colors import same_color
+from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.mcp_endpoint.tool_schemas import (
     BusinessLineLabel,
     DeliveryLabel,
@@ -42,15 +43,15 @@ from iclip.domains.tasks.public import (
     StyleColor,
     StyleLookup,
     Task,
+    TaskEventKind,
     TaskProduct,
     TaskReference,
+    can_take_back,
+    task_events,
 )
 
 _StyleColorsOf = Mapping[str, tuple[StyleColor, ...] | None]
 """按款号的商品库颜色；读不到为 ``None``。"""
-
-_ROW_COVERS: Final = 3
-"""查询卡一行最多带几款商品的封面。"""
 
 
 class StyleColorView(BaseModel):
@@ -83,8 +84,20 @@ class ReferenceView(BaseModel):
     error: str | None
 
 
+class EventView(BaseModel):
+    kind: TaskEventKind
+    at: datetime
+    user: str
+    # 交付、验收、提修改意见、撤回交付所属的版本号，其余为 None
+    version: int | None
+
+
 class DraftView(TaskHead):
     title: str | None
+    creator: str
+    creator_departments: list[str]
+    # 处理记录，最新的在前
+    events: list[EventView]
     products: list[DraftProductView]
     delivery_type: DeliveryLabel
     production_method: MethodLabel
@@ -112,15 +125,15 @@ class DraftsView(BaseModel):
 
 
 class TaskRowView(TaskItem):
-    # 前三款有封面的商品各自的封面，按商品顺序
-    cover_urls: list[str]
-    # 最近一次未撤回的交付里视频的文件名；没有这样的交付或它没带视频时为 None
-    latest_delivery_file_name: str | None
-    products: list[ProductOut]
-    production_method: MethodLabel
+    # 第一款的封面
+    cover_url: str | None
+    business_line: BusinessLineLabel | None
     country: str
     platform: str | None
-    duration_seconds: int | None
+    # 最近一次交付的版本号，撤回的也算；没有交付过为 None
+    latest_version: int | None
+    # free 此刻能撤回、删除，locked 已经开始制作、不能再撤回；已交付的，或当前账号不能写时为 None
+    take_back: Literal["free", "locked"] | None
 
 
 class TaskListView(BaseModel):
@@ -143,6 +156,7 @@ class DeliveryView(DeliveryOut):
 class TaskDetailView(TaskHead):
     title: str | None
     creator: str
+    creator_departments: list[str]
     producer: str | None
     products: list[ProductView]
     delivery_type: DeliveryLabel
@@ -159,9 +173,30 @@ class TaskDetailView(TaskHead):
     created_at: datetime
     submitted_at: datetime | None
     claimed_at: datetime | None
+    started_at: datetime | None
+    # 处理记录，最新的在前
+    events: list[EventView]
+    # 当前账号此刻能否撤回或删除这张单
+    can_take_back: bool
     # 当前账号能否对这张单验收与提修改意见（有写权限且担任这两个操作的角色），与当前状态、交付版本无关
     can_resolve: bool
     generated_at: datetime
+
+
+def shown_names(people: Mapping[uuid.UUID, UserProfile]) -> dict[uuid.UUID, str]:
+    return {user_id: profile.display_name for user_id, profile in people.items()}
+
+
+def _events(task: Task, people: Mapping[uuid.UUID, UserProfile]) -> list[EventView]:
+    return [
+        EventView(
+            kind=event.kind,
+            at=event.at,
+            user=people[event.user_id].display_name,
+            version=event.version,
+        )
+        for event in task_events(task)
+    ]
 
 
 def _color_views(colors: Sequence[StyleColor]) -> list[StyleColorView]:
@@ -235,16 +270,21 @@ def drafts_view(
     offset: int,
     previous_cursor: str | None,
     next_cursor: str | None,
+    people: Mapping[uuid.UUID, UserProfile],
     can_write: bool,
     generated_at: datetime,
 ) -> DraftsView:
-    """``facts`` 与 ``colors`` 须含其中草稿的全部款号；已提交的单用提交时存下的资料，不查商品库。"""
+    """``facts`` 与 ``colors`` 须含其中草稿的全部款号；已提交的单用提交时存下的资料，不查商品库。
+    ``people`` 须含单里出现的所有人（见 ``TaskService.people``）。"""
 
     return DraftsView(
         drafts=[
             DraftView(
                 **head(task),
                 title=task.title,
+                creator=people[task.creator_user_id].display_name,
+                creator_departments=list(people[task.creator_user_id].departments),
+                events=_events(task, people),
                 products=_draft_products(task, facts, colors),
                 delivery_type=delivery_type_label(task),
                 production_method=production_method_label(task),
@@ -267,42 +307,36 @@ def drafts_view(
     )
 
 
-def _row_covers(task: Task) -> list[str]:
-    covers = [product.shown_cover for product in task.products]
-    return [cover for cover in covers if cover is not None][:_ROW_COVERS]
-
-
-def _latest_delivery_file_name(task: Task) -> str | None:
-    for delivery in reversed(task.deliveries):
-        if delivery.outcome != "withdrawn":
-            return None if delivery.video is None else delivery.video.file_name
-    return None
+def _take_back(task: Task, caller: Principal) -> Literal["free", "locked"] | None:
+    if not caller.has("tasks:write") or task.status not in ("submitted", "producing"):
+        return None
+    return "free" if can_take_back(task, caller.user_id) else "locked"
 
 
 def task_list_view(
-    account: str,
+    caller: Principal,
     tasks: Sequence[Task],
-    names: Mapping[uuid.UUID, str],
+    people: Mapping[uuid.UUID, UserProfile],
     *,
     offset: int,
     previous_cursor: str | None,
     next_cursor: str | None,
     generated_at: datetime,
 ) -> TaskListView:
-    """一页已提交的单；``names`` 须含各单制作人的显示名。"""
+    """``caller`` 的一页已提交的单；``people`` 须含调用者与各单的制作人。"""
 
+    names = shown_names(people)
     return TaskListView(
-        account=account,
+        account=names[caller.user_id],
         tasks=[
             TaskRowView(
                 **task_item(task, names).model_dump(),
-                cover_urls=_row_covers(task),
-                latest_delivery_file_name=_latest_delivery_file_name(task),
-                products=products_out(task, {}),
-                production_method=production_method_label(task),
+                cover_url=task.products[0].shown_cover,
+                business_line=business_line_label(task),
                 country=task.country,
                 platform=task.platform,
-                duration_seconds=task.duration_seconds,
+                latest_version=task.deliveries[-1].version if task.deliveries else None,
+                take_back=_take_back(task, caller),
             )
             for task in tasks
         ],
@@ -314,14 +348,21 @@ def task_list_view(
 
 
 def task_detail_view(
-    task: Task, names: Mapping[uuid.UUID, str], *, can_resolve: bool, generated_at: datetime
+    task: Task,
+    people: Mapping[uuid.UUID, UserProfile],
+    *,
+    can_take_back: bool,
+    can_resolve: bool,
+    generated_at: datetime,
 ) -> TaskDetailView:
-    """一张已提交的单；``names`` 须含下单人、制作人与各版交付人的显示名。"""
+    """一张已提交的单；``people`` 须含单里出现的所有人（见 ``TaskService.people``）。"""
 
+    names = shown_names(people)
     return TaskDetailView(
         **head(task),
         title=task.title,
         creator=names[task.creator_user_id],
+        creator_departments=list(people[task.creator_user_id].departments),
         producer=None if task.producer_user_id is None else names[task.producer_user_id],
         products=[
             ProductView(**out.model_dump(), image_urls=_stored_images(product))
@@ -348,6 +389,9 @@ def task_detail_view(
         created_at=task.created_at,
         submitted_at=task.submitted_at,
         claimed_at=task.claimed_at,
+        started_at=task.started_at,
+        events=_events(task, people),
+        can_take_back=can_take_back,
         can_resolve=can_resolve,
         generated_at=generated_at,
     )
@@ -359,6 +403,7 @@ __all__ = [
     "TaskDetailView",
     "TaskListView",
     "drafts_view",
+    "shown_names",
     "style_view",
     "task_detail_view",
     "task_list_view",

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   changesRequestedLine,
   deliveryAcceptedLine,
-  draftDeletedLine,
+  taskDeletedLine,
   draftSavedLine,
   draftSubmittedLine,
   modelContextText,
@@ -42,7 +42,7 @@ describe('同步给模型的操作结果', () => {
   it('一张单一行，同一张单只留最新结果，按最近操作的先后排', () => {
     let lines: ReadonlyMap<number, string> = new Map()
     lines = withResult(lines, 10031, draftSavedLine(10031, { deadline: '2026-12-30' }))
-    lines = withResult(lines, 10032, draftDeletedLine(10032))
+    lines = withResult(lines, 10032, taskDeletedLine(10032))
     lines = withResult(
       lines,
       10031,

@@ -38,16 +38,12 @@ const STATUS_GROUPS: Record<string, string[]> = {
   submitted: ['submitted'],
 }
 
-// 搜索同后端：编号完全一致，或任一款的款号、CT 编码包含该词，不分大小写；全是空白等于不搜索
+// 搜索取后端规则里行上看得到的两项：编号完全一致，或任一款的款号包含该词，不分大小写；全是空白等于不搜索
 const matches = (task: (typeof taskList.tasks)[number], query: unknown) => {
   const term = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (term === '') return true
   if (/^\d{1,18}$/.test(term) && Number(term) === task.number) return true
-  return task.products.some((product) =>
-    [product.style_no, product.ct].some(
-      (value) => value !== null && value.toLowerCase().includes(term),
-    ),
-  )
+  return task.style_nos.some((styleNo) => styleNo.toLowerCase().includes(term))
 }
 
 // 带游标续查的是第二页，也是最后一页，之前是第一页的那几张
@@ -73,7 +69,7 @@ const head = (number: unknown, stage: string, label: string, status = stage) => 
   status,
 })
 
-/** 卡片可调的九个工具的样例应答。 */
+/** 卡片可调的各个工具的样例应答。 */
 export const sampleResponse = (name: string, args: Record<string, unknown>): ToolResultJson => {
   switch (name) {
     case 'app_get_video_task_drafts_view': {
@@ -91,6 +87,10 @@ export const sampleResponse = (name: string, args: Record<string, unknown>): Too
     }
     case 'update_video_task_draft':
       return json(head(args['number'], 'draft', '草稿'))
+    case 'withdraw_video_tasks': {
+      const numbers = Array.isArray(args['numbers']) ? args['numbers'] : []
+      return json({ drafts: numbers.map((number) => head(number, 'draft', '草稿')) })
+    }
     case 'delete_video_tasks':
       return json({ deleted: true, numbers: args['numbers'] })
     case 'submit_video_task_drafts': {

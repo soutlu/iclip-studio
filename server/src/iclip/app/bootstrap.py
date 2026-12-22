@@ -875,7 +875,7 @@ def build_app(
             SqlMcpOAuthStore(active_engine),
             tasks.service,
             principal_of=user_principal,
-            display_names=identity.users.display_names,
+            profiles=identity.users.profiles,
             site_origin=_origin(settings.sso.redirect_url),
             media_origins=tuple(dict.fromkeys(media_origins)),
             ui_dir=mcp_ui_dir,

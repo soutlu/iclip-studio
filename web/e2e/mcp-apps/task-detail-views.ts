@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { type Card, openCard, sample, textResult } from './card-host'
 
-// 需求详情卡各用例共用：由样例改出的场景视图（样例是 V1 有修改意见、V2 待验收），以及版本选择的操作。
+// 需求详情卡各用例共用：由样例改出的场景视图（样例是 V1 有修改意见、V2 待验收），以及换版本的操作。
 
 export type Delivery = {
   version: number
@@ -32,10 +32,15 @@ export type DetailView = {
   stage_label: string
   title: string | null
   version: number | null
+  producer: string | null
   products: Product[]
   description: string
   references: Reference[]
   deliveries: Delivery[]
+  claimed_at: string | null
+  started_at: string | null
+  events: { kind: string; at: string; user: string; version: number | null }[]
+  can_take_back: boolean
   can_resolve: boolean
   generated_at: string
 }
@@ -117,12 +122,17 @@ export const openDetail = (page: Page, view: DetailView, options: OpenOptions = 
     toolResult: textResult({ number: view.number }, { view }),
   })
 
-export const versionButton = (card: Card) => card.getByRole('button', { name: /^交付版本/ })
+/** 交付视频标题旁的版本切换，只有一版时没有。 */
+export const versions = (card: Card) => card.getByRole('radiogroup', { name: '交付版本' })
 
-/** 从版本下拉里切到第几版。 */
-export const pickVersion = async (card: Card, version: number) => {
-  await versionButton(card).click()
-  await card.getByRole('menuitemradio', { name: new RegExp(`^第 ${version} 版`) }).click()
+export const versionOf = (card: Card, version: number) =>
+  versions(card).getByRole('radio', { name: `第 ${version} 版` })
+
+/** 需求单在行上的名称，提示里是完整的标题。 */
+export const taskName = (card: Card) => card.getByTitle(/^\d{8}_/)
+
+/** 在底部栏里确认验收。 */
+export const confirmAccept = async (card: Card) => {
+  await card.getByRole('button', { name: '验收通过' }).click()
+  await card.getByRole('alertdialog').getByRole('button', { name: '确认验收' }).click()
 }
-
-export const taskName = (card: Card) => card.getByRole('heading', { level: 2 })

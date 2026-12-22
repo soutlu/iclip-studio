@@ -20,6 +20,15 @@ const DELIVERY_TYPE_LABELS = ['成片', '素材', '混剪', '二次剪辑'] as c
 const PRODUCTION_METHOD_LABELS = ['AI', '实拍'] as const
 const BUSINESS_LINE_LABELS = ['MKT', 'AMZ', 'JF'] as const
 const DELIVERY_OUTCOMES = ['accepted', 'changes_requested', 'withdrawn'] as const
+const EVENT_KINDS = [
+  'saved',
+  'submitted',
+  'claimed',
+  'delivered',
+  'accepted',
+  'changes_requested',
+  'delivery_withdrawn',
+] as const
 
 const isoDate = z.iso.date()
 const isoDateTime = z.iso.datetime({ offset: true })
@@ -33,14 +42,13 @@ const taskHead = {
 
 const styleColor = z.object({ color: z.string(), image_url: z.string() })
 
-const product = z.object({
+const shownProduct = z.object({
   style_no: z.string(),
   color: z.string(),
   brand: z.string().nullable(),
   ct: z.string().nullable(),
+  image_urls: z.array(z.string()),
 })
-
-const shownProduct = product.extend({ image_urls: z.array(z.string()) })
 
 const reference = z.object({
   url: z.string(),
@@ -58,16 +66,26 @@ const brief = {
   duration_seconds: z.int().nullable(),
 }
 
-// 草稿与详情有业务线，列表行没有
 const businessLine = z.enum(BUSINESS_LINE_LABELS).nullable()
+
+const requester = { creator: z.string(), creator_departments: z.array(z.string()) }
+
+const event = z.object({
+  kind: z.enum(EVENT_KINDS),
+  at: isoDateTime,
+  user: z.string(),
+  version: z.int().nullable(),
+})
 
 export const draftsViewSchema = z.object({
   drafts: z.array(
     z.object({
       ...taskHead,
       ...brief,
+      ...requester,
       business_line: businessLine,
       title: z.string().nullable(),
+      events: z.array(event),
       products: z.array(shownProduct.extend({ colors: z.array(styleColor).nullable() })),
       deadline: isoDate.nullable(),
       description: z.string(),
@@ -87,16 +105,19 @@ export const taskListViewSchema = z.object({
   tasks: z.array(
     z.object({
       ...taskHead,
-      ...brief,
       title: z.string().nullable(),
       style_nos: z.array(z.string()),
+      producer: z.string().nullable(),
+      delivery_type: z.enum(DELIVERY_TYPE_LABELS),
       deadline: isoDate.nullable(),
       version: z.int().nullable(),
       submitted_at: isoDateTime.nullable(),
-      cover_urls: z.array(z.string()),
-      latest_delivery_file_name: z.string().nullable(),
-      products: z.array(product),
-      producer: z.string().nullable(),
+      cover_url: z.string().nullable(),
+      business_line: businessLine,
+      country: z.string(),
+      platform: z.string().nullable(),
+      latest_version: z.int().nullable(),
+      take_back: z.enum(['free', 'locked']).nullable(),
     }),
   ),
   offset: z.int(),
@@ -108,9 +129,9 @@ export const taskListViewSchema = z.object({
 export const taskDetailViewSchema = z.object({
   ...taskHead,
   ...brief,
+  ...requester,
   business_line: businessLine,
   title: z.string().nullable(),
-  creator: z.string(),
   producer: z.string().nullable(),
   products: z.array(shownProduct),
   deadline: isoDate.nullable(),
@@ -140,6 +161,9 @@ export const taskDetailViewSchema = z.object({
   created_at: isoDateTime,
   submitted_at: isoDateTime.nullable(),
   claimed_at: isoDateTime.nullable(),
+  started_at: isoDateTime.nullable(),
+  events: z.array(event),
+  can_take_back: z.boolean(),
   can_resolve: z.boolean(),
   generated_at: isoDateTime,
 })
@@ -170,7 +194,6 @@ export type TaskListView = z.infer<typeof taskListViewSchema>
 export type TaskRow = TaskListView['tasks'][number]
 export type TaskDetailView = z.infer<typeof taskDetailViewSchema>
 export type Delivery = TaskDetailView['deliveries'][number]
-export type ShownProduct = z.infer<typeof shownProduct>
 export type Reference = z.infer<typeof reference>
 
 /** 视图生成后 5 分钟内算新鲜，宿主带来的视图可以直接用；更旧的（如重新打开的旧卡片）重新取。 */

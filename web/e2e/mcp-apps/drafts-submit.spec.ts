@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { callsOf, errorResult, expect, hostLog, openCard, refusedResult, test } from './card-host'
 import {
+  actionBar,
   checkbox,
   draftItem,
   draftStore,
@@ -8,6 +9,7 @@ import {
   manyDrafts,
   openDrafts,
   pager,
+  rowButton,
   samplesIn,
   submittedOf,
 } from './drafts-views'
@@ -64,8 +66,9 @@ test('提交 4 张其中 2 张有问题：一张都没提交，勾选保留，�
   await expect(checkbox(card, 1980)).toBeChecked()
   await expect(checkbox(card, 1979)).toBeChecked()
   const here = draftItem(card, 1979)
-  await expect(here.locator('button[aria-expanded]')).toHaveAttribute('aria-expanded', 'true')
-  await expect(here.locator('button[aria-expanded]')).toContainText('请填写需求描述')
+  await expect(rowButton(card, 1979)).toHaveAttribute('aria-expanded', 'true')
+  // 行上一行、展开的内容里一处
+  await expect(here.getByText('请填写需求描述')).toHaveCount(2)
   await expect(pager(card)).toContainText('21–40')
   expect(await submitCalls(page)).toHaveLength(1)
 
@@ -74,8 +77,8 @@ test('提交 4 张其中 2 张有问题：一张都没提交，勾选保留，�
   await banner.getByRole('button', { name: '查看已选' }).click()
   await expect(card.getByRole('heading', { level: 1 })).toContainText('已选草稿')
   const there = draftItem(card, 1999)
-  await expect(there.locator('button[aria-expanded]')).toHaveAttribute('aria-expanded', 'true')
-  await expect(there.locator('button[aria-expanded]')).toContainText('期望交付日不能早于今天')
+  await expect(rowButton(card, 1999)).toHaveAttribute('aria-expanded', 'true')
+  await expect(there).toContainText('期望交付日不能早于今天')
   await expect(draftItem(card, 1979)).toContainText('请填写需求描述')
 
   await there.getByRole('button', { name: '编辑' }).click()
@@ -103,7 +106,7 @@ test('列表入口提交成功：已提交的离开列表，勾选清空，有�
   await expect(draftItem(card, 2000)).toHaveCount(0)
   await expect(draftItem(card, 1999)).toHaveCount(0)
   await expect(pager(card)).toContainText('1–20')
-  await expect(card.getByText('已选 0 / 20')).toBeVisible()
+  await expect(actionBar(card)).toContainText('选择要提交或删除的草稿')
   expect((await hostLog(page)).contexts.at(-1)).toBe(
     ['用户在卡片上完成了以下操作：', submittedLine(2000), submittedLine(1999)].join('\n'),
   )
@@ -111,7 +114,7 @@ test('列表入口提交成功：已提交的离开列表，勾选清空，有�
   await card.getByRole('button', { name: '查看本批' }).click()
   await expect(card.getByRole('heading', { level: 1 })).toContainText('本批需求')
   const row = draftItem(card, 2000)
-  await expect(row).toHaveAccessibleName('需求单 #2000')
+  await expect(row.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_2000_US')).toBeVisible()
   await expect(row).toContainText('待认领')
   await expect(card.getByRole('checkbox')).toHaveCount(0)
   await card.getByRole('button', { name: '返回列表' }).click()
@@ -181,10 +184,10 @@ test('新建入口勾选的草稿一次提交，成功后留在卡片上变为�
   await card.getByRole('button', { name: '提交 1 条需求' }).click()
 
   const row = draftItem(card, 1205)
-  await expect(row).toHaveAccessibleName('需求单 #1205')
-  await expect(row).toContainText('20261215_DREAM PAIRS_A1001_TikTok_1205_US')
+  await expect(row.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_1205_US')).toBeVisible()
   await expect(row).toContainText('待认领')
-  await expect(draftItem(card, 1204)).toHaveAccessibleName('草稿 #1204')
+  await expect(checkbox(card, 1205)).toHaveCount(0)
+  await expect(checkbox(card, 1204)).toBeVisible()
   const log = await hostLog(page)
   expect(log.calls).toEqual([
     { arguments: { numbers: [1205] }, name: 'submit_video_task_drafts' },
@@ -216,15 +219,15 @@ test('新建入口提交成功但没取到新视图时，按提交结果显示�
   const alert = card.getByRole('alert').filter({ hasText: '已提交 1 条需求，暂时没有取到最新状态' })
   await expect(alert).toBeVisible()
   const row = draftItem(card, 1205)
-  await expect(row).toContainText('20261215_DREAM PAIRS_A1001_TikTok_1205_US')
+  await expect(row.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_1205_US')).toBeVisible()
   await expect(row).toContainText('待认领')
-  await expect(card.getByRole('button', { name: '提交需求' })).toBeDisabled()
+  await expect(card.getByRole('button', { name: /^提交/ })).toHaveCount(0)
 
   await alert.getByRole('button', { name: '重新读取' }).click()
   await expect(card.getByRole('status').filter({ hasText: '已提交 1 条需求' })).toBeVisible()
   await expect(card.getByRole('button', { name: '查看本批' })).toHaveCount(0)
-  await expect(draftItem(card, 1205)).toHaveAccessibleName('需求单 #1205')
-  await expect(draftItem(card, 1204)).toHaveAccessibleName('草稿 #1204')
+  await expect(checkbox(card, 1205)).toHaveCount(0)
+  await expect(checkbox(card, 1204)).toBeVisible()
   expect(await submitCalls(page)).toHaveLength(1)
 })
 

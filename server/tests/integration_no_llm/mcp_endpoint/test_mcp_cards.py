@@ -12,6 +12,7 @@ from tests.helpers import tasks as task_api
 from tests.helpers.auth import (
     login_as_editor,
     register_and_login,
+    set_departments_in_db,
     set_display_name_in_db,
     set_roles_in_db,
 )
@@ -27,7 +28,6 @@ from tests.helpers.mcp_endpoint import (
     stored_cover,
     with_view,
 )
-from tests.helpers.task_deliveries import replace_video_with_link
 from tests.integration_no_llm.mcp_endpoint.conftest import (
     CARD_FILES,
     CATALOG_IMAGES,
@@ -102,12 +102,17 @@ VIEW_ONLY_KEYS: Final = (
     "image_urls",
     "references",
     "generated_at",
-    "cover_urls",
+    "cover_url",
     "colors",
-    "latest_delivery_file_name",
+    "latest_version",
+    "take_back",
+    "creator_departments",
+    "events",
+    "started_at",
     "resolved_at",
     "can_write",
     "can_resolve",
+    "can_take_back",
     "offset",
     "previous_cursor",
 )
@@ -173,6 +178,7 @@ async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
 
         ui = {
             "csp": {"resourceDomains": [BUCKET_BASE, CATALOG_IMAGES]},
+            "permissions": {"clipboardWrite": {}},
             "prefersBorder": False,
         }
         resources = (await tools.rpc("resources/list"))["result"]["resources"]
@@ -313,15 +319,12 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
         (row,) = list_view["tasks"]
         assert {key: row[key] for key in item} == item
         assert {key: row[key] for key in row if key not in item} == {
-            "cover_urls": [stored_cover(DEMO_IMAGE)],
-            "latest_delivery_file_name": f"{task['title']}_V1.mp4",
-            "products": [
-                {"style_no": task_api.STYLE_NO, "color": "BLACK", "brand": None, "ct": None}
-            ],
-            "production_method": "AI",
+            "cover_url": stored_cover(DEMO_IMAGE),
+            "business_line": "MKT",
             "country": "US",
             "platform": "TikTok",
-            "duration_seconds": 30,
+            "latest_version": 1,
+            "take_back": None,
         }
 
         detail, detail_view = await tools.card("get_video_task", number=task["number"])
@@ -342,6 +345,15 @@ async def test_card_tools_keep_the_model_output_and_add_the_full_view_for_the_ca
             {**detail["deliveries"][0], "producer": "李四", "resolved_at": None}
         ]
         assert detail_view["can_resolve"] is True
+        assert detail_view["can_take_back"] is False
+        # 处理记录最新的在前，写出是谁
+        assert [
+            (event["kind"], event["user"], event["version"]) for event in detail_view["events"]
+        ] == [
+            ("delivered", "李四", 1),
+            ("claimed", "李四", None),
+            ("submitted", "张三", None),
+        ]
 
 
 async def test_view_tools_give_the_same_views_under_the_same_access_rules(
@@ -400,7 +412,7 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
         ) == await reader.error("get_video_task", number=delivered)
 
 
-async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versions_were_resolved(
+async def test_rows_show_the_first_cover_and_latest_version_and_details_show_when_resolved(
     mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
@@ -411,20 +423,16 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
-        front, side, back, sole = (
-            f"{BUCKET_BASE}/iclip/agent/uploads/{name}.png"
-            for name in ("front", "side", "back", "sole")
+        front, side = (
+            f"{BUCKET_BASE}/iclip/agent/uploads/{name}.png" for name in ("front", "side")
         )
-        # 第一款没有封面；第三款提交时转存商品库的图为封面；有产品图的款以第一张产品图为封面
+        # 有产品图的款以第一张产品图为封面，行上只取第一款的
         task = await task_api.producing(
             alice,
             bob,
             products=[
-                {"styleNo": "ZZ1", "color": "不限颜色"},
-                {"styleNo": "ZZ2", "color": "不限颜色", "imageUrls": [front]},
+                {"styleNo": "ZZ2", "color": "不限颜色", "imageUrls": [front, side]},
                 {"styleNo": "A1001", "color": "BLACK"},
-                {"styleNo": "ZZ3", "color": "不限颜色", "imageUrls": [side, back]},
-                {"styleNo": "ZZ4", "color": "不限颜色", "imageUrls": [sole]},
             ],
         )
         number = task["number"]
@@ -442,10 +450,9 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
             (found,) = (await tools.view("app_list_video_tasks_view"))["tasks"]
             return found
 
-        # 最近一版已撤回，文件名取上一版的；封面按商品顺序，只取前三款有封面的
+        # 最近一版已撤回也算数，再交就是下一版
         shown = await row()
-        assert shown["cover_urls"] == [front, stored_cover(BOOT), side]
-        assert shown["latest_delivery_file_name"] == f"{task['title']}_V1.mp4"
+        assert (shown["cover_url"], shown["latest_version"]) == (front, 2)
 
         detail = await tools.view("app_get_video_task_view", number=number)
         assert detail["can_resolve"] is True
@@ -454,11 +461,18 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         )
         assert before_changes <= changes_at <= after_changes
         assert before_withdrawal <= withdrawn_at <= after_withdrawal
+        assert [(event["kind"], event["version"]) for event in detail["events"]] == [
+            ("delivery_withdrawn", 2),
+            ("delivered", 2),
+            ("changes_requested", 1),
+            ("delivered", 1),
+            ("claimed", None),
+            ("submitted", None),
+        ]
 
-        # 新交的一版没带视频时没有文件名，不回退到更早的版本；还没有结论的一版没有结论时刻
-        latest = (await task_api.deliver_video(bob, bucket, task["id"]))["deliveries"][-1]
-        await replace_video_with_link(migrated_pg, latest["id"], "https://example.com/v3.mp4")
-        assert (await row())["latest_delivery_file_name"] is None
+        # 还没有结论的一版没有结论时刻
+        await task_api.deliver_video(bob, bucket, task["id"])
+        assert (await row())["latest_version"] == 3
         detail = await tools.view("app_get_video_task_view", number=number)
         assert detail["deliveries"][-1]["resolved_at"] is None
         assert detail["can_resolve"] is True
@@ -466,6 +480,61 @@ async def test_rows_show_covers_and_the_latest_video_and_details_show_when_versi
         # 下单人只剩查看权限后不能再验收与提修改意见
         await set_roles_in_db(migrated_pg, "alice@example.com", ["viewer"])
         assert (await tools.view("app_get_video_task_view", number=number))["can_resolve"] is False
+
+
+async def test_views_say_which_tasks_can_be_withdrawn_or_deleted_and_who_submitted_them(
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await set_departments_in_db(migrated_pg, "alice@example.com", ["内容中心"])
+        await login_as_editor(bob, migrated_pg, username="bob")
+        queued = (await task_api.submitted(alice))["number"]
+        claimed = (await task_api.producing(alice, bob))["number"]
+        begun = (await task_api.started(alice, bob, bucket))["number"]
+        delivered = (await task_api.delivered(alice, bob, bucket))["number"]
+        tools = await _tools(client, alice)
+
+        async def states() -> dict[int, tuple[str | None, bool]]:
+            rows = (await tools.view("app_list_video_tasks_view"))["tasks"]
+            return {
+                row["number"]: (
+                    row["take_back"],
+                    (await tools.view("app_get_video_task_view", number=row["number"]))[
+                        "can_take_back"
+                    ],
+                )
+                for row in rows
+            }
+
+        assert await states() == {
+            queued: ("free", True),
+            claimed: ("free", True),
+            begun: ("locked", False),
+            delivered: (None, False),
+        }
+        detail = await tools.view("app_get_video_task_view", number=begun)
+        assert detail["started_at"] is not None
+        assert detail["creator_departments"] == ["内容中心"]
+
+        # 撤回后是草稿，处理记录从头记
+        await tools.ok("withdraw_video_tasks", numbers=[claimed])
+        (draft,) = (await tools.view("app_get_video_task_drafts_view"))["drafts"]
+        assert (draft["number"], draft["creator_departments"]) == (claimed, ["内容中心"])
+        assert "claimed" not in [event["kind"] for event in draft["events"]]
+
+        # 只剩查看权限后都不能撤回、删除
+        await set_roles_in_db(migrated_pg, "alice@example.com", ["viewer"])
+        assert await states() == {
+            queued: (None, False),
+            begun: (None, False),
+            delivered: (None, False),
+        }
 
 
 def _page(view: dict[str, Any], rows: str) -> tuple[list[int], int, str | None, str | None]:

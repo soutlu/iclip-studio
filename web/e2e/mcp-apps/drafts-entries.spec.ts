@@ -3,6 +3,7 @@ import {
   ONE_STYLE,
   SUBMITTED,
   TWO_STYLES,
+  actionBar,
   checkbox,
   draftItem,
   draftOf,
@@ -12,8 +13,9 @@ import {
   manyDrafts,
   openDrafts,
   pager,
+  panelOf,
+  rowButton,
   samplesIn,
-  specsOf,
   toggleRow,
 } from './drafts-views'
 
@@ -21,7 +23,7 @@ import {
 
 const heading = (card: Parameters<typeof draftItem>[0]) => card.getByRole('heading', { level: 1 })
 
-test('新建两张多款草稿：标题「待提交需求」，全部展开、全部勾选，不调任何工具；名称是按规则的预览', async ({
+test('新建两张多款草稿：标题「待提交需求」，全部展开、全部勾选，不调任何工具；行上是品牌、款号、平台、编号与国家', async ({
   page,
 }) => {
   const created = [draftOf(2001), draftOf(2002)]
@@ -31,12 +33,12 @@ test('新建两张多款草稿：标题「待提交需求」，全部展开、�
   await expect(checkbox(card, 2001)).toBeChecked()
   await expect(checkbox(card, 2002)).toBeChecked()
   await expect(card.getByRole('button', { name: '提交 2 条需求' })).toBeEnabled()
-  // 名称按正式命名规则预览：日期段随当天变化，不比
-  await expect(
-    draftItem(card, 2001).getByTitle(/^\d{8}_DREAM PAIRS_A1001_TikTok_2001_US$/),
-  ).toBeVisible()
-  await expect(draftItem(card, 2001)).toContainText('2 款')
-  await expect(draftItem(card, 2001)).toContainText('#2001 · DREAM PAIRS · EXC')
+  const first = draftItem(card, 2001)
+  await expect(first.getByTitle('DREAM PAIRS_A1001_TikTok_2001_US')).toBeVisible()
+  await expect(panelOf(card, 2001)).toContainText('张三')
+  await expect(panelOf(card, 2001)).toContainText('内容中心')
+  await expect(panelOf(card, 2001).getByRole('group', { name: 'A1001 BLACK' })).toBeVisible()
+  await expect(panelOf(card, 2001).getByRole('group', { name: /^B2002/ })).toBeVisible()
   expect(await callsOf(page)).toEqual([])
 })
 
@@ -88,13 +90,10 @@ test('列表 47 张分三页：全部收起，原位展开且同一时间只展�
 
   await toggleRow(card, 1999)
   await expect(expandedRows(card)).toHaveCount(1)
-  await expect(specsOf(card, 1999)).toContainText('创建时间')
+  await expect(panelOf(card, 1999)).toBeVisible()
   await toggleRow(card, 1998)
   await expect(expandedRows(card)).toHaveCount(1)
-  await expect(draftItem(card, 1998).locator('button[aria-expanded]')).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  )
+  await expect(rowButton(card, 1998)).toHaveAttribute('aria-expanded', 'true')
   // 点勾选框只改勾选，不展开
   await checkbox(card, 1997).click()
   await expect(expandedRows(card)).toHaveCount(1)
@@ -121,22 +120,22 @@ test('列表 47 张分三页：全部收起，原位展开且同一时间只展�
   ])
 })
 
-test('核对入口：「需求核对」，全部收起、全不勾选；已提交的单是正式标题与状态标签，没有勾选框，可展开但不能编辑', async ({
+test('核对入口：「需求核对」，全部收起、全不勾选；已提交的单是正式标题与状态，没有勾选框，可展开但不能编辑', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'drafts', entry: 'check' })
   await expect(heading(card)).toHaveText('需求核对')
   await expect(expandedRows(card)).toHaveCount(0)
   await expect(checkbox(card, 1205)).not.toBeChecked()
-  await expect(card.getByRole('button', { name: '提交需求' })).toBeDisabled()
+  await expect(actionBar(card)).toContainText('选择要提交或删除的草稿')
+  await expect(card.getByRole('button', { name: /^提交/ })).toHaveCount(0)
 
   const submitted = draftItem(card, SUBMITTED.number)
-  await expect(submitted).toHaveAccessibleName('需求单 #1203')
   await expect(submitted.getByTitle('20261215_DREAM PAIRS_A1001_TikTok_1203_US')).toBeVisible()
   await expect(submitted).toContainText('待认领')
   await expect(submitted.getByRole('checkbox')).toHaveCount(0)
   await toggleRow(card, SUBMITTED.number)
-  await expect(specsOf(card, SUBMITTED.number)).toBeVisible()
+  await expect(panelOf(card, SUBMITTED.number)).toBeVisible()
   await expect(submitted.getByRole('button', { name: '编辑' })).toHaveCount(0)
   await expect(submitted.getByRole('button', { name: '删除' })).toHaveCount(0)
   expect(await callsOf(page)).toEqual([])
@@ -150,7 +149,7 @@ test('只读账号：标题旁「只读」，没有勾选框、编辑、删除�
   })
   await expect(card.getByText('只读', { exact: true })).toBeVisible()
   await toggleRow(card, 1205)
-  await expect(specsOf(card, 1205)).toBeVisible()
+  await expect(panelOf(card, 1205)).toBeVisible()
   await expect(card.getByRole('checkbox')).toHaveCount(0)
   await expect(card.getByRole('button', { name: '编辑' })).toHaveCount(0)
   await expect(card.getByRole('button', { name: '删除' })).toHaveCount(0)
@@ -178,6 +177,6 @@ test('360 宽：列表入口展开一行后没有横向滚动', async ({ page })
     width: 360,
   })
   await toggleRow(card, 2000)
-  await expect(specsOf(card, 2000)).toBeVisible()
+  await expect(panelOf(card, 2000)).toBeVisible()
   expect(await horizontalOverflow(page)).toBe(0)
 })

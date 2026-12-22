@@ -14,6 +14,7 @@ import { TaskPublicationDialog } from './task-publication'
 import { TaskRow } from './task-row'
 import { useExpandMotion } from './use-expand-motion'
 import type { TaskSelection } from './use-task-selection'
+import './task-row.css'
 import './task-list.css'
 
 const LIST_ERROR = '读取需求单列表失败'

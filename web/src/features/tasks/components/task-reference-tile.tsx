@@ -10,6 +10,7 @@ import { useRetryTaskReference } from '../tasks.api'
 import { MaterialTile } from './material-tile'
 import { REVEAL } from './overlay-button'
 import { PlayMark } from './play-mark'
+import { ReferenceLinkBody } from './reference-link-body'
 import { referenceSiteOf } from './reference-site'
 import { DeliveryPlayer } from './task-delivery-videos'
 import type { ReferenceItem, TaskReference } from './use-task-materials'
@@ -144,9 +145,6 @@ function LinkReference({
   canRetry: boolean
 }) {
   const source = reference?.sourceUrl ?? url
-  const site = referenceSiteOf(source)
-  // 刚加上、还没存好的也按转存中显示
-  const status = reference?.status ?? 'pending'
   return (
     <span className="task-tile-face task-tile-link ui-state">
       <a
@@ -158,37 +156,17 @@ function LinkReference({
         target="_blank"
         title={source}
       />
-      <span className="task-tile-link-body relative text-label text-on-surface-variant">
-        <Icon
-          className="mb-auto shrink-0 text-on-surface"
-          label={site.name}
-          name={site.icon}
-          size="md"
-        />
-        {status === 'pending' ? (
-          <span className="flex items-center gap-1 whitespace-nowrap">
-            <Icon className="animate-spin" decorative name="loading" size="xs" />
-            转存中
-          </span>
-        ) : status === 'failed' ? (
-          <>
-            <span className="task-tile-link-long line-clamp-4 break-all text-error">
-              {reference?.error ?? '转存失败'}
-            </span>
-            <span className="task-tile-link-short whitespace-nowrap text-error">转存失败</span>
-            {canRetry && reference !== null ? (
-              <RetryButton name={name} referenceId={reference.id} taskId={taskId} />
-            ) : null}
-          </>
-        ) : (
-          <>
-            <span className="task-tile-link-long line-clamp-4 break-all">
-              {source.replace(/^https?:\/\/(www\.)?/, '')}
-            </span>
-            <span className="task-tile-link-short max-w-full truncate">{site.name}</span>
-          </>
-        )}
-      </span>
+      <ReferenceLinkBody
+        action={
+          canRetry && reference !== null ? (
+            <RetryButton name={name} referenceId={reference.id} taskId={taskId} />
+          ) : null
+        }
+        error={reference?.error ?? null}
+        source={source}
+        // 刚加上、还没存好的也按转存中显示
+        status={reference?.status ?? 'pending'}
+      />
     </span>
   )
 }

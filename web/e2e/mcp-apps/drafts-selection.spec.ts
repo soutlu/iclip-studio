@@ -1,13 +1,14 @@
 import type { Page } from '@playwright/test'
 import { callsOf, expect, test } from './card-host'
 import {
+  actionBar,
   checkbox,
-  draftItem,
   draftStore,
   expandedRows,
   manyDrafts,
   openDrafts,
   pager,
+  rowButton,
   toggleRow,
 } from './drafts-views'
 
@@ -41,8 +42,7 @@ test('跨页共选 5 张：翻页后勾选保留；「查看已选」一起显�
   await card.getByRole('button', { name: '上一页' }).click()
   await expect(pager(card)).toContainText('21–40')
   await expect(checkbox(card, 1980)).toBeChecked()
-  await expect(card.getByText('已选 5 / 20')).toBeVisible()
-  await expect(card.getByText('#2000、#1995、#1980、#1975、#1960')).toBeVisible()
+  await expect(actionBar(card)).toContainText('已选 5 张')
   await toggleRow(card, 1979)
 
   await card.getByRole('button', { name: '查看已选' }).click()
@@ -52,10 +52,7 @@ test('跨页共选 5 张：翻页后勾选保留；「查看已选」一起显�
   await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(5)
   await card.getByRole('button', { name: '返回列表' }).click()
   await expect(pager(card)).toContainText('21–40')
-  await expect(draftItem(card, 1979).locator('button[aria-expanded]')).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  )
+  await expect(rowButton(card, 1979)).toHaveAttribute('aria-expanded', 'true')
 
   await card.getByRole('button', { name: '提交 5 条需求' }).click()
   await expect(card.getByText('已提交 5 条需求')).toBeVisible()
@@ -73,55 +70,54 @@ test('跨页共选 5 张：翻页后勾选保留；「查看已选」一起显�
 test('超过 20 张：再勾一张不勾并提示；全选本页会超过时一张都不加并提示', async ({ page }) => {
   const card = await openList(page)
   await card.getByRole('button', { name: '全选本页' }).click()
-  await expect(card.getByText('已选 20 / 20')).toBeVisible()
-  await expect(card.getByRole('button', { name: '取消全选本页' })).toBeVisible()
-  await expect(card.getByText('#2000、#1999、#1998、#1997、#1996 等 20 张')).toBeVisible()
+  await expect(actionBar(card)).toContainText('已选 20 张')
+  await expect(card.getByRole('button', { name: '全选本页' })).toHaveCount(0)
 
   await card.getByRole('button', { name: '下一页' }).click()
   await expect(pager(card)).toContainText('21–40')
   await checkbox(card, 1980).click()
   await expect(checkbox(card, 1980)).not.toBeChecked()
-  await expect(card.getByRole('alert')).toHaveText('一次最多提交 20 张，已选满')
+  await expect(card.getByRole('alert')).toHaveText('一次最多选择 20 张，已选满')
 
   await card.getByRole('button', { name: '全选本页' }).click()
   await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(card.getByRole('alert')).toHaveText('全选本页会超过 20 张，本页没有勾选')
-  await expect(card.getByText('已选 20 / 20')).toBeVisible()
+  await expect(actionBar(card)).toContainText('已选 20 张')
 })
 
-test('取消全选本页只去掉本页的勾选，别页的保留', async ({ page }) => {
+test('全选本页接着已选的加；「✕」清空全部勾选，别页的也清掉', async ({ page }) => {
   const card = await openList(page)
   await checkbox(card, 2000).click()
   await card.getByRole('button', { name: '下一页' }).click()
-  // 本页 20 张加上一页的 1 张超过上限
-  await card.getByRole('button', { name: '全选本页' }).click()
-  await expect(card.getByRole('alert')).toHaveText('全选本页会超过 20 张，本页没有勾选')
-  await expect(card.getByText('已选 1 / 20')).toBeVisible()
-  await checkbox(card, 1980).click()
-  await expect(card.getByText('已选 2 / 20')).toBeVisible()
+  await expect(pager(card)).toContainText('21–40')
   await card.getByRole('button', { name: '下一页' }).click()
+  await expect(pager(card)).toContainText('41–47')
   await card.getByRole('button', { name: '全选本页' }).click()
-  await expect(card.getByText('已选 9 / 20')).toBeVisible()
-  await card.getByRole('button', { name: '取消全选本页' }).click()
-  await expect(card.getByText('已选 2 / 20')).toBeVisible()
+  await expect(actionBar(card)).toContainText('已选 8 张')
+
+  await card.getByRole('button', { name: '清空选择' }).click()
+  await expect(actionBar(card)).toContainText('选择要提交或删除的草稿')
+  await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await card.getByRole('button', { name: '上一页' }).click()
+  await card.getByRole('button', { name: '上一页' }).click()
+  await expect(checkbox(card, 2000)).not.toBeChecked()
 })
 
-test('查看已选里可以取消勾选与清空选择；没选时没有「查看已选」，提交不可用', async ({ page }) => {
+test('已选的都在眼前时没有「查看已选」；查看已选里可以取消勾选与清空选择', async ({ page }) => {
   const card = await openList(page)
-  await expect(card.getByRole('button', { name: '查看已选' })).toHaveCount(0)
-  await expect(card.getByRole('button', { name: '提交需求' })).toBeDisabled()
   await checkbox(card, 2000).click()
   await checkbox(card, 1999).click()
+  await expect(card.getByRole('button', { name: '查看已选' })).toHaveCount(0)
+  await card.getByRole('button', { name: '下一页' }).click()
   await card.getByRole('button', { name: '查看已选' }).click()
-  await expect(card.getByRole('heading', { level: 1 })).toContainText('已选草稿')
+  await expect(card.getByRole('heading', { level: 1 })).toHaveText('已选草稿')
   await expect(card.getByText('2 张', { exact: true })).toBeVisible()
 
   await checkbox(card, 1999).click()
-  await expect(card.getByText('1 张', { exact: true })).toBeVisible()
   await expect(card.getByRole('button', { name: '提交 1 条需求' })).toBeEnabled()
   await card.getByRole('button', { name: '清空选择' }).click()
-  await expect(card.getByRole('button', { name: '提交需求' })).toBeDisabled()
+  await expect(card.getByRole('button', { name: /^提交/ })).toHaveCount(0)
   await card.getByRole('button', { name: '返回列表' }).click()
-  await expect(card.getByText('已选 0 / 20')).toBeVisible()
+  await expect(pager(card)).toContainText('21–40')
   await expect(expandedRows(card)).toHaveCount(0)
 })

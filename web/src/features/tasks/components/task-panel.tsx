@@ -157,7 +157,16 @@ export function TaskPanel({
           ratios={ratios}
           task={task}
         />
-        <TaskStepLine steps={taskStepsOf(task, record)} />
+        <TaskStepLine
+          steps={taskStepsOf({
+            ...task,
+            acceptedAt: acceptedDeliveryOf(task)?.resolvedAt ?? null,
+            creatorName: task.creator.name,
+            deliveredAt: task.deliveries.at(-1)?.deliveredAt ?? null,
+            producerName: task.producer?.name ?? null,
+            publishedAt: record?.status === 'published' ? record.publishedAt : null,
+          })}
+        />
       </div>
       <TaskPanelFooter
         actions={actions}

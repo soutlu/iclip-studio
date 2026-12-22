@@ -1,37 +1,25 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button, IconButton } from '@/shared/ui/button'
+import { actionVerbOf, askTextOf, claimedNoteOf, type PickedTask } from '../task-selection-text'
 import type { Task } from '../tasks.api'
-import { TaskCover } from './task-cover'
 import { canAnimate, easeOf, fadeOutOnRemoval, flyCover } from './task-row-motion'
-import type { RefusedTask, TaskSelection } from './use-task-selection'
+import { BarText, CoverPile } from './task-selection-parts'
+import type { TaskSelection } from './use-task-selection'
 
 const DONE_MS = 4200
-// 操作条里最多叠这么多张封面，其余写「+n」
-const PILE_MAX = 6
 
 // 窄时按钮只留文字，给左边的说明让出位置
 const ACTION_CLASS = 'px-4 @max-xl/tasks:px-3 @max-xl/tasks:[&_svg]:hidden'
 
-const styleOf = (task: Task) => task.products[0]?.styleNo || `#${task.number}`
-
-/** 「王越、周宁已认领」：这批里已有人认领的，写出是谁。 */
-const claimedNoteOf = (tasks: readonly Task[]): string => {
-  const names = new Set(
-    tasks.flatMap((task) =>
-      task.stage === 'claimed' && task.producer !== null ? [task.producer.name] : [],
-    ),
-  )
-  return names.size === 0 ? '' : `${[...names].join('、')}已认领`
-}
+const pickedOf = (task: Task): PickedTask => ({
+  claimedBy: task.stage === 'claimed' ? (task.producer?.name ?? null) : null,
+  coverUrl: task.products[0]?.coverUrl ?? null,
+  id: task.id,
+  number: task.number,
+  styleNo: task.products[0]?.styleNo ?? '',
+})
 
 type TaskSelectionBarProps = {
   selection: TaskSelection
@@ -88,11 +76,12 @@ function Bar({ barRef, coverOf, drafts, onEdit, onOpenDrafts, selection }: TaskS
 function PickContent({ drafts, selection }: { drafts: boolean; selection: TaskSelection }) {
   const { available, picked, pickedTasks } = selection
   const count = picked.length
+  const tasks = pickedTasks.map(pickedOf)
   return (
     <>
-      <CoverPile tasks={pickedTasks} />
+      <CoverPile tasks={tasks} />
       <BarText
-        note={claimedNoteOf(pickedTasks)}
+        note={claimedNoteOf(tasks)}
         title={
           count === 0
             ? `选择要处理的${drafts ? '草稿' : '需求'}`
@@ -134,18 +123,6 @@ function PickContent({ drafts, selection }: { drafts: boolean; selection: TaskSe
   )
 }
 
-const refusedTitleOf = (refused: readonly RefusedTask[], verb: string): string => {
-  const [first] = refused
-  if (first === undefined) return ''
-  const subject = refused.length === 1 ? styleOf(first.task) : `${refused.length} 条`
-  return refused.every((each) => each.started) ? `${subject} 刚开始制作` : `${subject} 不能${verb}`
-}
-
-const refusedNoteOf = (refused: readonly RefusedTask[], verb: string): string =>
-  refused.every((each) => each.started)
-    ? `已关联对话，不能再${verb}`
-    : [...new Set(refused.map((each) => each.message))].join('；')
-
 function AskContent({
   asking,
   drafts,
@@ -156,29 +133,13 @@ function AskContent({
   selection: TaskSelection
 }) {
   const { left, pending } = selection
-  const { action, refused, tasks } = asking
-  const withdrawing = action === 'withdraw'
-  const verb = withdrawing ? '撤回' : '删除'
-  const late = refused.length > 0
+  const { action } = asking
+  const refused = asking.refused.map((each) => ({ ...each, task: pickedOf(each.task) }))
+  const verb = actionVerbOf(action)
   return (
     <>
-      <CoverPile refused={refused} tasks={tasks} />
-      <BarText
-        note={
-          late
-            ? refusedNoteOf(refused, verb)
-            : [claimedNoteOf(left), withdrawing ? '编号不变，改完可重新提交' : '删除后无法恢复']
-                .filter((part) => part !== '')
-                .join('，')
-        }
-        title={
-          late
-            ? refusedTitleOf(refused, verb)
-            : withdrawing
-              ? `撤回 ${left.length} 条到草稿箱？`
-              : `删除 ${left.length} ${drafts ? '张草稿' : '条需求'}？`
-        }
-      />
+      <CoverPile refused={refused} tasks={asking.tasks.map(pickedOf)} />
+      <BarText {...askTextOf({ action, drafts, left: left.map(pickedOf), refused })} />
       <div className="flex items-center gap-2">
         <Button className="px-4" disabled={pending} onClick={selection.cancel} variant="ghost">
           {left.length === 0 ? '知道了' : '取消'}
@@ -187,9 +148,9 @@ function AskContent({
           <Button
             loading={pending}
             onClick={() => void selection.confirm()}
-            variant={withdrawing ? 'inverted' : 'danger'}
+            variant={action === 'withdraw' ? 'inverted' : 'danger'}
           >
-            {late ? `${verb}其余 ${left.length} ${drafts ? '张' : '条'}` : verb}
+            {refused.length > 0 ? `${verb}其余 ${left.length} ${drafts ? '张' : '条'}` : verb}
           </Button>
         )}
       </div>
@@ -234,60 +195,6 @@ function DoneContent({
         </div>
       ) : null}
     </>
-  )
-}
-
-function BarText({ note, title }: { title: ReactNode; note: string }) {
-  return (
-    <p className="flex min-w-0 flex-col pr-3">
-      <span className="truncate text-body font-semibold">{title}</span>
-      {note === '' ? null : (
-        <span className="truncate text-label text-on-surface-muted">{note}</span>
-      )}
-    </p>
-  )
-}
-
-/** 叠放的封面；`refused` 里的变灰、带锁，从一叠里挪开一点。 */
-function CoverPile({
-  refused = [],
-  tasks,
-}: {
-  tasks: readonly Task[]
-  refused?: readonly RefusedTask[]
-}) {
-  if (tasks.length === 0) return null
-  return (
-    <span aria-hidden className="flex shrink-0 items-center @max-xl/tasks:hidden">
-      {tasks.slice(0, PILE_MAX).map((task) => {
-        const out = refused.some((each) => each.task.id === task.id)
-        return (
-          <span
-            className={cn(
-              'relative rounded-md bg-surface-container-lowest ring-2 ring-surface-container-lowest not-first:-ml-3',
-              out && 'layer-local-1 mx-2 not-first:ml-2',
-            )}
-            data-cover={task.id}
-            key={task.id}
-          >
-            <TaskCover
-              className={cn('size-10', out && 'opacity-40 grayscale')}
-              url={task.products[0]?.coverUrl ?? null}
-            />
-            {out ? (
-              <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-action-neutral text-on-action-neutral ring-2 ring-surface-container-lowest">
-                <Icon decorative name="locked" size="xs" />
-              </span>
-            ) : null}
-          </span>
-        )
-      })}
-      {tasks.length > PILE_MAX ? (
-        <span className="ml-2 text-label text-on-surface-muted tabular-nums">
-          +{tasks.length - PILE_MAX}
-        </span>
-      ) : null}
-    </span>
   )
 }
 

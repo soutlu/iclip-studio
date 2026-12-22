@@ -1,8 +1,10 @@
-import { callsOf, expect, hostLog, openCard, test } from './card-host'
+import { callsOf, expect, hostLog, openCard, refusedResult, test } from './card-host'
 import {
+  actionBar,
   checkbox,
   draftItem,
   draftStore,
+  expandedRows,
   manyDrafts,
   openDrafts,
   pager,
@@ -46,7 +48,8 @@ test('有草稿在编辑时不能整卡提交，其他草稿不能编辑或删�
   await item.getByRole('textbox', { name: /^自定义时长/ }).fill('45')
 
   await expect(card.getByRole('button', { name: '提交 2 条需求' })).toBeDisabled()
-  await expect(card.getByRole('button', { name: '取消全选' })).toBeDisabled()
+  await expect(actionBar(card).getByRole('button', { name: '删除' })).toBeDisabled()
+  await expect(actionBar(card).getByRole('button', { name: '清空选择' })).toBeDisabled()
   const other = draftItem(card, 1205)
   await expect(other.getByRole('button', { name: '编辑' })).toBeDisabled()
   await expect(other.getByRole('button', { name: '删除' })).toBeDisabled()
@@ -63,7 +66,7 @@ test('有草稿在编辑时不能整卡提交，其他草稿不能编辑或删�
   expect(calls[1]?.arguments).toEqual({ changes: { duration_seconds: 45 }, number: 1204 })
 })
 
-test('列表入口编辑中：翻页、查看已选、全选本页与提交都不可用；取消后恢复', async ({ page }) => {
+test('列表入口编辑中：翻页、全选本页、批量删除与提交都不可用；取消后恢复', async ({ page }) => {
   const all = manyDrafts(47)
   const card = await openDrafts(page, {
     drafts: all.slice(0, 20),
@@ -77,8 +80,8 @@ test('列表入口编辑中：翻页、查看已选、全选本页与提交都�
 
   const locked = [
     card.getByRole('button', { name: '下一页' }),
-    card.getByRole('button', { name: '查看已选' }),
     card.getByRole('button', { name: '全选本页' }),
+    actionBar(card).getByRole('button', { name: '删除' }),
     card.getByRole('button', { name: '提交 1 条需求' }),
   ]
   for (const control of locked) await expect(control).toBeDisabled()
@@ -128,19 +131,86 @@ test('编辑时补查没读到的颜色，颜色用商品库的原值；加一�
   })
 })
 
-test('删除要原位确认第二步；成功后移除；同步上下文失败时不重发删除', async ({ page }) => {
+test('展开里删除一张：在底部栏里确认，成功后移除；同步上下文失败时不重发删除', async ({ page }) => {
   const card = await openCard(page, { card: 'drafts', modelContext: 'reject' })
   const item = draftItem(card, 1204)
   await item.getByRole('button', { name: '删除' }).click()
-  await expect(item).toContainText('删除后无法恢复这份草稿。')
+  const confirm = item.getByRole('alertdialog', { name: '删除这张草稿？' })
+  await expect(confirm).toContainText('删除后无法恢复')
+  await confirm.getByRole('button', { name: '取消' }).click()
+  await expect(confirm).toBeHidden()
   expect(await callsOf(page)).toEqual([])
 
-  await item.getByRole('group', { name: '删除' }).getByRole('button', { name: '删除' }).click()
+  await item.getByRole('button', { name: '删除' }).click()
+  await confirm.getByRole('button', { name: '删除' }).click()
   await expect(item).toBeHidden()
   await expect(card.getByRole('button', { name: '提交 1 条需求' })).toBeVisible()
   const log = await hostLog(page)
   expect(log.calls).toEqual([{ arguments: { numbers: [1204] }, name: 'delete_video_tasks' }])
   expect(log.contexts).toEqual(['用户在卡片上完成了以下操作：\n#1204 已删除'])
+})
+
+test('跨页批量删除：确认后一次删掉，离开列表并按当前页重新读取，底部写结果', async ({ page }) => {
+  const all = manyDrafts(47)
+  const card = await openDrafts(page, {
+    drafts: all.slice(0, 20),
+    entry: 'list',
+    next: 'o20',
+    respond: draftStore(all).respond,
+  })
+  await checkbox(card, 2000).click()
+  await card.getByRole('button', { name: '下一页' }).click()
+  await expect(pager(card)).toContainText('21–40')
+  await checkbox(card, 1980).click()
+  const bar = actionBar(card)
+  await bar.getByRole('button', { name: '删除' }).click()
+  await expect(bar).toContainText('删除 2 张草稿？')
+  await expect(bar).toContainText('删除后无法恢复')
+  // 等确认时不能改勾选
+  await expect(checkbox(card, 1979)).toBeDisabled()
+  await bar.getByRole('button', { name: '取消' }).click()
+  await expect(bar).toContainText('已选 2 张')
+
+  await bar.getByRole('button', { name: '删除' }).click()
+  await bar.getByRole('button', { name: '删除' }).click()
+  await expect(card.getByRole('status').filter({ hasText: '已删除 2 张草稿' })).toBeVisible()
+  await expect(draftItem(card, 1980)).toHaveCount(0)
+  await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  expect((await callsOf(page)).slice(1)).toEqual([
+    { arguments: { numbers: [2000, 1980] }, name: 'delete_video_tasks' },
+    { arguments: { cursor: 'o20' }, name: 'app_get_video_task_drafts_view' },
+  ])
+  expect((await hostLog(page)).contexts.at(-1)).toBe(
+    '用户在卡片上完成了以下操作：\n#2000 已删除\n#1980 已删除',
+  )
+})
+
+test('批量删除整批被拒：写出是哪一张和原因，可接着删除其余的', async ({ page }) => {
+  const message = '这张单已提交，不能按草稿删除'
+  let refused = false
+  const card = await openCard(page, {
+    card: 'drafts',
+    respond: (name) => {
+      if (name !== 'delete_video_tasks' || refused) return null
+      refused = true
+      return refusedResult(message, [{ code: 'task_not_draft', message, number: 1205 }])
+    },
+  })
+  const bar = actionBar(card)
+  await bar.getByRole('button', { name: '删除' }).click()
+  await bar.getByRole('button', { name: '删除' }).click()
+  await expect(bar).toContainText('A1001 不能删除')
+  await expect(bar).toContainText(message)
+  await expect(expandedRows(card)).toHaveCount(2)
+
+  await bar.getByRole('button', { name: '删除其余 1 张' }).click()
+  await expect(draftItem(card, 1204)).toHaveCount(0)
+  await expect(draftItem(card, 1205)).toBeVisible()
+  const deletes = (await callsOf(page)).filter((call) => call.name === 'delete_video_tasks')
+  expect(deletes.map((call) => call.arguments)).toEqual([
+    { numbers: [1205, 1204] },
+    { numbers: [1204] },
+  ])
 })
 
 test('列表入口删除后按当前页重新读取，本页空了退回上一页；删掉的那张离开已选', async ({ page }) => {
@@ -155,15 +225,15 @@ test('列表入口删除后按当前页重新读取，本页空了退回上一�
   await card.getByRole('button', { name: '下一页' }).click()
   await expect(pager(card)).toContainText('21–21')
   await checkbox(card, 1980).click()
-  await expect(card.getByText('已选 2 / 20')).toBeVisible()
+  await expect(actionBar(card)).toContainText('已选 2 张')
   await toggleRow(card, 1980)
   const item = draftItem(card, 1980)
   await item.getByRole('button', { name: '删除' }).click()
-  await item.getByRole('group', { name: '删除' }).getByRole('button', { name: '删除' }).click()
+  await item.getByRole('alertdialog').getByRole('button', { name: '删除' }).click()
 
   await expect(pager(card)).toHaveCount(0)
-  await expect(card.getByText('20 张', { exact: true })).toHaveCount(0)
-  await expect(card.getByText('已选 1 / 20')).toBeVisible()
+  await expect(card.getByText('20 张', { exact: true })).toBeVisible()
+  await expect(actionBar(card)).toContainText('已选 1 张')
   expect((await callsOf(page)).slice(1)).toEqual([
     { arguments: { numbers: [1980] }, name: 'delete_video_tasks' },
     { arguments: { cursor: 'o20' }, name: 'app_get_video_task_drafts_view' },

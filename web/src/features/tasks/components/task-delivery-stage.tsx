@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Icon } from '@/shared/icons'
-import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import type { MediaRatios } from '../media-ratios'
 import { momentShortLabel } from '../task-dates'
-import { versionLabel } from '../task-labels'
 import { useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
+import { DeliveryVersions } from './delivery-versions'
 import { PlayMark } from './play-mark'
 import { DeliveryDownload, DeliveryPlayer } from './task-delivery-videos'
 import type { DeliveryStage, DeliveryView } from './use-delivery-stage'
@@ -25,40 +24,18 @@ export function TaskDeliveryStage({ ratios, stage, taskId, uploads }: TaskDelive
   const video = current.upload === null ? current.delivery.video : null
   return (
     <section aria-label="交付视频" className="task-panel-video" data-part="video">
-      <div className="mb-1.5 flex min-h-(--control-height-xs) flex-wrap items-center gap-x-2 gap-y-1 text-label text-on-surface-muted">
-        <h3 className="font-semibold text-on-surface">交付视频</h3>
-        {views.length === 1 ? (
-          <span className="tabular-nums">{versionLabel(current.version)}</span>
-        ) : (
-          <ChipGroup
-            aria-label="交付版本"
-            className="auto-cols-auto"
-            onValueChange={(id) => {
-              if (id !== '') pick(id)
-            }}
-            size="compact"
-            type="single"
-            value={current.id}
-            variant="segmented"
-          >
-            {views.map((view) => (
-              <FilterChip
-                aria-label={versionLabel(view.version)}
-                key={view.id}
-                title={
-                  view.upload === null
-                    ? `${view.delivery.producer.name} · ${momentShortLabel(view.delivery.deliveredAt)}`
-                    : view.upload.name
-                }
-                value={view.id}
-                variant="segmented"
-              >
-                {views.length > 2 && view !== current ? view.version : versionLabel(view.version)}
-              </FilterChip>
-            ))}
-          </ChipGroup>
-        )}
-      </div>
+      <DeliveryVersions
+        onPick={pick}
+        value={current.id}
+        versions={views.map((view) => ({
+          id: view.id,
+          title:
+            view.upload === null
+              ? `${view.delivery.producer.name} · ${momentShortLabel(view.delivery.deliveredAt)}`
+              : view.upload.name,
+          version: view.version,
+        }))}
+      />
       <div className="relative" style={{ aspectRatio: ratio }}>
         <StageMedia
           key={current.id}

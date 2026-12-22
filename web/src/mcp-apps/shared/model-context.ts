@@ -43,7 +43,9 @@ const changedParts = (changes: DraftChanges): string[] => {
 export const draftSavedLine = (number: number, changes: DraftChanges): string =>
   `#${number} 已修改：${changedParts(changes).join('，')}`
 
-export const draftDeletedLine = (number: number): string => `#${number} 已删除`
+export const taskDeletedLine = (number: number): string => `#${number} 已删除`
+
+export const taskWithdrawnLine = (number: number): string => `#${number} 已撤回到草稿箱`
 
 export const draftSubmittedLine = (task: {
   number: number

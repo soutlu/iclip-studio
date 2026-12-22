@@ -19,6 +19,7 @@ import type { TaskAction, TaskPanelActions } from '../task-actions'
 import type { TaskConversationOptions, TaskCreationStarter } from '../task-creation'
 import { versionLabel } from '../task-labels'
 import { nextVersionOf, type Task } from '../tasks.api'
+import { BAR_BUTTON, BAR_BUTTON_FILLED } from './bar-confirm'
 import { ACTION_LOOKS, startBlockedOf } from './task-action-looks'
 import type { TaskActionRunner } from './use-task-action-runner'
 
@@ -26,11 +27,6 @@ type ButtonVariant = 'inverted' | 'tonal' | 'ghost' | 'outlined'
 
 // 表决类的按钮只写字，不配图标
 const TEXT_ONLY: ReadonlySet<TaskAction> = new Set(['claim', 'requestChanges', 'accept', 'publish'])
-
-/** 底部栏右侧按钮的留白；窄时不带图标。 */
-export const BAR_BUTTON = 'text-ui px-3 group-data-[size=narrow]/panel:[&>svg]:hidden'
-export const BAR_BUTTON_FILLED =
-  'text-ui px-5 group-data-[size=narrow]/panel:px-3.5 group-data-[size=narrow]/panel:[&>svg]:hidden'
 
 type TaskActionButtonsProps = {
   task: Task

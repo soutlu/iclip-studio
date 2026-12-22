@@ -30,6 +30,11 @@
   grid-area: brief;
 }
 
+/* 只写版本号的格子很窄，热区按格子的宽，不盖住旁边的版本 */
+.task-versions > .hit-48::after {
+  width: 100%;
+}
+
 .task-panel-materials {
   grid-area: materials;
 }
@@ -202,11 +207,16 @@ button.task-tile-face:hover::after {
   }
 }
 
-/* 再矮时给右上角的移除按钮让位；要放重试按钮的不画平台图标 */
+/* 再矮时给右上角的移除按钮让位，字小一号、不画转圈；要放重试按钮的不画平台图标 */
 @container task-tile-link (height < 110px) {
   .task-tile-link-body {
+    font-size: var(--text-caption);
     justify-content: flex-end;
-    padding-bottom: 10px;
+    padding: 0 0 10px;
+  }
+
+  .task-tile-link-body > span > svg {
+    display: none;
   }
 
   .task-tile-link-body:has(button) > svg {

@@ -15,20 +15,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": null,
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": null,
+      "take_back": "free"
     },
     {
       "number": 1111,
@@ -44,22 +36,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1111.png"
-      ],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1111.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": null,
+      "take_back": "locked"
     },
     {
       "number": 1110,
@@ -75,22 +57,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1110.png"
-      ],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1110.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": 1,
+      "take_back": "locked"
     },
     {
       "number": 1109,
@@ -106,22 +78,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1109.png"
-      ],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1109.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": 1,
+      "take_back": "locked"
     },
     {
       "number": 1108,
@@ -137,22 +99,12 @@
       "deadline": "2026-12-28",
       "version": 1,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1108.png"
-      ],
-      "latest_delivery_file_name": "20261215_DREAM PAIRS_A1001_TikTok_1108_US_V1.mp4",
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1108.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": 1,
+      "take_back": null
     },
     {
       "number": 1107,
@@ -168,22 +120,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1107.png"
-      ],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1107.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": 1,
+      "take_back": null
     },
     {
       "number": 1106,
@@ -199,22 +141,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1106.png"
-      ],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1106.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": 1,
+      "take_back": null
     },
     {
       "number": 1105,
@@ -230,22 +162,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1105.png"
-      ],
-      "latest_delivery_file_name": null,
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1105.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": null,
-      "duration_seconds": null
+      "latest_version": null,
+      "take_back": "free"
     },
     {
       "number": 1104,
@@ -265,48 +187,12 @@
       "deadline": "2026-12-28",
       "version": null,
       "submitted_at": "2026-12-15T03:00:00Z",
-      "cover_urls": [
-        "https://cdn.example.test/iclip/agent/uploads/cover-1104.png",
-        "https://cdn.example.test/iclip/agent/uploads/c3003-front.png",
-        "https://cdn.example.test/iclip/agent/uploads/d4004.png"
-      ],
-      "latest_delivery_file_name": "20261215_DREAM PAIRS_A1001_TikTok_1104_US_V1.mp4",
-      "products": [
-        {
-          "style_no": "A1001",
-          "color": "BLACK",
-          "brand": "DREAM PAIRS",
-          "ct": "EXC"
-        },
-        {
-          "style_no": "B2002",
-          "color": "不限颜色",
-          "brand": null,
-          "ct": null
-        },
-        {
-          "style_no": "C3003",
-          "color": "RED",
-          "brand": null,
-          "ct": null
-        },
-        {
-          "style_no": "D4004",
-          "color": "WHITE",
-          "brand": null,
-          "ct": null
-        },
-        {
-          "style_no": "E5005",
-          "color": "NAVY",
-          "brand": null,
-          "ct": null
-        }
-      ],
-      "production_method": "AI",
+      "cover_url": "https://cdn.example.test/iclip/agent/uploads/cover-1104.png",
+      "business_line": "MKT",
       "country": "US",
       "platform": "TikTok",
-      "duration_seconds": null
+      "latest_version": 2,
+      "take_back": "locked"
     }
   ],
   "offset": 0,

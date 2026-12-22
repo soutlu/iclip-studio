@@ -19,6 +19,7 @@ from typing import Any, Final, cast
 from mcp.server.auth.settings import AuthSettings
 from pydantic import BaseModel
 
+from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.mcp_endpoint.resources import UI_DIR
 from iclip.domains.mcp_endpoint.service import AuthorizationServer
 from iclip.domains.mcp_endpoint.tools import build_mcp_server
@@ -60,7 +61,19 @@ DEADLINE: Final = date(2026, 12, 28)
 
 ME: Final = uuid.UUID(int=1)
 PRODUCER: Final = uuid.UUID(int=2)
-NAMES: Final = {ME: "张三", PRODUCER: "李四"}
+PEOPLE: Final = {
+    ME: UserProfile(id=ME, display_name="张三", avatar_url=None, departments=("内容中心",)),
+    PRODUCER: UserProfile(
+        id=PRODUCER, display_name="李四", avatar_url=None, departments=("视频制作部",)
+    ),
+}
+
+CALLER: Final = Principal(
+    kind="user",
+    user_id=ME,
+    permissions=frozenset({"tasks:read", "tasks:write"}),
+    audit_label="user:1",
+)
 
 BRAND: Final = TaskBrand(id=2, name="DREAM PAIRS")
 CT: Final = TaskCt(code="EXC", name="Example Comfort")
@@ -257,6 +270,7 @@ def drafts_sample() -> BaseModel:
         offset=0,
         previous_cursor=None,
         next_cursor=f"new|{DEADLINE.isoformat()}|1204",
+        people=PEOPLE,
         can_write=True,
         generated_at=GENERATED_AT,
     )
@@ -275,7 +289,7 @@ def _video(number: int, version: int) -> DeliveryVideo:
 
 
 def task_list_sample() -> BaseModel:
-    # 五款商品，四款有封面（产品图或转存的封面），行上只带前三款的；最近一版交付已撤回，文件名取上一版的
+    # 五款商品，行上只带第一款的封面；最近一版交付已撤回，版本号仍算它
     many_products = _claimed(
         1104,
         "producing",
@@ -330,9 +344,9 @@ def task_list_sample() -> BaseModel:
         many_products,
     ]
     return task_list_view(
-        "张三",
+        CALLER,
         tasks,
-        NAMES,
+        PEOPLE,
         offset=0,
         previous_cursor=None,
         next_cursor="new|2026-12-28|1104",
@@ -398,7 +412,9 @@ def task_detail_sample() -> BaseModel:
             ),
         ),
     )
-    return task_detail_view(task, NAMES, can_resolve=True, generated_at=GENERATED_AT)
+    return task_detail_view(
+        task, PEOPLE, can_take_back=False, can_resolve=True, generated_at=GENERATED_AT
+    )
 
 
 def style_sample() -> BaseModel:
@@ -429,7 +445,7 @@ async def card_tools() -> list[dict[str, Any]]:
         ),
         tasks=cast(TaskService, object()),
         principal_of=_unused_principal_of,
-        display_names=_unused_display_names,
+        profiles=_unused_profiles,
         ui_dir=UI_DIR,
         media_origins=(),
     )
@@ -445,7 +461,7 @@ async def _unused_principal_of(user_id: uuid.UUID) -> Any:
     raise AssertionError("导出工具声明时不会调用工具")
 
 
-async def _unused_display_names(user_ids: Any) -> Any:
+async def _unused_profiles(user_ids: Any) -> Any:
     raise AssertionError("导出工具声明时不会调用工具")
 
 

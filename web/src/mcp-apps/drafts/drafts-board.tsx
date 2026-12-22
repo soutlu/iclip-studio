@@ -1,15 +1,23 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { z } from 'zod'
+import { collapseRows } from '@/features/tasks/components/task-row-motion'
+import type { PickedTask } from '@/features/tasks/task-selection-text'
 import { Button } from '@/shared/ui/button'
 import { Tag } from '@/shared/ui/tag'
+import { DoneBar } from '../shared/action-bar'
 import { useCardRuntime } from '../shared/card-runtime-context'
 import { CardHeader, CardNotice, CardSurface } from '../shared/card-frame'
+import { CardTable } from '../shared/card-row'
 import { draftSubmittedLine } from '../shared/model-context'
 import { Pager } from '../shared/pager'
 import { type BatchProblem, callCardTool } from '../shared/tool-calls'
+import { useDoneNote } from '../shared/use-done-note'
 import { type ShownPage, usePagedView } from '../shared/use-paged-view'
+import { useRowMotion } from '../shared/use-row-motion'
+import { useBatchTakeBack } from '../shared/use-take-back'
 import { type DraftView, type DraftsView, draftsViewSchema, submittedSchema } from '../shared/views'
-import { DraftListHead, DraftRow } from './draft-row'
+import { pickedOf } from './draft-picked'
+import { DraftRow } from './draft-row'
 import { DraftsFooter } from './drafts-footer'
 import { Notices, type Outcome, ProblemsBar } from './drafts-notices'
 import { ENTRY_TITLES, type Entry } from './entry'
@@ -19,7 +27,7 @@ type Batch = readonly number[] | null
 
 type SubmittedTask = z.infer<typeof submittedSchema>['tasks'][number]
 
-// 同提交工具一次最多的张数
+// 同提交与删除工具一次最多的张数
 const MAX_PICKED = 20
 
 /**
@@ -37,7 +45,7 @@ const withoutKey = <V,>(map: ReadonlyMap<number, V>, drop: (number: number) => b
  * 需求草稿卡的本体。整卡这一层管：正在看的一页（列表入口翻页，新建与核对入口是按编号读的这一批）、跨页的勾选（按
  * 编号，最多 20 张）、整批被拒时逐张的问题标记（按编号）、正在编辑的那一张、展开的行与按编号的子视图。
  *
- * 提交只传勾选的编号，有草稿在编辑时翻页、查看已选、全选与提交都不可用；写操作进行中其他写操作都停。
+ * 提交与删除只传勾选的编号，有草稿在编辑时翻页、查看已选、全选、删除与提交都不可用；写操作进行中其他写操作都停。
  */
 export function DraftsBoard({
   entry,
@@ -64,9 +72,9 @@ export function DraftsBoard({
   })
   const view = page.view
   const canWrite = view.can_write
-  const [checked, setChecked] = useState<readonly number[]>(() =>
+  const [checked, setChecked] = useState<readonly PickedTask[]>(() =>
     entry === 'create' && initial.view.can_write
-      ? initial.view.drafts.filter(isDraft).map((draft) => draft.number)
+      ? initial.view.drafts.filter(isDraft).map(pickedOf)
       : [],
   )
   const [problems, setProblems] = useState<ReadonlyMap<number, string>>(() => new Map())
@@ -85,13 +93,24 @@ export function DraftsBoard({
   // 勾选超过上限时的提示，下一次勾选或提交时去掉
   const [hint, setHint] = useState<string | null>(null)
 
+  const done = useDoneNote()
+  const listRef = useRef<HTMLUListElement>(null)
+
   const shown = subview?.drafts ?? view.drafts
-  const openHere = shown.filter(isDraft).map((draft) => draft.number)
+  const openHere = shown.filter(isDraft)
+  const isChecked = (number: number) => checked.some((each) => each.number === number)
+  const uncheck = (drop: (number: number) => boolean) =>
+    setChecked((current) => current.filter((each) => !drop(each.number)))
   // 刷新后那一张已不在眼前、或已不是草稿（如被提交）时不再算在编辑
   const editing = shown.some((draft) => draft.number === editingNumber && isDraft(draft))
     ? editingNumber
     : null
   const locked = busy || editing !== null
+  const paged = subview === null && (view.offset > 0 || view.next_cursor !== null)
+  const captureRows = useRowMotion(
+    listRef,
+    [...(subview === null ? expanded : [subview.expanded])].join(),
+  )
 
   /** 按编号补上刚取到的几张：正在看的一页与子视图里有这几张的都换掉。 */
   const merge = (fresh: readonly DraftView[]) => {
@@ -136,6 +155,7 @@ export function DraftsBoard({
 
   /** 展开或收起一张；新建入口的列表各张各自展开，其余同一时间只展开一张。 */
   const toggle = (number: number) => {
+    captureRows()
     if (subview !== null) {
       setSubview({ ...subview, expanded: subview.expanded === number ? null : number })
     } else if (expanded.has(number)) {
@@ -154,27 +174,22 @@ export function DraftsBoard({
       )
   }
 
-  const pick = (number: number, on: boolean) => {
+  const pick = (draft: DraftView, on: boolean) => {
     setHint(null)
-    if (!on) setChecked(checked.filter((each) => each !== number))
-    else if (checked.length >= MAX_PICKED) setHint(`一次最多提交 ${MAX_PICKED} 张，已选满`)
-    else if (!checked.includes(number)) setChecked([...checked, number])
+    if (!on) uncheck((number) => number === draft.number)
+    else if (checked.length >= MAX_PICKED) setHint(`一次最多选择 ${MAX_PICKED} 张，已选满`)
+    else if (!isChecked(draft.number)) setChecked([...checked, pickedOf(draft)])
   }
 
-  const allHere = openHere.length > 0 && openHere.every((number) => checked.includes(number))
+  const missing = openHere.filter((draft) => !isChecked(draft.number))
   const pickAll = () => {
     setHint(null)
-    if (allHere) {
-      setChecked(checked.filter((number) => !openHere.includes(number)))
-      return
-    }
-    const missing = openHere.filter((number) => !checked.includes(number))
     // 全选会超过上限时一张都不加，不做部分勾选
     if (checked.length + missing.length > MAX_PICKED) {
       setHint(`全选本页会超过 ${MAX_PICKED} 张，本页没有勾选`)
       return
     }
-    setChecked([...checked, ...missing])
+    setChecked([...checked, ...missing.map(pickedOf)])
   }
 
   /** 按编号读出一组草稿代替列表显示；看已选的这些时展开第一张有问题标记的。 */
@@ -193,30 +208,24 @@ export function DraftsBoard({
     setSubview({ drafts, expanded: marked?.number ?? null, kind })
   }
 
-  const deleted = (number: number) => {
-    setChecked((current) => current.filter((each) => each !== number))
-    setProblems((current) => withoutKey(current, (each) => each === number))
-    setSubview(
-      (current) =>
-        current && {
-          ...current,
-          drafts: current.drafts.filter((draft) => draft.number !== number),
-        },
-    )
-    // 先在本地去掉这一张；按编号读的这一批之后的重新读取也不再带上已删掉的编号
+  const deleted = async (numbers: readonly number[]) => {
+    const gone = (number: number) => numbers.includes(number)
+    await collapseRows(listRef.current, numbers.map(String))
+    uncheck(gone)
+    setProblems((current) => withoutKey(current, gone))
+    const kept = (drafts: DraftView[]) => drafts.filter((draft) => !gone(draft.number))
+    setSubview((current) => current && { ...current, drafts: kept(current.drafts) })
+    // 先在本地去掉这几张；按编号读的这一批之后的重新读取也不再带上已删掉的编号
     patch((current) => ({
       ...current,
-      query: current.query?.filter((each) => each !== number) ?? null,
-      view: {
-        ...current.view,
-        drafts: current.view.drafts.filter((draft) => draft.number !== number),
-      },
+      query: current.query?.filter((each) => !gone(each)) ?? null,
+      view: { ...current.view, drafts: kept(current.view.drafts) },
     }))
-    // 列表入口再按当前页重新读取，补上后面的草稿；读取失败时删掉的那张也已不在
+    done.show(`已删除 ${numbers.length} 张草稿`)
+    // 列表入口再按当前页重新读取，补上后面的草稿；读取失败时删掉的那几张也已不在
     if (entry === 'list') {
-      void reread().then((loaded) => {
-        if (loaded.kind === 'failed') setFailure(loaded.message)
-      })
+      const loaded = await reread()
+      if (loaded.kind === 'failed') setFailure(loaded.message)
     }
   }
 
@@ -233,13 +242,13 @@ export function DraftsBoard({
       return
     }
     // 这一批留在卡片上：先按提交结果把这几张改成只读行，再按编号取完整视图
-    const done = new Map(tasks.map((task) => [task.number, task]))
+    const submitted = new Map(tasks.map((task) => [task.number, task]))
     patch((current) => ({
       ...current,
       view: {
         ...current.view,
         drafts: current.view.drafts.map((draft) => {
-          const task = done.get(draft.number)
+          const task = submitted.get(draft.number)
           return task === undefined ? draft : { ...draft, ...task }
         }),
       },
@@ -248,6 +257,18 @@ export function DraftsBoard({
     const loaded = await readNumbers(numbers)
     if (loaded.ok) merge(loaded.data.drafts)
     setOutcome({ kind: 'submitted', numbers, stale: !loaded.ok })
+  }
+
+  /** 重新读取正在看的这些（一页或子视图），没读到时返回 null、显示不变。 */
+  const rereadShown = async (): Promise<readonly DraftView[] | null> => {
+    if (subview === null) {
+      const loaded = await reread()
+      return loaded.kind === 'done' ? loaded.page.view.drafts : null
+    }
+    const loaded = await readNumbers(subview.drafts.map((draft) => draft.number))
+    if (!loaded.ok) return null
+    setSubview((open) => open && { ...open, drafts: loaded.data.drafts })
+    return loaded.data.drafts
   }
 
   /**
@@ -262,17 +283,7 @@ export function DraftsBoard({
     } else {
       setOutcome({ kind: 'refused', message })
     }
-    let current = shown
-    if (subview === null) {
-      const loaded = await reread()
-      if (loaded.kind === 'done') current = loaded.page.view.drafts
-    } else {
-      const loaded = await readNumbers(subview.drafts.map((draft) => draft.number))
-      if (loaded.ok) {
-        current = loaded.data.drafts
-        setSubview((open) => open && { ...open, drafts: loaded.data.drafts })
-      }
-    }
+    const current = (await rereadShown()) ?? shown
     const first = current.find((draft) => marked.some((problem) => problem.number === draft.number))
     if (first !== undefined) reveal(first.number, subview !== null)
   }
@@ -288,21 +299,21 @@ export function DraftsBoard({
       return
     }
     const fresh = loaded.data.drafts
-    const done = new Set(fresh.filter((draft) => !isDraft(draft)).map((draft) => draft.number))
+    const submitted = new Set(fresh.filter((draft) => !isDraft(draft)).map((draft) => draft.number))
     for (const draft of fresh) {
-      if (!done.has(draft.number)) continue
+      if (!submitted.has(draft.number)) continue
       recordResult(
         draft.number,
         draftSubmittedLine({ ...draft, title: draft.title ?? `#${draft.number}` }),
       )
     }
-    setChecked((current) => current.filter((number) => !done.has(number)))
-    setProblems((current) => withoutKey(current, (number) => done.has(number)))
+    uncheck((number) => submitted.has(number))
+    setProblems((current) => withoutKey(current, (number) => submitted.has(number)))
     setOutcome({ kind: 'unsure', numbers, stale: false })
     merge(fresh)
     if (entry === 'list') {
       setSubview({ drafts: fresh, expanded: null, kind: 'batch' })
-      if (done.size > 0) await reread()
+      if (submitted.size > 0) await reread()
     }
   }
 
@@ -317,7 +328,7 @@ export function DraftsBoard({
 
   const submit = () =>
     run(async () => {
-      const numbers = checked
+      const numbers = checked.map(({ number }) => number)
       setOutcome(null)
       setFailure(null)
       setHint(null)
@@ -344,8 +355,24 @@ export function DraftsBoard({
       setOutcome({ ...last, stale: loaded.kind === 'failed' })
     }, false)
 
+  const takeBack = useBatchTakeBack({
+    onDone: (_action, tasks) => deleted(tasks.map(({ number }) => number)),
+    onRefused: async () => {
+      await rereadShown()
+      return new Set()
+    },
+    onUnsure: async (message) => {
+      const read = await rereadShown()
+      setFailure(read === null ? message : '没有收到处理结果，已按最新状态显示')
+    },
+  })
+
   const inSelected = subview?.kind === 'selected'
-  const viewSelected = () => void openSubview('selected', checked)
+  const viewSelected = () =>
+    void openSubview(
+      'selected',
+      checked.map(({ number }) => number),
+    )
   // 有问题的草稿不全在眼前时，提示条上给「查看已选」
   const problemsElsewhere =
     entry === 'list' &&
@@ -357,8 +384,9 @@ export function DraftsBoard({
   return (
     <CardSurface label={title}>
       <CardHeader
+        count={paged || shown.length === 0 ? undefined : `${shown.length} 张`}
         meta={
-          subview === null && entry === 'list' ? (
+          paged ? (
             <Pager
               count={view.drafts.length}
               disabled={loading || locked}
@@ -369,52 +397,17 @@ export function DraftsBoard({
               }}
               onPrevious={() => void go(view.previous_cursor)}
             />
-          ) : (
-            <span className="text-label text-on-surface-muted tabular-nums">
-              {inSelected ? checked.length : shown.length} 张
-            </span>
-          )
+          ) : undefined
         }
         title={title}
       >
         {!canWrite ? (
           <Tag>只读</Tag>
         ) : subview !== null ? (
-          <span className="flex items-center gap-1">
-            {inSelected ? (
-              <Button
-                disabled={busy || checked.length === 0}
-                onClick={() => {
-                  setHint(null)
-                  setChecked([])
-                }}
-                size="compact"
-                variant="ghost"
-              >
-                清空选择
-              </Button>
-            ) : null}
-            <Button
-              disabled={locked}
-              onClick={() => setSubview(null)}
-              size="compact"
-              variant="ghost"
-            >
-              返回列表
-            </Button>
-          </span>
-        ) : openHere.length === 0 ? null : (
-          <span className="flex items-center gap-3">
-            <span className="text-label text-on-surface-muted tabular-nums">
-              {entry === 'list'
-                ? `已选 ${checked.length} / ${MAX_PICKED}`
-                : `已选 ${checked.length} 张`}
-            </span>
-            <Button disabled={locked} onClick={pickAll} size="compact" variant="ghost">
-              {`${allHere ? '取消全选' : '全选'}${entry === 'list' ? '本页' : ''}`}
-            </Button>
-          </span>
-        )}
+          <Button disabled={locked} onClick={() => setSubview(null)} size="compact" variant="ghost">
+            返回列表
+          </Button>
+        ) : null}
       </CardHeader>
       {problemsOpen && problems.size > 0 ? (
         <ProblemsBar
@@ -450,55 +443,71 @@ export function DraftsBoard({
               : '暂无草稿'}
         </CardNotice>
       ) : (
-        <div aria-busy={loading}>
-          <DraftListHead lead={canWrite} />
-          <ul aria-label="草稿列表" className="flex flex-col">
-            {shown.map((draft) => {
-              const { number } = draft
-              return (
-                <DraftRow
-                  busy={busy}
-                  checked={checked.includes(number)}
-                  draft={draft}
-                  editLocked={editing !== null && editing !== number}
-                  editing={editing === number}
-                  expanded={isExpanded(number)}
-                  key={number}
-                  onBusyChange={setBusy}
-                  onCheckedChange={(on) => pick(number, on)}
-                  onDeleted={() => deleted(number)}
-                  onEditingChange={(on) => setEditingNumber(on ? number : null)}
-                  onRefresh={async () => {
-                    await refresh([number])
-                  }}
-                  onSaved={async (saved) => {
-                    await refresh([number])
-                    if (!saved) return
-                    setEditingNumber(null)
-                    setProblems((current) => withoutKey(current, (each) => each === number))
-                  }}
-                  onToggle={() => toggle(number)}
-                  problem={problems.get(number) ?? null}
-                  writable={canWrite}
-                />
-              )
-            })}
-          </ul>
-        </div>
+        <CardTable
+          busy={loading}
+          label="草稿列表"
+          lead={canWrite}
+          listRef={listRef}
+          moment="创建时间"
+          subject="草稿"
+        >
+          {shown.map((draft) => {
+            const { number } = draft
+            return (
+              <DraftRow
+                busy={busy || takeBack.asking !== null}
+                checked={isChecked(number)}
+                draft={draft}
+                editLocked={editing !== null && editing !== number}
+                editing={editing === number}
+                expanded={isExpanded(number)}
+                key={number}
+                onBusyChange={setBusy}
+                onCheckedChange={(on) => pick(draft, on)}
+                onDeleted={() => void deleted([number])}
+                onEditingChange={(on) => setEditingNumber(on ? number : null)}
+                onRefresh={async () => {
+                  await refresh([number])
+                }}
+                onSaved={async (saved) => {
+                  await refresh([number])
+                  if (!saved) return
+                  setEditingNumber(null)
+                  setProblems((current) => withoutKey(current, (each) => each === number))
+                }}
+                onToggle={() => toggle(number)}
+                problem={problems.get(number) ?? null}
+                writable={canWrite}
+              />
+            )
+          })}
+        </CardTable>
       )}
-      {canWrite && (checked.length > 0 || openHere.length > 0 || outcome?.kind === 'refused') ? (
+      {done.text !== null && takeBack.asking === null && checked.length === 0 ? (
+        <DoneBar text={done.text} />
+      ) : canWrite && (checked.length > 0 || openHere.length > 0 || outcome?.kind === 'refused') ? (
         <DraftsFooter
           hint={hint}
-          locked={locked}
+          locked={locked || takeBack.pending}
+          onClear={() => {
+            setHint(null)
+            setChecked([])
+          }}
           onCloseRefusal={() => setOutcome(null)}
+          onPickAll={missing.length === 0 ? null : pickAll}
           onSubmit={() => void submit()}
           onViewSelected={
-            entry === 'list' && !inSelected && checked.length > 0 ? viewSelected : null
+            subview === null &&
+            checked.some((each) => !shown.some((draft) => draft.number === each.number))
+              ? viewSelected
+              : null
           }
+          paged={paged}
           picked={checked}
           refusal={outcome?.kind === 'refused' ? outcome.message : null}
           submitBlocked={editing !== null || (busy && !submitting)}
           submitting={submitting}
+          takeBack={takeBack}
           viewingSelected={opening === 'selected'}
         />
       ) : null}

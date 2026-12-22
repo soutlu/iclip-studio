@@ -352,6 +352,16 @@ def can_resolve(task: Task, user_id: uuid.UUID) -> bool:
     return _plays(task, user_id, "accept") and _plays(task, user_id, "request_changes")
 
 
+def can_take_back(task: Task, user_id: uuid.UUID) -> bool:
+    """已提交的 ``task`` 此刻能否由 ``user_id`` 撤回或删除，判定同 ``TaskService.withdraw`` 与 ``delete``。"""
+
+    try:
+        _guard(_guard(task, user_id, "withdraw"), user_id, "delete")
+    except DomainError:
+        return False
+    return True
+
+
 def _guard(
     task: Task | None, user_id: uuid.UUID, action: Action, *, position: int | None = None
 ) -> Task:
@@ -1440,6 +1450,7 @@ __all__ = [
     "TaskPagePosition",
     "TaskService",
     "can_resolve",
+    "can_take_back",
     "decode_task_cursor",
     "encode_task_cursor",
 ]

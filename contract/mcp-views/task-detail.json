@@ -5,6 +5,9 @@
   "stage_label": "待验收",
   "title": "20261215_DREAM PAIRS_A1001_TikTok_1101_US",
   "creator": "张三",
+  "creator_departments": [
+    "内容中心"
+  ],
   "producer": "李四",
   "products": [
     {
@@ -90,6 +93,40 @@
   "created_at": "2026-12-15T02:30:00Z",
   "submitted_at": "2026-12-15T03:00:00Z",
   "claimed_at": "2026-12-15T06:00:00Z",
+  "started_at": "2026-12-15T07:00:00Z",
+  "events": [
+    {
+      "kind": "delivered",
+      "at": "2026-12-18T09:00:00Z",
+      "user": "李四",
+      "version": 2
+    },
+    {
+      "kind": "changes_requested",
+      "at": "2026-12-17T12:00:00Z",
+      "user": "张三",
+      "version": 1
+    },
+    {
+      "kind": "delivered",
+      "at": "2026-12-17T09:00:00Z",
+      "user": "李四",
+      "version": 1
+    },
+    {
+      "kind": "claimed",
+      "at": "2026-12-15T06:00:00Z",
+      "user": "李四",
+      "version": null
+    },
+    {
+      "kind": "submitted",
+      "at": "2026-12-15T03:00:00Z",
+      "user": "张三",
+      "version": null
+    }
+  ],
+  "can_take_back": false,
   "can_resolve": true,
   "generated_at": "2026-12-18T08:00:00Z"
 }
