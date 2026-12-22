@@ -3,14 +3,13 @@ import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { DateRangeFilter, FilterBarRoot, PickerFilter, useFilterBar } from '@/shared/ui/filter-bar'
 import type { PickerSource } from '@/shared/ui/search-picker'
 import { isDefaultLibraryTagScope, type LibraryTagScope } from '../library-tag-scope'
-import type { TagCountKey, TagIndex } from '../library-tags'
+import type { TagIndex } from '../library-tags'
 import { ManageTagsToggle } from './library-tag-admin'
 import { LibraryTagFilters } from './library-tag-filters'
 
 type TaggedLibraryFiltersProps<S extends LibraryTagScope> = {
   scope: S
   onChange: (next: S) => void
-  countKey: TagCountKey
   myUserName: string | null
   authors: PickerSource
   tags: TagIndex | undefined
@@ -41,7 +40,6 @@ function Filters<S extends LibraryTagScope>({
   tags,
   trailing,
   manageTags,
-  countKey,
 }: TaggedLibraryFiltersProps<S>) {
   const { close } = useFilterBar()
   const apply = (patch: Partial<LibraryTagScope>) => {
@@ -93,7 +91,6 @@ function Filters<S extends LibraryTagScope>({
         <div className={GROUP_CLASS}>
           <LibraryTagFilters
             className={TRIGGER_CLASS}
-            countKey={countKey}
             index={tags}
             onChange={(next) => onChange({ ...scope, tags: next })}
             value={scope.tags}

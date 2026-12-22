@@ -38,8 +38,6 @@ const CONFLICT_MESSAGE = '该拆解已被修改，刷新将丢弃本次修改'
 
 const REMOVE_MESSAGE = '移除后该视频不再出现在资料库中，AI 导演仍可使用它的拆解'
 
-const REFERENCE_AI_HINT = '由 AI 自动打标，重新拆解或重新打标时会重写该项标签'
-
 type Mode = 'view' | 'edit'
 
 type ReferenceViewerProps = {
@@ -313,13 +311,11 @@ function ViewerBody({
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 md:overflow-y-auto">
           <section aria-label="标签" className={`${DETAIL_CARD_CLASS} shrink-0 p-4`}>
             <TagSection
-              aiHint={REFERENCE_AI_HINT}
               breakdownPending={busy}
               canRetag={canRetag}
               editable={reference.canEdit && !editing}
               highlightAi={highlightRerun}
               index={tags}
-              library="references"
               onRetag={submitRetag}
               onSaveConflict={onRefresh}
               retagPending={retag.isPending}

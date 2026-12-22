@@ -4,7 +4,7 @@ import { Icon } from '@/shared/icons'
 import { Button } from '@/shared/ui/button'
 import { toast } from '@/shared/ui/toast'
 import { aiDimensionNamesOf, hasAiTags, type TagIndex } from '../library-tags'
-import { tagFailureReasonOf, type TagLibrary } from '../reference-labels'
+import { tagFailureReasonOf } from '../reference-labels'
 import { isTaggingBusy, type TagError, type TagStatus } from '../references.api'
 import { InlineConfirm } from './inline-confirm'
 import { useInlineConfirm } from './inline-confirm-scope'
@@ -17,7 +17,6 @@ export function AiMark() {
 }
 
 type TagSectionProps = {
-  library: TagLibrary
   index: TagIndex
   /** 服务端的标签；保存中界面先按草稿显示。 */
   value: readonly string[]
@@ -36,12 +35,10 @@ type TagSectionProps = {
   onRetag: () => Promise<unknown>
   /** 外部要求点亮 AI 维度（另一张卡的「重新拆解」）。 */
   highlightAi: boolean
-  aiHint: string
 }
 
 /** 标签区：卡片头「标签」与右侧的状态 / 操作，加维度行；不带卡片外壳。 */
 export function TagSection({
-  library,
   index,
   value,
   save,
@@ -54,7 +51,6 @@ export function TagSection({
   retagPending,
   onRetag,
   highlightAi,
-  aiHint,
 }: TagSectionProps) {
   const { shown, change } = useTagDraft(value, save, onSaveConflict)
   const retagTriggerRef = useRef<HTMLButtonElement>(null)
@@ -89,7 +85,7 @@ export function TagSection({
   else if (tagStatus === 'failed')
     aside = (
       <>
-        <CardStatus reason={tagFailureReasonOf(tagError, library)} tone="failed">
+        <CardStatus reason={tagFailureReasonOf(tagError)} tone="failed">
           打标失败
         </CardStatus>
         {canRetag ? (
@@ -125,7 +121,6 @@ export function TagSection({
     <div className="grid gap-2">
       <CardHead title="标签">{aside}</CardHead>
       <TagRows
-        aiHint={aiHint}
         aiPending={breakdownPending}
         editable={editable}
         highlightAi={highlightAi || confirm.open || (hovering && retagShown)}

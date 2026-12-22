@@ -70,7 +70,7 @@ from iclip.domains.references.schemas import (
     trait_kind_error,
 )
 from iclip.domains.references.test_prompt import build_test_prompt
-from iclip.domains.tagging.public import KIND_REFERENCE, EntryKey, TaggingService
+from iclip.domains.tagging.public import TaggingService
 from iclip.platform.paging import check_limit, decode_cursor, encode_cursor
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -138,10 +138,6 @@ def _item(principal: Principal, row: ReferenceVideo) -> ReferenceVideoItemOut:
     return ReferenceVideoItemOut.model_validate(_item_fields(principal, row))
 
 
-def _entry_key(reference_id: uuid.UUID) -> EntryKey:
-    return EntryKey(kind=KIND_REFERENCE, subject_id=reference_id)
-
-
 class ReferenceService:
     def __init__(
         self,
@@ -202,7 +198,7 @@ class ReferenceService:
             source_job_id=body.source_job_id,
             restore=True,
         )
-        await self._tagging.ensure(_entry_key(row.id), created_by=row.owner_user_id)
+        await self._tagging.ensure(row.id, created_by=row.owner_user_id)
         if created:
             await self._enqueue(queue, row.id)
         return await self._detail(principal, row), created
@@ -274,7 +270,7 @@ class ReferenceService:
         row = await self._listed(reference_id)
         _require_owner(principal, row)
         await self._tagging.replace(
-            _entry_key(reference_id), _unique(body.tag_ids), created_by=row.owner_user_id
+            reference_id, _unique(body.tag_ids), created_by=row.owner_user_id
         )
         return await self._detail(principal, await self._get(reference_id))
 
@@ -285,7 +281,7 @@ class ReferenceService:
         _require_owner(principal, row)
         if row.breakdown_status in _BUSY or row.document is None:
             raise Conflict("拆解尚未完成，无法重新打标")
-        await self._tagging.retag(_entry_key(reference_id), created_by=row.owner_user_id)
+        await self._tagging.retag(reference_id, created_by=row.owner_user_id)
         return await self._detail(principal, await self._get(reference_id))
 
     async def rerun(self, principal: Principal, reference_id: uuid.UUID) -> ReferenceVideoOut:
@@ -334,7 +330,7 @@ class ReferenceService:
             api_key_id=principal.api_key_id,
             restore=False,
         )
-        await self._tagging.ensure(_entry_key(row.id), created_by=row.owner_user_id)
+        await self._tagging.ensure(row.id, created_by=row.owner_user_id)
         if row.document is not None:
             return Outcome(document=row.document)
         if created:

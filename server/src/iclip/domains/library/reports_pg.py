@@ -11,20 +11,16 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.library.models import (
-    HitCaseScope,
-    MaterialSource,
+    BASELINE_SAMPLE_LIMIT,
     Scope,
     VideoCursor,
     WholeFilmScope,
+    views_multiple,
 )
-from iclip.domains.library.repository import CardRow, ExportFilmCardRow, WholeFilmCardRow
+from iclip.domains.library.repository import CardRow
 from iclip.domains.library.schemas import (
-    DeliveryFilmCardOut,
-    DeliveryFilmVersionOut,
-    ExportFilmCardOut,
     FaceOut,
-    HitCaseEntryOut,
-    HitCaseOut,
+    FilmPerformanceOut,
     LibraryAuthorOut,
     LibraryVideoOut,
     ScriptCutOut,
@@ -32,13 +28,7 @@ from iclip.domains.library.schemas import (
     ShotGroupOut,
     TakeOut,
     VersionOut,
-    WholeFilmVersionOut,
-)
-from iclip.domains.tagging.public import (
-    KIND_HIT_CASE,
-    entry_columns_sql,
-    entry_filter_sql,
-    entry_join_sql,
+    WholeFilmOut,
 )
 from iclip.platform.db.like import contains_pattern
 
@@ -297,153 +287,93 @@ GROUP BY f.user_name
 ORDER BY n DESC, f.user_name""",
 )
 
-_WHOLE_FILM: Final = """g.kind = 'whole_film' AND g.status = 'completed'
-      AND (g.output ->> 'url') IS NOT NULL"""
-
-_EXPORT: Final = "export"
-_DELIVERY: Final = "delivery"
-
-
-def _shown_delivery(alias: str) -> str:
-    """进成片的交付版本：带视频、没被撤回（还没有结论的也算）。"""
-
-    return f"{alias}.video_url IS NOT NULL AND {alias}.outcome IS DISTINCT FROM 'withdrawn'"
-
-
-# 成片卡两种来源混排，翻页游标是 (时刻, id)：导出一段对话一张，时刻取最新一版的完成时刻；交付一张需求单
-# 一张，不论需求单状态，只要有进成片的版本就出卡，作者、文件名与时刻都取其中最新的一版。
-# file_name 只有交付卡有，给 q 匹配用。
-_FILM_CARDS: Final = f"""
-WITH film_cards AS (
-    SELECT '{_EXPORT}' AS source, c.id, c.title, u.username AS user_name,
-           CAST(NULL AS text) AS file_name, max(g.finished_at) AS at
-    FROM iclip.generation_jobs g
-    JOIN iclip.conversations c ON c.id = g.conversation_id
-    JOIN iclip.users u ON u.id = c.owner_user_id
-    WHERE {_WHOLE_FILM}
-    GROUP BY c.id, u.id
-    UNION ALL
-    SELECT '{_DELIVERY}', t.id, t.title, u.username, d.file_name, d.delivered_at
-    FROM iclip.tasks t
-    CROSS JOIN LATERAL (
-        SELECT d.file_name, d.delivered_at, d.producer_user_id
+# 成片：一张需求单一条，取结论为已验收且带视频的交付里版本号最大的一版。
+_FILMS: Final = """
+WITH films AS (
+    SELECT t.id AS task_id, t.number AS task_number, t.title, d.id AS delivery_id, d.version,
+           d.video_url, d.file_name, d.size_bytes, d.duration_ms, d.delivered_at,
+           u.username AS user_name
+    FROM (
+        SELECT DISTINCT ON (d.task_id) d.*
         FROM iclip.task_deliveries d
-        WHERE d.task_id = t.id AND {_shown_delivery("d")}
-        ORDER BY d.version DESC
-        LIMIT 1
+        WHERE d.outcome = 'accepted' AND d.video_url IS NOT NULL
+        ORDER BY d.task_id, d.version DESC
     ) d
+    JOIN iclip.tasks t ON t.id = d.task_id
     JOIN iclip.users u ON u.id = d.producer_user_id
 )"""
 
 _FILM_FILTER: Final = r"""
 WHERE (CAST(:user_name AS text) IS NULL OR f.user_name = CAST(:user_name AS text))
-  AND (CAST(:since AS timestamptz) IS NULL OR f.at >= CAST(:since AS timestamptz))
-  AND (CAST(:until AS timestamptz) IS NULL OR f.at < CAST(:until AS timestamptz))
+  AND (CAST(:since AS timestamptz) IS NULL OR f.delivered_at >= CAST(:since AS timestamptz))
+  AND (CAST(:until AS timestamptz) IS NULL OR f.delivered_at < CAST(:until AS timestamptz))
   AND (CAST(:pattern AS text) IS NULL
        OR f.title ILIKE CAST(:pattern AS text) ESCAPE '\'
        OR f.file_name ILIKE CAST(:pattern AS text) ESCAPE '\')"""
 
-# 一页一次查完：导出卡每一版一行，交付卡每个进成片的版本一行，都是旧的在前。
+
+def _latest_views(publication: str) -> str:
+    """这条发布记录最新一份带播放的每日快照。"""
+
+    return f"""
+    SELECT CAST(m.metrics ->> 'views' AS bigint) AS views
+    FROM iclip.publication_daily_metrics m
+    WHERE m.publication_id = {publication}.id AND m.metrics ->> 'views' IS NOT NULL
+    ORDER BY m.day DESC
+    LIMIT 1"""
+
+
+# earlier_views：同频道在这条之前发布的最近各条的播放，算账号平时用。
+_FILM_COLUMNS: Final = f"""
+SELECT f.*, v.views,
+       ARRAY(
+           SELECT ev.views
+           FROM iclip.publications e
+           CROSS JOIN LATERAL ({_latest_views("e")}
+           ) ev
+           WHERE e.channel_id = p.channel_id AND e.status = 'published'
+             AND e.published_at < p.published_at
+           ORDER BY e.published_at DESC, e.id DESC
+           LIMIT {BASELINE_SAMPLE_LIMIT}
+       ) AS earlier_views"""
+
+_FILM_VIEWS: Final = f"""
+LEFT JOIN iclip.publications p ON p.delivery_id = f.delivery_id AND p.status = 'published'
+LEFT JOIN LATERAL ({_latest_views("p")}
+) v ON true"""
+
 _WHOLE_FILMS: Final = text(
-    _FILM_CARDS
+    _FILMS
     + f""",
 page AS (
-    SELECT f.* FROM film_cards f{_FILM_FILTER}
+    SELECT f.* FROM films f{_FILM_FILTER}
       AND (CAST(:after_at AS timestamptz) IS NULL
-           OR (f.at, f.id) < (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid)))
-    ORDER BY f.at DESC, f.id DESC
+           OR (f.delivered_at, f.task_id)
+              < (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid)))
+    ORDER BY f.delivered_at DESC, f.task_id DESC
     LIMIT :limit
-)
-SELECT p.source, p.id, p.title, p.user_name, p.at,
-       c.owner_user_id AS conversation_owner, c.deleted_at IS NOT NULL AS conversation_deleted,
-       g.id AS job_id, (g.output ->> 'url') AS output_url, g.finished_at,
-       vu.username AS version_user_name,
-       t.number AS task_number, d.id AS delivery_id, d.version, d.video_url, d.file_name,
-       d.size_bytes, d.duration_ms, d.delivered_at, du.username AS delivery_user_name, d.outcome
-FROM page p
-LEFT JOIN iclip.conversations c ON p.source = '{_EXPORT}' AND c.id = p.id
-LEFT JOIN iclip.generation_jobs g ON g.conversation_id = c.id AND {_WHOLE_FILM}
-LEFT JOIN iclip.users vu ON vu.id = g.owner_user_id
-LEFT JOIN iclip.tasks t ON p.source = '{_DELIVERY}' AND t.id = p.id
-LEFT JOIN iclip.task_deliveries d ON d.task_id = t.id AND {_shown_delivery("d")}
-LEFT JOIN iclip.users du ON du.id = d.producer_user_id
-ORDER BY p.at DESC, p.id DESC, g.finished_at, g.id, d.version"""
+){_FILM_COLUMNS}
+FROM page f{_FILM_VIEWS}
+ORDER BY f.delivered_at DESC, f.task_id DESC"""
 )
 
-_COUNT_WHOLE_FILMS: Final = text(
-    _FILM_CARDS + "\nSELECT count(*) AS n FROM film_cards f" + _FILM_FILTER
+_MEASURED_FILMS: Final = text(
+    _FILMS
+    + f"""{_FILM_COLUMNS}
+FROM films f{_FILM_VIEWS}{_FILM_FILTER}
+  AND v.views IS NOT NULL"""
 )
+
+_COUNT_WHOLE_FILMS: Final = text(_FILMS + "\nSELECT count(*) AS n FROM films f" + _FILM_FILTER)
 
 _WHOLE_FILM_AUTHORS: Final = text(
-    _FILM_CARDS
+    _FILMS
     + """
-SELECT f.user_name, count(*) AS n FROM film_cards f
+SELECT f.user_name, count(*) AS n FROM films f
 WHERE f.user_name IS NOT NULL
 GROUP BY f.user_name
 ORDER BY n DESC, f.user_name"""
 )
-
-
-_MATERIAL_OF: Final = text(f"""
-SELECT g.id, COALESCE(({_MASTER}), false) AS is_material,
-       c.id AS conversation_id, c.owner_user_id AS conversation_owner
-FROM iclip.generation_jobs g
-LEFT JOIN iclip.conversations c ON c.id = g.conversation_id
-WHERE g.id = :job_id""")
-
-_HIT_CASE_ENTRY: Final = text(f"""
-SELECT le.created_at AS added_at, au.username AS added_by, {entry_columns_sql()}
-FROM iclip.generation_jobs g
-{entry_join_sql(kind=KIND_HIT_CASE, subject_expr="g.id")}
-LEFT JOIN iclip.users au ON au.id = le.created_by
-WHERE g.id = :job_id AND le.id IS NOT NULL""")
-
-_HIT_CASES_FROM: Final = f"""
-FROM iclip.generation_jobs g
-{entry_join_sql(kind=KIND_HIT_CASE, subject_expr="g.id")}
-JOIN iclip.generation_jobs t ON t.id = COALESCE(g.root_job_id, g.id)
-JOIN iclip.users u ON u.id = g.owner_user_id
-LEFT JOIN iclip.conversations c ON c.id = g.conversation_id
-WHERE le.id IS NOT NULL AND {_MASTER}"""
-
-_HIT_CASES_FILTER: Final = """
-  AND (CAST(:user_name AS text) IS NULL OR u.username = CAST(:user_name AS text))
-  AND (CAST(:since AS timestamptz) IS NULL OR le.created_at >= CAST(:since AS timestamptz))
-  AND (CAST(:until AS timestamptz) IS NULL OR le.created_at < CAST(:until AS timestamptz))"""
-
-_HIT_CASE_AUTHORS: Final = text(f"""
-SELECT u.username AS user_name, count(*) AS n{_HIT_CASES_FROM}
-  AND u.username IS NOT NULL
-GROUP BY u.username
-ORDER BY n DESC, u.username""")
-
-
-def _hit_cases_statement(scope_filter: str) -> TextClause:
-    return text(f"""
-SELECT g.id, g.operation, {_OUTPUT_COLUMNS}, g.finished_at,
-       u.username AS user_name, COALESCE(c.id, g.root_job_id, g.id) AS card_id, c.title,
-       t.id AS take_id, t.request AS take_request, le.created_at AS added_at,
-       {entry_columns_sql()}{_HIT_CASES_FROM}{scope_filter}
-  AND (CAST(:after_at AS timestamptz) IS NULL
-       OR (le.created_at, g.id) < (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid)))
-ORDER BY le.created_at DESC, g.id DESC
-LIMIT :limit""")
-
-
-def _count_hit_cases_statement(scope_filter: str) -> TextClause:
-    return text(f"SELECT count(*) AS n{_HIT_CASES_FROM}{scope_filter}")
-
-
-def _hit_case_filter(scope: HitCaseScope) -> tuple[str, dict[str, Any]]:
-    tag_filter, tag_params = entry_filter_sql(
-        scope.tag_groups, kind=KIND_HIT_CASE, subject_expr="g.id"
-    )
-    return _HIT_CASES_FILTER + tag_filter, {
-        **tag_params,
-        "user_name": scope.user_name,
-        "since": scope.since,
-        "until": scope.until,
-    }
 
 
 class _StoredCut(BaseModel):
@@ -592,8 +522,12 @@ def _film_scope_params(scope: WholeFilmScope) -> dict[str, Any]:
     }
 
 
-def _delivery_version_of(row: RowMapping) -> DeliveryFilmVersionOut:
-    return DeliveryFilmVersionOut(
+def _film_of(row: RowMapping) -> WholeFilmOut:
+    views: int | None = row["views"]
+    return WholeFilmOut(
+        task_id=row["task_id"],
+        task_number=row["task_number"],
+        title=row["title"],
         delivery_id=row["delivery_id"],
         version=row["version"],
         url=row["video_url"],
@@ -601,131 +535,16 @@ def _delivery_version_of(row: RowMapping) -> DeliveryFilmVersionOut:
         size_bytes=row["size_bytes"],
         duration_ms=row["duration_ms"],
         delivered_at=row["delivered_at"],
-        user_name=row["delivery_user_name"],
-        outcome=row["outcome"],
-    )
-
-
-def _film_card_of(
-    head: RowMapping,
-    versions: list[WholeFilmVersionOut],
-    deliveries: list[DeliveryFilmVersionOut],
-) -> WholeFilmCardRow:
-    if head["source"] == _DELIVERY:
-        return DeliveryFilmCardOut(
-            id=head["id"],
-            task_id=head["id"],
-            task_number=head["task_number"],
-            title=head["title"],
-            user_name=head["user_name"],
-            face=deliveries[-1],
-            versions=deliveries,
-        )
-    return ExportFilmCardRow(
-        card=ExportFilmCardOut(
-            id=head["id"],
-            conversation_id=head["id"],
-            can_open_conversation=False,
-            title=head["title"],
-            user_name=head["user_name"],
-            face=versions[-1],
-            versions=versions,
-        ),
-        conversation_owner=head["conversation_owner"],
-        conversation_deleted=bool(head["conversation_deleted"]),
-    )
-
-
-def _film_cards_of(rows: Sequence[RowMapping]) -> list[WholeFilmCardRow]:
-    cards: dict[
-        tuple[str, uuid.UUID],
-        tuple[RowMapping, list[WholeFilmVersionOut], list[DeliveryFilmVersionOut]],
-    ] = {}
-    for row in rows:
-        _, versions, deliveries = cards.setdefault((row["source"], row["id"]), (row, [], []))
-        if row["job_id"] is not None:
-            versions.append(
-                WholeFilmVersionOut(
-                    job_id=row["job_id"],
-                    output_url=row["output_url"],
-                    finished_at=row["finished_at"],
-                    user_name=row["version_user_name"],
-                )
-            )
-        if row["delivery_id"] is not None:
-            deliveries.append(_delivery_version_of(row))
-    return [_film_card_of(*card) for card in cards.values()]
-
-
-def _hit_case_of(row: RowMapping) -> HitCaseOut:
-    return HitCaseOut(
-        job_id=row["id"],
-        card_id=row["card_id"],
-        title=row["title"],
-        face=_face_of(row),
-        take=_take_of(row["take_id"], row["take_request"]),
-        tag_ids=list(row["tag_ids"]),
-        tag_status=row["tag_status"],
-        tag_error=row["tag_error"],
-        added_at=row["added_at"],
+        user_name=row["user_name"],
+        performance=None
+        if views is None
+        else FilmPerformanceOut(views=views, multiple=views_multiple(views, row["earlier_views"])),
     )
 
 
 class PgLibraryReports:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
-
-    async def material_of(self, job_id: uuid.UUID) -> MaterialSource | None:
-        async with self._engine.connect() as conn:
-            row = (await conn.execute(_MATERIAL_OF, {"job_id": job_id})).mappings().first()
-        if row is None:
-            return None
-        return MaterialSource(
-            job_id=row["id"],
-            is_material=bool(row["is_material"]),
-            conversation_id=row["conversation_id"],
-            conversation_owner=row["conversation_owner"],
-        )
-
-    async def hit_case_entry(self, job_id: uuid.UUID) -> HitCaseEntryOut | None:
-        async with self._engine.connect() as conn:
-            row = (await conn.execute(_HIT_CASE_ENTRY, {"job_id": job_id})).mappings().first()
-        if row is None:
-            return None
-        return HitCaseEntryOut(
-            tag_ids=list(row["tag_ids"]),
-            tag_status=row["tag_status"],
-            tag_error=row["tag_error"],
-            added_at=row["added_at"],
-            added_by=row["added_by"],
-        )
-
-    async def hit_cases(
-        self,
-        scope: HitCaseScope,
-        *,
-        limit: int,
-        after: VideoCursor | None,
-    ) -> Sequence[HitCaseOut]:
-        scope_filter, scope_params = _hit_case_filter(scope)
-        params = {
-            **scope_params,
-            "after_at": after.at if after else None,
-            "after_id": after.video_id if after else None,
-            "limit": limit,
-        }
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(_hit_cases_statement(scope_filter), params)).mappings().all()
-        return [_hit_case_of(row) for row in rows]
-
-    async def count_hit_cases(self, scope: HitCaseScope) -> int:
-        scope_filter, scope_params = _hit_case_filter(scope)
-        async with self._engine.connect() as conn:
-            result = await conn.execute(_count_hit_cases_statement(scope_filter), scope_params)
-            return int(result.scalar_one())
-
-    async def hit_case_authors(self) -> Sequence[LibraryAuthorOut]:
-        return await self._authors(_HIT_CASE_AUTHORS)
 
     async def videos(
         self, scope: Scope, *, limit: int, after: VideoCursor | None
@@ -769,7 +588,7 @@ class PgLibraryReports:
 
     async def whole_films(
         self, scope: WholeFilmScope, *, limit: int, after: VideoCursor | None
-    ) -> Sequence[WholeFilmCardRow]:
+    ) -> Sequence[WholeFilmOut]:
         params = {
             **_film_scope_params(scope),
             "after_at": after.at if after else None,
@@ -778,7 +597,12 @@ class PgLibraryReports:
         }
         async with self._engine.connect() as conn:
             rows = (await conn.execute(_WHOLE_FILMS, params)).mappings().all()
-        return _film_cards_of(rows)
+        return [_film_of(row) for row in rows]
+
+    async def measured_films(self, scope: WholeFilmScope) -> Sequence[WholeFilmOut]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(_MEASURED_FILMS, _film_scope_params(scope))).mappings().all()
+        return [_film_of(row) for row in rows]
 
     async def count_whole_films(self, scope: WholeFilmScope) -> int:
         async with self._engine.connect() as conn:

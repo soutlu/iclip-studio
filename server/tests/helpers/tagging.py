@@ -46,8 +46,8 @@ async def plant_entry(
         await conn.execute(
             text(
                 "INSERT INTO iclip.library_entries"
-                " (id, kind, reference_id, created_by, tag_status, tag_error, tag_started_at)"
-                " VALUES (:id, 'reference', :reference_id, :created_by, :status, :error,"
+                " (id, reference_id, created_by, tag_status, tag_error, tag_started_at)"
+                " VALUES (:id, :reference_id, :created_by, :status, :error,"
                 " CASE WHEN CAST(:started AS float8) IS NULL THEN NULL"
                 "      ELSE now() - make_interval(secs => CAST(:started AS float8) * 60) END)"
             ),
@@ -73,10 +73,7 @@ async def entry_of(engine: AsyncEngine, reference_id: uuid.UUID) -> dict[str, An
         row = (
             (
                 await conn.execute(
-                    text(
-                        "SELECT * FROM iclip.library_entries"
-                        " WHERE kind = 'reference' AND reference_id = :id"
-                    ),
+                    text("SELECT * FROM iclip.library_entries WHERE reference_id = :id"),
                     {"id": reference_id},
                 )
             )

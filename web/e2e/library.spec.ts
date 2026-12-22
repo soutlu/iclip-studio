@@ -321,47 +321,31 @@ test('管理标签：加标签和小类、改名、排序、删除，完成后�
   ).toBeVisible()
 })
 
-test('爆款素材：在成片素材里选好平台加入，AI 补完标签，能按平台筛到，再从爆款素材库移出', async ({
+test('爆款素材库：达标的成片按倍数排好，新账号的片子没有倍数；换到成片页签能看到全部验收过的片子', async ({
   page,
 }) => {
-  test.slow()
-  const main = await openLibrary(page, '成片素材')
-  const title = '跑鞋手持展示'
-  const viewer = page.getByRole('dialog', { name: title })
-  const openCard = () => main.getByRole('button', { name: `查看详情：${title}` }).click()
-  await openCard()
-  await viewer.getByRole('tab', { name: '爆款素材' }).click()
-  await viewer.getByRole('button', { name: '添加平台&渠道' }).click()
-  await page
-    .getByRole('dialog', { name: '添加平台&渠道' })
-    .getByRole('checkbox', { name: 'DTC' })
-    .click()
-  await page.keyboard.press('Escape')
-  await viewer.getByRole('button', { name: '加入爆款素材库' }).click()
-  await expect(viewer.getByRole('button', { name: '移出' })).toBeVisible()
-  await expect(viewer.getByRole('button', { name: '添加品类' })).toBeVisible({ timeout: 10_000 })
-  await page.keyboard.press('Escape')
-  await expect(viewer).toBeHidden()
+  const main = await openLibrary(page, '爆款素材库')
+  await expect(main.getByText('播放达到账号平时的 5 倍后自动收录 · 共 2 条')).toBeVisible()
+  const cards = main.getByRole('article')
+  await expect(cards.nth(0)).toContainText(/\d 倍#10006 · V2/)
+  await expect(cards.nth(1)).toContainText('#10018 · V1')
+  await expect(cards.nth(1)).not.toContainText('倍')
 
-  await switchTab(page, '爆款素材库')
-  await expect(main.getByText('共 4 条')).toBeVisible()
-  await main.getByRole('button', { name: '平台&渠道：平台&渠道' }).click()
-  await page
-    .getByRole('dialog', { name: '选择平台&渠道' })
-    .getByRole('checkbox', { name: /^DTC/ })
+  await cards
+    .nth(0)
+    .getByRole('button', { name: /查看成片/ })
     .click()
+  await expect(page).toHaveURL(/film=/)
+  await expect(page.getByRole('dialog').getByRole('group', { name: '发布情况' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(main.getByRole('article')).toHaveCount(1)
+  await expect(page).toHaveURL(/tab=hit-cases$/)
 
-  await openCard()
-  await viewer.getByRole('tab', { name: '爆款素材' }).click()
-  await viewer.getByRole('button', { name: '移出' }).click()
-  await expect(viewer.getByRole('group', { name: /移出后标签一并删除/ })).toBeVisible()
-  await viewer.getByRole('button', { name: '移出' }).click()
-  await expect(page.getByText('已移出爆款素材库')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(viewer).toBeHidden()
-  await expect(main.getByText('暂无匹配的爆款素材，请更换或清除筛选')).toBeVisible()
+  await main.getByRole('textbox', { name: '搜索爆款素材' }).fill('10018')
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('#10018')
+
+  await switchTab(page, '成片')
+  await expect(main.getByText('共 6 条')).toBeVisible()
 })
 
 test('音频库：添加一条音色，按语种筛，换到配乐试听，改资料，再移除', async ({ page }) => {
@@ -421,27 +405,23 @@ test('音频库：添加一条音色，按语种筛，换到配乐试听，改�
   await expect(voices.getByRole('listitem')).toHaveCount(3)
 })
 
-test('成片：交付的片子默认看最新一版，换到旧版后下载的是旧版，来源能回到需求单', async ({
+test('成片：每张需求单只出最后验收的那一版，下载存成交付的文件名，来源能回到需求单', async ({
   page,
 }) => {
   const main = await openLibrary(page, '成片')
-  const card = main.getByRole('article', { name: /_10012_US$/ })
-  await expect(card).toContainText('#10012 · V4')
-  await card.getByRole('button', { name: /查看成片/ }).click()
-  const viewer = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('group', { name: '成片版本' }) })
-  const versions = viewer.getByRole('group', { name: '成片版本' })
-  await expect(versions.getByRole('button', { name: 'V4' })).toHaveAttribute('aria-pressed', 'true')
+  const card = main.getByRole('article', { name: /_10006_US$/ })
+  await expect(card).toHaveCount(1)
+  await expect(card).toContainText('#10006 · V2')
+  // 待验收的单还没有验收过的版本
+  await expect(main.getByRole('article', { name: /_10012_US$/ })).toHaveCount(0)
 
-  await versions.getByRole('button').first().click()
-  const oldest = await versions.getByRole('button').first().textContent()
-  await expect(versions.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true')
+  await card.getByRole('button', { name: /查看成片/ }).click()
+  const viewer = page.getByRole('dialog')
   const download = page.waitForEvent('download')
   await viewer.getByRole('button', { name: '下载视频' }).click()
-  expect((await download).suggestedFilename()).toContain(`_${oldest}.`)
+  expect((await download).suggestedFilename()).toContain('_10006_US_V2.')
 
-  await viewer.getByRole('link', { name: '需求单 #10012' }).click()
+  await viewer.getByRole('link', { name: '需求单 #10006' }).click()
   await expect(page).toHaveURL(/\/tasks\?task=/)
-  await expect(page.getByText('#10012').first()).toBeVisible()
+  await expect(page.getByText('#10006').first()).toBeVisible()
 })

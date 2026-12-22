@@ -1,6 +1,10 @@
 import { http, HttpResponse } from 'msw'
 import type { z } from 'zod'
-import { zPublishIn, type zPublicationOut } from '@/shared/api/generated/zod.gen'
+import {
+  zPublishIn,
+  type zPublicationOut,
+  type zWholeFilmOut,
+} from '@/shared/api/generated/zod.gen'
 import { PERMISSION } from '@/shared/auth/permissions'
 import { formatBusinessDate } from '@/shared/lib/date-time'
 import {
@@ -13,6 +17,7 @@ import { mockTasks } from './tasks'
 
 export type MockPublication = z.output<typeof zPublicationOut>
 type Values = MockPublication['daily'][number]['values']
+type Performance = NonNullable<z.output<typeof zWholeFilmOut>['performance']>
 type Snapshot = { day: string; capturedAt: string; values: Values }
 
 /** 发布记录的桩，读接口的规则照后端；`daily` 由造数据时给的快照算好存着。 */
@@ -123,6 +128,20 @@ export const mockDeliveryPublished = (deliveryId: string) => {
   return mockPublications.some(
     (item) => item.status === 'published' && item.deliveryId === deliveryId,
   )
+}
+
+/** 各账号平时的播放（虚构）；没列出的账号视频太少，算不出倍数。 */
+const USUAL_VIEWS: Partial<Record<string, number>> = { iris_1017_: 1000 }
+
+/** 这一版交付在资料库里的播放数据；没有发布或还没有播放时为 null。 */
+export const mockFilmPerformance = (deliveryId: string): Performance | null => {
+  const publication = mockPublications.find(
+    (item) => item.status === 'published' && item.deliveryId === deliveryId,
+  )
+  const views = publication?.metrics?.values.views
+  if (publication === undefined || views === undefined) return null
+  const usual = USUAL_VIEWS[publication.account]
+  return { multiple: usual === undefined ? null : views / usual, views }
 }
 
 /** 这一版交付有没有正在发布、已排期或已发布的记录；撤回交付的守卫用。 */
@@ -244,15 +263,15 @@ export type DemoPublication = 'data' | 'partial' | 'pending' | 'failed' | 'sched
 const VIEW_GAINS = [1820, 2490, 1810, 1360, 1570, 1910, 1520, 1240, 980, 1130, 860, 720, 640, 590]
 
 /**
- * 发布后一小时取第一份，之后每天一份，取到现在为止；按每天的新增播放累加。`partial` 只有播放、点赞、评论；
- * `data` 的第 5 份没有取到，留空，分享第 1 份还取不到。
+ * 发布后一小时取第一份，之后每天一份，取到现在为止；按每天的新增播放累加。`partial` 只有播放、点赞、评论，
+ * 播放是 `data` 的 40 倍；`data` 的第 5 份没有取到，留空，分享第 1 份还取不到。
  */
 const demoSnapshots = (published: number, kind: 'data' | 'partial'): Snapshot[] => {
   const snapshots: Snapshot[] = []
   let views = 0
   for (let index = 0; published + HOUR_MS + index * DAY_MS <= Date.now(); index += 1) {
     const capturedAt = published + HOUR_MS + index * DAY_MS
-    views += VIEW_GAINS[index % VIEW_GAINS.length] ?? 0
+    views += (VIEW_GAINS[index % VIEW_GAINS.length] ?? 0) * (kind === 'partial' ? 40 : 1)
     if (kind === 'data' && index === 4) continue
     const counts = {
       comments: Math.round(views * 0.0069),
@@ -280,8 +299,8 @@ const demoSnapshots = (published: number, kind: 'data' | 'partial'): Snapshot[] 
 
 /**
  * 演示用：给一版验收通过的交付记一条发布，验收后一小时发出。只有验收通过的版本能发布，一版最多一条发布记录。
- * `data` 每天有数据；`partial` 平台只给了部分指标；`pending` 平台还没给数据；`failed` 发布失败，可以重新发布；
- * `scheduled` 已排期，两天后的整点发出（造数据的记录不会到点自己变成已发布），可以取消排期。
+ * `data` 每天有数据；`partial` 是新账号上播放很高的一条，平台只给了部分指标；`pending` 平台还没给数据；
+ * `failed` 发布失败，可以重新发布；`scheduled` 已排期，两天后的整点发出（造数据的记录不会到点自己变成已发布），可以取消排期。
  */
 export const seedDemoPublication = ({
   acceptedAt,
@@ -318,10 +337,12 @@ export const seedDemoPublication = ({
     return
   }
   const published = Date.parse(acceptedAt) + HOUR_MS
+  const account = kind === 'partial' ? 'urban.pack.daily' : 'iris_1017_'
   addMockPublication(
     {
+      account,
       deliveryId,
-      externalUrl: `https://www.tiktok.com/@iris_1017_/video/${String(published).padStart(19, '7')}`,
+      externalUrl: `https://www.tiktok.com/@${account}/video/${String(published).padStart(19, '7')}`,
       publishedAt: new Date(published).toISOString(),
       status: 'published',
       taskId,

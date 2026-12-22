@@ -1,34 +1,30 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Final
 
 from iclip.common.errors import NotFound, ValidationFailed
 from iclip.domains.identity.public import MANAGE_PERMISSION, Principal, visible_owner_incl_act_as
 from iclip.domains.library.models import (
-    HitCaseIneligible,
-    HitCaseScope,
-    MaterialSource,
     Orientation,
     Scope,
     VideoCursor,
     WholeFilmScope,
+    is_hit,
 )
-from iclip.domains.library.repository import CardRow, LibraryReports, WholeFilmCardRow
+from iclip.domains.library.repository import CardRow, LibraryReports
 from iclip.domains.library.schemas import (
-    DeliveryFilmCardOut,
     HitCasesOut,
-    HitCaseStateOut,
+    LibraryAuthorOut,
     LibraryAuthorsOut,
     LibraryVideoDetailOut,
     LibraryVideoOut,
     LibraryVideosOut,
-    WholeFilmCardOut,
-    WholeFilmCardsOut,
+    WholeFilmOut,
+    WholeFilmsOut,
 )
-from iclip.domains.tagging.public import KIND_HIT_CASE, EntryKey, TaggingService
 from iclip.platform.paging import check_limit, decode_cursor, encode_cursor
 
 
@@ -63,6 +59,13 @@ def _scope(
     )
 
 
+def _film_scope(
+    *, user_name: str | None, since: datetime | None, until: datetime | None, q: str | None
+) -> WholeFilmScope:
+    since, until = _window(since, until)
+    return WholeFilmScope(user_name=user_name, since=since, until=until, q=_keyword(q))
+
+
 def _after(cursor: str | None) -> VideoCursor | None:
     if cursor is None:
         return None
@@ -70,35 +73,18 @@ def _after(cursor: str | None) -> VideoCursor | None:
     return VideoCursor(at=parsed.at, video_id=parsed.uuid_key())
 
 
-def _can_open(
-    principal: Principal, conversation_owner: uuid.UUID | None, conversation_deleted: bool
-) -> bool:
-    if conversation_owner is None:
+def _can_open(principal: Principal, row: CardRow) -> bool:
+    if row.conversation_owner is None:
         return False
     if principal.has(MANAGE_PERMISSION):
         return True
     owner = visible_owner_incl_act_as(principal)
-    return not conversation_deleted and (owner is None or owner == conversation_owner)
+    return not row.conversation_deleted and (owner is None or owner == row.conversation_owner)
 
 
 def _for_reader(principal: Principal, row: CardRow) -> LibraryVideoOut:
-    can_open = _can_open(principal, row.conversation_owner, row.conversation_deleted)
+    can_open = _can_open(principal, row)
     return row.video.model_copy(update={"can_open_conversation": can_open})
-
-
-def _film_for_reader(principal: Principal, row: WholeFilmCardRow) -> WholeFilmCardOut:
-    if isinstance(row, DeliveryFilmCardOut):
-        return row
-    can_open = _can_open(principal, row.conversation_owner, row.conversation_deleted)
-    return row.card.model_copy(update={"can_open_conversation": can_open})
-
-
-def _film_at(card: WholeFilmCardOut) -> datetime:
-    """成片卡排序与翻页用的时刻，同 ``reports_pg`` 里 ``film_cards.at``。"""
-
-    return (
-        card.face.delivered_at if isinstance(card, DeliveryFilmCardOut) else card.face.finished_at
-    )
 
 
 HasProductionFiles = Callable[[uuid.UUID, uuid.UUID], Awaitable[bool]]
@@ -164,7 +150,6 @@ class LibraryService:
 
     async def whole_films(
         self,
-        principal: Principal,
         *,
         user_name: str | None = None,
         since: datetime | None = None,
@@ -172,140 +157,49 @@ class LibraryService:
         q: str | None = None,
         limit: int = 20,
         cursor: str | None = None,
-    ) -> WholeFilmCardsOut:
+    ) -> WholeFilmsOut:
         check_limit(limit)
-        since, until = _window(since, until)
-        scope = WholeFilmScope(user_name=user_name, since=since, until=until, q=_keyword(q))
+        scope = _film_scope(user_name=user_name, since=since, until=until, q=q)
         after = _after(cursor)
-        rows = await self._reports.whole_films(scope, limit=limit, after=after)
-        items = [_film_for_reader(principal, row) for row in rows]
+        films = await self._reports.whole_films(scope, limit=limit, after=after)
         next_cursor = None
-        if len(items) == limit:
-            last = items[-1]
-            next_cursor = encode_cursor(_film_at(last), last.id)
+        if len(films) == limit:
+            next_cursor = encode_cursor(films[-1].delivered_at, films[-1].task_id)
         total = await self._reports.count_whole_films(scope) if after is None else None
-        return WholeFilmCardsOut(items=items, next_cursor=next_cursor, total=total)
+        return WholeFilmsOut(items=list(films), next_cursor=next_cursor, total=total)
 
-
-HasTreatment = Callable[[uuid.UUID, uuid.UUID], Awaitable[bool]]
-
-_INELIGIBLE: Final[Mapping[HitCaseIneligible, str]] = {
-    "not_material": "该视频不属于成片素材中的素材片，无法加入爆款素材库",
-    "no_conversation": "该素材片未关联任何对话，缺少新片执行方案，无法加入爆款素材库",
-    "no_treatment": "所在对话缺少新片执行方案，无法加入爆款素材库",
-}
-
-
-def _unique[T](values: Sequence[T]) -> tuple[T, ...]:
-    return tuple(dict.fromkeys(values))
-
-
-def _hit_case_key(job_id: uuid.UUID) -> EntryKey:
-    return EntryKey(kind=KIND_HIT_CASE, subject_id=job_id)
-
-
-class HitCaseService:
-    def __init__(
-        self, reports: LibraryReports, *, tagging: TaggingService, has_treatment: HasTreatment
-    ) -> None:
-        self._reports = reports
-        self._tagging = tagging
-        self._has_treatment = has_treatment
-
-    @property
-    def can_retag(self) -> bool:
-        return self._tagging.can_tag
-
-    async def list(
+    async def hit_cases(
         self,
         *,
-        tags: Sequence[uuid.UUID] = (),
         user_name: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
-        limit: int = 20,
-        cursor: str | None = None,
+        q: str | None = None,
     ) -> HitCasesOut:
-        check_limit(limit)
-        since, until = _window(since, until)
-        groups = await self._tagging.filter_groups(_unique(tags))
-        scope = HitCaseScope(tag_groups=groups, user_name=user_name, since=since, until=until)
-        after = _after(cursor)
-        rows = await self._reports.hit_cases(scope, limit=limit, after=after)
-        next_cursor = None
-        if len(rows) == limit:
-            last = rows[-1]
-            next_cursor = encode_cursor(last.added_at, last.job_id)
-        total = await self._reports.count_hit_cases(scope) if after is None else None
-        return HitCasesOut(items=list(rows), next_cursor=next_cursor, total=total)
+        scope = _film_scope(user_name=user_name, since=since, until=until, q=q)
+        return HitCasesOut(items=await self._hits(scope))
 
-    async def authors(self) -> LibraryAuthorsOut:
-        return LibraryAuthorsOut(items=list(await self._reports.hit_case_authors()))
-
-    async def state(self, job_id: uuid.UUID) -> HitCaseStateOut:
-        reason = await self._ineligible(await self._source(job_id))
-        return await self._state(job_id, reason)
-
-    async def add(
-        self, principal: Principal, job_id: uuid.UUID, tag_ids: Sequence[uuid.UUID]
-    ) -> HitCaseStateOut:
-        reason = await self._ineligible(await self._source(job_id))
-        if reason is not None:
-            raise ValidationFailed(_INELIGIBLE[reason])
-        if await self._reports.hit_case_entry(job_id) is None:
-            key = _hit_case_key(job_id)
-            await self._tagging.replace(key, _unique(tag_ids), created_by=principal.user_id)
-            if self._tagging.can_tag:
-                await self._tagging.enqueue(key, created_by=principal.user_id)
-        return await self._state(job_id, reason)
-
-    async def replace_tags(
-        self, principal: Principal, job_id: uuid.UUID, tag_ids: Sequence[uuid.UUID]
-    ) -> HitCaseStateOut:
-        source = await self._entered(job_id)
-        await self._tagging.replace(
-            _hit_case_key(job_id), _unique(tag_ids), created_by=principal.user_id
-        )
-        return await self._state(job_id, await self._ineligible(source))
-
-    async def retag(self, principal: Principal, job_id: uuid.UUID) -> HitCaseStateOut:
-        if not self._tagging.can_tag:
-            raise RuntimeError("打标没配置，重新打标的入口不该挂上")
-        source = await self._entered(job_id)
-        await self._tagging.retag(_hit_case_key(job_id), created_by=principal.user_id)
-        return await self._state(job_id, await self._ineligible(source))
-
-    async def remove(self, job_id: uuid.UUID) -> None:
-        await self._tagging.remove(_hit_case_key(job_id))
-
-    async def _source(self, job_id: uuid.UUID) -> MaterialSource:
-        source = await self._reports.material_of(job_id)
-        if source is None:
-            raise NotFound("视频不存在")
-        return source
-
-    async def _entered(self, job_id: uuid.UUID) -> MaterialSource:
-        source = await self._source(job_id)
-        if await self._reports.hit_case_entry(job_id) is None:
-            raise NotFound("该素材片不在爆款素材库中")
-        return source
-
-    async def _ineligible(self, source: MaterialSource) -> HitCaseIneligible | None:
-        if not source.is_material:
-            return "not_material"
-        if source.conversation_id is None or source.conversation_owner is None:
-            return "no_conversation"
-        if not await self._has_treatment(source.conversation_owner, source.conversation_id):
-            return "no_treatment"
-        return None
-
-    async def _state(self, job_id: uuid.UUID, reason: HitCaseIneligible | None) -> HitCaseStateOut:
-        return HitCaseStateOut(
-            job_id=job_id,
-            eligible=reason is None,
-            ineligible_reason=reason,
-            entry=await self._reports.hit_case_entry(job_id),
+    async def hit_case_authors(self) -> LibraryAuthorsOut:
+        hits = await self._hits(WholeFilmScope())
+        counts = Counter(film.user_name for film in hits if film.user_name is not None)
+        ranked = sorted(counts.items(), key=lambda one: (-one[1], one[0]))
+        return LibraryAuthorsOut(
+            items=[LibraryAuthorOut(user_name=name, count=count) for name, count in ranked]
         )
 
+    async def _hits(self, scope: WholeFilmScope) -> list[WholeFilmOut]:
+        """达标的成片，倍数高的在前，没有倍数的排在后面，再按播放与需求单 id 从大到小。"""
 
-__all__ = ["HasProductionFiles", "HasTreatment", "HitCaseService", "LibraryService"]
+        hits = [
+            (film.performance, film)
+            for film in await self._reports.measured_films(scope)
+            if film.performance is not None
+            and is_hit(film.performance.views, film.performance.multiple)
+        ]
+        hits.sort(
+            key=lambda hit: (hit[0].multiple or 0, hit[0].views, hit[1].task_id), reverse=True
+        )
+        return [film for _, film in hits]
+
+
+__all__ = ["HasProductionFiles", "LibraryService"]

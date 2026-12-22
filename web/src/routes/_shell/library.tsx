@@ -8,8 +8,6 @@ import {
   ReferencesRoute,
   WholeFilmsRoute,
   useLibraryTaggingRefresh,
-  type HitCaseScope,
-  type HitCaseTarget,
   type LibraryScope,
   type ReferenceAudioScope,
   type ReferenceScope,
@@ -18,12 +16,10 @@ import {
 import { ensureSessionUser, hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { TabsContent, TabsRoot } from '@/shared/ui/tabs'
 import {
-  hitCaseScopeFromSearch,
   librarySearchSchema,
   referenceAudioScopeFromSearch,
   referenceScopeFromSearch,
   scopeFromSearch,
-  searchFromHitCaseScope,
   searchFromReferenceAudioScope,
   searchFromReferenceScope,
   searchFromScope,
@@ -58,10 +54,8 @@ function LibraryPage() {
     void navigate({ replace: true, search: searchFromReferenceScope(next) })
   const setReferenceAudioScope = (next: ReferenceAudioScope) =>
     void navigate({ replace: true, search: searchFromReferenceAudioScope(next) })
-  const setWholeFilmScope = (next: WholeFilmScope) =>
-    void navigate({ replace: true, search: searchFromWholeFilmScope(next) })
-  const setHitCaseScope = (next: HitCaseScope) =>
-    void navigate({ replace: true, search: searchFromHitCaseScope(next) })
+  const setWholeFilmScope = (tab: 'whole-films' | 'hit-cases') => (next: WholeFilmScope) =>
+    void navigate({ replace: true, search: searchFromWholeFilmScope(tab, next) })
   const setTab = (value: string) => {
     pushedRef.current = false
     void navigate({ replace: true, search: searchFromTab(value) })
@@ -76,27 +70,12 @@ function LibraryPage() {
       if (id !== null && !replace) pushedRef.current = true
       void navigate({
         replace: id === null || replace,
-        search: (prev) => ({ ...prev, [key]: id ?? undefined, version: undefined }),
+        search: (prev) => ({ ...prev, [key]: id ?? undefined }),
       })
     }
-  const setHitCase = (target: HitCaseTarget | null, replace: boolean) => {
-    if (target === null && pushedRef.current) {
-      pushedRef.current = false
-      router.history.back()
-      return
-    }
-    if (target !== null && !replace) pushedRef.current = true
-    void navigate({
-      replace: target === null || replace,
-      search: (prev) => ({ ...prev, version: target?.jobId, video: target?.cardId }),
-    })
-  }
-  const shareLinkOf = (id: string, version: string | null = null) =>
+  const shareLinkOf = (id: string) =>
     new URL(
-      router.buildLocation({
-        search: version === null ? { video: id } : { version, video: id },
-        to: '/library',
-      }).href,
+      router.buildLocation({ search: { video: id }, to: '/library' }).href,
       window.location.origin,
     ).href
   const myUserName = user?.username ?? null
@@ -111,7 +90,6 @@ function LibraryPage() {
           scope={scopeFromSearch(search)}
           shareLinkOf={shareLinkOf}
           tabs={<LibraryTabsList />}
-          versionId={search.version ?? null}
           videoId={search.video ?? null}
         />
       </TabsContent>
@@ -134,13 +112,12 @@ function LibraryPage() {
       </TabsContent>
       <TabsContent className={TAB_CONTENT_CLASS} value="hit-cases">
         <HitCasesRoute
-          cardId={search.video ?? null}
-          onHitCaseChange={setHitCase}
-          onScopeChange={setHitCaseScope}
-          scope={hitCaseScopeFromSearch(search)}
-          shareLinkOf={shareLinkOf}
+          filmId={search.film ?? null}
+          myUserName={myUserName}
+          onFilmChange={setDetail('film')}
+          onScopeChange={setWholeFilmScope('hit-cases')}
+          scope={wholeFilmScopeFromSearch(search)}
           tabs={<LibraryTabsList />}
-          versionId={search.version ?? null}
         />
       </TabsContent>
       <TabsContent className={TAB_CONTENT_CLASS} value="whole-films">
@@ -148,7 +125,7 @@ function LibraryPage() {
           filmId={search.film ?? null}
           myUserName={myUserName}
           onFilmChange={setDetail('film')}
-          onScopeChange={setWholeFilmScope}
+          onScopeChange={setWholeFilmScope('whole-films')}
           scope={wholeFilmScopeFromSearch(search)}
           tabs={<LibraryTabsList />}
         />

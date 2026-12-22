@@ -8,6 +8,8 @@ type LibraryFiltersProps<S extends FilterScope> = {
   scope: S
   onChange: (next: S) => void
   myUserName: string | null
+  /** 「只看自己」那一项的叫法。 */
+  mineLabel: string
   authors: PickerSource
   trailing?: React.ReactNode
 }
@@ -30,6 +32,7 @@ function Filters<S extends FilterScope>({
   scope,
   onChange,
   myUserName,
+  mineLabel,
   authors,
   trailing,
 }: LibraryFiltersProps<S>) {
@@ -67,7 +70,7 @@ function Filters<S extends FilterScope>({
           </FilterChip>
           {myUserName === null ? null : (
             <FilterChip value="mine" variant="segmented">
-              我生成的
+              {mineLabel}
             </FilterChip>
           )}
         </ChipGroup>

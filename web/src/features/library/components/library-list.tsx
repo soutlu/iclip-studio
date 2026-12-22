@@ -3,18 +3,24 @@ import { errorMessageOf } from '@/shared/api/client'
 import { ListError, NextPageFooter } from '@/shared/ui/list-state'
 import { LibraryGrid, LibraryGridSkeleton } from './library-grid'
 
-type LibraryListQuery = {
-  dataUpdatedAt: number
+type SingleQuery = {
   error: unknown
-  hasNextPage: boolean
   isError: boolean
+  isPending: boolean
+  refetch: () => Promise<unknown>
+}
+
+type PagedQuery = SingleQuery & {
+  dataUpdatedAt: number
+  hasNextPage: boolean
   isFetching: boolean
   isFetchingNextPage: boolean
   isFetchNextPageError: boolean
-  isPending: boolean
   fetchNextPage: (options?: { cancelRefetch: boolean }) => Promise<unknown>
-  refetch: () => Promise<unknown>
 }
+
+/** 列表的数据来源：一次取完的查询，或带下一页的分页查询。 */
+export type LibraryListQuery = SingleQuery | PagedQuery
 
 type LibraryListProps<T> = {
   query: LibraryListQuery
@@ -47,7 +53,8 @@ export function LibraryList<T>({
   shown,
   total,
 }: LibraryListProps<T>) {
-  const listError = query.isError && !query.isFetchNextPageError
+  const paged = 'fetchNextPage' in query ? query : null
+  const listError = query.isError && paged?.isFetchNextPageError !== true
   return (
     <>
       {query.isPending || (pending && !listError) ? (
@@ -71,16 +78,16 @@ export function LibraryList<T>({
         />
       )}
 
-      {query.hasNextPage ? (
-        query.isFetchNextPageError && !query.isFetchingNextPage ? (
+      {paged?.hasNextPage ? (
+        paged.isFetchNextPageError && !paged.isFetchingNextPage ? (
           <ListError
-            message={errorMessageOf(query.error, errorMessage)}
-            onRetry={() => void query.fetchNextPage()}
+            message={errorMessageOf(paged.error, errorMessage)}
+            onRetry={() => void paged.fetchNextPage()}
           />
         ) : (
           <NextPageFooter
             getScrollElement={getScrollElement}
-            query={query}
+            query={paged}
             shown={shown}
             total={total}
           />

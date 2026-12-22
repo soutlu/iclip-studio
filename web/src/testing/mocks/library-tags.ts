@@ -6,7 +6,7 @@ import type {
   LibraryTagUpdateIn,
 } from '@/shared/api/generated/types.gen'
 
-type Node = Omit<LibraryTagOut, 'counts' | 'children'> & { children: Node[] }
+type Node = Omit<LibraryTagOut, 'count' | 'children'> & { children: Node[] }
 
 const CATEGORIES = [
   '高跟鞋',
@@ -252,23 +252,19 @@ export const mockTagMatcher = (
   return (tagIds) => [...groups.values()].every((group) => tagIds.some((id) => group.has(id)))
 }
 
-type TagSets = {
-  references?: readonly (readonly string[])[]
-  hitCases?: readonly (readonly string[])[]
-}
+/** 灵感库每条参考视频的标签。 */
+type TagSets = readonly (readonly string[])[]
 
 const withCounts = (current: Node, entries: TagSets): LibraryTagOut => {
   const covered = new Set([current.id, ...(places.get(current.id)?.descendants ?? [])])
-  const count = (sets: readonly (readonly string[])[] = []) =>
-    sets.filter((tagIds) => tagIds.some((id) => covered.has(id))).length
   return {
     ...current,
     children: current.children.map((child) => withCounts(child, entries)),
-    counts: { hitCases: count(entries.hitCases), references: count(entries.references) },
+    count: entries.filter((tagIds) => tagIds.some((id) => covered.has(id))).length,
   }
 }
 
-export const mockLibraryTagTree = (entries: TagSets = {}): LibraryTagsOut => ({
+export const mockLibraryTagTree = (entries: TagSets = []): LibraryTagsOut => ({
   dimensions: tree.map((dimension) => withCounts(dimension, entries)),
 })
 

@@ -2,23 +2,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
-
-from iclip.domains.library.models import HitCaseIneligible
-from iclip.domains.tagging.public import TagErrorCode, TagStatus
 
 
 class CamelModel(BaseModel):
     model_config = ConfigDict(
         alias_generator=to_camel, populate_by_name=True, extra="forbid", frozen=True
     )
-
-
-DeliveryFilmOutcome = Literal["accepted", "changes_requested"]
-"""成片里交付版本的结论；撤回的版本不进成片。"""
 
 
 class ScriptCutOut(CamelModel):
@@ -105,34 +98,23 @@ class LibraryVideoDetailOut(CamelModel):
     can_make_same: bool
 
 
-class WholeFilmVersionOut(CamelModel):
-    """成片卡里的一版：这段对话的一次已完成导出。"""
+class FilmPerformanceOut(CamelModel):
+    """成片发布后的播放数据：``views`` 是最新的累计播放；``multiple`` 是播放相对账号平时的倍数，账号此前的
+    视频太少、算不出平时的播放时为空。"""
 
-    job_id: uuid.UUID
-    output_url: str
-    finished_at: datetime
-    user_name: str | None
+    views: int
+    multiple: float | None
 
 
-class ExportFilmCardOut(CamelModel):
-    """资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。
-    成片没有脚本，不能做同款。"""
+class WholeFilmOut(CamelModel):
+    """资料库的一条成片：一张需求单最后验收通过的那一版交付。
 
-    source: Literal["export"] = "export"
-    id: uuid.UUID
-    conversation_id: uuid.UUID
-    can_open_conversation: bool
+    ``userName`` 是交付人；``deliveryId`` 是这一版的 id，发布记录按它认；没有发布或还没有取到播放时
+    ``performance`` 为空。"""
+
+    task_id: uuid.UUID
+    task_number: int
     title: str | None
-    user_name: str | None
-    face: WholeFilmVersionOut
-    versions: list[WholeFilmVersionOut]
-
-
-class DeliveryFilmVersionOut(CamelModel):
-    """交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；
-    ``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或
-    ``changes_requested``），还没有结论时为空。"""
-
     delivery_id: uuid.UUID
     version: int
     url: str
@@ -141,32 +123,17 @@ class DeliveryFilmVersionOut(CamelModel):
     duration_ms: int | None
     delivered_at: datetime
     user_name: str | None
-    outcome: DeliveryFilmOutcome | None
+    performance: FilmPerformanceOut | None
 
 
-class DeliveryFilmCardOut(CamelModel):
-    """资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
-
-    ``versions`` 是这张单带视频且没被撤回的各版，按版本号从旧到新；``face`` 是最后一版，卡的时刻取它的
-    ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。"""
-
-    source: Literal["delivery"] = "delivery"
-    id: uuid.UUID
-    task_id: uuid.UUID
-    task_number: int
-    title: str | None
-    user_name: str | None
-    face: DeliveryFilmVersionOut
-    versions: list[DeliveryFilmVersionOut]
-
-
-WholeFilmCardOut = Annotated[ExportFilmCardOut | DeliveryFilmCardOut, Field(discriminator="source")]
-
-
-class WholeFilmCardsOut(CamelModel):
-    items: list[WholeFilmCardOut]
+class WholeFilmsOut(CamelModel):
+    items: list[WholeFilmOut]
     next_cursor: str | None
     total: int | None
+
+
+class HitCasesOut(CamelModel):
+    items: list[WholeFilmOut]
 
 
 class LibraryAuthorOut(CamelModel):
@@ -178,68 +145,9 @@ class LibraryAuthorsOut(CamelModel):
     items: list[LibraryAuthorOut]
 
 
-class HitCaseOut(CamelModel):
-    """爆款素材库的一条：成片素材里被挑进来的一条素材片（一版），连同它的标签。"""
-
-    job_id: uuid.UUID
-    card_id: uuid.UUID
-    title: str | None
-    face: FaceOut
-    take: TakeOut
-    tag_ids: list[uuid.UUID]
-    tag_status: TagStatus | None
-    tag_error: TagErrorCode | None
-    added_at: datetime
-
-
-class HitCasesOut(CamelModel):
-    items: list[HitCaseOut]
-    next_cursor: str | None
-    total: int | None
-
-
-class HitCaseEntryOut(CamelModel):
-    """一条素材片在爆款素材库里的条目。"""
-
-    tag_ids: list[uuid.UUID]
-    tag_status: TagStatus | None
-    tag_error: TagErrorCode | None
-    added_at: datetime
-    added_by: str | None
-
-
-class HitCaseStateOut(CamelModel):
-    """一条素材片与爆款素材库的关系：能不能入选、入选了没有。"""
-
-    job_id: uuid.UUID
-    eligible: bool
-    ineligible_reason: HitCaseIneligible | None
-    entry: HitCaseEntryOut | None
-
-
-class HitCaseIn(CamelModel):
-    """入选时一起写上的标签。"""
-
-    tag_ids: list[uuid.UUID] = Field(default_factory=list)
-
-
-class HitCaseTagsIn(CamelModel):
-    """整份替换这条爆款素材在所有维度上的标签。"""
-
-    tag_ids: list[uuid.UUID]
-
-
 __all__ = [
-    "DeliveryFilmCardOut",
-    "DeliveryFilmOutcome",
-    "DeliveryFilmVersionOut",
-    "ExportFilmCardOut",
     "FaceOut",
-    "HitCaseEntryOut",
-    "HitCaseIn",
-    "HitCaseOut",
-    "HitCaseStateOut",
-    "HitCaseTagsIn",
+    "FilmPerformanceOut",
     "HitCasesOut",
     "LibraryAuthorOut",
     "LibraryAuthorsOut",
@@ -251,7 +159,6 @@ __all__ = [
     "ShotGroupOut",
     "TakeOut",
     "VersionOut",
-    "WholeFilmCardOut",
-    "WholeFilmCardsOut",
-    "WholeFilmVersionOut",
+    "WholeFilmOut",
+    "WholeFilmsOut",
 ]

@@ -150,14 +150,11 @@ async def test_seeded_tree_counts_auth_and_direct_tag_management_grant(
         None,
         [],
     )
-    assert find(dimensions, "内容结构", "开箱测评型")["counts"] == {"references": 2, "hitCases": 0}
-    assert compare_node["counts"] == {"references": 2, "hitCases": 0}
-    assert find(dimensions, "内容结构", "开箱测评型", "标准开箱流程")["counts"] == {
-        "references": 1,
-        "hitCases": 0,
-    }
-    assert find(dimensions, "内容结构")["counts"] == {"references": 2, "hitCases": 0}
-    assert find(dimensions, "品类")["counts"] == {"references": 0, "hitCases": 0}
+    assert find(dimensions, "内容结构", "开箱测评型")["count"] == 2
+    assert compare_node["count"] == 2
+    assert find(dimensions, "内容结构", "开箱测评型", "标准开箱流程")["count"] == 1
+    assert find(dimensions, "内容结构")["count"] == 2
+    assert find(dimensions, "品类")["count"] == 0
 
     # Direct library_tags:manage grant allows tree mutations without users:manage
     async with make_client(app) as root:
@@ -189,11 +186,11 @@ async def test_tag_hierarchy_ordering_moving_deep_assignment_and_cascade_delete(
 
     # Three-level creation & explicit position ordering
     made = await create(client, name=f"  {PREFIX}结构 ", autoFill="ai", guide=" 选最贴切的 ")
-    assert {k: made[k] for k in ("name", "autoFill", "guide", "counts", "children")} == {
+    assert {k: made[k] for k in ("name", "autoFill", "guide", "count", "children")} == {
         "name": f"{PREFIX}结构",
         "autoFill": "ai",
         "guide": "选最贴切的",
-        "counts": {"references": 0, "hitCases": 0},
+        "count": 0,
         "children": [],
     }
     first = await create(client, parentId=made["id"], name="大类甲")
@@ -276,13 +273,13 @@ async def test_tag_hierarchy_ordering_moving_deep_assignment_and_cascade_delete(
         assert assigned.status_code == 200 and set(assigned.json()["tagIds"]) == set(tags)
 
     sc_tree = await dimension(client, f"{PREFIX}场景")
-    assert sc_tree["counts"] == {"references": 3, "hitCases": 0}
+    assert sc_tree["count"] == 3
     for level in (
         sc_tree["children"][0],
         sc_tree["children"][0]["children"][0],
         sc_tree["children"][0]["children"][0]["children"][0],
     ):
-        assert level["counts"] == {"references": 2, "hitCases": 0}
+        assert level["count"] == 2
     for tag in (city, commute, walk):
         listed = (await client.get("/references/videos", params={"tags": tag["id"]})).json()
         assert ({i["id"] for i in listed["items"]}, listed["total"]) == ({str(r1), str(r2)}, 2)

@@ -9,23 +9,21 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.generation.models import STATUS_COMPLETED
-from iclip.domains.generation.render import PROVIDER_NAME as RENDER_PROVIDER
 from iclip.domains.generation.schemas import (
     KIND_VIDEO,
-    KIND_WHOLE_FILM,
     OPERATION_GENERATE,
-    OPERATION_RENDER,
     VideoGenerationIn,
     VideoShotIn,
     request_to_payload,
 )
 from tests.helpers.auth import register_and_login, set_roles_in_db
-from tests.helpers.generation import whole_film_request
 
 VIDEOS = "/library/videos"
 AUTHORS = "/library/authors"
 WHOLE_FILMS = "/library/whole-films"
 WHOLE_FILM_AUTHORS = "/library/whole-films/authors"
+HIT_CASES = "/library/hit-cases"
+HIT_CASE_AUTHORS = "/library/hit-cases/authors"
 PASSWORD = "password-123"
 
 SHOT = VideoShotIn.model_validate(
@@ -118,50 +116,24 @@ async def plant_file(
         )
 
 
-async def plant_whole_film(
-    engine: AsyncEngine, *, owner: uuid.UUID, conversation_id: uuid.UUID, sources: list[uuid.UUID]
-) -> uuid.UUID:
-    film = uuid.uuid4()
-    async with engine.begin() as conn:
-        await conn.execute(
-            text(
-                "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id, kind,"
-                " operation, provider, request, status, output, created_at, finished_at)"
-                " VALUES (:id, :owner, :conversation_id, :kind, :operation, :provider,"
-                " CAST(:request AS jsonb), :status,"
-                " jsonb_build_object('url', CAST(:output_url AS text)), now(), now())"
-            ),
-            {
-                "id": film,
-                "owner": owner,
-                "conversation_id": conversation_id,
-                "kind": KIND_WHOLE_FILM,
-                "operation": OPERATION_RENDER,
-                "provider": RENDER_PROVIDER,
-                "request": json.dumps(request_to_payload(whole_film_request(*sources))),
-                "status": STATUS_COMPLETED,
-                "output_url": f"https://oss.example.test/{film}.mp4",
-            },
-        )
-    return film
-
-
 async def test_library_auth_permissions_empty_state_and_bad_parameters(
     client: httpx.AsyncClient, pg_url: str
 ) -> None:
-    for path in (VIDEOS, f"{VIDEOS}/{uuid.uuid4()}", AUTHORS, WHOLE_FILMS, WHOLE_FILM_AUTHORS):
+    films = (WHOLE_FILMS, WHOLE_FILM_AUTHORS, HIT_CASES, HIT_CASE_AUTHORS)
+    for path in (VIDEOS, f"{VIDEOS}/{uuid.uuid4()}", AUTHORS, *films):
         assert (await client.get(path)).status_code == 401
 
     await login_as(client, pg_url, "nobody", "viewer")
     await set_roles_in_db(pg_url, "nobody@example.com", [])
-    assert (await client.get(WHOLE_FILMS)).status_code == 403
-    assert (await client.get(WHOLE_FILM_AUTHORS)).status_code == 403
+    for path in films:
+        assert (await client.get(path)).status_code == 403
 
     await login_as(client, pg_url, "viewer", "viewer")
     assert (await client.get(VIDEOS)).json() == {"items": [], "nextCursor": None, "total": 0}
     assert (await client.get(AUTHORS)).json() == {"items": []}
     assert (await client.get(WHOLE_FILMS)).json() == {"items": [], "nextCursor": None, "total": 0}
-    assert (await client.get(WHOLE_FILM_AUTHORS)).json() == {"items": []}
+    for path in (WHOLE_FILM_AUTHORS, HIT_CASES, HIT_CASE_AUTHORS):
+        assert (await client.get(path)).json() == {"items": []}
     assert (await client.get(f"{VIDEOS}/{uuid.uuid4()}")).status_code == 404
 
     inverted = await client.get(
@@ -173,11 +145,12 @@ async def test_library_auth_permissions_empty_state_and_bad_parameters(
     assert bad_cursor.status_code == 422 and "cursor" in bad_cursor.json()["detail"]
     assert bad_orientation.status_code == 422
 
-    film_inverted = await client.get(
-        WHOLE_FILMS, params={"since": "2026-09-02T00:00:00Z", "until": "2026-09-01T00:00:00Z"}
-    )
+    for path in (WHOLE_FILMS, HIT_CASES):
+        film_inverted = await client.get(
+            path, params={"since": "2026-09-02T00:00:00Z", "until": "2026-09-01T00:00:00Z"}
+        )
+        assert film_inverted.status_code == 422 and "since" in film_inverted.json()["detail"]
     film_bad_cursor = await client.get(WHOLE_FILMS, params={"cursor": "not-a-cursor"})
-    assert film_inverted.status_code == 422 and "since" in film_inverted.json()["detail"]
     assert film_bad_cursor.status_code == 422 and "cursor" in film_bad_cursor.json()["detail"]
 
 
@@ -242,65 +215,13 @@ async def test_video_cards_access_rules_and_can_make_same(
     )
 
 
-async def test_whole_film_cards_versions_visibility_and_authors(
+async def test_authors_count_video_cards(
     client: httpx.AsyncClient, engine: AsyncEngine, pg_url: str
 ) -> None:
     nora = await login_as(client, pg_url, "nora", "editor")
-    nora_conv, nora_video = await plant_video(engine, owner=nora, user_name="nora")
-    await plant_video(engine, owner=nora, user_name="nora")
-    first = await plant_whole_film(
-        engine, owner=nora, conversation_id=nora_conv, sources=[nora_video]
-    )
-    second = await plant_whole_film(engine, owner=nora, conversation_id=nora_conv, sources=[])
-
-    as_owner = (await client.get(WHOLE_FILMS)).json()
-    assert (as_owner["total"], as_owner["nextCursor"]) == (1, None)
-    card = as_owner["items"][0]
-    assert set(card) == {
-        "source",
-        "id",
-        "conversationId",
-        "canOpenConversation",
-        "title",
-        "userName",
-        "face",
-        "versions",
-    }
-    assert (card["source"], card["id"]) == ("export", str(nora_conv))
-    assert (
-        card["conversationId"],
-        card["title"],
-        card["userName"],
-        card["canOpenConversation"],
-    ) == (
-        str(nora_conv),
-        "凉鞋合集",
-        "nora",
-        True,
-    )
-    assert [v["jobId"] for v in card["versions"]] == [str(first), str(second)]
-    assert (
-        card["face"]
-        == card["versions"][-1]
-        == {
-            "jobId": str(second),
-            "outputUrl": f"https://oss.example.test/{second}.mp4",
-            "finishedAt": card["face"]["finishedAt"],
-            "userName": "nora",
-        }
-    )
-
     lena = await login_as(client, pg_url, "lena", "editor")
-    colleague = (await client.get(WHOLE_FILMS)).json()["items"][0]
-    assert colleague["canOpenConversation"] is False
-    assert {**colleague, "canOpenConversation": True} == card
-
-    for _ in range(2):
-        conv, vid = await plant_video(engine, owner=lena, user_name="lena")
-        await plant_whole_film(engine, owner=lena, conversation_id=conv, sources=[vid])
-    assert (await client.get(WHOLE_FILM_AUTHORS)).json() == {
-        "items": [{"userName": "lena", "count": 2}, {"userName": "nora", "count": 1}]
-    }
+    for owner, name in ((nora, "nora"), (lena, "lena"), (lena, "lena")):
+        await plant_video(engine, owner=owner, user_name=name)
     assert (await client.get(AUTHORS)).json() == {
-        "items": [{"userName": "lena", "count": 2}, {"userName": "nora", "count": 2}]
+        "items": [{"userName": "lena", "count": 2}, {"userName": "nora", "count": 1}]
     }

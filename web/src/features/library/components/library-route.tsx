@@ -23,7 +23,6 @@ type LibraryRouteProps = {
   onScopeChange: (next: LibraryScope) => void
   myUserName: string | null
   videoId: string | null
-  versionId?: string | null
   onVideoChange: (id: string | null, replace: boolean) => void
   shareLinkOf: (id: string) => string
 }
@@ -34,7 +33,6 @@ export function LibraryRoute({
   onScopeChange,
   myUserName,
   videoId,
-  versionId = null,
   onVideoChange,
   shareLinkOf,
 }: LibraryRouteProps) {
@@ -76,7 +74,6 @@ export function LibraryRoute({
             prevId={prevId}
             shareLink={shareLinkOf(videoId)}
             startAt={startAt?.id === videoId ? startAt.at : null}
-            versionId={versionId}
             videoId={videoId}
           />
         )
@@ -84,6 +81,7 @@ export function LibraryRoute({
       filters={
         <LibraryFilters
           authors={authors}
+          mineLabel="我生成的"
           myUserName={myUserName}
           onChange={onScopeChange}
           scope={scope}
