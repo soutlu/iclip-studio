@@ -26,7 +26,7 @@ type TaskRequestChangesDialogProps = {
   onOpenChange: (open: boolean) => void
 }
 
-/** 下单人对待验收的那一版提修改意见，意见必填；已交付 → 进行中。 */
+/** 下单人对待验收的那一版提修改意见，意见必填；待验收 → 进行中。 */
 export function TaskRequestChangesDialog({
   delivery,
   onOpenChange,

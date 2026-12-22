@@ -121,7 +121,7 @@ export const tasksQueryKeys = {
 export const taskNameOf = (task: Pick<Task, 'number' | 'title'>): string =>
   task.title ?? `#${task.number}`
 
-/** 待验收的那一版：需求单已交付时最新的一版（`deliveries` 按版本号升序），其余状态为 null。 */
+/** 待验收的那一版：需求单待验收时最新的一版（`deliveries` 按版本号升序），其余状态为 null。 */
 export const pendingDeliveryOf = (
   task: Pick<Task, 'deliveries' | 'status'>,
 ): TaskDelivery | null => (task.status === 'delivered' ? (task.deliveries.at(-1) ?? null) : null)
@@ -405,7 +405,7 @@ export const useSubmitTask = () =>
 export const useClaimTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/claim`, '认领失败'))
 
-/** 进行中 → 已交付，记为新的一版：一个视频（已直传并确认的上传）与交付链接至少一项。 */
+/** 进行中 → 待验收，记为新的一版：一个视频（已直传并确认的上传）与交付链接至少一项。 */
 export const useDeliverTask = () =>
   useTaskMutation(({ taskId, body }: { taskId: string; body: TaskDeliverIn }) =>
     post(`${taskPath(taskId)}/deliver`, '交付失败', body),
@@ -417,13 +417,13 @@ export const useDeliverTask = () =>
  */
 type DeliveryVersion = { taskId: string; expectedVersion: number }
 
-/** 下单人验收第 `expectedVersion` 版：已交付 → 已验收（终态）。 */
+/** 下单人验收第 `expectedVersion` 版：待验收 → 已验收（终态）。 */
 export const useAcceptTask = () =>
   useTaskMutation(({ expectedVersion, taskId }: DeliveryVersion) =>
     post(`${taskPath(taskId)}/accept`, '验收失败', { expectedVersion }),
   )
 
-/** 下单人对第 `expectedVersion` 版提修改意见：已交付 → 进行中，制作人再交付即下一版。 */
+/** 下单人对第 `expectedVersion` 版提修改意见：待验收 → 进行中，制作人再交付即下一版。 */
 export const useRequestTaskChanges = () =>
   useTaskMutation(({ expectedVersion, feedback, taskId }: DeliveryVersion & { feedback: string }) =>
     post(`${taskPath(taskId)}/request-changes`, '提交修改意见失败', {
@@ -436,7 +436,7 @@ export const useRequestTaskChanges = () =>
 export const useWithdrawTask = () =>
   useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
 
-/** 制作人撤回第 `expectedVersion` 版：已交付 → 进行中，这一版标为已撤回。 */
+/** 制作人撤回第 `expectedVersion` 版：待验收 → 进行中，这一版标为已撤回。 */
 export const useWithdrawTaskDelivery = () =>
   useTaskMutation(({ expectedVersion, taskId }: DeliveryVersion) =>
     post(`${taskPath(taskId)}/withdraw-delivery`, '撤回交付失败', { expectedVersion }),

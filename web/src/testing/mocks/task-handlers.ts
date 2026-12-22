@@ -45,7 +45,7 @@ const fail = (detail: string, status: number) => HttpResponse.json({ detail }, {
 const conflict = (code: string, detail: string) =>
   HttpResponse.json({ code, detail }, { status: 409 })
 
-/** 待验收的那一版（已交付单的最新一版）不是调用方看到的 `expectedVersion` 时，照后端答 409。 */
+/** 待验收的那一版（待验收单的最新一版）不是调用方看到的 `expectedVersion` 时，照后端答 409。 */
 const versionConflict = (task: MockTask, expectedVersion: number) => {
   const current = task.deliveries.at(-1)?.version
   return current === expectedVersion
@@ -114,13 +114,13 @@ const RULES = {
     role: 'creator',
     statuses: ['delivered'],
     wrongRole: '只有下单人可以验收',
-    wrongStatus: '只有已交付的需求单可以验收',
+    wrongStatus: '只有待验收的需求单可以验收',
   },
   requestChanges: {
     role: 'creator',
     statuses: ['delivered'],
     wrongRole: '只有下单人可以提修改意见',
-    wrongStatus: '只有已交付的需求单可以提修改意见',
+    wrongStatus: '只有待验收的需求单可以提修改意见',
   },
   withdraw: {
     role: 'creator',
@@ -132,7 +132,7 @@ const RULES = {
     role: 'producer',
     statuses: ['delivered'],
     wrongRole: '只有制作人可以撤回交付',
-    wrongStatus: '只有已交付的需求单可以撤回交付',
+    wrongStatus: '只有待验收的需求单可以撤回交付',
   },
   images: {
     role: 'producer',
@@ -365,7 +365,7 @@ const submitError = (task: {
   return colorError(task.products)
 }
 
-/** 给待验收的那一版（已交付单的最新一版）记下结论；版本只增不删。 */
+/** 给待验收的那一版（待验收单的最新一版）记下结论；版本只增不删。 */
 const resolvePending = (
   task: MockTask,
   resolution: Partial<Pick<MockTask['deliveries'][number], 'feedback'>> &

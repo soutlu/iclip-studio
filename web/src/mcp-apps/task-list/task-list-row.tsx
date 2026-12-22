@@ -86,7 +86,7 @@ export function TaskListRow({ expanded, onResolved, onToggle, row }: TaskListRow
           </span>
           <span className="flex flex-col items-end gap-1 @2xl:contents">
             <span className="flex">
-              <StageTag label={row.stage_label} stage={row.stage} />
+              <StageTag stage={row.stage} />
             </span>
             <span className="text-label whitespace-nowrap text-on-surface-variant tabular-nums @2xl:text-body @2xl:text-on-surface">
               {row.deadline === null ? '—' : deadlineLabel(row.deadline)}

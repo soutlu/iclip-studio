@@ -257,7 +257,7 @@ const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
 
 /**
  * 细分状态与当前处理人，照后端：进行中按最新一版的结论分出待修改、待重交，已验收且有一版已发布为已发布；
- * 草稿与已交付由下单人处理，进行中由制作人处理。桩里只在这里推导，输出与筛选都调它。
+ * 草稿与待验收由下单人处理，进行中由制作人处理。桩里只在这里推导，输出与筛选都调它。
  */
 export const mockTaskProgress = (task: MockTask): Pick<MockTaskOut, 'handler' | 'stage'> => {
   const handler =

@@ -528,7 +528,7 @@ describe('发布中的自动刷新', () => {
 })
 
 describe('待验收那一版的发布情况', () => {
-  /** 我是制作人的已交付单；待验收的这一版按 `status` 记一条发布。 */
+  /** 我是制作人的待验收单；最新的这一版按 `status` 记一条发布。 */
   const deliveredWith = (status: 'published' | 'publishing' | 'scheduled' | 'failed') => {
     const task = acceptedTask({
       deliveries: [{ ...acceptedVersion(), outcome: null, resolvedAt: null, resolvedBy: null }],

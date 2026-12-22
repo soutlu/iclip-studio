@@ -13323,7 +13323,7 @@
       },
       "TaskOut": {
         "additionalProperties": false,
-        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为\n``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为\n``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与\n已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。\n\n``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存\n完成后，这里就是我们存储里的视频地址。",
+        "description": "一张需求单。``title`` 在提交时生成，草稿为空；``events`` 是处理记录，最新的在前。\n``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版\n是待验收的。\n\n``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为\n``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为\n``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与\n待验收是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。\n\n``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存\n完成后，这里就是我们存储里的视频地址。",
         "properties": {
           "businessLine": {
             "anyOf": [
@@ -29346,7 +29346,7 @@
     },
     "/tasks": {
       "get": {
-        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、已交付或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的已交付；``published`` 是\n已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项\n之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），\n``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，\n或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，\n不能与其他参数同时用。",
+        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的待验收；``published`` 是\n已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项\n之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），\n``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，\n或不分大小写地包含于任一款的款号或 CT 代码。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，\n不能与其他参数同时用。",
         "operationId": "list_tasks_tasks_get",
         "parameters": [
           {
@@ -30048,7 +30048,7 @@
     },
     "/tasks/{task_id}/accept": {
       "post": {
-        "description": "下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。\n\n待验收的那一版是已交付时版本号最大的一版。``expectedVersion`` 是调用方看到的待验收版本号；待验收的\n已不是这一版时不验收，答 409（``code`` 为 ``task_delivery_changed``）。已验收是终态，之后不能再交付、\n撤回交付、验收或提修改意见；只有验收通过的版本可以发布。",
+        "description": "下单人验收通过：需求单由待验收变为已验收，待验收的那一版记为验收通过。\n\n待验收的那一版是此时版本号最大的一版。``expectedVersion`` 是调用方看到的待验收版本号；待验收的\n已不是这一版时不验收，答 409（``code`` 为 ``task_delivery_changed``）。已验收是终态，之后不能再交付、\n撤回交付、验收或提修改意见；只有验收通过的版本可以发布。",
         "operationId": "accept_task_tasks__task_id__accept_post",
         "parameters": [
           {
@@ -30170,7 +30170,7 @@
     },
     "/tasks/{task_id}/deliver": {
       "post": {
-        "description": "制作人交付进行中的需求单，需求单变为已交付，这次交付记为新的一版。\n\n一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大\n版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是\n调用者本人上传的视频（先经 ``/uploads`` 直传并确认），否则答 422；地址与大小取上传台账里的。没有\n配置对象存储时带视频的交付答 409。已验收的需求单不能再交付。",
+        "description": "制作人交付进行中的需求单，需求单变为待验收，这次交付记为新的一版。\n\n一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大\n版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是\n调用者本人上传的视频（先经 ``/uploads`` 直传并确认），否则答 422；地址与大小取上传台账里的。没有\n配置对象存储时带视频的交付答 409。已验收的需求单不能再交付。",
         "operationId": "deliver_task_tasks__task_id__deliver_post",
         "parameters": [
           {
@@ -30555,7 +30555,7 @@
     },
     "/tasks/{task_id}/withdraw": {
       "post": {
-        "description": "下单人撤回一版都没交付过的待认领或进行中需求单，制作人保留。交付过的单（含被提修改意见、被撤回交付、\n放弃认领后回到待认领的）以及已交付、已验收的不能撤回，答 409。",
+        "description": "下单人撤回一版都没交付过的待认领或进行中需求单，制作人保留。交付过的单（含被提修改意见、被撤回交付、\n放弃认领后回到待认领的）以及待验收、已验收的不能撤回，答 409。",
         "operationId": "withdraw_task_tasks__task_id__withdraw_post",
         "parameters": [
           {
@@ -30611,7 +30611,7 @@
     },
     "/tasks/{task_id}/withdraw-delivery": {
       "post": {
-        "description": "制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号\n接着往后排。\n\n``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不撤回，答 409（``code`` 为\n``task_delivery_changed``）。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的\n不影响。",
+        "description": "制作人撤回还没被处理的那一版：待验收的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号\n接着往后排。\n\n``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不撤回，答 409（``code`` 为\n``task_delivery_changed``）。这一版的视频正在发布、已排期或已发布时答 409；发布失败或没有发布记录的\n不影响。",
         "operationId": "withdraw_task_delivery_tasks__task_id__withdraw_delivery_post",
         "parameters": [
           {

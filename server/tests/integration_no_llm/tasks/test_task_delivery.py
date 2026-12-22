@@ -233,7 +233,7 @@ async def test_changes_requested_reopen_the_task_and_the_next_delivery_is_v2(
     again = await _post(people.creator, task["id"], "request-changes", _changes(FEEDBACK))
     assert (again.status_code, again.json()["detail"]) == (
         409,
-        "只有已交付的需求单可以提修改意见",
+        "只有待验收的需求单可以提修改意见",
     )
 
     second = await act(

@@ -127,7 +127,7 @@ const panelActions = async (user: User) => {
   return [...buttons, ...items].sort()
 }
 
-/** 已交付：V1 有修改意见，V2 待验收。 */
+/** 待验收：V1 有修改意见，V2 还没有结论。 */
 const sentBackV1 = () =>
   mockDelivery({
     deliveredAt: '2026-12-08T12:00:00Z',
@@ -191,19 +191,19 @@ const MATRIX: Row[] = [
     ['放弃认领', '复制为新单', '开始创作', '提交交付物'],
   ],
   ['进行中 · 旁人', () => ({ producer: wang() }), []],
-  ['已交付 · 制作人', () => delivered(), ['撤回交付']],
+  ['待验收 · 制作人', () => delivered(), ['撤回交付']],
   [
-    '已交付 · 下单人',
+    '待验收 · 下单人',
     () => ({ ...delivered(), creator: me(), producer: governor() }),
     ['复制为新单', '提修改意见', '验收通过'],
   ],
   // 下单人也是制作人时两组动作都给
   [
-    '已交付 · 下单人兼制作人',
+    '待验收 · 下单人兼制作人',
     () => ({ ...delivered(), creator: me(), producer: me() }),
     ['撤回交付', '复制为新单', '提修改意见', '验收通过'],
   ],
-  ['已交付 · 旁人', () => ({ ...delivered(), producer: wang() }), []],
+  ['待验收 · 旁人', () => ({ ...delivered(), producer: wang() }), []],
   [
     '已验收 · 下单人',
     () => ({ ...accepted(), creator: me(), producer: governor() }),
@@ -224,7 +224,7 @@ describe('面板的动作', () => {
   it.each([
     ['待认领', { producer: null, status: 'submitted' } as const, []],
     ['进行中 · 制作人', {}, []],
-    ['已交付 · 下单人', { ...delivered(), creator: me() }, []],
+    ['待验收 · 下单人', { ...delivered(), creator: me() }, []],
   ])('只能查看的用户（%s）没有写按钮，也不能改产品图', async (_, overrides, shown) => {
     const task = addMockTask('只读需求单', {
       ...overrides,
@@ -241,7 +241,7 @@ describe('面板的动作', () => {
     ['进行中 · 制作人', {}, true],
     ['进行中 · 下单人', { creator: me(), producer: governor() }, false],
     ['进行中 · 旁人', { producer: wang() }, false],
-    ['已交付 · 制作人', delivered(), false],
+    ['待验收 · 制作人', delivered(), false],
   ])('有写权限时，只有进行中单的制作人能改产品图（%s）', async (_, overrides, editable) => {
     const task = addMockTask('改图权限', {
       ...overrides,

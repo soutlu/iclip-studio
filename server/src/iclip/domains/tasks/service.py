@@ -286,13 +286,13 @@ _RULES: Final[Mapping[Action, _Rule]] = {
         "producer", (STATUS_PRODUCING,), "只有制作人可以交付", "只有进行中的需求单可以交付"
     ),
     "accept": _Rule(
-        "creator", (STATUS_DELIVERED,), "只有下单人可以验收", "只有已交付的需求单可以验收"
+        "creator", (STATUS_DELIVERED,), "只有下单人可以验收", "只有待验收的需求单可以验收"
     ),
     "request_changes": _Rule(
         "creator",
         (STATUS_DELIVERED,),
         "只有下单人可以提修改意见",
-        "只有已交付的需求单可以提修改意见",
+        "只有待验收的需求单可以提修改意见",
     ),
     "withdraw": _Rule(
         "creator",
@@ -304,7 +304,7 @@ _RULES: Final[Mapping[Action, _Rule]] = {
         "producer",
         (STATUS_DELIVERED,),
         "只有制作人可以撤回交付",
-        "只有已交付的需求单可以撤回交付",
+        "只有待验收的需求单可以撤回交付",
     ),
     "images": _Rule(
         "producer",
@@ -349,11 +349,11 @@ def _guard(
 
 
 def _pending(task: Task, expected_version: int) -> TaskDelivery:
-    """已通过「已交付」判定的单上待验收的那一版；不是调用方看到的 ``expected_version`` 时抛
+    """已通过「待验收」判定的单上最新的那一版；不是调用方看到的 ``expected_version`` 时抛
     ``TaskDeliveryChanged``。"""
 
     pending = task.pending_delivery
-    # 已交付的单至少有一版
+    # 待验收的单至少有一版
     assert pending is not None
     if pending.version != expected_version:
         raise TaskDeliveryChanged(
@@ -1056,7 +1056,7 @@ class TaskService:
         video: DeliveryVideoChoice | None,
         delivery_url: str | None,
     ) -> Task:
-        """进行中 → 已交付，记为新的一版，版本号是该单已有的最大版本号加 1。
+        """进行中 → 待验收，记为新的一版，版本号是该单已有的最大版本号加 1。
 
         视频与链接至少一项已在入参层查过。视频须是调用者本人上传的视频，地址与大小取上传台账里的，不合格
         ``ValidationFailed``；投放平台为 TikTok 的单，视频超过 ``TIKTOK_MAX_VIDEO_BYTES`` 同样
@@ -1116,7 +1116,7 @@ class TaskService:
     async def accept(
         self, principal: Principal, task_id: uuid.UUID, *, expected_version: int
     ) -> Task:
-        """已交付 → 已验收，待验收的那一版记为验收通过。已验收是终态。
+        """待验收 → 已验收，待验收的那一版记为验收通过。已验收是终态。
 
         待验收的不是第 ``expected_version`` 版时 ``TaskDeliveryChanged``。
         """
@@ -1132,7 +1132,7 @@ class TaskService:
     async def request_changes(
         self, principal: Principal, task_id: uuid.UUID, feedback: str, *, expected_version: int
     ) -> Task:
-        """已交付 → 进行中，待验收的那一版记下修改意见；制作人再交付即下一版。
+        """待验收 → 进行中，待验收的那一版记下修改意见；制作人再交付即下一版。
 
         待验收的不是第 ``expected_version`` 版时 ``TaskDeliveryChanged``；意见去掉首尾空白后为空或超过
         ``MAX_FEEDBACK_CHARS`` 个字答 ``ValidationFailed``。
@@ -1168,7 +1168,7 @@ class TaskService:
     async def withdraw_delivery(
         self, principal: Principal, task_id: uuid.UUID, *, expected_version: int
     ) -> Task:
-        """已交付 → 进行中，待验收的那一版记为已撤回，留在记录里。
+        """待验收 → 进行中，待验收的那一版记为已撤回，留在记录里。
 
         待验收的不是第 ``expected_version`` 版时 ``TaskDeliveryChanged``；这一版的视频正在发布、已排期或
         已发布时答 409。

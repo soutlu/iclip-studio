@@ -62,7 +62,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     await dialog.getByRole('textbox', { name: '交付链接' }).fill(url)
     await dialog.getByRole('button', { name: '确认交付' }).click()
     await expect(dialog).toBeHidden()
-    await expectStage(producer, number, '已交付')
+    await expectStage(producer, number, '待验收')
   }
 
   await test.step('制作人认领并交付第 1 版', async () => {
@@ -77,7 +77,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
 
   await test.step('下单人看到第 1 版，提修改意见', async () => {
     await requester.reload()
-    await expectStage(requester, number, '已交付')
+    await expectStage(requester, number, '待验收')
     await rowOf(requester, number).click()
     await expect(versionsOf(requester).first().getByRole('link', { name: FIRST_URL })).toBeVisible()
     await panelOf(requester).getByRole('button', { name: '提修改意见' }).click()
@@ -97,7 +97,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
 
   await test.step('下单人验收，刷新后仍是已验收、两版都在', async () => {
     await requester.reload()
-    await expectStage(requester, number, '已交付')
+    await expectStage(requester, number, '待验收')
     await panelOf(requester).getByRole('button', { name: '验收通过' }).click()
     await requester
       .getByRole('dialog', { name: '验收通过？' })

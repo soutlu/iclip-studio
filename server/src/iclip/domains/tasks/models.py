@@ -346,7 +346,7 @@ class Task:
 
     @property
     def pending_delivery(self) -> TaskDelivery | None:
-        """待验收的那一版：需求单已交付时版本号最大的一版，其余状态为空。"""
+        """待验收的那一版：需求单待验收时版本号最大的一版，其余状态为空。"""
 
         if self.status != STATUS_DELIVERED or not self.deliveries:
             return None
@@ -373,7 +373,7 @@ class Task:
 
     @property
     def handler_user_id(self) -> uuid.UUID | None:
-        """当前处理人：草稿与已交付是下单人，进行中（含待修改、待重交）是制作人，其余没有。
+        """当前处理人：草稿与待验收是下单人，进行中（含待修改、待重交）是制作人，其余没有。
 
         「待处理」范围的 SQL 写法在 ``infra_sql._scope``，与这里是同一规则。
         """

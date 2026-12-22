@@ -90,7 +90,7 @@ test('点开一行才取详情；同一时间只展开一行，再点收起', as
   ])
 })
 
-test('已交付的单展开：名称只在行上出现一次，顶上一行写交付概要、这一版的状态与版本下拉，下面是视频', async ({
+test('待验收的单展开：名称只在行上出现一次，顶上一行写交付概要、这一版的状态与版本下拉，下面是视频', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
@@ -134,7 +134,7 @@ test('未交付的单展开：没有头部、视频与版本下拉，最后是�
   }
 })
 
-test('360 宽时没有横向溢出：筛选完整落在卡片里，展开已交付的单也一样', async ({ page }) => {
+test('360 宽时没有横向溢出：筛选完整落在卡片里，展开待验收的单也一样', async ({ page }) => {
   await page.setViewportSize({ height: 900, width: 400 })
   const card = await openCard(page, { card: 'task-list', width: 360 })
   const surface = await card.getByRole('region', { name: '我的需求' }).boundingBox()
