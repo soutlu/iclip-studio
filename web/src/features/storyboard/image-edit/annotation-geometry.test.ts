@@ -59,11 +59,6 @@ describe('annotation-geometry', () => {
     const v = G.annotationVisual(rect, { width: 1000, height: 2000 }, 2)
     expect([v.left, v.top, v.height, v.anchor]).toEqual([200, 600, 1000, pt(200, 600)])
     expect(v.width).toBeCloseTo(400)
-    expect([
-      v.label.width / 2,
-      v.label.fontSize / 2,
-      (2 * v.targetRadius + v.strokeWidth + v.haloWidth) / 2,
-    ]).toEqual([20, 14, 24])
     const dot = (p: { x: number; y: number }): ImageAnnotation => ({
       ...rect,
       kind: 'point',

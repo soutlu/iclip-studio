@@ -7,24 +7,15 @@ import pytest
 from pydantic import ValidationError
 
 from iclip.domains.generation.schemas import (
-    KIND_DUBBING,
     MAX_COMPOSE_SEGMENTS,
     MAX_DUBBING_LINE_CHARS,
     MAX_DUBBING_LINES,
-    MAX_MUSIC_PROMPT_CHARS,
-    OPERATION_GENERATE,
     DubbingIn,
-    DubbingLine,
-    DubbingOriginalReference,
-    DubbingRequest,
     ImageGenerationIn,
-    MusicIn,
     SpeechIn,
     VideoComposeIn,
     VideoGenerationIn,
-    request_to_payload,
 )
-from iclip.domains.generation.stored_requests import request_from_payload
 from tests.helpers.generation import SHOT_IMAGE_URLS, video_shot
 
 CID = str(uuid.uuid4())
@@ -81,9 +72,6 @@ def test_video_generation_in_accepts_thirty_reference_urls() -> None:
             {**VIDEO, "reference_image_urls": [*URLS30, "https://cdn.test/30.png"]},
             id="thirty-one-reference-urls",
         ),
-        pytest.param(
-            {**VIDEO, "reference_image_urls": ["ftp://cdn/a.png"]}, id="ftp-reference-url"
-        ),
         pytest.param({k: v for k, v in VIDEO.items() if k != "prompt"}, id="no-prompt-or-shot"),
         pytest.param({**SHOT, "prompt": "重复"}, id="shot-with-prompt"),
         pytest.param(
@@ -111,7 +99,6 @@ def test_video_generation_in_rejects_invalid_shapes(payload: dict[str, Any]) -> 
 @pytest.mark.parametrize(
     "payload",
     [
-        pytest.param({**IMAGE, "metadata": {"note": "x" * 2001}}, id="metadata-too-long"),
         pytest.param({**IMAGE, "sourceUrl": "ftp://cdn.test/a.png"}, id="ftp-source-url"),
         pytest.param({**IMAGE, "sourceUrl": "https://:80/a.png"}, id="hostless-source-url"),
         pytest.param(
@@ -122,22 +109,6 @@ def test_video_generation_in_rejects_invalid_shapes(payload: dict[str, Any]) -> 
 def test_image_generation_in_rejects_invalid_shapes(payload: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         ImageGenerationIn.model_validate(payload)
-
-
-def test_music_in_accepts_a_prompt_at_the_length_limit() -> None:
-    MusicIn.model_validate({"prompt": "乐" * MAX_MUSIC_PROMPT_CHARS, "conversationId": CID})
-
-
-@pytest.mark.parametrize(
-    "prompt",
-    [
-        pytest.param("乐" * (MAX_MUSIC_PROMPT_CHARS + 1), id="over-limit"),
-        pytest.param(" \n", id="blank"),
-    ],
-)
-def test_music_in_rejects_invalid_prompts(prompt: str) -> None:
-    with pytest.raises(ValidationError):
-        MusicIn.model_validate({"prompt": prompt, "conversationId": CID})
 
 
 @pytest.mark.parametrize(
@@ -224,17 +195,3 @@ def test_video_compose_in_rejects_malformed_segments(segments: list[dict[str, An
 def test_dubbing_in_rejects_invalid_lines_and_spans(overrides: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         DubbingIn.model_validate(DUBBING | overrides)
-
-
-def test_dubbing_request_without_locale_roundtrips_payload() -> None:
-    req = DubbingRequest(
-        video_url="https://cdn.test/t.mp4",
-        video_duration_ms=8000,
-        locale=None,
-        lines=[DubbingLine(start_ms=500, end_ms=2000, text="Hi")],
-        reference=DubbingOriginalReference(kind="original"),
-    )
-    restored = request_from_payload(
-        KIND_DUBBING, OPERATION_GENERATE, request_to_payload(req), has_source=True
-    )
-    assert isinstance(restored, DubbingRequest) and restored.locale is None

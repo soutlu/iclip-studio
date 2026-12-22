@@ -79,7 +79,7 @@ export const captionVariable = (caption: Pick<CaptionClip, 'variable' | 'text'>)
 
 // 字幕在画面里的颜色是作品内容，不是界面，不用界面的设计变量
 // design-allow -- 字幕的字色是作品内容
-export const CAPTION_COLOR = '#ffffff'
+const CAPTION_COLOR = '#ffffff'
 // design-allow -- 字幕的描边色是作品内容
 const STROKE_COLOR = '#000000'
 // design-allow -- 字幕的投影色是作品内容

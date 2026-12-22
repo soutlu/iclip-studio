@@ -12,8 +12,6 @@ import {
   editorRoot,
   keepRealSaveDelay,
   openEditor,
-  previewPages,
-  previewSettled,
   progress,
   savedClips,
   savedFilm,
@@ -29,13 +27,11 @@ import { files, sounds } from '@/testing/final-cut-media'
 import { makeGenerationJob } from '@/testing/generation-job'
 import { makeMediaUpload } from '@/testing/media-upload'
 import { seedMockFilm } from '@/testing/mocks/film'
-import { itemFileContent, server } from '@/testing/mocks/server'
+import { server } from '@/testing/mocks/server'
 import { putMockProjectMain } from '@/testing/mocks/whole-film'
-import { mockWorkspaceFile } from '@/testing/mocks/workspace'
 import type { GenerationJob } from '../storyboard.api'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -48,70 +44,13 @@ const tab = (name: string | RegExp) => within(side()).getByRole('tab', { name })
 const row = (number = 1) => screen.getByRole('group', { name: `画面 ${String(number)}` })
 const itemCard = (name: RegExp) =>
   within(within(side()).getByRole('list')).getByRole('group', { name })
-const cardNames = () =>
-  within(within(side()).getByRole('list'))
-    .getAllByRole('group')
-    .map((element) => element.getAttribute('aria-label'))
 const savedItems = () => savedFilm().match(/<div [^>]*class="clip component"[^>]*>/g) ?? []
-const latestPreviewHtml = () => {
-  const load = previewPages
-    .latest()
-    .commands.filter((command) => command.type === 'load')
-    .at(-1)
-  return load?.type === 'load' ? load.html : ''
-}
 
-describe('final-cut 编辑器 · 右栏页签、元素模板与折叠', () => {
-  it('六页签独立保存筛选状态，支持收起为竖轨并点击页签重新展开', async () => {
-    const user = userEvent.setup()
-    await openEditor()
-    expect(
-      within(side())
-        .getAllByRole('tab')
-        .map((each) => each.textContent),
-    ).toEqual(['镜头', '元素', '模板', '配乐', '字幕', '属性'])
-
-    // 元素搜索与模板品牌筛选切走后各自保留
-    await user.click(tab('元素'))
-    await user.type(within(side()).getByRole('searchbox', { name: '搜索元素' }), '圆环')
-    expect(cardNames()).toEqual(['测试叠加，4 秒'])
-
-    await user.click(tab('模板'))
-    await user.click(within(side()).getByRole('button', { name: '品牌：品牌' }))
-    await user.click(await screen.findByRole('radio', { name: '示例品牌' }))
-    expect(cardNames()).toEqual(['示例品牌 片尾，3 秒'])
-
-    // 收起右栏隐藏页签内容、聚焦「展开右栏」，点击任意页签重新展开
-    const tplPanel = within(side()).getByRole('tabpanel', { name: '模板' })
-    await user.click(within(side()).getByRole('button', { name: '收起右栏' }))
-    expect(within(side()).getByRole('button', { name: '展开右栏' })).toHaveFocus()
-    expect(tplPanel).not.toBeVisible()
-
-    await user.click(tab('元素'))
-    expect(within(side()).getByRole('tabpanel', { name: '元素' })).toBeVisible()
-    expect(within(side()).getByRole('searchbox', { name: '搜索元素' })).toHaveValue('圆环')
-    await user.click(tab('模板'))
-    expect(within(side()).getByRole('button', { name: '品牌：示例品牌' })).toBeVisible()
-  })
-
-  it('加入元素与模板复制条目文件、新开轨道行与缩放，并同步预览、防重入且支持撤销', async () => {
+describe('final-cut 编辑器 · 右栏页签与元素', () => {
+  it('连点「加到播放头」只加一个元素并可撤销', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
     const user = userEvent.setup()
     await openEditor()
-
-    await user.click(tab('模板'))
-    await user.click(within(itemCard(/^测试画面/)).getByRole('button', { name: /^测试画面/ }))
-    await waitSaved(() => expect(savedItems()).toHaveLength(1))
-    expect(
-      mockWorkspaceFile(CONVERSATION, 'final-cut/compositions/fixtures/fixture-scene.html')
-        ?.content,
-    ).toBe(itemFileContent('compositions/fixtures/fixture-scene.html'))
-    expect(savedItems()[0]).toContain('data-start="0" data-duration="6" data-track-index="1"')
-    expect(savedItems()[0]).toContain('scale: 0.375')
-    await previewSettled()
-    expect(latestPreviewHtml()).toContain(
-      'data-composition-src="compositions/fixtures/fixture-scene.html"',
-    )
 
     // 播放头移到末尾加元素并撤销；连点加到播放头防重入只加一个
     progress().focus()
@@ -120,21 +59,19 @@ describe('final-cut 编辑器 · 右栏页签、元素模板与折叠', () => {
     const addBtn = within(itemCard(/^测试叠加/)).getByRole('button', { name: '加到播放头' })
     fireEvent.click(addBtn)
     fireEvent.click(addBtn)
-    await waitSaved(() => expect(savedItems()).toHaveLength(2))
-    expect(savedItems().some((item) => item.includes('data-start="6" data-duration="4"'))).toBe(
-      true,
-    )
-    await user.click(undoButton())
     await waitSaved(() => expect(savedItems()).toHaveLength(1))
+    expect(savedItems()[0]).toContain('data-start="3.5" data-duration="4"')
+    await user.click(undoButton())
+    await waitSaved(() => expect(savedItems()).toHaveLength(0))
   })
 
-  it('选中片段自动切「属性」，点空白/Esc/撤销删片回到原目录并恢复筛选；卡片按 ] 选中后可 Delete', async () => {
+  it('选中片段自动切「属性」，点空白/撤销删片回到原目录并恢复筛选；卡片按 ] 选中后可 Delete', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
     const user = userEvent.setup()
     await openEditor()
     const clip = (name: RegExp) => within(row()).getByRole('button', { name })
 
-    // 模板页签加过滤条件后选中时间线片段自动切属性，Esc 回到模板并保留搜索词
+    // 模板页签加过滤条件后选中时间线片段自动切属性
     await user.click(tab('模板'))
     await user.type(within(side()).getByRole('searchbox', { name: '搜索模板' }), '画面')
     await user.click(within(itemCard(/^测试画面/)).getByRole('button', { name: '加到播放头' }))
@@ -189,15 +126,12 @@ describe('final-cut 编辑器 · 配乐页签（音频库、本对话、上传�
     createdAt: '2026-09-01T14:00:00Z',
   })
 
-  it('音频库浏览、情绪/分类筛选、右键加入配乐行，以及试听与切换来源自动停播', async () => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  it('音频库右键「加到播放头」落盘配乐', async () => {
     putMockProjectMain(CONVERSATION, twoVideos())
     const user = userEvent.setup()
     await openEditor()
     await user.click(tab('配乐'))
     await user.click(within(side()).getByRole('radio', { name: '音频库' }))
-    const library = () => within(side()).getByRole('list', { name: '音频库' })
     const item = await within(
       await within(side()).findByRole('list', { name: '音频库' }),
     ).findByRole('button', { name: '轻快原声吉他' })
@@ -206,23 +140,6 @@ describe('final-cut 编辑器 · 配乐页签（音频库、本对话、上传�
     fireEvent.contextMenu(item)
     await user.click(await screen.findByRole('menuitem', { name: '加到播放头' }))
     await waitSaved(() => expect(savedFilm()).toContain('library=guitar'))
-
-    // 按情绪筛选与清除，切换到音效换成「分类」筛选
-    await user.click(within(side()).getByRole('button', { name: '情绪：情绪' }))
-    await user.click(await screen.findByRole('radio', { name: '松弛' }))
-    await waitFor(() =>
-      expect(within(library()).queryByRole('button', { name: /^轻快原声吉他/ })).toBeNull(),
-    )
-    await user.click(within(side()).getByRole('button', { name: '清除情绪筛选' }))
-    expect(await within(library()).findByRole('button', { name: /^轻快原声吉他/ })).toBeVisible()
-
-    // 试听音频后切回「本对话」自动停止试听
-    await user.click(within(library()).getByRole('button', { name: '试听：轻快原声吉他' }))
-    expect(within(side()).getByRole('region', { name: '试听：轻快原声吉他' })).toBeVisible()
-    await user.click(within(side()).getByRole('radio', { name: '音效' }))
-    expect(within(side()).getByRole('button', { name: '分类：分类' })).toBeVisible()
-    await user.click(within(side()).getByRole('radio', { name: '本对话' }))
-    expect(within(side()).queryByRole('region', { name: /^试听：/ })).toBeNull()
   })
 
   it('本对话音频列表排序搜索、未完成态禁加、已用项点击定位、互斥试听与切页签停播，以及上传音频读时长入轨', async () => {

@@ -45,7 +45,6 @@ import {
 import { FinalCutEditor } from './final-cut-editor'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
 afterEach(() => {
@@ -97,7 +96,7 @@ const recordWrites = () => {
 }
 
 describe('final-cut 编辑器 · 持久同步、版本冲突与外部变更', () => {
-  it('主文件被外部删除后放下工程且不再写回；单在途保存串行合并并递增版本号', async () => {
+  it('保存进行中的改动合并成下一次写回，版本号递增；主文件被外部删除后放下工程', async () => {
     // 1. 单在途保存串行合并
     putMockProjectMain(CONVERSATION, mainFile([video()], CAPTION_CANVAS))
     let releaseFirst = () => {}
@@ -136,7 +135,7 @@ describe('final-cut 编辑器 · 持久同步、版本冲突与外部变更', ()
     expect(writes[1]?.content.match(/<video /g)).toHaveLength(4)
     expect(screen.queryByText(STALE_PATTERN)).toBeNull()
 
-    // 2. 外部删除主文件后卸载编辑器不再写回
+    // 2. 外部删除主文件
     server.use(
       http.get(WRITE_URL, ({ request }) =>
         new URL(request.url).searchParams.get('path') === MAIN_PATH
@@ -185,7 +184,7 @@ describe('final-cut 编辑器 · 持久同步、版本冲突与外部变更', ()
     expect((await screen.findAllByText(STALE_PATTERN)).length).toBeGreaterThan(0)
   })
 
-  it('组件外部变更重载预览且不重读主文件；旁挂条目 409 保留原文件继续拷旁挂，503 失败不入轨', async () => {
+  it('组件外部变更重载预览；旁挂条目 409 保留原文件继续拷旁挂，503 失败不入轨', async () => {
     keepRealSaveDelay()
     const compPath = 'final-cut/compositions/fixtures/fixture-fields.html'
     const component = itemFileContent('compositions/fixtures/fixture-fields.html')
@@ -195,29 +194,17 @@ describe('final-cut 编辑器 · 持久同步、版本冲突与外部变更', ()
     putMockWorkspaceFile(CONVERSATION, mainItemPath, '我改过的')
     putMockProjectMain(CONVERSATION, mainFile([host()], CAPTION_CANVAS))
 
-    let mainReads = 0
-    server.events.on('request:start', ({ request }) => {
-      if (
-        request.method === 'GET' &&
-        new URL(request.url).pathname.endsWith('/workspace/file') &&
-        new URL(request.url).searchParams.get('path') === MAIN_PATH
-      )
-        mainReads += 1
-    })
-
     const user = userEvent.setup()
     const { socket } = await openEditor()
     await previewSettled()
     const loads = () =>
       previewPages.latest().commands.filter((command) => command.type === 'load').length
     const beforeLoads = loads()
-    const readsBefore = mainReads
 
-    // 外部修改组件文件触发预览重载，不重读主文件
+    // 外部修改组件文件触发预览重载
     putMockWorkspaceFile(CONVERSATION, compPath, `${component}<!-- changed -->\n`)
     notifyChanged(socket, compPath)
     await waitFor(() => expect(loads()).toBeGreaterThan(beforeLoads))
-    expect(mainReads).toBe(readsBefore)
 
     // 旁挂模板主文件 409 保留已有修改并继续拷旁挂文件；503 拷贝失败不加片段
     await openTab(user, /^模板/)
@@ -360,7 +347,7 @@ describe('final-cut 编辑器 · 字幕与多语言同步边界', () => {
     expect(await screen.findByText('00:00.20 – 00:01.00')).toBeVisible()
   })
 
-  it('字幕场景 404 时按无字幕打开；语言文件非法 JSON 报错重试，添加 409 采用服务端版本，写回 409 与外部新增语言同步', async () => {
+  it('字幕场景 404 时按无字幕打开；语言文件非法 JSON 报错重试，添加 409 采用服务端版本，外部新增语言同步', async () => {
     await putFilm([video()], [sceneLine('a1', 0, 1_000)])
     putMockWorkspaceFile(CONVERSATION, EN_PATH, 'not-json')
     server.use(

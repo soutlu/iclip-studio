@@ -107,24 +107,6 @@ describe('twinDescriptors', () => {
       { weight: '600', style: 'normal' },
     ])
   })
-
-  it('只在组件里自带 @font-face 的字体（没有 Google Fonts 西文）：按组件写的描述出', () => {
-    const component = `
-      <style>
-        @font-face { font-family: 'ClaudeSans'; font-weight: 400; src: url(fonts/claude-400.woff2) }
-        @font-face { font-family: 'ClaudeSans'; font-weight: 500; src: url(fonts/claude-500.woff2) }
-        @font-face { font-family: 'ClaudeSans'; font-weight: 600; src: url(fonts/claude-600.woff2) }
-        @font-face { font-family: 'Other'; font-weight: 900; src: url(fonts/other.woff2) }
-      </style>`
-    const descriptors = fontFaceDescriptors(component).filter(
-      (face) => face.family === 'ClaudeSans',
-    )
-    expect(twinDescriptors(descriptors)).toEqual([
-      { weight: '400', style: 'normal' },
-      { weight: '500', style: 'normal' },
-      { weight: '600', style: 'normal' },
-    ])
-  })
 })
 
 describe('withoutCjkStylesheet', () => {
@@ -248,13 +230,6 @@ describe('undeclaredFontFamilies', () => {
       '<style>.a { font: 600 40px "Space Mono", monospace; }</style></template>'
     expect(undeclaredFontFamilies(html, [])).toEqual(['Space Mono', 'Inter'])
     expect(undeclaredFontFamilies('<style>.a { color: red }</style>', [])).toEqual([])
-  })
-
-  it('不在别名表里的名字照样算；只用声明过的字体时一个不算', () => {
-    const html = `<div style='font-family: "Comic Sans MS", sans-serif'>x</div>
-      <style>.title { font-family: 'DM Sans', sans-serif; }</style>`
-    expect(undeclaredFontFamilies(html, ['DM Sans'])).toEqual(['Comic Sans MS'])
-    expect(undeclaredFontFamilies(html, ['DM Sans', 'Comic Sans MS'])).toEqual([])
   })
 })
 

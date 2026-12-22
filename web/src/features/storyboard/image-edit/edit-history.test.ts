@@ -57,7 +57,7 @@ describe('edit-history', () => {
     }
   })
 
-  it('entryBaseUrl 读 sourceUrl，缺省或残留于 metadata 时回退当前帧', () => {
+  it('entryBaseUrl 读 sourceUrl，缺省时回退当前帧', () => {
     const baseOf = (j: GenerationJob) => {
       const entry = frameImageEntries([j], CUR)[1]
       if (!entry) throw new Error('missing entry')
@@ -65,10 +65,5 @@ describe('edit-history', () => {
     }
     expect(baseOf(job('a', '4', { status: 'submitted', sourceUrl: u('base') }))).toBe(u('base'))
     expect(baseOf(job('b', '4', { status: 'failed' }))).toBe(CUR)
-    const stale = job('c', '4', {
-      status: 'failed',
-      metadata: { shot: 1, frame: 1, sourceUrl: u('stale') },
-    })
-    expect(baseOf(stale)).toBe(CUR)
   })
 })

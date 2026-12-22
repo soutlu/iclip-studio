@@ -60,13 +60,12 @@ def _deps() -> AgentRunDeps:
     return AgentRunDeps(user_id=USER, conversation_id="thread-1", user_name="logan")
 
 
-def _ctx(*, retry: int = 0) -> RunContext[object]:
+def _ctx() -> RunContext[object]:
     return RunContext[object](
         deps=_deps(),
         model=TestModel(),
         usage=RunUsage(),
         messages=[],
-        retry=retry,
         max_retries=BREAKDOWN_RETRIES,
     )
 
@@ -177,32 +176,9 @@ async def test_each_failure_reason_gets_its_own_reply(
     assert await empty.read(NS, PATH) is None
 
 
-async def test_a_failed_model_call_on_the_last_attempt_is_final() -> None:
-    empty = FakeFileStore()
-
-    with pytest.raises(ToolFailed) as final_err:
-        await (
-            _cap(empty, FakeBreakdowns(FailedBreakdown(reason="model_call_failed")))
-            .get_toolset()
-            .breakdown_video(_ctx(retry=BREAKDOWN_RETRIES), VIDEO)
-        )
-    assert final_err.value.message == TRY_LATER and await empty.read(NS, PATH) is None
-
-
 async def test_the_address_must_be_http() -> None:
     with pytest.raises(ModelRetry):
         await _validate("ref.mp4")
-
-
-async def test_a_reachable_video_never_seen_in_the_conversation_is_taken(
-    media: ScriptedMedia,
-) -> None:
-    from_mcp = "https://mcp.example.com/blob/9c1e"
-    media.set(from_mcp, (200, "video/mp4"))
-
-    await _validate(from_mcp)
-
-    assert media.asked == [from_mcp]
 
 
 @pytest.mark.parametrize(

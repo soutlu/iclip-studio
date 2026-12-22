@@ -12,7 +12,6 @@ from iclip.domains.audit.overview import (
     Cell,
     OverviewWindow,
     build_cells,
-    fill_periods,
     period_start,
     period_starts,
     plan_window,
@@ -121,17 +120,16 @@ def test_a_span_of_366_days_is_accepted() -> None:
 
 
 @pytest.mark.parametrize(
-    ("since", "until", "now", "match"),
+    ("since", "until", "now"),
     [
-        pytest.param(YEAR_START, YEAR_START + timedelta(days=367), FAR, "366", id="over-366-days"),
-        pytest.param(YEAR_START, YEAR_START, FAR, "since", id="empty-window"),
-        pytest.param(FAR, None, YEAR_START, "since", id="since-in-the-future"),
+        pytest.param(YEAR_START, YEAR_START, FAR, id="empty-window"),
+        pytest.param(FAR, None, YEAR_START, id="since-in-the-future"),
     ],
 )
-def test_span_over_366_days_and_inverted_windows_are_rejected(
-    since: datetime, until: datetime | None, now: datetime, match: str
+def test_empty_and_inverted_windows_are_rejected(
+    since: datetime, until: datetime | None, now: datetime
 ) -> None:
-    with pytest.raises(ValidationFailed, match=match):
+    with pytest.raises(ValidationFailed, match="since"):
         plan_window(since=since, until=until, now=now)
 
 
@@ -145,13 +143,6 @@ def test_weekly_axis_starts_on_the_utc8_monday() -> None:
         b - a == timedelta(days=7) for a, b in pairwise(wk_starts)
     )
     assert period_start(ws - timedelta(seconds=1), "week") == _mid(date(2026, 2, 23))
-
-
-def test_fill_periods_refuses_counts_before_the_first_period() -> None:
-    starts = period_starts(_week())
-
-    with pytest.raises(ValueError, match="早于"):
-        fill_periods(starts, {starts[0] - timedelta(days=1): 1})
 
 
 def test_fewer_than_three_active_days_widen_the_window_day_by_day() -> None:

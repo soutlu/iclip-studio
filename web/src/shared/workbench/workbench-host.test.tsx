@@ -69,13 +69,6 @@ const agent = mk({
   type: 'sub-agent',
 })
 const script = mk({ icon: 'video', label: '剧本', match: { path: 'script.md' }, type: 'script' })
-const canvas = mk({
-  empty: '无画布',
-  label: '画布',
-  match: { pattern: 'canvas/*.canvas.json' },
-  title: (s) => `画布 ${s.kind === 'file' ? s.path : ''}`,
-  type: 'canvas',
-})
 const creatable = (run?: ArtifactCreate['run']): ArtifactEntry =>
   mk({
     create: {
@@ -185,33 +178,24 @@ describe('WorkbenchHost', () => {
     }),
   )
 
-  it('选择页：空态灰置、无 empty 按需显示、多模式文件与派活卡按序展示并可打开', async () => {
-    const reg = regOf(shots, script, canvas, ws, agent)
+  it('选择页：空态灰置、无 empty 按需显示，文件与派活卡按序展示并可打开', async () => {
+    const reg = regOf(shots, script, ws, agent)
     serveFiles([])
     const v1 = await renderHost(ROOMY, reg)
     await userEvent.click(await findBtn('展开工作台'))
     const c1 = await screen.findByRole('navigation', { name: '可打开的产物' })
-    expect(rows(c1)).toEqual(['分镜暂无', '画布无画布', '文件暂无', '委派任务 · 拆解'])
+    expect(rows(c1)).toEqual(['分镜暂无', '文件暂无', '委派任务 · 拆解'])
     expect(btn(/分镜/, c1)).toHaveAttribute('aria-disabled', 'true')
     v1.unmount()
 
-    serveFiles(['canvas/a.canvas.json', 'video/a.md', 'canvas/b.canvas.json', 'script.md'])
+    serveFiles(['video/a.md', 'script.md'])
     const v2 = await renderHost(ROOMY, reg)
     await userEvent.click(await findBtn('展开工作台'))
     const c2 = await screen.findByRole('navigation', { name: '可打开的产物' })
-    await waitFor(() =>
-      expect(rows(c2)).toEqual([
-        '分镜暂无',
-        '剧本',
-        '画布 canvas/a.canvas.json',
-        '画布 canvas/b.canvas.json',
-        '文件',
-        '委派任务 · 拆解',
-      ]),
-    )
-    await userEvent.click(btn('画布 canvas/b.canvas.json', c2))
-    expect(await screen.findByText('画着画布 canvas/b.canvas.json')).toBeVisible()
-    expect(v2.router.state.location.search).toMatchObject({ artifact: 'file:canvas/b.canvas.json' })
+    await waitFor(() => expect(rows(c2)).toEqual(['分镜暂无', '剧本', '文件', '委派任务 · 拆解']))
+    await userEvent.click(btn('剧本', c2))
+    expect(await screen.findByText('画着剧本')).toBeVisible()
+    expect(v2.router.state.location.search).toMatchObject({ artifact: 'file:script.md' })
   })
 
   it('展开态、实时 fs.changed、折叠保活、顶栏页签控件与紧凑布局', async () => {
@@ -289,7 +273,7 @@ describe('WorkbenchHost', () => {
       expect(screen.queryByRole('button', { name: '新建' })).not.toBeInTheDocument()
     })
 
-    it('委派任务临时页签：Delete/× 关闭聚焦默认页签，无默认回选择页', async () => {
+    it('委派任务临时页签：Delete 关闭聚焦默认页签，无默认回选择页', async () => {
       const reg = regOf(shots, ws, agent)
       serveFiles(['video_shot.json'])
       const v1 = await renderHost(ROOMY, reg, DELEGATE_URL)
@@ -300,11 +284,8 @@ describe('WorkbenchHost', () => {
 
       serveFiles(['video/a.md'])
       await renderHost(ROOMY, reg, DELEGATE_URL)
-      const close = (await findTab('委派任务 · 拆解')).querySelector(
-        '[aria-hidden="true"]:has(svg)',
-      )
-      if (!(close instanceof HTMLElement)) throw new Error('missing close')
-      await userEvent.click(close)
+      ;(await findTab('委派任务 · 拆解')).focus()
+      await userEvent.keyboard('{Delete}')
       expect(await screen.findByRole('navigation', { name: '可打开的产物' })).toBeVisible()
     })
   })

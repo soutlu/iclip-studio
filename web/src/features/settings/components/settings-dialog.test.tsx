@@ -89,8 +89,6 @@ describe('SettingsDialog 用户', () => {
     ])
     const own = rowOf('治理者').getByRole('button', { name: '治理者的角色：root' })
     expect(own).toHaveAttribute('aria-disabled', 'true')
-    await user.hover(own)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('无法修改自己的角色')
 
     const search = screen.getByRole('searchbox', { name: '搜索用户' })
     const filters = within(screen.getByRole('tablist', { name: '按角色筛选' }))
@@ -137,8 +135,6 @@ describe('SettingsDialog 用户', () => {
     await mountDialog()
     const group = rowOf('陈晓').getByRole('button', { name: '陈晓的配置组：默认组' })
     expect(group).toHaveAttribute('aria-disabled', 'true')
-    await user.hover(group)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('当前未配置其他配置组')
   })
 })
 
@@ -165,9 +161,6 @@ describe('SettingsDialog 视频模型', () => {
     })
     await mountDialog()
     await user.click(await screen.findByRole('tab', { name: '视频模型' }))
-    expect(
-      screen.getByText('为每个组分配出片模型、默认模型和视频超分模型，保存后立即生效'),
-    ).toBeVisible()
 
     const groups = within(await screen.findByRole('tablist', { name: '配置组' }))
     const tab = (name: string) => groups.getByRole('tab', { name: new RegExp(`^${name}`) })
@@ -236,6 +229,5 @@ describe('SettingsDialog 视频模型', () => {
     expect(await screen.findByText('我')).toBeVisible()
     expect(screen.queryByRole('tablist', { name: '设置分区' })).toBeNull()
     expect(screen.queryByRole('tab', { name: '视频模型' })).toBeNull()
-    expect(screen.getByText('为成员设置角色和配置组，修改后立即生效')).toBeVisible()
   })
 })

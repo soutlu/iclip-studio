@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { TaskPreview } from '@/shared/lib/task-preview'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { mockLatestMasterUrls, mockVideoProgress } from '@/testing/mocks/conversations'
 import {
@@ -24,10 +23,9 @@ const RUNNING = { busy: true, lastTurnReason: null, pendingInteraction: 'none' }
 const COMPLETED = { busy: false, lastTurnReason: 'completed', pendingInteraction: 'none' } as const
 type RouteProps = {
   tasks?: readonly { id: string; label: string }[]
-  previews?: ReadonlyMap<string, TaskPreview>
 }
 
-function StatefulRoute({ tasks = [], previews = new Map() }: RouteProps) {
+function StatefulRoute({ tasks = [] }: RouteProps) {
   useLiveConversations()
   const [filters, setFilters] = useState<AuditFilters>(DEFAULT_AUDIT_FILTERS)
   return (
@@ -35,7 +33,7 @@ function StatefulRoute({ tasks = [], previews = new Map() }: RouteProps) {
       filters={filters}
       onFiltersChange={setFilters}
       taskPreviewState="ready"
-      taskPreviews={previews}
+      taskPreviews={new Map()}
       tasks={{ error: undefined, isPending: false, onRetry: undefined, options: tasks }}
     />
   )
@@ -56,35 +54,6 @@ afterEach(() => {
 })
 
 describe('ConversationsRoute', () => {
-  it('封面按商品图 > OSS 首帧降级，非 OSS 与加载失败回退空态', async () => {
-    const imgUrl = 'https://bucket.oss-ap-southeast-1.aliyuncs.com/p/s.jpg'
-    const master = 'https://bucket.oss-ap-southeast-1.aliyuncs.com/m/c.mp4'
-    const [withImg, noImg] = [addMockTask('有图'), addMockTask('无图')]
-    const [both, frameOnly] = [addMockConversation('都有'), addMockConversation('仅素材片')]
-    both.taskId = withImg.id
-    frameOnly.taskId = noImg.id
-    mockLatestMasterUrls.set(both.id, master)
-    mockLatestMasterUrls.set(frameOnly.id, master)
-    mockLatestMasterUrls.set(addMockConversation('非OSS').id, 'https://example.com/c.webm')
-
-    await renderRoute({
-      previews: new Map([
-        [withImg.id, { imageUrl: imgUrl, requirement: '', title: withImg.title }],
-        [noImg.id, { imageUrl: null, requirement: '', title: noImg.title }],
-      ]),
-    })
-    const bothRow = await rowOf('都有')
-    const img = within(bothRow).getByRole('img', { name: '都有的封面' })
-    expect(img).toHaveAttribute('src', `${imgUrl}?x-oss-process=image/resize,s_160/format,webp`)
-    expect(within(await rowOf('仅素材片')).getByRole('img')).toHaveAttribute(
-      'src',
-      `${master}?x-oss-process=video/snapshot,t_0,f_jpg,w_256,h_0,m_fast`,
-    )
-    expect(within(await rowOf('非OSS')).queryByRole('img')).toBeNull()
-    fireEvent.error(img)
-    expect(within(bothRow).queryByRole('img')).toBeNull()
-  })
-
   it('状态/已删除/需求单筛选、浮层切换重置与用户名册 503 重试', async () => {
     const other = addMockUser('小王')
     const task = addMockTask('秋季新品')

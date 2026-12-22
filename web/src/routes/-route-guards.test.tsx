@@ -16,7 +16,6 @@ import {
 import {
   addMockConversation,
   addMockTask,
-  addMockUser,
   loginAs,
   mockAuthUser,
   mockGovernor,
@@ -25,7 +24,6 @@ import { server } from '@/testing/mocks/server'
 import { mockTaskOutput } from '@/testing/mocks/tasks'
 import { renderWithTooltip } from '@/testing/render'
 import { FakeSocket } from '@/testing/ws'
-import { conversationsReturnSearch } from './-conversations-return'
 
 const renderAt = async (initialPath: string) => {
   const router = createRouter({
@@ -122,7 +120,7 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
     }
   })
 
-  it('会话路径规范化：无横线 UUID 重定向保参数，旧 sheet 丢弃，规范 UUID 与非 UUID 原地不动', async () => {
+  it('会话路径规范化：无横线 UUID 重定向保参数，规范 UUID 与非 UUID 原地不动', async () => {
     loginAs(mockAuthUser)
     const conv = addMockConversation('秋季片')
     const compact = await renderAt(`/c/${conv.id.replaceAll('-', '')}?shot=2`)
@@ -130,17 +128,11 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
     expect(compact.router.state.location.search).toEqual({ shot: 2 })
     compact.unmount()
 
-    for (const sheet of ['all', 'prompt', 'records']) {
-      const legacy = await renderAt(`/c/${conv.id}?shot=2&sheet=${sheet}`)
-      expect(legacy.router.state.location.search).toEqual({ shot: 2 })
-      expect(legacy.router.state.matches.at(-1)?.status).toBe('success')
-      legacy.unmount()
-    }
     expect((await renderAt(`/c/${conv.id}`)).router.state.location.pathname).toBe(`/c/${conv.id}`)
     expect((await renderAt('/c/not-a-uuid')).router.state.location.pathname).toBe('/c/not-a-uuid')
   })
 
-  it('全部对话：需求单批量去重重试、无 tasks:read 跳过请求、属主返回参数与替换历史', async () => {
+  it('全部对话：需求单批量去重重试、无 tasks:read 跳过请求', async () => {
     loginAs(mockGovernor)
     const shirt = 'https://example.com/shirt.jpg'
     const recent = addMockTask('夏季上新', {
@@ -156,12 +148,10 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
       ],
     })
     const hist = addMockTask('冬季上新')
-    const other = addMockUser('小王')
     addMockConversation('衬衫尝试').taskId = recent.id
     addMockConversation('外套一').taskId = hist.id
     addMockConversation('外套二').taskId = hist.id
     addMockConversation('自由创作')
-    const theirs = addMockConversation('小王的秋季片', '2026-09-02T00:00:00Z', other.id)
 
     const batches: string[][] = []
     let fail = true
@@ -191,25 +181,6 @@ describe('路由守卫、路径规范化与全部对话筛选', () => {
     ).toBeNull()
     expect(batches).toEqual([[hist.id, recent.id].sort()])
     first.unmount()
-    queryClient.clear()
-
-    const filtered = await renderAt(`/conversations?ownerUserId=${other.id}`)
-    const main = screen.getByRole('main', { name: '全部任务' })
-    const beforeLen = filtered.router.history.length
-    await user.click(within(main).getByRole('radio', { name: '进行中' }))
-    await waitFor(() =>
-      expect(filtered.router.state.location.search).toEqual({
-        ownerUserId: other.id,
-        state: 'running',
-      }),
-    )
-    expect(filtered.router.history.length).toBe(beforeLen)
-    await user.click(within(main).getByRole('radio', { name: '全部' }))
-    await user.click(await within(main).findByRole('link', { name: /小王的秋季片/ }))
-    await waitFor(() => expect(filtered.router.state.location.pathname).toBe(`/c/${theirs.id}`))
-    expect(conversationsReturnSearch(theirs.id)).toEqual({ ownerUserId: other.id })
-    expect(conversationsReturnSearch('别的')).toEqual({})
-    filtered.unmount()
     queryClient.clear()
 
     loginAs(mockGovernor, {

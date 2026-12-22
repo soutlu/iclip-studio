@@ -152,7 +152,7 @@ test('从分镜进编辑：生成编辑段、选用合成自动切到版本视�
   await expect(page).not.toHaveURL(/[?&]video=/)
 })
 
-test('草稿拖拽排序、Escape 取消及横向滚动边缘自动滚动，合成按新顺序提交', async ({ page }) => {
+test('草稿拖拽排序、Escape 取消及横向滚动边缘自动滚动', async ({ page }) => {
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   const dialog = await openEditor(page)

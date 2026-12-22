@@ -16,7 +16,6 @@ const ConversationSearchSchema = z.object({
   [WORKSPACE_FILE_SEARCH_KEY]: z.string().optional().catch(undefined),
   content: shotContentIdSchema.optional().catch(undefined),
   frame: z.int().positive().optional().catch(undefined),
-  sheet: z.undefined().optional().catch(undefined),
   shot: z.int().positive().optional().catch(undefined),
   take: z.string().optional().catch(undefined),
   task: z.uuid().optional().catch(undefined),

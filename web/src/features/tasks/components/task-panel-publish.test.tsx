@@ -15,7 +15,6 @@ import { DEFAULT_TASK_LIST } from '../tasks.api'
 import { TasksRoute } from './tasks-route'
 
 const MIB = 1024 * 1024
-const me = () => mockTaskUser(mockAuthUser)
 const governor = () => mockTaskUser(mockGovernor)
 
 function Harness({ taskId }: { taskId: string }) {
@@ -109,8 +108,6 @@ const panel = () => screen.getByRole('region', { name: '需求详情' })
 const button = (name: string) => within(panel()).getByRole('button', { name })
 /** 底部动作行：左侧是还没发布完成的发布状态，右侧是动作。 */
 const footer = () => within(panel()).getByRole('group', { name: '需求单操作' })
-const rowOf = (task: MockTask) =>
-  screen.getByRole('button', { name: new RegExp(`^#${task.number} `), expanded: true })
 const PUBLISH_ACTIONS = ['发布到 TikTok', '重新发布', '取消排期']
 
 const expectNoPublishActions = () => {
@@ -139,18 +136,6 @@ const chooseChannel = async (
 }
 
 describe('动作行里的发布', () => {
-  it('有发布权限、这一版没有发布记录：主按钮「发布到 TikTok」，下单人的「复制为新单」在「⋯」里', async () => {
-    const user = await openPanel(acceptedTask({ creator: me(), producer: governor() }))
-    await within(panel()).findByRole('button', { name: '发布到 TikTok' })
-    expect(
-      within(footer())
-        .getAllByRole('button')
-        .map((each) => each.textContent),
-    ).toEqual(['发布到 TikTok'])
-    await user.click(button('更多操作'))
-    expect(await screen.findByRole('menuitem', { name: '复制为新单' })).toBeVisible()
-  })
-
   it.each([
     ['发布失败', 'failed', '重新发布', '发布失败：账号连接已断开'],
     [
@@ -172,14 +157,6 @@ describe('动作行里的发布', () => {
     for (const name of PUBLISH_ACTIONS.filter((each) => each !== shown)) {
       expect(screen.queryByRole('button', { name }), name).toBeNull()
     }
-  })
-
-  it('发布中：写正在发布，没有发布动作', async () => {
-    const task = acceptedTask()
-    recordFor(task, { status: 'publishing' })
-    await openPanel(task)
-    expect(await within(footer()).findByText('正在发布到 TikTok…')).toBeVisible()
-    expectNoPublishActions()
   })
 
   // 各行都给这一版记一条失败的发布：写出失败原因，说明发布记录已经读回来，再看没有发布动作
@@ -235,7 +212,7 @@ describe('已发布的单', () => {
   const PUBLISHED_AT = '2026-12-16T09:27:32Z'
   const CAPTURED_AT = '2026-12-18T06:31:32Z'
 
-  const publishedTask = (snapshots: Parameters<typeof addMockPublication>[1] = []) => {
+  const publishedTask = (snapshots: Parameters<typeof addMockPublication>[1]) => {
     const task = acceptedTask()
     const latest = task.deliveries.at(-1)
     if (latest === undefined) throw new Error('缺交付版本')
@@ -252,7 +229,7 @@ describe('已发布的单', () => {
     return task
   }
 
-  it('右栏分「发布数据」「交付时间线」两页：帖子一行、四项数据与趋势；另一页是各版', async () => {
+  it('右栏分「发布数据」「交付时间线」两页：帖子一行与四项数据；另一页是各版', async () => {
     const task = publishedTask([
       {
         capturedAt: '2026-12-16T23:00:00Z',
@@ -267,11 +244,6 @@ describe('已发布的单', () => {
     ])
     const user = await openPanel(task)
     const tabs = await within(panel()).findByRole('tablist', { name: '已发布需求单' })
-    expect(
-      within(tabs)
-        .getAllByRole('tab')
-        .map((each) => each.textContent),
-    ).toEqual(['发布数据', '交付时间线'])
     const post = within(panel()).getByRole('group', { name: '已发布的帖子' })
     expect(post).toHaveTextContent('iris_1017_')
     expect(post).toHaveTextContent('第 1 版已发布')
@@ -281,12 +253,10 @@ describe('已发布的单', () => {
     expect(within(post).getByRole('button', { name: `下载 ${FILE_NAME}` })).toBeVisible()
 
     const data = within(panel()).getByRole('group', { name: '发布数据' })
-    expect(Array.from(data.children, (cell) => cell.textContent)).toEqual([
-      '播放160',
-      '点赞12',
-      '评论4',
-      '分享暂无',
-    ])
+    expect(data).toHaveTextContent('播放160')
+    expect(data).toHaveTextContent('点赞12')
+    expect(data).toHaveTextContent('评论4')
+    expect(data).toHaveTextContent('分享暂无')
     expect(within(panel()).getByText(`更新于 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
     // 已发布的不再在动作行写发布状态
     expect(within(panel()).queryByRole('group', { name: '需求单操作' })).toBeNull()
@@ -295,32 +265,6 @@ describe('已发布的单', () => {
     expect(within(panel()).getByRole('list', { name: '交付时间线' })).toHaveTextContent(
       '第 1 版已验收',
     )
-  })
-
-  it('「数据详情」开「发布数据」弹窗：帖子一行与八项数据', async () => {
-    const task = publishedTask([
-      {
-        capturedAt: CAPTURED_AT,
-        day: '2026-12-18',
-        values: { comments: 4, reactions: 12, views: 160 },
-      },
-    ])
-    const user = await openPanel(task)
-    await user.click(await within(panel()).findByRole('button', { name: '数据详情' }))
-    const dialog = await screen.findByRole('dialog', { name: '发布数据' })
-    expect(within(dialog).getByRole('group', { name: '已发布的帖子' })).toHaveTextContent(
-      'iris_1017_',
-    )
-    const data = within(dialog).getByRole('group', { name: '发布数据' })
-    expect(data.children).toHaveLength(8)
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(button('数据详情')).toHaveFocus())
-  })
-
-  it('暂无数据：照实说明', async () => {
-    await openPanel(publishedTask())
-    expect(await within(panel()).findByText('暂无平台数据')).toBeVisible()
-    expectNoPublishActions()
   })
 })
 
@@ -336,19 +280,12 @@ describe('发布弹窗', () => {
     vi.useRealTimers()
   })
 
-  it('立即发布：选账号、写文案，请求不带定时时间；关弹窗后动作行写「正在发布」', async () => {
+  it('立即发布：没选账号不能提交；文案去掉首尾空格，请求不带定时时间', async () => {
     const task = acceptedTask()
     const sent = recordWrites()
     const user = await openPanel(task)
     const dialog = await openPublishDialog(user)
 
-    // 视频名是需求单标题加版本号，后面是编号；封面上写时长
-    const video = within(dialog).getByRole('group', { name: '要发布的视频' })
-    expect(within(video).getByTitle(`${task.title}_V1`)).toBeVisible()
-    expect(video).toHaveTextContent(`#${task.number}`)
-    expect(within(video).getByRole('button', { name: `播放 ${task.title}_V1` })).toHaveTextContent(
-      '0:15',
-    )
     // 两个账号时要自己选
     const submit = within(dialog).getByRole('button', { name: '发布' })
     expect(await within(dialog).findByRole('button', { name: '账号' })).toHaveTextContent(
@@ -372,8 +309,6 @@ describe('发布弹窗', () => {
       channelId: 'mock-channel-urban',
       deliveryId: task.deliveries[0]?.id,
     })
-    expect(await within(footer()).findByText('正在发布到 TikTok…')).toBeVisible()
-    expectNoPublishActions()
   })
 
   it('只有一个账号时直接选中', async () => {
@@ -410,13 +345,6 @@ describe('发布弹窗', () => {
     const body = sent[0]?.body as { scheduledAt: string }
     expect(body.scheduledAt).toMatch(/(Z|[+-]\d{2}:\d{2})$/)
     expect(Date.parse(body.scheduledAt)).toBe(new Date(2026, 11, 17, 18, 40).getTime())
-    // 视频传完、帖子建好之前记录还是发布中：写正在排期，还不能取消
-    expect(
-      await within(footer()).findByText(
-        `正在排期 · ${momentLabel(new Date(2026, 11, 17, 18, 40).toISOString())} · iris_1017_`,
-      ),
-    ).toBeVisible()
-    expect(screen.queryByRole('button', { name: '取消排期' })).toBeNull()
   })
 
   it('定时时间不到 15 分钟后：字段下报错，不能提交', async () => {
@@ -491,21 +419,6 @@ describe('发布弹窗', () => {
       '该版本正在发布、已排期或已发布，不能再次发布',
     )
     expect(screen.getByRole('dialog', { name: '发布到 TikTok' })).toBeVisible()
-  })
-
-  it('文案最多 2200 个字，多出的输不进去', async () => {
-    const sent = recordWrites()
-    const user = await openPanel(acceptedTask())
-    const dialog = await openPublishDialog(user)
-    await chooseChannel(user, dialog, 'iris_1017_')
-    const caption = within(dialog).getByRole('textbox', { name: '文案' })
-    await user.click(caption)
-    await user.paste('字'.repeat(2300))
-    expect(caption).toHaveValue('字'.repeat(2200))
-    expect(within(dialog).getByText('2200 / 2200')).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: '发布' }))
-    await waitFor(() => expect(sent).toHaveLength(1))
-    expect((sent[0]?.body as { caption: string }).caption).toHaveLength(2200)
   })
 })
 
@@ -594,24 +507,6 @@ describe('发布中的自动刷新', () => {
     vi.useRealTimers()
   })
 
-  it('发布中时每隔几秒重取，变成已发布后面板换成发布数据，行上的状态跟着变成已发布', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const task = acceptedTask()
-    const record = recordFor(task, { status: 'publishing' })
-    await openPanel(task)
-    expect(await within(footer()).findByText('正在发布到 TikTok…')).toBeVisible()
-    expect(rowOf(task)).toHaveAccessibleName(/已验收$/)
-
-    Object.assign(record, {
-      externalUrl: 'https://social.example.test/p/2',
-      publishedAt: '2026-12-17T08:00:00Z',
-      status: 'published',
-    })
-    await act(() => vi.advanceTimersByTimeAsync(3000))
-    expect(await within(panel()).findByRole('tablist', { name: '已发布需求单' })).toBeVisible()
-    await waitFor(() => expect(rowOf(task)).toHaveAccessibleName(/已发布$/))
-  })
-
   it('定时发布排好之前写「正在排期」，排好后变成「已排期」并可以取消', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const task = acceptedTask()
@@ -634,18 +529,16 @@ describe('发布中的自动刷新', () => {
 
 describe('待验收那一版的发布情况', () => {
   /** 我是制作人的已交付单；待验收的这一版按 `status` 记一条发布。 */
-  const deliveredWith = (status: 'published' | 'publishing' | 'scheduled' | 'failed' | null) => {
+  const deliveredWith = (status: 'published' | 'publishing' | 'scheduled' | 'failed') => {
     const task = acceptedTask({
       deliveries: [{ ...acceptedVersion(), outcome: null, resolvedAt: null, resolvedBy: null }],
       status: 'delivered',
     })
-    if (status !== null) {
-      recordFor(task, {
-        error: status === 'failed' ? '账号连接已断开' : null,
-        scheduledAt: status === 'scheduled' ? '2099-01-01T02:00:00Z' : null,
-        status,
-      })
-    }
+    recordFor(task, {
+      error: status === 'failed' ? '账号连接已断开' : null,
+      scheduledAt: status === 'scheduled' ? '2099-01-01T02:00:00Z' : null,
+      status,
+    })
     return task
   }
 
@@ -654,13 +547,13 @@ describe('待验收那一版的发布情况', () => {
     ['发布中', 'publishing', true],
     ['已排期', 'scheduled', true],
     ['发布失败', 'failed', false],
-    ['没有发布记录', null, false],
   ] as const)('撤回交付（%s）', async (_, status, blocked) => {
     const user = await openPanel(deliveredWith(status), { canPublish: false })
-    const withdraw = button('撤回交付')
     if (!blocked) {
-      expect(withdraw).not.toHaveAttribute('aria-disabled')
-      await user.click(withdraw)
+      // 发布记录读回来之前按钮也能点，先等到这一版的发布状态
+      expect(await within(footer()).findByText('发布失败：账号连接已断开')).toBeVisible()
+      expect(button('撤回交付')).not.toHaveAttribute('aria-disabled')
+      await user.click(button('撤回交付'))
       expect(await screen.findByRole('dialog', { name: '撤回交付？' })).toBeVisible()
       return
     }

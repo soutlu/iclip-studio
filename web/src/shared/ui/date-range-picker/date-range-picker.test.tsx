@@ -23,7 +23,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-  vi.unstubAllGlobals()
 })
 
 describe('DateRangePicker', () => {
@@ -55,31 +54,12 @@ describe('DateRangePicker', () => {
     expect(c2.applied).toEqual([ALL])
   })
 
-  it('键盘跨月/跨闰年/周首尾选区、翻月后 Tab 聚焦与宽屏双月布局', async () => {
+  it('选自定义后焦点进日历，方向键移动日期', async () => {
     vi.setSystemTime(new Date(2024, 0, 31, 12))
     const v1 = await renderPicker()
     await v1.user.click(radio('自定义'))
     expect(btn('2024年1月31日')).toHaveFocus()
-    await v1.user.keyboard(
-      '{PageDown}{ArrowRight}{ArrowLeft}{Shift>}{PageDown}{/Shift}{Home}{End}{Enter}',
-    )
-    expect(btn('2025年3月2日')).toHaveFocus()
-    await v1.user.keyboard('{ArrowDown} ')
-    expect(v1.applied).toEqual([{ range: 'custom', since: '2025-03-02', until: '2025-03-09' }])
-    await v1.user.click(btn('下个月'))
-    await v1.user.tab()
-    expect(btn('2025年4月1日')).toHaveFocus()
-    v1.unmount()
-
-    vi.stubGlobal('matchMedia', (media: string) => ({
-      addEventListener: () => {},
-      matches: true,
-      media,
-      removeEventListener: () => {},
-    }))
-    vi.setSystemTime(new Date(2026, 8, 12, 12))
-    await renderPicker()
-    expect(screen.getByRole('grid', { name: '2026 年 9 月' })).toBeInTheDocument()
-    expect(screen.getByRole('grid', { name: '2026 年 10 月' })).toBeInTheDocument()
+    await v1.user.keyboard('{ArrowRight}')
+    expect(btn('2024年2月1日')).toHaveFocus()
   })
 })

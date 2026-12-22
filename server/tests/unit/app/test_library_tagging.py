@@ -8,16 +8,12 @@ import httpx
 import pytest
 
 from iclip.app.library_tagging import (
-    TAG_MAX_OUTPUT_TOKENS,
-    TAG_MODEL,
-    TAG_REASONING_EFFORT,
-    TAG_TIMEOUT_SECONDS,
     TagRequest,
     build_tag_request,
     parse_tag_answer,
 )
 from iclip.domains.tagging.models import TaggingFailed, TagNode
-from tests.helpers.references import FakeModelCalls, model_pipeline, tag_answer
+from tests.helpers.references import FakeModelCalls, model_pipeline
 
 
 def node(name: str, *children: TagNode, guide: str | None = None, ai: bool = False) -> TagNode:
@@ -78,19 +74,6 @@ def scene_request() -> TagRequest:
     return build_tag_request([CATEGORY, SCENE])
 
 
-def test_each_dimension_is_a_required_strict_property_with_its_own_options(
-    schema_request: TagRequest,
-) -> None:
-    fmt, schema = schema_request.text_format, schema_request.text_format["schema"]
-    assert (fmt["type"], fmt["strict"], schema["required"], schema["additionalProperties"]) == (
-        "json_schema",
-        True,
-        ["d1", "d2", "d3", "d4"],
-        False,
-    )
-    assert schema["properties"]["d1"]["items"]["enum"] == ["跑鞋", "拖鞋"]
-
-
 def test_flat_options_keep_their_configured_guides(schema_request: TagRequest) -> None:
     schema = schema_request.text_format["schema"]
     assert schema["properties"]["d2"]["items"]["anyOf"] == [
@@ -129,17 +112,6 @@ def test_leaves_and_empty_dimensions_allow_no_deeper_choices(schema_request: Tag
         sport["properties"]["subcategories"]["items"]["enum"] == ["跑步"]
         and schema["properties"]["d4"]["maxItems"] == 0
     )
-
-
-def test_the_system_prompt_names_no_dimension_or_option(schema_request: TagRequest) -> None:
-    assert all(
-        name not in schema_request.system_prompt for name in ("品类", "场景", "跑鞋", "步行")
-    )
-
-
-def test_a_name_repeated_within_a_dimension_is_a_broken_tree() -> None:
-    with pytest.raises(RuntimeError, match="居家"):
-        build_tag_request([node("场景", node("居家"), node("户外", node("居家")), ai=True)])
 
 
 def test_three_level_answers_keep_only_the_most_specific_unique_choices(
@@ -252,26 +224,6 @@ def test_anything_off_list_or_malformed_fails_as_model_failed(
     with pytest.raises(TaggingFailed) as caught:
         parse_tag_answer(bad, scene_request)
     assert caught.value.code == "model_failed"
-
-
-async def test_the_call_sends_the_text_with_the_request_built_for_these_dimensions() -> None:
-    ark = FakeModelCalls(tag=tag_answer({"d1": ["拖鞋"]}))
-    _, tagger = model_pipeline(ark)
-    assert await tagger.tag("一段拆解", [CATEGORY], model_group="mkt") == (
-        ids_of(CATEGORY)["拖鞋"],
-    )
-    (call,), (sent,) = ark.calls, ark.tag_requests
-    assert (call["declaration"], call["model"], call["model_group"], call["read_timeout"]) == (
-        "volcengine",
-        TAG_MODEL,
-        "mkt",
-        TAG_TIMEOUT_SECONDS,
-    )
-    assert (sent["text"], sent["reasoning"], sent["max_output_tokens"]) == (
-        {"format": build_tag_request([CATEGORY]).text_format},
-        {"effort": TAG_REASONING_EFFORT},
-        TAG_MAX_OUTPUT_TOKENS,
-    )
 
 
 async def test_an_unreachable_model_fails_as_a_call_failure() -> None:

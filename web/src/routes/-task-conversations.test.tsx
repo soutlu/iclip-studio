@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useLiveConversations } from '@/features/conversations'
+import { tasksQueryKeys } from '@/features/tasks'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
 import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
@@ -46,11 +47,11 @@ const renderRelated = async (taskId: string, who = mockAuthUser) => {
     user: userEvent.setup({ delay: null }),
   }
 }
-const videoFrame = (id: string, kind: 'video' | 'image' = 'video') => ({
+const videoFrame = (id: string) => ({
   ...sessionEnvelope(id),
   payload: {
     id: crypto.randomUUID(),
-    kind,
+    kind: 'video',
     operation: 'generate',
     shot_index: 1,
     status: 'pending',
@@ -111,25 +112,19 @@ describe('需求单关联任务与实时同步', () => {
       )
   })
 
-  it('实时帧同步：忽略无关/图片帧，视频帧刷进度，新挂对话与重连触发重拉', async () => {
+  it('实时帧同步：视频帧刷进度，新挂对话与重连触发重拉', async () => {
     const task = addMockTask('实时需求单')
     const conv = addMockConversation('空闲尝试', undefined, mockAuthUser.id)
     conv.taskId = task.id
-    const reads = { list: 0, progress: 0, row: 0 }
+    const reads = { list: 0, progress: 0 }
     server.events.on('request:start', ({ request }) => {
       const p = new URL(request.url).pathname
       if (p.startsWith('/api/conversations/by-task/')) reads.list += 1
-      if (p === `/api/conversations/${conv.id}`) reads.row += 1
       if (p === '/api/conversations/video-progress') reads.progress += 1
     })
     const own = await renderRelated(task.id)
     const row = await screen.findByRole('region', { name: conv.title })
     const p0 = reads.progress
-    act(() => own.socket.deliver(videoFrame(crypto.randomUUID())))
-    act(() => own.socket.deliver(videoFrame(conv.id, 'image')))
-    await act(() => new Promise((r) => setTimeout(r, 40)))
-    expect(reads.row).toBe(0)
-
     mockVideoProgress.set(conv.id, 'queued')
     act(() => own.socket.deliver(videoFrame(conv.id)))
     expect(await within(row).findByText('排队中', undefined, { timeout: 3000 })).toBeVisible()
@@ -295,9 +290,8 @@ describe('需求单开始创作：填进输入框，确认后再发送', () => {
     const { router } = await renderAt(`/c/${conversation.id}?task=${task.id}`)
     await waitFor(() => expect(router.state.location.search).toEqual({}))
     await waitFor(() =>
-      expect(sent.some((each) => each.path === `/api/tasks/${task.id}`)).toBe(true),
+      expect(queryClient.getQueryState(tasksQueryKeys.detail(task.id))?.status).toBe('success'),
     )
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(composer()).not.toHaveTextContent(/创作|修改意见|鞋面/)
     expect(conversationWrites(sent)).toEqual([])
   })

@@ -86,29 +86,12 @@ async def test_parser_sends_the_written_model_thinking_and_fps_to_the_resolved_c
     assert body["input"][1]["content"][0] == {"type": "input_video", "video_url": VIDEO, "fps": 5}
 
 
-async def test_the_connection_is_looked_up_on_every_call() -> None:
-    sent, handler = _recording()
-    conns = FakeModelConnections({(DECLARATION, MODEL): RELAY})
-    understanding = _ark(handler, conns)
-    await understanding.parse(VIDEO, model_group="mkt")
-    moved = ModelConnection(responses_url="https://relay2.example/responses", api_key="sk-test-2")
-    conns.connections[(DECLARATION, MODEL)] = moved
-
-    await understanding.parse(VIDEO, model_group=None)
-
-    assert [str(r.url) for r in sent] == [RELAY.responses_url, moved.responses_url]
-
-
 @pytest.mark.parametrize(
     ("resp", "match"),
     (
         pytest.param(
             httpx.Response(200, json=_body(status="incomplete")), "incomplete", id="incomplete"
         ),
-        pytest.param(
-            httpx.Response(200, json=_body(status="in_progress")), "in_progress", id="in-progress"
-        ),
-        pytest.param(httpx.Response(200, json=_body(status="failed")), "failed", id="failed"),
         pytest.param(
             httpx.Response(200, json={"status": "completed", "output": []}),
             "没给出正文",

@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSION } from '@/shared/auth/permissions'
 import { Toaster } from '@/shared/ui/toast'
 import { loginAs, mockAuthUser } from '@/testing/mocks/handlers'
@@ -51,7 +51,6 @@ const open = async (onScope?: (s: ReferenceAudioScope) => void) => {
 }
 
 beforeEach(() => loginAs(mockAuthUser))
-afterEach(() => vi.restoreAllMocks())
 
 describe('资料库 · 音频库', () => {
   it('默认列音色、单选筛选与切子类清空属性，「全部」搜索保留关键词切子类', async () => {

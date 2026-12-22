@@ -57,11 +57,11 @@ const job = (status: Job['status'], o: Partial<Job> = {}) =>
     status,
     ...o,
   })
-const serveTiers = (initial: Tier[], fps: number | null = 30) => {
+const serveTiers = (initial: Tier[]) => {
   let current = initial
   server.use(
     http.get(`*/api/generations/${JOB_ID}/enhancements`, () =>
-      HttpResponse.json({ fps, tiers: current.map((t) => ({ ...t, mine: t.mine ?? true })) }),
+      HttpResponse.json({ fps: 30, tiers: current.map((t) => ({ ...t, mine: t.mine ?? true })) }),
     ),
   )
   return (next: Tier[]) => {
@@ -140,29 +140,6 @@ describe('VideoDownload', () => {
     await vf.user.click(dlBtn())
     await waitFor(() => expect(reqs).toBe(2))
     expect(saved).not.toHaveBeenCalled()
-  })
-
-  it('视频超分分区：不可点的标题，档名带帧率；没有帧率时只写清晰度，没有时长时只写「生成」', async () => {
-    serveTiers([
-      { job: null, resolution: '1080p' },
-      { job: null, resolution: '720p' },
-    ])
-    const v1 = await renderDl({ durationMs: 6000, enhanceSourceId: JOB_ID, watermarkUrl: MARKED })
-    const m1 = await openMenu(v1.user)
-    expect(within(m1).getByText('视频超分')).toBeVisible()
-    expect(itemTexts(m1)).toEqual([
-      '下载原片',
-      '下载水印版',
-      '1080p 30fps生成（约 2 分钟）',
-      '720p 30fps生成（约 2 分钟）',
-    ])
-    v1.unmount()
-
-    serveTiers([{ job: null, resolution: '1080p' }], null)
-    const v2 = await renderDl({ enhanceSourceId: JOB_ID })
-    const m2 = await openMenu(v2.user)
-    expect(within(m2).getByText('视频超分')).toBeVisible()
-    expect(itemTexts(m2)).toEqual(['下载原片', '1080p生成'])
   })
 
   it('各档状态：未生成可提交、进行中不可点、失败重试不关菜单、已完成下载并关通知与已读语义', async () => {

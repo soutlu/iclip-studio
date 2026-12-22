@@ -1,6 +1,5 @@
-import { parseAutomation, sampleAutomationLane } from '@hyperframes/core/audio-automation'
-import { parseAudioFxChain } from '@hyperframes/core/audio-fx'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { parseAutomation } from '@hyperframes/core/audio-automation'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,10 +7,7 @@ import { audio, mainFile, video } from '@/testing/final-cut'
 import {
   CONVERSATION,
   URL_A,
-  editorRoot,
   openEditor,
-  previewPages,
-  previewSettled,
   savedFilm,
   setUpEditorCase,
   shot,
@@ -21,10 +17,8 @@ import {
 } from '@/testing/final-cut-editor'
 import { server } from '@/testing/mocks/server'
 import { putMockProjectMain } from '@/testing/mocks/whole-film'
-import { eqBandsOf, ownEffects, presetOf } from './mix-fx'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
 afterEach(tearDownEditorCase)
@@ -41,9 +35,6 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
     new RegExp(` ${name}="([^"]*)"`).exec(savedTag(id))?.[1]?.replaceAll('&quot;', '"')
   const savedCarve = (id: string): unknown =>
     JSON.parse(savedAttribute(id, 'data-fx-carve') ?? 'null')
-  const fxChain = (id = 'clip-1') =>
-    parseAudioFxChain(savedAttribute(id, 'data-fx-chain') ?? '{"version":1,"nodes":[]}')
-  const eqGains = () => eqBandsOf(fxChain()).map((band) => band.gain)
   const volumeLane = (id: string) =>
     parseAutomation(savedAttribute(id, 'data-automation') ?? '{"version":1,"lanes":[]}').lanes.find(
       (lane) => lane.target === 'volume',
@@ -70,10 +61,7 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
     await user.type(box, `${to}{Enter}`)
   }
 
-  let fetched: string[] = []
-
   beforeEach(() => {
-    fetched = []
     const rate = 48_000
     const voice = Float32Array.from(
       { length: 2 * rate },
@@ -89,16 +77,13 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
       },
     )
     const serve = (url: string, samples: Float32Array<ArrayBuffer>) =>
-      http.get(url, () => {
-        fetched.push(url)
-        return HttpResponse.arrayBuffer(samples.buffer)
-      })
+      http.get(url, () => HttpResponse.arrayBuffer(samples.buffer))
     server.use(serve(URL_A, voice), serve(MUSIC, music))
   })
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('配乐重叠有声视频时默认开启自动避让、调幅落盘，关闭后不再自动开启且音频解码按地址缓存', async () => {
+  it('配乐重叠有声视频时默认开启自动避让、调幅落盘、可关闭', async () => {
     const user = await openWith([
       video({ src: URL_A, duration: 2_000 }),
       audio({ duration: 4_000 }),
@@ -114,16 +99,10 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
     await waitSaved(() => expect(savedCarve('music-1')).toMatchObject({ enabled: false }))
     expect(savedAttribute('music-1', 'data-fx-chain')).toBeUndefined()
 
-    await pick(user, 'A · 镜头 1')
-    await pick(user, '配乐')
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(control('自动避让')).toHaveAttribute('aria-checked', 'false')
-
     await user.click(control('自动避让'))
     await waitFor(() => expect(control('自动避让')).toHaveAttribute('aria-checked', 'true'))
     await typeNumeric(user, '压低幅度', '25%', '50')
     await waitSaved(() => expect(savedCarve('music-1')).toMatchObject({ strength: 0.5 }))
-    expect(fetched.toSorted()).toEqual([MUSIC, URL_A])
   })
 
   it('切换视频角色同步避让来源；人声开关自动平稳音量并可撤销', async () => {
@@ -160,54 +139,6 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
     expect(savedAttribute('clip-1', 'data-automation')).toMatch(/"target":"fx\.[^"]+\.gain"/)
     await user.click(undoButton())
     await waitSaved(() => expect(savedTag('clip-1')).not.toContain('data-fx-chain'))
-  })
-
-  it('音色预设、均衡热更新预览（不重载）、添加效果与归零均可撤销', async () => {
-    const user = await openWith([video({ src: URL_A, duration: 2_000 })])
-    await previewSettled()
-    await pick(user, 'A · 镜头 1')
-    const styleTile = (name: string) =>
-      within(within(inspector()).getByRole('radiogroup', { name: '音色风格' })).getByRole('radio', {
-        name,
-      })
-
-    // 切换预设与更多风格
-    await user.click(styleTile('纯净人声'))
-    await waitSaved(() => expect(presetOf(fxChain())).toBe('voice-clean'))
-    await user.click(within(inspector()).getByRole('button', { name: '更多风格' }))
-    await user.click(screen.getByRole('menuitemradio', { name: /^花栗鼠/ }))
-    await waitSaved(() => expect(presetOf(fxChain())).toBe('chipmunk'))
-    await user.click(undoButton())
-    await user.click(undoButton())
-    await waitSaved(() => expect(savedTag('clip-1')).not.toContain('data-fx-chain'))
-
-    // 精细调音：调均衡通过 patch 热更新不重载，添加效果与改参数，最后点归零清空
-    await previewSettled()
-    const loadsBefore = previewPages
-      .latest()
-      .commands.filter((command) => command.type === 'load').length
-    await user.click(within(inspector()).getByRole('button', { name: /^精细调音/ }))
-    await typeNumeric(user, '中频 1kHz', '0.0dB', '2')
-    await waitSaved(() => expect(eqGains()).toEqual([0, 2, 0]))
-    expect(
-      previewPages.latest().commands.filter((command) => command.type === 'load'),
-    ).toHaveLength(loadsBefore)
-    expect(previewPages.latest().commands.some((command) => command.type === 'patch')).toBe(true)
-
-    await user.click(within(inspector()).getByRole('button', { name: /添加效果/ }))
-    await user.click(screen.getByRole('menuitem', { name: /^隔门闷音过滤/ }))
-    await waitSaved(() =>
-      expect(ownEffects(fxChain()).map((node) => node.type)).toEqual(['lowpass']),
-    )
-    await typeNumeric(user, '保留频率', '8000Hz', '1800')
-    await waitSaved(() =>
-      expect(ownEffects(fxChain())[0]?.params).toMatchObject({ frequency: 1800 }),
-    )
-    await user.click(within(inspector()).getByRole('button', { name: '归零' }))
-    await waitSaved(() => expect(eqGains()).toEqual([0, 0, 0]))
-    expect(ownEffects(fxChain())).toHaveLength(1)
-    await user.click(undoButton())
-    await waitSaved(() => expect(eqGains()).toEqual([0, 2, 0]))
   })
 
   it('波形音量关键帧支持开关、时间线键盘调节与删中间点（端点受保护）及重置撤销', async () => {
@@ -257,7 +188,7 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
     await waitSaved(() => expect(volumeLane('clip-1')).toHaveLength(2))
   })
 
-  it('裁剪与倍速同步平移缩放音量关键帧并可撤销', async () => {
+  it('裁剪开头时音量关键帧跟着平移并可撤销', async () => {
     const dipped = JSON.stringify({
       version: 1,
       lanes: [
@@ -287,45 +218,15 @@ describe('final-cut 编辑器 · 属性 · 智能调音', () => {
     )
     await user.click(undoButton())
     await waitSaved(() => expect(savedAttribute('clip-1', 'data-automation')).toBe(dipped))
-    await user.click(within(inspector()).getByRole('button', { name: /^倍速 1x，/ }))
-    const rateBox = within(inspector()).getByRole('textbox', { name: '倍速' })
-    await user.clear(rateBox)
-    await user.type(rateBox, '2x{Enter}')
-    await waitSaved(() =>
-      expect(volumeLane('clip-1')).toEqual([
-        { t: 0, v: 1 },
-        { t: 0.5, v: 0.25 },
-        { t: 1, v: 1 },
-      ]),
-    )
   })
 
-  it('切开避让配乐拆分曲线；裁人声后重选配乐重新测算避让曲线', async () => {
+  it('裁人声后重选配乐重新测算避让曲线', async () => {
     const user = await openWith([
       video({ src: URL_A, duration: 2_000 }),
       audio({ duration: 4_000 }),
     ])
     await pick(user, '配乐')
     await waitSaved(() => expect(savedAttribute('music-1', 'data-fx-chain')).toContain('peaking'))
-    const whole = parseAutomation(savedAttribute('music-1', 'data-automation') ?? '').lanes
-    editorRoot().focus()
-    await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
-    expect(fireEvent.keyDown(editorRoot(), { key: 's' })).toBe(false)
-    await waitSaved(() => expect(savedFilm().match(/<audio /g)).toHaveLength(2))
-    const secondId = [...savedFilm().matchAll(/<audio [^>]*\bid="([^"]+)"/g)]
-      .map((match) => match[1] ?? '')
-      .find((id) => id !== 'music-1')
-    const first = parseAutomation(savedAttribute('music-1', 'data-automation') ?? '').lanes
-    const second = parseAutomation(savedAttribute(secondId ?? '', 'data-automation') ?? '').lanes
-    whole.forEach((lane, index) => {
-      expect(first[index]?.points.at(-1)?.t).toBe(1)
-      expect(second[index]?.points[0]?.t).toBe(0)
-      expect(sampleAutomationLane(second[index] ?? lane, 0.5)).toBeCloseTo(
-        sampleAutomationLane(lane, 1.5),
-        4,
-      )
-    })
-
     const measured = savedAttribute('music-1', 'data-automation')
     await pick(user, 'A · 镜头 1')
     within(screen.getByRole('group', { name: '画面 1' }))

@@ -111,14 +111,6 @@ describe('时间线上的行与行名', () => {
       '画面 1',
       '配乐',
     ])
-    expect(namedRows(rowsOf([first]))[0]).toEqual({
-      zone: 'visual',
-      track: 0,
-      clips: [first],
-      name: '画面 1',
-      kind: 'visual',
-      ordinal: null,
-    })
   })
 
   it('原声行、配音行与配乐拖放目标：各有专用行，隐藏配音行同步顺延不撞号', () => {

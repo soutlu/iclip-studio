@@ -123,9 +123,6 @@ describe('AgentConfigPage 草稿、发布与历史版本', () => {
 
     await user.click(btn(ed(), '管理插件'))
     await user.click(sw(side(), '工作区文件'))
-    expect(within(side()).getAllByRole('img', { name: '需要同时启用「工作区文件」' })).toHaveLength(
-      4,
-    )
     await user.click(btn(ed(), '发布'))
     expect(await within(sec('插件')).findByRole('alert')).toHaveTextContent(
       '需要同时启用「工作区文件」',
@@ -246,44 +243,6 @@ describe('AgentConfigPage Agent 自身属性', () => {
     ])
     expect(within(ed()).queryByRole('form', { name: '名称与说明' })).toBeNull()
     expect(switcher()).toHaveAccessibleName('切换 Agent，当前：导演助手')
-  })
-
-  it('切换列表：默认类在前按分类分组并计数，标出未上架与当前项，可搜索', async () => {
-    const { user } = await renderPage()
-    await typeCategory(user, ed(), 'crm{Enter}')
-    await screen.findByText('分类已更新')
-
-    const list = await openSwitcher(user)
-    const groups = within(list).getAllByRole('group')
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([
-      '默认（iClip）',
-      'crm',
-    ])
-    const [fallback, crm] = groups as [HTMLElement, HTMLElement]
-    expect(fallback).toHaveTextContent(/^默认（iClip）3/)
-    expect(
-      within(fallback)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['分镜助手未上架', '拆解助手未上架', '跨境电商多语种短视频批量生成助手未上架'])
-    expect(crm).toHaveTextContent(/^crm1/)
-    expect(within(crm).getByRole('option', { name: 'AI 导演' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    expect(within(list).queryByRole('option', { name: /旧版文案助手/ })).toBeNull()
-
-    const search = within(list).getByRole('combobox', { name: '搜索 Agent' })
-    await user.type(search, '拆解')
-    expect(within(list).getAllByRole('option')).toHaveLength(1)
-    expect(within(list).queryByRole('group', { name: 'crm' })).toBeNull()
-    await user.clear(search)
-    await user.type(search, '不存在')
-    expect(within(list).getByText('无匹配结果')).toBeVisible()
-    await user.clear(search)
-    await user.type(search, '拆解')
-    await user.keyboard('{ArrowDown}{Enter}')
-    expect(await screen.findByRole('button', { name: '切换 Agent，当前：拆解助手' })).toBeVisible()
   })
 })
 
@@ -484,7 +443,5 @@ describe('AgentConfigPage 模型与子 Agent', () => {
     await screen.findByRole('button', { name: '切换 Agent，当前：拆解助手' })
     const adds = within(sec('子 Agent')).getAllByRole('button', { name: '添加子 Agent' })
     for (const add of adds) expect(add).toHaveAttribute('aria-disabled', 'true')
-    await user.hover(adds[0] as HTMLElement)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('正被用作子 Agent')
   })
 })

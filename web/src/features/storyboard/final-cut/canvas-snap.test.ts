@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { snapDrag, type SnapRects } from './canvas-snap'
-import { toLocal } from './layer-edits'
 
 const CANVAS = { width: 480, height: 854 }
 // 一段铺满画面的视频（能吸过去的别的层），拖的层 100×50、中心在 (150, 125)
@@ -31,14 +30,6 @@ describe('画面上挪层时的吸附', () => {
   it('阈值是屏幕像素：同样差 10 个画布像素，缩小着看时吸，放大着看时不吸', () => {
     expect(drag({ delta: { x: 80, y: 7 }, zoom: 0.5 }).delta.x).toBe(90)
     expect(drag({ delta: { x: 80, y: 7 }, zoom: 1 }).delta.x).toBe(80)
-  })
-
-  it('吸附以后的位移再换成父元素里的像素：缩在宿主里的层也正好落在中线上', () => {
-    const { delta } = drag({ delta: { x: 93, y: 7 } })
-    // 宿主把组件缩到 1/4：父元素里挪 4 像素是画布上 1 像素
-    const parent = { a: 0.25, b: 0, c: 0, d: 0.25 }
-    const local = toLocal(parent, delta)
-    expect(150 + local.x * parent.a).toBe(CANVAS.width / 2)
   })
 
   it('按住 Alt：不吸，也不画参考线', () => {

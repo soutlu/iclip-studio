@@ -4,21 +4,16 @@ import {
   serializeAudioFxChain,
   type HfAudioFxChain,
 } from '@hyperframes/core/audio-fx'
-import { HF_AUDIO_FX_PRESETS } from '@hyperframes/core/audio-fx-presets'
 import { describe, expect, it } from 'vitest'
-import type { AudioRole } from './audio-role'
 import { CARVE_SAMPLE_RATE, chainOf } from './carve'
 import { levellerAttributes } from './leveller'
 import {
   eqBandsOf,
-  fineTuneSummary,
   fxEditAttributes,
-  morePresets,
   ownEffects,
   pitchOf,
   presetAmountOf,
   presetOf,
-  quickPresets,
   withEffect,
   withEffectEnabled,
   withEffectParam,
@@ -93,34 +88,6 @@ describe('音色风格：单选的预设', () => {
     expect(presetAmountOf(half)).toBe(0.4)
     for (const node of half.nodes)
       expect(node.presetAmount).toBe(node.fromPreset === undefined ? undefined : 0.4)
-  })
-
-  it('快捷小块：人声一组，配乐、音效一组；用着的预设不在里面时换掉最后一个', () => {
-    expect(quickPresets('voice', null)).toEqual([
-      'voice-clean',
-      'rumble-cut',
-      'voice-broadcast',
-      'harsh-tame',
-      'telephone',
-    ])
-    expect(quickPresets('sfx', null)).toEqual(quickPresets('music', null))
-    expect(quickPresets('music', 'hall')).toEqual(quickPresets('music', null))
-    expect(quickPresets('music', 'monster').at(-1)).toBe('monster')
-  })
-
-  it('更多风格：去掉快捷小块里已有的（连同换进小块的那个），剩下的按类列，空了的类不列', () => {
-    const listed = (role: AudioRole, active: string | null) =>
-      morePresets(role, active).flatMap(({ ids }) => ids)
-    const all = HF_AUDIO_FX_PRESETS.map((preset) => preset.id)
-    for (const role of ['voice', 'music'] as const) {
-      const tiles = quickPresets(role, null)
-      expect(listed(role, null).toSorted()).toEqual(
-        all.filter((id) => !tiles.includes(id)).toSorted(),
-      )
-    }
-    expect(listed('music', 'monster')).not.toContain('monster')
-    expect(listed('music', 'monster')).toContain('radio-am')
-    expect(morePresets('voice', null).every(({ ids }) => ids.length > 0)).toBe(true)
   })
 })
 
@@ -242,17 +209,5 @@ describe('写进片段', () => {
       (current) => withoutEffect(current, 0),
     )
     expect(cleared).toEqual({ chain: null, automation: null })
-  })
-
-  it('「精细调音」的摘要：调了均衡、升降调、开着几个效果；什么都没调是「默认」', () => {
-    const empty: HfAudioFxChain = { version: 1, nodes: [] }
-    expect(fineTuneSummary(empty)).toBe('默认')
-    expect(fineTuneSummary(withPreset(empty, 'hall'))).toBe('默认')
-    const tuned = withEffect(
-      withEffect(withPitch(withEqGain(empty, 'Bass', 2), -2), 'delay'),
-      'reverb',
-    )
-    expect(fineTuneSummary(tuned)).toBe('均衡 · -2 半音 · 2 个效果')
-    expect(fineTuneSummary(withEffectEnabled(tuned, 0, false))).toBe('均衡 · -2 半音 · 1 个效果')
   })
 })

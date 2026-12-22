@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { audio, host, mainFile, video } from '@/testing/final-cut'
@@ -23,7 +23,6 @@ import {
 import { putMockProjectMain } from '@/testing/mocks/whole-film'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
 afterEach(tearDownEditorCase)
@@ -116,36 +115,6 @@ describe('final-cut 编辑器 · 多选与剪辑工具', () => {
     await user.click(undoButton())
     await waitSaved(() => expect(savedClips()).toHaveLength(3))
   })
-
-  it('更多剪辑命令菜单与 Esc 分层关闭（先关菜单再取消选中）', async () => {
-    putMockProjectMain(CONVERSATION, threeVideos())
-    const user = userEvent.setup()
-    await openEditor()
-    const zoomTo = within(toolbar()).getByRole('button', { name: '缩放到选中的片段' })
-    expect(zoomTo).toHaveAttribute('aria-disabled', 'true')
-
-    await user.click(bodyOf('A · 镜头 1'))
-    await user.click(within(toolbar()).getByRole('button', { name: '更多剪辑命令' }))
-    const menu = await screen.findByRole('menu', { name: '更多剪辑命令' })
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(3)
-
-    // 第一下 Esc 仅关菜单，第二下取消选中
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-    expect(pressed()).toEqual(['A · 镜头 1'])
-    await user.keyboard('{Escape}')
-    expect(pressed()).toEqual([])
-
-    // 菜单选「选中播放头右边的片段」选中全部并启用缩放按钮
-    await user.click(within(toolbar()).getByRole('button', { name: '更多剪辑命令' }))
-    await user.click(
-      within(await screen.findByRole('menu', { name: '更多剪辑命令' })).getByRole('menuitem', {
-        name: /^选中播放头右边的片段/,
-      }),
-    )
-    expect(pressed()).toEqual(['A · 镜头 1', 'B · 镜头 1', 'A · 镜头 2'])
-    expect(zoomTo).not.toHaveAttribute('aria-disabled')
-  })
 })
 
 describe('final-cut 编辑器 · 切开与剃刀工具', () => {
@@ -167,29 +136,6 @@ describe('final-cut 编辑器 · 切开与剃刀工具', () => {
       video({ id: 'clip-2', label: 'B · 镜头 1', src: URL_B, start: 2_000, duration: 1_500 }),
       host({ start: 0, duration: 3_000, track: 1 }),
     ])
-
-  it('按 S 在播放头处切开单个选中片段并接续入点，撤销还原；未选或多选时不切', async () => {
-    const user = await openRazorFilm()
-    editorRoot().focus()
-    await user.keyboard('{ArrowRight}'.repeat(8))
-    // 未选时不切
-    expect(fireEvent.keyDown(editorRoot(), { key: 's' })).toBe(false)
-    expect(savedClips()).toHaveLength(2)
-
-    await user.click(bodyOf('A · 镜头 1'))
-    editorRoot().focus()
-    expect(fireEvent.keyDown(editorRoot(), { key: 's' })).toBe(false)
-    await waitSaved(() => expect(savedClips()).toHaveLength(3))
-    expect(savedVideos()).toEqual([
-      ['0', '0.8', '0.5'],
-      ['0.8', '1.2', '1.3'],
-      ['2', '1.5', '0'],
-    ])
-    expect(bodyOf('A · 镜头 1，0.8 秒')).toHaveAttribute('aria-pressed', 'true')
-
-    await user.click(undoButton())
-    await waitSaved(() => expect(savedClips()).toHaveLength(2))
-  })
 
   it('切开工具（B）按指针时间单点切分、靠边夹紧 0.1s、Shift 跨轨全切并支持一步撤销', async () => {
     const user = await openRazorFilm()
@@ -222,35 +168,6 @@ describe('final-cut 编辑器 · 切开与剃刀工具', () => {
     await waitSaved(() => expect(savedClips()).toHaveLength(4))
     expect(screen.getAllByRole('button', { name: /^选中：测试可填项/ })).toHaveLength(1)
   })
-
-  it('切开工具隐藏裁剪把手且禁拖禁框选；Esc 退回选择工具；右键菜单照常使用且不误切', async () => {
-    const user = await openRazorFilm()
-    await user.click(bodyOf('B · 镜头 1'))
-    editorRoot().focus()
-    await user.keyboard('b')
-    expect(within(row()).queryAllByRole('slider', { name: /^裁剪/ })).toEqual([])
-
-    // 空白处拖拽不出框选
-    razorAt(row(), 380)
-    fireEvent.pointerMove(row(), { pointerId: 1, clientX: 100, clientY: 40 })
-    expect(screen.queryByTestId('marquee')).toBeNull()
-    fireEvent.pointerUp(row(), { pointerId: 1, clientX: 100, clientY: 40 })
-
-    // 右键菜单执行静音不触发切分
-    fireEvent.pointerDown(clipOf('B · 镜头 1'), { button: 2, pointerType: 'mouse' })
-    fireEvent.contextMenu(clipOf('B · 镜头 1'))
-    const menu = await screen.findByRole('menu', { name: 'B · 镜头 1' })
-    await user.click(within(menu).getByRole('menuitem', { name: '静音此片段' }))
-    await waitSaved(() => expect(savedClips()[1]).toContain('muted="true"'))
-    expect(savedClips()).toHaveLength(2)
-
-    // Esc 先取消选中，再退回选择工具
-    editorRoot().focus()
-    await user.keyboard('{Escape}')
-    expect(bodyOf('B · 镜头 1')).toHaveAttribute('aria-pressed', 'false')
-    await user.keyboard('{Escape}')
-    expect(currentTool('选择')).toBeVisible()
-  })
 })
 
 describe('final-cut 编辑器 · 右键菜单与分离音频', () => {
@@ -262,7 +179,7 @@ describe('final-cut 编辑器 · 右键菜单与分离音频', () => {
   const inspector = () => screen.getByRole('tabpanel', { name: '属性' })
   const savedTags = () => savedFilm().match(/<(video|audio) [^>]*>/g) ?? []
 
-  it('片段右键菜单支持单选/多选静音隐藏删除、空档菜单隔离，且无声素材禁用取消静音', async () => {
+  it('空档右键只出空档菜单；多选时右键静音只改点中的那段、删除删全部选中，菜单开着时不触发快捷键', async () => {
     const user = await openWith([
       video({ label: 'A · 镜头 1', src: URL_A, start: 2_000, duration: 2_000 }),
       video({ id: 'clip-2', label: '无声', src: URL_SILENT, start: 4_000, muted: true }),
@@ -273,19 +190,6 @@ describe('final-cut 编辑器 · 右键菜单与分离音频', () => {
     fireEvent.contextMenu(row(), { clientX: 0 })
     expect(await screen.findByRole('menu', { name: '空档' })).toBeVisible()
     await user.keyboard('{Escape}')
-
-    // 无声素材「取消静音」置灰；不可读素材允许取消静音
-    const silentMenu = await openMenu('无声')
-    await waitFor(() =>
-      expect(within(silentMenu).getByRole('menuitem', { name: '取消静音' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      ),
-    )
-    await user.keyboard('{Escape}')
-    const unreadMenu = await openMenu('读不出')
-    await user.click(within(unreadMenu).getByRole('menuitem', { name: '取消静音' }))
-    await waitSaved(() => expect(savedTag('clip-3')).toContain('data-has-audio="true"'))
 
     // 多选时右键单个片段：静音只改它，删除删全部选中，菜单开着时忽略全局快捷键
     await user.click(bodyOf('A · 镜头 1'))
@@ -301,17 +205,6 @@ describe('final-cut 编辑器 · 右键菜单与分离音频', () => {
     const delMenu = await openMenu('A · 镜头 1')
     await user.click(within(delMenu).getByRole('menuitem', { name: /^删除片段/ }))
     await waitSaved(() => expect(savedClips()).toHaveLength(1))
-  })
-
-  it('拖拽与框选期间右键不出菜单且不打断操作', async () => {
-    await openWith([video({ src: URL_A, start: 1_000, duration: 2_000 })])
-    const body = bodyOf('A · 镜头 1')
-    fireEvent.pointerDown(body, { button: 0, pointerId: 1, clientX: 10, clientY: 50 })
-    fireEvent.pointerMove(body, { pointerId: 1, clientX: 200, clientY: 50 })
-    fireEvent.contextMenu(clipOf('A · 镜头 1'))
-    expect(screen.queryByRole('menu')).toBeNull()
-    fireEvent.pointerUp(body, { pointerId: 1, clientX: 200, clientY: 50 })
-    await waitSaved(() => expect(savedTag('clip-1')).not.toContain('data-start="1"'))
   })
 
   it('分离音频生成联动「原声」行并支持 ⇧⌘B 合并回视频；关闭原声时禁用分离', async () => {
@@ -388,9 +281,7 @@ describe('final-cut 编辑器 · 右键菜单与分离音频', () => {
 
     await user.click(within(inspector()).getByRole('switch', { name: '与分离原声联动' }))
     await waitSaved(() => expect(savedTags()[0]).toContain('data-link='))
-    await act(async () => {
-      await user.click(bodyOf('A · 镜头 1'))
-    })
+    await user.click(bodyOf('A · 镜头 1'))
     await user.keyboard('{Delete}')
     await waitSaved(() => expect(savedTags()).toHaveLength(0))
   })

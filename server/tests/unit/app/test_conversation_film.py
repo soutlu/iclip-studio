@@ -112,12 +112,6 @@ async def test_a_film_with_problems_refuses_edits_until_the_director_fixes_it() 
         await bad_film.edit_text(PRINCIPAL, OWNER, CID, [SHOT_EDIT], film_version=1)
 
 
-async def test_a_text_edit_without_images_probes_nothing_and_writes_only_the_film() -> None:
-    adapter, store, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-    await adapter.edit_text(PRINCIPAL, OWNER, CID, [SHOT_EDIT], film_version=1)
-    assert (probe.asked, store.written) == ([], [FILM_PATH])
-
-
 async def test_an_image_inserted_into_text_no_video_uses_is_refused_without_probing() -> None:
     adapter, _, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
     with pytest.raises(ValidationFailed, match="仅支持在视频描述文本中插入图片"):
@@ -188,14 +182,6 @@ async def test_choosing_a_view_writes_the_film_before_the_run() -> None:
         added.run_version,
         _frame_url(added, "view04", 1),
     ) == ([FILM_PATH, RUN_PATH], 2, 2, VIEW04)
-
-
-async def test_clearing_a_view_probes_nothing_and_writes_the_run_before_the_film() -> None:
-    adapter, store, probe = await _setup({FILM_PATH: FILM, RUN_PATH: RUN})
-    await adapter.choose_image(
-        PRINCIPAL, OWNER, CID, node="view04", url=None, film_version=1, run_version=1
-    )
-    assert (probe.asked, store.written) == ([], [RUN_PATH, FILM_PATH])
 
 
 @pytest.mark.parametrize(

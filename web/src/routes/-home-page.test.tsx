@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Toaster, toast } from '@/shared/ui/toast'
 import { pasteFilesIntoComposer, pasteTextIntoComposer } from '@/testing/editor'
 import {
-  addMockCollection,
   addMockTask,
   liveMockConversation,
   loginAs,
@@ -51,16 +50,13 @@ afterEach(() => {
 })
 
 describe('首页入口、权限、发送重试与做同款', () => {
-  it('连接器/上传权限、查询串合集预选清参、单助手与空目录重试边界', async () => {
+  it('连接器/上传权限、未知合集、单助手与空目录重试边界', async () => {
     loginAs(mockAuthUser, {
       permissions: mockAuthUser.permissions.filter((p) => p !== 'uploads:write'),
     })
     setMockMcpConnections({ agents: { storyboard: ['pickfu'] } })
-    const col = addMockCollection('夏季亚麻系列')
-    const first = await renderHome(`/?collection=${col.id}`)
+    const first = await renderHome()
     expect(screen.queryByRole('button', { name: '添加附件' })).toBeNull()
-    expect(await fbtn('关联合集：夏季亚麻系列')).toBeInTheDocument()
-    await waitFor(() => expect(first.router.state.location.search).toEqual({}))
     await first.user.click(await fbtn('连接器'))
     expect(
       within(await screen.findByRole('menu')).getByRole('menuitem', { name: '连接 PickFu' }),
@@ -137,7 +133,7 @@ describe('首页入口、权限、发送重试与做同款', () => {
     expect(calls[2]?.id).not.toBe(removed.id)
   })
 
-  it('资料库与灵感库做同款：快捷词、sameAs 422 留态取消、不可用回退、参考视频去重/取消与 404', async () => {
+  it('资料库与灵感库做同款：sameAs 422 留态取消、不可用回退、参考视频去重/取消与 404', async () => {
     loginAs(mockAuthUser)
     const card = mockLibraryVideos().find((v) => v.title === '跑鞋手持展示')
     const unusable = mockLibraryVideos().find((v) => v.conversationId === null)
@@ -160,8 +156,6 @@ describe('首页入口、权限、发送重试与做同款', () => {
     const same = await renderHome(`/?same=${card.id}`)
     await same.user.click(await fbtn('换产品'))
     await same.user.keyboard('黑色跑鞋')
-    await same.user.click(btn('换场景'))
-    expect(ed()).toHaveTextContent('把产品换成黑色跑鞋把场景换成')
 
     await same.user.click(send())
     expect(await screen.findByText(/缺工程文件/)).toBeVisible()
@@ -197,8 +191,6 @@ describe('首页入口、权限、发送重试与做同款', () => {
     )
     const refView = await renderHome(`/?reference=${ref.id}`)
     await within(ed()).findByText('参考视频')
-    await waitFor(() => expect(ed()).toHaveFocus())
-    expect(ed()).not.toHaveTextContent(ref.videoUrl)
     await refView.queryClient.invalidateQueries()
     expect(within(ed()).getAllByText('参考视频')).toHaveLength(1)
     await refView.user.click(btn('不做同款'))

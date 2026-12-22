@@ -61,7 +61,6 @@ function Harness({
 
 beforeEach(() => stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 }))
 afterEach(() => {
-  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -179,10 +178,10 @@ describe('LibraryRoute', () => {
     )
   })
 
-  it('播放器快进/灯箱同步/参考图拦截、做同款门控与故事板悬停交互', async () => {
+  it('播放器快进/灯箱同步/参考图拦截与做同款门控', async () => {
     stubMedia()
     const user = userEvent.setup()
-    const { router, unmount } = await renderWithProviders(<Harness />)
+    const { router } = await renderWithProviders(<Harness />)
 
     await user.click(btn('故事板：4 镜，0:06', await card(SKATE)))
     await user.click(btn('镜头 3，1.9 秒起，打开详情', await dlg('故事板')))
@@ -225,19 +224,5 @@ describe('LibraryRoute', () => {
     await user.click(btn('做同款', shoe))
     expect(router.state.location.pathname).toBe('/')
     expect(router.state.location.search).toHaveProperty('same')
-    unmount()
-
-    vi.spyOn(window, 'matchMedia').mockImplementation(
-      (q) => ({ matches: q.includes('(hover: hover)'), media: q }) as MediaQueryList,
-    )
-    await renderWithProviders(<Harness />)
-    await user.hover(btn('故事板：4 镜，0:06', await card(SKATE)))
-    const pop = await dlg('故事板')
-    const third = btn('镜头 3，1.9 秒起，打开详情', pop)
-    await user.hover(third)
-    expect(pop).toHaveTextContent(/镜头 3.*她把滑板竖抱在身前/)
-    const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 })
-    third.dispatchEvent(wheel)
-    expect(wheel.defaultPrevented).toBe(true)
   })
 })

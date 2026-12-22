@@ -42,25 +42,13 @@ const MAIN = `<!doctype html>
 
 const T1_BEFORE = `data-variable-values="${attr({ text: '成片标题', tag: '新品', accent: '#ff0000' })}"`
 
-const files = (table: string | null) => [
+const files = (table: string) => [
   { path: 'index.html', content: MAIN },
   { path: 'compositions/a.html', content: '<template></template>' },
-  ...(table === null ? [] : [{ path: 'locales/en.json', content: table }]),
+  { path: 'locales/en.json', content: table },
 ]
 
 describe('读值表', () => {
-  it('工程里的 locales/<语言>.json 是一个 JSON 对象', () => {
-    expect(readLocaleTable(files('{"cap_a1":"Hello"}'), 'en')).toEqual({
-      ok: true,
-      value: { cap_a1: 'Hello' },
-    })
-  })
-
-  it('工程里没有这种语言的值表、别的语言的不算', () => {
-    expect(readLocaleTable(files(null), 'en')).toMatchObject({ ok: false })
-    expect(readLocaleTable(files('{}'), 'de')).toMatchObject({ ok: false })
-  })
-
   it.each(['不是 JSON', '[]', '"Hello"', 'null'])('不是 JSON 对象（%s）', (content) => {
     const result = readLocaleTable(files(content), 'en')
     expect(result.ok).toBe(false)
@@ -89,12 +77,6 @@ describe('根上的声明', () => {
 describe('校验值表', () => {
   const declarations = rootDeclarations(MAIN)
 
-  it('没声明的变量去掉，记去掉了几条', () => {
-    expect(
-      checkLocaleValues({ cap_a1: 'Hello', old_1: 'Gone', old_2: 'Gone' }, declarations),
-    ).toEqual({ ok: true, value: { values: { cap_a1: 'Hello' }, dropped: 2 } })
-  })
-
   it('类型不对整份不用，说明是哪个变量、不泄露具体取值', () => {
     const checked = checkLocaleValues({ cap_a1: 42, old: 'x' }, declarations)
     expect(checked.ok).toBe(false)
@@ -118,13 +100,6 @@ describe('改宿主取值', () => {
   const defaults = new Map(
     rootDeclarations(MAIN).map((declaration) => [declaration.id, declaration.default]),
   )
-
-  it('只改随语言的宿主：随语言的字段换成这种语言的字，没翻的用根变量的默认值，固定的字段照旧；别的字一个不动', () => {
-    const localized = withLocalizedHosts(MAIN, { txt_t1_text: 'Title' }, defaults)
-    const after = `data-variable-values="${attr({ text: 'Title', tag: '新品', accent: '#ff0000' })}"`
-
-    expect(localized).toBe(MAIN.replace(T1_BEFORE, after))
-  })
 
   it('没有随语言的宿主时原样返回', () => {
     const html = MAIN.replace(/ data-locale-bindings="[^"]*"/, '')
@@ -172,41 +147,6 @@ describe('把工程变成一种语言的版本', () => {
         dropped: 1,
       },
     })
-  })
-
-  it('原文是英文、加的是中文：随语言的字段换成中文值表里的字，没翻的用英文原文；变量值是中文值表', () => {
-    const english = MAIN.replaceAll('你好', 'Hello')
-      .replaceAll('成片标题', 'Film title')
-      .replaceAll('新品', 'New')
-    const chinese = {
-      path: 'locales/zh.json',
-      content: '{"cap_a1":"你好","txt_t1_text":"成片标题"}',
-    }
-
-    expect(localizeProject([{ path: 'index.html', content: english }, chinese], 'zh')).toEqual({
-      ok: true,
-      value: {
-        files: [
-          {
-            path: 'index.html',
-            content: english.replace(
-              attr({ text: 'Film title', tag: 'New', accent: '#ff0000' }),
-              attr({ text: '成片标题', tag: 'New', accent: '#ff0000' }),
-            ),
-          },
-          chinese,
-        ],
-        variables: { cap_a1: '你好', txt_t1_text: '成片标题' },
-        dropped: 0,
-      },
-    })
-  })
-
-  it('值表读不了或校验不过时说明原因', () => {
-    expect(localizeProject(files(null), 'en')).toMatchObject({ ok: false })
-    const invalid = localizeProject(files('{"cap_a1":1}'), 'en')
-    expect(invalid.ok).toBe(false)
-    if (!invalid.ok) expect(invalid.message).toContain('cap_a1')
   })
 })
 

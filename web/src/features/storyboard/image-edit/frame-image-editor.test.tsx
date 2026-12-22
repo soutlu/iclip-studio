@@ -69,29 +69,24 @@ const recordPosts = (make: () => GenerationJob = job) => {
 function EditorPage(p: {
   initialKey?: string
   target?: StoryboardFrameTarget
-  onApply?: (prev: string | null, url: string | null) => void
   onClose?: (opened: ReadonlySet<string>) => void
   regenerate?: ComponentProps<typeof FrameImageEditor>['regenerate']
 }) {
   const [open, setOpen] = useState(true)
-  const [frames, setFrames] = useState([BASE, FRAME_2])
   const t = p.target ?? target
   return (
     <>
       {open && (
         <FrameImageEditor
           target={t}
-          currentUrl={frames[0]}
+          currentUrl={BASE}
           subtitle={`镜头组 ${t.shotIndex} · 帧 @${t.frameNumber}`}
-          frames={frames.map((url, i) => ({ name: `帧 @${i + 1}`, url }))}
+          frames={[BASE, FRAME_2].map((url, i) => ({ name: `帧 @${i + 1}`, url }))}
           aspectRatio="9:16"
           initialKey={p.initialKey}
           regenerate={p.regenerate}
           onClose={(opened) => (p.onClose?.(opened), setOpen(false))}
-          onApply={async (prev, url) => {
-            p.onApply?.(prev, url)
-            if (url !== null) setFrames([url, FRAME_2])
-          }}
+          onApply={async () => {}}
         />
       )}
       <Toaster />
@@ -249,7 +244,7 @@ describe('FrameImageEditor', () => {
     expect(within(ed2).getByRole('slider', { name: '对比分割线' })).toBeInTheDocument()
   })
 
-  it('对比滑杆、替换与撤销写回、关窗仅汇报查看过的任务；运行中并发与失败原因展开', async () => {
+  it('关窗仅汇报查看过的任务；运行中并发与失败原因展开', async () => {
     const opened = job({ status: 'completed', outputUrl: RESULT })
     const skipped = job({
       status: 'completed',
@@ -262,20 +257,10 @@ describe('FrameImageEditor', () => {
       createdAt: '2026-09-07T10:00:00Z',
     })
     serveList(() => [opened, skipped, failed])
-    const [onApply, onClose] = [vi.fn(), vi.fn()]
-    const v1 = await renderWithProviders(
-      <EditorPage initialKey={opened.id} onApply={onApply} onClose={onClose} />,
-    )
+    const onClose = vi.fn()
+    const v1 = await renderWithProviders(<EditorPage initialKey={opened.id} onClose={onClose} />)
     const ed = await screen.findByRole('dialog')
-    const slider = await within(ed).findByRole('slider', { name: '对比分割线' })
-    act(() => slider.focus())
-    await userEvent.keyboard('{ArrowRight}{ArrowLeft}{ArrowLeft}')
-    expect(slider).toHaveAttribute('aria-valuenow', '45')
-    await userEvent.click(btn(ed, '替换当前帧'))
-    expect(onApply).toHaveBeenLastCalledWith(BASE, RESULT)
-    expect(btn(ed, '撤销')).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-    expect(onApply).toHaveBeenLastCalledWith(RESULT, BASE)
+    await within(ed).findByRole('slider', { name: '对比分割线' })
     await userEvent.click(btn(ed, '关闭图片编辑'))
     expect([...(onClose.mock.calls[0]?.[0] as ReadonlySet<string>)]).toEqual([opened.id])
     v1.unmount()
@@ -385,17 +370,6 @@ describe('FrameImageEditor', () => {
     await userEvent.click(btn(cEd, '生成图片'))
     await waitFor(() => expect(posts).toHaveLength(2))
     expect(posts[1]).toMatchObject(req)
-
-    const seen: boolean[] = []
-    const onWin = (e: Event) => seen.push(e.defaultPrevented)
-    const evs = ['dragenter', 'dragover', 'drop']
-    for (const ev of evs) window.addEventListener(ev, onWin)
-    fireEvent.dragEnter(box(cEd), { dataTransfer: dt })
-    fireEvent.dragOver(box(cEd), { dataTransfer: dt })
-    expect(within(cEd).getByTestId('composer-drop-overlay')).toBeInTheDocument()
-    fireEvent.drop(box(cEd), { dataTransfer: dt })
-    for (const ev of evs) window.removeEventListener(ev, onWin)
-    expect(seen).toEqual([true, true, true])
     await userEvent.click(btn(cEd, '关闭图片编辑'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     release()

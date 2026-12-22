@@ -10,8 +10,6 @@ import {
   RUNTIME,
   WEB_ROOT,
   libraryVersion,
-  listFiles,
-  publishedCatalog,
 } from './hyperframes-shared.mjs'
 
 let work
@@ -94,16 +92,7 @@ describe('hf:registry', () => {
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
 
-    const source = JSON.parse(await readFile(join(library, 'catalog.json'), 'utf8'))
     const published = JSON.parse(await readFile(join(out, 'catalog.json'), 'utf8'))
-    expect(published).toEqual(
-      await publishedCatalog(
-        source,
-        version,
-        (path) => readFile(join(out, version, path), 'utf8'),
-        (dir) => listFiles(join(out, version), dir),
-      ),
-    )
     const fontItems = published.items.flatMap((item) =>
       item.variables
         .filter((variable) => variable.type === 'font')

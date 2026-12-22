@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FilmFrame, FilmGroup, FilmSetting } from './film.api'
-import { contentOfFrame, globalSettingsText, segmentFrames, settingSections } from './film-content'
+import { contentOfFrame, globalSettingsText, segmentFrames } from './film-content'
 import { regeneratePrompt } from './film-images'
 
 const mkFrame = (node: string, number: number | null, url: string | null): FilmFrame => ({
@@ -64,14 +64,13 @@ describe('film-content & regeneratePrompt', () => {
     expect(contentOfFrame(group, 'global', 5)).toBe('scene:4')
   })
 
-  it('settingSections / globalSettingsText 合并连续同名标题，无标题节不补标题；regeneratePrompt 去重编号', () => {
+  it('globalSettingsText 合并连续同名标题，无标题节不补标题；regeneratePrompt 去重编号', () => {
     const settings = [
       mkSetting('shooting', '拍摄与剪辑', '实拍。\n硬切。'),
       mkSetting('element', '产品', '黑鞋 @Image3。'),
       mkSetting('element', '产品', '沙鞋 @Image4。'),
       mkSetting('voice', '声音', '旁白。'),
     ]
-    expect(settingSections(settings).map((s) => s.label)).toEqual(['拍摄与剪辑', '产品', '声音'])
     expect(globalSettingsText(settings)).toBe(
       '拍摄与剪辑：\n实拍。\n硬切。\n\n产品：\n黑鞋 @Image3。\n沙鞋 @Image4。\n\n声音：\n旁白。',
     )

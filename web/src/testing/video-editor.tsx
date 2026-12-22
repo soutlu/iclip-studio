@@ -146,31 +146,6 @@ export const captureVideoEdits = (
   return submitted
 }
 
-export const videoFile = () => new HttpResponse(new Uint8Array([1, 2, 3]))
-export const downloaded = (jobId: string) => ({ jobId, name: 'video.downloaded' })
-export const watchDownloads = (respond: () => Response | Promise<Response> = videoFile) => {
-  const calls: unknown[] = []
-  server.use(
-    http.get('https://example.com/:file', ({ request }) => {
-      calls.push(request.url)
-      return respond()
-    }),
-    http.post('*/api/tracking/events', async ({ request }) => {
-      calls.push(await request.json())
-      return new HttpResponse(null, { status: 204 })
-    }),
-  )
-  vi.stubGlobal(
-    'URL',
-    class extends URL {
-      static override createObjectURL = () => 'blob:http://localhost/video'
-      static override revokeObjectURL() {}
-    },
-  )
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-  return calls
-}
-
 export const storeWholeEdit = () =>
   window.localStorage.setItem(
     draftStorageKey(FIX.conversation, FIX.rootId),
@@ -190,10 +165,10 @@ export const storeWholeEdit = () =>
     }),
   )
 
-export const mockRect = (width: number, height = 200) =>
+export const mockRect = (width: number) =>
   vi
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-    .mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width, height }))
+    .mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width, height: 200 }))
 
 export const ui = {
   timeline: () => screen.findByRole('region', { name: '视频编辑时间线' }),

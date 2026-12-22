@@ -480,7 +480,6 @@ def snapshot_metrics(metrics: Mapping[str, float]) -> dict[str, float]:
 
 
 __all__ = [
-    "BUFFER_API_URL",
     "BUFFER_UPLOAD_URL",
     "NO_ANSWER",
     "POST_MISSING",

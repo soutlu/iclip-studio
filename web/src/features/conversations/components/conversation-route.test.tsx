@@ -535,5 +535,5 @@ describe('ConversationRoute', () => {
     release()
     await waitFor(() => expect(readDone).toBe(true))
     expect(screen.getByRole('heading', { name: '重连后最新名' })).toBeVisible()
-  }, 10_000)
+  })
 })

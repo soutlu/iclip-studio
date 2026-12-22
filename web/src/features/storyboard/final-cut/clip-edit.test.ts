@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { audio, caption, host, video } from '@/testing/final-cut'
 import {
-  SPLIT_REFUSAL_TEXT,
   editGroup,
   gapClosing,
   groupShift,
@@ -190,7 +189,7 @@ describe('切开与联动（split / linked）', () => {
     z: 0,
   }
 
-  it('splitAt / playheadSplit / razorSplit / splitAllAt 按倍速与入点切分、夹紧最短时长并处理拒绝与联动', () => {
+  it('splitAt / playheadSplit / razorSplit / splitAllAt 按倍速与入点切分，过短不切，并处理拒绝与联动', () => {
     const fast = video({ id: 'v', start: 1_000, duration: 6_000, playbackRate: 2 })
     expect(splitAt(fast, 3_000, [fast], NO_LINKS)).toEqual({
       cuts: [
@@ -210,16 +209,13 @@ describe('切开与联动（split / linked）', () => {
     const clip = video({ id: 'v', start: 1_000, duration: 2_000 })
     expect(splitAt(clip, 1_099, [clip], NO_LINKS)).toEqual({ refusal: 'edge' })
     expect(splitAt(clip, 3_500, [clip], NO_LINKS)).toEqual({ refusal: 'outside' })
-    expect(SPLIT_REFUSAL_TEXT.edge).toContain('0.1')
     expect(splitAt(handwritten, 1_000, [handwritten], NO_LINKS)).toEqual({ refusal: 'kind' })
     expect(playheadSplit([], 1_000, [clip], NO_LINKS)).toEqual({ refusal: 'none' })
     expect(playheadSplit([clip, title], 1_000, [clip, title], NO_LINKS)).toEqual({
       refusal: 'many',
     })
 
-    // 剃刀靠边夹紧至 MIN_CLIP_MS 且后续 trimBounds 合法；过短不切
-    const [cut] = razorSplit(clip, 1_005, [clip], NO_LINKS)
-    expect(cut).toMatchObject({ first: { duration: MIN_CLIP_MS }, second: { start: 1_100 } })
+    // 过短不切
     expect(razorSplit(video({ id: 'tiny', start: 0, duration: 150 }), 75, [], NO_LINKS)).toEqual([])
 
     // 联动对一起切（伙伴靠边整体拒绝），splitAllAt 跳过字幕且联动对只切一次

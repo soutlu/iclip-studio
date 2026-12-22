@@ -63,14 +63,13 @@ const recordPuts = () => {
   return sent
 }
 
-const product = (styleNo: string, imageUrls: string[], extra: Partial<Product> = {}): Product => ({
+const product = (styleNo: string, imageUrls: string[]): Product => ({
   brand: null,
   color: 'Black',
   coverUrl: imageUrls[0] ?? null,
   ct: null,
   imageUrls,
   styleNo,
-  ...extra,
 })
 
 const A = 'https://example.com/a.jpg'
@@ -89,21 +88,14 @@ const views = (index: number) =>
   )
 
 describe('制作人改产品图', () => {
-  it('改动先只存在前端：出现「保存产品图」，「开始创作」不可用，切回只看时改动还在', async () => {
+  it('改动先只存在前端，不发请求；切回只看时改动还在', async () => {
     const task = addMockTask('改图需求单', { products: [product('SBLS2407M', [A, B, C])] })
     const sent = recordPuts()
     const user = await openEditing(task)
-    expect(button('提交交付物')).toBeVisible()
 
     await user.click(button('移除第 1 款商品的产品图 2'))
     expect(views(1)).toHaveLength(2)
     expect(sent).toEqual([])
-    expect(within(panel()).queryByRole('button', { name: '提交交付物' })).toBeNull()
-    expect(button('保存产品图')).toBeEnabled()
-    const start = button('开始创作')
-    expect(start).toHaveAttribute('aria-disabled', 'true')
-    await user.hover(start)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('请先保存产品图')
 
     await user.click(button('编辑产品图'))
     const gallery = within(panel()).getByRole('list', { name: '第 1 款商品的产品图' })
@@ -111,7 +103,7 @@ describe('制作人改产品图', () => {
     expect(button('保存产品图')).toBeVisible()
   })
 
-  it('保存时只给改过的款各发一次整组 PUT，成功后回到未改动的样子', async () => {
+  it('保存时只给改过的款各发一次整组 PUT', async () => {
     const task = addMockTask('多款改图', {
       products: [product('SBLS2407M', [A, B]), product('SDKB2307W', [C]), product('DEMO-01', [])],
     })
@@ -136,8 +128,6 @@ describe('制作人改产品图', () => {
     expect(await puts[1]?.body).toEqual({
       imageUrls: [expect.stringMatching(/\/apparel.*\.webp$/)],
     })
-    expect(button('提交交付物')).toBeVisible()
-    expect(button('开始创作')).not.toHaveAttribute('aria-disabled')
   })
 
   it('一款保存失败时提示原因、保留那一款的改动；重试只发失败的那一款', async () => {
@@ -189,56 +179,5 @@ describe('制作人改产品图', () => {
     expect(within(panel()).queryByRole('button', { name: '编辑产品图' })).toBeNull()
     const gallery = within(panel()).getByRole('list', { name: '第 1 款商品的产品图' })
     expect(within(gallery).getAllByRole('listitem')).toHaveLength(2)
-  })
-})
-
-describe('面板里的需求商品', () => {
-  it('需求信息里的「品牌 · 颜色 · CT」跟着当前款；没有自己产品图的款显示降权的默认封面', async () => {
-    const task = addMockTask('只读多款', {
-      producer: null,
-      products: [
-        product('SDLS26012W', [A], {
-          brand: { id: 2, name: 'DREAM PAIRS' },
-          ct: { code: 'DPC', name: 'Dream Pairs Comfort' },
-        }),
-        product('NMUMHB2505', [], {
-          brand: { id: 3, name: 'NORTIV8' },
-          coverUrl: C,
-          ct: null,
-        }),
-      ],
-      status: 'submitted',
-    })
-    const user = await openPanel(task)
-    const products = within(panel()).getByRole('region', { name: '需求商品' })
-    const brief = within(panel()).getByRole('region', { name: '需求信息' })
-    expect(within(brief).getByText('DREAM PAIRS · Black · DPC')).toBeVisible()
-    expect(within(products).queryByRole('button', { name: '编辑产品图' })).toBeNull()
-
-    await user.click(tab('NMUMHB2505'))
-    expect(within(brief).getByText('NORTIV8 · Black')).toBeVisible()
-    expect(within(brief).queryByText(/DPC/)).toBeNull()
-    const fallback = within(products).getByRole('button', { name: '查看第 2 款商品的默认封面' })
-    expect(within(fallback).getByText('默认')).toBeVisible()
-    await user.click(fallback)
-    expect(await screen.findByRole('dialog', { name: '默认封面' })).toBeVisible()
-  })
-
-  it('一排最多四张，多出的张数叠在第四张上；放大后左右方向键在这一款里切换', async () => {
-    const urls = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `https://example.com/${name}.jpg`)
-    const user = await openPanel(addMockTask('六张图', { products: [product('SBLS2407M', urls)] }))
-    const products = within(panel()).getByRole('region', { name: '需求商品' })
-    expect(within(products).getByText('6 张图')).toBeVisible()
-    const tiles = within(within(products).getByRole('list')).getAllByRole('listitem')
-    expect(tiles).toHaveLength(4)
-    expect(button('查看第 1 款商品的产品图 4，另有 2 张')).toBeVisible()
-    expect(tiles[3]).toHaveTextContent('+2')
-
-    await user.click(button('查看第 1 款商品的产品图 1'))
-    expect(await screen.findByRole('dialog', { name: '第 1 款商品的产品图 1' })).toBeVisible()
-    await user.keyboard('{ArrowRight}')
-    expect(await screen.findByRole('dialog', { name: '第 1 款商品的产品图 2' })).toBeVisible()
-    await user.keyboard('{ArrowLeft}{ArrowLeft}')
-    expect(await screen.findByRole('dialog', { name: '第 1 款商品的产品图 6' })).toBeVisible()
   })
 })

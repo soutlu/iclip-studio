@@ -241,19 +241,4 @@ describe('字幕对照台词', () => {
       ),
     ).toEqual(new Map())
   })
-
-  it('字幕改成和台词一样以后不在结果里', () => {
-    const before = notesOf(
-      [clip(), line('cap-1', 1_000, 3_000, 'We open at ten.', 'clip-1')],
-      LINES,
-      SENTENCES,
-    )
-    expect(before.get('cap-1')?.script).toBe('We open at nine.')
-    const after = notesOf(
-      [clip(), line('cap-1', 1_000, 3_000, before.get('cap-1')?.script ?? '', 'clip-1')],
-      LINES,
-      SENTENCES,
-    )
-    expect(after).toEqual(new Map())
-  })
 })

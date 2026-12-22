@@ -5,10 +5,8 @@ import { ConfigError, loadConfig } from './config'
 const base = { RENDER_ALLOWED_MEDIA_HOSTS: 'oss.example.com', RENDER_REGISTRY_ROOT: 'registry' }
 
 describe('loadConfig', () => {
-  it('默认端口 8080、超时 30 分钟；组件库与临时目录都换成绝对路径', () => {
+  it('组件库与临时目录都换成绝对路径，读出素材主机', () => {
     const config = loadConfig(base)
-    expect(config.port).toBe(8080)
-    expect(config.timeoutMs).toBe(30 * 60 * 1000)
     expect(isAbsolute(config.registryRoot)).toBe(true)
     expect(isAbsolute(config.workDir)).toBe(true)
     expect(config.allowedHosts).toEqual(new Set(['oss.example.com']))

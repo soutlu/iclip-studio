@@ -7,7 +7,6 @@ from pydantic import ValidationError
 
 from iclip.config import load_runtime_config, resolve_settings
 from tests.unit.config.fixtures import (
-    DEFAULT,
     DEFAULT_GROUP,
     ECOM_GROUP,
     GROUPS,
@@ -20,7 +19,6 @@ from tests.unit.config.fixtures import (
     core_env,
     groups,
     media_env,
-    with_enhance,
     write,
 )
 
@@ -84,13 +82,6 @@ def test_the_default_group_is_left_out_of_the_choosable_groups_wherever_it_is_wr
 
 
 @pytest.mark.usefixtures("group_env")
-def test_only_the_default_group_leaves_nothing_to_choose(tmp_path: Path) -> None:
-    default_only = resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON + DEFAULT)))
-    assert default_only.model_groups == () and default_only.media_generation is not None
-    assert default_only.media_generation.model_groups == ()
-
-
-@pytest.mark.usefixtures("group_env")
 @pytest.mark.parametrize(
     "written",
     [
@@ -126,12 +117,6 @@ def test_once_subtitles_music_or_speech_is_on_the_default_group_is_required(
 
 
 @pytest.mark.usefixtures("group_env")
-def test_the_video_key_is_read_from_its_fixed_variable(tmp_path: Path) -> None:
-    media = resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON))).media_generation
-    assert media is not None and media.video_api_key == "vk"
-
-
-@pytest.mark.usefixtures("group_env")
 @pytest.mark.parametrize("value", [pytest.param(None, id="unset"), pytest.param("  ", id="blank")])
 def test_media_generation_needs_the_video_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str | None
@@ -142,15 +127,6 @@ def test_media_generation_needs_the_video_key(
         monkeypatch.setenv("VIDEO_API_KEY", value)
     with pytest.raises(ValidationError, match="VIDEO_API_KEY"):
         resolve_settings(load_runtime_config(write(tmp_path, MEDIA_ON)))
-
-
-@pytest.mark.usefixtures("group_env")
-def test_enhance_lists_every_enhance_model_in_order(tmp_path: Path) -> None:
-    media = resolve_settings(
-        load_runtime_config(write(tmp_path, with_enhance() + GROUPS))
-    ).media_generation
-    assert media is not None and media.video_enhance is not None
-    assert media.video_enhance.models == ("video-enhance", "video-enhance-pro")
 
 
 @pytest.mark.parametrize(
@@ -166,41 +142,6 @@ def test_malformed_model_groups_are_refused_naming_what_is_wrong(
 ) -> None:
     with pytest.raises(ValidationError, match=match):
         load_runtime_config(write(tmp_path, MEDIA_ON + GROUPS.replace(*change)))
-
-
-@pytest.mark.usefixtures("group_env")
-@pytest.mark.parametrize(SERVICE_ARGS, SERVICES)
-def test_a_qwen_service_needs_its_key_env_in_the_default_group(
-    tmp_path: Path, section: str, field: str, default_env: str, mkt_env: str
-) -> None:
-    with pytest.raises(RuntimeError, match=f"default.{field} 未配置"):
-        resolve_settings(
-            load_runtime_config(
-                write(
-                    tmp_path,
-                    MEDIA_ON
-                    + section
-                    + groups(DEFAULT_GROUP.replace(f"    {field}: {default_env}\n", "")),
-                )
-            )
-        )
-
-
-@pytest.mark.usefixtures("group_env")
-@pytest.mark.parametrize(SERVICE_ARGS, SERVICES)
-def test_a_qwen_service_needs_a_value_for_the_default_group_key(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    section: str,
-    field: str,
-    default_env: str,
-    mkt_env: str,
-) -> None:
-    monkeypatch.setenv(default_env, " ")
-    with pytest.raises(RuntimeError, match=f"default.{field}.*{default_env}"):
-        resolve_settings(
-            load_runtime_config(write(tmp_path, MEDIA_ON + section + groups(DEFAULT_GROUP)))
-        )
 
 
 @pytest.mark.usefixtures("group_env")

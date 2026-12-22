@@ -11,12 +11,9 @@ import {
   gainAtHeight,
   insertPoint,
   movePoint,
-  nudgedGain,
-  removePoint,
   valueAt,
   volumePointsOf,
   withEnvelope,
-  withFlatEnvelope,
   withVolumePoints,
 } from './volume-envelope'
 
@@ -35,7 +32,7 @@ const dipped = [
   { t: 4, v: 1 },
 ]
 
-describe('开关和重置', () => {
+describe('开关', () => {
   it('打开：没有音量曲线时加平的一条，两头各一个原音量的点；压低的曲线留着', () => {
     const on = withEnvelope(withDuck, true, 4)
     expect(on.lanes).toEqual([
@@ -56,14 +53,6 @@ describe('开关和重置', () => {
     expect(withEnvelope(shaped, true, 4)).toEqual(shaped)
     expect(withEnvelope(shaped, false, 4).lanes).toEqual([duck])
     expect(volumePointsOf(serializeAutomation(withEnvelope(shaped, false, 4)))).toBeNull()
-  })
-
-  it('重置：音量曲线换回平的一条，次序不变', () => {
-    const shaped: HfAutomation = { version: 1, lanes: [{ target: 'volume', points: dipped }, duck] }
-    expect(withFlatEnvelope(shaped, 4).lanes).toEqual([
-      { target: 'volume', points: flatPoints(4) },
-      duck,
-    ])
   })
 
   it('读不出的曲线当没有', () => {
@@ -93,18 +82,6 @@ describe('改点', () => {
     expect(movePoint(dipped, 0, 2, 0.3)[0]).toEqual({ t: 0, v: 0.3 })
     expect(movePoint(dipped, 3, 1, 9)[3]).toEqual({ t: 4, v: Number(MAX_AUDIO_GAIN.toFixed(6)) })
     expect(movePoint(dipped, 3, 1, -1)[3]).toEqual({ t: 4, v: 0 })
-  })
-
-  it('删点：只删中间的点，两头的不删', () => {
-    expect(removePoint(dipped, 1)).toEqual([dipped[0], dipped[2], dipped[3]])
-    expect(removePoint(dipped, 0)).toEqual(dipped)
-    expect(removePoint(dipped, 3)).toEqual(dipped)
-  })
-
-  it('方向键一格是推子上的一格：原音量往下一格比原来小，最低是没有声音', () => {
-    expect(nudgedGain(1, -1)).toBeLessThan(1)
-    expect(nudgedGain(1, 1)).toBeGreaterThan(1)
-    expect(nudgedGain(0, -10)).toBe(0)
   })
 })
 

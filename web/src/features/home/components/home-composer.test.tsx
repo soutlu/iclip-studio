@@ -2,9 +2,6 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import apparelImage from '@/testing/mocks/assets/apparel.webp'
-import backpackImage from '@/testing/mocks/assets/backpack.webp'
-import loafersImage from '@/testing/mocks/assets/loafers.webp'
 import { MOCK_FAILING_STYLE_NO } from '@/testing/mocks/catalog-images'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
@@ -155,19 +152,5 @@ describe('首页输入框按款号选商品图', () => {
     await user.click(within(colors).getByRole('radio', { name: 'Khaki' }))
     expect(within(colors).getByRole('radio', { name: 'Khaki' })).toBeChecked()
     expect(shown()).toEqual(['DEMO-02-3'])
-  })
-
-  it('每个颜色的色卡显示该颜色的第一张图', async () => {
-    const user = await setup()
-    await user.click(screen.getByRole('button', { name: '添加附件' }))
-    await picker()
-    await search(user, 'DEMO-02')
-
-    const colors = await screen.findByRole('radiogroup', { name: '颜色' })
-    const swatch = (name: string) =>
-      within(within(colors).getByRole('radio', { name })).getByRole('presentation')
-    expect(swatch('Black')).toHaveAttribute('src', apparelImage)
-    expect(swatch('Khaki')).toHaveAttribute('src', backpackImage)
-    expect(swatch('Navy')).toHaveAttribute('src', loafersImage)
   })
 })

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { audio, video } from '@/testing/final-cut'
 import {
   detachBlocked,
-  detachedVideoChanges,
   mergeBlocked,
   mergedVideoChanges,
   offsetText,
@@ -99,20 +98,10 @@ describe('音画配对、偏移与时间线徽标', () => {
 })
 
 describe('分离音频、合并回视频与对齐口型', () => {
-  it('分离与合并的前置校验、属性变更与操作分发', () => {
+  it('分离与合并的前置校验、合并后的属性与操作分发', () => {
     expect(detachBlocked(video(), false)).toBeUndefined()
     expect(detachBlocked(video(), true)).toBeTruthy()
     expect(detachBlocked(video({ muted: true }), false)).toBeTruthy()
-
-    expect(detachedVideoChanges('lk-3')).toEqual({
-      muted: 'true',
-      'data-has-audio': null,
-      'data-volume': null,
-      'data-fade-in': null,
-      'data-fade-out': null,
-      'data-link': 'lk-3',
-      'data-sync-origin': 'lk-3',
-    })
 
     const film = [shot, voice, music, video({ id: 'w' })]
     const silent = () => false

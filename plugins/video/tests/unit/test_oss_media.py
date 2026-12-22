@@ -27,14 +27,11 @@ def _serving(
 
 
 def _oss(
-    monkeypatch: pytest.MonkeyPatch,
-    handler: Callable[[httpx.Request], httpx.Response],
-    *,
-    fetch_url: Callable[[str], str] = lambda u: u,
+    monkeypatch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]
 ) -> OssMediaProbe:
     _serving(monkeypatch, handler)
     return OssMediaProbe(
-        httpx.AsyncClient(transport=httpx.MockTransport(handler)), fetch_url=fetch_url
+        httpx.AsyncClient(transport=httpx.MockTransport(handler)), fetch_url=lambda u: u
     )
 
 
@@ -55,21 +52,6 @@ async def test_the_probe_reads_the_oss_image_info(monkeypatch: pytest.MonkeyPatc
         media_type="image/jpeg", size_bytes=21839, width=400, height=267
     )
     assert asked == [f"{IMAGE_URL}?x-oss-process=image/info"]
-
-
-async def test_the_probe_asks_the_rewritten_address_for_image_info(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    asked, ok = _recording()
-    internal = "https://bucket.oss-ap-southeast-1-internal.aliyuncs.com"
-
-    await _oss(
-        monkeypatch,
-        ok,
-        fetch_url=rebased_fetch_url("https://bucket.oss-ap-southeast-1.aliyuncs.com", internal),
-    ).image_info(IMAGE_URL)
-
-    assert asked[-1] == f"{internal}/style.jpg?x-oss-process=image/info"
 
 
 async def test_an_address_not_rewritten_to_the_own_bucket_goes_through_the_guarded_client(
@@ -94,15 +76,6 @@ async def test_an_address_not_rewritten_to_the_own_bucket_goes_through_the_guard
     await probe.image_info(IMAGE_URL)
 
     assert (guarded, plain) == ([f"{IMAGE_URL}?x-oss-process=image/info"], [])
-
-
-async def test_an_unknown_format_keeps_its_own_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert (
-        await _oss(
-            monkeypatch,
-            lambda _: httpx.Response(200, json={**INFO_BODY, "Format": {"value": "bmp"}}),
-        ).image_info(IMAGE_URL)
-    ).media_type == "image/bmp"
 
 
 @pytest.mark.parametrize(

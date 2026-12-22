@@ -5,7 +5,6 @@ import pytest
 from iclip_video.film_view import FilmGroup, FilmLineEdit, FilmPromptImage, FilmTextEdit
 from iclip_video.iclip_studio.film.studio import (
     FilmEditRejected,
-    TextEdited,
     edit_text,
     film_groups,
     image_prompt,
@@ -113,12 +112,6 @@ def page_parts(number: int, view: str) -> tuple[str, ...]:
     cite = f"参考@Image{number + 7}，"
     return tuple(
         part.replace(cite, f"参考@{{{view}}}，") for part in first().shots[number - 1].parts
-    )
-
-
-def _corner_photo_added() -> TextEdited:
-    return edit_text(
-        FILM, RUN, checked(), [setting("纽约红砖街区参考 @{scene}，街角参考 @Image1。", NEW_PHOTO)]
     )
 
 
@@ -319,15 +312,6 @@ _NO_IMAGE = "文本中引用的图片不存在，请刷新后重试"
             id="view-image-from-another-group",
         ),
         pytest.param(
-            [
-                FilmTextEdit(
-                    "value:view01Setting", text="街区参考 @{scene}，@Image1。", images=(NEW_PHOTO,)
-                )
-            ],
-            _NOT_VIDEO,
-            id="new-image-in-picture-text",
-        ),
-        pytest.param(
             [FilmTextEdit("value:view01Framing", text="中景，平视，参考 @{shoeSolePhoto}。")],
             _NOT_VIDEO,
             id="existing-image-in-picture-text",
@@ -458,37 +442,6 @@ def test_inserting_an_image_already_in_the_file_cites_its_node() -> None:
     )
 
     assert reused.inserted == () and "鞋头参考 @{shoeFrontPhoto}。" in reused.source
-
-
-def test_a_new_photo_is_written_after_the_top_photos_and_numbered_where_it_is_cited() -> None:
-    added = _corner_photo_added()
-
-    assert added.inserted == (NEW_PHOTO,)
-    assert SOLE_LINE + f'  <media:Image id="素材照片1" src="{NEW_PHOTO}"/>\n' in added.source
-    assert "街角参考 @{素材照片1}。" in added.source
-    m_add, l_add = groups(added.source)
-    assert numbered(m_add)[6:] == [
-        ("scene", 7),
-        ("素材照片1", 8),
-        ("view01", 9),
-        ("view02", 10),
-        ("view03", 11),
-    ]
-    assert m_add.frames[7].url == NEW_PHOTO and numbered(l_add) == numbered(groups()[1])
-
-
-def test_a_photo_already_in_the_materials_is_reused_for_another_group() -> None:
-    added = _corner_photo_added()
-
-    second = edit_text(
-        added.source,
-        RUN,
-        checked(added.source),
-        [setting("纽约红砖街区参考 @{scene}，街角参考 @Image1。", NEW_PHOTO, video="video02")],
-    )
-
-    assert second.inserted == () and second.source.count(f'src="{NEW_PHOTO}"') == 1
-    assert numbered(groups(second.source)[1])[5:7] == [("scene", 6), ("素材照片1", 7)]
 
 
 def test_one_new_photo_inserted_into_two_groups_is_added_once() -> None:

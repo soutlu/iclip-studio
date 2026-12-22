@@ -40,13 +40,6 @@ ops: {log_level: INFO}
 RUNTIME_KEY = "runtime-app-key-for-config-tests-0123"
 INTERNAL_TOKEN = "runtime-internal-token-for-config-0123"
 
-SSO = """
-sso:
-  app_name: iclip
-  base_url: https://sso.example.test
-  redirect_url: https://app.example.test/auth/sso/landing
-"""
-
 OBJECT_STORE = """
 object_store:
   bucket: iclip
@@ -141,7 +134,7 @@ def media_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(name, value)
 
 
-def with_enhance(enhance: str = ENHANCE) -> str:
+def with_enhance(enhance: str) -> str:
     return MEDIA_ON.replace(
         "allowed_models: [seedance, seedance-other]",
         "allowed_models: [seedance, seedance-other]" + enhance,

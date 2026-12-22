@@ -43,10 +43,6 @@ _MOVED_TO_RUNTIME: Final[Mapping[str, str]] = {
     "conversations": "compaction（原 conversations.compaction）",
 }
 
-_RETIRED_SECTIONS: Final[Mapping[str, str]] = {
-    "video": "视频理解已由运行时固定注册，模型固化在代码中，凭证复用管理后台的火山方舟供应商",
-}
-
 
 class ConfigSection(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -431,9 +427,6 @@ class RuntimeConfig(BaseSettings):
                     f"{name} 配置段已迁移至运行时配置文件（configs/runtime.yaml 的 {moved_to}），"
                     "请将其从后端配置文件中移除"
                 )
-        for name, why in _RETIRED_SECTIONS.items():
-            if name in sections:
-                raise ValueError(f"{name} 配置段已废弃（{why}），请将其从后端配置文件中移除")
         shot_video = sections.get("shot_video")
         if isinstance(shot_video, Mapping) and shot_video:
             raise ValueError(

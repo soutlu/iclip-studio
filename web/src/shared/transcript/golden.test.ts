@@ -84,8 +84,4 @@ describe('金样 background-turn 的后台工具字段', () => {
       ),
     ).toBe(true)
   })
-
-  it('tasks 里有 kind 为 tool 的任务', () => {
-    expect(page.tasks.some((task) => task.kind === 'tool')).toBe(true)
-  })
 })

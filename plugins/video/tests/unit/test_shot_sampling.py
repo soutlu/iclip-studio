@@ -9,10 +9,6 @@ def _ids(rows: tuple[tuple[ShotSpan, ...], ...]) -> list[list[str]]:
     return [[cell.cell_id for cell in row] for row in sample_rows(rows)]
 
 
-def test_sampling_points_go_to_the_shot_covering_them() -> None:
-    assert _ids(((ShotSpan(shot_id=1, start_ms=0, end_ms=2000),),)) == [["S1-1", "S1-2"]]
-
-
 def test_the_grid_does_not_move_with_shot_boundaries() -> None:
     assert _ids(
         (

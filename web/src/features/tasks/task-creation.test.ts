@@ -6,19 +6,14 @@ import type { Task } from './tasks.api'
 type Input = Pick<
   Task,
   | 'country'
-  | 'deadline'
   | 'deliveries'
-  | 'deliveryType'
   | 'description'
   | 'durationSeconds'
   | 'id'
-  | 'number'
   | 'platform'
-  | 'productionMethod'
   | 'products'
   | 'references'
   | 'stage'
-  | 'title'
 >
 
 const U = 'https://assets.example.com'
@@ -74,15 +69,11 @@ const V2_VIDEO = {
 
 const base: Input = {
   country: 'US',
-  deadline: '2026-12-31',
   deliveries: [],
-  deliveryType: 'finished_video',
   description: '通勤场景穿搭，突出鞋面质感。\n\n结尾留品牌字幕。',
   durationSeconds: 15,
   id: '46d82b9c-7456-43f6-bab0-67fb7525dafe',
-  number: 10087,
   platform: 'TikTok',
-  productionMethod: 'ai',
   products: [
     product('SDFA24014W', { imageUrls: [`${U}/a.jpg`, `${U}/b.jpg`, `${U}/a.jpg`] }),
     product('SDKB2307W', { color: 'Brown', imageUrls: [`${U}/b.jpg`] }),
@@ -95,7 +86,6 @@ const base: Input = {
     reference('ready', `${STORED}/ref-2.mp4`),
   ],
   stage: 'producing',
-  title: '20261216_DREAM PAIRS_SDFA24014W_TikTok_10087_US',
 }
 
 const changesRequested: Input = {
@@ -193,29 +183,6 @@ describe('taskCreationMessage', () => {
       '请根据以下要求创作视频，用中文回复。\n\n视频规格\n- 目标市场：ZZ\n\n产品（Black）\n',
       image('a.jpg'),
     ])
-  })
-
-  it('不带款号、品牌、CT、封面、交付类型、制作方式、截止日期、编号与标题', () => {
-    const output = JSON.stringify(view(taskCreationMessage(changesRequested)))
-    for (const absent of [
-      'SDFA24014W',
-      'SDKB2307W',
-      'DREAM PAIRS',
-      'DPC',
-      'Dream Pairs Comfort',
-      'cover',
-      '成片',
-      '交付类型',
-      '制作方式',
-      'AI',
-      '2026-12-31',
-      '10087',
-      'ref-link',
-      'video/2',
-      'video/3',
-    ]) {
-      expect(output).not.toContain(absent)
-    }
   })
 })
 

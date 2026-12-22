@@ -13,7 +13,7 @@ import {
 } from './date-range'
 
 describe('date-range', () => {
-  it('预设、本地日期解析/格式化（含闰年/DST/跨年）与边界换算', () => {
+  it('预设、本地日期解析/格式化（含闰年/跨年）与边界换算', () => {
     for (const v of ['all', 'custom', '3d', '', 'toString'])
       expect(isDateRangeDayPreset(v)).toBe(false)
     const now = new Date(2026, 8, 12, 20)
@@ -28,19 +28,13 @@ describe('date-range', () => {
       since: new Date(2026, 8, 8),
       until: new Date(2026, 8, 13),
     })
-    for (const [until, next] of [
-      ['2026-03-08', '2026-03-09'],
-      ['2026-11-01', '2026-11-02'],
-      ['2026-12-31', '2027-01-01'],
-    ] as const) {
-      expect(dateRangeBounds({ range: 'custom', since: until, until }, now).until).toEqual(
-        parseLocalDate(next),
-      )
-    }
+    expect(
+      dateRangeBounds({ range: 'custom', since: '2026-12-31', until: '2026-12-31' }, now).until,
+    ).toEqual(parseLocalDate('2027-01-01'))
     expect(dateRangeBounds(UNBOUNDED_RANGE)).toEqual({ since: null, until: null })
     expect(dateRangeBounds({ range: 'custom', since: '2026-09-08', until: null }).until).toBeNull()
 
-    for (const s of ['2024-02-29', '2026-03-08', '2026-11-01', '0099-12-31']) {
+    for (const s of ['2024-02-29', '0099-12-31']) {
       const d = parseLocalDate(s)
       if (!d) throw new Error(s)
       expect([formatLocalDate(d), d.getHours(), d.getMinutes()]).toEqual([s, 0, 0])

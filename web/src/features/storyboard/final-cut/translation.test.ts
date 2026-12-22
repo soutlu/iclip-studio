@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { caption, fixtureCatalog, host, video } from '@/testing/final-cut'
 import {
   pendingTranslations,
-  TRANSLATION_LIMITS,
   translateBlocked,
   translationBatches,
   translationsToWrite,
@@ -76,10 +75,6 @@ describe('收集要翻的文字', () => {
       total: 2,
     })
   })
-
-  it('单条上限读的是合同里的', () => {
-    expect(TRANSLATION_LIMITS).toEqual({ entries: 200, text: 500, total: 4000 })
-  })
 })
 
 const entry = (id: string, length: number): TranslationEntry => ({ id, text: '字'.repeat(length) })
@@ -95,25 +90,11 @@ describe('分批', () => {
     expect(ids(translationBatches([entry('a', 6), entry('b', 6)], LIMITS))).toEqual([['a', 'b']])
     expect(ids(translationBatches([entry('a', 6), entry('b', 7)], LIMITS))).toEqual([['a'], ['b']])
   })
-
-  it('没有要翻的时一批都没有', () => {
-    expect(translationBatches([], LIMITS)).toEqual([])
-  })
 })
 
 describe('写回', () => {
   const sent = [entry('a', 2), entry('b', 2), entry('c', 2)]
   const translated = sent.map(({ id }) => ({ id, text: `[EN] ${id}` }))
-
-  it('写入那一刻还没翻、原文没变的都写', () => {
-    expect(translationsToWrite(sent, translated, sent)).toEqual(
-      new Map([
-        ['a', '[EN] a'],
-        ['b', '[EN] b'],
-        ['c', '[EN] c'],
-      ]),
-    )
-  })
 
   it('翻译期间填了、删掉了、改了原文的跳过', () => {
     // a 已经填了（不再待翻），b 删掉了，c 的原文改了

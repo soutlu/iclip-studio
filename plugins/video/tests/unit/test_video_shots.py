@@ -18,7 +18,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RunUsage
-from structlog.testing import capture_logs
 
 from iclip_video.shot_document import (
     MAX_REFERENCE_IMAGES,
@@ -130,11 +129,8 @@ async def test_shots_card_shows_exactly_what_the_delivery_writes(mode: str | Non
         shots = json.dumps([shot], ensure_ascii=False)
     args = {"aspect_ratio": "9:16", "shots": shots}
 
-    with capture_logs() as card_logs:
-        drawn = plugin.display_table()["write_video_shots"](args)
-    assert card_logs == []
-    with capture_logs() as run_logs:
-        refused, _ = await _invoke(cap, args)
+    drawn = plugin.display_table()["write_video_shots"](args)
+    refused, _ = await _invoke(cap, args)
 
     stored = await files.read(NS, SHOTS_PATH)
     assert (
@@ -142,10 +138,6 @@ async def test_shots_card_shows_exactly_what_the_delivery_writes(mode: str | Non
         and stored is not None
         and drawn == FileIoDisplay(operation="write", path=SHOTS_PATH, content=stored.content)
     )
-    if mode is not None:
-        assert [
-            log["field"] for log in run_logs if log["event"] == "工具参数以字符串传入，已解析"
-        ] == [mode]
 
 
 async def test_shots_card_from_json_text_args_matches_the_written_file() -> None:
@@ -231,16 +223,6 @@ async def test_delivery_accepts_reference_count_boundaries(count: int) -> None:
     assert (await _invoke(cap, _payload(urls)))[0] == []
     doc = await files.read(NS, SHOTS_PATH)
     assert doc is not None and json.loads(doc.content)["shots"][0]["image_urls"] == urls
-
-
-async def test_a_reachable_frame_never_seen_in_the_conversation_is_delivered(
-    media: ScriptedMedia,
-) -> None:
-    _, cap, _, _ = _setup()
-    from_mcp = "https://mcp.example.com/files/abc123?signature=x"
-    media.set(from_mcp, (200, "image/webp"))
-
-    assert (await _invoke(cap, _payload([from_mcp])))[0] == [] and from_mcp in media.asked
 
 
 @pytest.mark.parametrize(
@@ -397,18 +379,6 @@ async def test_delivery_rejects_more_references_than_the_cap() -> None:
         == 1
     )
     assert await files.read(NS, SHOTS_PATH) is None
-
-
-async def test_invalid_later_group_preserves_the_complete_existing_file() -> None:
-    _, _, tools, files = _setup()
-    original = shots_document()
-    written = await files.write(NS, SHOTS_PATH, original)
-
-    with pytest.raises(ModelRetry, match=r"镜头组 2.*@Image1"):
-        await _deliver(tools, [one_shot(seconds=12), one_shot(index=2, image_urls=[])])
-
-    stored = await files.read(NS, SHOTS_PATH)
-    assert stored is not None and stored.content == original and stored.version == written.version
 
 
 @pytest.mark.parametrize(

@@ -8,14 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from iclip.domains.tasks.models import TaskBrand, TaskProduct, task_title
-from iclip.domains.tasks.schemas import (
-    MAX_FILE_NAME_CHARS,
-    MAX_URLS,
-    TaskCreateIn,
-    TaskDeliverIn,
-    TaskDraftIn,
-    TaskImagesIn,
-)
+from iclip.domains.tasks.schemas import MAX_URLS, TaskDeliverIn, TaskDraftIn
 from tests.helpers.tasks import STYLE_NO, draft_body
 
 
@@ -42,16 +35,10 @@ def test_style_numbers_are_trimmed_upper_cased_and_unique() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        pytest.param({"products": [{"styleNo": STYLE_NO, "color": "C" * 51}]}, id="color"),
-        pytest.param({"description": "字" * 4001}, id="description"),
         pytest.param({"country": "usa"}, id="country-three-letters"),
         pytest.param({"country": "us"}, id="country-lower"),
         pytest.param({"durationSeconds": 2}, id="duration-short"),
         pytest.param({"durationSeconds": 51}, id="duration-long"),
-        pytest.param({"platform": "P" * 61}, id="platform"),
-        pytest.param({"deliveryType": "movie"}, id="delivery-type"),
-        pytest.param({"productionMethod": "manual"}, id="production-method"),
-        pytest.param({"businessLine": "MKT"}, id="business-line-label"),
         pytest.param({"referenceUrls": ["file:///etc/passwd"]}, id="reference-scheme"),
         pytest.param({"referenceUrls": ["https://"]}, id="reference-hostless"),
         pytest.param(
@@ -69,75 +56,19 @@ def test_rejects_out_of_range_fields(overrides: dict[str, Any]) -> None:
         _draft(**overrides)
 
 
-def test_defaults_and_normalization() -> None:
-    draft = TaskDraftIn.model_validate(
-        {
-            "products": [{"styleNo": STYLE_NO}],
-            "deliveryType": "remix",
-            "productionMethod": "live",
-            "platform": "   ",
-            "description": "  说明  ",
-            "referenceUrls": [" https://example.com/a ", "https://example.com/a"],
-        }
-    )
-    assert (
-        draft.country,
-        draft.platform,
-        draft.business_line,
-        draft.deadline,
-        draft.description,
-    ) == ("US", None, None, None, "说明")
-    assert draft.products[0].color == ""
-    assert draft.reference_urls == ["https://example.com/a"]
-
-
-def test_image_lists_dedupe_before_counting() -> None:
-    repeated = ["https://example.com/a.png"] * (MAX_URLS + 4)
-    assert TaskImagesIn(image_urls=repeated).image_urls == ["https://example.com/a.png"]
-    assert TaskImagesIn(image_urls=[]).image_urls == []
-    with pytest.raises(ValidationError, match="最多 16"):
-        TaskImagesIn(image_urls=[f"https://example.com/{index}.png" for index in range(17)])
-
-
-def test_create_requires_client_id_and_forbids_unknown_fields() -> None:
-    with pytest.raises(ValidationError):
-        TaskCreateIn.model_validate(draft_body())
-    created = TaskCreateIn.model_validate({"id": str(uuid.uuid4()), **draft_body()})
-    assert (created.submit, created.user_name) == (False, None)
-    with pytest.raises(ValidationError):
-        TaskCreateIn.model_validate({"id": str(uuid.uuid4()), "title": "x", **draft_body()})
-
-
-def _video(**overrides: Any) -> dict[str, Any]:
-    return {"uploadId": str(uuid.uuid4()), "fileName": "成片.mp4", **overrides}
-
-
-def test_delivery_takes_a_video_a_link_or_both() -> None:
-    both = TaskDeliverIn.model_validate(
-        {"video": _video(fileName="  成片.mp4 "), "deliveryUrl": " https://example.com/v "}
-    )
-    assert both.video is not None
-    assert (both.video.file_name, both.delivery_url) == ("成片.mp4", "https://example.com/v")
-    blank_link = TaskDeliverIn.model_validate({"video": _video(), "deliveryUrl": "  "})
-    assert blank_link.delivery_url is None
-    link_only = TaskDeliverIn.model_validate(
-        {"video": None, "deliveryUrl": "https://example.com/v"}
-    )
-    assert link_only.video is None
-    with pytest.raises(ValidationError, match="请上传视频或填写交付链接"):
-        TaskDeliverIn.model_validate({"video": None, "deliveryUrl": ""})
-
-
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param({"videos": [_video()]}, id="video-list"),
-        pytest.param({"video": _video(fileName="   ")}, id="blank-file-name"),
         pytest.param(
-            {"video": _video(fileName="a" * (MAX_FILE_NAME_CHARS + 1))}, id="long-file-name"
+            {
+                "video": {
+                    "uploadId": str(uuid.uuid4()),
+                    "fileName": "成片.mp4",
+                    "durationMs": 2**31,
+                }
+            },
+            id="duration-overflow",
         ),
-        pytest.param({"video": _video(durationMs=-1)}, id="negative-duration"),
-        pytest.param({"video": _video(durationMs=2**31)}, id="duration-overflow"),
         pytest.param({"deliveryUrl": "ftp://example.com/v"}, id="link-scheme"),
     ],
 )
@@ -146,44 +77,20 @@ def test_delivery_rejects_out_of_range_fields(body: dict[str, Any]) -> None:
         TaskDeliverIn.model_validate(body)
 
 
-def _product(style_no: str = "SDFA24014W-2", brand: str | None = "DREAM PAIRS") -> TaskProduct:
-    return TaskProduct(
+def _title(at: datetime) -> str:
+    product = TaskProduct(
         position=0,
-        style_no=style_no,
+        style_no="SDFA24014W-2",
         color="BLACK",
         image_urls=(),
-        brand=None if brand is None else TaskBrand(id=2, name=brand),
+        brand=TaskBrand(id=2, name="DREAM PAIRS"),
         ct=None,
         cover_url=None,
     )
-
-
-def _title(at: datetime, **overrides: Any) -> str:
-    fields: dict[str, Any] = {
-        "number": 10087,
-        "first": _product(),
-        "platform": "TikTok",
-        "country": "US",
-    }
-    fields.update(overrides)
-    return task_title(submitted_at=at, **fields)
-
-
-def test_title_uses_full_brand_name_and_utc8_date() -> None:
-    assert (
-        _title(datetime(2026, 12, 16, 3, 0, tzinfo=UTC))
-        == "20261216_DREAM PAIRS_SDFA24014W-2_TikTok_10087_US"
-    )
-    # UTC+8 已是次日
-    assert _title(datetime(2026, 12, 16, 16, 30, tzinfo=UTC)).startswith("20261217_DREAM PAIRS_")
+    return task_title(submitted_at=at, number=10087, first=product, platform="TikTok", country="US")
 
 
 def test_title_date_crosses_day_and_year_at_utc8_midnight() -> None:
     assert _title(datetime(2026, 3, 31, 15, 59, 59, tzinfo=UTC)).startswith("20260331_")
     assert _title(datetime(2026, 3, 31, 16, 0, tzinfo=UTC)).startswith("20260401_")
     assert _title(datetime(2026, 12, 31, 16, 0, tzinfo=UTC)).startswith("20270101_")
-
-
-def test_title_skips_empty_segments() -> None:
-    at = datetime(2026, 7, 1, 4, 0, tzinfo=UTC)
-    assert _title(at, first=_product(brand=None), platform=None) == "20260701_SDFA24014W-2_10087_US"

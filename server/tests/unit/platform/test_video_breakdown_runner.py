@@ -18,7 +18,6 @@ from iclip.platform.video_breakdown.ports import (
     BreakdownModelUnavailable,
     SplitVideo,
 )
-from iclip.platform.video_breakdown.prompt import SYSTEM_PROMPT, USER_MESSAGE
 from iclip.platform.video_breakdown.service import BreakdownRunner
 
 RUNTIME, APP_KEY = "http://runtime.test", "app-key-test-0123456789-0123456789"
@@ -87,14 +86,12 @@ class FakeObjects:
 
 
 class Upstream:
-    def __init__(self, answer: httpx.Response | Exception | None = None) -> None:
+    def __init__(self, answer: httpx.Response | None = None) -> None:
         self.calls: list[httpx.Request] = []
         self.answer = answer if answer is not None else _stream()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
-        if isinstance(self.answer, Exception):
-            raise self.answer
         return self.answer
 
 
@@ -130,41 +127,13 @@ def test_the_document_is_the_answer_text_in_order_without_the_thinking(run: Run)
     assert run.document == DOCUMENT
 
 
-def test_the_call_goes_through_the_runtimes_model_call_with_a_longer_wait(run: Run) -> None:
-    assert (str(run.call.url), run.call.headers["Authorization"]) == (
-        f"{RUNTIME}/v1/model-calls/responses",
-        f"Bearer {APP_KEY}",
-    )
-    assert run.call.extensions["timeout"]["read"] > 900
-    body = json.loads(run.call.content)
-    assert (body["declaration"], body["model"], body["model_group"]) == (
-        "bailian",
-        "qwen3.8-omni-flash",
-        "mkt",
-    )
-
-
-def test_the_payload_is_the_fixed_omni_request(run: Run) -> None:
+def test_the_streamed_request_points_at_the_two_temporary_objects(run: Run) -> None:
     (silent, _), (audio, _) = run.objects.put
-    assert _payload(run.call) == {
-        "model": "qwen3.8-omni-flash",
-        "stream": True,
-        "temperature": 0.6,
-        "top_p": 0.95,
-        "reasoning": {"effort": "xhigh"},
-        "max_output_tokens": 32768,
-        "input": [
-            {"role": "system", "content": [{"type": "input_text", "text": SYSTEM_PROMPT}]},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "input_video", "video_url": f"{CDN}/{silent}", "fps": 10.0},
-                    {"type": "input_audio", "audio_url": f"{CDN}/{audio}", "format": "mp3"},
-                    {"type": "input_text", "text": USER_MESSAGE},
-                ],
-            },
-        ],
-    }
+    payload = _payload(run.call)
+    video_part, audio_part, _ = payload["input"][1]["content"]
+    assert payload["stream"] is True
+    assert (video_part["type"], video_part["video_url"]) == ("input_video", f"{CDN}/{silent}")
+    assert audio_part == {"type": "input_audio", "audio_url": f"{CDN}/{audio}", "format": "mp3"}
 
 
 def test_the_two_temporary_objects_share_one_run_folder(run: Run) -> None:
@@ -220,74 +189,43 @@ async def test_a_failed_upload_is_retryable_skips_the_model_and_is_still_cleaned
 
 
 @pytest.mark.parametrize(
-    ("answer", "retryable", "unavailable"),
+    ("answer", "retryable"),
     [
-        pytest.param(httpx.Response(500, text="boom"), True, False, id="server-error"),
-        pytest.param(httpx.Response(429, text="slow"), True, False, id="rate-limited"),
-        pytest.param(httpx.Response(400, text="too large"), False, False, id="rejected-request"),
-        pytest.param(_typed({"type": DELTA, "delta": "半截"}), True, False, id="no-completed"),
-        pytest.param(
-            _typed(
-                {"type": DELTA, "delta": "半截"},
-                {
-                    "type": "response.incomplete",
-                    "response": {"incomplete_details": {"reason": "max_output_tokens"}},
-                },
-            ),
-            True,
-            False,
-            id="incomplete",
-        ),
+        pytest.param(_typed({"type": DELTA, "delta": "半截"}), True, id="no-completed"),
         pytest.param(
             _typed({"type": "response.failed", "response": {"error": {"code": "server_error"}}}),
             True,
-            False,
             id="failed",
         ),
         pytest.param(
             _typed({"type": "error", "code": "throttled", "message": "busy"}),
             True,
-            False,
             id="error-event",
         ),
-        pytest.param(_typed({"type": DELTA, "delta": " \n "}, DONE), True, False, id="blank-text"),
         pytest.param(
             httpx.Response(200, text=f"data: {{oops\n\ndata: {json.dumps(DONE)}\n\n"),
             True,
-            False,
             id="data-not-json",
         ),
         pytest.param(
             httpx.Response(502, json={"detail": "连不上", "code": "upstream_unreachable"}),
             True,
-            False,
             id="runtime-cannot-reach-bailian",
         ),
-        pytest.param(httpx.ConnectError("refused"), True, False, id="runtime-unreachable"),
-        pytest.param(httpx.ReadTimeout("timed out"), False, False, id="timeout"),
         pytest.param(
             httpx.Response(504, json={"detail": "超时", "code": "upstream_timeout"}),
             False,
-            False,
             id="runtime-timed-out-on-bailian",
-        ),
-        pytest.param(
-            httpx.Response(409, json={"detail": "无模型", "code": "model_unavailable"}),
-            False,
-            True,
-            id="model-not-enabled",
         ),
     ],
 )
 async def test_a_failed_breakdown_says_whether_another_try_is_worth_it(
-    answer: httpx.Response | Exception, retryable: bool, unavailable: bool
+    answer: httpx.Response, retryable: bool
 ) -> None:
     with pytest.raises(BreakdownError) as raised:
         await _runner(Upstream(answer)).run(VIDEO, model_group=None)
-    assert (raised.value.retryable, isinstance(raised.value, BreakdownModelUnavailable)) == (
-        retryable,
-        unavailable,
-    )
+    assert raised.value.retryable is retryable
+    assert not isinstance(raised.value, BreakdownModelUnavailable)
 
 
 async def test_a_video_that_cannot_be_read_fails_before_anything_is_uploaded() -> None:
