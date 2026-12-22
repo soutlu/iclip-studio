@@ -26,7 +26,7 @@ const sampleRow = (number: number): ListRow => {
   return found
 }
 
-/** 样例里的几行：待认领、进行中、待验收、五款。 */
+/** 样例里的几行：待认领、制作中、待验收、五款。 */
 export const SUBMITTED = sampleRow(1112)
 export const PRODUCING = sampleRow(1111)
 export const DELIVERED = sampleRow(1108)

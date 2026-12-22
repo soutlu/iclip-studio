@@ -184,7 +184,21 @@ const MATRIX: Row[] = [
     ['复制为新单', '认领需求'],
   ],
   ['待认领 · 旁人', () => ({ producer: null, status: 'submitted' }), ['认领需求']],
-  ['进行中 · 下单人', () => ({ creator: me(), producer: governor() }), ['撤回需求', '复制为新单']],
+  [
+    '待认领 · 下单人',
+    () => ({ creator: me(), producer: null, status: 'submitted' }),
+    ['删除需求', '撤回需求', '复制为新单', '认领需求'],
+  ],
+  [
+    '已认领 · 下单人',
+    () => ({ creator: me(), producer: governor() }),
+    ['删除需求', '撤回需求', '复制为新单'],
+  ],
+  [
+    '制作中 · 下单人',
+    () => ({ creator: me(), producer: governor(), startedAt: new Date().toISOString() }),
+    ['复制为新单'],
+  ],
   [
     '待修改 · 下单人兼制作人',
     () => ({ creator: me(), deliveries: [sentBackV1()], producer: me() }),
@@ -211,7 +225,6 @@ const MATRIX: Row[] = [
   ],
   ['已验收 · 制作人', () => accepted(), []],
   ['已验收 · 旁人', () => ({ ...accepted(), producer: wang() }), []],
-  ['已撤回 · 旁人', () => ({ producer: null, status: 'withdrawn' }), []],
 ]
 
 describe('面板的动作', () => {
@@ -282,7 +295,7 @@ describe('面板里跑动作', () => {
     })
     await user.click(button('认领需求'))
     expect(await screen.findByText(/需求单不在待认领状态/)).toBeVisible()
-    await waitFor(() => expect(row(task)).toHaveAccessibleName(/进行中$/))
+    await waitFor(() => expect(row(task)).toHaveAccessibleName(/已认领$/))
     expect(people()).toHaveTextContent('制作人小王')
     expect(within(panel()).queryByRole('button', { name: '认领需求' })).toBeNull()
   })
@@ -395,13 +408,12 @@ describe('面板里跑动作', () => {
   it.each([
     {
       name: '撤回需求',
-      // 一版都没交付过的单才能撤回；进行中的见「面板的动作」
-      overrides: () => ({ creator: me(), producer: null, status: 'submitted' as const }),
-      title: '撤回需求？',
+      overrides: () => ({ creator: me(), producer: governor() }),
+      title: '撤回到草稿箱？',
       context: /^#\d+$/,
       confirm: '确认撤回',
-      path: 'withdraw',
-      after: { status: '已撤回', producer: null, actions: ['复制为新单'], version: null },
+      path: () => 'withdraw',
+      after: { status: '草稿', producer: null, actions: ['删除草稿', '继续编辑'], version: null },
     },
     {
       name: '撤回交付',
@@ -409,7 +421,7 @@ describe('面板里跑动作', () => {
       title: '撤回交付？',
       context: /^#\d+ · 第 2 版 · 测试用户 · \d\d\/\d\d \d\d:\d\d$/,
       confirm: '确认撤回',
-      path: 'withdraw-delivery',
+      path: (id: string) => `${id}/withdraw-delivery`,
       after: {
         status: '待重交',
         producer: '测试用户',
@@ -436,7 +448,7 @@ describe('面板里跑动作', () => {
     const again = await screen.findByRole('dialog', { name: each.title })
     await user.click(within(again).getByRole('button', { name: each.confirm }))
     await waitFor(() => expect(row(task)).toHaveAccessibleName(new RegExp(`${each.after.status}$`)))
-    expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/${each.path}`])
+    expect(writesOf(sent)).toEqual([`POST /api/tasks/${each.path(task.id)}`])
     if (each.after.producer === null) expect(people()).not.toHaveTextContent('制作人')
     else expect(people()).toHaveTextContent(`制作人${each.after.producer}`)
     expect(await panelActions(user)).toEqual([...each.after.actions].sort())

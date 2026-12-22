@@ -204,7 +204,9 @@ class TaskRepository(Protocol):
         """
         ...
 
-    async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool: ...
+    async def delete(self, task_ids: Sequence[uuid.UUID], *, creator: uuid.UUID) -> bool:
+        """在一个事务里删掉这些单；有一张不是 ``creator`` 的或已开始制作时一张都不删。"""
+        ...
 
     async def submit(
         self, submissions: Sequence[TaskSubmission], *, creator: uuid.UUID, now: datetime
@@ -225,17 +227,24 @@ class TaskRepository(Protocol):
     ) -> Task | None: ...
 
     async def deliver(self, task_id: uuid.UUID, *, delivery: TaskDelivery) -> Task | None:
-        """进行中 → 待验收，同一个事务里插入这一版。
+        """进行中 → 待验收，同一个事务里插入这一版；还没记过开始制作的，以交付时刻记下。
 
         仅当需求单在进行中、``delivery.producer_user_id`` 是制作人、且还没有不小于 ``delivery.version``
         的版本时写入。
         """
         ...
 
+    async def start(self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime) -> bool:
+        """进行中、``producer`` 是制作人且还没开始制作时，记下开始制作的时刻。"""
+        ...
+
     async def withdraw(
-        self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
-    ) -> Task | None:
-        """待认领或进行中、且一版都没交付过 → 已撤回；制作人与认领时间保留。"""
+        self, task_ids: Sequence[uuid.UUID], *, creator: uuid.UUID, now: datetime
+    ) -> tuple[Task, ...] | None:
+        """在一个事务里把这些单撤回为草稿，清空标题、制作人、提交与认领时间，按传入顺序返回。
+
+        有一张不是 ``creator`` 的、不在待认领或进行中，或已开始制作时一张都不动，返回 ``None``。
+        """
         ...
 
     async def accept(

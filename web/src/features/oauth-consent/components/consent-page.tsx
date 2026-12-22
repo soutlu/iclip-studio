@@ -146,7 +146,7 @@ function Consent({ requestId, ssoErrorCode, LoginPanel, BrandMark }: OAuthConsen
     return (
       <ConsentScreen
         BrandMark={BrandMark}
-        description="允许该客户端查看和管理本账号的视频需求单，包括查询商品信息、创建和修改草稿、删除草稿、正式提交、验收交付内容及提交修改意见。实际可执行的操作取决于账号权限。"
+        description="允许该客户端查看和管理本账号的视频需求单，包括查询商品信息、创建和修改草稿、正式提交、撤回和删除需求单、验收交付内容及提交修改意见。实际可执行的操作取决于账号权限。"
         remote
         status="warning"
         title="允许外部站点连接 iClip？"

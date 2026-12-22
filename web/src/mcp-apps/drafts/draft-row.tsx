@@ -20,7 +20,7 @@ import { callCardTool } from '../shared/tool-calls'
 import type { DraftView } from '../shared/views'
 import { DraftEditor } from './draft-editor'
 
-const deletedSchema = z.object({ deleted: z.literal(true), number: z.int() })
+const deletedSchema = z.object({ deleted: z.literal(true), numbers: z.array(z.int()) })
 
 // 列头与各行共用的列：窄时是 草稿 | 期望交付 | 展开标记；中等宽度加上投放与创建时间；宽时再加交付内容
 const COLUMNS =
@@ -250,8 +250,8 @@ function DraftDetail({
     setFailure(null)
     const result = await callCardTool(
       app,
-      'delete_video_task_draft',
-      { number: draft.number },
+      'delete_video_tasks',
+      { numbers: [draft.number] },
       deletedSchema,
     )
     if (result.ok) {

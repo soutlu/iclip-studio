@@ -15,18 +15,17 @@ import { type ShownPage, usePagedView } from '../shared/use-paged-view'
 import { type TaskListView, taskListViewSchema } from '../shared/views'
 import { TaskListHead, TaskListRow } from './task-list-row'
 
-const STATUS_FILTERS = [
-  'all',
-  'submitted',
-  'producing',
-  'delivered',
-  'accepted',
-  'withdrawn',
-] as const
+const STATUS_FILTERS = ['all', 'submitted', 'producing', 'delivered', 'accepted'] as const
 type StatusFilter = (typeof STATUS_FILTERS)[number]
 
-const filterLabel = (status: StatusFilter): string =>
-  status === 'all' ? '全部' : TASK_STAGE_LABELS[status]
+// 「进行中」包含已认领、制作中、待修改、待重交
+const FILTER_LABELS = {
+  all: '全部',
+  submitted: TASK_STAGE_LABELS.submitted,
+  producing: '进行中',
+  delivered: TASK_STAGE_LABELS.delivered,
+  accepted: TASK_STAGE_LABELS.accepted,
+} satisfies Record<StatusFilter, string>
 
 const listInput = z.object({
   status: z.enum(STATUS_FILTERS).optional(),
@@ -205,7 +204,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
               value={each}
               variant="segmented"
             >
-              {filterLabel(each)}
+              {FILTER_LABELS[each]}
             </FilterChip>
           ))}
         </ChipGroup>

@@ -79,6 +79,14 @@ async def act(client: httpx.AsyncClient, task_id: str, action: str, **body: Any)
     return response.json()["task"]
 
 
+async def withdraw(client: httpx.AsyncClient, *task_ids: str) -> list[dict[str, Any]]:
+    """把这些单撤回为草稿并要求成功，按传入顺序返回。"""
+
+    response = await client.post(f"{URL}/withdraw", json={"ids": list(task_ids)})
+    assert response.status_code == 200, response.text
+    return response.json()["tasks"]
+
+
 async def producing(
     creator: httpx.AsyncClient, producer: httpx.AsyncClient, **body: Any
 ) -> dict[str, Any]:
@@ -91,6 +99,13 @@ async def delivered(
 ) -> dict[str, Any]:
     task = await producing(creator, producer, **body)
     return await act(producer, task["id"], "deliver", deliveryUrl="https://example.com/final.mp4")
+
+
+async def started(creator: httpx.AsyncClient, producer: httpx.AsyncClient) -> dict[str, Any]:
+    """进行中且已开始制作的单：交付过一版又撤回了交付。"""
+
+    task = await delivered(creator, producer)
+    return await act(producer, task["id"], "withdraw-delivery")
 
 
 @dataclass(frozen=True)
@@ -170,5 +185,7 @@ __all__ = [
     "insert_task",
     "people_of",
     "producing",
+    "started",
     "submitted",
+    "withdraw",
 ]

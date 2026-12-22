@@ -101,6 +101,46 @@ async def test_someone_elses_draft_counts_as_missing(people: People) -> None:
     assert (await _open(people.creator, others_draft["id"])).status_code == 403
 
 
+async def test_attaching_a_conversation_starts_production_and_locks_the_task(
+    people: People,
+) -> None:
+    task = await producing(people.creator, people.producer)
+    task_id = task["id"]
+    assert (task["stage"], task["startedAt"]) == ("claimed", None)
+    path = f"{URL}/{task_id}"
+
+    # 建对话因别的原因被拒时，需求单不算开始制作
+    refused = await people.producer.post(
+        CONVERSATIONS,
+        json={"agentId": "storyboard", "taskId": task_id, "collectionId": str(uuid.uuid4())},
+    )
+    assert refused.status_code == 422
+    assert (await people.creator.get(path)).json()["task"]["stage"] == "claimed"
+
+    opened = await _open(people.producer, task_id)
+    assert opened.status_code == 201, opened.text
+    started = (await people.creator.get(path)).json()["task"]
+    assert started["stage"] == "producing"
+    assert started["startedAt"] is not None
+
+    async def assert_locked() -> None:
+        for action, message in (
+            ("withdraw", "已开始制作的需求单不能撤回"),
+            ("delete", "已开始制作的需求单不能删除"),
+        ):
+            response = await people.creator.post(f"{URL}/{action}", json={"ids": [task_id]})
+            assert (response.status_code, response.json()["detail"]) == (409, message)
+
+    await assert_locked()
+    # 再挂一个对话不改开始时间；解除对话、放弃认领后仍算开始过
+    assert await _attach(people.producer, await _loose(people.producer), task_id) == 200
+    assert await _attach(people.producer, opened.json()["conversation"]["id"], None) == 200
+    released = await act(people.producer, task_id, "unclaim")
+    assert (released["status"], released["startedAt"]) == ("submitted", started["startedAt"])
+    await assert_locked()
+    assert (await act(people.stranger, task_id, "claim"))["stage"] == "producing"
+
+
 async def test_unclaiming_keeps_history_but_stops_new_attachments(
     people: People, pg_url: str
 ) -> None:

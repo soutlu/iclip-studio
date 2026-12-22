@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import Final, Literal, Protocol
+from typing import Final, Literal, NoReturn, Protocol
 
 import structlog
 
@@ -56,7 +56,12 @@ from iclip.domains.tasks.repository import (
     TaskRepository,
     TaskSubmission,
 )
-from iclip.domains.tasks.schemas import MAX_FEEDBACK_CHARS, TaskSort, normalize_style_no
+from iclip.domains.tasks.schemas import (
+    MAX_BATCH,
+    MAX_FEEDBACK_CHARS,
+    TaskSort,
+    normalize_style_no,
+)
 from iclip.platform.paging import BAD_CURSOR, MAX_LIST_LIMIT, check_limit
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -116,9 +121,6 @@ COLORS_READ_FAILED: Final = "商品颜色读取失败，请稍后重试"
 # 一次批量查颜色时同时在途的查询数
 COLOR_CONCURRENCY: Final = 4
 
-MAX_BATCH: Final = 20
-"""一次批量起草、提交或按编号查看的需求单张数上限。"""
-
 STYLE_LOOKUP_FAILED: Final = "商品资料读取失败，请稍后重试"
 
 
@@ -146,35 +148,34 @@ class StyleLookup:
 
 @dataclass(frozen=True, slots=True)
 class BatchProblem:
-    """一批需求单里一张的问题。起草时 ``draft`` 是第几张草稿（从 1 起），提交时 ``number`` 是编号，只给其一。"""
+    """一批需求单里一张的问题。起草时 ``draft`` 是第几张草稿（从 1 起），其余动作 ``number`` 是编号，只给其一；
+    按 id 撤回或删除时另带 ``task_id``，单不存在或看不到时没有编号。"""
 
     error: DomainError
     draft: int | None = None
     number: int | None = None
+    task_id: uuid.UUID | None = None
 
     @property
     def where(self) -> str:
-        return f"#{self.number}" if self.number is not None else f"第 {self.draft} 张草稿"
+        if self.number is not None:
+            return f"#{self.number}"
+        return "所选需求单" if self.draft is None else f"第 {self.draft} 张草稿"
 
 
 class TaskBatchRefused(ValidationFailed):
-    """一批需求单里有通不过的，整批都没有执行。``problems`` 按传入顺序逐张列出；消息首行说明整批没有执行，
-    其后每行一张。"""
+    """一批需求单里有通不过的，整批都没有执行。``undone`` 是没有执行的动作，``problems`` 按传入顺序逐张列出；
+    消息首行说明整批没有执行，其后每行一张。"""
 
     code = "task_batch_refused"
 
-    def __init__(self, headline: str, problems: Sequence[BatchProblem]) -> None:
+    def __init__(
+        self, undone: Literal["创建", "提交", "撤回", "删除"], problems: Sequence[BatchProblem]
+    ) -> None:
+        headline = f"本批需求单未{undone}，请处理提示的问题后重试"
         lines = (headline, *(f"{problem.where}：{problem.error}" for problem in problems))
         super().__init__("\n".join(lines))
         self.problems = tuple(problems)
-
-    @classmethod
-    def not_created(cls, problems: Sequence[BatchProblem]) -> TaskBatchRefused:
-        return cls("本批需求单未创建，请处理提示的问题后重试", problems)
-
-    @classmethod
-    def not_submitted(cls, problems: Sequence[BatchProblem]) -> TaskBatchRefused:
-        return cls("本批需求单未提交，请处理提示的问题后重试", problems)
 
 
 Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
@@ -195,7 +196,6 @@ class PublishedDeliveries(Protocol):
 
 
 VIDEO_PUBLISHED: Final = "视频正在发布、已排期或已发布，无法撤回交付"
-DELIVERED_BEFORE: Final = "已交付过的需求单不能撤回"
 MISSING_FEEDBACK: Final = "请填写修改意见"
 
 
@@ -270,12 +270,14 @@ class _Rule:
     """允许的状态；``None`` 表示不看状态。"""
     wrong_role: str
     wrong_status: str
+    started: str | None = None
+    """已开始制作的单不能做这个动作时的报错；``None`` 表示不看有没有开始制作。"""
 
 
 _RULES: Final[Mapping[Action, _Rule]] = {
     "read": _Rule("anyone", None, "", ""),
     "edit": _Rule("creator", (STATUS_DRAFT,), "只有下单人可以修改需求单", "需求单提交后不能再修改"),
-    "delete": _Rule("creator", (STATUS_DRAFT,), "只有下单人可以删除草稿", "只有草稿可以删除"),
+    "delete": _Rule("creator", None, "只有下单人可以删除需求单", "", "已开始制作的需求单不能删除"),
     "submit": _Rule("creator", (STATUS_DRAFT,), "只有下单人可以提交需求单", "需求单已提交"),
     "claim": _Rule("anyone", (STATUS_SUBMITTED,), "", "需求单不在待认领状态"),
     "unclaim": _Rule(
@@ -297,7 +299,8 @@ _RULES: Final[Mapping[Action, _Rule]] = {
         "creator",
         (STATUS_SUBMITTED, STATUS_PRODUCING),
         "只有下单人可以撤回需求单",
-        "只有待认领或进行中的需求单可以撤回",
+        "需求单还是草稿，无需撤回",
+        "已开始制作的需求单不能撤回",
     ),
     "withdraw_delivery": _Rule(
         "producer",
@@ -311,6 +314,12 @@ _RULES: Final[Mapping[Action, _Rule]] = {
         "只有制作人可以修改产品图",
         "只有进行中的需求单可以修改产品图",
     ),
+}
+
+
+_BATCH_LABELS: Final[Mapping[Literal["withdraw", "delete"], Literal["撤回", "删除"]]] = {
+    "withdraw": "撤回",
+    "delete": "删除",
 }
 
 
@@ -333,7 +342,7 @@ def can_resolve(task: Task, user_id: uuid.UUID) -> bool:
 def _guard(
     task: Task | None, user_id: uuid.UUID, action: Action, *, position: int | None = None
 ) -> Task:
-    """按固定顺序判定：看不到 404 → 不是该动作的角色 403 → 状态不允许 409。"""
+    """按固定顺序判定：看不到 404 → 不是该动作的角色 403 → 已开始制作或状态不允许 409。"""
 
     if task is None or not task.visible_to(user_id):
         raise NotFound(MISSING_TASK)
@@ -342,6 +351,8 @@ def _guard(
     rule = _RULES[action]
     if not _plays(task, user_id, action):
         raise PermissionDenied(rule.wrong_role)
+    if rule.started is not None and task.started_at is not None:
+        raise Conflict(rule.started)
     if rule.statuses is not None and task.status not in rule.statuses:
         raise Conflict(rule.wrong_status)
     return task
@@ -660,7 +671,7 @@ class TaskService:
             if problem is not None
         ]
         if problems:
-            raise TaskBatchRefused.not_created(problems)
+            raise TaskBatchRefused("创建", problems)
         created = await self._repo.create_drafts(
             [(uuid.uuid4(), draft) for draft in drafts],
             creator=principal.user_id,
@@ -850,11 +861,16 @@ class TaskService:
             raise NotFound(MISSING_TASK)
         return await self._start_transfers(requeued, {reference_id})
 
-    async def delete(self, principal: Principal, task_id: uuid.UUID) -> None:
+    async def delete(self, principal: Principal, task_ids: Sequence[uuid.UUID]) -> None:
+        """下单人删除自己的草稿与还没开始制作的单，连同商品与参考项一起删掉，无法恢复。
+
+        整批成功或整批不动，规则与报错同 ``withdraw``。
+        """
+
         user_id = principal.user_id
-        _guard(await self._repo.get(task_id), user_id, "delete")
-        if not await self._repo.delete_draft(task_id, creator=user_id):
-            await self._lost_race(task_id, user_id, "delete")
+        await self._require_batch(task_ids, user_id, "delete")
+        if not await self._repo.delete(task_ids, creator=user_id):
+            await self._lost_batch_race(task_ids, user_id, "delete")
 
     async def submit(self, principal: Principal, task_id: uuid.UUID) -> Task:
         """提交草稿：先按 ``_submission_problems`` 校验，再带出各款品牌、CT 与封面并生成标题。
@@ -894,12 +910,13 @@ class TaskService:
             if problem is not None:
                 problems[task.number] = problem
         if problems:
-            raise TaskBatchRefused.not_submitted(
+            raise TaskBatchRefused(
+                "提交",
                 [
                     BatchProblem(problems[number], number=number)
                     for number in numbers
                     if number in problems
-                ]
+                ],
             )
         # 每张单分开带出资料：同一款号在一张单里有产品图、在另一张没有时，只有后者要封面
         facts = [await self._facts(principal, task.products) for task in drafts]
@@ -1041,7 +1058,7 @@ class TaskService:
         return claimed or await self._lost_race(task_id, user_id, "claim")
 
     async def unclaim(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """进行中 → 待认领，清空制作人与认领时间。已挂的对话、生成记录和改过的产品图都保留。"""
+        """进行中 → 待认领，清空制作人与认领时间。已挂的对话、生成记录、改过的产品图和开始制作的时刻都保留。"""
 
         user_id = principal.user_id
         _guard(await self._repo.get(task_id), user_id, "unclaim")
@@ -1150,19 +1167,55 @@ class TaskService:
         )
         return reopened or await self._lost_race(task_id, user_id, "request_changes")
 
-    async def withdraw(self, principal: Principal, task_id: uuid.UUID) -> Task:
-        """待认领或进行中 → 已撤回，制作人与认领时间保留。
+    async def withdraw(
+        self, principal: Principal, task_ids: Sequence[uuid.UUID]
+    ) -> tuple[Task, ...]:
+        """下单人把还没开始制作的单撤回为草稿，按传入顺序返回；编号不变，标题、制作人与认领时间清空。
 
-        只能撤回一版都没交付过的单：有交付记录的（不论那一版被提修改意见还是被撤回，也包括放弃认领后回到待认领
-        的）答 409 ``DELIVERED_BEFORE``。
+        id 须 1～``MAX_BATCH`` 个且不重复，否则 ``ValidationFailed``。开始制作过的（含放弃认领后回到待认领的）
+        不能撤回。整批成功或整批不动：只给一张时直接抛那一张的问题，多张时 ``TaskBatchRefused`` 逐张列出。
         """
 
         user_id = principal.user_id
-        task = _guard(await self._repo.get(task_id), user_id, "withdraw")
-        if task.deliveries:
-            raise Conflict(DELIVERED_BEFORE)
-        withdrawn = await self._repo.withdraw(task_id, creator=user_id, now=datetime.now(UTC))
-        return withdrawn or await self._lost_race(task_id, user_id, "withdraw")
+        await self._require_batch(task_ids, user_id, "withdraw")
+        withdrawn = await self._repo.withdraw(task_ids, creator=user_id, now=datetime.now(UTC))
+        return withdrawn or await self._lost_batch_race(task_ids, user_id, "withdraw")
+
+    async def _require_batch(
+        self,
+        task_ids: Sequence[uuid.UUID],
+        user_id: uuid.UUID,
+        action: Literal["withdraw", "delete"],
+    ) -> None:
+        _require_batch_size(len(task_ids))
+        if len(set(task_ids)) != len(task_ids):
+            raise ValidationFailed("需求单不能重复")
+        found = {task.id: task for task in await self._repo.get_many(task_ids)}
+        problems: list[BatchProblem] = []
+        for task_id in task_ids:
+            task = found.get(task_id)
+            try:
+                _guard(task, user_id, action)
+            except NotFound as exc:
+                problems.append(BatchProblem(exc, task_id=task_id))
+            except DomainError as exc:
+                number = None if task is None else task.number
+                problems.append(BatchProblem(exc, number=number, task_id=task_id))
+        if not problems:
+            return
+        if len(task_ids) == 1:
+            raise problems[0].error
+        raise TaskBatchRefused(_BATCH_LABELS[action], problems)
+
+    async def _lost_batch_race(
+        self,
+        task_ids: Sequence[uuid.UUID],
+        user_id: uuid.UUID,
+        action: Literal["withdraw", "delete"],
+    ) -> NoReturn:
+        # 同 _lost_race：重读后逐张给出原因，仍然都可做说明期间被改过。
+        await self._require_batch(task_ids, user_id, action)
+        raise Conflict(RACED)
 
     async def withdraw_delivery(
         self, principal: Principal, task_id: uuid.UUID, *, expected_version: int
@@ -1295,13 +1348,15 @@ class TaskService:
                     user_ids.add(delivery.resolved_by)
         return await self._profiles(user_ids)
 
-    async def attach_verdict(self, user_id: uuid.UUID, task_id: uuid.UUID) -> AttachVerdict:
-        """对话能否挂到这张单：只有进行中需求单的制作人可以挂。
+    async def start_production(self, user_id: uuid.UUID, task_id: uuid.UUID) -> AttachVerdict:
+        """对话挂到这张单之前调用：只有进行中需求单的制作人可以挂，第一次挂时记下开始制作的时刻。
 
         ``missing``：不存在或是别人的草稿；``forbidden``：看得到但不是制作人；``closed``：是制作人但需求单
         已不在进行中。
         """
 
+        # 与撤回、删除抢同一行：先记下开始制作的一方成立，另一方落空
+        await self._repo.start(task_id, producer=user_id, now=datetime.now(UTC))
         task = await self._repo.get(task_id)
         if task is None or not task.visible_to(user_id):
             return "missing"
@@ -1321,8 +1376,6 @@ __all__ = [
     "ANY_COLOR",
     "COLORS_READ_FAILED",
     "COLOR_CONCURRENCY",
-    "DELIVERED_BEFORE",
-    "MAX_BATCH",
     "MISSING_FEEDBACK",
     "MISSING_REFERENCE",
     "MISSING_TASK",

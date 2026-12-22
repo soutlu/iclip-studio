@@ -64,7 +64,7 @@ export function TasksRoute({
   const query = useTaskList(list)
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? []
   const listed = expanded === null ? undefined : loaded.find((task) => task.id === expanded)
-  // 删掉的草稿不再读：收起前的重渲染会把已移除的缓存重新读一遍，拿到 404
+  // 删掉的单不再读：收起前的重渲染会把已移除的缓存重新读一遍，拿到 404
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set())
   const active = expanded !== null && !deleted.has(expanded) ? expanded : null
   // 展开的单单独读一份；不在当前列表里（别的范围、被筛掉、还没翻到）的就靠它置顶显示

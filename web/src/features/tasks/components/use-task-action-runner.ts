@@ -7,10 +7,10 @@ import {
   pendingDeliveryOf,
   useAcceptTask,
   useClaimTask,
-  useDeleteTaskDraft,
+  useDeleteTasks,
   useUnclaimTask,
-  useWithdrawTask,
   useWithdrawTaskDelivery,
+  useWithdrawTasks,
   type Task,
   type TaskDelivery,
 } from '../tasks.api'
@@ -30,7 +30,7 @@ type RunnerOptions = {
   task: Task
   /** 验收通过那一版的发布记录，没有为 undefined。 */
   record: Publication | undefined
-  /** 草稿删掉之后（收起面板）。 */
+  /** 草稿或需求单删掉之后（收起面板）。 */
   onDeleted: () => void
 }
 
@@ -47,8 +47,8 @@ export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) 
   const [cancelling, setCancelling] = useState<CancelState | null>(null)
   const [cancelError, setCancelError] = useState<string | null>(null)
   const claim = useClaimTask()
-  const withdraw = useWithdrawTask()
-  const remove = useDeleteTaskDraft()
+  const withdraw = useWithdrawTasks()
+  const remove = useDeleteTasks()
   const unclaim = useUnclaimTask()
   const withdrawDelivery = useWithdrawTaskDelivery()
   const accept = useAcceptTask()
@@ -56,6 +56,7 @@ export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) 
   const confirming: Record<ConfirmKind, boolean> = {
     accept: accept.isPending,
     deleteDraft: remove.isPending,
+    deleteTask: remove.isPending,
     unclaim: unclaim.isPending,
     withdraw: withdraw.isPending,
     withdrawDelivery: withdrawDelivery.isPending,
@@ -63,6 +64,7 @@ export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) 
 
   const runConfirmed = (state: ConfirmState) => {
     const { done, failed } = CONFIRMS[state.kind]
+    const deleting = state.kind === 'deleteDraft' || state.kind === 'deleteTask'
     const options = {
       onError: (cause: Error) => {
         setConfirm(null)
@@ -71,15 +73,15 @@ export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) 
       onSuccess: () => {
         setConfirm(null)
         toast.success(done)
-        if (state.kind === 'deleteDraft') onDeleted()
+        if (deleting) onDeleted()
       },
     }
     if (state.delivery !== null) {
       const variables = { expectedVersion: state.delivery.version, taskId: task.id }
       if (state.kind === 'accept') accept.mutate(variables, options)
       else withdrawDelivery.mutate(variables, options)
-    } else if (state.kind === 'withdraw') withdraw.mutate(task.id, options)
-    else if (state.kind === 'deleteDraft') remove.mutate(task.id, options)
+    } else if (state.kind === 'withdraw') withdraw.mutate([task.id], options)
+    else if (deleting) remove.mutate([task.id], options)
     else unclaim.mutate(task.id, options)
   }
 

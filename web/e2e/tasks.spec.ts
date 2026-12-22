@@ -11,6 +11,8 @@ const DEMO_NUMBER = '10004'
 const DEMO_V1_URL = 'https://drive.example.com/deliveries/10004/v1'
 // 演示数据里的 #10009：测试用户下单、治理者制作，已验收、投放 TikTok，还没发布
 const UNPUBLISHED_NUMBER = '10009'
+// 演示数据里的 #10010：测试用户下单、周宁认领，还没开始制作
+const CLAIMED_NUMBER = '10010'
 
 /** 面板头部的人员一行：下单人，有制作人时后面接制作人。 */
 const peopleOf = (page: Page) => panelOf(page).getByText('下单人', { exact: true }).locator('..')
@@ -116,7 +118,7 @@ test('需求单主流程：提交、认领、放弃认领、再认领、改产�
 
     await panelOf(page).getByRole('button', { name: '认领需求' }).click()
     // 认领后它不在「待认领」里了，展开着的这一行留在列表顶上
-    await expectStage(page, number, '进行中')
+    await expectStage(page, number, '已认领')
     await expect(peopleOf(page)).toContainText(/制作人\s*治理者/)
     await expect(panelOf(page).getByRole('button', { name: '提交交付物' })).toBeVisible()
     await expect(eventsOf(page)).toHaveText([/测试用户 提交需求/, /治理者 认领需求/])
@@ -134,7 +136,7 @@ test('需求单主流程：提交、认领、放弃认领、再认领、改产�
     await expect(eventsOf(page)).toHaveText([/测试用户 提交需求/])
 
     await panelOf(page).getByRole('button', { name: '认领需求' }).click()
-    await expectStage(page, number, '进行中')
+    await expectStage(page, number, '已认领')
     await expect(peopleOf(page)).toContainText(/制作人\s*治理者/)
   })
 
@@ -250,6 +252,64 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await expect(panelOf(page)).toBeHidden()
     await expect(page).not.toHaveURL(/[?&]task=/)
     await expectStage(page, number, '已验收')
+  })
+})
+
+test('撤回已认领的单到草稿箱，重新提交后编号不变；制作人关联对话后不能再撤回或删除', async ({
+  page,
+}) => {
+  // 三次换账号，CI 机器慢时超过默认的 30 秒
+  test.setTimeout(45_000)
+  const number = CLAIMED_NUMBER
+  await page.goto('/')
+  await login(page, 'tester')
+  await page.getByRole('button', { name: '需求单', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks/)
+
+  await test.step('下单人撤回已认领的单，改完重新提交', async () => {
+    await openScope(page, '我提交的')
+    await expectStage(page, number, '已认领')
+    await rowOf(page, number).click()
+    await expect(peopleOf(page)).toContainText(/制作人\s*周宁/)
+    await panelOf(page).getByRole('button', { name: '撤回需求' }).click()
+    const confirm = page.getByRole('dialog', { name: '撤回到草稿箱？' })
+    await confirm.getByRole('button', { name: '确认撤回' }).click()
+    await expect(confirm).toBeHidden()
+    await expectStage(page, number, '草稿')
+    await expect(peopleOf(page)).not.toContainText('制作人')
+
+    await panelOf(page).getByRole('button', { name: '继续编辑' }).click()
+    const editor = page.getByRole('dialog', { name: '编辑草稿' })
+    await editor.getByRole('textbox', { name: '需求描述' }).fill('靴款雪地实拍，补一个脚踝特写')
+    await editor.getByRole('button', { name: '提交需求' }).click()
+    await expect(editor).toBeHidden()
+    await expectStage(page, number, '待认领')
+    await expect(panelOf(page)).toContainText('补一个脚踝特写')
+  })
+
+  await test.step('制作人认领后发起对话，需求单变为制作中', async () => {
+    await switchAccount(page, 'governor')
+    await openScope(page, '待认领')
+    await rowOf(page, number).click()
+    await panelOf(page).getByRole('button', { name: '认领需求' }).click()
+    await expectStage(page, number, '已认领')
+    await panelOf(page).getByRole('button', { name: '开始创作' }).click()
+    await expect(page.getByLabel('输入消息')).toContainText('补一个脚踝特写')
+    await page.getByRole('button', { name: '发送' }).click()
+    await expect(page).toHaveURL(/\/c\//)
+    await page.getByRole('button', { name: '需求单', exact: true }).click()
+    await openScope(page, '我认领的')
+    await expectStage(page, number, '制作中')
+  })
+
+  await test.step('下单人不能再撤回或删除', async () => {
+    await switchAccount(page, 'tester')
+    await openScope(page, '我提交的')
+    await expectStage(page, number, '制作中')
+    await rowOf(page, number).click()
+    await expect(panelOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
+    await expect(panelOf(page).getByRole('button', { name: '撤回需求' })).toBeHidden()
+    await expect(panelOf(page).getByRole('button', { name: '删除需求' })).toBeHidden()
   })
 })
 

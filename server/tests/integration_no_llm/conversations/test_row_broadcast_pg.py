@@ -18,7 +18,7 @@ from iclip.domains.conversations.service import (
     ConversationService,
     GenerateTitle,
     SameStyleFiles,
-    TaskAttachVerdict,
+    StartTask,
 )
 from iclip.domains.identity.public import Principal
 from tests.helpers.film import UnusedFilmPage
@@ -123,7 +123,7 @@ def _build(
     engine: AsyncEngine,
     announced: _Announced,
     *,
-    task_attach_verdict: TaskAttachVerdict = _untouched,
+    start_task: StartTask = _untouched,
     activities_of: ActivitiesOf = _idle,
     generate_title: GenerateTitle = _untouched,
 ) -> ConversationService:
@@ -132,7 +132,7 @@ def _build(
         previews=cast("AgentPreviewStore", object()),
         runtime=_OpensSessions(),
         list_collections=_untouched,
-        task_attach_verdict=task_attach_verdict,
+        start_task=start_task,
         collection_exists=_exists,
         list_derived_files=_untouched,
         read_derived_file=_untouched,
@@ -164,7 +164,7 @@ async def test_replayed_create_set_task_and_completion_guards(engine: AsyncEngin
         ]
     announced = _Announced()
     verdicts = _Verdicts({first_task: "ok", second_task: "ok", closed_task: "closed"})
-    service = _build(engine, announced, task_attach_verdict=verdicts)
+    service = _build(engine, announced, start_task=verdicts)
     conversation_id = uuid.uuid4()
 
     created, fresh = await service.create(

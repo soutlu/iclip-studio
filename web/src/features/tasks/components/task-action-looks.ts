@@ -5,6 +5,7 @@ import type { ProductImageSaving } from './use-product-image-drafts'
 /** 各动作的图标与文字，动作行、「⋯」菜单共用。 */
 export const ACTION_LOOKS = {
   deleteDraft: { icon: 'delete', label: '删除草稿' },
+  deleteTask: { icon: 'delete', label: '删除需求' },
   withdraw: { icon: 'undo', label: '撤回需求' },
   unclaim: { icon: 'undo', label: '放弃认领' },
   withdrawDelivery: { icon: 'undo', label: '撤回交付' },
@@ -21,16 +22,17 @@ export const ACTION_LOOKS = {
   republish: { icon: 'refresh', label: '重新发布' },
 } satisfies Record<TaskAction, { icon: IconName; label: string }>
 
-export type ConfirmKind = 'withdraw' | 'deleteDraft' | 'unclaim' | 'withdrawDelivery' | 'accept'
+export type ConfirmKind =
+  'withdraw' | 'deleteDraft' | 'deleteTask' | 'unclaim' | 'withdrawDelivery' | 'accept'
 
 // 标题不写编号：弹窗里的上下文行写着是哪一张单、哪一版
 export const CONFIRMS = {
   withdraw: {
-    title: '撤回需求？',
-    message: '撤回后，该需求会停止处理。需要重新提交时可以复制为新单。',
+    title: '撤回到草稿箱？',
+    message: '编号不变，修改后可以重新提交；已有人认领的会取消认领。',
     confirmLabel: '确认撤回',
-    danger: true,
-    done: '已撤回需求',
+    danger: false,
+    done: '已撤回到草稿箱',
     failed: '撤回需求单失败',
   },
   deleteDraft: {
@@ -40,6 +42,14 @@ export const CONFIRMS = {
     danger: true,
     done: '已删除草稿',
     failed: '删除草稿失败',
+  },
+  deleteTask: {
+    title: '删除需求？',
+    message: '删除后无法恢复这条需求。',
+    confirmLabel: '删除',
+    danger: true,
+    done: '已删除需求',
+    failed: '删除需求单失败',
   },
   unclaim: {
     title: '放弃认领？',
@@ -51,7 +61,7 @@ export const CONFIRMS = {
   },
   withdrawDelivery: {
     title: '撤回交付？',
-    message: '撤回后，需求单回到进行中，这一版会标为已撤回。',
+    message: '撤回后，这一版会标为已撤回，需求单等待重新交付。',
     confirmLabel: '确认撤回',
     danger: false,
     done: '已撤回交付',

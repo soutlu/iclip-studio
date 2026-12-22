@@ -79,19 +79,20 @@ export function FactSection({ children, title }: { title: string; children: Reac
   )
 }
 
-const PROGRESS_STEPS: readonly TaskDetailView['status'][] = [
+const PROGRESS_STEPS: readonly TaskDetailView['stage'][] = [
   'submitted',
+  'claimed',
   'producing',
   'delivered',
   'accepted',
 ]
 
 /**
- * 当前进度：一行四步，按需求单的主状态（`status`）标出所在的一步，之前的算走过。
- * 不在这四步里的（已撤回、草稿）不显示。
+ * 当前进度：一行五步，标出所在的一步，之前的算走过；待修改、待重交算在制作中，已发布算在已验收。
+ * 草稿不显示。
  */
-export function TaskProgress({ status }: { status: TaskDetailView['status'] }) {
-  const current = PROGRESS_STEPS.indexOf(status)
+export function TaskProgress({ stage, status }: Pick<TaskDetailView, 'stage' | 'status'>) {
+  const current = PROGRESS_STEPS.indexOf(stage === 'claimed' ? stage : status)
   if (current < 0) return null
   return (
     <ol

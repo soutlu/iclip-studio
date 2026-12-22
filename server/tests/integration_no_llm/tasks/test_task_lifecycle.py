@@ -31,7 +31,9 @@ from tests.helpers.tasks import (
     insert_task,
     people_of,
     producing,
+    started,
     submitted,
+    withdraw,
 )
 
 
@@ -44,104 +46,104 @@ async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
 Status = str
 Actor = str
 
-# 每个动作在六个状态下，下单人 / 制作人 / 旁人得到的状态码。草稿、待认领、已撤回没有制作人，
-# 「制作人」一列在这些状态下只是另一个普通账号（待认领时就是将要认领的人）。
+# 每个动作在六种情形下，下单人 / 制作人 / 旁人得到的状态码；``claimed`` 与 ``started`` 都是进行中，后者已开始
+# 制作。草稿、待认领没有制作人，「制作人」一列在这些情形下只是另一个普通账号（待认领时就是将要认领的人）。
 EXPECTED: dict[str, dict[Status, tuple[int, int, int]]] = {
     "read": {
         "draft": (200, 404, 404),
         "submitted": (200, 200, 200),
-        "producing": (200, 200, 200),
+        "claimed": (200, 200, 200),
+        "started": (200, 200, 200),
         "delivered": (200, 200, 200),
         "accepted": (200, 200, 200),
-        "withdrawn": (200, 200, 200),
     },
     "edit": {
         "draft": (200, 404, 404),
         "submitted": (409, 403, 403),
-        "producing": (409, 403, 403),
+        "claimed": (409, 403, 403),
+        "started": (409, 403, 403),
         "delivered": (409, 403, 403),
         "accepted": (409, 403, 403),
-        "withdrawn": (409, 403, 403),
     },
     "delete": {
         "draft": (204, 404, 404),
-        "submitted": (409, 403, 403),
-        "producing": (409, 403, 403),
+        "submitted": (204, 403, 403),
+        "claimed": (204, 403, 403),
+        "started": (409, 403, 403),
         "delivered": (409, 403, 403),
         "accepted": (409, 403, 403),
-        "withdrawn": (409, 403, 403),
     },
     "submit": {
         "draft": (200, 404, 404),
         "submitted": (409, 403, 403),
-        "producing": (409, 403, 403),
+        "claimed": (409, 403, 403),
+        "started": (409, 403, 403),
         "delivered": (409, 403, 403),
         "accepted": (409, 403, 403),
-        "withdrawn": (409, 403, 403),
     },
     "claim": {
         "draft": (409, 404, 404),
         "submitted": (200, 200, 200),
-        "producing": (409, 409, 409),
+        "claimed": (409, 409, 409),
+        "started": (409, 409, 409),
         "delivered": (409, 409, 409),
         "accepted": (409, 409, 409),
-        "withdrawn": (409, 409, 409),
     },
     "unclaim": {
         "draft": (403, 404, 404),
         "submitted": (403, 403, 403),
-        "producing": (403, 200, 403),
+        "claimed": (403, 200, 403),
+        "started": (403, 200, 403),
         "delivered": (403, 409, 403),
         "accepted": (403, 409, 403),
-        "withdrawn": (403, 403, 403),
     },
     "deliver": {
         "draft": (403, 404, 404),
         "submitted": (403, 403, 403),
-        "producing": (403, 200, 403),
+        "claimed": (403, 200, 403),
+        "started": (403, 200, 403),
         "delivered": (403, 409, 403),
         "accepted": (403, 409, 403),
-        "withdrawn": (403, 403, 403),
     },
     "accept": {
         "draft": (409, 404, 404),
         "submitted": (409, 403, 403),
-        "producing": (409, 403, 403),
+        "claimed": (409, 403, 403),
+        "started": (409, 403, 403),
         "delivered": (200, 403, 403),
         "accepted": (409, 403, 403),
-        "withdrawn": (409, 403, 403),
     },
     "request-changes": {
         "draft": (409, 404, 404),
         "submitted": (409, 403, 403),
-        "producing": (409, 403, 403),
+        "claimed": (409, 403, 403),
+        "started": (409, 403, 403),
         "delivered": (200, 403, 403),
         "accepted": (409, 403, 403),
-        "withdrawn": (409, 403, 403),
     },
     "withdraw": {
         "draft": (409, 404, 404),
         "submitted": (200, 403, 403),
-        "producing": (200, 403, 403),
+        "claimed": (200, 403, 403),
+        "started": (409, 403, 403),
         "delivered": (409, 403, 403),
         "accepted": (409, 403, 403),
-        "withdrawn": (409, 403, 403),
     },
     "withdraw-delivery": {
         "draft": (403, 404, 404),
         "submitted": (403, 403, 403),
-        "producing": (403, 409, 403),
+        "claimed": (403, 409, 403),
+        "started": (403, 409, 403),
         "delivered": (403, 200, 403),
         "accepted": (403, 409, 403),
-        "withdrawn": (403, 403, 403),
     },
     "images": {
         "draft": (403, 404, 404),
         "submitted": (403, 403, 403),
-        "producing": (403, 200, 403),
+        "claimed": (403, 200, 403),
+        "started": (403, 200, 403),
         "delivered": (403, 409, 403),
         "accepted": (403, 409, 403),
-        "withdrawn": (403, 403, 403),
     },
 }
 
@@ -153,7 +155,7 @@ AFTER_SUCCESS: dict[str, str | None] = {
     "deliver": "delivered",
     "accept": "accepted",
     "request-changes": "producing",
-    "withdraw": "withdrawn",
+    "withdraw": "draft",
     "withdraw-delivery": "producing",
     "images": "producing",
 }
@@ -176,8 +178,8 @@ async def _perform(client: httpx.AsyncClient, action: str, task: dict[str, Any])
                     "expectedUpdatedAt": task["updatedAt"],
                 },
             )
-        case "delete":
-            return await client.delete(path)
+        case "withdraw" | "delete":
+            return await client.post(f"{URL}/{action}", json={"ids": [task["id"]]})
         case "deliver":
             return await client.post(
                 f"{path}/deliver", json={"deliveryUrl": "https://example.com/v.mp4"}
@@ -201,10 +203,10 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
     makers: dict[Status, Callable[[], Awaitable[dict[str, Any]]]] = {
         "draft": lambda: drafted(people.creator),
         "submitted": lambda: submitted(people.creator),
-        "producing": lambda: producing(people.creator, people.producer),
+        "claimed": lambda: producing(people.creator, people.producer),
+        "started": lambda: started(people.creator, people.producer),
         "delivered": lambda: delivered(people.creator, people.producer),
         "accepted": lambda: _accepted(people),
-        "withdrawn": lambda: _withdrawn(people.creator),
     }
     actors: dict[Actor, httpx.AsyncClient] = {
         "creator": people.creator,
@@ -227,7 +229,9 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
                 if response.status_code < 300 and action != "read":
                     del fresh[status]
                     if action in AFTER_SUCCESS:
-                        assert response.json()["task"]["status"] == AFTER_SUCCESS[action]
+                        body = response.json()
+                        after = body["tasks"][0] if action == "withdraw" else body["task"]
+                        assert after["status"] == AFTER_SUCCESS[action]
     assert not mismatches, "\n".join(mismatches)
 
     missing = {
@@ -237,11 +241,6 @@ async def test_every_action_by_every_role_in_every_status(people: People) -> Non
     }
     for action in EXPECTED:
         assert (await _perform(people.creator, action, missing)).status_code == 404, action
-
-
-async def _withdrawn(creator: httpx.AsyncClient) -> dict[str, Any]:
-    task = await submitted(creator)
-    return await act(creator, task["id"], "withdraw")
 
 
 async def _accepted(people: People) -> dict[str, Any]:
@@ -307,9 +306,7 @@ async def test_full_lifecycle_records_events_and_shows_people(people: People, pg
         (2, "https://example.com/2"),
     ]
     assert again["deliveries"][1]["deliveredAt"] > task["deliveries"][0]["deliveredAt"]
-
-    withdrawn = await _withdrawn(people.creator)
-    assert [event["kind"] for event in withdrawn["events"]] == ["withdrawn", "submitted"]
+    assert again["startedAt"] == task["deliveries"][0]["deliveredAt"]
 
 
 async def test_one_account_submits_claims_delivers_and_accepts_its_own_task(people: People) -> None:
@@ -387,95 +384,8 @@ async def test_an_unclaimed_task_is_an_ordinary_queued_task(people: People) -> N
     assert taken["producer"]["id"] == people.stranger_id
     await act(people.stranger, task_id, "unclaim")
 
-    withdrawn = await act(people.creator, task_id, "withdraw")
-    assert (withdrawn["status"], withdrawn["producer"]) == ("withdrawn", None)
-
-
-async def test_creator_withdraws_a_task_in_progress_and_the_producer_keeps_it(
-    people: People,
-) -> None:
-    task = await producing(people.creator, people.producer)
-    task_id = task["id"]
-    before = await _counts(people.producer)
-
-    withdrawn = await act(people.creator, task_id, "withdraw")
-    assert withdrawn["status"] == "withdrawn"
-    assert withdrawn["producer"]["id"] == people.producer_id
-    assert withdrawn["claimedAt"] == task["claimedAt"]
-    assert withdrawn["deliveries"] == []
-    assert [event["kind"] for event in withdrawn["events"]] == ["withdrawn", "claimed", "submitted"]
-    # 仍算在制作人「我认领的」里
-    assert (await _counts(people.producer))["claimed"] == before["claimed"]
-
-    late = await people.producer.post(
-        f"{URL}/{task_id}/deliver", json={"deliveryUrl": "https://example.com/late.mp4"}
-    )
-    assert (late.status_code, late.json()["detail"]) == (409, "只有进行中的需求单可以交付")
-    again = await people.creator.post(f"{URL}/{task_id}/withdraw")
-    assert (again.status_code, again.json()["detail"]) == (
-        409,
-        "只有待认领或进行中的需求单可以撤回",
-    )
-
-
-async def _changes_requested(people: People) -> dict[str, Any]:
-    task = await delivered(people.creator, people.producer)
-    return await act(people.creator, task["id"], "request-changes", feedback="换个背景")
-
-
-async def _delivery_withdrawn(people: People) -> dict[str, Any]:
-    task = await delivered(people.creator, people.producer)
-    return await act(people.producer, task["id"], "withdraw-delivery")
-
-
-async def _unclaimed_after_changes(people: People) -> dict[str, Any]:
-    task = await _changes_requested(people)
-    return await act(people.producer, task["id"], "unclaim")
-
-
-@pytest.mark.parametrize(
-    ("make", "status", "stage"),
-    [
-        (_changes_requested, "producing", "changes_requested"),
-        (_delivery_withdrawn, "producing", "delivery_withdrawn"),
-        (_unclaimed_after_changes, "submitted", "submitted"),
-    ],
-    ids=["changes_requested", "delivery_withdrawn", "unclaimed_after_changes"],
-)
-async def test_creator_cannot_withdraw_a_task_that_was_ever_delivered(
-    people: People,
-    engine: AsyncEngine,
-    make: Callable[[People], Awaitable[dict[str, Any]]],
-    status: str,
-    stage: str,
-) -> None:
-    task = await make(people)
-    assert (task["status"], task["stage"]) == (status, stage)
-    path = f"{URL}/{task['id']}/withdraw"
-
-    # 角色仍先于交付记录判定
-    by_producer = await people.producer.post(path)
-    assert (by_producer.status_code, by_producer.json()["detail"]) == (
-        403,
-        "只有下单人可以撤回需求单",
-    )
-    refused = await people.creator.post(path)
-    assert (refused.status_code, refused.json()["detail"]) == (409, "已交付过的需求单不能撤回")
-    # 绕过服务层的判断，条件更新本身同样不撤回
-    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
-    assert (
-        await repo.withdraw(
-            uuid.UUID(task["id"]), creator=uuid.UUID(people.creator_id), now=datetime.now(UTC)
-        )
-        is None
-    )
-
-    after = (await people.creator.get(f"{URL}/{task['id']}")).json()["task"]
-    assert (after["status"], after["stage"], after["updatedAt"]) == (
-        status,
-        stage,
-        task["updatedAt"],
-    )
+    (withdrawn,) = await withdraw(people.creator, task_id)
+    assert (withdrawn["status"], withdrawn["producer"]) == ("draft", None)
 
 
 async def test_viewer_reads_tasks_but_every_write_is_refused(

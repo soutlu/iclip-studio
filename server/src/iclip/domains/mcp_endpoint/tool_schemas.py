@@ -29,7 +29,7 @@ from iclip.domains.tasks.public import (
 DeliveryLabel = Literal["成片", "素材", "混剪", "二次剪辑"]
 MethodLabel = Literal["AI", "实拍"]
 BusinessLineLabel = Literal["MKT", "AMZ", "JF"]
-StatusFilter = Literal["all", "submitted", "producing", "delivered", "accepted", "withdrawn"]
+StatusFilter = Literal["all", "submitted", "producing", "delivered", "accepted"]
 DEFAULT_LIMIT: Final = 20
 
 _PositiveInt = Annotated[int, Field(strict=True, ge=1)]
@@ -59,6 +59,13 @@ QueryNumbers = Annotated[
 SubmitNumbers = Annotated[
     _NumberList, Field(description=f"要提交的草稿编号，1～{MAX_BATCH} 个不重复的正整数。")
 ]
+WithdrawNumbers = Annotated[
+    _NumberList, Field(description=f"要撤回的需求单编号，1～{MAX_BATCH} 个不重复的正整数。")
+]
+DeleteNumbers = Annotated[
+    _NumberList,
+    Field(description=f"要删除的需求单或草稿编号，1～{MAX_BATCH} 个不重复的正整数。"),
+]
 Cursor = Annotated[
     str | None,
     Field(
@@ -68,8 +75,8 @@ Cursor = Annotated[
 StatusParam = Annotated[
     StatusFilter,
     Field(
-        description="按主状态筛选：all 全部，submitted 待认领，producing 进行中（含待修改、待重交），"
-        "delivered 待验收，accepted 已验收（含已发布），withdrawn 已撤回。"
+        description="按主状态筛选：all 全部，submitted 待认领，producing 进行中（含已认领、制作中、待修改、"
+        "待重交），delivered 待验收，accepted 已验收（含已发布）。"
     ),
 ]
 _SearchText = Annotated[
@@ -309,9 +316,15 @@ class DraftUpdated(_DraftHead):
     ] = None
 
 
-class DraftDeleted(BaseModel):
-    number: _Number
+class TasksDeleted(BaseModel):
+    numbers: Annotated[list[int], Field(description="已删除的需求单编号。")]
     deleted: Literal[True]
+
+
+class TasksWithdrawn(BaseModel):
+    drafts: Annotated[
+        list[_DraftHead], Field(description="撤回后的草稿，编号与撤回前相同，按传入顺序返回。")
+    ]
 
 
 class TaskSubmitted(BaseModel):
@@ -436,13 +449,13 @@ __all__ = [
     "ChangesParam",
     "ChangesRequested",
     "Cursor",
+    "DeleteNumbers",
     "DeliveryAccepted",
     "DeliveryLabel",
     "DeliveryOut",
     "DeliveryVideoOut",
     "DraftChanges",
     "DraftCreated",
-    "DraftDeleted",
     "DraftIn",
     "DraftNumber",
     "DraftOut",
@@ -469,5 +482,8 @@ __all__ = [
     "TaskList",
     "TaskNumber",
     "TaskSubmitted",
+    "TasksDeleted",
     "TasksSubmitted",
+    "TasksWithdrawn",
+    "WithdrawNumbers",
 ]

@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import type { z } from 'zod'
 import {
+  zTaskBatchIn,
   zTaskCreateIn,
   zTaskDeliverIn,
   zTaskDeliveryVersionIn,
@@ -71,6 +72,8 @@ type Rule = {
   statuses: readonly MockTask['status'][]
   wrongRole: string
   wrongStatus: string
+  /** 开始制作后不能做的动作，开始后答这句。 */
+  started?: string
 }
 
 const RULES = {
@@ -82,9 +85,10 @@ const RULES = {
   },
   delete: {
     role: 'creator',
-    statuses: ['draft'],
-    wrongRole: '只有下单人可以删除草稿',
-    wrongStatus: '只有草稿可以删除',
+    statuses: ['draft', 'submitted', 'producing'],
+    wrongRole: '只有下单人可以删除需求单',
+    wrongStatus: '已开始制作的需求单不能删除',
+    started: '已开始制作的需求单不能删除',
   },
   submit: {
     role: 'creator',
@@ -126,7 +130,8 @@ const RULES = {
     role: 'creator',
     statuses: ['submitted', 'producing'],
     wrongRole: '只有下单人可以撤回需求单',
-    wrongStatus: '只有待认领或进行中的需求单可以撤回',
+    wrongStatus: '需求单还是草稿，无需撤回',
+    started: '已开始制作的需求单不能撤回',
   },
   withdrawDelivery: {
     role: 'producer',
@@ -160,16 +165,58 @@ const guard = (
     producer: task.producer?.id === userId,
   }[rule.role]
   if (!allowed) return { error: fail(rule.wrongRole, 403) }
+  if (rule.started !== undefined && task.startedAt !== null) {
+    return { error: fail(rule.started, 409) }
+  }
   if (!rule.statuses.includes(task.status)) return { error: fail(rule.wrongStatus, 409) }
   return { task }
 }
 
-/** 对话能否挂到这张单：只有进行中需求单的制作人可以挂。 */
-export const mockAttachError = (taskId: string, userId: string): Response | null => {
+/**
+ * 整批撤回或删除的判定，照后端：有一张通不过就整批不动。只给一张时直接答那一张的错误，多张时答 422 并逐张列出。
+ */
+const guardBatch = async (
+  request: Request,
+  userId: string,
+  rule: Rule,
+  undone: '撤回' | '删除',
+): Promise<{ tasks: MockTask[]; error?: never } | { tasks?: never; error: Response }> => {
+  const parsed = zTaskBatchIn.safeParse(await request.json())
+  if (!parsed.success) return { error: fail('一次须给 1 到 20 张需求单', 422) }
+  const checked = parsed.data.ids.map((id) => ({ id, ...guard(id, userId, rule) }))
+  const refused = checked.flatMap(({ error, id }) => (error === undefined ? [] : [{ error, id }]))
+  const [first] = refused
+  if (first === undefined) return { tasks: checked.flatMap(({ task }) => task ?? []) }
+  if (checked.length === 1) return { error: first.error }
+  const problems = await Promise.all(
+    refused.map(async ({ error, id }) => {
+      const { detail } = (await error.json()) as { detail: string }
+      const known = mockTasks.find((task) => task.id === id && visibleTo(task, userId))
+      return { id, message: detail, number: known?.number ?? null }
+    }),
+  )
+  const lines = problems.map(
+    ({ message, number }) => `${number === null ? '所选需求单' : `#${number}`}：${message}`,
+  )
+  return {
+    error: HttpResponse.json(
+      {
+        code: 'task_batch_refused',
+        detail: [`本批需求单未${undone}，请处理提示的问题后重试`, ...lines].join('\n'),
+        problems,
+      },
+      { status: 422 },
+    ),
+  }
+}
+
+/** 把对话挂到这张单并记为开始制作，不能挂时返回该答的错误：只有进行中需求单的制作人可以挂。 */
+export const mockStartTask = (taskId: string, userId: string): Response | null => {
   const task = mockTasks.find((item) => item.id === taskId)
   if (task === undefined || !visibleTo(task, userId)) return fail(MISSING_TASK, 422)
   if (task.producer?.id !== userId) return fail('只有需求单的制作人可以挂对话', 403)
   if (task.status !== 'producing') return fail('需求单已不在进行中，不能再挂对话', 409)
+  task.startedAt ??= new Date().toISOString()
   return null
 }
 
@@ -531,11 +578,28 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       return envelope(task)
     }),
 
-    http.delete('*/api/tasks/:taskId', ({ params }) => {
-      const { task, error } = guard(params['taskId'], activeUser().id, RULES.delete)
+    http.post('*/api/tasks/delete', async ({ request }) => {
+      const { error, tasks } = await guardBatch(request, activeUser().id, RULES.delete, '删除')
       if (error) return error
-      mockTasks.splice(mockTasks.indexOf(task), 1)
+      for (const task of tasks) mockTasks.splice(mockTasks.indexOf(task), 1)
       return new HttpResponse(null, { status: 204 })
+    }),
+
+    // 回到草稿：编号不变，标题、制作人与提交、认领时间清空
+    http.post('*/api/tasks/withdraw', async ({ request }) => {
+      const { error, tasks } = await guardBatch(request, activeUser().id, RULES.withdraw, '撤回')
+      if (error) return error
+      for (const task of tasks) {
+        Object.assign(task, {
+          claimedAt: null,
+          producer: null,
+          status: 'draft',
+          submittedAt: null,
+          title: null,
+          updatedAt: touched(task.updatedAt),
+        })
+      }
+      return HttpResponse.json({ tasks: tasks.map((task) => mockTaskOutput(task)) })
     }),
 
     http.post('*/api/tasks/:taskId/submit', ({ params }) => {
@@ -612,7 +676,11 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
           video,
         },
       ]
-      Object.assign(task, { status: 'delivered', updatedAt: at })
+      Object.assign(task, {
+        startedAt: task.startedAt ?? at,
+        status: 'delivered',
+        updatedAt: at,
+      })
       return envelope(task)
     }),
 
@@ -647,15 +715,6 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
         resolvedBy: me(),
       })
       Object.assign(task, { status: 'producing', updatedAt: at })
-      return envelope(task)
-    }),
-
-    http.post('*/api/tasks/:taskId/withdraw', ({ params }) => {
-      const { task, error } = guard(params['taskId'], activeUser().id, RULES.withdraw)
-      if (error) return error
-      if (task.deliveries.length > 0) return fail('已交付过的需求单不能撤回', 409)
-      const at = new Date().toISOString()
-      Object.assign(task, { status: 'withdrawn', updatedAt: at, withdrawnAt: at })
       return envelope(task)
     }),
 

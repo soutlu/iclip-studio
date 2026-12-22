@@ -196,7 +196,7 @@ export function TaskDetail({ embedded = false, onRefreshed, onResolved, view }: 
         <SpecGrid extra={extraSpecsOf(view)} task={view} />
         <TaskDescription text={view.description} />
         <ReferenceList references={view.references} />
-        {shown === undefined ? <TaskProgress status={view.status} /> : null}
+        {shown === undefined ? <TaskProgress stage={view.stage} status={view.status} /> : null}
       </div>
       {footer === null && failure === null ? null : (
         <div className="flex min-w-0 flex-col gap-2 border-t border-hairline px-4 py-3 @lg:px-5">

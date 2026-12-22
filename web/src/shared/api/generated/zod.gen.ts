@@ -3143,6 +3143,37 @@ export const zLibraryVideosOut = z.object({
 })
 
 /**
+ * TaskBatchIn
+ *
+ * 要一起撤回或删除的需求单 id，1～``MAX_BATCH`` 个不重复。
+ */
+export const zTaskBatchIn = z.object({
+  ids: z.array(z.uuid()).min(1).max(20),
+})
+
+/**
+ * TaskBatchProblemOut
+ *
+ * 一批里通不过的一张。``number`` 为空表示这张单不存在或看不到。
+ */
+export const zTaskBatchProblemOut = z.object({
+  id: z.uuid(),
+  message: z.string(),
+  number: z.int().nullable(),
+})
+
+/**
+ * TaskBatchRefusedOut
+ *
+ * 整批没有执行时的答复；请求格式不对时只有 ``detail``。
+ */
+export const zTaskBatchRefusedOut = z.object({
+  code: z.string().nullish(),
+  detail: z.string(),
+  problems: z.array(zTaskBatchProblemOut).optional().default([]),
+})
+
+/**
  * TaskBrandOptionOut
  */
 export const zTaskBrandOptionOut = z.object({
@@ -3365,13 +3396,13 @@ export const zTaskStageOptionOut = z.object({
   count: z.int(),
   stage: z.enum([
     'submitted',
+    'claimed',
     'producing',
     'changes_requested',
     'delivery_withdrawn',
     'delivered',
     'accepted',
     'published',
-    'withdrawn',
   ]),
 })
 
@@ -3441,7 +3472,6 @@ export const zTaskEventOut = z.object({
     'accepted',
     'changes_requested',
     'delivery_withdrawn',
-    'withdrawn',
   ]),
   user: zTaskUserOut,
   version: z.int().nullable(),
@@ -3454,10 +3484,12 @@ export const zTaskEventOut = z.object({
  * ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
  * 是待验收的。
  *
- * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
- * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
- * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
- * 待验收是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+ * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，还没开始制作为 ``claimed``，版本号最大的一版被提
+ * 修改意见为 ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；
+ * ``status`` 为 ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前
+ * 处理人：草稿与待验收是下单人，进行中（含已认领、待修改、待重交）是制作人，待认领、已验收、已发布为空。
+ *
+ * ``startedAt`` 是开始制作的时刻，即第一次关联对话或交付；有值的单不能撤回或删除，放弃认领后仍保留。
  *
  * ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
  * 完成后，这里就是我们存储里的视频地址。
@@ -3486,19 +3518,28 @@ export const zTaskOut = z.object({
   stage: z.enum([
     'draft',
     'submitted',
+    'claimed',
     'producing',
     'changes_requested',
     'delivery_withdrawn',
     'delivered',
     'accepted',
     'published',
-    'withdrawn',
   ]),
-  status: z.enum(['draft', 'submitted', 'producing', 'delivered', 'accepted', 'withdrawn']),
+  startedAt: z.iso.datetime().nullable(),
+  status: z.enum(['draft', 'submitted', 'producing', 'delivered', 'accepted']),
   submittedAt: z.iso.datetime().nullable(),
   title: z.string().nullable(),
   updatedAt: z.iso.datetime(),
-  withdrawnAt: z.iso.datetime().nullable(),
+})
+
+/**
+ * TaskBatchOut
+ *
+ * 一起处理的需求单，按传入顺序。
+ */
+export const zTaskBatchOut = z.object({
+  tasks: z.array(zTaskOut),
 })
 
 /**
@@ -6532,17 +6573,17 @@ export const zListTasksTasksGetQuery = z.object({
     .array(
       z.enum([
         'submitted',
+        'claimed',
         'producing',
         'changes_requested',
         'delivery_withdrawn',
         'delivered',
         'accepted',
         'published',
-        'withdrawn',
       ]),
     )
     .nullish(),
-  status: z.enum(['submitted', 'producing', 'delivered', 'accepted', 'withdrawn']).nullish(),
+  status: z.enum(['submitted', 'producing', 'delivered', 'accepted']).nullish(),
   q: z.string().nullish(),
   sort: z.enum(['new', 'old', 'due']).nullish(),
   ids: z.array(z.uuid()).nullish(),
@@ -6567,6 +6608,13 @@ export const zCreateTaskTasksPostResponse = zTaskEnvelope
  */
 export const zCountTasksTasksCountsGetResponse = zTaskCountsOut
 
+export const zDeleteTasksTasksDeletePostBody = zTaskBatchIn
+
+/**
+ * Successful Response
+ */
+export const zDeleteTasksTasksDeletePostResponse = z.void()
+
 export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
   scope: z
     .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
@@ -6579,13 +6627,13 @@ export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
     .array(
       z.enum([
         'submitted',
+        'claimed',
         'producing',
         'changes_requested',
         'delivery_withdrawn',
         'delivered',
         'accepted',
         'published',
-        'withdrawn',
       ]),
     )
     .nullish(),
@@ -6597,14 +6645,12 @@ export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
  */
 export const zTaskFilterOptionsTasksFilterOptionsGetResponse = zTaskFilterOptionsOut
 
-export const zDeleteTaskTasksTaskIdDeletePath = z.object({
-  task_id: z.uuid(),
-})
+export const zWithdrawTasksTasksWithdrawPostBody = zTaskBatchIn
 
 /**
  * Successful Response
  */
-export const zDeleteTaskTasksTaskIdDeleteResponse = z.void()
+export const zWithdrawTasksTasksWithdrawPostResponse = zTaskBatchOut
 
 export const zGetTaskTasksTaskIdGetPath = z.object({
   task_id: z.uuid(),
@@ -6707,15 +6753,6 @@ export const zUnclaimTaskTasksTaskIdUnclaimPostPath = z.object({
  * Successful Response
  */
 export const zUnclaimTaskTasksTaskIdUnclaimPostResponse = zTaskEnvelope
-
-export const zWithdrawTaskTasksTaskIdWithdrawPostPath = z.object({
-  task_id: z.uuid(),
-})
-
-/**
- * Successful Response
- */
-export const zWithdrawTaskTasksTaskIdWithdrawPostResponse = zTaskEnvelope
 
 export const zWithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostBody = zTaskDeliveryVersionIn
 

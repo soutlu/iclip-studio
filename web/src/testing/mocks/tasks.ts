@@ -181,7 +181,7 @@ export const submitMockTask = (task: MockTask, at = new Date()) => {
   task.title = titleOf(task, at)
 }
 
-/** 治理者提交、测试用户认领的进行中单，一款没图的商品；每次取一个新编号。 */
+/** 治理者提交、测试用户认领、还没开始制作的单，一款没图的商品；每次取一个新编号。 */
 export const baseMockTask = (): Omit<MockTask, 'title'> => {
   const at = new Date().toISOString()
   const creator = mockTaskUser(mockGovernor)
@@ -204,19 +204,20 @@ export const baseMockTask = (): Omit<MockTask, 'title'> => {
     productionMethod: 'ai',
     products: [mockTaskProduct('DEMO24001W', 'Black')],
     referenceUrls: [],
+    startedAt: null,
     status: 'producing',
     submittedAt: at,
     updatedAt: at,
-    withdrawnAt: null,
   }
 }
 
 /**
- * 加一张已提交的需求单。默认是治理者提交、测试用户认领的进行中单（测试用户可以把对话挂上去），
- * 只有一款没图的商品；要别的样子用 `overrides` 改。
+ * 加一张已提交的需求单。默认是治理者提交、测试用户认领、还没开始制作的单（测试用户可以把对话挂上去），
+ * 只有一款没图的商品；要别的样子用 `overrides` 改。带交付而没写开始制作时间的，按第一版的交付时刻。
  */
 export const addMockTask = (title: string, overrides: Partial<Omit<MockTask, 'title'>> = {}) => {
-  const task = { ...baseMockTask(), ...overrides, title }
+  const startedAt = overrides.deliveries?.[0]?.deliveredAt ?? null
+  const task = { ...baseMockTask(), startedAt, ...overrides, title }
   mockTasks.push(task)
   return task
 }
@@ -228,7 +229,7 @@ const OUTCOME_EVENTS = {
 } as const
 
 /**
- * 处理记录，照后端现算，最新的在前：草稿只有一条「保存」（最近一次保存、下单人）；其余取撤回、认领、提交
+ * 处理记录，照后端现算，最新的在前：草稿只有一条「保存」（最近一次保存、下单人）；其余取认领、提交
  * 的时间列，每一版交付出一条「交付」，有结论的再出一条结论；时间相同时保持这个先后。
  */
 const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
@@ -236,9 +237,6 @@ const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
     return [{ at: task.updatedAt, kind: 'saved', user: task.creator, version: null }]
   }
   const events: MockTaskOut['events'] = []
-  if (task.withdrawnAt !== null) {
-    events.push({ at: task.withdrawnAt, kind: 'withdrawn', user: task.creator, version: null })
-  }
   for (const delivery of [...task.deliveries].reverse()) {
     const { outcome, resolvedAt, resolvedBy, version } = delivery
     if (outcome !== null && resolvedAt !== null && resolvedBy !== null) {
@@ -256,7 +254,7 @@ const mockTaskEvents = (task: MockTask): MockTaskOut['events'] => {
 }
 
 /**
- * 细分状态与当前处理人，照后端：进行中按最新一版的结论分出待修改、待重交，已验收且有一版已发布为已发布；
+ * 细分状态与当前处理人，照后端：进行中还没开始制作的是已认领，再按最新一版的结论分出待修改、待重交，已验收且有一版已发布为已发布；
  * 草稿与待验收由下单人处理，进行中由制作人处理。桩里只在这里推导，输出与筛选都调它。
  */
 export const mockTaskProgress = (task: MockTask): Pick<MockTaskOut, 'handler' | 'stage'> => {
@@ -267,6 +265,7 @@ export const mockTaskProgress = (task: MockTask): Pick<MockTaskOut, 'handler' | 
         ? task.producer
         : null
   if (task.status === 'producing') {
+    if (task.startedAt === null) return { handler, stage: 'claimed' }
     const latest = task.deliveries.at(-1)?.outcome
     if (latest === 'changes_requested') return { handler, stage: 'changes_requested' }
     if (latest === 'withdrawn') return { handler, stage: 'delivery_withdrawn' }

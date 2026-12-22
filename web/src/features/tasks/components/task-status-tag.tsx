@@ -2,18 +2,18 @@ import { Tag } from '@/shared/ui/tag'
 import { TASK_STAGE_LABELS } from '../task-labels'
 import type { TaskStage } from '../tasks.api'
 
-// 绿色只留给「生成」，状态只用中性与琥珀区分：待认领、待修改、待重交在等人动手，用琥珀；进行中用实底；
-// 其余不用制作人再动手，同为淡色
+// 绿色只留给「生成」，状态只用中性与琥珀区分：待认领、待修改、待重交在等人动手，用琥珀；制作中用实底；
+// 其余同为淡色
 const STAGE_VARIANT = {
   draft: 'soft',
   submitted: 'running',
+  claimed: 'soft',
   producing: 'solid',
   changes_requested: 'running',
   delivery_withdrawn: 'running',
   delivered: 'soft',
   accepted: 'soft',
   published: 'soft',
-  withdrawn: 'soft',
 } as const satisfies Record<TaskStage, 'soft' | 'running' | 'solid'>
 
 type StageVariant = (typeof STAGE_VARIANT)[TaskStage]

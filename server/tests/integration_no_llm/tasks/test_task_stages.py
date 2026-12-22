@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -11,6 +12,8 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.domains.publishing.infra_sql import published_delivery_ids
+from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.tasks import (
     URL,
     People,
@@ -24,13 +27,13 @@ from tests.helpers.tasks import (
 
 STAGES = (
     "submitted",
+    "claimed",
     "producing",
     "changes_requested",
     "delivery_withdrawn",
     "delivered",
     "accepted",
     "published",
-    "withdrawn",
 )
 
 
@@ -74,7 +77,13 @@ async def _ledger(people: People, engine: AsyncEngine) -> Ledger:
     tasks: dict[str, dict[str, Any]] = {}
     tasks["draft"] = await drafted(carol)
     tasks["submitted"] = await submitted(carol)
-    tasks["producing"] = await producing(carol, peter)
+    tasks["claimed"] = await producing(carol, peter)
+    started = await producing(carol, peter)
+    repo = SqlTaskRepository(engine, published_deliveries=published_delivery_ids())
+    assert await repo.start(
+        uuid.UUID(started["id"]), producer=uuid.UUID(people.producer_id), now=datetime.now(UTC)
+    )
+    tasks["producing"] = (await peter.get(f"{URL}/{started['id']}")).json()["task"]
     sent_back = await delivered(carol, peter)
     tasks["changes_requested"] = await act(
         carol, sent_back["id"], "request-changes", feedback="换个背景"
@@ -88,8 +97,6 @@ async def _ledger(people: People, engine: AsyncEngine) -> Ledger:
         task = await delivered(carol, peter)
         tasks[name] = await act(carol, task["id"], "accept")
         await _record_publication(engine, tasks[name], publication)
-    withdrawn = await submitted(carol)
-    tasks["withdrawn"] = await act(carol, withdrawn["id"], "withdraw")
     tasks["sam_draft"] = await drafted(people.stranger)
     return Ledger(
         people=people, ids={name: task["id"] for name, task in tasks.items()}, returned=tasks
@@ -115,13 +122,13 @@ async def test_each_task_reports_its_stage_and_handler(ledger: Ledger) -> None:
     expected: dict[str, tuple[str, str | None]] = {
         "draft": ("draft", carol),
         "submitted": ("submitted", None),
+        "claimed": ("claimed", peter),
         "producing": ("producing", peter),
         "changes_requested": ("changes_requested", peter),
         "delivery_withdrawn": ("delivery_withdrawn", peter),
         "delivered": ("delivered", carol),
         "accepted": ("accepted", None),
         "published": ("published", None),
-        "withdrawn": ("withdrawn", None),
     }
     for name, (stage, handler) in expected.items():
         task = (await people.creator.get(f"{URL}/{ledger.ids[name]}")).json()["task"]
@@ -164,8 +171,8 @@ async def test_stage_filter_matches_the_stage_of_every_task(ledger: Ledger) -> N
 async def test_todo_holds_what_waits_on_the_caller(ledger: Ledger) -> None:
     people = ledger.people
     expected = {
-        # 制作人：进行中、待修改、待重交；下单人：待验收；自己的草稿不算
-        people.producer: ["delivery_withdrawn", "changes_requested", "producing"],
+        # 制作人：已认领、制作中、待修改、待重交；下单人：待验收；自己的草稿不算
+        people.producer: ["delivery_withdrawn", "changes_requested", "producing", "claimed"],
         people.creator: ["delivered"],
         people.stranger: [],
     }

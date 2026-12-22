@@ -9,20 +9,21 @@ from typing import Final, Literal
 
 from iclip.common.time import business_date
 
-TaskStatus = Literal["draft", "submitted", "producing", "delivered", "accepted", "withdrawn"]
+TaskStatus = Literal["draft", "submitted", "producing", "delivered", "accepted"]
 
 TaskStage = Literal[
     "draft",
     "submitted",
+    "claimed",
     "producing",
     "changes_requested",
     "delivery_withdrawn",
     "delivered",
     "accepted",
     "published",
-    "withdrawn",
 ]
-"""细分状态：进行中按最新一版的结论再分待修改、待重交，已验收按是否已发布再分；见 ``Task.stage``。"""
+"""细分状态：进行中按有没有开始制作、最新一版的结论再分已认领、制作中、待修改、待重交，已验收按是否已发布
+再分；见 ``Task.stage``。"""
 
 DeliveryType = Literal["finished_video", "raw_footage", "remix", "re_edit"]
 
@@ -41,7 +42,6 @@ TaskEventKind = Literal[
     "accepted",
     "changes_requested",
     "delivery_withdrawn",
-    "withdrawn",
 ]
 
 STATUS_DRAFT: Final = "draft"
@@ -49,7 +49,6 @@ STATUS_SUBMITTED: Final = "submitted"
 STATUS_PRODUCING: Final = "producing"
 STATUS_DELIVERED: Final = "delivered"
 STATUS_ACCEPTED: Final = "accepted"
-STATUS_WITHDRAWN: Final = "withdrawn"
 
 OUTCOME_ACCEPTED: Final = "accepted"
 OUTCOME_CHANGES_REQUESTED: Final = "changes_requested"
@@ -323,7 +322,8 @@ class Task:
     updated_at: datetime
     submitted_at: datetime | None
     claimed_at: datetime | None
-    withdrawn_at: datetime | None
+    started_at: datetime | None
+    """第一次关联对话或交付的时刻，即开始制作；此后不能撤回或删除，放弃认领也不清空。"""
     published: bool
     """有一版交付的发布记录已发布；事实源是发布记录，读取时现查。"""
 
@@ -354,13 +354,15 @@ class Task:
 
     @property
     def stage(self) -> TaskStage:
-        """细分状态。进行中：最新一版被提修改意见为待修改，被撤回为待重交，其余（含没交付过）为进行中；
+        """细分状态。进行中：还没开始制作为已认领，最新一版被提修改意见为待修改，被撤回为待重交，其余为制作中；
         已验收：有一版已发布为已发布；其余与 ``status`` 同名。
 
         列表筛选用的 SQL 写法是 ``infra_sql._stage_condition``，两处是同一规则，改一处须同改另一处。
         """
 
         if self.status == STATUS_PRODUCING:
+            if self.started_at is None:
+                return "claimed"
             latest = self.deliveries[-1].outcome if self.deliveries else None
             if latest == OUTCOME_CHANGES_REQUESTED:
                 return "changes_requested"
@@ -373,7 +375,7 @@ class Task:
 
     @property
     def handler_user_id(self) -> uuid.UUID | None:
-        """当前处理人：草稿与待验收是下单人，进行中（含待修改、待重交）是制作人，其余没有。
+        """当前处理人：草稿与待验收是下单人，进行中（含已认领、待修改、待重交）是制作人，其余没有。
 
         「待处理」范围的 SQL 写法在 ``infra_sql._scope``，与这里是同一规则。
         """
@@ -404,15 +406,13 @@ class TaskEvent:
 def task_events(task: Task) -> tuple[TaskEvent, ...]:
     """现算的处理记录，按时间最新的在前。草稿只有一条「保存」，时间取最近一次保存。
 
-    提交、认领、撤回需求单取需求单上的时间列；每一版交付出一条「交付」，有结论的再出一条结论事件。
+    提交、认领取需求单上的时间列；每一版交付出一条「交付」，有结论的再出一条结论事件。
     """
 
     if task.status == STATUS_DRAFT:
         return (TaskEvent("saved", task.updated_at, task.creator_user_id),)
     # 先按大致的时间倒序排好，时间相同时保持这个先后（排序是稳定的）。
     events: list[TaskEvent] = []
-    if task.withdrawn_at is not None:
-        events.append(TaskEvent("withdrawn", task.withdrawn_at, task.creator_user_id))
     for delivery in reversed(task.deliveries):
         if (
             delivery.outcome is not None
@@ -488,7 +488,6 @@ __all__ = [
     "STATUS_DRAFT",
     "STATUS_PRODUCING",
     "STATUS_SUBMITTED",
-    "STATUS_WITHDRAWN",
     "TIKTOK_MAX_VIDEO_BYTES",
     "BusinessLine",
     "DeliveryOutcome",

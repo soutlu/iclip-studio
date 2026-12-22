@@ -36,7 +36,6 @@ const STATUS_GROUPS: Record<string, string[]> = {
   delivered: ['delivered'],
   producing: ['producing'],
   submitted: ['submitted'],
-  withdrawn: ['withdrawn'],
 }
 
 // 搜索同后端：编号完全一致，或任一款的款号、CT 编码包含该词，不分大小写；全是空白等于不搜索
@@ -92,8 +91,8 @@ export const sampleResponse = (name: string, args: Record<string, unknown>): Too
     }
     case 'update_video_task_draft':
       return json(head(args['number'], 'draft', '草稿'))
-    case 'delete_video_task_draft':
-      return json({ deleted: true, number: args['number'] })
+    case 'delete_video_tasks':
+      return json({ deleted: true, numbers: args['numbers'] })
     case 'submit_video_task_drafts': {
       const numbers = Array.isArray(args['numbers']) ? args['numbers'] : []
       return json({

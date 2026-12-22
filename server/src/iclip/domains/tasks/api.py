@@ -13,6 +13,9 @@ from iclip.domains.tasks.repository import TaskFilter
 from iclip.domains.tasks.schemas import (
     ListedStage,
     ListedStatus,
+    TaskBatchIn,
+    TaskBatchOut,
+    TaskBatchRefusedOut,
     TaskBrandOptionOut,
     TaskCountsOut,
     TaskCreateIn,
@@ -118,7 +121,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         """按范围、筛选与搜索翻页。
 
         ``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为
-        调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的待验收；``published`` 是
+        调用者的单：调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``published`` 是
         已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项
         之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），
         ``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，
@@ -215,6 +218,33 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
             total=options.total,
         )
 
+    @router.post(
+        "/withdraw", response_model=TaskBatchOut, responses={422: {"model": TaskBatchRefusedOut}}
+    )
+    async def withdraw_tasks(
+        body: TaskBatchIn,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> TaskBatchOut:
+        """下单人把还没开始制作的需求单撤回为草稿：编号不变，标题与制作人清空，改完可以重新提交。
+
+        关联过对话或交付过的单已开始制作，不能撤回，放弃认领后也一样。整批成功或整批不动。只给一张时按这一张
+        答 404、403 或 409；给多张而有通不过的答 422（``code`` 为 ``task_batch_refused``），``problems`` 按
+        传入顺序逐张列出。"""
+
+        tasks = await service.withdraw(principal, body.ids)
+        people = await service.people(tasks)
+        return TaskBatchOut(tasks=[task_out(task, people) for task in tasks])
+
+    @router.post("/delete", status_code=204, responses={422: {"model": TaskBatchRefusedOut}})
+    async def delete_tasks(
+        body: TaskBatchIn,
+        principal: Annotated[Principal, require_permission("tasks:write")],
+    ) -> Response:
+        """下单人删除自己的草稿与还没开始制作的需求单，无法恢复。整批成功或整批不动，报错同撤回。"""
+
+        await service.delete(principal, body.ids)
+        return Response(status_code=204)
+
     @router.get("/{task_id}", response_model=TaskEnvelope)
     async def get_task(
         task_id: uuid.UUID,
@@ -241,16 +271,6 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         )
         return await envelope(task)
 
-    @router.delete("/{task_id}", status_code=204)
-    async def delete_task(
-        task_id: uuid.UUID,
-        principal: Annotated[Principal, require_permission("tasks:write")],
-    ) -> Response:
-        """下单人删除自己的草稿。"""
-
-        await service.delete(principal, task_id)
-        return Response(status_code=204)
-
     @router.post("/{task_id}/submit", response_model=TaskEnvelope)
     async def submit_task(
         task_id: uuid.UUID,
@@ -276,7 +296,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
         """制作人放弃认领进行中的需求单：回到待认领，制作人与认领时间清空。
-        已挂到该单的对话与生成记录保留，不解除关联。"""
+        已挂到该单的对话与生成记录保留，不解除关联；已开始制作的仍算开始过，下单人不能撤回或删除。"""
 
         return await envelope(await service.unclaim(principal, task_id))
 
@@ -326,16 +346,6 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
             principal, task_id, body.feedback, expected_version=body.expected_version
         )
         return await envelope(task)
-
-    @router.post("/{task_id}/withdraw", response_model=TaskEnvelope)
-    async def withdraw_task(
-        task_id: uuid.UUID,
-        principal: Annotated[Principal, require_permission("tasks:write")],
-    ) -> TaskEnvelope:
-        """下单人撤回一版都没交付过的待认领或进行中需求单，制作人保留。交付过的单（含被提修改意见、被撤回交付、
-        放弃认领后回到待认领的）以及待验收、已验收的不能撤回，答 409。"""
-
-        return await envelope(await service.withdraw(principal, task_id))
 
     @router.post("/{task_id}/withdraw-delivery", response_model=TaskEnvelope)
     async def withdraw_task_delivery(

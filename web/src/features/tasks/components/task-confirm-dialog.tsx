@@ -28,7 +28,7 @@ type TaskConfirmDialogProps = {
 }
 
 /**
- * 需求单动作的二次确认：撤回需求、删除草稿、放弃认领、撤回交付、验收通过、取消排期。请求进行中不能关。
+ * 需求单动作的二次确认：撤回需求、删除草稿或需求、放弃认领、撤回交付、验收通过、取消排期。请求进行中不能关。
  */
 export function TaskConfirmDialog({
   cancelLabel = '取消',

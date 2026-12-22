@@ -205,10 +205,7 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
         ]
         assert await _images(migrated_pg, number) == [[], [IMAGE]]
 
-        assert await tools.ok("delete_video_task_draft", number=third["number"]) == {
-            "number": third["number"],
-            "deleted": True,
-        }
+        await tools.ok("delete_video_tasks", numbers=[third["number"]])
         assert [
             draft["number"] for draft in (await tools.ok("get_video_task_drafts"))["drafts"]
         ] == [
@@ -560,7 +557,8 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
                 ("get_video_task", {"number": number}),
                 ("get_video_task_drafts", {"numbers": [number]}),
                 ("update_video_task_draft", {"number": number, "changes": {"description": "改"}}),
-                ("delete_video_task_draft", {"number": number}),
+                ("withdraw_video_tasks", {"numbers": [number]}),
+                ("delete_video_tasks", {"numbers": [number]}),
                 ("submit_video_task_drafts", {"numbers": [number]}),
                 ("accept_video_task", {"number": number, "expected_version": 1}),
                 (
@@ -586,7 +584,8 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
             ("lookup_video_task_style", {"style_no": "A1001"}),
             ("create_video_task_drafts", {"drafts": [_draft()]}),
             ("update_video_task_draft", {"number": 1, "changes": {"description": "改"}}),
-            ("delete_video_task_draft", {"number": 1}),
+            ("withdraw_video_tasks", {"numbers": [1]}),
+            ("delete_video_tasks", {"numbers": [1]}),
             ("submit_video_task_drafts", {"numbers": [1]}),
             ("accept_video_task", {"number": 1, "expected_version": 1}),
             ("request_video_task_changes", {"number": 1, "expected_version": 1, "feedback": "改"}),

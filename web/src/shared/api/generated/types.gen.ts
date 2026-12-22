@@ -6802,6 +6802,70 @@ export type TakeOut = {
 }
 
 /**
+ * TaskBatchIn
+ *
+ * 要一起撤回或删除的需求单 id，1～``MAX_BATCH`` 个不重复。
+ */
+export type TaskBatchIn = {
+  /**
+   * Ids
+   */
+  ids: Array<string>
+}
+
+/**
+ * TaskBatchOut
+ *
+ * 一起处理的需求单，按传入顺序。
+ */
+export type TaskBatchOut = {
+  /**
+   * Tasks
+   */
+  tasks: Array<TaskOut>
+}
+
+/**
+ * TaskBatchProblemOut
+ *
+ * 一批里通不过的一张。``number`` 为空表示这张单不存在或看不到。
+ */
+export type TaskBatchProblemOut = {
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Message
+   */
+  message: string
+  /**
+   * Number
+   */
+  number: number | null
+}
+
+/**
+ * TaskBatchRefusedOut
+ *
+ * 整批没有执行时的答复；请求格式不对时只有 ``detail``。
+ */
+export type TaskBatchRefusedOut = {
+  /**
+   * Code
+   */
+  code?: string | null
+  /**
+   * Detail
+   */
+  detail: string
+  /**
+   * Problems
+   */
+  problems?: Array<TaskBatchProblemOut>
+}
+
+/**
  * TaskBrandOptionOut
  */
 export type TaskBrandOptionOut = {
@@ -7115,7 +7179,6 @@ export type TaskEventOut = {
     | 'accepted'
     | 'changes_requested'
     | 'delivery_withdrawn'
-    | 'withdrawn'
   user: TaskUserOut
   /**
    * Version
@@ -7191,10 +7254,12 @@ export type TaskListOut = {
  * ``deliveries`` 是各版交付，按版本号升序，没交付过时为空；状态为 ``delivered`` 时版本号最大的那一版
  * 是待验收的。
  *
- * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
- * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
- * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
- * 待验收是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+ * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，还没开始制作为 ``claimed``，版本号最大的一版被提
+ * 修改意见为 ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；
+ * ``status`` 为 ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前
+ * 处理人：草稿与待验收是下单人，进行中（含已认领、待修改、待重交）是制作人，待认领、已验收、已发布为空。
+ *
+ * ``startedAt`` 是开始制作的时刻，即第一次关联对话或交付；有值的单不能撤回或删除，放弃认领后仍保留。
  *
  * ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
  * 完成后，这里就是我们存储里的视频地址。
@@ -7277,17 +7342,21 @@ export type TaskOut = {
   stage:
     | 'draft'
     | 'submitted'
+    | 'claimed'
     | 'producing'
     | 'changes_requested'
     | 'delivery_withdrawn'
     | 'delivered'
     | 'accepted'
     | 'published'
-    | 'withdrawn'
+  /**
+   * Startedat
+   */
+  startedAt: string | null
   /**
    * Status
    */
-  status: 'draft' | 'submitted' | 'producing' | 'delivered' | 'accepted' | 'withdrawn'
+  status: 'draft' | 'submitted' | 'producing' | 'delivered' | 'accepted'
   /**
    * Submittedat
    */
@@ -7300,10 +7369,6 @@ export type TaskOut = {
    * Updatedat
    */
   updatedAt: string
-  /**
-   * Withdrawnat
-   */
-  withdrawnAt: string | null
 }
 
 /**
@@ -7500,13 +7565,13 @@ export type TaskStageOptionOut = {
    */
   stage:
     | 'submitted'
+    | 'claimed'
     | 'producing'
     | 'changes_requested'
     | 'delivery_withdrawn'
     | 'delivered'
     | 'accepted'
     | 'published'
-    | 'withdrawn'
 }
 
 /**
@@ -15290,18 +15355,18 @@ export type ListTasksTasksGetData = {
      */
     stage?: Array<
       | 'submitted'
+      | 'claimed'
       | 'producing'
       | 'changes_requested'
       | 'delivery_withdrawn'
       | 'delivered'
       | 'accepted'
       | 'published'
-      | 'withdrawn'
     > | null
     /**
      * Status
      */
-    status?: 'submitted' | 'producing' | 'delivered' | 'accepted' | 'withdrawn' | null
+    status?: 'submitted' | 'producing' | 'delivered' | 'accepted' | null
     /**
      * Q
      */
@@ -15391,6 +15456,33 @@ export type CountTasksTasksCountsGetResponses = {
 export type CountTasksTasksCountsGetResponse =
   CountTasksTasksCountsGetResponses[keyof CountTasksTasksCountsGetResponses]
 
+export type DeleteTasksTasksDeletePostData = {
+  body: TaskBatchIn
+  path?: never
+  query?: never
+  url: '/tasks/delete'
+}
+
+export type DeleteTasksTasksDeletePostErrors = {
+  /**
+   * Unprocessable Content
+   */
+  422: TaskBatchRefusedOut
+}
+
+export type DeleteTasksTasksDeletePostError =
+  DeleteTasksTasksDeletePostErrors[keyof DeleteTasksTasksDeletePostErrors]
+
+export type DeleteTasksTasksDeletePostResponses = {
+  /**
+   * Successful Response
+   */
+  204: void
+}
+
+export type DeleteTasksTasksDeletePostResponse =
+  DeleteTasksTasksDeletePostResponses[keyof DeleteTasksTasksDeletePostResponses]
+
 export type TaskFilterOptionsTasksFilterOptionsGetData = {
   body?: never
   path?: never
@@ -15416,13 +15508,13 @@ export type TaskFilterOptionsTasksFilterOptionsGetData = {
      */
     stage?: Array<
       | 'submitted'
+      | 'claimed'
       | 'producing'
       | 'changes_requested'
       | 'delivery_withdrawn'
       | 'delivered'
       | 'accepted'
       | 'published'
-      | 'withdrawn'
     > | null
     /**
      * Q
@@ -15452,37 +15544,32 @@ export type TaskFilterOptionsTasksFilterOptionsGetResponses = {
 export type TaskFilterOptionsTasksFilterOptionsGetResponse =
   TaskFilterOptionsTasksFilterOptionsGetResponses[keyof TaskFilterOptionsTasksFilterOptionsGetResponses]
 
-export type DeleteTaskTasksTaskIdDeleteData = {
-  body?: never
-  path: {
-    /**
-     * Task Id
-     */
-    task_id: string
-  }
+export type WithdrawTasksTasksWithdrawPostData = {
+  body: TaskBatchIn
+  path?: never
   query?: never
-  url: '/tasks/{task_id}'
+  url: '/tasks/withdraw'
 }
 
-export type DeleteTaskTasksTaskIdDeleteErrors = {
+export type WithdrawTasksTasksWithdrawPostErrors = {
   /**
-   * Validation Error
+   * Unprocessable Content
    */
-  422: HttpValidationError
+  422: TaskBatchRefusedOut
 }
 
-export type DeleteTaskTasksTaskIdDeleteError =
-  DeleteTaskTasksTaskIdDeleteErrors[keyof DeleteTaskTasksTaskIdDeleteErrors]
+export type WithdrawTasksTasksWithdrawPostError =
+  WithdrawTasksTasksWithdrawPostErrors[keyof WithdrawTasksTasksWithdrawPostErrors]
 
-export type DeleteTaskTasksTaskIdDeleteResponses = {
+export type WithdrawTasksTasksWithdrawPostResponses = {
   /**
    * Successful Response
    */
-  204: void
+  200: TaskBatchOut
 }
 
-export type DeleteTaskTasksTaskIdDeleteResponse =
-  DeleteTaskTasksTaskIdDeleteResponses[keyof DeleteTaskTasksTaskIdDeleteResponses]
+export type WithdrawTasksTasksWithdrawPostResponse =
+  WithdrawTasksTasksWithdrawPostResponses[keyof WithdrawTasksTasksWithdrawPostResponses]
 
 export type GetTaskTasksTaskIdGetData = {
   body?: never
@@ -15811,38 +15898,6 @@ export type UnclaimTaskTasksTaskIdUnclaimPostResponses = {
 
 export type UnclaimTaskTasksTaskIdUnclaimPostResponse =
   UnclaimTaskTasksTaskIdUnclaimPostResponses[keyof UnclaimTaskTasksTaskIdUnclaimPostResponses]
-
-export type WithdrawTaskTasksTaskIdWithdrawPostData = {
-  body?: never
-  path: {
-    /**
-     * Task Id
-     */
-    task_id: string
-  }
-  query?: never
-  url: '/tasks/{task_id}/withdraw'
-}
-
-export type WithdrawTaskTasksTaskIdWithdrawPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type WithdrawTaskTasksTaskIdWithdrawPostError =
-  WithdrawTaskTasksTaskIdWithdrawPostErrors[keyof WithdrawTaskTasksTaskIdWithdrawPostErrors]
-
-export type WithdrawTaskTasksTaskIdWithdrawPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: TaskEnvelope
-}
-
-export type WithdrawTaskTasksTaskIdWithdrawPostResponse =
-  WithdrawTaskTasksTaskIdWithdrawPostResponses[keyof WithdrawTaskTasksTaskIdWithdrawPostResponses]
 
 export type WithdrawTaskDeliveryTasksTaskIdWithdrawDeliveryPostData = {
   body: TaskDeliveryVersionIn

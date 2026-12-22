@@ -46,8 +46,9 @@ CARD_TOOLS: Final = {
 SHARED_TOOLS: Final = {
     "lookup_video_task_style",
     "update_video_task_draft",
-    "delete_video_task_draft",
+    "delete_video_tasks",
     "submit_video_task_drafts",
+    "withdraw_video_tasks",
     "accept_video_task",
     "request_video_task_changes",
 }
@@ -61,8 +62,9 @@ TITLES: Final = {
     "create_video_task_drafts": "创建视频需求单草稿",
     "get_video_task_drafts": "查询视频需求单草稿",
     "update_video_task_draft": "修改视频需求单草稿",
-    "delete_video_task_draft": "删除视频需求单草稿",
     "submit_video_task_drafts": "正式提交视频需求单",
+    "withdraw_video_tasks": "撤回视频需求单",
+    "delete_video_tasks": "删除视频需求单",
     "list_video_tasks": "查询视频需求单列表与制作进度",
     "get_video_task": "查看视频需求单详情与交付视频",
     "accept_video_task": "验收通过视频需求单",
@@ -83,8 +85,9 @@ ANNOTATIONS: Final = {
         "destructiveHint": True,
         "openWorldHint": True,
     },
-    "delete_video_task_draft": DESTRUCTIVE,
     "submit_video_task_drafts": DESTRUCTIVE,
+    "withdraw_video_tasks": DESTRUCTIVE,
+    "delete_video_tasks": DESTRUCTIVE,
     "list_video_tasks": READ_ONLY,
     "get_video_task": READ_ONLY,
     "accept_video_task": DESTRUCTIVE,
@@ -512,10 +515,7 @@ async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_b
         tools = await _tools(client, alice)
 
         # 正式需求单：五张待认领，之后两张待验收；按编号从新到旧，待验收的两张排在待认领的前面
-        queued = {
-            task["number"]: task["id"]
-            for task in [await task_api.submitted(alice) for _ in range(5)]
-        }
+        queued = [(await task_api.submitted(alice))["number"] for _ in range(5)]
         for _ in range(2):
             await task_api.delivered(alice, bob)
         newest = sorted(queued, reverse=True)
@@ -543,9 +543,8 @@ async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_b
         _model_sees_no_view_data(listed)
         assert _page(list_view, "tasks") == third
 
-        # 最后一页的单撤回后，那一页空了，位置照样给出，能退回上一页
-        (last,) = third[0]
-        await task_api.act(alice, queued[last], "withdraw")
+        # 最后一页的单删除后，那一页空了，位置照样给出，能退回上一页
+        await tools.ok("delete_video_tasks", numbers=third[0])
         assert await tasks(status="submitted", cursor=second[3]) == ([], 4, first[3], None)
 
         # 草稿：每页 20 张，共 41 张
@@ -571,7 +570,7 @@ async def test_views_give_the_page_position_from_the_cursor_so_any_page_can_go_b
         _model_sees_no_view_data(found)
         assert _page(found_view, "drafts") == page_three
 
-        await tools.ok("delete_video_task_draft", number=drafts_first[40])
+        await tools.ok("delete_video_tasks", numbers=[drafts_first[40]])
         assert await drafts(cursor=page_two[3]) == ([], 40, page_one[3], None)
         # 按编号读草稿不分页
         assert await drafts(numbers=drafts_first[:3]) == (drafts_first[:3], 0, None, None)

@@ -10,6 +10,7 @@ import { acceptedDeliveryOf, pendingDeliveryOf, type Task } from './tasks.api'
 
 export type TaskAction =
   | 'deleteDraft'
+  | 'deleteTask'
   | 'withdraw'
   | 'unclaim'
   | 'withdrawDelivery'
@@ -73,14 +74,14 @@ const publishActionOf = (
  * 按角色和状态决定一张单有哪些动作。没有写权限（`canWrite` 为假）时没有动作。制作人有没保存的产品图
  * （`unsavedImages`）时，主按钮由「提交交付物」换成「保存产品图」。
  *
- * 待认领的单谁都可以认领，下单人自己也可以。待认领、进行中的单一版都没交付过时下单人可以撤回，交付过（不论
- * 那一版的结论，也包括放弃认领后回到待认领的）就不能。待验收时制作人可以撤回交付（待验收的那一版正在发布、
+ * 待认领的单谁都可以认领，下单人自己也可以。待认领、进行中的单还没开始制作时下单人可以撤回或删除，关联过对话
+ * 或交付过（也包括放弃认领后回到待认领的）就不能。待验收时制作人可以撤回交付（待验收的那一版正在发布、
  * 已排期或已发布时不能），下单人可以提修改意见或验收通过。进行中与待验收时下单人也是制作人的，两组动作都给。
  * 已验收是终态，下单人只能复制为新单；有发布权限的人另有发布动作（见 `publishActionOf`），与是不是下单人、
  * 制作人无关。
  */
 export function taskActionsOf(
-  task: Pick<Task, 'status' | 'creator' | 'producer' | 'deliveries' | 'platform'>,
+  task: Pick<Task, 'status' | 'creator' | 'producer' | 'deliveries' | 'platform' | 'startedAt'>,
   userId: string | null,
   canWrite: boolean,
   unsavedImages = false,
@@ -90,13 +91,13 @@ export function taskActionsOf(
 
   const creator = task.creator.id === userId
   const producer = task.producer?.id === userId
-  const withdraw: TaskAction[] = task.deliveries.length === 0 ? ['withdraw'] : []
+  const takeBack: TaskAction[] = task.startedAt === null ? ['deleteTask', 'withdraw'] : []
   switch (task.status) {
     case 'draft':
       return creator ? { ...none, secondary: ['deleteDraft'], primary: ['edit'] } : none
     case 'submitted':
       return creator
-        ? { ...none, secondary: withdraw, primary: ['duplicate', 'claim'] }
+        ? { ...none, secondary: takeBack, primary: ['duplicate', 'claim'] }
         : { ...none, primary: ['claim'] }
     case 'producing': {
       const asProducer: TaskActions = producer
@@ -107,7 +108,7 @@ export function taskActionsOf(
           }
         : none
       const asCreator: TaskActions = creator
-        ? { ...none, secondary: withdraw, primary: ['duplicate'] }
+        ? { ...none, secondary: takeBack, primary: ['duplicate'] }
         : none
       return {
         ...none,
@@ -138,8 +139,6 @@ export function taskActionsOf(
           publishing.blocked === undefined ? {} : { [publishing.action]: publishing.blocked },
       }
     }
-    case 'withdrawn':
-      return creator ? { ...none, primary: ['duplicate'] } : none
   }
 }
 
@@ -171,7 +170,10 @@ export type TaskQuickAction = 'deliver' | 'accept' | 'publish' | 'published' | n
  * 规则与面板动作同源（`taskActionsOf`），列表上没有未保存的产品图。
  */
 export function quickActionOf(
-  task: Pick<Task, 'status' | 'stage' | 'creator' | 'producer' | 'deliveries' | 'platform'>,
+  task: Pick<
+    Task,
+    'status' | 'stage' | 'creator' | 'producer' | 'deliveries' | 'platform' | 'startedAt'
+  >,
   userId: string | null,
   canWrite: boolean,
   publish: PublishContext,

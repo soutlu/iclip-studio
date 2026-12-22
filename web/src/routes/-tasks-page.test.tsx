@@ -110,12 +110,12 @@ const seed = () => {
     status: 'draft',
   })
   draft.title = null
-  const withdrawn = addMockTask('撤回的单', {
-    producer: null,
+  const making = addMockTask('制作中的单', {
+    producer: governor,
     products: [product('SDPU26016W', DREAM, 'DPC')],
-    status: 'withdrawn',
+    startedAt: new Date().toISOString(),
   })
-  return { claimed, delivered, draft, mine, queued, wang, withdrawn }
+  return { claimed, delivered, draft, making, mine, queued, wang }
 }
 
 const rowsOf = () =>
@@ -157,7 +157,7 @@ describe('需求单列表页', () => {
   it('六个页签带单数，默认全部；切页签换范围，搜索与筛选回到默认', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     expect(router.state.location.href).toBe('/tasks')
     const tabs = screen.getByRole('tablist', { name: '需求单范围' })
     await waitFor(() =>
@@ -192,17 +192,17 @@ describe('需求单列表页', () => {
     const t = seed()
     const requests = recordListRequests()
     const { router, user } = await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
 
     const panel = await openFilters(user)
     expect(within(panel).getByRole('button', { name: '重置' })).toBeDisabled()
 
     await user.click(await within(panel).findByRole('checkbox', { name: /^待认领/ }))
-    await user.click(within(panel).getByRole('checkbox', { name: /^进行中/ }))
+    await user.click(within(panel).getByRole('checkbox', { name: /^已认领/ }))
     await expectRows([t.mine, t.queued, t.claimed])
-    expect(router.state.location.search).toEqual({ stage: ['submitted', 'producing'] })
-    expect(requests.at(-1)?.searchParams.getAll('stage')).toEqual(['submitted', 'producing'])
-    expect(within(panel).getByRole('checkbox', { name: /^进行中/ })).toBeChecked()
+    expect(router.state.location.search).toEqual({ stage: ['submitted', 'claimed'] })
+    expect(requests.at(-1)?.searchParams.getAll('stage')).toEqual(['submitted', 'claimed'])
+    expect(within(panel).getByRole('checkbox', { name: /^已认领/ })).toBeChecked()
     expect(screen.getByRole('button', { name: '筛选：已选 2 项' })).toBeVisible()
     expect(within(panel).getByRole('tab', { name: /^状态/ })).toHaveAccessibleName('状态有已选')
 
@@ -211,20 +211,20 @@ describe('需求单列表页', () => {
     await expectRows([t.mine, t.queued])
     expect(router.state.location.search).toEqual({
       brand: [2],
-      stage: ['submitted', 'producing'],
+      stage: ['submitted', 'claimed'],
     })
     expect(requests.at(-1)?.searchParams.getAll('brandId')).toEqual(['2'])
 
-    // 进行中的那张是另一个品牌，按 0 照样列着，可以取消
+    // 已认领的那张是另一个品牌，按 0 照样列着，可以取消
     await user.click(within(panel).getByRole('tab', { name: /^状态/ }))
-    await user.click(await within(panel).findByRole('checkbox', { name: /^进行中0/ }))
+    await user.click(await within(panel).findByRole('checkbox', { name: /^已认领0/ }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ brand: [2], stage: ['submitted'] }),
     )
 
     await user.click(within(panel).getByRole('button', { name: '重置' }))
     await waitFor(() => expect(router.state.location.href).toBe('/tasks'))
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     expect(screen.getByRole('button', { name: '筛选' })).toBeVisible()
 
     await user.click(within(panel).getByRole('tab', { name: '下单人' }))
@@ -237,7 +237,7 @@ describe('需求单列表页', () => {
   it('CT 在面板里可按代码搜', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
 
     const panel = await openFilters(user)
     await user.click(within(panel).getByRole('tab', { name: 'CT' }))
@@ -251,7 +251,7 @@ describe('需求单列表页', () => {
     await user.type(within(panel).getByRole('combobox', { name: '搜索CT' }), 'dpc')
     expect(choiceTexts(panel, 'option')).toEqual(['DPC · Comfort3'])
     await user.click(within(panel).getByRole('option', { name: /^DPC/ }))
-    await expectRows([t.withdrawn, t.delivered, t.mine])
+    await expectRows([t.making, t.delivered, t.mine])
     expect(router.state.location.search).toEqual({ ct: ['DPC'] })
   })
 
@@ -297,7 +297,7 @@ describe('需求单列表页', () => {
   it('筛选或搜索后为空时给「清除筛选」，清掉筛选与搜索、留着范围和排序', async () => {
     const t = seed()
     const { router, user } = await renderAt(
-      `/tasks?scope=mine&sort=old&stage=${encodeURIComponent('["withdrawn"]')}&q=sdls`,
+      `/tasks?scope=mine&sort=old&stage=${encodeURIComponent('["accepted"]')}&q=sdls`,
     )
     expect(await screen.findByText('暂无匹配的需求单')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '清除筛选' }))
@@ -311,7 +311,7 @@ describe('需求单列表页', () => {
   it('按款号或 #编号搜索，清空搜索，排序写进地址', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     const search = screen.getByRole('textbox', { name: '搜索需求单' })
 
     await user.type(search, 'sbws')
@@ -321,12 +321,12 @@ describe('需求单列表页', () => {
     await user.type(search, `#${t.queued.number}`)
     await expectRows([t.queued])
     await user.click(screen.getByRole('button', { name: '清空搜索' }))
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     expect(router.state.location.href).toBe('/tasks')
 
     await user.click(screen.getByRole('button', { name: /^排序：/ }))
     await user.click(await screen.findByRole('menuitemradio', { name: '编号从旧到新' }))
-    await expectRows([t.claimed, t.queued, t.mine, t.delivered, t.withdrawn])
+    await expectRows([t.claimed, t.queued, t.mine, t.delivered, t.making])
     expect(router.state.location.search).toEqual({ sort: 'old' })
   })
 
@@ -339,13 +339,13 @@ describe('需求单列表页', () => {
     await viewport.scroll(true)
     await waitFor(() => expect(rowNames()).toHaveLength(35))
     const [oldest] = mockTasks as [MockTask]
-    expect(rowNames().at(-1)).toBe(`#${oldest.number} ${oldest.title} 进行中`)
+    expect(rowNames().at(-1)).toBe(`#${oldest.number} ${oldest.title} 已认领`)
   })
 
   it('草稿箱在页头：进入后页签不选中，点页签离开', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
 
     const drafts = screen.getByRole('button', { name: /^草稿箱/ })
     await waitFor(() => expect(drafts).toHaveTextContent('草稿箱1'))
@@ -371,7 +371,7 @@ describe('需求单列表页', () => {
       roles: ['viewer'],
     })
     await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
+    await expectRows([t.making, t.delivered, t.mine, t.queued, t.claimed])
     expect(screen.getByRole('tablist', { name: '需求单范围' })).toBeVisible()
     expect(screen.queryByRole('button', { name: '新建需求' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^草稿箱/ })).toBeNull()

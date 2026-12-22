@@ -71,7 +71,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     await rowOf(producer, number).click()
     await expect(panelOf(producer)).toContainText('下单人')
     await panelOf(producer).getByRole('button', { name: '认领需求' }).click()
-    await expectStage(producer, number, '进行中')
+    await expectStage(producer, number, '已认领')
     await deliver(FIRST_URL, 1)
   })
 

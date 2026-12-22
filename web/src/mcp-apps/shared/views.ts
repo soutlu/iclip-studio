@@ -6,15 +6,15 @@ import { z } from 'zod'
 const STAGES = [
   'draft',
   'submitted',
+  'claimed',
   'producing',
   'changes_requested',
   'delivery_withdrawn',
   'delivered',
   'accepted',
   'published',
-  'withdrawn',
 ] as const
-const STATUSES = ['draft', 'submitted', 'producing', 'delivered', 'accepted', 'withdrawn'] as const
+const STATUSES = ['draft', 'submitted', 'producing', 'delivered', 'accepted'] as const
 
 const DELIVERY_TYPE_LABELS = ['成片', '素材', '混剪', '二次剪辑'] as const
 const PRODUCTION_METHOD_LABELS = ['AI', '实拍'] as const

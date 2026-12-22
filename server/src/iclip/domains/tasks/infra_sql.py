@@ -53,7 +53,6 @@ from iclip.domains.tasks.models import (
     STATUS_DRAFT,
     STATUS_PRODUCING,
     STATUS_SUBMITTED,
-    STATUS_WITHDRAWN,
     DeliveryVideo,
     Task,
     TaskBrand,
@@ -122,7 +121,7 @@ tasks_table = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("submitted_at", DateTime(timezone=True), nullable=True),
     Column("claimed_at", DateTime(timezone=True), nullable=True),
-    Column("withdrawn_at", DateTime(timezone=True), nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=True),
 )
 
 _T = tasks_table.c
@@ -393,7 +392,7 @@ def _task(
         updated_at=mapping["updated_at"],
         submitted_at=mapping["submitted_at"],
         claimed_at=mapping["claimed_at"],
-        withdrawn_at=mapping["withdrawn_at"],
+        started_at=mapping["started_at"],
         published=published,
     )
 
@@ -468,8 +467,10 @@ def _stage_condition(stage: ListedStage, published: ColumnElement[bool]) -> Colu
         .limit(1)
         .scalar_subquery()
     )
-    producing = _T.status == STATUS_PRODUCING
+    producing = and_(_T.status == STATUS_PRODUCING, _T.started_at.isnot(None))
     match stage:
+        case "claimed":
+            return and_(_T.status == STATUS_PRODUCING, _T.started_at.is_(None))
         case "producing":
             # 没交付过时 latest 为 NULL，NOT IN 对 NULL 不成立，须单列
             return and_(
@@ -487,7 +488,7 @@ def _stage_condition(stage: ListedStage, published: ColumnElement[bool]) -> Colu
             return and_(_T.status == STATUS_ACCEPTED, ~published)
         case "published":
             return and_(_T.status == STATUS_ACCEPTED, published)
-        case "submitted" | "delivered" | "withdrawn":
+        case "submitted" | "delivered":
             return _T.status == stage
 
 
@@ -963,14 +964,28 @@ class SqlTaskRepository:
             assert task is not None
             return task, added
 
-    async def delete_draft(self, task_id: uuid.UUID, *, creator: uuid.UUID) -> bool:
-        statement = (
-            delete(tasks_table)
-            .where(_T.id == task_id, _T.status == STATUS_DRAFT, _T.creator_user_id == creator)
-            .returning(_T.id)
+    async def _lock_unstarted(
+        self,
+        conn: AsyncConnection,
+        task_ids: Sequence[uuid.UUID],
+        *conditions: ColumnElement[bool],
+    ) -> bool:
+        """锁住这些单里还没开始制作且满足条件的行，返回是否一张不少。按 id 顺序加锁，两批有重叠时不会互相等。"""
+
+        locked = await conn.execute(
+            select(_T.id)
+            .where(_T.id.in_(task_ids), _T.started_at.is_(None), *conditions)
+            .order_by(_T.id)
+            .with_for_update()
         )
+        return len(locked.all()) == len(task_ids)
+
+    async def delete(self, task_ids: Sequence[uuid.UUID], *, creator: uuid.UUID) -> bool:
         async with self._engine.begin() as conn:
-            return (await conn.execute(statement)).first() is not None
+            if not await self._lock_unstarted(conn, task_ids, _T.creator_user_id == creator):
+                return False
+            await conn.execute(delete(tasks_table).where(_T.id.in_(task_ids)))
+            return True
 
     async def submit(
         self, submissions: Sequence[TaskSubmission], *, creator: uuid.UUID, now: datetime
@@ -1054,7 +1069,11 @@ class SqlTaskRepository:
                     _T.producer_user_id == delivery.producer_user_id,
                     ~newer,
                 ),
-                {"status": STATUS_DELIVERED, "updated_at": delivery.delivered_at},
+                {
+                    "status": STATUS_DELIVERED,
+                    "started_at": func.coalesce(_T.started_at, delivery.delivered_at),
+                    "updated_at": delivery.delivered_at,
+                },
             )
             if row is None:
                 return None
@@ -1131,18 +1150,46 @@ class SqlTaskRepository:
             now=now,
         )
 
+    async def start(self, task_id: uuid.UUID, *, producer: uuid.UUID, now: datetime) -> bool:
+        async with self._engine.begin() as conn:
+            row = await self._update(
+                conn,
+                task_id,
+                (
+                    _T.status == STATUS_PRODUCING,
+                    _T.producer_user_id == producer,
+                    _T.started_at.is_(None),
+                ),
+                {"started_at": now, "updated_at": now},
+            )
+            return row is not None
+
     async def withdraw(
-        self, task_id: uuid.UUID, *, creator: uuid.UUID, now: datetime
-    ) -> Task | None:
-        return await self._transition(
-            task_id,
-            (
-                _T.status.in_((STATUS_SUBMITTED, STATUS_PRODUCING)),
+        self, task_ids: Sequence[uuid.UUID], *, creator: uuid.UUID, now: datetime
+    ) -> tuple[Task, ...] | None:
+        async with self._engine.begin() as conn:
+            if not await self._lock_unstarted(
+                conn,
+                task_ids,
                 _T.creator_user_id == creator,
-                ~exists(select(_D.id).where(_D.task_id == _T.id)),
-            ),
-            {"status": STATUS_WITHDRAWN, "withdrawn_at": now, "updated_at": now},
-        )
+                _T.status.in_((STATUS_SUBMITTED, STATUS_PRODUCING)),
+            ):
+                return None
+            statement = (
+                update(tasks_table)
+                .where(_T.id.in_(task_ids))
+                .values(
+                    status=STATUS_DRAFT,
+                    title=None,
+                    producer_user_id=None,
+                    submitted_at=None,
+                    claimed_at=None,
+                    updated_at=now,
+                )
+                .returning(*tasks_table.c)
+            )
+            rows = {row["id"]: row for row in (await conn.execute(statement)).mappings()}
+            return await self._hydrate(conn, [rows[task_id] for task_id in task_ids])
 
     async def withdraw_delivery(
         self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, producer: uuid.UUID, now: datetime

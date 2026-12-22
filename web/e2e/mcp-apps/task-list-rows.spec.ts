@@ -62,7 +62,7 @@ test('宽时一行写全交付内容、投放、制作人、状态与期望交�
   await page.setViewportSize({ height: 900, width: 1200 })
   const card = await openCard(page, { card: 'task-list', width: 1100 })
   const producing = rowItem(card, PRODUCING.number).getByRole('button')
-  for (const text of ['成片', 'AI', 'TikTok', '美国', '李四', '进行中', '12/28 周一']) {
+  for (const text of ['成片', 'AI', 'TikTok', '美国', '李四', '制作中', '12/28 周一']) {
     await expect(producing.getByText(text, { exact: true })).toBeVisible()
   }
   await expect(
@@ -115,13 +115,14 @@ test('未交付的单展开：没有头部、视频与版本下拉，最后是�
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
   for (const [row, step] of [
     [SUBMITTED, '待认领'],
-    [PRODUCING, '进行中'],
+    [PRODUCING, '制作中'],
   ] as const) {
     const item = await expand(card, row.number)
     const progress = item.getByRole('list', { name: '当前进度' })
     await expect(progress.getByRole('listitem')).toHaveText([
       '待认领',
-      '进行中',
+      '已认领',
+      '制作中',
       '待验收',
       '已验收',
     ])
@@ -138,7 +139,7 @@ test('360 宽时没有横向溢出：筛选完整落在卡片里，展开待验�
   await page.setViewportSize({ height: 900, width: 400 })
   const card = await openCard(page, { card: 'task-list', width: 360 })
   const surface = await card.getByRole('region', { name: '我的需求' }).boundingBox()
-  const last = await filterOf(card, '已撤回').boundingBox()
+  const last = await filterOf(card, '已验收').boundingBox()
   if (surface === null || last === null) throw new Error('拿不到卡片或筛选项的位置')
   expect(last.x + last.width).toBeLessThanOrEqual(surface.x + surface.width)
   expect(await horizontalOverflow(page)).toBe(0)

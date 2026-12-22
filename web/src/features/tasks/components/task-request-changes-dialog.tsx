@@ -125,7 +125,7 @@ function ChangesForm({ delivery, onClose, request, task }: ChangesFormProps) {
           <FieldError message={missing ? '请填写修改意见' : undefined} />
         </div>
         <p className="text-caption text-on-surface-muted" id={hintId}>
-          提交后需求单回到进行中，制作人修改后交付下一版。
+          提交后需求单变为待修改，制作人修改后交付下一版。
         </p>
         {failure === null ? null : <InlineAlert message={failure} />}
       </DialogBody>

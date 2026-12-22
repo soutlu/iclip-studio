@@ -369,7 +369,7 @@ async def test_fork_validation_busy_conflict_and_rollback_on_race(
         previews=SqlAgentPreviewStore(engine),
         runtime=start,
         list_collections=_untouched,
-        task_attach_verdict=_untouched,
+        start_task=_untouched,
         collection_exists=_untouched,
         list_derived_files=_untouched,
         read_derived_file=_untouched,

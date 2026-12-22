@@ -26,8 +26,8 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     ChangesParam,
     ChangesRequested,
     Cursor,
+    DeleteNumbers,
     DeliveryAccepted,
-    DraftDeleted,
     DraftNumber,
     DraftsCreated,
     DraftsOut,
@@ -45,7 +45,10 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     TaskDetail,
     TaskList,
     TaskNumber,
+    TasksDeleted,
     TasksSubmitted,
+    TasksWithdrawn,
+    WithdrawNumbers,
 )
 from iclip.domains.mcp_endpoint.tool_views import (
     brand_name,
@@ -60,6 +63,7 @@ from iclip.domains.mcp_endpoint.tool_views import (
     task_detail,
     task_item,
     task_submitted,
+    tasks_withdrawn,
     to_draft,
 )
 from iclip.domains.mcp_endpoint.views import style_view
@@ -76,7 +80,7 @@ _DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求
 _INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求。不直接生成视频，也不处理飞书待办。
 2. 颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
 3. 收齐商品款号与颜色、业务线、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
-4. 用户核对草稿并明确确认后才能正式提交。删除草稿须有明确的删除意图。创建或提交结果不明时先查询，不重复操作。
+4. 用户核对草稿并明确确认后才能正式提交。撤回或删除需求单须有用户明确的意图，已开始制作的不能撤回或删除。创建或提交结果不明时先查询，不重复操作。
 5. 验收和反馈修改意见须针对用户实际查看并确认的交付版本。版本更新时重新展示并等待确认。
 6. 默认简要说明操作结果、需求单编号、商品款号、当前状态及待确认事项。用户主动要求时再展示完整详情。"""
 
@@ -136,7 +140,7 @@ def build_mcp_server(
                 except ValidationFailed as exc:
                     problems.append(BatchProblem(exc, draft=index))
             if problems:
-                raise TaskBatchRefused.not_created(problems)
+                raise TaskBatchRefused("创建", problems)
             created = await tasks.create_drafts(principal, parsed)
             facts, view = await reads.shown_drafts(principal, FoundDrafts(created))
             return success(
@@ -276,17 +280,31 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(title="删除视频需求单草稿", meta=_SHARED, annotations=_DESTRUCTIVE)
-    async def delete_video_task_draft(
-        number: DraftNumber,
-    ) -> Annotated[CallToolResult, DraftDeleted]:
-        """删除当前账号尚未提交的视频需求单草稿。仅在用户明确要求删除且目标草稿已确定时调用，删除后无法恢复。已提交的需求单不能通过此工具删除或撤回。"""
+    @server.tool(title="撤回视频需求单", meta=_SHARED, annotations=_DESTRUCTIVE)
+    async def withdraw_video_tasks(
+        numbers: WithdrawNumbers,
+    ) -> Annotated[CallToolResult, TasksWithdrawn]:
+        """将当前账号已提交、尚未开始制作的视频需求单撤回为草稿，支持批量撤回 1～20 张，用于提交后需要修改内容。撤回后编号不变，已认领的制作人会被清空，修改后须重新提交。仅在用户明确要求撤回且目标需求单已确定时调用。已开始制作的需求单不能撤回，任何一张不能撤回时整批不撤回。用户要删除时直接使用 delete_video_tasks，不需要先撤回。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
-            task = await tasks.own_by_number(principal, number)
-            await tasks.delete(principal, task.id)
-            return success(DraftDeleted(number=number, deleted=True))
+            found = await tasks.own_by_numbers(principal, numbers)
+            withdrawn = await tasks.withdraw(principal, [task.id for task in found])
+            return success(tasks_withdrawn(withdrawn))
+
+        return await answer(run())
+
+    @server.tool(title="删除视频需求单", meta=_SHARED, annotations=_DESTRUCTIVE)
+    async def delete_video_tasks(
+        numbers: DeleteNumbers,
+    ) -> Annotated[CallToolResult, TasksDeleted]:
+        """删除当前账号的视频需求单，包括草稿和已提交但尚未开始制作的需求单，支持批量删除 1～20 张。仅在用户明确要求删除且目标需求单已确定时调用，删除后无法恢复。已开始制作的需求单不能删除，任何一张不能删除时整批不删除。"""
+
+        async def run() -> CallToolResult:
+            principal = await caller("tasks:write")
+            found = await tasks.own_by_numbers(principal, numbers)
+            await tasks.delete(principal, [task.id for task in found])
+            return success(TasksDeleted(numbers=numbers, deleted=True))
 
         return await answer(run())
 
@@ -294,7 +312,7 @@ def build_mcp_server(
     async def submit_video_task_drafts(
         numbers: SubmitNumbers,
     ) -> Annotated[CallToolResult, TasksSubmitted]:
-        """将用户已核对并明确确认的视频需求单草稿正式提交给视频制作部，支持批量提交 1～20 张。提交后进入待认领状态，不能再修改或删除草稿。任何一张校验失败时整批不提交。调用超时或结果不明时，先按原编号查询实际状态，不直接重新提交。"""
+        """将用户已核对并明确确认的视频需求单草稿正式提交给视频制作部，支持批量提交 1～20 张。提交后进入待认领状态，不能直接修改，开始制作前可用 withdraw_video_tasks 撤回为草稿。任何一张校验失败时整批不提交。调用超时或结果不明时，先按原编号查询实际状态，不直接重新提交。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")

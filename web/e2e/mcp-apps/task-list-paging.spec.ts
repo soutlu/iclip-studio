@@ -47,7 +47,7 @@ const openPaged = (page: Page, respond: Respond = pagedRespond) =>
     ...positionOf(0),
   })
 
-test('带新鲜视图出卡时直接渲染：六个筛选，选中「全部」，标题旁是本页范围，不调任何工具', async ({
+test('带新鲜视图出卡时直接渲染：五个筛选，选中「全部」，标题旁是本页范围，不调任何工具', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'task-list' })
@@ -59,7 +59,6 @@ test('带新鲜视图出卡时直接渲染：六个筛选，选中「全部」�
     '进行中',
     '待验收',
     '已验收',
-    '已撤回',
   ])
   await expect(filterOf(card, '全部')).toBeChecked()
   await expect(rows(card)).toHaveCount(LIST.tasks.length)
@@ -67,9 +66,9 @@ test('带新鲜视图出卡时直接渲染：六个筛选，选中「全部」�
   expect(await callsOf(page)).toEqual([])
 })
 
-test('六个筛选各自带对应状态重新查询', async ({ page }) => {
+test('五个筛选各自带对应状态重新查询', async ({ page }) => {
   const card = await openCard(page, { card: 'task-list' })
-  for (const label of ['待认领', '进行中', '待验收', '已验收', '已撤回', '全部']) {
+  for (const label of ['待认领', '进行中', '待验收', '已验收', '全部']) {
     await filterOf(card, label).click()
     await expect(filterOf(card, label)).toBeChecked()
   }
@@ -78,7 +77,6 @@ test('六个筛选各自带对应状态重新查询', async ({ page }) => {
     { status: 'producing' },
     { status: 'delivered' },
     { status: 'accepted' },
-    { status: 'withdrawn' },
     { status: 'all' },
   ])
 })

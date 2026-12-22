@@ -8,7 +8,7 @@ type CardTool =
   | 'app_get_video_task_view'
   | 'lookup_video_task_style'
   | 'update_video_task_draft'
-  | 'delete_video_task_draft'
+  | 'delete_video_tasks'
   | 'submit_video_task_drafts'
   | 'accept_video_task'
   | 'request_video_task_changes'

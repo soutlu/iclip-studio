@@ -73,7 +73,7 @@ async def _board(people: People) -> Board:
     - ``carol_draft``：carol 的草稿，B2002，没填日期
     - ``sam_producing``：sam 提的 B2002（品牌 7），peter 已认领，3 天后
     - ``sam_queue``：sam 待认领，款号 AB_1，5 天后
-    - ``sam_withdrawn``：sam 已撤回，款号 ABX1，10 天后
+    - ``sam_claimed``：sam 提的 ABX1，自己认领，10 天后
     - ``carol_delivered``：carol 提的 C3003，peter 已交付，3 天后
     - ``sam_draft``：sam 的草稿 ZZ9
     """
@@ -90,10 +90,10 @@ async def _board(people: People) -> Board:
     tasks["sam_queue"] = await submitted(
         people.stranger, products=_products("ab_1"), deadline=future(5).isoformat()
     )
-    sam_withdrawn = await submitted(
+    sam_claimed = await submitted(
         people.stranger, products=_products("ABX1"), deadline=future(10).isoformat()
     )
-    tasks["sam_withdrawn"] = await act(people.stranger, sam_withdrawn["id"], "withdraw")
+    tasks["sam_claimed"] = await act(people.stranger, sam_claimed["id"], "claim")
     carol_delivered = await submitted(
         people.creator, products=_products("C3003"), deadline=future(3).isoformat()
     )
@@ -127,7 +127,7 @@ async def test_scopes_and_counts(board: Board) -> None:
     expected = {
         "all": [
             "carol_delivered",
-            "sam_withdrawn",
+            "sam_claimed",
             "sam_queue",
             "sam_producing",
             "boots",
@@ -193,12 +193,12 @@ async def test_filters_and_search(board: Board) -> None:
     assert await _names(board, carol, brandId=7) == ["sam_producing"]
     assert await _names(board, carol, ctCode="EXC") == ["boots"]
     assert await _names(board, carol, requester=board.people.stranger_id) == [
-        "sam_withdrawn",
+        "sam_claimed",
         "sam_queue",
         "sam_producing",
     ]
-    assert await _names(board, carol, status="producing") == ["sam_producing"]
-    assert await _names(board, carol, status="withdrawn", requester=board.people.creator_id) == []
+    assert await _names(board, carol, status="producing") == ["sam_claimed", "sam_producing"]
+    assert await _names(board, carol, status="producing", requester=board.people.creator_id) == []
     assert (await carol.get(URL, params={"status": "draft"})).status_code == 422
 
     # 任一款命中即算；款号包含、不分大小写；编号精确匹配
@@ -222,13 +222,13 @@ async def test_filters_and_search(board: Board) -> None:
 def _stage_counts(**counts: int) -> list[dict[str, Any]]:
     stages = (
         "submitted",
+        "claimed",
         "producing",
         "changes_requested",
         "delivery_withdrawn",
         "delivered",
         "accepted",
         "published",
-        "withdrawn",
     )
     return [{"stage": stage, "count": counts.get(stage, 0)} for stage in stages]
 
@@ -252,7 +252,7 @@ async def test_filter_options_follow_scope(board: Board) -> None:
         "departments",
         "count",
     }
-    assert everything["stages"] == _stage_counts(submitted=2, producing=1, delivered=1, withdrawn=1)
+    assert everything["stages"] == _stage_counts(submitted=2, claimed=2, delivered=1)
     assert everything["total"] == 5
 
     mine = (await carol.get(f"{URL}/filter-options", params={"scope": "mine"})).json()
@@ -275,13 +275,13 @@ async def test_filters_take_several_values(board: Board) -> None:
     assert await _names(board, carol, ctCode=["EXC", "NONE"]) == ["boots"]
     assert await _names(board, carol, requester=[people.creator_id, people.stranger_id]) == [
         "carol_delivered",
-        "sam_withdrawn",
+        "sam_claimed",
         "sam_queue",
         "sam_producing",
         "boots",
     ]
-    assert await _names(board, carol, stage=["producing", "withdrawn"]) == [
-        "sam_withdrawn",
+    assert await _names(board, carol, stage=["claimed", "producing"]) == [
+        "sam_claimed",
         "sam_producing",
     ]
     # 不同项之间取交集
@@ -327,7 +327,7 @@ async def test_option_counts_leave_out_their_own_selection(board: Board) -> None
 
     nothing = await options()
     assert brand_counts(nothing) == {2: 2, 7: 2}
-    assert nothing["stages"] == _stage_counts(submitted=3, producing=1, delivered=1, withdrawn=1)
+    assert nothing["stages"] == _stage_counts(submitted=3, claimed=2, delivered=1)
     assert nothing["total"] == 6 == await listed()
 
     # 选了品牌：状态一类随之收窄，品牌一类自己的计数不受影响
@@ -345,10 +345,10 @@ async def test_option_counts_leave_out_their_own_selection(board: Board) -> None
     assert queued["total"] == 3 == await listed(stage="submitted")
 
     # 两类都选：各自只受对方约束
-    crossed = await options(brandId=7, stage=["producing", "withdrawn"])
+    crossed = await options(brandId=7, stage=["claimed", "producing"])
     assert brand_counts(crossed) == {7: 1}
-    assert crossed["stages"] == _stage_counts(submitted=1, producing=1)
-    assert crossed["total"] == 1 == await listed(brandId=7, stage=["producing", "withdrawn"])
+    assert crossed["stages"] == _stage_counts(submitted=1, claimed=1)
+    assert crossed["total"] == 1 == await listed(brandId=7, stage=["claimed", "producing"])
 
     # 搜索对各类都生效；只返回单数大于 0 的项
     searched = await options(q="B2002", requester=board.people.creator_id)
@@ -393,7 +393,7 @@ async def test_each_sort_pages_to_the_end_without_gaps_or_repeats(board: Board) 
     expectations: dict[tuple[str, str], list[str]] = {
         ("all", "new"): [
             "carol_delivered",
-            "sam_withdrawn",
+            "sam_claimed",
             "sam_queue",
             "sam_producing",
             "boots",
@@ -402,7 +402,7 @@ async def test_each_sort_pages_to_the_end_without_gaps_or_repeats(board: Board) 
             "boots",
             "sam_producing",
             "sam_queue",
-            "sam_withdrawn",
+            "sam_claimed",
             "carol_delivered",
         ],
         ("all", "due"): [
@@ -410,7 +410,7 @@ async def test_each_sort_pages_to_the_end_without_gaps_or_repeats(board: Board) 
             "sam_producing",
             "sam_queue",
             "boots",
-            "sam_withdrawn",
+            "sam_claimed",
         ],
         ("drafts", "due"): ["near_b", "near_a", "far", "blank", "carol_draft"],
         ("drafts", "new"): ["far", "near_b", "blank", "near_a", "carol_draft"],

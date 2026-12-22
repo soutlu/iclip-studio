@@ -85,11 +85,8 @@ def _failure(exc: DomainError) -> CallToolResult:
     if isinstance(exc, TaskBatchRefused):
         error["problems"] = [
             {
-                **(
-                    {"draft": problem.draft}
-                    if problem.number is None
-                    else {"number": problem.number}
-                ),
+                **({} if problem.draft is None else {"draft": problem.draft}),
+                **({} if problem.number is None else {"number": problem.number}),
                 "code": _error_code(problem.error),
                 "message": str(problem.error),
             }

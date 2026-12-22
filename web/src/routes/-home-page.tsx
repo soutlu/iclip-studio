@@ -9,7 +9,7 @@ import {
 } from '@/features/conversations'
 import { HomeRoute, useHomeDraft } from '@/features/home'
 import { useLibraryVideo, useReference } from '@/features/library'
-import { taskCreationMessage, taskNameOf } from '@/features/tasks'
+import { taskCreationMessage, taskNameOf, tasksQueryKeys } from '@/features/tasks'
 import { errorMessageOf } from '@/shared/api/client'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
@@ -153,6 +153,10 @@ export function HomePage() {
   const chosenAgent = agents.data?.items.find((item) => item.id === agentId) ?? null
   const validAgent = chosenAgent !== null
   const start = useStartConversation(user?.id ?? null, (conversationId) => {
+    // 第一次关联对话后，需求单变为制作中
+    if (draft.task !== null) {
+      void queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all })
+    }
     void navigate({ params: { conversationId }, to: '/c/$conversationId' })
   })
   const send = async ({ parts }: ComposerSubmission): Promise<boolean> => {

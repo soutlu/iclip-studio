@@ -898,7 +898,7 @@ def build_app(
         list_agents=runtime_ports.list_agents,
         runtime=runtime_ports,
         list_collections=list_owner_collections,
-        task_attach_verdict=tasks.service.attach_verdict,
+        start_task=tasks.service.start_production,
         collection_exists=collection_exists,
         list_derived_files=conversation_workspace.list_files,
         read_derived_file=conversation_workspace.read_file,

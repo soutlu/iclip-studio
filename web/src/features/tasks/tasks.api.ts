@@ -12,12 +12,13 @@ import type { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import {
   zCatalogStyleOut,
-  zDeleteTaskTasksTaskIdDeleteResponse,
+  zDeleteTasksTasksDeletePostResponse,
   zListTasksTasksGetQuery,
   zTaskCountsOut,
   zTaskEnvelope,
   zTaskFilterOptionsOut,
   zTaskListOut,
+  zWithdrawTasksTasksWithdrawPostResponse,
   type zTaskCreateIn,
   type zTaskDeliverIn,
   type zTaskSaveIn,
@@ -383,16 +384,21 @@ export const useSaveTaskDraft = () =>
       }),
   )
 
-export const useDeleteTaskDraft = () => {
+/** 下单人删除草稿或还没开始制作的单，一次最多 20 张；有一张删不了就整批不删。 */
+export const useDeleteTasks = () => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (taskId: string) =>
-      apiFetch(taskPath(taskId), zDeleteTaskTasksTaskIdDeleteResponse, {
-        fallbackErrorMessage: '删除草稿失败',
-        method: 'DELETE',
+    mutationFn: (taskIds: readonly string[]) =>
+      apiFetch('/tasks/delete', zDeleteTasksTasksDeletePostResponse, {
+        body: { ids: taskIds },
+        fallbackErrorMessage: '删除需求单失败',
+        method: 'POST',
       }),
-    onSuccess: (_, taskId) => {
-      queryClient.removeQueries({ queryKey: tasksQueryKeys.detail(taskId) })
+    onError: () => refreshTasks(queryClient),
+    onSuccess: (_, taskIds) => {
+      for (const taskId of taskIds) {
+        queryClient.removeQueries({ queryKey: tasksQueryKeys.detail(taskId) })
+      }
       refreshTasks(queryClient)
     },
   })
@@ -432,9 +438,23 @@ export const useRequestTaskChanges = () =>
     }),
   )
 
-/** 下单人撤回一版都没交付过的单（待认领或进行中）。 */
-export const useWithdrawTask = () =>
-  useTaskMutation((taskId: string) => post(`${taskPath(taskId)}/withdraw`, '撤回需求单失败'))
+/** 下单人把还没开始制作的单撤回为草稿，编号不变，一次最多 20 张；有一张撤不了就整批不撤。 */
+export const useWithdrawTasks = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (taskIds: readonly string[]) =>
+      apiFetch('/tasks/withdraw', zWithdrawTasksTasksWithdrawPostResponse, {
+        body: { ids: taskIds },
+        fallbackErrorMessage: '撤回需求单失败',
+        method: 'POST',
+      }),
+    onError: () => refreshTasks(queryClient),
+    onSuccess: ({ tasks }) => {
+      for (const task of tasks) queryClient.setQueryData(tasksQueryKeys.detail(task.id), task)
+      refreshTasks(queryClient)
+    },
+  })
+}
 
 /** 制作人撤回第 `expectedVersion` 版：待验收 → 进行中，这一版标为已撤回。 */
 export const useWithdrawTaskDelivery = () =>
