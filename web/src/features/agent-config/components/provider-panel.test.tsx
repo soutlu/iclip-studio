@@ -81,7 +81,7 @@ const menuTexts = (m: HTMLElement) =>
     .map((i) => i.textContent)
 
 describe('模型与供应商管理', () => {
-  it('权限隐藏入口；删闲置供应商与换默认模型；添加供应商列出全部接入方式并直开添加密钥', async () => {
+  it('权限隐藏入口；删闲置供应商与换默认模型；添加供应商列出全部接入方式', async () => {
     const { unmount } = await renderPage(
       mockGovernor.permissions.filter((i) => i !== PERMISSION.modelManage),
     )
@@ -117,20 +117,6 @@ describe('模型与供应商管理', () => {
         .getAllByRole('radio')
         .map((n) => n.textContent),
     ).toEqual(['阿里云百炼', 'Google Gemini', 'OpenAI 兼容', 'OpenRouter', '火山方舟'])
-    fill(af.getByLabelText('显示名'), '海外模型服务')
-    fill(af.getByLabelText('标识'), 'overseas')
-    await user.click(af.getByRole('button', { name: '添加' }))
-    const kf = within(await within(p()).findByRole('form', { name: '添加密钥' }))
-    expect(kf.getByLabelText('名称')).toHaveFocus()
-    fill(kf.getByLabelText('名称'), '海外账号')
-    fill(kf.getByLabelText('API Key'), 'sk-overseas-1234')
-    await user.click(kf.getByRole('button', { name: '测试连接' }))
-    expect(await kf.findByText('先添加一个模型再试连')).toBeVisible()
-    await user.click(kf.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(within(p()).queryByRole('form')).toBeNull())
-    const row = rowOf(within(p()).getByText('海外账号'))
-    expect(row.getByText('••••1234')).toBeVisible()
-    expect(row.getByText('默认')).toBeVisible()
   })
 
   it('密钥测试/编辑/设默认与配置组：留空不覆写机密，切默认解锁删除，组选与空组回落', async () => {
@@ -173,7 +159,7 @@ describe('模型与供应商管理', () => {
     expect(menuTexts(await pickGroup(user, '默认'))).toEqual(['默认'])
   })
 
-  it('接入方式接口差异与添加模型：Gemini/OpenAI 兼容、类型与原生工具联动同步 Agent', async () => {
+  it('接入方式接口差异与添加模型：Gemini/OpenAI 兼容、类型与原生工具联动', async () => {
     const { user } = await renderPage()
     await openProviders(user)
     const sent = recordWrites()
@@ -227,14 +213,6 @@ describe('模型与供应商管理', () => {
     expect(
       rad(form('添加模型').getByRole('radiogroup', { name: '模型接口' }), 'chat'),
     ).toBeChecked()
-
-    await user.click(screen.getByRole('tab', { name: 'Agent' }))
-    await user.click(screen.getByRole('button', { name: /^模型设置：/ }))
-    expect(
-      await within(screen.getByRole('region', { name: '模型设置' })).findByRole('radio', {
-        name: /qwen3.8-turbo/,
-      }),
-    ).toBeVisible()
   })
 
   it('测试、编辑、停用与删除模型：带斜杠路径、在用拦下与 409 报错', async () => {

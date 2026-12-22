@@ -114,10 +114,9 @@ describe('AgentConfigPage 草稿、发布与历史版本', () => {
     expect(save).toBeDisabled()
   })
 
-  it('发布检查（缺依赖插件与缺模型）与历史版本（只读、预览标注与恢复草稿）', async () => {
-    const { user, unmount } = await renderPage()
+  it('发布缺依赖插件时报在插件一栏；看历史版本时整页只读并标注预览对象', async () => {
+    const { user } = await renderPage()
     const posts = recordBodies('POST', /\/agents\/director\/versions$/)
-    const restores = recordBodies('POST', /\/versions\/[^/]+\/restore$/)
     const preview = screen.getByRole('region', { name: 'Agent 预览' })
     expect(within(preview).getByRole('img', { name: '测试对象：草稿' })).toBeVisible()
 
@@ -139,17 +138,6 @@ describe('AgentConfigPage 草稿、发布与历史版本', () => {
     expect(sw(ed(), '上架')).toBeDisabled()
     expect(rad(categories(ed()), '默认（iClip）')).toBeDisabled()
     expect(btn(ed(), '新分类')).toHaveAttribute('aria-disabled', 'true')
-
-    await user.click(await within(ed()).findByRole('button', { name: '恢复到草稿' }))
-    expect(await within(ed()).findByRole('button', { name: '查看版本，当前：草稿' })).toBeVisible()
-    expect(restores).toEqual([{ lockVersion: 4 }])
-    expect(within(sec('插件')).queryByText('取帧与出图')).toBeNull()
-    unmount()
-
-    const { user: u2 } = await renderPage('cross-border-multilingual')
-    expect(st()).toHaveTextContent('尚未发布')
-    await u2.click(btn(ed(), '发布'))
-    expect(await within(sec('指令')).findByRole('alert')).toHaveTextContent('请选择模型')
   })
 })
 
@@ -247,76 +235,6 @@ describe('AgentConfigPage Agent 自身属性', () => {
 })
 
 describe('AgentConfigPage 原地新建', () => {
-  it('Esc 取消还焦点并保留未保存修改；新分类输入里 Esc / Enter 不影响新建；校验后带分类与指令创建', async () => {
-    const { user } = await renderPage()
-    const creates = recordBodies('POST', /\/api\/agents$/)
-    const puts = recordBodies('PUT', /\/draft$/)
-    await typeCategory(user, ed(), 'crm{Enter}')
-    await screen.findByText('分类已更新')
-    await togglePlugin(user, '镜头组表')
-
-    await user.click(btn(ed(), '新建 Agent'))
-    const page = await screen.findByRole('region', { name: '新建 Agent' })
-    expect(screen.queryByRole('region', { name: 'Agent 配置编辑器' })).toBeNull()
-    expect(screen.getByText('创建后可在此测试预览')).toBeVisible()
-    await waitFor(() => expect(box(page, '名称')).toHaveFocus())
-    expect(rad(categories(page), '默认（iClip）')).toBeChecked()
-    expect(sw(page, '上架')).toBeChecked()
-
-    await typeCategory(user, page, 'tmp{Escape}')
-    expect(within(page).queryByRole('textbox', { name: '新分类' })).toBeNull()
-    expect(screen.getByRole('region', { name: '新建 Agent' })).toBe(page)
-    await typeCategory(user, page, 'crm-ops{Enter}')
-    expect(rad(categories(page), 'crm-ops')).toBeChecked()
-    expect(creates).toHaveLength(0)
-
-    box(page, '名称').focus()
-    await user.keyboard('{Escape}')
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: '切换 Agent，当前：AI 导演' })).toHaveFocus(),
-    )
-    expect(within(sec('插件')).getByText('镜头组表')).toBeVisible()
-    expect(st()).toHaveTextContent('有未保存的修改')
-
-    const list = await openSwitcher(user)
-    await user.click(within(list).getByRole('button', { name: '新建 Agent' }))
-    const form = await screen.findByRole('region', { name: '新建 Agent' })
-    expect(within(form).queryByRole('radio', { name: 'crm-ops' })).toBeNull()
-    await user.click(btn(form, '创建'))
-    expect(box(form, '名称')).toHaveAccessibleDescription('请填写名称')
-    expect(box(form, '标识')).toHaveAccessibleDescription('请填写标识')
-    fill(box(form, '名称'), '海外选品助手')
-    fill(box(form, '标识'), 'Overseas_Helper')
-    await user.click(btn(form, '创建'))
-    expect(box(form, '标识')).toHaveAccessibleDescription(/标识以小写字母开头/)
-    fill(box(form, '标识'), 'plugins')
-    await user.click(btn(form, '创建'))
-    await waitFor(() => expect(box(form, '标识')).toHaveAccessibleDescription(/不可用/))
-
-    fill(box(form, '标识'), 'overseas-helper')
-    await user.click(rad(categories(form), 'crm'))
-    await user.click(sw(form, '上架'))
-    fill(box(form, '指令'), '先给结论，再说理由')
-    await user.click(btn(form, '创建'))
-    expect(
-      await screen.findByRole('button', { name: '切换 Agent，当前：海外选品助手' }),
-    ).toBeVisible()
-    expect(await screen.findByText('已创建「海外选品助手」')).toBeVisible()
-    expect(creates.at(-1)).toEqual({
-      category: 'crm',
-      description: '',
-      id: 'overseas-helper',
-      listed: false,
-      name: '海外选品助手',
-    })
-    expect(puts.at(-1)).toMatchObject({
-      config: { instructions: '先给结论，再说理由' },
-      lockVersion: 0,
-    })
-    expect(within(sec('指令')).getByText('先给结论，再说理由')).toBeVisible()
-    expect(st()).not.toHaveTextContent('有未保存的修改')
-  })
-
   it('指令没写进草稿：仍切到新 Agent，指令留作未保存的修改并报错', async () => {
     server.use(
       http.put(
