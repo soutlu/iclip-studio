@@ -43,14 +43,13 @@ const openPanel = async (task: MockTask) => {
 
 const panel = () => screen.getByRole('region', { name: '需求详情' })
 const button = (name: string) => within(panel()).getByRole('button', { name })
-const versionRows = () =>
-  within(within(panel()).getByRole('list', { name: '交付时间线' })).getAllByRole('listitem')
+const version = (name: string) => within(panel()).getByRole('radio', { name })
 
 const LONG_FEEDBACK =
   '片头 3 秒节奏偏慢，鞋的特写再靠前一点。\n字幕换成品牌字体，参考：https://drive.example.com/brand/fonts/guideline-2026-final-version-with-a-very-long-path'
 
-describe('交付时间线', () => {
-  it('意见按原文换行；带视频的版本能播放和下载', async () => {
+describe('面板里的各版交付', () => {
+  it('先看最新一版，能播放和下载；可以换看旧版；意见按原文换行', async () => {
     const task = addMockTask('多版需求单', {
       creator: me(),
       deliveries: [
@@ -79,13 +78,21 @@ describe('交付时间线', () => {
       status: 'delivered',
     })
     const { user } = await openPanel(task)
-    const [v1, v2] = versionRows()
-    if (v1 === undefined || v2 === undefined) throw new Error('缺版本行')
-    expect(within(v1).getByText(/^片头 3 秒/).textContent).toBe(LONG_FEEDBACK)
-
-    expect(within(v2).getByRole('button', { name: '下载 多版需求单_V2.mov' })).toBeVisible()
-    await user.click(within(v2).getByRole('button', { name: '播放 多版需求单_V2.mov' }))
+    expect(within(panel()).getByRole('note', { name: '第 1 版的修改意见' }).textContent).toBe(
+      `第 1 版${LONG_FEEDBACK}`,
+    )
+    expect(version('第 2 版')).toBeChecked()
+    expect(button('下载 多版需求单_V2.mov')).toBeVisible()
+    await user.click(button('播放 多版需求单_V2.mov'))
     expect(await screen.findByRole('dialog', { name: '多版需求单_V2.mov' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await user.click(version('第 1 版'))
+    expect(within(panel()).getByRole('link', { name: '打开交付链接' })).toHaveAttribute(
+      'href',
+      'https://drive.example.com/v1',
+    )
   })
 
   it('验收弹窗按打开时的版本发出：其间制作人撤回并交付了第 2 版，确认后被拒并提示，单不变', async () => {
@@ -114,7 +121,7 @@ describe('交付时间线', () => {
     ]
     await act(() => queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all }))
     const behind = screen.getByRole('region', { hidden: true, name: '需求详情' })
-    await waitFor(() => expect(behind).toHaveTextContent('第 2 版待验收'))
+    await waitFor(() => expect(behind).toHaveTextContent('第 2 版'))
     expect(context).toHaveTextContent('第 1 版')
     expect(context).not.toHaveTextContent('第 2 版')
 

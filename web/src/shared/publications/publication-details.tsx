@@ -4,7 +4,14 @@ import { cn } from '@/shared/lib/utils'
 import { TrendChart } from '@/shared/ui/chart'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { UserAvatar } from '@/shared/ui/user-avatar'
-import { ALL_METRICS, METRICS, ROW_METRICS, momentLabel, platformLabel } from './publication-format'
+import {
+  ALL_METRICS,
+  METRICS,
+  ROW_METRICS,
+  compactCount,
+  momentLabel,
+  platformLabel,
+} from './publication-format'
 import { trendModel, type TrendMode } from './publication-trend'
 import type { MetricKey, Publication, PublicationDaily } from './publications.api'
 
@@ -113,15 +120,28 @@ export function PublicationStatusLine({
   )
 }
 
-/** 四项数据（播放、点赞、评论、分享）和趋势；给了 `days` 趋势只画最后这么多天。 */
-export function PublicationDataBrief({
-  days,
-  publication,
-}: {
-  publication: Publication
-  days?: number | undefined
-}) {
-  return <PublicationData days={days} metrics={ROW_METRICS} publication={publication} />
+/** 四项数据（播放、点赞、评论、分享）排成一行；平台还没给数据时只写一句，缺的那几项不写。 */
+export function PublicationDataLine({ publication }: { publication: Publication }) {
+  const values = publication.metrics?.values
+  const shown = ROW_METRICS.flatMap((key) => {
+    const value = values?.[key]
+    return value === undefined ? [] : [{ key, value }]
+  })
+  if (shown.length === 0) {
+    return <p className="text-label text-on-surface-muted">{NO_DATA}</p>
+  }
+  return (
+    <dl aria-label="发布数据" className="flex shrink-0 flex-wrap gap-x-8 gap-y-2" role="group">
+      {shown.map(({ key, value }) => (
+        <div className="flex flex-col-reverse" key={key}>
+          <dt className="text-label text-on-surface-muted">{METRICS[key].label}</dt>
+          <dd className="text-title font-semibold text-on-surface tabular-nums">
+            {compactCount(value)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 const RANGE_DAYS = [7, 14] as const

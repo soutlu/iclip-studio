@@ -70,11 +70,10 @@ test('视频直接拖到行上交付', async ({ page }) => {
   await button.dispatchEvent('dragenter', { dataTransfer: files })
   await button.dispatchEvent('drop', { dataTransfer: files })
 
-  const dialog = page.getByRole('dialog', { name: '提交交付物' })
-  await expect(dialog).toContainText('本次交付为第 1 版')
-  await expect(dialog).toContainText('cut.mp4')
-  await dialog.getByRole('button', { name: '确认交付' }).click()
-  await expect(dialog).toBeHidden()
+  // 放下就展开这一行并开始上传
+  await expect(rowOf(page, MAKING_NUMBER)).toHaveAttribute('aria-expanded', 'true')
+  await expect(panelOf(page).getByRole('button', { name: '播放 cut.mp4' })).toBeEnabled()
+  await panelOf(page).getByRole('button', { name: '提交第 1 版' }).click()
   await expectStage(page, MAKING_NUMBER, '待验收')
 })
 

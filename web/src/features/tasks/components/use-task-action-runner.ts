@@ -32,15 +32,16 @@ type RunnerOptions = {
   record: Publication | undefined
   /** 草稿或需求单删掉之后（收起面板）。 */
   onDeleted: () => void
+  /** 选交付视频。 */
+  onDeliver: () => void
 }
 
 /**
- * 面板里各处动作（底部动作行、「⋯」菜单）共用的执行：要确认的开确认弹窗，要填写的开对应弹窗，认领直接发请求。
- * 弹窗的开关状态放在这里，由 `TaskActionDialogs` 画出来；发布、取消排期、验收成功后按钮随即消失，弹窗留到自己关掉。
+ * 面板里各处动作（底部栏、「⋯」菜单）共用的执行：要确认的先问，要填写的开对应弹窗，认领直接发请求。撤回与删除
+ * 在底部栏里问，其余的问和填由 `TaskActionDialogs` 按这里的状态画出弹窗；发布、取消排期、验收成功后按钮随即消失，弹窗留到自己关掉。
  */
-export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) {
+export function useTaskActionRunner({ onDeleted, onDeliver, record, task }: RunnerOptions) {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null)
-  const [delivering, setDelivering] = useState(false)
   const [requestingChanges, setRequestingChanges] = useState<ChangesState | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [publishing, setPublishing] = useState<PublishState | null>(null)
@@ -91,7 +92,7 @@ export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) 
       if (pending !== null) setConfirm({ delivery: pending, kind: action })
     } else if (isConfirmKind(action)) setConfirm({ delivery: null, kind: action })
     else if (action === 'edit' || action === 'duplicate') setEditor({ mode: action, open: true })
-    else if (action === 'deliver') setDelivering(true)
+    else if (action === 'deliver') onDeliver()
     else if (action === 'requestChanges') {
       if (pending !== null) setRequestingChanges({ delivery: pending, open: true })
     } else if (action === 'publish' || action === 'republish') {
@@ -150,7 +151,6 @@ export function useTaskActionRunner({ onDeleted, record, task }: RunnerOptions) 
       state: editor,
       setOpen: (open: boolean) => setEditor((prev) => (prev === null ? prev : { ...prev, open })),
     },
-    delivering: { open: delivering, setOpen: setDelivering },
     requestingChanges: {
       state: requestingChanges,
       setOpen: (open: boolean) =>

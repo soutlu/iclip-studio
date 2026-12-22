@@ -9,7 +9,7 @@ import { useWindowFileDrag } from '@/shared/ui/file-drop'
 import { ListEmpty, ListError, ListPending, NextPageFooter } from '@/shared/ui/list-state'
 import { quickActionOf, type PublishContext } from '../task-actions'
 import { acceptedDeliveryOf, type Task, type TaskScope, type useTaskList } from '../tasks.api'
-import { TaskDeliverDialog } from './task-deliver-dialog'
+import type { DeliveryUploads } from './delivery-uploads'
 import { TaskPublicationDialog } from './task-publication'
 import { TaskRow } from './task-row'
 import { useExpandMotion } from './use-expand-motion'
@@ -34,10 +34,8 @@ export type ExpandedTask = { taskId: string; task: Task | undefined; pinned: boo
 
 const isVideo = (type: string) => type.startsWith('video/')
 
-/** 行上快捷操作直接打开的弹窗，挂在列表这一层，各行共用。 */
-type RowDialog =
-  | { kind: 'deliver'; task: Task; files: readonly File[]; open: boolean }
-  | { kind: 'data'; task: Task; publication: Publication; open: boolean }
+/** 行上「N 播放」打开的发布数据弹窗，挂在列表这一层，各行共用。 */
+type DataDialog = { task: Task; publication: Publication; open: boolean }
 
 type TaskListProps = {
   query: ReturnType<typeof useTaskList>
@@ -47,6 +45,7 @@ type TaskListProps = {
   getScrollElement: () => HTMLElement | null
   listRef: RefObject<HTMLUListElement | null>
   selection: TaskSelection
+  uploads: DeliveryUploads
   expanded: ExpandedTask | null
   /** 点行：展开或收起。 */
   onToggle: (taskId: string) => void
@@ -73,6 +72,7 @@ export function TaskList({
   renderPanel,
   scope,
   selection,
+  uploads,
 }: TaskListProps) {
   const pages = query.data?.pages ?? []
   const tasks = selection.rows
@@ -81,7 +81,7 @@ export function TaskList({
   const canWrite = hasPermission(user, PERMISSION.tasksWrite)
   const canPublish = hasPermission(user, PERMISSION.publicationsPublish)
   const today = useBusinessToday()
-  const [dialog, setDialog] = useState<RowDialog | null>(null)
+  const [data, setData] = useState<DataDialog | null>(null)
   // 每页一次取齐行上要用的发布记录（看发布数据、判断能不能发布），翻页时只补新的一页
   const publications = usePublicationsByDeliveries(
     pages.map((page) =>
@@ -117,6 +117,11 @@ export function TaskList({
     onToggle(taskId)
   }
   const dragging = useWindowFileDrag(isVideo)
+  // 选好就开始上传，并展开这张单：进度、预览和提交都在面板里
+  const deliver = (task: Task, files: readonly File[]) => {
+    uploads.receive(task, files)
+    if (expanded?.taskId !== task.id) toggle(task.id)
+  }
   // 留着的上一份是空的时，新的读回来之前别把上一个范围的空状态当成这一个的
   const waiting = query.isPending || (query.isPlaceholderData && tasks.length === 0)
   const failed = query.isError && !query.isFetchNextPageError
@@ -167,10 +172,8 @@ export function TaskList({
                 <TaskRow
                   expanded={open}
                   key={task.id}
-                  onDeliver={(files) => setDialog({ files, kind: 'deliver', open: true, task })}
-                  onOpenData={(record) =>
-                    setDialog({ kind: 'data', open: true, publication: record, task })
-                  }
+                  onDeliver={(files) => deliver(task, files)}
+                  onOpenData={(record) => setData({ open: true, publication: record, task })}
                   onPick={(range) => selection.pick(task.id, range)}
                   onReveal={() => {
                     capture(task.id)
@@ -187,6 +190,7 @@ export function TaskList({
                   selecting={selection.selecting}
                   task={task}
                   today={today}
+                  uploads={uploads}
                 />
               )
             })}
@@ -224,21 +228,14 @@ export function TaskList({
         )
       ) : null}
 
-      {dialog?.kind === 'deliver' ? (
-        <TaskDeliverDialog
-          files={dialog.files}
-          onOpenChange={(open) => setDialog({ ...dialog, open })}
-          open={dialog.open}
-          task={dialog.task}
-        />
-      ) : dialog?.kind === 'data' ? (
+      {data === null ? null : (
         <TaskPublicationDialog
-          onOpenChange={(open) => setDialog({ ...dialog, open })}
-          open={dialog.open}
-          publication={dialog.publication}
-          task={dialog.task}
+          onOpenChange={(open) => setData({ ...data, open })}
+          open={data.open}
+          publication={data.publication}
+          task={data.task}
         />
-      ) : null}
+      )}
     </>
   )
 }

@@ -1,18 +1,12 @@
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import {
-  colorOptionsOf,
-  StyleColorFilter,
-  StyleImageResults,
-  useCatalogImages,
-  type StyleImageTileItem,
-} from '@/shared/style-images'
 import { Button } from '@/shared/ui/button'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
-import { sameColor } from '../task-form'
+import { CatalogImages } from './catalog-images'
+import { useCatalogFilter } from './use-catalog-filter'
 import { EntrySlot, MediaField, UploadEntry } from './task-media-field'
 import { FileInput, OverlayButton, REVEAL, TILE, ZoomImage } from './task-product-wall'
 import type { ProductImageSlot } from './use-product-image-queue'
@@ -130,23 +124,7 @@ type CatalogPickerProps = {
 
 /** 「图库选图」与它的弹层。筛选的颜色和量到的图片比例在弹层关了之后还留着。 */
 function CatalogPicker({ label, slot, styleNo }: CatalogPickerProps) {
-  const [colors, setColors] = useState<string[]>([])
-  const [ratios, setRatios] = useState<ReadonlyMap<string, number>>(() => new Map())
-  const remember = useCallback(
-    (found: ReadonlyMap<string, number>) => setRatios((prev) => new Map([...prev, ...found])),
-    [],
-  )
-  const query = useCatalogImages(styleNo === '' ? null : styleNo)
-  const images = query.data ?? []
-  const options = colorOptionsOf(images)
-  // 换过款号后，之前选的颜色可能已不在这一款里
-  const chosen = colors.filter((color) => options.some((option) => sameColor(option.color, color)))
-  const items = images.flatMap((image, index): StyleImageTileItem[] =>
-    chosen.length === 0 || chosen.some((color) => sameColor(color, image.colorName))
-      ? [{ name: `${styleNo}-${index + 1}`, path: image.path, url: image.url }]
-      : [],
-  )
-
+  const filter = useCatalogFilter()
   return (
     <PopupRoot>
       <PopupTrigger asChild>
@@ -172,29 +150,7 @@ function CatalogPicker({ label, slot, styleNo }: CatalogPickerProps) {
             填写款号后可从图库选图
           </p>
         ) : (
-          <>
-            <p className="flex min-w-0 items-baseline justify-between gap-3 px-1.5 pt-1">
-              <span className="truncate text-body-sm font-medium tabular-nums">{styleNo}</span>
-              {query.isSuccess ? (
-                <span className="shrink-0 text-caption text-on-surface-muted tabular-nums">
-                  {items.length} 张
-                </span>
-              ) : null}
-            </p>
-            {options.length < 2 ? null : (
-              <StyleColorFilter onValueChange={setColors} options={options} value={chosen} />
-            )}
-            <StyleImageResults
-              full={slot.full}
-              items={items}
-              onMeasured={remember}
-              onRetry={() => void query.refetch()}
-              onToggle={(item) => slot.toggleCatalog(item.path, styleNo)}
-              query={query}
-              ratios={ratios}
-              selected={slot.selected}
-            />
-          </>
+          <CatalogImages filter={filter} slot={slot} styleNo={styleNo} />
         )}
       </PopupSurface>
     </PopupRoot>

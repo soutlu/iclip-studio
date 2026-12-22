@@ -20,7 +20,6 @@ export type TaskAction =
   | 'claim'
   | 'startCreation'
   | 'deliver'
-  | 'saveImages'
   | 'requestChanges'
   | 'accept'
   | 'publish'
@@ -71,8 +70,7 @@ const publishActionOf = (
 }
 
 /**
- * 按角色和状态决定一张单有哪些动作。没有写权限（`canWrite` 为假）时没有动作。制作人有没保存的产品图
- * （`unsavedImages`）时，主按钮由「提交交付物」换成「保存产品图」。
+ * 按角色和状态决定一张单有哪些动作。没有写权限（`canWrite` 为假）时没有动作。
  *
  * 待认领的单谁都可以认领，下单人自己也可以。待认领、进行中的单还没开始制作时下单人可以撤回或删除，关联过对话
  * 或交付过（也包括放弃认领后回到待认领的）就不能。待验收时制作人可以撤回交付（待验收的那一版正在发布、
@@ -84,14 +82,13 @@ export function taskActionsOf(
   task: Pick<Task, 'status' | 'creator' | 'producer' | 'deliveries' | 'platform' | 'startedAt'>,
   userId: string | null,
   canWrite: boolean,
-  unsavedImages = false,
   publish: PublishContext = NO_PUBLISH,
 ): TaskActions {
   if (!canWrite || userId === null) return none
 
   const creator = task.creator.id === userId
   const producer = task.producer?.id === userId
-  const takeBack: TaskAction[] = task.startedAt === null ? ['deleteTask', 'withdraw'] : []
+  const takeBack: TaskAction[] = task.startedAt === null ? ['withdraw', 'deleteTask'] : []
   switch (task.status) {
     case 'draft':
       return creator ? { ...none, secondary: ['deleteDraft'], primary: ['edit'] } : none
@@ -104,7 +101,7 @@ export function taskActionsOf(
         ? {
             ...none,
             secondary: ['unclaim'],
-            primary: ['startCreation', unsavedImages ? 'saveImages' : 'deliver'],
+            primary: ['startCreation', 'deliver'],
           }
         : none
       const asCreator: TaskActions = creator
@@ -142,13 +139,13 @@ export function taskActionsOf(
   }
 }
 
-// 放弃认领和复制为新单收在面板头部的「⋯」菜单里，其余动作在底部的动作行
+// 放弃认领和复制为新单收在底部栏左侧的「⋯」菜单里，其余动作在底部栏右侧
 const MENU_ACTIONS: ReadonlySet<TaskAction> = new Set(['unclaim', 'duplicate'])
 
-/** 面板里的动作按位置分好：`menu` 进「⋯」菜单，`secondary` 与 `primary` 在底部动作行，规则同 `TaskActions`。 */
+/** 面板里的动作按位置分好：`menu` 进「⋯」菜单，`secondary` 与 `primary` 在底部栏右侧，规则同 `TaskActions`。 */
 export type TaskPanelActions = TaskActions & { menu: readonly TaskAction[] }
 
-/** 把 `taskActionsOf` 的结果分到菜单和动作行；动作行别无动作时，复制为新单改放在动作行，菜单里不再重复。 */
+/** 把 `taskActionsOf` 的结果分到菜单和按钮；别无按钮时，复制为新单改放成按钮，菜单里不再重复。 */
 export function panelActionsOf(actions: TaskActions): TaskPanelActions {
   const all = [...actions.secondary, ...actions.primary]
   const secondary = actions.secondary.filter((action) => !MENU_ACTIONS.has(action))
@@ -166,8 +163,8 @@ export function panelActionsOf(actions: TaskActions): TaskPanelActions {
 export type TaskQuickAction = 'deliver' | 'accept' | 'publish' | 'published' | null
 
 /**
- * 这张单对当前用户的首要动作，依次取能用的：提交交付物、验收、发布（含重新发布）；都没有而单已发布时看发布数据。
- * 规则与面板动作同源（`taskActionsOf`），列表上没有未保存的产品图。
+ * 这张单对当前用户的首要动作，依次取能用的：上传交付、验收、发布（含重新发布）；都没有而单已发布时看发布数据。
+ * 规则与面板动作同源（`taskActionsOf`）。
  */
 export function quickActionOf(
   task: Pick<
@@ -178,7 +175,7 @@ export function quickActionOf(
   canWrite: boolean,
   publish: PublishContext,
 ): TaskQuickAction {
-  const { blocked, primary } = taskActionsOf(task, userId, canWrite, false, publish)
+  const { blocked, primary } = taskActionsOf(task, userId, canWrite, publish)
   const can = (action: TaskAction) => primary.includes(action) && blocked[action] === undefined
   if (can('deliver')) return 'deliver'
   if (can('accept')) return 'accept'
@@ -186,8 +183,8 @@ export function quickActionOf(
   return task.stage === 'published' ? 'published' : null
 }
 
-/** 进行中需求单的制作人可以整组改各款产品图。 */
-export const canEditProductImages = (
+/** 进行中需求单的制作人可以整理素材：改各款产品图和参考视频。 */
+export const canEditMaterials = (
   task: Pick<Task, 'status' | 'producer'>,
   userId: string | null,
   canWrite: boolean,

@@ -6,6 +6,7 @@ import {
   zTaskDeliverIn,
   zTaskDeliveryVersionIn,
   zTaskImagesIn,
+  zTaskReferencesIn,
   zTaskRequestChangesIn,
   zTaskSaveIn,
   zTaskStageOptionOut,
@@ -16,6 +17,7 @@ import {
   TIKTOK_MAX_VIDEO_SIZE,
   targetsTikTok,
 } from '@/shared/publications/tiktok'
+import sampleVideoUrl from '../fixtures/sample-video.mp4?no-inline'
 import type { mockAuthUser } from './auth-user'
 import { mockStyleColorsOf } from './catalog-images'
 import { mockHasLivePublication } from './publications'
@@ -30,6 +32,7 @@ import {
   mockTasks,
   mockTaskUser,
   mockTransferOf,
+  setMockTransfer,
   startMockTransfers,
   submitMockTask,
   type MockTask,
@@ -62,8 +65,10 @@ const touched = (previous: string) =>
   new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString()
 
 const MISSING_TASK = '需求单不存在'
-// 重试转存后过这么久转存好
+// 新加的链接、重试之后过这么久转存好
 const RETRY_SETTLE_MS = 4000
+// 会转存的短视频平台，其余链接只存网址
+const TRANSFER_HOST = /^https?:\/\/([\w-]+\.)*(tiktok|instagram)\.com\//
 const visibleTo = (task: MockTask, userId: string) =>
   task.status !== 'draft' || task.creator.id === userId
 
@@ -144,6 +149,12 @@ const RULES = {
     statuses: ['producing'],
     wrongRole: '只有制作人可以修改产品图',
     wrongStatus: '只有进行中的需求单可以修改产品图',
+  },
+  references: {
+    role: 'producer',
+    statuses: ['producing'],
+    wrongRole: '只有制作人可以修改参考视频',
+    wrongStatus: '只有进行中的需求单可以修改参考视频',
   },
 } satisfies Record<string, Rule>
 
@@ -765,6 +776,33 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
         settleAt: Date.now() + RETRY_SETTLE_MS,
         status: 'pending',
       })
+      return envelope(task)
+    }),
+
+    http.put('*/api/tasks/:taskId/references', async ({ params, request }) => {
+      const { task, error } = guard(params['taskId'], activeUser().id, RULES.references)
+      if (error) return error
+      const parsed = zTaskReferencesIn.safeParse(await request.json())
+      if (!parsed.success) return fail('参考视频地址不合格', 422)
+      const invalid = urlListError(parsed.data.referenceUrls)
+      if (invalid !== null) return fail(invalid, 422)
+      // 传回的存储地址认回原来那一条，只有新加的才转存
+      const urls = [
+        ...new Set(parsed.data.referenceUrls.map((url) => mockReferenceSourceOf(task, url))),
+      ]
+      for (const url of urls) {
+        if (task.referenceUrls.includes(url) || !TRANSFER_HOST.test(url)) continue
+        setMockTransfer(task, url, {
+          durationMs: 8000,
+          error: null,
+          settleAt: Date.now() + RETRY_SETTLE_MS,
+          sizeBytes: null,
+          status: 'pending',
+          storedUrl: new URL(sampleVideoUrl, window.location.origin).href,
+        })
+      }
+      task.referenceUrls = urls
+      task.updatedAt = touched(task.updatedAt)
       return envelope(task)
     }),
 

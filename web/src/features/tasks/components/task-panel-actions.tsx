@@ -17,38 +17,46 @@ import { StatusBadge } from '@/shared/ui/status-badge'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { TaskAction, TaskPanelActions } from '../task-actions'
 import type { TaskConversationOptions, TaskCreationStarter } from '../task-creation'
-import type { Task } from '../tasks.api'
+import { versionLabel } from '../task-labels'
+import { nextVersionOf, type Task } from '../tasks.api'
 import { ACTION_LOOKS, startBlockedOf } from './task-action-looks'
-import type { ProductImageSaving } from './use-product-image-drafts'
 import type { TaskActionRunner } from './use-task-action-runner'
 
-type ButtonVariant = 'inverted' | 'outlined'
+type ButtonVariant = 'inverted' | 'tonal' | 'ghost' | 'outlined'
+
+// 表决类的按钮只写字，不配图标
+const TEXT_ONLY: ReadonlySet<TaskAction> = new Set(['claim', 'requestChanges', 'accept', 'publish'])
+
+/** 底部栏右侧按钮的留白；窄时不带图标。 */
+export const BAR_BUTTON = 'text-ui px-3 group-data-[size=narrow]/panel:[&>svg]:hidden'
+export const BAR_BUTTON_FILLED =
+  'text-ui px-5 group-data-[size=narrow]/panel:px-3.5 group-data-[size=narrow]/panel:[&>svg]:hidden'
 
 type TaskActionButtonsProps = {
   task: Task
   actions: TaskPanelActions
   runner: TaskActionRunner
-  /** 制作人改产品图的保存状态。 */
-  images: ProductImageSaving
+  /** 制作人整理的素材还没存完。 */
+  savingMaterials: boolean
   /** 有 `agent:run` 才能开始创作。 */
   canRun: boolean
   creation: TaskCreationStarter
 }
 
-/** 底部动作行的按钮：次要动作描边，主要动作里最后一个是深色主按钮，其余描边。 */
+/** 底部栏右侧的按钮：次要动作没有底色，主要动作里最后一个是深色主按钮，其余浅底。 */
 export function TaskActionButtons({
   actions,
   canRun,
   creation,
-  images,
   runner,
+  savingMaterials,
   task,
 }: TaskActionButtonsProps) {
   const render = (action: TaskAction, variant: ButtonVariant) => {
     if (action === 'startCreation') {
       return (
         <StartCreation
-          blocked={startBlockedOf(canRun, images)}
+          blocked={startBlockedOf(canRun, savingMaterials)}
           creation={creation}
           key={action}
           task={task}
@@ -56,35 +64,15 @@ export function TaskActionButtons({
         />
       )
     }
-    if (action === 'saveImages') {
-      return (
-        <span className="flex items-center gap-2" key={action}>
-          {images.busy ? (
-            <span className="text-caption text-on-surface-muted" role="status">
-              产品图添加中
-            </span>
-          ) : null}
-          <Button
-            disabled={images.busy}
-            leadingIcon={ACTION_LOOKS.saveImages.icon}
-            loading={images.saving}
-            onClick={() => void images.save()}
-            size="md"
-            variant={variant}
-          >
-            {ACTION_LOOKS.saveImages.label}
-          </Button>
-        </span>
-      )
-    }
     const look = ACTION_LOOKS[action]
+    const label = action === 'deliver' ? `上传${versionLabel(nextVersionOf(task))}` : look.label
     const blocked = actions.blocked[action]
     if (blocked !== undefined) {
       return (
         <BlockedButton
           icon={look.icon}
           key={action}
-          label={look.label}
+          label={label}
           reason={blocked}
           variant={variant}
         />
@@ -92,22 +80,24 @@ export function TaskActionButtons({
     }
     return (
       <Button
+        className={variant === 'ghost' ? BAR_BUTTON : BAR_BUTTON_FILLED}
+        data-action={action}
         key={action}
-        leadingIcon={look.icon}
         loading={runner.busy(action)}
         onClick={() => runner.trigger(action)}
         size="md"
         variant={variant}
+        {...(TEXT_ONLY.has(action) ? {} : { leadingIcon: look.icon })}
       >
-        {look.label}
+        {label}
       </Button>
     )
   }
   return (
     <>
-      {actions.secondary.map((action) => render(action, 'outlined'))}
+      {actions.secondary.map((action) => render(action, 'ghost'))}
       {actions.primary.map((action, index) =>
-        render(action, index === actions.primary.length - 1 ? 'inverted' : 'outlined'),
+        render(action, index === actions.primary.length - 1 ? 'inverted' : 'tonal'),
       )}
     </>
   )
@@ -131,6 +121,7 @@ function BlockedButton({
       <TooltipTrigger asChild>
         <Button
           aria-disabled
+          className={variant === 'ghost' ? BAR_BUTTON : BAR_BUTTON_FILLED}
           leadingIcon={icon}
           onClick={(event) => event.preventDefault()}
           size="md"
@@ -146,7 +137,7 @@ function BlockedButton({
 
 type StartCreationProps = {
   task: Task
-  /** 不能用时的原因（没有权限、产品图没保存），能用为 null。 */
+  /** 不能用时的原因（没有权限、素材没存完），能用为 null。 */
   blocked: string | null
   creation: TaskCreationStarter
   variant: ButtonVariant
@@ -191,7 +182,7 @@ export function StartCreation({ blocked, creation, task, variant }: StartCreatio
 // 作菜单的触发按钮时，菜单经由这里透传的属性挂上 ref 与开合事件
 function StartButton(props: Omit<ComponentProps<typeof Button>, 'children'>) {
   return (
-    <Button leadingIcon="sparkles" size="md" {...props}>
+    <Button className={BAR_BUTTON_FILLED} leadingIcon="sparkles" size="md" {...props}>
       开始创作
     </Button>
   )

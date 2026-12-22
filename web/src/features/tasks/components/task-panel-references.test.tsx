@@ -80,7 +80,7 @@ const withReferences = (overrides: Partial<MockTask> = {}) => {
 
 const panel = () => screen.getByRole('region', { name: '需求详情' })
 const items = () =>
-  within(within(panel()).getByRole('list', { name: '参考视频' })).getAllByRole('listitem')
+  within(within(panel()).getByRole('group', { name: '参考视频' })).getAllByRole('listitem')
 const item = (index: number) => {
   const found = items()[index]
   if (found === undefined) throw new Error(`缺第 ${index + 1} 条参考项`)
@@ -91,59 +91,60 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('需求信息里的参考视频', () => {
-  it('四种情况：已转存能播放并带时长和原链接，正在转存、转存失败写明，普通链接能打开和复制', async () => {
+describe('面板里的参考视频', () => {
+  it('四种情况：已转存的能播放、能打开原帖，转存中和转存失败写明，普通链接写出网址', async () => {
     const user = await openPanel(withReferences({ producer: null, status: 'submitted' }))
     expect(items()).toHaveLength(4)
 
-    const play = item(0).getByRole('button', { name: '播放 参考视频 1' })
-    expect(play).toHaveTextContent('0:15')
-    expect(item(0).getByRole('link', { name: READY })).toHaveAttribute('target', '_blank')
-    await user.click(play)
+    expect(item(0).getByRole('link', { name: '打开参考视频 1的原链接' })).toHaveAttribute(
+      'href',
+      READY,
+    )
+    await user.click(item(0).getByRole('button', { name: '播放参考视频 1' }))
     expect(await screen.findByRole('dialog', { name: '参考视频 1' })).toBeVisible()
     await user.keyboard('{Escape}')
 
-    expect(item(1).getByText('正在转存')).toBeVisible()
+    expect(item(1).getByText('转存中')).toBeVisible()
     expect(item(1).queryByRole('button', { name: /^播放/ })).toBeNull()
+    expect(item(1).getByRole('link')).toHaveAttribute('href', PENDING)
     expect(item(2).getByText('链接已失效或不是视频')).toBeVisible()
-    expect(item(3).getByRole('link', { name: LINK })).toHaveAttribute('target', '_blank')
-    expect(item(3).getByRole('button', { name: '复制链接' })).toBeVisible()
+    expect(item(3).getByText('drive.example.com/share/ref')).toBeVisible()
+    expect(item(3).getByRole('link')).toHaveAttribute('target', '_blank')
     // 我不是下单人也不是制作人，不能重试
-    expect(item(2).queryByRole('button', { name: '重试' })).toBeNull()
+    expect(item(2).queryByRole('button', { name: /^重试/ })).toBeNull()
   })
 
-  it('只有点「重试」才发请求；重试后改为正在转存', async () => {
+  it('只有点「重试」才发请求；重试后改为转存中', async () => {
     const calls = recordCalls()
     const task = withReferences()
     const user = await openPanel(task)
     const retries = () => calls.filter((call) => call.endsWith('/retry'))
     expect(retries()).toEqual([])
 
-    await user.click(item(2).getByRole('button', { name: '重试' }))
-    await waitFor(() => expect(item(2).getByText('正在转存')).toBeVisible())
+    await user.click(item(2).getByRole('button', { name: '重试转存参考视频 3' }))
+    await waitFor(() => expect(item(2).getByText('转存中')).toBeVisible())
     expect(retries()).toEqual([
       `POST /api/tasks/${task.id}/references/${task.id.slice(0, -4)}0002/retry`,
     ])
-    expect(item(2).queryByRole('button', { name: '重试' })).toBeNull()
+    expect(item(2).queryByRole('button', { name: /^重试/ })).toBeNull()
   })
 
-  it('重试被拒时原因留在这一条下面', async () => {
+  it('重试被拒时提示原因，仍可再试', async () => {
     server.use(
       http.post('*/api/tasks/:taskId/references/:referenceId/retry', () =>
         HttpResponse.json({ detail: '只有转存失败的参考视频可以重试' }, { status: 409 }),
       ),
     )
     const user = await openPanel(withReferences())
-    await user.click(item(2).getByRole('button', { name: '重试' }))
-
-    expect(await item(2).findByRole('alert')).toHaveTextContent('只有转存失败的参考视频可以重试')
-    expect(item(2).getByRole('button', { name: '重试' })).toBeEnabled()
+    await user.click(item(2).getByRole('button', { name: /^重试/ }))
+    expect(await screen.findByText(/只有转存失败的参考视频可以重试/)).toBeVisible()
+    expect(item(2).getByRole('button', { name: /^重试/ })).toBeEnabled()
   })
 
   it('没有写权限的制作人看不到「重试」', async () => {
     await openPanel(withReferences(), [PERMISSION.tasksRead])
     expect(item(2).getByText('链接已失效或不是视频')).toBeVisible()
-    expect(item(2).queryByRole('button', { name: '重试' })).toBeNull()
+    expect(item(2).queryByRole('button', { name: /^重试/ })).toBeNull()
   })
 
   it('有正在转存的参考项时每隔几秒重取，都有结果后不再重取', async () => {
@@ -153,12 +154,12 @@ describe('需求信息里的参考视频', () => {
     const pending = transfer('pending')
     setMockTransfer(task, PENDING, pending)
     await openPanel(task)
-    expect(item(0).getByText('正在转存')).toBeVisible()
+    expect(item(0).getByText('转存中')).toBeVisible()
     const detailReads = () => calls.filter((call) => call === `GET /api/tasks/${task.id}`).length
 
     pending.status = 'ready'
     await act(() => vi.advanceTimersByTimeAsync(3000))
-    expect(await item(0).findByRole('button', { name: '播放 参考视频 1' })).toBeVisible()
+    expect(await item(0).findByRole('button', { name: '播放参考视频 1' })).toBeVisible()
     const reads = detailReads()
     await act(() => vi.advanceTimersByTimeAsync(9000))
     expect(detailReads()).toBe(reads)

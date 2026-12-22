@@ -164,9 +164,9 @@ describe('需求单在列表里展开', () => {
   })
 
   it.each([
-    ['草稿', { producer: null, status: 'draft' as const }, { view: 'drafts' }],
-    ['需求', { producer: mockTaskUser(mockGovernor) }, {}],
-  ])('删除%s后收起，不再读这张单，也不提示不存在', async (kind, overrides, search) => {
+    ['草稿', '删除这张草稿？', { producer: null, status: 'draft' as const }, { view: 'drafts' }],
+    ['需求', '删除这条需求？', { producer: mockTaskUser(mockGovernor) }, {}],
+  ])('删除%s后收起，不再读这张单，也不提示不存在', async (kind, title, overrides, search) => {
     seed()
     const task = addMockTask('', { creator: mockTaskUser(mockAuthUser), ...overrides })
     const sent: string[] = []
@@ -176,9 +176,9 @@ describe('需求单在列表里展开', () => {
     const { router, user } = await renderAt(
       `/tasks?${new URLSearchParams({ ...search, task: task.id }).toString()}`,
     )
-    await user.click(within(await findPanel()).getByRole('button', { name: `删除${kind}` }))
-    const dialog = await screen.findByRole('dialog', { name: `删除${kind}？` })
-    await user.click(within(dialog).getByRole('button', { name: '删除' }))
+    await user.click(within(await findPanel()).getByRole('button', { name: '删除' }))
+    const ask = await screen.findByRole('alertdialog', { name: title })
+    await user.click(within(ask).getByRole('button', { name: '删除' }))
     await waitFor(() => expect(router.state.location.search).toEqual(search))
     expect(await screen.findByText(`已删除${kind}`)).toBeVisible()
     expect(screen.queryByRole('region', PANEL)).toBeNull()
@@ -195,7 +195,7 @@ describe('需求单在列表里展开', () => {
     const { router, user } = await renderAt(`/tasks?task=${b.id}`)
     const opened = await findPanel()
     await user.click(within(opened).getByRole('button', { name: '查看第 1 款商品的产品图 1' }))
-    await screen.findByRole('dialog', { name: '第 1 款商品的产品图 1' })
+    await screen.findByRole('dialog', { name: 'SBLS2407M' })
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(router.state.location.search).toEqual({ task: b.id })
@@ -231,7 +231,7 @@ describe('需求单在列表里展开', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     await router.navigate({ search: { task: a.id }, to: '/tasks' })
-    await waitFor(() => expect(panel()).toHaveTextContent('下单人小王'))
+    await waitFor(() => expect(panel()).toHaveTextContent(/提交.*小王/))
     expect(within(panel()).queryByRole('button', { name: '关联对话' })).toBeNull()
     expect(within(panel()).getByRole('button', { name: '处理记录' })).toBeVisible()
   })

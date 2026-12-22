@@ -1,0 +1,308 @@
+/* 展开面板。--media-width、--tile 与各组格子的宽由 usePanelLayout 算好写上来，data-size 是面板宽窄的档位 */
+.task-panel-body {
+  column-gap: 48px;
+  display: grid;
+  grid-template-areas:
+    'materials brief'
+    'materials steps';
+  grid-template-columns: var(--media-width, minmax(0, 1fr)) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  row-gap: 16px;
+}
+
+.task-panel-body[data-video] {
+  grid-template-areas:
+    'video brief'
+    'video materials'
+    'video steps';
+  grid-template-rows: auto auto 1fr;
+}
+
+.task-panel-body > * {
+  min-width: 0;
+}
+
+.task-panel-video {
+  grid-area: video;
+}
+
+.task-panel-brief {
+  grid-area: brief;
+}
+
+.task-panel-materials {
+  grid-area: materials;
+}
+
+.task-panel-steps {
+  align-self: end;
+  grid-area: steps;
+}
+
+@container panel (width >= 1468px) {
+  .task-panel-body {
+    column-gap: 64px;
+  }
+}
+
+[data-size='slim'] > .task-panel-body {
+  column-gap: 28px;
+}
+
+[data-size='slim'] > .task-panel-body[data-video='landscape'] {
+  grid-template-areas:
+    'video brief'
+    'materials steps';
+  grid-template-rows: auto 1fr;
+}
+
+[data-size='narrow'] > .task-panel-body {
+  grid-template-areas:
+    'materials'
+    'brief'
+    'steps';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+
+[data-size='narrow'] > .task-panel-body[data-video] {
+  grid-template-areas:
+    'video'
+    'brief'
+    'materials'
+    'steps';
+}
+
+/* 素材：同一款的多个颜色挨在一起，换行后不算 */
+.task-materials {
+  align-content: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+
+.task-materials > [data-beside] {
+  margin-inline-start: -12px;
+}
+
+.task-tile {
+  flex-shrink: 0;
+  height: var(--tile, 120px);
+  position: relative;
+  width: calc(var(--tile, 120px) * var(--ratio));
+}
+
+.task-tile[draggable] {
+  cursor: grab;
+}
+
+/* 从行首封面放大过来的那一格，压在旁边几格上面 */
+.task-tile[data-growing] {
+  z-index: var(--z-local-1);
+}
+
+.task-tile[data-lifted] {
+  opacity: 0.4;
+}
+
+.task-tile-face {
+  background: var(--color-surface-container-low);
+  border-radius: var(--radius-md);
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  width: 100%;
+}
+
+.task-tile-face::after {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--color-panel-line);
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+button.task-tile-face:hover::after {
+  box-shadow: inset 0 0 0 1px var(--color-border-hover);
+}
+
+/* 加素材的虚线格；拖着文件指到这一组时变实 */
+.task-tile-add {
+  align-items: center;
+  border: 1px dashed var(--color-outline);
+  border-radius: var(--radius-md);
+  color: var(--color-on-surface-muted);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  justify-content: center;
+  width: 100%;
+}
+
+.task-tile-add:hover,
+.task-tile-add[data-state='open'],
+[data-drop] .task-tile-add,
+[data-over]:not(:has([data-drop])) .task-tile-deliver {
+  background: var(--color-state-hover);
+  color: var(--color-on-surface);
+}
+
+[data-drop] .task-tile-add,
+[data-over]:not(:has([data-drop])) .task-tile-deliver {
+  border-color: var(--color-on-surface);
+  border-style: solid;
+}
+
+.task-tile-deliver {
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+}
+
+/* 没有画面的参考视频：格子高时写得下原因和网址，矮时只写状态 */
+.task-tile-link {
+  container: task-tile-link / size;
+}
+
+.task-tile-link-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 10px;
+  pointer-events: none;
+}
+
+.task-tile-link-short {
+  display: none;
+}
+
+@container task-tile-link (height < 132px) {
+  .task-tile-link-body {
+    align-items: center;
+    gap: 4px;
+    justify-content: center;
+    padding: 4px;
+    text-align: center;
+  }
+
+  .task-tile-link-body > * {
+    margin: 0;
+  }
+
+  .task-tile-link-long {
+    display: none;
+  }
+
+  .task-tile-link-short {
+    display: block;
+  }
+}
+
+/* 再矮时给右上角的移除按钮让位；要放重试按钮的不画平台图标 */
+@container task-tile-link (height < 110px) {
+  .task-tile-link-body {
+    justify-content: flex-end;
+    padding-bottom: 10px;
+  }
+
+  .task-tile-link-body:has(button) > svg {
+    display: none;
+  }
+}
+
+/* 列表里因为窄而收起的几列，展开后在这里写出来 */
+.task-panel-meta,
+.task-panel-meta > * {
+  display: none;
+}
+
+@container task-table (width < 1110px) {
+  .task-panel-meta,
+  .task-panel-meta > :is([data-meta='ct'], [data-meta='delivery']) {
+    display: flex;
+  }
+}
+
+@container task-table (width < 800px) {
+  .task-panel-meta > [data-meta='platform'] {
+    display: flex;
+  }
+}
+
+@container task-table (width < 672px) {
+  .task-panel-meta > [data-meta='requester'] {
+    display: flex;
+  }
+}
+
+/* 时间轴：到了哪一步，横着排 */
+.task-steps {
+  container: task-steps / inline-size;
+  display: flex;
+  max-width: 1100px;
+}
+
+.task-step {
+  flex: 1;
+  min-width: 0;
+  padding-top: 16px;
+  position: relative;
+  white-space: nowrap;
+}
+
+.task-step:last-child {
+  flex: 0 0 auto;
+  min-width: 52px;
+}
+
+.task-step::before {
+  background: var(--color-outline-variant);
+  border-radius: var(--radius-full);
+  content: '';
+  height: 8px;
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 8px;
+}
+
+.task-step:not(:last-child)::after {
+  background: var(--color-hairline);
+  content: '';
+  height: 1px;
+  left: 12px;
+  position: absolute;
+  right: 4px;
+  top: 4px;
+}
+
+.task-step[data-state='done']::before {
+  background: var(--color-on-surface);
+}
+
+.task-step[data-state='done']:has(+ [data-state='done'])::after {
+  background: var(--color-outline);
+}
+
+.task-step[data-state='next']::before {
+  background: transparent;
+  border: 2px solid var(--color-tertiary);
+}
+
+@container task-steps (width < 480px) {
+  .task-step-clock {
+    display: none;
+  }
+}
+
+[data-size='narrow'] > .task-panel-body[data-video='portrait'] > .task-panel-video {
+  max-width: 200px;
+}
+
+[data-size='narrow'] .task-step-name {
+  display: none;
+}

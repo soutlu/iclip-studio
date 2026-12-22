@@ -2,16 +2,22 @@ import { cn } from '@/shared/lib/utils'
 import {
   catalogReadError,
   colorOptionsOf,
+  type CatalogImage,
   type StyleColorOption,
   useCatalogImages,
 } from '@/shared/style-images'
-import { emptyProduct, MAX_PRODUCTS, type ProductForm, type TaskFormErrors } from '../task-form'
+import {
+  emptyProduct,
+  MAX_PRODUCTS,
+  sameColor,
+  type ProductForm,
+  type TaskFormErrors,
+} from '../task-form'
 import { ErrorNote, FieldLabel, ReadFailureNote } from './task-field-controls'
 import { type ColorChoices, ProductColorField } from './task-product-color'
 import { ProductImagesField } from './task-product-images'
 import { ProductTab, ProductTabList } from './task-product-tabs'
 import { ProductFacts } from './task-product-wall'
-import { defaultCoverOf } from './use-picker-memory'
 import type { ProductImageSlot } from './use-product-image-queue'
 import { useStyleLookup } from './use-style-lookup'
 
@@ -207,6 +213,10 @@ const colorChoicesOf = (options: readonly StyleColorOption[]): ColorChoices =>
   options.length === 0
     ? { note: '商品库里没有这款的颜色', options, status: 'ready' }
     : { options, status: 'ready' }
+
+/** 这一款的默认封面：所选颜色的第一张商品图，没有就第一张。 */
+const defaultCoverOf = (images: readonly CatalogImage[], color: string): string | null =>
+  (images.find((image) => sameColor(image.colorName, color)) ?? images[0])?.url ?? null
 
 type EditorTabProps = {
   product: ProductForm

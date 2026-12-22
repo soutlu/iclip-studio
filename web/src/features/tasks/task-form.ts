@@ -177,7 +177,7 @@ const durationError = (raw: string) => {
 /** 要加入参考项的一条链接哪里不对；空着或没问题时为 undefined。 */
 export const referenceLinkError = (
   raw: string,
-  references: readonly ReferenceForm[],
+  references: readonly { url: string }[],
 ): string | undefined => {
   const url = raw.trim()
   if (url === '') return undefined

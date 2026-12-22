@@ -63,6 +63,28 @@ const shownOf = (item: HTMLElement) => {
 const rowsOf = (list: HTMLElement) => [
   ...list.querySelectorAll<HTMLElement>(':scope > [data-task]'),
 ]
+const pathOf = (image: HTMLImageElement | null | undefined) => image?.src.split('?')[0]
+
+/** 面板左边第一张图与行首封面是同一张时，它从封面的位置放大过来；素材排在右边的不算。 */
+const growingTileOf = (line: HTMLElement, panel: HTMLElement) => {
+  const cover = line.querySelector<HTMLImageElement>('[data-part="cover"] img')
+  const image = panel.querySelector<HTMLImageElement>('[data-part="tiles"] img')
+  const tile = image?.closest<HTMLElement>('li')
+  if (cover === null || tile == null || pathOf(cover) !== pathOf(image)) return null
+  const from = cover.getBoundingClientRect()
+  const to = tile.getBoundingClientRect()
+  if (Math.abs(to.left - from.left) > 160 || to.width === 0) return null
+  const dx = from.left + from.width / 2 - to.left - to.width / 2
+  const dy = from.top + from.height / 2 - to.top - to.height / 2
+  return {
+    frames: [
+      { transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` },
+      { transform: 'none' },
+    ],
+    tile,
+  }
+}
+
 const clip = (bottom: number) =>
   `inset(-${CLIP_TOP}px 0 ${bottom}px 0 round 0 0 var(--radius-xl) var(--radius-xl))`
 
@@ -242,6 +264,13 @@ export function useExpandMotion({
       { offset: 0.25, opacity: 1 },
       { bottom: '0px', opacity: 1 },
     ])
+    const growing = before.shown > 0 ? null : growingTileOf(line, panel)
+    if (growing !== null) {
+      const { frames, tile } = growing
+      tile.dataset['growing'] = ''
+      const land = () => delete tile.dataset['growing']
+      run(tile, frames).finished.then(land, land)
+    }
     const content = panel.firstElementChild
     if (content !== null) {
       run(content, [{ transform: `translateY(-${TOP_GAP}px)` }, { transform: 'none' }])

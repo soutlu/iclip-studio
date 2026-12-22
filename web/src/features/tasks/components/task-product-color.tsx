@@ -93,12 +93,3 @@ function Swatch({ url }: { url: string }) {
     </span>
   )
 }
-
-/** 只读的颜色：一个静态的小标签。 */
-export function ProductColorText({ value }: { value: string }) {
-  return (
-    <span className="inline-flex h-(--control-height-sm) items-center self-start rounded-full border border-chip-border px-3 text-body-sm text-on-surface-variant">
-      {value.trim() === '' ? '未指定颜色' : value}
-    </span>
-  )
-}

@@ -3,12 +3,14 @@ import { login } from './login'
 import {
   cellsOf,
   deliverVideo,
+  deliveryOf,
   expectStage,
+  feedbackOf,
   openScope,
   panelOf,
   playButtonOf,
   rowOf,
-  versionsOf,
+  stepsOf,
 } from './tasks'
 
 const STYLE_NO = 'SDLS26012W'
@@ -20,13 +22,6 @@ const DEMO_V1_URL = 'https://drive.example.com/deliveries/10004/v1'
 const UNPUBLISHED_NUMBER = '10009'
 // 演示数据里的 #10010：测试用户下单、周宁认领，还没开始制作
 const CLAIMED_NUMBER = '10010'
-
-/** 面板头部的人员一行：下单人，有制作人时后面接制作人。 */
-const peopleOf = (page: Page) => panelOf(page).getByText('下单人', { exact: true }).locator('..')
-
-/** 还没有交付时右栏的处理记录，逐条是人、动作和时刻，从旧到新。 */
-const eventsOf = (page: Page) =>
-  panelOf(page).getByRole('list', { name: '处理记录' }).getByRole('listitem')
 
 /** 「处理记录」弹窗里完整的记录，逐条是时刻、人和动作，从旧到新；看完关掉。 */
 const expectRecords = async (page: Page, expected: RegExp[]) => {
@@ -46,9 +41,9 @@ const switchAccount = async (page: Page, username: 'tester' | 'governor') => {
   await expect(page).toHaveURL(/\/tasks/)
 }
 
-test('需求单主流程：提交、认领、放弃认领、再认领、改产品图、交付', async ({ page }) => {
+test('需求单主流程：提交、认领、放弃认领、再认领、整理素材、交付', async ({ page }) => {
   // 一条走完整个流程，CI 机器慢时超过默认的 30 秒
-  test.setTimeout(45_000)
+  test.setTimeout(60_000)
   await page.goto('/')
   await login(page, 'tester')
   await page.getByRole('button', { name: '需求单', exact: true }).click()
@@ -119,16 +114,15 @@ test('需求单主流程：提交、认领、放弃认领、再认领、改产�
     await rowOf(page, number).click()
     await expect(rowOf(page, number)).toHaveAttribute('aria-expanded', 'true')
     await expect(page).toHaveURL(/[?&]task=/)
-    await expect(peopleOf(page)).toContainText('测试用户')
-    await expect(peopleOf(page)).not.toContainText('制作人')
-    await expect(eventsOf(page)).toHaveText([/测试用户 提交需求/])
+    await expect(stepsOf(page)).toContainText(/提交.*测试用户/)
+    await expect(stepsOf(page)).not.toContainText('治理者')
 
     await panelOf(page).getByRole('button', { name: '认领需求' }).click()
     // 认领后它不在「待认领」里了，展开着的这一行留在列表顶上
     await expectStage(page, number, '已认领')
-    await expect(peopleOf(page)).toContainText(/制作人\s*治理者/)
-    await expect(panelOf(page).getByRole('button', { name: '提交交付物' })).toBeVisible()
-    await expect(eventsOf(page)).toHaveText([/测试用户 提交需求/, /治理者 认领需求/])
+    await expect(stepsOf(page)).toContainText(/提交.*测试用户.*认领.*治理者/)
+    await expect(panelOf(page).getByRole('button', { name: '上传交付视频' })).toBeVisible()
+    await expectRecords(page, [/测试用户提交需求/, /治理者认领需求/])
   })
 
   await test.step('放弃认领后回到待认领，再认领', async () => {
@@ -139,32 +133,51 @@ test('需求单主流程：提交、认领、放弃认领、再认领、改产�
     await confirm.getByRole('button', { name: '确认放弃' }).click()
     await expect(confirm).toBeHidden()
     await expectStage(page, number, '待认领')
-    await expect(peopleOf(page)).not.toContainText('制作人')
-    await expect(eventsOf(page)).toHaveText([/测试用户 提交需求/])
+    await expect(stepsOf(page)).not.toContainText('治理者')
+    await expectRecords(page, [/测试用户提交需求/])
 
     await panelOf(page).getByRole('button', { name: '认领需求' }).click()
     await expectStage(page, number, '已认领')
-    await expect(peopleOf(page)).toContainText(/制作人\s*治理者/)
+    await expect(stepsOf(page)).toContainText(/认领.*治理者/)
   })
 
-  await test.step('制作人在面板里改产品图，显式保存', async () => {
-    await panelOf(page).getByRole('button', { name: '编辑产品图' }).click()
-    const images = panelOf(page).getByRole('group', { name: '第 1 款商品的产品图' })
-    await images.getByRole('button', { name: '将第 1 款商品的产品图 2 设为首图' }).click()
-    const start = panelOf(page).getByRole('button', { name: '开始创作' })
-    await expect(start).toHaveAttribute('aria-disabled', 'true')
-    await expect(panelOf(page).getByRole('button', { name: '提交交付物' })).toBeHidden()
-    await panelOf(page).getByRole('button', { name: '保存产品图' }).click()
-    await expect(page.getByText('已保存产品图')).toBeVisible()
-    await expect(panelOf(page).getByRole('button', { name: '提交交付物' })).toBeVisible()
-    await expect(start).not.toHaveAttribute('aria-disabled', 'true')
+  await test.step('制作人拖动产品图换顺序、加参考视频，改完即存', async () => {
+    const images = panelOf(page).getByRole('button', { name: /^查看第 1 款商品的产品图/ })
+    await expect(images).toHaveCount(2)
+    const srcOf = (index: number) => images.nth(index).locator('img').getAttribute('src')
+    const [first, second] = [await srcOf(0), await srcOf(1)]
+    await images.nth(1).dragTo(images.nth(0), { targetPosition: { x: 4, y: 20 } })
+    await expect.poll(() => srcOf(0)).toBe(second)
+    expect(await srcOf(1)).toBe(first)
+
+    await panelOf(page).getByRole('button', { name: '添加参考视频' }).click()
+    const link = page.getByRole('textbox', { name: '参考视频链接' })
+    await link.fill('https://www.tiktok.com/@a/video/99')
+    await link.press('Enter')
+    await expect(link).toBeHidden()
+    const references = panelOf(page).getByRole('group', { name: '参考视频' })
+    await expect(references).toContainText('转存中')
+    // 转存几秒后完成，界面按轮询跟上
+    await expect(references.getByRole('button', { name: '播放参考视频 1' })).toBeVisible({
+      timeout: 15_000,
+    })
+    await expect(panelOf(page).getByRole('button', { name: '开始创作' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    // 收起后到「我认领的」里再展开，改动都在
+    await rowOf(page, number).click()
+    await expect(panelOf(page)).toBeHidden()
+    await openScope(page, '我认领的')
+    await rowOf(page, number).click()
+    await expect.poll(() => srcOf(0)).toBe(second)
+    await expect(references.getByRole('button', { name: '播放参考视频 1' })).toBeVisible()
   })
 
-  await test.step('治理者提交交付物', async () => {
+  await test.step('治理者上传并提交交付视频', async () => {
     await deliverVideo(page, 1)
     await expectStage(page, number, '待验收')
-    // 有了交付，右栏从处理记录换成交付时间线
-    await expect(versionsOf(page)).toHaveCount(1)
     await expect(playButtonOf(page, 1)).toBeVisible()
     await expectRecords(page, [/测试用户提交需求/, /治理者认领需求/, /治理者完成交付 · 第 1 版/])
   })
@@ -181,9 +194,11 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await openScope(page, '我提交的')
     await expectStage(page, number, '待验收')
     await rowOf(page, number).click()
-    await expect(versionsOf(page)).toHaveCount(1)
-    await expect(versionsOf(page).first()).toContainText('第 1 版待验收')
-    await expect(versionsOf(page).first().getByRole('link', { name: DEMO_V1_URL })).toBeVisible()
+    await expect(deliveryOf(page)).toContainText('第 1 版')
+    await expect(deliveryOf(page).getByRole('link', { name: '打开交付链接' })).toHaveAttribute(
+      'href',
+      DEMO_V1_URL,
+    )
     await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
     // 复制为新单收在「更多操作」里
     await panelOf(page).getByRole('button', { name: '更多操作' }).click()
@@ -208,18 +223,15 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await openScope(page, '我认领的')
     await expectStage(page, number, '待修改')
     await rowOf(page, number).click()
-    const versions = versionsOf(page)
-    await expect(versions).toHaveCount(1)
-    await expect(versions.first()).toContainText('第 1 版有修改意见')
-    await expect(versions.first()).toContainText(FEEDBACK)
+    await expect(feedbackOf(page, 1)).toContainText(FEEDBACK)
 
     await deliverVideo(page, 2)
     await expectStage(page, number, '待验收')
-    // 时间线从旧到新，新的一版排在最后，旧版本和意见都留着
-    await expect(versions).toHaveCount(2)
-    await expect(versions.first()).toContainText('第 1 版有修改意见')
-    await expect(versions.last()).toContainText('第 2 版待验收')
+    // 默认看最新一版，旧版本和意见都留着
     await expect(playButtonOf(page, 2)).toBeVisible()
+    await expect(feedbackOf(page, 1)).toContainText(FEEDBACK)
+    await deliveryOf(page).getByRole('radio', { name: '第 1 版' }).click()
+    await expect(deliveryOf(page).getByRole('link', { name: '打开交付链接' })).toBeVisible()
   })
 
   await test.step('下单人验收第二版，需求单为已验收', async () => {
@@ -232,7 +244,9 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await confirm.getByRole('button', { name: '确认验收' }).click()
     await expect(confirm).toBeHidden()
     await expectStage(page, number, '已验收')
-    await expect(versionsOf(page).last()).toContainText('第 2 版已验收')
+    await expect(stepsOf(page).getByRole('listitem').filter({ hasText: '验收' })).toContainText(
+      /\d/,
+    )
     await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeHidden()
     await expect(panelOf(page).getByRole('button', { name: '提修改意见' })).toBeHidden()
     await expectRecords(page, [
@@ -267,15 +281,15 @@ test('撤回已认领的单到草稿箱，重新提交后编号不变；制作�
     await openScope(page, '我提交的')
     await expectStage(page, number, '已认领')
     await rowOf(page, number).click()
-    await expect(peopleOf(page)).toContainText(/制作人\s*周宁/)
-    await panelOf(page).getByRole('button', { name: '撤回需求' }).click()
-    const confirm = page.getByRole('dialog', { name: '撤回到草稿箱？' })
-    await confirm.getByRole('button', { name: '确认撤回' }).click()
+    await expect(stepsOf(page)).toContainText(/认领.*周宁/)
+    await panelOf(page).getByRole('button', { name: '撤回' }).click()
+    const confirm = panelOf(page).getByRole('alertdialog', { name: '撤回到草稿箱？' })
+    await confirm.getByRole('button', { name: '撤回' }).click()
     await expect(confirm).toBeHidden()
     await expectStage(page, number, '草稿')
-    await expect(peopleOf(page)).not.toContainText('制作人')
+    await expect(stepsOf(page)).not.toContainText('周宁')
 
-    await panelOf(page).getByRole('button', { name: '继续编辑' }).click()
+    await panelOf(page).getByRole('button', { name: '编辑' }).click()
     const editor = page.getByRole('dialog', { name: '编辑草稿' })
     await editor.getByRole('textbox', { name: '需求描述' }).fill('靴款雪地实拍，补一个脚踝特写')
     await editor.getByRole('button', { name: '提交需求' }).click()
@@ -305,8 +319,8 @@ test('撤回已认领的单到草稿箱，重新提交后编号不变；制作�
     await expectStage(page, number, '制作中')
     await rowOf(page, number).click()
     await expect(panelOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
-    await expect(panelOf(page).getByRole('button', { name: '撤回需求' })).toBeHidden()
-    await expect(panelOf(page).getByRole('button', { name: '删除需求' })).toBeHidden()
+    await expect(panelOf(page).getByRole('button', { name: '撤回' })).toBeHidden()
+    await expect(panelOf(page).getByRole('button', { name: '删除' })).toBeHidden()
   })
 })
 
@@ -373,20 +387,19 @@ test('发布到 TikTok：治理者立即发布已验收的交付视频，行里�
   await dialog.getByRole('button', { name: '发布', exact: true }).click()
   await expect(dialog).toBeHidden()
 
-  // 发布中：状态写在面板底部的动作行里，发布按钮收起
-  const actions = panelOf(page).getByRole('group', { name: '需求单操作' })
-  await expect(actions).toContainText('正在发布到 TikTok…')
+  // 发布中：面板里写着状态，发布按钮收起
+  await expect(panelOf(page)).toContainText('正在发布到 TikTok…')
   await expect(panelOf(page).getByRole('button', { name: '发布到 TikTok' })).toBeHidden()
-  // 演示数据里发布几秒后出结果，界面按轮询跟上：行变成已发布，右栏换成发布数据
+  // 演示数据里发布几秒后出结果，界面按轮询跟上：行变成已发布，面板给出数据详情
   await expectStage(page, number, '已发布', { timeout: 15_000 })
-  const post = panelOf(page).getByRole('group', { name: '已发布的帖子' })
+  await expect(panelOf(page)).not.toContainText('正在发布到 TikTok…')
+  await panelOf(page).getByRole('button', { name: '数据详情' }).click()
+  const data = page.getByRole('dialog', { name: '发布数据' })
+  const post = data.getByRole('group', { name: '已发布的帖子' })
   await expect(post).toContainText('iris_1017_')
   await expect(post).toContainText('已发布')
-  await expect(panelOf(page).getByRole('tab', { name: '发布数据' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
-  await expect(panelOf(page)).not.toContainText('正在发布到 TikTok…')
+  await data.getByRole('button', { name: '关闭' }).click()
+  await expect(data).toBeHidden()
   // 收起后，行上的快捷操作换成看发布数据
   await rowOf(page, number).click()
   await expect(panelOf(page)).toBeHidden()

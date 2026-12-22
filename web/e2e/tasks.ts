@@ -24,27 +24,38 @@ export const expectStage = (
   options?: { timeout: number },
 ) => expect(rowOf(page, number)).toHaveAccessibleName(new RegExp(` ${stage}$`), options)
 
-/** 交付时间线里逐版的条目，从旧到新。 */
-export const versionsOf = (page: Page) =>
-  panelOf(page).getByRole('list', { name: '交付时间线' }).getByRole('listitem')
+/** 面板里的时间轴：各步的时刻和人名。 */
+export const stepsOf = (page: Page) => panelOf(page).getByRole('list', { name: '进度' })
+
+/** 面板左边的交付视频，默认是最新一版。 */
+export const deliveryOf = (page: Page) => panelOf(page).getByRole('region', { name: '交付视频' })
+
+/** 第 `version` 版收到的修改意见。 */
+export const feedbackOf = (page: Page, version: number) =>
+  panelOf(page).getByRole('note', { name: `第 ${version} 版的修改意见` })
 
 /** 制作人在展开的面板里上传一个视频，交付为第 `version` 版。 */
 export const deliverVideo = async (page: Page, version: number) => {
-  await panelOf(page).getByRole('button', { name: '提交交付物' }).click()
-  const dialog = page.getByRole('dialog', { name: '提交交付物' })
-  await expect(dialog.getByText(`本次交付为第 ${version} 版`)).toBeVisible()
-  await dialog.getByLabel('选择交付视频').setInputFiles({
+  const chooser = page.waitForEvent('filechooser')
+  await panelOf(page)
+    .getByRole('button', { name: version === 1 ? '上传交付视频' : `上传第 ${version} 版` })
+    .click()
+  await (
+    await chooser
+  ).setFiles({
     buffer: Buffer.from(`cut-${version}`),
     mimeType: 'video/mp4',
     name: 'cut.mp4',
   })
-  await dialog.getByRole('button', { name: '确认交付' }).click()
-  await expect(dialog).toBeHidden()
+  await panelOf(page)
+    .getByRole('button', { name: `提交第 ${version} 版` })
+    .click()
+  await expect(page.getByText(`已提交第 ${version} 版`)).toBeVisible()
 }
 
-/** 交付时间线里第 `version` 版的播放按钮。 */
+/** 面板左边正看着第 `version` 版时，它的播放按钮。 */
 export const playButtonOf = (page: Page, version: number) =>
-  versionsOf(page).getByRole('button', { name: new RegExp(`^播放 .*_V${version}\\.mp4$`) })
+  deliveryOf(page).getByRole('button', { name: new RegExp(`^播放 .*_V${version}\\.mp4$`) })
 
 export const openScope = async (page: Page, scope: string) => {
   await page
