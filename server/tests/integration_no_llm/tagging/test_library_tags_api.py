@@ -152,9 +152,11 @@ async def test_seeded_tree_counts_auth_and_direct_tag_management_grant(
     )
     assert find(dimensions, "内容结构", "开箱测评型")["count"] == 2
     assert compare_node["count"] == 2
+    assert compare_node["latestVideoUrl"] == "https://cdn.example.test/2.mp4"
     assert find(dimensions, "内容结构", "开箱测评型", "标准开箱流程")["count"] == 1
     assert find(dimensions, "内容结构")["count"] == 2
-    assert find(dimensions, "品类")["count"] == 0
+    empty = find(dimensions, "品类")
+    assert (empty["count"], empty["latestVideoUrl"]) == (0, None)
 
     # Direct library_tags:manage grant allows tree mutations without users:manage
     async with make_client(app) as root:

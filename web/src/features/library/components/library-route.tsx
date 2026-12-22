@@ -1,24 +1,34 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
+import { aspectValueOf } from '@/shared/lib/aspect-ratio'
+import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { ListEmpty } from '@/shared/ui/list-state'
 import {
+  DEFAULT_LIBRARY_SCOPE,
   isDefaultScope,
   useLibraryAuthorSource,
   useLibraryVideos,
   type LibraryScope,
+  type LibraryVideo,
+  type Orientation,
 } from '../library.api'
 import { cardHeightFor } from '../library-layout'
+import { durationSecondsOf } from '../library-media'
+import { hitShotOf, takeShotsOf } from '../library-shots'
 import { focusCardOpener } from './card-focus'
 import { LibraryCard } from './library-card'
 import { LibraryFilters } from './library-filters'
 import { LibraryList } from './library-list'
 import { useLoadNextPageWhen } from './library-next-page'
+import { LibraryNoMatch } from './library-no-match'
 import { LibraryPageHeader } from './library-page-header'
 import { useLibraryPageScroll } from './library-page-scroll'
 import { LibraryPageShell } from './library-page-shell'
 import { LibraryViewer } from './library-viewer'
 
+const orientationOf = (value: string): Orientation | null =>
+  value === 'portrait' || value === 'landscape' ? value : null
+
 type LibraryRouteProps = {
-  tabs: ReactNode
   scope: LibraryScope
   onScopeChange: (next: LibraryScope) => void
   myUserName: string | null
@@ -28,7 +38,6 @@ type LibraryRouteProps = {
 }
 
 export function LibraryRoute({
-  tabs,
   scope,
   onScopeChange,
   myUserName,
@@ -43,7 +52,12 @@ export function LibraryRoute({
   const total = videos.data?.pages[0]?.total ?? undefined
 
   const filtered = !isDefaultScope(scope)
-  const counter = total === undefined ? undefined : filtered ? `找到 ${total} 条` : `共 ${total} 条`
+  const clear = filtered ? () => onScopeChange(DEFAULT_LIBRARY_SCOPE) : undefined
+  const mine = myUserName !== null && scope.userName === myUserName
+  const heightOf = ({ face, take }: LibraryVideo, width: number) => {
+    const shots = takeShotsOf(take, durationSecondsOf(face.durationMs, take))
+    return cardHeightFor(width, aspectValueOf(take.aspectRatio), hitShotOf(shots, scope.q) !== null)
+  }
 
   const [startAt, setStartAt] = useState<{ id: string; at: number } | null>(null)
   const openVideo = (id: string, at: number | null) => {
@@ -80,23 +94,45 @@ export function LibraryRoute({
       }
       filters={
         <LibraryFilters
-          authors={authors}
           mineLabel="我生成的"
           myUserName={myUserName}
-          onChange={onScopeChange}
+          onChange={(patch) => onScopeChange({ ...scope, ...patch })}
+          onClear={clear}
           scope={scope}
-          trailing={counter}
-        />
+        >
+          <ChipGroup
+            aria-label="画幅"
+            onValueChange={(value) =>
+              onScopeChange({ ...scope, orientation: orientationOf(value) })
+            }
+            type="single"
+            value={scope.orientation ?? ''}
+          >
+            <FilterChip leadingIcon="portrait" value="portrait">
+              竖版
+            </FilterChip>
+            <FilterChip leadingIcon="landscape" value="landscape">
+              横版
+            </FilterChip>
+          </ChipGroup>
+        </LibraryFilters>
       }
       header={
         <LibraryPageHeader
+          filtered={filtered}
           search={{
             label: '搜索脚本',
             onSearch: (q) => onScopeChange({ ...scope, q }),
+            people: {
+              onClear: () => onScopeChange({ ...scope, userName: null }),
+              onPick: (userName) => onScopeChange({ ...scope, q: '', userName }),
+              source: authors,
+              value: mine ? null : scope.userName,
+            },
             placeholder: '搜索场景、动作、镜头语言…',
             value: scope.q,
           }}
-          tabs={tabs}
+          total={total}
         />
       }
       label="资料库"
@@ -104,12 +140,14 @@ export function LibraryRoute({
     >
       <LibraryList
         empty={
-          <ListEmpty>
-            {filtered ? '暂无匹配的视频，请更换关键词或清除筛选' : '暂无成功生成的视频'}
-          </ListEmpty>
+          clear === undefined ? (
+            <ListEmpty>暂无成功生成的视频</ListEmpty>
+          ) : (
+            <LibraryNoMatch noun="视频" onClear={clear} />
+          )
         }
         errorMessage="读取资料库失败"
-        estimateHeight={cardHeightFor}
+        estimateHeight={heightOf}
         getScrollElement={getScrollElement}
         items={loaded}
         keyOf={(video) => video.id}
@@ -118,6 +156,7 @@ export function LibraryRoute({
           <LibraryCard
             onAuthor={(userName) => onScopeChange({ ...scope, userName })}
             onOpen={openVideo}
+            q={scope.q}
             video={video}
             width={width}
           />

@@ -125,8 +125,19 @@ class ReferenceTagsIn(CamelModel):
     tag_ids: list[uuid.UUID]
 
 
+class ReferenceShotOut(CamelModel):
+    """拆解里的一镜：起止秒、最能代表它的时刻与画面描述。"""
+
+    start: float
+    end: float
+    frame_at: float
+    picture: str
+
+
 class ReferenceVideoItemOut(CamelModel):
-    """列表里的一条参考视频；不带拆解正文，正文在详情里。"""
+    """列表里的一条参考视频；不带拆解正文，正文在详情里。
+
+    ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。"""
 
     id: uuid.UUID
     video_url: str
@@ -136,6 +147,7 @@ class ReferenceVideoItemOut(CamelModel):
     tag_error: TagErrorCode | None
     breakdown_status: BreakdownStatus
     error_code: BreakdownErrorCode | None
+    shots: list[ReferenceShotOut]
     version: int
     can_edit: bool
     created_at: datetime

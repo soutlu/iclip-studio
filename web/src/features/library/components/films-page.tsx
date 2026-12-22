@@ -1,16 +1,16 @@
-import type { ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { Button } from '@/shared/ui/button'
 import { DialogTitle } from '@/shared/ui/dialog'
 import { ListEmpty, ListError, ListPending } from '@/shared/ui/list-state'
 import type { PickerSource } from '@/shared/ui/search-picker'
 import { isDefaultScope } from '../library.api'
-import { placeholderCardHeightFor } from '../library-layout'
-import type { WholeFilm, WholeFilmScope } from '../whole-films.api'
+import { cardHeightFor, measuredRatioOf, PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
+import { DEFAULT_WHOLE_FILM_SCOPE, type WholeFilm, type WholeFilmScope } from '../whole-films.api'
 import { focusCardOpener } from './card-focus'
 import { FilmCard } from './film-card'
 import { LibraryFilters } from './library-filters'
 import { LibraryList, type LibraryListQuery } from './library-list'
+import { LibraryNoMatch } from './library-no-match'
 import { LibraryPageHeader } from './library-page-header'
 import { useLibraryPageScroll } from './library-page-scroll'
 import { LibraryPageShell } from './library-page-shell'
@@ -19,7 +19,6 @@ import { WholeFilmViewer } from './whole-film-viewer'
 
 /** 成片与爆款素材两页由路由给的参数。 */
 export type FilmsRouteProps = {
-  tabs: ReactNode
   scope: WholeFilmScope
   onScopeChange: (scope: WholeFilmScope) => void
   myUserName: string | null
@@ -38,14 +37,13 @@ type FilmsPageProps = FilmsRouteProps & {
   noun: string
   /** 没有筛选时空列表的提示。 */
   emptyText: string
-  /** 筛选行条数前的说明。 */
+  /** 跟在筛选后面的一句说明。 */
   note?: string
   showMultiple: boolean
 }
 
 /** 成片与爆款素材共用的页面：搜索、筛选、卡片列表与查看层。 */
 export function FilmsPage({
-  tabs,
   scope,
   onScopeChange,
   myUserName,
@@ -62,8 +60,8 @@ export function FilmsPage({
 }: FilmsPageProps) {
   const { mainRef, getScrollElement } = useLibraryPageScroll()
   const filtered = !isDefaultScope(scope)
-  const counter = total === undefined ? undefined : `${filtered ? '找到' : '共'} ${total} 条`
-  const trailing = [note, counter].filter((text) => text !== undefined).join(' · ')
+  const clear = filtered ? () => onScopeChange(DEFAULT_WHOLE_FILM_SCOPE) : undefined
+  const mine = myUserName !== null && scope.userName === myUserName
   const index = films.findIndex((film) => film.taskId === filmId)
   const selected = films[index]
   const errorMessage = `读取${noun}失败`
@@ -75,23 +73,29 @@ export function FilmsPage({
       mainRef={mainRef}
       header={
         <LibraryPageHeader
+          filtered={filtered}
           search={{
             label: `搜索${noun}`,
             placeholder: '搜索标题或文件名…',
             value: scope.q,
             onSearch: (q) => onScopeChange({ ...scope, q }),
+            people: {
+              source: authors,
+              value: mine ? null : scope.userName,
+              onPick: (userName) => onScopeChange({ ...scope, q: '', userName }),
+              onClear: () => onScopeChange({ ...scope, userName: null }),
+            },
           }}
-          tabs={tabs}
+          total={total}
         />
       }
       filters={
         <LibraryFilters
-          authors={authors}
-          mineLabel="我的"
           myUserName={myUserName}
+          note={note}
           scope={scope}
-          onChange={onScopeChange}
-          trailing={trailing === '' ? undefined : trailing}
+          onChange={(patch) => onScopeChange({ ...scope, ...patch })}
+          onClear={clear}
         />
       }
       attachments={
@@ -137,13 +141,17 @@ export function FilmsPage({
         skeletonLabel={`正在读取${noun}`}
         errorMessage={errorMessage}
         empty={
-          <ListEmpty>
-            {filtered ? `暂无匹配的${noun}，请更换关键词或清除筛选` : emptyText}
-          </ListEmpty>
+          clear === undefined ? (
+            <ListEmpty>{emptyText}</ListEmpty>
+          ) : (
+            <LibraryNoMatch noun={noun} onClear={clear} />
+          )
         }
         items={films}
         keyOf={(film) => film.taskId}
-        estimateHeight={(_, width) => placeholderCardHeightFor(width)}
+        estimateHeight={(film, width) =>
+          cardHeightFor(width, measuredRatioOf(film.url) ?? PLACEHOLDER_VIDEO_RATIO, false)
+        }
         renderItem={(film, width) => (
           <FilmCard
             film={film}

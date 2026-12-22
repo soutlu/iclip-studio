@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 import structlog
 
 from iclip.common.errors import Conflict, NotFound, ValidationFailed
-from iclip.domains.tagging.models import TagNode
+from iclip.domains.tagging.models import TagNode, TagUsage
 from iclip.domains.tagging.repository import TaggingQueuePort, TagStore
 from iclip.domains.tagging.rules import check_change, check_new, clean_guide, clean_name, reorder
 from iclip.domains.tagging.schemas import (
@@ -55,15 +55,17 @@ def expand_filter(
     return tuple(tuple(groups[dimension.id]) for dimension in tree if dimension.id in groups)
 
 
-def _tag_out(node: TagNode, counts: Mapping[uuid.UUID, int]) -> LibraryTagOut:
+def _tag_out(node: TagNode, usage: Mapping[uuid.UUID, TagUsage]) -> LibraryTagOut:
+    found = usage.get(node.id, TagUsage())
     return LibraryTagOut(
         id=node.id,
         name=node.name,
         auto_fill=node.auto_fill,
         guide=node.guide,
         position=node.position,
-        count=counts.get(node.id, 0),
-        children=[_tag_out(child, counts) for child in node.children],
+        count=found.count,
+        latest_video_url=found.latest_video_url,
+        children=[_tag_out(child, usage) for child in node.children],
     )
 
 
@@ -78,8 +80,8 @@ class TaggingService:
 
     async def tree(self) -> LibraryTagsOut:
         tree = await self._store.tree()
-        counts = await self._store.counts()
-        return LibraryTagsOut(dimensions=[_tag_out(dimension, counts) for dimension in tree])
+        usage = await self._store.usage()
+        return LibraryTagsOut(dimensions=[_tag_out(dimension, usage) for dimension in tree])
 
     async def create(self, body: LibraryTagCreateIn) -> LibraryTagOut:
         name = clean_name(body.name)
@@ -137,7 +139,7 @@ class TaggingService:
         node = _index(await self._store.tree()).get(tag_id)
         if node is None:
             raise NotFound("标签不存在")
-        return _tag_out(node, await self._store.counts())
+        return _tag_out(node, await self._store.usage())
 
     async def filter_groups(
         self, tag_ids: Sequence[uuid.UUID]

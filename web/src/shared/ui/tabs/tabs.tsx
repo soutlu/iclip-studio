@@ -16,8 +16,11 @@ export function TabsContent(
   return <Tabs.Content {...props} tabIndex={undefined} />
 }
 
-/** `underline`：选中项底部显示下划线（默认）；`segmented`：分段控件，浅灰槽里一块白色浮块。 */
-type TabsVariant = 'underline' | 'segmented'
+/**
+ * `underline`：选中项底部显示下划线（默认）；`segmented`：分段控件，浅灰槽里一块白色浮块；
+ * `heading`：页签名就是页面标题，大字排开，只用深浅区分选中；字号由调用方按版面给。
+ */
+type TabsVariant = 'underline' | 'segmented' | 'heading'
 
 // 变体仅在 TabsList 上指定，内部 TabsTrigger 通过 Context 自动继承
 const TabsVariantContext = createContext<TabsVariant>('underline')
@@ -28,6 +31,7 @@ const listVariants = cva('flex min-w-0', {
       underline: 'items-stretch gap-1',
       // 材质见 SEGMENTED_TRACK；页签不收缩，宽度不足时在槽内裁切溢出部分
       segmented: [SEGMENTED_TRACK, 'h-(--control-height-sm) gap-0.5 overflow-clip p-0.5'],
+      heading: 'items-baseline',
     },
   },
 })
@@ -56,6 +60,7 @@ const triggerVariants = cva(
         ],
         // 材质见 SEGMENTED_ITEM；外槽启用裁切，焦点环画在项里面
         segmented: ['shrink-0 ui-focus-row px-3 transition-colors', SEGMENTED_ITEM],
+        heading: 'shrink-0 rounded-xs font-semibold text-on-surface-faint',
       },
     },
   },

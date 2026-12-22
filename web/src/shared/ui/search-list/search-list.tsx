@@ -4,6 +4,7 @@ import {
   useId,
   useRef,
   useState,
+  type ComponentPropsWithRef,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -52,6 +53,9 @@ type SearchListRootProps = {
   options: readonly SearchListOption[]
   value: string | null | readonly string[]
   onSelect: (id: string) => void
+  /** 搜索词由外面管时给，与 `onQueryChange` 成对；不给时由列表自己管。 */
+  query?: string | undefined
+  onQueryChange?: ((query: string) => void) | undefined
   disabled?: boolean | undefined
   pending?: boolean | undefined
   error?: string | undefined
@@ -63,13 +67,16 @@ export function SearchListRoot({
   options,
   value,
   onSelect,
+  query: givenQuery,
+  onQueryChange,
   disabled = false,
   pending = false,
   error,
   className,
   children,
 }: SearchListRootProps) {
-  const [query, setQuery] = useState('')
+  const [ownQuery, setOwnQuery] = useState('')
+  const query = givenQuery ?? ownQuery
   const [activeId, setActiveId] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -82,7 +89,8 @@ export function SearchListRoot({
   const isSelected = (id: string) => (Array.isArray(value) ? value.includes(id) : value === id)
 
   const changeQuery = (next: string) => {
-    setQuery(next)
+    if (onQueryChange === undefined) setOwnQuery(next)
+    else onQueryChange(next)
     setActiveId(null)
   }
   const focusInput = () => inputRef.current?.focus()
@@ -167,32 +175,54 @@ export function useSearchList(): {
   return { query, setQuery: changeQuery, focusInput }
 }
 
-type SearchListInputProps = {
+type SearchListInputProps = Pick<
+  ComponentPropsWithRef<typeof Input>,
+  'leading' | 'onBlur' | 'onFocus' | 'onKeyDown' | 'trailingAction'
+> & {
   label: string
-  trailingAction?: ReactNode
+  /** 不给时用 `label`。 */
+  placeholder?: string | undefined
+  /** 列表是否正显示着；列表不是一直在时给。 */
+  expanded?: boolean | undefined
+  /** 这一处没有可选项时为 false：只是普通的搜索框，不向读屏软件报成下拉。 */
+  suggests?: boolean | undefined
   wrapperClassName?: string | undefined
 }
 
-export function SearchListInput({ label, trailingAction, wrapperClassName }: SearchListInputProps) {
+export function SearchListInput({
+  label,
+  placeholder = label,
+  expanded = true,
+  suggests = true,
+  onKeyDown,
+  wrapperClassName,
+  ...props
+}: SearchListInputProps) {
   const { matches, query, changeQuery, activeId, disabled, listId, inputRef, handleInputKeyDown } =
     useSearchListContext()
   const activeOption = matches.find((option) => option.id === activeId)
   return (
     <Input
-      aria-activedescendant={activeOption ? optionDomId(listId, activeOption.id) : undefined}
-      aria-autocomplete="list"
-      aria-controls={listId}
-      aria-expanded
+      {...props}
+      {...(suggests && {
+        'aria-activedescendant':
+          activeOption === undefined ? undefined : optionDomId(listId, activeOption.id),
+        'aria-autocomplete': 'list',
+        'aria-controls': listId,
+        'aria-expanded': expanded,
+        role: 'combobox',
+      })}
       aria-label={label}
       autoComplete="off"
       disabled={disabled}
       leadingIcon="search"
       onChange={(event) => changeQuery(event.target.value)}
-      onKeyDown={handleInputKeyDown}
-      placeholder={label}
+      onKeyDown={(event) => {
+        onKeyDown?.(event)
+        if (!event.defaultPrevented) handleInputKeyDown(event)
+      }}
+      placeholder={placeholder}
       ref={inputRef}
-      role="combobox"
-      trailingAction={trailingAction}
       value={query}
       wrapperClassName={cn('shrink-0', wrapperClassName)}
     />

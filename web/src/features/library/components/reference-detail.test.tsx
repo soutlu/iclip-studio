@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast, Toaster } from '@/shared/ui/toast'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { mockTagId } from '@/testing/mocks/library-tags'
 import { addMockReference, resetMockReferences } from '@/testing/mocks/references'
 import { server } from '@/testing/mocks/server'
@@ -17,17 +18,18 @@ function Harness({ initialReference }: { initialReference: string }) {
   const [id, setId] = useState<string | null>(initialReference)
   return (
     <>
-      <ReferencesRoute
-        myUserName="tester"
-        onReferenceChange={setId}
-        onScopeChange={(n) => {
-          setScope(n)
-          setId(null)
-        }}
-        referenceId={id}
-        scope={scope}
-        tabs={null}
-      />
+      <TabsRoot value="references">
+        <ReferencesRoute
+          myUserName="tester"
+          onReferenceChange={setId}
+          onScopeChange={(n) => {
+            setScope(n)
+            setId(null)
+          }}
+          referenceId={id}
+          scope={scope}
+        />
+      </TabsRoot>
       <Toaster />
     </>
   )

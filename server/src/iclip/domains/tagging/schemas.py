@@ -16,7 +16,9 @@ class CamelModel(BaseModel):
 
 
 class LibraryTagOut(CamelModel):
-    """标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。"""
+    """标签树的一个节点：顶层是维度，维度下最多三级取值。
+
+    ``count`` 是灵感库里带它或它任一下级的条数，``latestVideoUrl`` 是其中最新一条的视频地址。"""
 
     id: uuid.UUID
     name: str
@@ -24,6 +26,7 @@ class LibraryTagOut(CamelModel):
     guide: str | None
     position: int
     count: int
+    latest_video_url: str | None
     children: list[LibraryTagOut]
 
 

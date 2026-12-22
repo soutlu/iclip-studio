@@ -3,7 +3,6 @@ import { useRef } from 'react'
 import {
   HitCasesRoute,
   LibraryRoute,
-  LibraryTabsList,
   ReferenceAudiosRoute,
   ReferencesRoute,
   WholeFilmsRoute,
@@ -89,7 +88,6 @@ function LibraryPage() {
           onVideoChange={setDetail('video')}
           scope={scopeFromSearch(search)}
           shareLinkOf={shareLinkOf}
-          tabs={<LibraryTabsList />}
           videoId={search.video ?? null}
         />
       </TabsContent>
@@ -100,14 +98,12 @@ function LibraryPage() {
           onScopeChange={setReferenceScope}
           referenceId={search.reference ?? null}
           scope={referenceScopeFromSearch(search)}
-          tabs={<LibraryTabsList />}
         />
       </TabsContent>
       <TabsContent className={TAB_CONTENT_CLASS} value="audios">
         <ReferenceAudiosRoute
           onScopeChange={setReferenceAudioScope}
           scope={referenceAudioScopeFromSearch(search)}
-          tabs={<LibraryTabsList />}
         />
       </TabsContent>
       <TabsContent className={TAB_CONTENT_CLASS} value="hit-cases">
@@ -117,7 +113,6 @@ function LibraryPage() {
           onFilmChange={setDetail('film')}
           onScopeChange={setWholeFilmScope('hit-cases')}
           scope={wholeFilmScopeFromSearch(search)}
-          tabs={<LibraryTabsList />}
         />
       </TabsContent>
       <TabsContent className={TAB_CONTENT_CLASS} value="whole-films">
@@ -127,7 +122,6 @@ function LibraryPage() {
           onFilmChange={setDetail('film')}
           onScopeChange={setWholeFilmScope('whole-films')}
           scope={wholeFilmScopeFromSearch(search)}
-          tabs={<LibraryTabsList />}
         />
       </TabsContent>
     </TabsRoot>

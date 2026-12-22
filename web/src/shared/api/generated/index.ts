@@ -851,6 +851,7 @@ export type {
   ReferenceAudioOut,
   ReferenceAudiosOut,
   ReferenceAudioUpdateIn,
+  ReferenceShotOut,
   ReferenceTagsIn,
   ReferenceVideoCreateIn,
   ReferenceVideoFiltersOut,

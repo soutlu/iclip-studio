@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { ReferenceAudio } from '@/shared/api/reference-audios'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { AuditionBar, audioTraitsText, useAudition } from '@/shared/ui/audition'
@@ -22,7 +22,6 @@ type Dialog =
   | null
 
 type ReferenceAudiosRouteProps = {
-  tabs: ReactNode
   scope: ReferenceAudioScope
   onScopeChange: (next: ReferenceAudioScope) => void
 }
@@ -32,7 +31,7 @@ type ReferenceAudiosRouteProps = {
  * 往下滚接着读；「全部」分三段各列最新几条。点封面试听（同一时间只放一条，切走时停下），底部试听条能拖着跳。
  * 能上传的人可以添加，属主或治理者（`canEdit`）可以改、移除。
  */
-export function ReferenceAudiosRoute({ tabs, scope, onScopeChange }: ReferenceAudiosRouteProps) {
+export function ReferenceAudiosRoute({ scope, onScopeChange }: ReferenceAudiosRouteProps) {
   const { mainRef, getScrollElement } = useLibraryPageScroll()
   const { data: user } = useUser()
   const canAdd = hasPermission(user, PERMISSION.uploadsWrite)
@@ -119,9 +118,11 @@ export function ReferenceAudiosRoute({ tabs, scope, onScopeChange }: ReferenceAu
                 className="shrink-0"
                 leadingIcon="add"
                 onClick={() => setDialog({ kind: 'add' })}
+                size="md"
                 variant="inverted"
+                aria-label="添加音频"
               >
-                添加音频
+                <span className="library-action-text">添加音频</span>
               </Button>
             ) : undefined
           }
@@ -131,7 +132,6 @@ export function ReferenceAudiosRoute({ tabs, scope, onScopeChange }: ReferenceAu
             placeholder: '搜索名称、风格或台词…',
             value: scope.q,
           }}
-          tabs={tabs}
         />
       }
       label="资料库"

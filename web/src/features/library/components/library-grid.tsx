@@ -1,8 +1,18 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useCallback, useLayoutEffect, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { columnCountFor, columnGapFor } from '../library-layout'
+import { useThumbSize } from '../library-thumb-size'
 
-const ROW_GAP = 20
+const ROW_GAP = 28
 
 const INITIAL_RECT = { height: 900, width: 1200 }
 
@@ -21,8 +31,10 @@ export function LibraryGrid<T>({
   renderItem,
   getScrollElement,
 }: LibraryGridProps<T>) {
-  const [{ width, offsetTop }, containerRef] = useContainerBox(getScrollElement)
-  const lanes = columnCountFor(width)
+  const [thumbSize] = useThumbSize()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [{ width, offsetTop }, observeContainer] = useContainerBox(getScrollElement)
+  const lanes = columnCountFor(width, thumbSize)
   const gap = columnGapFor(width)
   const columnWidth = width > 0 ? (width - gap * (lanes - 1)) / lanes : 0
 
@@ -49,39 +61,113 @@ export function LibraryGrid<T>({
     virtualizer.measure()
   }, [virtualizer, lanes, columnWidth])
 
+  const order = useMemo(() => items.map(keyOf).join(), [items, keyOf])
+  const cells = virtualizer.getVirtualItems().flatMap((row) => {
+    const item = items[row.index]
+    if (item === undefined) return []
+    const box: Box = {
+      left: row.lane * (columnWidth + gap),
+      top: row.start - virtualizer.options.scrollMargin,
+      width: columnWidth,
+    }
+    return [{ box, item, row }]
+  })
+  useGlide(
+    containerRef,
+    new Map(cells.map(({ box, row }) => [String(row.key), box])),
+    // 还没量到宽度时排的位置不算数，不从那里滑过来
+    width > 0 ? `${lanes}|${order}` : null,
+  )
+
   return (
     <div
       className="relative w-full"
-      ref={containerRef}
+      ref={(node) => {
+        containerRef.current = node
+        return observeContainer(node)
+      }}
       style={{ height: virtualizer.getTotalSize() }}
     >
-      {virtualizer.getVirtualItems().map((row) => {
-        const item = items[row.index]
-        if (item === undefined) return null
-        return (
-          <div
-            className="absolute top-0"
-            data-index={row.index}
-            key={row.key}
-            ref={virtualizer.measureElement}
-            style={{
-              left: row.lane * (columnWidth + gap),
-              transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
-              width: columnWidth,
-            }}
-          >
-            {renderItem(item, columnWidth)}
-          </div>
-        )
-      })}
+      {cells.map(({ box, item, row }) => (
+        <div
+          className="absolute top-0"
+          data-cell={row.key}
+          data-index={row.index}
+          key={row.key}
+          ref={virtualizer.measureElement}
+          style={{
+            left: box.left,
+            transform: `translateY(${box.top}px)`,
+            width: box.width,
+          }}
+        >
+          {renderItem(item, columnWidth)}
+        </div>
+      ))}
     </div>
   )
+}
+
+type Box = { left: number; top: number; width: number }
+
+/** 列数变了、条目增减或换序时，屏上的卡片从原位滑到新位置，新来的淡入；滚动和量高带来的位移不做动画。 */
+function useGlide(
+  containerRef: RefObject<HTMLElement | null>,
+  boxes: ReadonlyMap<string, Box>,
+  arrangement: string | null,
+) {
+  const lastRef = useRef({ arrangement, boxes })
+
+  useLayoutEffect(() => {
+    const before = lastRef.current
+    lastRef.current = { arrangement, boxes }
+    if (before.arrangement === null || before.arrangement === arrangement) return
+    if (before.boxes.size === 0) return
+    // 换列数会接着触发一次重新量高，同一帧里还会再排一遍；等排完再取终点
+    queueMicrotask(() => {
+      const container = containerRef.current
+      if (container !== null && !prefersReducedMotion())
+        glide(container, before.boxes, lastRef.current.boxes)
+    })
+  })
+}
+
+function glide(
+  container: HTMLElement,
+  before: ReadonlyMap<string, Box>,
+  after: ReadonlyMap<string, Box>,
+) {
+  const style = getComputedStyle(container)
+  const timing = {
+    duration: Number.parseFloat(style.getPropertyValue('--dur-l')) || 0,
+    easing: style.getPropertyValue('--ease').trim() || 'ease',
+  }
+  for (const cell of container.children) {
+    const card = cell.firstElementChild
+    const key = cell.getAttribute('data-cell') ?? ''
+    const to = after.get(key)
+    if (card === null || to === undefined) continue
+    const from = before.get(key)
+    if (from === undefined) {
+      card.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+      continue
+    }
+    const [x, y, scale] = [from.left - to.left, from.top - to.top, from.width / to.width]
+    if (Math.abs(x) + Math.abs(y) + Math.abs(from.width - to.width) < 1) continue
+    card.animate(
+      [
+        { transform: `translate(${x}px, ${y}px) scale(${scale})`, transformOrigin: '0 0' },
+        { transform: 'none', transformOrigin: '0 0' },
+      ],
+      timing,
+    )
+  }
 }
 
 function useContainerBox(getScrollElement: () => HTMLElement | null) {
   const [box, setBox] = useState({ offsetTop: 0, width: 0 })
 
-  const containerRef = useCallback(
+  const observeContainer = useCallback(
     (container: HTMLDivElement | null) => {
       if (container === null) return
       const measure = () => {
@@ -102,7 +188,7 @@ function useContainerBox(getScrollElement: () => HTMLElement | null) {
     [getScrollElement],
   )
 
-  return [box, containerRef] as const
+  return [box, observeContainer] as const
 }
 
 const SKELETONS = [
@@ -123,10 +209,10 @@ export function LibraryGridSkeleton({ label }: { label: string }) {
       {SKELETONS.map(({ id, ratio }) => (
         <div
           aria-hidden="true"
-          className="mb-5 flex break-inside-avoid flex-col gap-2 motion-safe:animate-pulse"
+          className="mb-7 flex break-inside-avoid flex-col gap-2 motion-safe:animate-pulse"
           key={id}
         >
-          <div className="rounded-md bg-surface-container-low" style={{ aspectRatio: ratio }} />
+          <div className="rounded-sm bg-surface-container-low" style={{ aspectRatio: ratio }} />
           <div className="h-3 w-4/5 rounded-xs bg-surface-container-low" />
           <div className="h-3 w-1/2 rounded-xs bg-surface-container-low" />
         </div>

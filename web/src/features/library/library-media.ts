@@ -12,50 +12,9 @@ export const durationSecondsOf = (durationMs: number | null, take: LibraryTake):
   return take.script?.timeline.at(-1)?.end ?? null
 }
 
-export const openingTextOf = (take: LibraryTake): string => {
-  const text = take.script?.timeline[0]?.prompt ?? take.prompt
-  return text.replace(/@Image\d+\s?/g, '').trim()
-}
-
 export const cardTitleOf = (video: Pick<LibraryVideo, 'title'>): string => video.title ?? '接口提交'
 
-export const cutCountOf = (take: LibraryTake): number | null =>
-  take.script === null ? null : take.script.timeline.length
-
 export const formatSecond = (seconds: number): string => String(Math.round(seconds * 10) / 10)
-
-export type Keyframe = {
-  index: number
-  start: number
-  end: number
-  at: number
-  prompt: string | null
-}
-
-const uniformFrameCount = (seconds: number): number =>
-  Math.min(8, Math.max(4, Math.round(seconds / 2)))
-
-export const keyframesOf = (take: LibraryTake, seconds: number | null): Keyframe[] => {
-  if (take.script !== null) {
-    return take.script.timeline.map((cut, order) => ({
-      at: (cut.start + cut.end) / 2,
-      end: cut.end,
-      index: order + 1,
-      prompt: cut.prompt,
-      start: cut.start,
-    }))
-  }
-  if (seconds === null || seconds <= 0) return []
-  const count = uniformFrameCount(seconds)
-  const span = seconds / count
-  return Array.from({ length: count }, (_, order) => ({
-    at: (order + 0.5) * span,
-    end: (order + 1) * span,
-    index: order + 1,
-    prompt: null,
-    start: order * span,
-  }))
-}
 
 export type PromptSegment = { start: number } & (
   { kind: 'text'; text: string } | { kind: 'image'; number: number; url: string }

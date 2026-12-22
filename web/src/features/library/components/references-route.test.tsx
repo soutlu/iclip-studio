@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast, Toaster } from '@/shared/ui/toast'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { mockTagId } from '@/testing/mocks/library-tags'
 import { resetMockReferences } from '@/testing/mocks/references'
@@ -23,17 +24,18 @@ function Harness({
   const [scope, setScope] = useState(initialScope)
   return (
     <>
-      <ReferencesRoute
-        myUserName="tester"
-        onReferenceChange={() => {}}
-        onScopeChange={(n) => {
-          onScope?.(n)
-          setScope(n)
-        }}
-        referenceId={null}
-        scope={scope}
-        tabs={null}
-      />
+      <TabsRoot value="references">
+        <ReferencesRoute
+          myUserName="tester"
+          onReferenceChange={() => {}}
+          onScopeChange={(n) => {
+            onScope?.(n)
+            setScope(n)
+          }}
+          referenceId={null}
+          scope={scope}
+        />
+      </TabsRoot>
       <Toaster />
     </>
   )
@@ -156,14 +158,18 @@ describe('ReferencesRoute', () => {
     await user.click(retry)
     await waitFor(() => expect(cardNames()).toEqual(['拖鞋 · 对比测评']))
 
-    await user.click(screen.getByRole('radio', { name: '全部' }))
+    await user.click(screen.getByRole('button', { name: '清除' }))
     await pickOpt(user, '内容结构：内容结构', '选择内容结构', /开箱测评型/)
     await pickOpt(user, '品类：品类', '选择品类', /短靴/)
     await waitFor(() => expect(queries.at(-1)?.getAll('tags')).toEqual(tags('短靴', '开箱测评型')))
     expect(cardNames()).toEqual(['短靴 · 开箱测评型'])
 
-    await user.click(screen.getByRole('radio', { name: '全部' }))
-    await pickOpt(user, '人：人', '选择人', /Maya\.Cheng/)
+    await user.click(screen.getByRole('button', { name: '清除' }))
+    await user.type(screen.getByRole('combobox', { name: '搜索拆解' }), 'maya')
+    await user.click(await screen.findByRole('option', { name: 'Maya.Cheng' }))
     await waitFor(() => expect(queries.at(-1)?.get('userName')).toBe('Maya.Cheng'))
+    expect(queries.at(-1)?.has('q')).toBe(false)
+    await user.click(screen.getByRole('button', { name: '移除 Maya.Cheng' }))
+    await waitFor(() => expect(queries.at(-1)?.has('userName')).toBe(false))
   })
 })

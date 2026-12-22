@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSION } from '@/shared/auth/permissions'
 import { Toaster } from '@/shared/ui/toast'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { loginAs, mockAuthUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
@@ -15,14 +16,15 @@ function Harness({ onScope }: { onScope?: ((s: ReferenceAudioScope) => void) | u
   const [scope, setScope] = useState(DEFAULT_REFERENCE_AUDIO_SCOPE)
   return (
     <>
-      <ReferenceAudiosRoute
-        onScopeChange={(n) => {
-          onScope?.(n)
-          setScope(n)
-        }}
-        scope={scope}
-        tabs={null}
-      />
+      <TabsRoot value="audios">
+        <ReferenceAudiosRoute
+          onScopeChange={(n) => {
+            onScope?.(n)
+            setScope(n)
+          }}
+          scope={scope}
+        />
+      </TabsRoot>
       <Toaster />
     </>
   )

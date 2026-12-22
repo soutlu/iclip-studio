@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TabsRoot } from '@/shared/ui/tabs'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { addMockPublication } from '@/testing/mocks/publications'
 import { server } from '@/testing/mocks/server'
@@ -52,20 +53,21 @@ function Harness({
   const [scope, setScope] = useState(DEFAULT_WHOLE_FILM_SCOPE)
   const [filmId, setFilmId] = useState(initialFilm)
   return (
-    <WholeFilmsRoute
-      filmId={filmId}
-      myUserName="tester"
-      onFilmChange={(id) => {
-        onFilm?.(id)
-        setFilmId(id)
-      }}
-      onScopeChange={(next) => {
-        setScope(next)
-        setFilmId(null)
-      }}
-      scope={scope}
-      tabs={null}
-    />
+    <TabsRoot value="whole-films">
+      <WholeFilmsRoute
+        filmId={filmId}
+        myUserName="tester"
+        onFilmChange={(id) => {
+          onFilm?.(id)
+          setFilmId(id)
+        }}
+        onScopeChange={(next) => {
+          setScope(next)
+          setFilmId(null)
+        }}
+        scope={scope}
+      />
+    </TabsRoot>
   )
 }
 
@@ -109,15 +111,11 @@ describe('WholeFilmsRoute', () => {
     expect(await screen.findByRole('dialog', { name: '第二条成片' })).toBeVisible()
     await user.keyboard('{Escape}')
 
-    await user.click(btn('人：人'))
-    await user.click(
-      within(await screen.findByRole('dialog', { name: '选择人' })).getByRole('option', {
-        name: /OnlyFilm\.Owner/,
-      }),
-    )
+    await user.click(screen.getByRole('combobox', { name: '搜索成片' }))
+    await user.click(await screen.findByRole('option', { name: 'OnlyFilm.Owner' }))
     expect(await screen.findByRole('article', { name: '未加载作者成片' })).toBeVisible()
     expect(screen.getByText('找到 1 条')).toBeVisible()
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索成片' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索成片' }), {
       target: { value: '秋日' },
     })
     await waitFor(() => expect(queries.at(-1)?.get('q')).toBe('秋日'))

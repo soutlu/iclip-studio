@@ -1,5 +1,4 @@
 export { LibraryRoute } from './components/library-route'
-export { LibraryTabsList } from './components/library-page-header'
 export { useLibraryTaggingRefresh } from './use-library-tagging-refresh'
 export { HitCasesRoute } from './components/hit-cases-route'
 export { ReferencesRoute } from './components/references-route'

@@ -1,131 +1,130 @@
+import { useNavigate } from '@tanstack/react-router'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
+import { formatDuration } from '@/shared/lib/duration'
 import { PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
+import { hitShotOf, referenceShotsOf } from '../library-shots'
 import type { TagIndex } from '../library-tags'
-import { referenceProgressOf, referenceTitleOf } from '../reference-labels'
+import { referenceProgressOf, referenceTitleOf, type ReferenceProgress } from '../reference-labels'
 import type { PendingUpload } from '../reference-upload'
 import type { ReferenceItem } from '../references.api'
-import { AuthorAvatar } from './author-avatar'
-import { CardByline } from './card-byline'
-import { PlaceholderRatioCard } from './placeholder-ratio-card'
+import { WallAction, WallCard } from './wall-card'
+import { WallByline, WallHitLine, WallTitle } from './wall-caption'
 
 type ReferenceCardProps = {
   item: ReferenceItem
   tags: TagIndex
+  /** 当前搜索词，用来找出命中的镜头。 */
+  q: string
   width: number
-  onOpen: (id: string) => void
+  onOpen: (id: string, startAt: number | null) => void
   onAuthor: (userName: string) => void
 }
 
-export function ReferenceCard({ item, tags, width, onOpen, onAuthor }: ReferenceCardProps) {
+export function ReferenceCard({ item, tags, q, width, onOpen, onAuthor }: ReferenceCardProps) {
+  const navigate = useNavigate()
   const title = referenceTitleOf(item, tags)
+  const progress = referenceProgressOf(item)
+  const shots = referenceShotsOf(item)
+  const hit = hitShotOf(shots, q)
+  const hitShot = hit === null ? undefined : shots[hit]
+  const seconds = shots.at(-1)?.end ?? null
+  // 有标签名时进度写在行尾，没有时占标题的位置
+  const progressAsTitle = progress !== null && title.kind !== 'tags'
+
   return (
-    <PlaceholderRatioCard
-      badges={<StatusBadge item={item} />}
+    <WallCard
+      actions={
+        item.breakdownStatus === 'completed' ? (
+          <WallAction
+            icon="edit-image"
+            label="做同款"
+            onClick={() => void navigate({ search: { reference: item.id }, to: '/' })}
+            text="做同款"
+          />
+        ) : undefined
+      }
       cardId={item.id}
+      coverAt={shots[0]?.frameAt ?? 0}
+      hit={hit}
       label={title.text}
-      onOpen={() => onOpen(item.id)}
+      onOpen={(startAt) => onOpen(item.id, startAt)}
       openLabel={`查看详情：${title.text}`}
+      seconds={seconds}
+      shots={shots}
       videoUrl={item.videoUrl}
       width={width}
     >
-      {title.kind === 'waiting' ? (
-        <TitleSkeleton />
-      ) : (
-        <h3
-          className={cn(
-            'truncate text-body',
-            title.kind === 'untagged' ? 'text-on-surface-faint' : 'font-medium text-on-surface',
-          )}
-        >
-          {title.text}
+      {progressAsTitle ? (
+        <h3 className="flex h-4.5 items-center text-ui font-medium">
+          <Progress progress={progress} />
         </h3>
+      ) : (
+        <WallTitle faint={title.kind === 'untagged'}>{title.text}</WallTitle>
       )}
-      <CardByline
-        at={item.createdAt}
-        author={item.userName}
-        itemNoun="参考视频"
-        onAuthor={onAuthor}
-      />
-    </PlaceholderRatioCard>
+      {hitShot === undefined ? (
+        <WallByline
+          at={item.createdAt}
+          author={item.userName}
+          itemNoun="参考视频"
+          onAuthor={onAuthor}
+          trailing={
+            progress !== null && !progressAsTitle ? (
+              <Progress progress={progress} />
+            ) : seconds === null ? undefined : (
+              formatDuration(seconds)
+            )
+          }
+        />
+      ) : (
+        <WallHitLine q={q} shot={hitShot} />
+      )}
+    </WallCard>
   )
 }
 
-function StatusBadge({ item }: { item: Pick<ReferenceItem, 'breakdownStatus' | 'tagStatus'> }) {
-  const progress = referenceProgressOf(item)
-  if (progress === null) return null
+function Progress({ progress: { label, tone } }: { progress: ReferenceProgress }) {
   return (
-    <span className="library-card-badge pointer-events-none absolute top-2 left-2">
-      {progress.tone === 'busy' ? (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5',
+        tone === 'failed' ? 'text-error' : 'text-on-surface-variant',
+      )}
+    >
+      {tone === 'busy' ? (
         <Icon className="animate-spin" decorative name="spinner" size="xs" />
-      ) : progress.tone === 'failed' ? (
-        // 角标玻璃明暗都是深色；深色主题的 error-container 是暗红，换成同为浅红的 on-error-container
-        <Icon
-          className="text-error-container dark:text-on-error-container"
-          decorative
-          name="alert"
-          size="xs"
-        />
       ) : null}
-      {progress.label}
+      {label}
     </span>
   )
 }
 
-/** 标题位的骨架条，占一行标题的高度，标签出来时卡片不跳。 */
-function TitleSkeleton() {
-  return (
-    <div aria-hidden className="flex h-5 items-center">
-      <span className="h-2 w-3/5 rounded-xs bg-surface-container motion-safe:animate-pulse" />
-    </div>
-  )
-}
-
-export function UploadingCard({
-  upload,
-  myUserName,
-}: {
-  upload: PendingUpload
-  myUserName: string | null
-}) {
+export function UploadingCard({ upload }: { upload: PendingUpload }) {
   const percent = Math.round(upload.progress * 100)
   return (
     <article aria-label={`正在上传：${upload.name}`} className="library-card flex flex-col">
-      <div
-        className="library-card-media relative overflow-hidden rounded-md bg-surface-container-low"
-        style={{ aspectRatio: PLACEHOLDER_VIDEO_RATIO }}
-      >
+      <div className="library-card-media" style={{ aspectRatio: PLACEHOLDER_VIDEO_RATIO }}>
         <span className="absolute inset-0 grid place-items-center text-on-surface-faint">
           <Icon decorative name="video" size="xl" />
         </span>
-        <span className="library-card-badge pointer-events-none absolute top-2 left-2">
-          上传中 {percent}%
-        </span>
-        <p className="absolute inset-x-3 bottom-4 truncate text-center text-caption text-on-surface-variant">
-          {upload.name}
-        </p>
         <div
           aria-label={`${upload.name} 上传进度`}
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={percent}
-          className="absolute inset-x-0 bottom-0 h-1 bg-surface-container-high"
+          className="absolute inset-x-2.5 bottom-2.5 h-[3px] overflow-hidden rounded-full bg-hairline"
           role="progressbar"
         >
           <div className="h-full bg-on-surface ui-motion-s" style={{ width: `${percent}%` }} />
         </div>
       </div>
-      <div className="px-0.5 pt-2.5">
-        <TitleSkeleton />
-        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-body-sm text-on-surface-variant">
-          {myUserName === null ? null : (
-            <span className="inline-flex min-w-0 items-center gap-1.5 py-0.5 pr-1.5">
-              <AuthorAvatar className="size-4.5 text-caption" name={myUserName} />
-              <span className="truncate">{myUserName}</span>
-            </span>
-          )}
-          <span className="shrink-0 text-on-surface-faint">刚刚</span>
-        </div>
+      <div className="pt-2.5">
+        <h3 className="text-ui font-medium text-on-surface-variant tabular-nums">
+          上传中 {percent}%
+        </h3>
+        <p className="mt-0.5 truncate text-body-sm text-on-surface-faint" title={upload.name}>
+          {upload.name}
+        </p>
       </div>
     </article>
   )

@@ -210,7 +210,11 @@ async def test_video_reference_permissions_tags_retagging_and_viewer(
     assert (await http.get("/references/videos")).json()["items"] == []
 
     # Tag value validation, filtering, and retagging lock
-    planted = await plant_reference(engine, owner=maya)
+    planted = await plant_reference(
+        engine,
+        owner=maya,
+        document="# 时间线\n\n### 镜 01 · 0.0-2.4\n**画面**：她扶着滑板。\n**关键帧**：0.4\n",
+    )
     await plant_entry(engine, planted, status="completed")
     tpath = f"/references/videos/{planted}"
     dimension = await tag_id(engine, "品类")
@@ -223,7 +227,9 @@ async def test_video_reference_permissions_tags_retagging_and_viewer(
     replaced = await http.put(f"{tpath}/tags", json={"tagIds": [str(runner), str(amz)]})
     assert replaced.status_code == 200 and set(replaced.json()["tagIds"]) == {str(runner), str(amz)}
     filtered = await http.get("/references/videos", params={"tags": [str(dimension), str(amz)]})
-    assert [item["id"] for item in filtered.json()["items"]] == [str(planted)]
+    assert [(item["id"], item["shots"]) for item in filtered.json()["items"]] == [
+        (str(planted), [{"start": 0.0, "end": 2.4, "frameAt": 0.4, "picture": "她扶着滑板。"}])
+    ]
     for bad in (
         {"tags": [str(uuid.uuid4())]},
         {"since": "2026-01-10T00:00:00"},

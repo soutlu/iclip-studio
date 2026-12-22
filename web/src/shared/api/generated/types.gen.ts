@@ -3502,7 +3502,9 @@ export type LibraryTagCreateIn = {
 /**
  * LibraryTagOut
  *
- * 标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。
+ * 标签树的一个节点：顶层是维度，维度下最多三级取值。
+ *
+ * ``count`` 是灵感库里带它或它任一下级的条数，``latestVideoUrl`` 是其中最新一条的视频地址。
  */
 export type LibraryTagOut = {
   /**
@@ -3525,6 +3527,10 @@ export type LibraryTagOut = {
    * Id
    */
   id: string
+  /**
+   * Latestvideourl
+   */
+  latestVideoUrl: string | null
   /**
    * Name
    */
@@ -5528,6 +5534,30 @@ export type ReferenceAudiosOut = {
 }
 
 /**
+ * ReferenceShotOut
+ *
+ * 拆解里的一镜：起止秒、最能代表它的时刻与画面描述。
+ */
+export type ReferenceShotOut = {
+  /**
+   * End
+   */
+  end: number
+  /**
+   * Frameat
+   */
+  frameAt: number
+  /**
+   * Picture
+   */
+  picture: string
+  /**
+   * Start
+   */
+  start: number
+}
+
+/**
  * ReferenceTagsIn
  *
  * 整份替换这条参考视频在所有维度上的标签。
@@ -5570,6 +5600,8 @@ export type ReferenceVideoFiltersOut = {
  * ReferenceVideoItemOut
  *
  * 列表里的一条参考视频；不带拆解正文，正文在详情里。
+ *
+ * ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。
  */
 export type ReferenceVideoItemOut = {
   /**
@@ -5598,6 +5630,10 @@ export type ReferenceVideoItemOut = {
    * Id
    */
   id: string
+  /**
+   * Shots
+   */
+  shots: Array<ReferenceShotOut>
   /**
    * Tagerror
    */
@@ -5665,6 +5701,10 @@ export type ReferenceVideoOut = {
    * Id
    */
   id: string
+  /**
+   * Shots
+   */
+  shots: Array<ReferenceShotOut>
   /**
    * Tagerror
    */

@@ -1,4 +1,4 @@
-/* 资料库卡片：压在画面上的角标与悬停层走 scrim 遮罩，明暗主题不变。 */
+/* 压在画面上的角标与悬停层走 scrim 遮罩，明暗主题不变。 */
 
 .library-card-badge {
   display: inline-flex;
@@ -15,105 +15,385 @@
   transition: opacity var(--dur-s) var(--ease);
 }
 
-.library-card-badge-divider {
-  width: 1px;
-  height: 10px;
-  background-color: color-mix(in srgb, var(--color-on-scrim) 40%, transparent);
+/* 页面按自己的宽度排版，侧栏收放时也跟着变。 */
+.library-page {
+  --library-gutter: var(--layout-list-page-gutter);
+  --library-head-tuck: 70px;
+  container: library / inline-size;
+  scrollbar-gutter: stable;
 }
 
-/* 封面到达后淡入；预览视频开始播放后才盖到封面上，缓冲期间仍是封面。 */
-.library-card-poster,
-.library-card-preview {
+/* 库名那一行滚过去就收起，只留筛选行；往回滚或焦点进到收起的那一行时整个露出来。 */
+.library-head {
+  position: sticky;
+  top: calc(-1 * var(--library-head-tuck));
+  padding: 28px var(--library-gutter) 0;
+  background-color: var(--color-background);
+  transition: top var(--dur-m) var(--ease);
+}
+
+.library-head[data-revealed],
+.library-head:has(.library-head-row :focus-visible) {
+  top: 0;
+}
+
+.library-head::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background-color: var(--color-hairline);
+  opacity: 0;
+  content: '';
+  transition: opacity var(--dur-m) var(--ease);
+}
+
+.library-head[data-scrolled]::after {
+  opacity: 1;
+}
+
+.library-head-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: var(--control-height-md);
+}
+
+.library-filter-row {
+  padding: 14px 0 12px;
+}
+
+.library-body {
+  padding: 8px var(--library-gutter) 96px;
+}
+
+.library-tabs {
+  gap: 20px;
+  font-size: var(--text-headline);
+  line-height: var(--text-headline--line-height);
+}
+
+.library-tab-count {
+  align-self: flex-start;
+  margin-left: 6px;
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--text-label--line-height);
+  font-variant-numeric: tabular-nums;
+}
+
+[role='tab'][data-state='inactive'] > .library-tab-count {
+  display: none;
+}
+
+.library-head-tools {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.library-search {
+  flex: 0 1 300px;
+  min-width: 120px;
+}
+
+.library-search-key {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-xs);
+  color: var(--color-on-surface-faint);
+  font-family: var(--font-cue-ui);
+  font-size: var(--text-caption);
+}
+
+.library-search:focus-within .library-search-key {
+  visibility: hidden;
+}
+
+.library-thumb-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-on-surface-faint);
+}
+
+@container library (width < 1080px) {
+  .library-tabs {
+    font-size: var(--text-title-lg);
+    line-height: var(--text-title-lg--line-height);
+  }
+}
+
+/* 窄屏：搜索框收成一个图标，点开或里面有内容时才铺开，铺开期间只留当前库名。 */
+@container library (width < 820px) {
+  .library-thumb-size {
+    display: none;
+  }
+
+  .library-head,
+  .library-body {
+    --library-gutter: 24px;
+  }
+
+  .library-head-row {
+    gap: 12px;
+  }
+
+  .library-tabs {
+    flex: 0 1 auto;
+    gap: 14px;
+    overflow-x: auto;
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
+    scrollbar-width: none;
+  }
+
+  .library-head-tools:not(:has(.library-search:is(:focus-within, [data-filled]))) {
+    flex: 1 0 auto;
+  }
+
+  .library-search:not(:focus-within, [data-filled]) {
+    flex: none;
+    width: var(--control-height-md);
+    min-width: 0;
+    overflow: hidden;
+    border-radius: var(--radius-control);
+  }
+
+  .library-search:not(:focus-within, [data-filled]) .library-search-key {
+    display: none;
+  }
+
+  .library-head-row:has(.library-search:is(:focus-within, [data-filled])) [data-state='inactive'] {
+    display: none;
+  }
+}
+
+@container library (width < 560px) {
+  .library-head,
+  .library-body {
+    --library-gutter: 16px;
+  }
+
+  .library-action-text {
+    display: none;
+  }
+}
+
+/* 手机上左上角浮着展开侧栏的按钮，页头让到它下面。 */
+@media (width < 40rem) {
+  .library-page {
+    --library-head-tuck: 98px;
+  }
+
+  .library-head {
+    padding-top: 56px;
+  }
+}
+
+/* 卡片按自己的宽度取舍：窄了先收起时间，再收起悬停时的文字。 */
+.library-card {
+  container: library-card / inline-size;
+}
+
+.library-card-media {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-container-low);
+}
+
+/* 封面会裁掉按钮自己的焦点环，由封面来画。 */
+.library-card-media:has(> [data-open-card]:focus-visible) {
+  outline: var(--state-focus-ring) solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.library-card-media::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--color-hairline);
+  content: '';
+  pointer-events: none;
+}
+
+/* 底下还有别的版本：封面上沿露出两层边。 */
+.library-card-stack::before,
+.library-card-stack::after {
+  position: absolute;
+  height: 12px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  content: '';
+}
+
+.library-card-stack::before {
+  top: -4px;
+  right: 8px;
+  left: 8px;
+  z-index: var(--z-local-1);
+  background-color: color-mix(in srgb, var(--color-on-surface) 20%, var(--color-background));
+}
+
+.library-card-stack::after {
+  top: -7px;
+  right: 16px;
+  left: 16px;
+  background-color: color-mix(in srgb, var(--color-on-surface) 10%, var(--color-background));
+}
+
+.library-card-stack {
+  isolation: isolate;
+}
+
+.library-card-stack > .library-card-media {
+  z-index: var(--z-local-2);
+}
+
+.library-card-poster {
   opacity: 0;
   transition: opacity var(--dur-m) var(--ease);
 }
 
-.library-card-poster-loaded,
-.library-card-preview-playing {
+.library-card-poster-loaded {
   opacity: 1;
 }
 
-.library-card-media {
-  box-shadow: var(--shadow-card);
-  transition:
-    box-shadow var(--dur-m) var(--ease),
-    translate var(--dur-m) var(--ease);
-}
-
-.library-card-hover {
+.library-card-veil {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 56px 10px 0;
   background-image: var(--media-scrim-photo-strong);
-  opacity: 0;
-  translate: 0 6px;
-  transition:
-    opacity var(--dur-m) var(--ease),
-    translate var(--dur-m) var(--ease);
-}
-
-.library-card-hover-button {
   color: var(--color-on-scrim);
-  background-color: color-mix(in srgb, var(--color-on-scrim) 18%, transparent);
-  border-radius: var(--radius-full);
+  opacity: 0;
+  transition: opacity var(--dur-s) var(--ease);
+  pointer-events: none;
 }
 
-.library-card-hover-button:hover {
-  background-color: color-mix(in srgb, var(--color-on-scrim) 30%, transparent);
+.library-card-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  padding-bottom: 2px;
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+  text-wrap: pretty;
 }
 
-.library-card:focus-within .library-card-hover {
-  opacity: 1;
-  translate: 0 0;
+.library-card-note:last-child {
+  padding-bottom: 10px;
 }
 
-.library-card:focus-within .library-card-hide-on-hover {
+/* 每段宽度对应一镜的时长；热区比看得见的条高，鼠标移上去时条变粗。 */
+.library-card-shots {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 20px;
+  padding-bottom: 10px;
+  cursor: pointer;
+}
+
+.library-card-media[data-skimming] .library-card-shots {
+  pointer-events: auto;
+}
+
+.library-card-shot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 2px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background-color: color-mix(in srgb, var(--color-on-scrim) 36%, transparent);
+  transition: height var(--dur-s) var(--ease);
+}
+
+.library-card-shots:hover .library-card-shot {
+  height: 5px;
+}
+
+.library-card-shot::after {
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-on-scrim);
+  content: '';
+  transform: scaleX(var(--shot-passed, 0));
+  transform-origin: 0 50%;
+}
+
+.library-card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity var(--dur-s) var(--ease);
+}
+
+.library-card-action {
+  --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-scrim) 40%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--color-on-scrim) 92%, transparent);
+  color: var(--color-scrim);
+  font-size: var(--text-label);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-s) var(--ease);
+}
+
+.library-card-action:hover {
+  background-color: var(--color-on-scrim);
+}
+
+.library-card-on-hover {
   opacity: 0;
 }
 
+.library-card-media[data-skimming]
+  :is(.library-card-veil, .library-card-actions, .library-card-on-hover),
+.library-card:has(:focus-visible) :is(.library-card-actions, .library-card-on-hover) {
+  opacity: 1;
+}
+
+/* 省流量时不划看，悬停仍要能看到说明和操作。 */
 @media (hover: hover) {
-  .library-card:hover .library-card-media {
-    box-shadow: var(--shadow-3);
-    translate: 0 -2px;
-  }
-
-  .library-card:hover .library-card-hover {
+  .library-card-media:hover :is(.library-card-veil, .library-card-actions, .library-card-on-hover) {
     opacity: 1;
-    translate: 0 0;
-  }
-
-  .library-card:hover .library-card-hide-on-hover {
-    opacity: 0;
   }
 }
 
-/* 故事板角标：悬停或展开时压深一档并描边，提示它能点。 */
-.library-storyboard-badge {
-  transition:
-    background-color var(--dur-s) var(--ease),
-    box-shadow var(--dur-s) var(--ease);
+@container library-card (width < 176px) {
+  .library-card-time {
+    display: none;
+  }
 }
 
-.library-storyboard-badge:hover,
-.library-storyboard-badge[aria-expanded='true'] {
-  background-color: color-mix(in srgb, var(--color-scrim) 72%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-on-scrim) 50%, transparent);
-}
-
-/* 帧条只在条内横向滚：不吸附（吸附会和滚轮抢位置来回跳），滚到头也不带动页面。 */
-.library-storyboard,
-.library-storyboard-strip {
-  overscroll-behavior: contain;
-}
-
-.library-storyboard-strip {
-  scrollbar-width: thin;
-}
-
-.library-storyboard-thumb {
-  transition: box-shadow var(--dur-s) var(--ease);
-}
-
-.library-storyboard-frame:hover .library-storyboard-thumb,
-.library-storyboard-frame[data-current] .library-storyboard-thumb {
-  box-shadow: 0 0 0 2px var(--color-on-surface);
+@container library-card (width < 152px) {
+  .library-card-note,
+  .library-card-action-text {
+    display: none;
+  }
 }
 
 /* 详情两侧翻上一条 / 下一条的按钮压在遮罩上，明暗主题下都走 on-scrim。 */
@@ -323,13 +603,6 @@ button.reference-compare-glass:disabled {
 
 /* 读取中的占位用原生多列排版，列宽与真卡的列数档位相近。 */
 .library-skeleton-grid {
-  columns: 5 220px;
+  columns: 5 200px;
   column-gap: 16px;
-}
-
-/* 触屏没有悬停，悬停层不出现，点开详情看。 */
-@media (hover: none) {
-  .library-card-hover {
-    display: none;
-  }
 }

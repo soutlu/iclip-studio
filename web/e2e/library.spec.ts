@@ -48,15 +48,15 @@ test('从侧栏进资料库，按画幅与关键词筛，筛选留在地址里�
   await expect(main.getByText('找到 2 条')).toBeVisible()
   await expect(page).toHaveURL(/orientation=landscape/)
 
-  await main.getByRole('radio', { name: '全部' }).click()
-  await main.getByRole('textbox', { name: '搜索脚本' }).fill('滑板')
+  await main.getByRole('button', { name: '清除' }).click()
+  await main.getByRole('combobox', { name: '搜索脚本' }).fill('滑板')
   await expect(main.getByRole('article')).toHaveCount(1)
   await expect(page).toHaveURL(/q=/)
 
   await page.getByRole('button', { name: '需求单' }).click()
   await expect(page).toHaveURL('/tasks')
   await page.goBack()
-  await expect(main.getByRole('textbox', { name: '搜索脚本' })).toHaveValue('滑板')
+  await expect(main.getByRole('combobox', { name: '搜索脚本' })).toHaveValue('滑板')
   await expect(main.getByRole('article', { name: '滑板女孩 · 厚底靴街拍' })).toBeVisible()
 })
 
@@ -103,6 +103,37 @@ test('点卡片看详情，详情在地址里；双击视频接着放大看，Es
   await page.goBack()
   await expect(viewer).toBeHidden()
   await expect(page).toHaveURL('/library')
+})
+
+test('划过卡片按镜头看；点镜头条从那一镜播起；按人筛是搜索框里的小标签', async ({ page }) => {
+  const main = await openLibrary(page, '成片素材')
+  const title = '滑板女孩 · 厚底靴街拍'
+  const card = main.getByRole('article', { name: title })
+  await expect(card).toContainText('开场，全景')
+
+  const open = card.getByRole('button', { name: `查看详情：${title}` })
+  const width = await open.evaluate((el) => el.clientWidth)
+  await open.hover({ position: { x: width * 0.4, y: 40 } })
+  await expect(card).toContainText('她把滑板竖抱在身前')
+  await card.getByRole('button', { name: '从镜头 3 播放' }).click()
+  const viewer = page.getByRole('dialog', { name: title })
+  const video = viewer.locator('video').first()
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+    .toBeGreaterThan(1.8)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+
+  await page.keyboard.press('/')
+  const search = main.getByRole('combobox', { name: '搜索脚本' })
+  await expect(search).toBeFocused()
+  await page.keyboard.type('nora')
+  await page.getByRole('option', { name: 'Nora.Ho' }).click()
+  await expect(page).toHaveURL(/userName=Nora\.Ho/)
+  await expect(main.getByRole('article')).toHaveCount(1)
+  await expect(search).toHaveValue('')
+  await search.press('Backspace')
+  await expect(main.getByText('共 6 条')).toBeVisible()
 })
 
 test('资料库切到灵感库，页签与标签筛选都在地址里，跳走退回还原', async ({ page }) => {
@@ -193,7 +224,7 @@ test('灵感库上传：选文件、在页面上粘贴、拖进来都能加，�
 
   // 光标在搜索框里时，粘贴归搜索框，不当成上传
   await pasteInto(
-    main.getByRole('textbox', { name: '搜索拆解' }),
+    main.getByRole('combobox', { name: '搜索拆解' }),
     await videoTransfer(page, '贴进搜索框的.mp4'),
   )
 
@@ -325,9 +356,11 @@ test('爆款素材库：达标的成片按倍数排好，新账号的片子没�
   page,
 }) => {
   const main = await openLibrary(page, '爆款素材库')
-  await expect(main.getByText('播放达到账号平时的 5 倍后自动收录 · 共 2 条')).toBeVisible()
+  await expect(main.getByText('共 2 条')).toBeVisible()
+  await expect(main.getByText('播放达到账号平时的 5 倍后自动收录')).toBeVisible()
   const cards = main.getByRole('article')
-  await expect(cards.nth(0)).toContainText(/\d 倍#10006 · V2/)
+  await expect(cards.nth(0)).toContainText(/\d 倍/)
+  await expect(cards.nth(0)).toContainText('#10006 · V2')
   await expect(cards.nth(1)).toContainText('#10018 · V1')
   await expect(cards.nth(1)).not.toContainText('倍')
 
@@ -340,7 +373,7 @@ test('爆款素材库：达标的成片按倍数排好，新账号的片子没�
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/tab=hit-cases$/)
 
-  await main.getByRole('textbox', { name: '搜索爆款素材' }).fill('10018')
+  await main.getByRole('combobox', { name: '搜索爆款素材' }).fill('10018')
   await expect(cards).toHaveCount(1)
   await expect(cards).toContainText('#10018')
 

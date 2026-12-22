@@ -6187,7 +6187,7 @@
       },
       "LibraryTagOut": {
         "additionalProperties": false,
-        "description": "标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。",
+        "description": "标签树的一个节点：顶层是维度，维度下最多三级取值。\n\n``count`` 是灵感库里带它或它任一下级的条数，``latestVideoUrl`` 是其中最新一条的视频地址。",
         "properties": {
           "autoFill": {
             "anyOf": [
@@ -6228,6 +6228,17 @@
             "title": "Id",
             "type": "string"
           },
+          "latestVideoUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latestvideourl"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6244,6 +6255,7 @@
           "guide",
           "position",
           "count",
+          "latestVideoUrl",
           "children"
         ],
         "title": "LibraryTagOut",
@@ -10271,6 +10283,36 @@
         "title": "ReferenceAudiosOut",
         "type": "object"
       },
+      "ReferenceShotOut": {
+        "additionalProperties": false,
+        "description": "拆解里的一镜：起止秒、最能代表它的时刻与画面描述。",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "frameAt": {
+            "title": "Frameat",
+            "type": "number"
+          },
+          "picture": {
+            "title": "Picture",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "frameAt",
+          "picture"
+        ],
+        "title": "ReferenceShotOut",
+        "type": "object"
+      },
       "ReferenceTagsIn": {
         "additionalProperties": false,
         "description": "整份替换这条参考视频在所有维度上的标签。",
@@ -10341,7 +10383,7 @@
       },
       "ReferenceVideoItemOut": {
         "additionalProperties": false,
-        "description": "列表里的一条参考视频；不带拆解正文，正文在详情里。",
+        "description": "列表里的一条参考视频；不带拆解正文，正文在详情里。\n\n``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。",
         "properties": {
           "breakdownStatus": {
             "enum": [
@@ -10384,6 +10426,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceShotOut"
+            },
+            "title": "Shots",
+            "type": "array"
           },
           "tagError": {
             "anyOf": [
@@ -10462,6 +10511,7 @@
           "tagError",
           "breakdownStatus",
           "errorCode",
+          "shots",
           "version",
           "canEdit",
           "createdAt",
@@ -10526,6 +10576,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceShotOut"
+            },
+            "title": "Shots",
+            "type": "array"
           },
           "tagError": {
             "anyOf": [
@@ -10614,6 +10671,7 @@
           "tagError",
           "breakdownStatus",
           "errorCode",
+          "shots",
           "version",
           "canEdit",
           "createdAt",
