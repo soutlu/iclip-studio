@@ -5,7 +5,9 @@ import {
   CAPTIONS_FILE,
   createFinalCut,
   htmlOf,
+  isMarkedPlayer,
   mainSavedWith,
+  markPlayer,
   previewCaption,
   previewPlayer,
   readyPlayer,
@@ -249,10 +251,13 @@ test('画布原地改字与字幕交互：双击元素文字回车写值/Esc 放
     page,
     (html) => savedItem(html, '测试可填项')?.values['text'] === '画面上改的字',
   )
+  await markPlayer(editor)
   await itemInput.fill('画面上改的字')
   await page.keyboard.press('Enter')
   await renamed
   await expect(itemInput).toHaveCount(0)
+  // 改可填项会换一份新预览，换之前量到的是即将拆掉的旧播放器
+  await expect.poll(() => isMarkedPlayer(editor)).toBe(false)
 
   const freshText = await canvasSpot(layer, previewPlayer(editor), `${CARD} [data-var-text="text"]`)
   await page.mouse.dblclick(freshText.x, freshText.y)
