@@ -143,7 +143,8 @@ export const useFilmDraft = (
       const conflicts: FilmConflict[] = []
       for (const [target, edit] of book.edits) {
         const theirs = values.get(target)
-        if (theirs !== undefined && sameValue(theirs, edit.value)) book.edits.delete(target)
+        const settled = sameValue(edit.value, edit.base) || sameValue(theirs, edit.value)
+        if (theirs !== undefined && settled) book.edits.delete(target)
         else if (theirs === undefined || !sameValue(theirs, edit.base))
           conflicts.push({ label: edit.label, target, theirs })
       }
@@ -243,7 +244,8 @@ export const useFilmDraft = (
         return
       }
       const value = mapText(shown, (text) => toDraftText(text, group))
-      if (sameValue(base, value)) book.edits.delete(target)
+      // 在途的保存可能正带着这一段：改回原样也要留着，等它返回后再存一次
+      if (book.inFlight === null && sameValue(base, value)) book.edits.delete(target)
       else book.edits.set(target, { base, label, value })
       publish()
       clearTimer()

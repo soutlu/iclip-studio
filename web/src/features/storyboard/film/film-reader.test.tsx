@@ -253,6 +253,34 @@ describe('FilmReader · 制作页完整流程', () => {
     await waitFor(() => expect(api2.edits.at(-1)).toMatchObject({ filmVersion: 4 }))
   })
 
+  it('保存还没返回就改回原样：返回后接着存上原来的字', async () => {
+    const edits: FilmTextEditsIn[] = []
+    let release = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const { script } = await renderFilm()
+    const shot3 = box(script, '镜头 3的描述')
+    const original = shot3.textContent
+    server.use(
+      http.patch('*/api/conversations/:id/film/text', async ({ request }) => {
+        edits.push((await request.clone().json()) as FilmTextEditsIn)
+        await gate
+      }),
+    )
+
+    pasteTextIntoComposer(shot3, '写错了')
+    await waitFor(() => expect(edits).toHaveLength(1))
+    act(() => shot3.focus())
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(shot3).toHaveTextContent(original)
+    act(() => release())
+
+    await waitFor(() => expect(edits).toHaveLength(2))
+    expect(await screen.findByText('已保存')).toBeVisible()
+    expect(shot3).toHaveTextContent(original)
+  })
+
   it('视频出片拦截/落盘后提交/样片参数，以及画幅修改落盘与失败回滚', async () => {
     const api = recordApi()
     const incomplete = await renderFilm()
