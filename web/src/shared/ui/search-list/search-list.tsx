@@ -12,6 +12,7 @@ import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/field'
+import { POPUP_ITEM_CLASS } from '@/shared/ui/popup'
 
 export type SearchListOption = {
   id: string
@@ -46,10 +47,6 @@ const useSearchListContext = (): SearchListContextValue => {
   if (context === null) throw new Error('SearchList 的子组件必须放在 SearchListRoot 内')
   return context
 }
-
-/** 列表里一行的样子；不带搜索、又要和它长得一样的列表直接用。选中的行另加 `bg-state-active`。 */
-export const SEARCH_OPTION_CLASS =
-  'flex min-h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body text-on-surface ui-focus ui-focus-row disabled:cursor-not-allowed disabled:text-disabled-text'
 
 type SearchListRootProps = {
   options: readonly SearchListOption[]
@@ -188,7 +185,6 @@ export function SearchListInput({ label, trailingAction, wrapperClassName }: Sea
       aria-expanded
       aria-label={label}
       autoComplete="off"
-      className="text-body"
       disabled={disabled}
       leadingIcon="search"
       onChange={(event) => changeQuery(event.target.value)}
@@ -198,7 +194,7 @@ export function SearchListInput({ label, trailingAction, wrapperClassName }: Sea
       role="combobox"
       trailingAction={trailingAction}
       value={query}
-      wrapperClassName={cn('h-10 shrink-0 rounded-sm px-3', wrapperClassName)}
+      wrapperClassName={cn('shrink-0', wrapperClassName)}
     />
   )
 }
@@ -251,11 +247,7 @@ export function SearchListOptions({
     return (
       <button
         aria-selected={selected}
-        className={cn(
-          SEARCH_OPTION_CLASS,
-          selected && 'bg-state-active',
-          active && 'bg-state-focus',
-        )}
+        className={cn(POPUP_ITEM_CLASS, active && 'bg-state-hover')}
         disabled={disabled}
         id={optionDomId(listId, option.id)}
         key={option.id}
@@ -295,7 +287,7 @@ export function SearchListOptions({
               >
                 <div
                   aria-hidden
-                  className="flex items-center gap-3 px-3 pt-2 pb-1 text-caption text-on-surface-faint"
+                  className="flex items-center gap-3 px-2.5 pt-2 pb-1 text-caption text-on-surface-faint"
                 >
                   <span className="min-w-0 flex-1 truncate">
                     {renderGroupLabel === undefined ? group : renderGroupLabel(group)}

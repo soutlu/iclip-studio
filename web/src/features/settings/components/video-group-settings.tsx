@@ -91,9 +91,7 @@ export function VideoGroupSettings({
                 }
                 value={enhanceModel ?? NO_ENHANCE}
               >
-                <MenuRadioItem className="text-ui" value={NO_ENHANCE}>
-                  不分配
-                </MenuRadioItem>
+                <MenuRadioItem value={NO_ENHANCE}>不分配</MenuRadioItem>
                 {enhanceModels.map((model) => (
                   <ModelItem key={model} model={model} />
                 ))}
@@ -123,7 +121,7 @@ export function VideoGroupSettings({
 
 function ModelItem({ model }: { model: string }) {
   return (
-    <MenuRadioItem className="text-ui" value={model}>
+    <MenuRadioItem value={model}>
       <span className="min-w-0 truncate">{model}</span>
     </MenuRadioItem>
   )

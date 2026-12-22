@@ -1,6 +1,6 @@
-import { cn } from '@/shared/lib/utils'
+import { POPUP_ITEM_CLASS } from '@/shared/ui/popup'
 import { FilterPopup, useFilterBar } from './filter-bar'
-import { FILTER_ROW_CLASS, FilterOptionContent, type FilterOption } from './filter-option'
+import { FilterOptionContent, type FilterOption } from './filter-option'
 
 type SelectFilterProps = {
   id: string
@@ -10,27 +10,17 @@ type SelectFilterProps = {
   value: string | undefined
   onChange: (value: string | undefined) => void
   width: string
-  className?: string | undefined
 }
 
 /**
- * 单选的属性筛选：素净的触发器（没选时写 `noun`，选了写那一项的名字），弹层里每行一个取值。
+ * 单选的属性筛选：触发器没选时写 `noun`，选了写那一项的名字；弹层里每行一个取值。
  * 点另一项换成它，再点选中的那项清空；选完弹层关上，焦点回到触发器。
  */
-export function SelectFilter({
-  id,
-  noun,
-  options,
-  value,
-  onChange,
-  width,
-  className,
-}: SelectFilterProps) {
+export function SelectFilter({ id, noun, options, value, onChange, width }: SelectFilterProps) {
   const label = options.find((option) => option.id === value)?.label ?? noun
 
   return (
     <FilterPopup
-      className={className}
       id={id}
       label={label}
       popupLabel={`选择${noun}`}
@@ -57,7 +47,7 @@ function RadioList({
         return (
           <button
             aria-checked={selected}
-            className={cn(FILTER_ROW_CLASS, selected && 'bg-state-active')}
+            className={POPUP_ITEM_CLASS}
             key={option.id}
             onClick={() => {
               close()

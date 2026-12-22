@@ -113,7 +113,7 @@ export function SmartMixSection({
               value={mix.role}
             >
               {AUDIO_ROLES.map(({ role, label, description }) => (
-                <MenuRadioItem className="h-auto py-1.5" key={role} value={role}>
+                <MenuRadioItem key={role} value={role}>
                   <span className="wf-mix-role-option">
                     <span>{label}</span>
                     <span className="wf-mix-role-description">{description}</span>

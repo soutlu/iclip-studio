@@ -138,14 +138,9 @@ function RolePicker({ isSelf, name, user }: { isSelf: boolean; name: string; use
 function RoleItem({ role }: { role: RoleOption }) {
   const descriptionId = useId()
   return (
-    <MenuRadioItem
-      aria-describedby={descriptionId}
-      aria-label={role.label}
-      className="h-auto items-start py-2"
-      value={role.value}
-    >
+    <MenuRadioItem aria-describedby={descriptionId} aria-label={role.label} value={role.value}>
       <span className="min-w-0">
-        <span className="flex items-center gap-2 text-ui font-medium">
+        <span className="flex items-center gap-2 font-medium">
           <RoleDot role={role} />
           {role.label}
         </span>
@@ -196,7 +191,7 @@ function GroupPicker({
           <>
             <MenuSeparator />
             {/* 优先在标点处折行，避免拆分「请切换」；配置组名称过长时仍允许词内断行 */}
-            <p className="px-2 py-1.5 text-label break-words break-keep text-warning">
+            <p className="px-2.5 py-1.5 text-label break-words break-keep text-warning">
               原配置组「{shown}」已失效；请切换
             </p>
           </>
@@ -219,7 +214,7 @@ function GroupPicker({
         { label: '默认组', value: DEFAULT_GROUP },
         ...groups.map((group) => ({ label: group, value: group })),
       ].map((option) => (
-        <MenuRadioItem className="text-ui" key={option.value} value={option.value}>
+        <MenuRadioItem key={option.value} value={option.value}>
           <span className="min-w-0 truncate">{option.label}</span>
         </MenuRadioItem>
       ))}

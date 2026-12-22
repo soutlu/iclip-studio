@@ -41,6 +41,23 @@
   background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
 }
 
+/* 搜索框（Input 的 leadingIcon="search"）：在输入槽上换成平的浅灰底，深色也不加细线；聚焦时不加深，换成页面底色加一圈细描边。
+   悬停在这里画而不挂 ui-state，聚焦时才压得住它 */
+.field-well.field-search {
+  background-color: var(--color-state-active);
+  box-shadow: none;
+}
+
+.field-search:hover {
+  background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+}
+
+.field-search:has(:where(input):focus) {
+  background-color: var(--color-background);
+  background-image: none;
+  box-shadow: inset 0 0 0 1px var(--color-border-hover);
+}
+
 /* 不可用（含槽里的文字框不可用）：透明底加发丝细线，和能改的凹槽分开；悬停、按下也不叠色 */
 .field-well:is(:disabled, [aria-disabled='true']),
 .field-well:has(:where(input, textarea):disabled) {

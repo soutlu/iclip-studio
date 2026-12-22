@@ -37,7 +37,7 @@ export function PersonFilter({ people, value, onChange, nameOf }: PersonFilterPr
         >
           {options.map((option) => (
             <MenuRadioItem
-              className="whitespace-nowrap data-[state=checked]:font-semibold"
+              className="whitespace-nowrap"
               key={option.userName}
               value={option.userName}
             >

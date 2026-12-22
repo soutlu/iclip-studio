@@ -205,13 +205,12 @@
 /* 筛选小块：没选时是素净的「名词 ⌄」，选了以后垫浅底、写选中值，右边一个 × */
 .wf-select-chip {
   display: inline-flex;
-  height: 26px;
+  height: var(--control-height-compact);
   flex: none;
   align-items: center;
-  border-radius: var(--radius-sm);
-  color: var(--color-on-surface-muted);
+  border-radius: var(--radius-control);
+  color: var(--color-on-surface-variant);
   font-size: var(--text-label);
-  font-weight: 500;
   white-space: nowrap;
   transition:
     background-color var(--dur-s) var(--ease),
@@ -227,7 +226,7 @@
 .wf-select-chip.is-picked {
   background-color: var(--wf-fill-selected);
   color: var(--color-on-surface);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .wf-select-chip-main {
@@ -269,6 +268,7 @@
 
 .wf-select-chip-menu {
   min-width: 140px;
+  padding: 6px;
 }
 
 .wf-select-chip-options {
@@ -278,21 +278,6 @@
 
 .wf-select-chip-options.is-two-columns {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.wf-select-chip-option {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  color: var(--color-on-surface);
-  font-size: var(--text-label);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.wf-select-chip-option[aria-checked='true'] {
-  background-color: var(--wf-fill-selected);
-  font-weight: 600;
 }
 
 /* 页签底部贴着的条（迷你试听条、镜头的选区汇总栏）：浅灰圆角底条，占自己的一行、不盖住列表 */

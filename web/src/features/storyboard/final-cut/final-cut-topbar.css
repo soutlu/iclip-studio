@@ -95,7 +95,7 @@
 }
 
 /* 点「导出」后配音没跟上的提醒：一句说明，下面「去重配」 */
-.wf-menu.wf-export-note {
+.wf-export-note {
   display: flex;
   max-width: 280px;
   flex-direction: column;

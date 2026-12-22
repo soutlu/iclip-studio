@@ -87,17 +87,17 @@ export function ItemsTab({
       <div className="wf-tab-head">
         <Input
           aria-label={`搜索${label}`}
-          leadingIcon="final-cut-search"
+          leadingIcon="search"
           onChange={(event) => onFilterChange({ ...filter, query: event.currentTarget.value })}
           placeholder="搜索"
           type="search"
           value={filter.query}
-          wrapperClassName="wf-field wf-search"
         />
         <div className="wf-item-filters">
           <ChipGroup
             aria-label={`${label}分类`}
             className="wf-filters"
+            size="compact"
             onValueChange={(value) => {
               if (value !== '') onFilterChange({ ...filter, chip: value })
             }}
@@ -105,7 +105,7 @@ export function ItemsTab({
             value={chip?.value ?? ''}
           >
             {chips.map((item) => (
-              <FilterChip className="wf-filter" key={item.value} value={item.value}>
+              <FilterChip key={item.value} value={item.value}>
                 {item.label}
               </FilterChip>
             ))}

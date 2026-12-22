@@ -19,11 +19,6 @@
       "count": 1
     }
   },
-  "src/features/settings/components/users-toolbar.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/features/storyboard/editing/timeline.tsx": {
     "no-restricted-syntax": {
       "count": 1
@@ -41,11 +36,6 @@
   },
   "src/features/storyboard/video-editor/duration-slider.tsx": {
     "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/workspace/components/file-tree-view.tsx": {
-    "no-restricted-syntax": {
       "count": 1
     }
   }

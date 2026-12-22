@@ -1,5 +1,4 @@
 export {
-  SEARCH_OPTION_CLASS,
   SearchListInput,
   SearchListOptionContent,
   SearchListOptions,

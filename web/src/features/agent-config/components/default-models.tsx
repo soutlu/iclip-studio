@@ -69,7 +69,7 @@ export function DefaultModels({
                 </MenuTrigger>
                 <MenuSurface align="end" className="max-w-80 min-w-60">
                   {options.length === 0 ? (
-                    <p className="px-2 py-1.5 text-label text-on-surface-faint">
+                    <p className="px-2.5 py-1.5 text-label text-on-surface-faint">
                       暂无启用的{kind}模型
                     </p>
                   ) : (

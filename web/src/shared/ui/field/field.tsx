@@ -14,7 +14,7 @@ const NESTED_INPUT_CLASS =
 /** `regular` 高 44px；`compact` 高 28px，圆角、内边距、字号与 `Button` 的 `compact` 一致。 */
 type InputSize = 'regular' | 'compact'
 
-const INPUT_SIZE: Record<InputSize, { box: string; text: string; icon: 'lg' | 'xs' }> = {
+const INPUT_SIZE: Record<InputSize, { box: string; text: string; icon: 'lg' | 'md' | 'xs' }> = {
   regular: { box: 'h-(--control-height-xl) rounded-lg px-3.5', icon: 'lg', text: 'text-body' },
   compact: {
     box: 'h-(--control-height-compact) rounded-sm px-2.5',
@@ -23,7 +23,20 @@ const INPUT_SIZE: Record<InputSize, { box: string; text: string; icon: 'lg' | 'x
   },
 }
 
+const SEARCH_WELL =
+  'field-well field-search w-full cursor-text transition-[background-color,box-shadow] ui-motion-s'
+/** 搜索框比表单输入框矮一档；`compact` 与输入框相同。 */
+const SEARCH_SIZE: typeof INPUT_SIZE = {
+  ...INPUT_SIZE,
+  regular: {
+    box: 'h-(--control-height-md) rounded-control px-2.5',
+    icon: 'md',
+    text: 'text-ui',
+  },
+}
+
 type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
+  /** `search` 就是搜索框：平底、高 36px，点哪里都落到输入框上；其余图标是带图标的表单输入框。 */
   leadingIcon?: IconName
   /** 图标与文字之间的内容，如已选中的几个小标签。 */
   leading?: ReactNode
@@ -42,7 +55,8 @@ export function Input({
   ...props
 }: InputProps) {
   const wrapped = Boolean(leadingIcon || leading || trailingAction)
-  const { box, icon, text } = INPUT_SIZE[size]
+  const search = leadingIcon === 'search'
+  const { box, icon, text } = (search ? SEARCH_SIZE : INPUT_SIZE)[size]
   const field = (
     <input
       className={cn(
@@ -57,10 +71,18 @@ export function Input({
 
   if (!wrapped) return field
 
+  const Wrapper = search ? 'label' : 'span'
   return (
-    <span className={cn(FIELD_WELL, box, 'inline-flex items-center gap-2', wrapperClassName)}>
+    <Wrapper
+      className={cn(
+        search ? SEARCH_WELL : FIELD_WELL,
+        box,
+        'inline-flex items-center gap-2',
+        wrapperClassName,
+      )}
+    >
       <Icon
-        className="shrink-0 text-on-surface-variant"
+        className={cn('shrink-0', search ? 'text-on-surface-faint' : 'text-on-surface-variant')}
         decorative
         name={leadingIcon ?? 'search'}
         size={icon}
@@ -68,7 +90,7 @@ export function Input({
       {leading}
       {field}
       {trailingAction}
-    </span>
+    </Wrapper>
   )
 }
 

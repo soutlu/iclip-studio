@@ -12,17 +12,15 @@ type LibraryTagFiltersProps = {
   index: TagIndex
   value: readonly string[]
   onChange: (tags: string[]) => void
-  className: string
 }
 
-export function LibraryTagFilters({ index, value, onChange, className }: LibraryTagFiltersProps) {
+export function LibraryTagFilters({ index, value, onChange }: LibraryTagFiltersProps) {
   return index.dimensions.map((dimension) => {
     if (dimension.children.length === 0) return null
     const options = tagOptionsOf(dimension)
     const nested = options.some((option) => option.group)
     return (
       <MultiPickerFilter
-        className={className}
         icon="tag"
         id={`tag-${dimension.id}`}
         key={dimension.id}

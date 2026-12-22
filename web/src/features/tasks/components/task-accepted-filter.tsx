@@ -2,17 +2,15 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Icon } from '@/shared/icons'
 import { formatLocalDate, parseLocalDate } from '@/shared/lib/date-range'
 import { useBusinessToday } from '@/shared/lib/date-time'
-import { cn } from '@/shared/lib/utils'
 import { RangeCalendar } from '@/shared/ui/date-range-picker'
 import { FilterOptionContent, FilterPopup, useFilterBar } from '@/shared/ui/filter-bar'
-import { SEARCH_OPTION_CLASS } from '@/shared/ui/search-list'
+import { POPUP_ITEM_CLASS } from '@/shared/ui/popup'
 import { shortDate } from '../task-dates'
 import { acceptedDatesOf, TASK_ACCEPTED_DAYS, type TaskAccepted } from '../tasks.api'
 
 type TaskAcceptedFilterProps = {
   value: TaskAccepted | null
   onChange: (value: TaskAccepted | null) => void
-  className?: string
 }
 
 /** `12/09 – 12/20`，同一天只写一次。 */
@@ -22,14 +20,13 @@ const datesLabel = ({ from, to }: { from: string; to: string }): string =>
 const daysLabel = (days: number): string => `近 ${days} 天`
 
 /** 按验收日筛的下拉，单选：点一项立即生效并关上，再点选中的那项清空。 */
-export function TaskAcceptedFilter({ className, onChange, value }: TaskAcceptedFilterProps) {
+export function TaskAcceptedFilter({ onChange, value }: TaskAcceptedFilterProps) {
   const label =
     value === null
       ? '验收时间'
       : `验收时间 · ${'days' in value ? daysLabel(value.days) : datesLabel(value)}`
   return (
     <FilterPopup
-      className={className}
       id="accepted"
       label={label}
       popupLabel="按验收时间筛选"
@@ -41,7 +38,7 @@ export function TaskAcceptedFilter({ className, onChange, value }: TaskAcceptedF
   )
 }
 
-function AcceptedPicker({ onChange, value }: Omit<TaskAcceptedFilterProps, 'className'>) {
+function AcceptedPicker({ onChange, value }: TaskAcceptedFilterProps) {
   const { close } = useFilterBar()
   const today = useBusinessToday()
   const [picking, setPicking] = useState(false)
@@ -74,7 +71,7 @@ function AcceptedPicker({ onChange, value }: Omit<TaskAcceptedFilterProps, 'clas
           />
         )
       })}
-      <div aria-hidden className="mx-3 my-1.5 h-px bg-hairline" />
+      <div aria-hidden className="mx-2.5 my-1 h-px bg-hairline" />
       <AcceptedOption
         entry={dates !== null}
         label="自定义日期"
@@ -102,7 +99,7 @@ function AcceptedOption({
   return (
     <button
       aria-checked={selected}
-      className={cn(SEARCH_OPTION_CLASS, selected && 'bg-state-active')}
+      className={POPUP_ITEM_CLASS}
       onClick={onSelect}
       role="radio"
       tabIndex={entry ? 0 : -1}

@@ -72,7 +72,6 @@ export function StyleImagePanel({
       <Input
         aria-label="款号"
         autoComplete="off"
-        className="text-body"
         enterKeyHint="search"
         leadingIcon="search"
         onChange={(event) => remember({ draft: event.target.value })}
@@ -98,7 +97,7 @@ export function StyleImagePanel({
           )
         }
         value={draft}
-        wrapperClassName="h-10 shrink-0 rounded-sm px-3"
+        wrapperClassName="shrink-0"
       />
       {colors.length < 2 || shownColor === undefined ? null : (
         <StyleColorSwatches

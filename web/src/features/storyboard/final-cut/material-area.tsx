@@ -83,8 +83,6 @@ export function MaterialArea({
         <div className="wf-materials-top">
           <ChipGroup
             aria-label="素材筛选"
-            // 「镜头」页签里的分段在槽内圈加一道细线，与工作台顶栏的分段一致
-            className="inset-ring inset-ring-panel-line"
             onValueChange={(value) => {
               const next = FILTERS.find((each) => each.value === value)
               if (next !== undefined) onFilter(next.value)

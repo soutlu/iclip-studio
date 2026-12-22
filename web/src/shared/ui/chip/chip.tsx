@@ -4,8 +4,12 @@ import { createContext, use, type ComponentPropsWithRef, type ReactNode } from '
 import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { SEGMENTED_ITEM, SEGMENTED_TRACK } from '@/shared/ui/segmented'
+import { FILTER_BUTTON_CLASS } from './filter-button'
 
-/** 分段的尺寸：`regular` 槽高 30px；`compact` 槽高 26px，供在紧凑的标题行、设置行里排。只对 `segmented` 生效。 */
+/**
+ * 尺寸：`regular` 高 34px，`compact` 供紧凑的标题行、设置行用，分段槽高 26px、筛选小块高 28px。
+ * 只对 `segmented` 和 `chip` 生效。
+ */
 type ChipSize = 'regular' | 'compact'
 
 // 尺寸只在 ChipGroup 上指定，里面的 FilterChip 经 Context 继承
@@ -14,9 +18,12 @@ const ChipSizeContext = createContext<ChipSize>('regular')
 const groupVariants = cva('', {
   variants: {
     variant: {
-      chip: 'flex flex-wrap items-center gap-2',
+      chip: 'flex flex-wrap items-center gap-1',
       // 默认各项等宽；按内容宽排的地方另给 auto-cols-auto
-      segmented: ['grid h-7.5 shrink-0 auto-cols-fr grid-flow-col gap-0.5 p-0.5', SEGMENTED_TRACK],
+      segmented: [
+        'grid h-(--control-height-sm) shrink-0 auto-cols-fr grid-flow-col gap-0.5 p-0.5',
+        SEGMENTED_TRACK,
+      ],
       option: 'flex flex-wrap items-center gap-1.5',
       swatch: 'flex flex-wrap items-center gap-1',
     },
@@ -26,7 +33,7 @@ const groupVariants = cva('', {
     {
       variant: 'segmented',
       size: 'compact',
-      class: 'h-6.5 gap-0 rounded-[calc(var(--radius-xs)+2px)]',
+      class: 'h-6.5 gap-0 [--segment-track-radius:var(--radius-sm)]',
     },
   ],
   defaultVariants: { variant: 'chip', size: 'regular' },
@@ -37,10 +44,14 @@ const itemVariants = cva(
   {
     variants: {
       variant: {
-        chip: 'hit-48 h-(--control-height-sm) gap-1.5 rounded-full border border-chip-border bg-chip-bg px-3.5 font-medium data-[state=on]:border-transparent data-[state=on]:bg-state-active data-[state=on]:text-on-surface',
+        chip: [
+          'hit-48',
+          FILTER_BUTTON_CLASS,
+          'data-[state=on]:bg-state-active data-[state=on]:font-medium data-[state=on]:text-on-surface',
+        ],
         // 悬停只加深文字：撤掉 ui-state 的叠层色。hit-48 的热区伸出格子，放进会横向滚动的地方时要在那里裁掉
         segmented: [
-          'hit-48 h-full min-w-0 justify-center gap-1.5 ui-focus-row px-2.5 whitespace-nowrap [--color-state-hover:transparent] [--color-state-pressed:transparent]',
+          'hit-48 h-full min-w-0 justify-center gap-1.5 ui-focus-row px-3 whitespace-nowrap [--color-state-hover:transparent] [--color-state-pressed:transparent]',
           SEGMENTED_ITEM,
         ],
         // 表单里的选项小块：没选浅灰底，选中 ink 底；选中后是实心块，焦点环离开一道缝
@@ -52,14 +63,17 @@ const itemVariants = cva(
       },
       size: { regular: '', compact: '' },
     },
-    compoundVariants: [{ variant: 'segmented', size: 'compact', class: 'gap-0.5 rounded-xs px-2' }],
+    compoundVariants: [
+      { variant: 'segmented', size: 'compact', class: 'gap-0.5 px-2 text-label' },
+      { variant: 'chip', size: 'compact', class: 'h-(--control-height-compact) text-label' },
+    ],
     defaultVariants: { variant: 'chip', size: 'regular' },
   },
 )
 
 // 多行分段：一个槽里按列数折行，行高等于单行时的格高
 const ROWS_CLASS: Record<ChipSize, string> = {
-  regular: 'h-auto grid-flow-row auto-rows-[--spacing(6.5)]',
+  regular: 'h-auto grid-flow-row auto-rows-[--spacing(7.5)]',
   compact: 'h-auto grid-flow-row auto-rows-[--spacing(5.5)]',
 }
 

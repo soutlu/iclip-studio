@@ -67,7 +67,7 @@ export function CreateMenu({ entries, creating, onCreate }: CreateMenuProps) {
         {entries.map((entry) => (
           <MenuItem
             aria-label={`新建 ${entry.label}`}
-            className="h-9.5 rounded-control pr-2.5 pl-1.5 text-label font-semibold"
+            className="pl-1.5"
             key={entry.type}
             onSelect={() => onCreate(entry)}
             trailing={<span className="text-caption font-medium text-on-surface-faint">新建</span>}
