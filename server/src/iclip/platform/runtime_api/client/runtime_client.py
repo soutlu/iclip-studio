@@ -241,6 +241,20 @@ class RuntimeClient:
         response = await self._call("GET", f"/v1/sessions/{session_id}/status")
         return _parse(response, RunStatusOut.model_validate_json)
 
+    async def turns_page(
+        self,
+        session_id: uuid.UUID,
+        *,
+        agent: str,
+        before: int | None,
+        limit: int,
+    ) -> bytes:
+        params: dict[str, str | int] = {"agent": agent, "limit": limit}
+        if before is not None:
+            params["before"] = before
+        response = await self._call("GET", f"/v1/sessions/{session_id}/turns", params=params)
+        return response.content
+
     async def transcript_page(
         self,
         session_id: uuid.UUID,

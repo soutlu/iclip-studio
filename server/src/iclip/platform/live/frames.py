@@ -10,11 +10,18 @@ from iclip.platform.runtime_api.live.frames import (
     FsChanged,
     Ping,
     Pong,
+    ResponseFrame,
     SessionWorkChanged,
     TranscriptOpsFrame,
     TranscriptResetFrame,
 )
-from iclip.platform.runtime_api.transcript.wire import Envelope, Subscribe, Unsubscribe
+from iclip.platform.runtime_api.transcript.wire import (
+    Envelope,
+    Subscribe,
+    TurnsSubscribe,
+    TurnsUnsubscribe,
+    Unsubscribe,
+)
 
 
 class ServerHelloCapabilities(Envelope):
@@ -99,12 +106,16 @@ ServerFrame = Annotated[
     | SessionDeleted
     | FsChanged
     | Ack
+    | ResponseFrame
     | Ping,
     Field(discriminator="type"),
 ]
 
 
-ClientFrame = Annotated[Subscribe | Unsubscribe | Pong, Field(discriminator="type")]
+ClientFrame = Annotated[
+    TurnsSubscribe | TurnsUnsubscribe | Subscribe | Unsubscribe | Pong,
+    Field(discriminator="type"),
+]
 
 
 __all__ = [

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
 import { PERMISSION } from '@/shared/auth'
-import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
+import { ConversationClientProvider } from '@/shared/conversation/conversation-client-provider'
 import {
   ArtifactRegistry,
   WorkbenchOpenRequestProvider,
@@ -34,13 +34,13 @@ const renderAt = async (initialPath: string) => {
   await router.load()
   renderWithTooltip(
     <QueryClientProvider client={queryClient}>
-      <TranscriptProvider createSocket={() => new FakeSocket() as unknown as WebSocket}>
+      <ConversationClientProvider createSocket={() => new FakeSocket() as unknown as WebSocket}>
         <WorkbenchRegistryProvider registry={new ArtifactRegistry()}>
           <WorkbenchOpenRequestProvider>
             <RouterProvider router={router} />
           </WorkbenchOpenRequestProvider>
         </WorkbenchRegistryProvider>
-      </TranscriptProvider>
+      </ConversationClientProvider>
     </QueryClientProvider>,
   )
   return { router, user: userEvent.setup({ delay: null }) }

@@ -1,12 +1,8 @@
+import type { Item, Step, ToolCall, Turn } from '@soutlu/cue-sdk'
 import type { IconName } from '@/shared/icons'
-import type {
-  ToolCallFrame,
-  TranscriptInteraction,
-  TranscriptStep,
-  TranscriptTurn,
-} from '@/shared/transcript/vendor'
 import { promptText } from '../conversations.api'
 import { toolCard, toolOutcome, type ToolOutcome } from './tool-display'
+import { openerOf } from './turn-items'
 
 export type RunCall = {
   id: string
@@ -16,22 +12,27 @@ export type RunCall = {
   outcome: ToolOutcome
 }
 
+type RunState = 'running' | 'failed' | 'ended'
+
 export type RunStep = {
   id: string
   icon: IconName
   label: string
   calls: readonly RunCall[]
-  state: TranscriptStep['state']
+  state: RunState
   durationMs?: number
 }
 
 export type RunTurn = {
   turnId: string
   prompt: string
-  state: TranscriptTurn['state']
+  state: RunState
   durationMs?: number
   steps: readonly RunStep[]
 }
+
+const stateOf = (outcome: Step['outcome']): RunState =>
+  outcome === undefined ? 'running' : outcome === 'failed' ? 'failed' : 'ended'
 
 const spanMs = (startedAt: string | undefined, endedAt: string | undefined) => {
   if (startedAt === undefined || endedAt === undefined) return undefined
@@ -42,31 +43,21 @@ const spanMs = (startedAt: string | undefined, endedAt: string | undefined) => {
 const withDuration = <T extends object>(value: T, durationMs: number | undefined) =>
   durationMs === undefined ? value : { ...value, durationMs }
 
-const runCall = (
-  frame: ToolCallFrame,
-  interactions: ReadonlyMap<string, TranscriptInteraction>,
-): RunCall => {
-  const card = toolCard(frame.display, frame.view)
-  const call: RunCall = {
-    icon: card.icon,
-    id: frame.toolCallId,
-    label: card.label,
-    outcome: toolOutcome(frame, interactions),
+const runCall = (call: ToolCall): RunCall => {
+  const { detail, icon, label } = toolCard(call.display, call.view)
+  return {
+    icon,
+    id: call.tool_call_id,
+    label,
+    outcome: toolOutcome(call),
+    ...(detail === undefined ? {} : { detail }),
   }
-  return card.detail === undefined ? call : { ...call, detail: card.detail }
 }
 
-const runStep = (
-  step: TranscriptStep,
-  interactions: ReadonlyMap<string, TranscriptInteraction>,
-): RunStep | undefined => {
-  const calls = step.frames
-    .filter((frame): frame is ToolCallFrame => frame.kind === 'tool')
-    .map((frame) => runCall(frame, interactions))
-  const replied = step.frames.some(
-    (frame) => frame.kind === 'text' && frame.role === 'assistant' && frame.text.trim() !== '',
-  )
-  const thought = step.frames.some((frame) => frame.kind === 'thinking' && frame.text.trim() !== '')
+const runStep = (step: Step, items: readonly Item[]): RunStep | undefined => {
+  const calls = items.filter((item) => item.type === 'tool_call').map(runCall)
+  const says = (type: 'assistant_message' | 'reasoning') =>
+    items.some((item) => item.type === type && item.text.trim() !== '')
   const [first] = calls
   const head =
     first !== undefined
@@ -74,30 +65,33 @@ const runStep = (
           icon: first.icon,
           label: calls.length === 1 ? first.label : `${first.label} 等 ${calls.length} 项`,
         }
-      : replied
+      : says('assistant_message')
         ? { icon: 'message' as const, label: '回复' }
-        : thought
+        : says('reasoning')
           ? { icon: 'thinking' as const, label: '思考' }
           : undefined
   if (head === undefined) return undefined
   return withDuration(
-    { ...head, calls, id: step.stepId, state: step.state },
-    spanMs(step.startedAt, step.endedAt),
+    { ...head, calls, id: String(step.index), state: stateOf(step.outcome) },
+    spanMs(step.started_at, step.ended_at),
   )
 }
 
-export const runTurns = (
-  turns: readonly TranscriptTurn[],
-  interactions: ReadonlyMap<string, TranscriptInteraction>,
-): RunTurn[] =>
+export const runTurns = (turns: readonly Turn[]): RunTurn[] =>
   turns.map((turn) =>
     withDuration(
       {
-        prompt: promptText(turn.content),
-        state: turn.state,
-        steps: turn.steps.flatMap((step) => runStep(step, interactions) ?? []),
-        turnId: turn.turnId,
+        prompt: promptText(openerOf(turn)?.content ?? []),
+        state: stateOf(turn.outcome),
+        steps: turn.steps.flatMap(
+          (step) =>
+            runStep(
+              step,
+              turn.items.filter((item) => item.step_index === step.index),
+            ) ?? [],
+        ),
+        turnId: turn.turn_id,
       },
-      spanMs(turn.startedAt, turn.endedAt),
+      spanMs(turn.started_at, turn.ended_at),
     ),
   )

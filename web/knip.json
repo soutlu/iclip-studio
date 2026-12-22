@@ -12,7 +12,6 @@
   "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs", "vite/**/*.ts"],
   "ignore": [
     "src/shared/api/generated/**",
-    "src/shared/transcript/vendor/**",
     "src/features/storyboard/final-cut/vendor/hyperframes-studio/**"
   ],
   "ignoreDependencies": ["tw-animate-css", "tailwindcss", "lint-staged", "misans"],

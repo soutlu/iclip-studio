@@ -9,6 +9,7 @@
 
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "moduleDetection": "force",
     "esModuleInterop": true,
@@ -30,14 +31,8 @@
     }
   },
   "include": ["src"],
-  // vendor 目录各有一份放宽的 tsconfig（见 tsconfig.vendor.json、tsconfig.vendor-hyperframes.json）。
-  // 引用它们而不是把源码收进来：引用之后这里看到的是它们出的 .d.ts，宽松项不会漏进本仓自己的代码。
-  "exclude": [
-    "src/shared/transcript/vendor",
-    "src/features/storyboard/final-cut/vendor/hyperframes-studio"
-  ],
-  "references": [
-    { "path": "./tsconfig.vendor.json" },
-    { "path": "./tsconfig.vendor-hyperframes.json" }
-  ]
+  // vendor 目录有一份放宽的 tsconfig（见 tsconfig.vendor-hyperframes.json）。
+  // 引用它而不是把源码收进来：引用之后这里看到的是它出的 .d.ts，宽松项不会漏进本仓自己的代码。
+  "exclude": ["src/features/storyboard/final-cut/vendor/hyperframes-studio"],
+  "references": [{ "path": "./tsconfig.vendor-hyperframes.json" }]
 }

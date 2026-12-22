@@ -51,8 +51,19 @@ export interface ApiFetchResult<T> {
   response: Response
 }
 
-const readApiError = async (response: Response, fallbackMessage: string) => {
-  const responseText = await response.text().catch(() => '')
+const notifyRefused = (status: number) => {
+  if (status === 401) onUnauthorized?.()
+  if (status === 403) onForbidden?.()
+}
+
+/** 发请求并原样返回答复；答 401、403 时先通知会话处理。给自己处理答复的 SDK 用。 */
+export const sendRequest = async (url: string, init: RequestInit): Promise<Response> => {
+  const response = await fetch(url, { credentials: 'same-origin', ...init })
+  notifyRefused(response.status)
+  return response
+}
+
+export const apiErrorOf = (status: number, responseText: string, fallbackMessage: string) => {
   let body: unknown
   try {
     body = JSON.parse(responseText) as unknown
@@ -62,11 +73,9 @@ const readApiError = async (response: Response, fallbackMessage: string) => {
   const detail =
     typeof body === 'object' && body !== null ? (body as { detail?: unknown }).detail : undefined
   const message = typeof detail === 'string' ? detail.trim() : ''
-  return new ApiError(
-    response.status,
-    message ? `${fallbackMessage}：${message}` : fallbackMessage,
-    { body },
-  )
+  return new ApiError(status, message ? `${fallbackMessage}：${message}` : fallbackMessage, {
+    body,
+  })
 }
 
 export const NETWORK_FAILURE = '网络连接失败，请检查网络后重试'
@@ -78,6 +87,9 @@ const isAbortError = (error: unknown): boolean =>
 
 const asClientFailure = (error: unknown, message: string): unknown =>
   isAbortError(error) ? error : new ApiError(0, message, { cause: error })
+
+export const networkErrorOf = (error: unknown, fallbackMessage: string): unknown =>
+  asClientFailure(error, `${fallbackMessage}：${NETWORK_FAILURE}`)
 
 export const apiFetchWithResponse = async <T>(
   path: string,
@@ -112,26 +124,19 @@ export const apiFetchWithResponse = async <T>(
   try {
     response = await fetch(`${API_BASE_PATH}${path}`, requestInit)
   } catch (error) {
-    throw asClientFailure(error, `${fallbackErrorMessage}：${NETWORK_FAILURE}`)
+    throw networkErrorOf(error, fallbackErrorMessage)
   }
 
   if (!response.ok) {
-    if (response.status === 401 && !skipUnauthorizedHandler) {
-      onUnauthorized?.()
-    }
-
-    if (response.status === 403) {
-      onForbidden?.()
-    }
-
-    throw await readApiError(response, fallbackErrorMessage)
+    if (response.status !== 401 || !skipUnauthorizedHandler) notifyRefused(response.status)
+    throw apiErrorOf(response.status, await response.text().catch(() => ''), fallbackErrorMessage)
   }
 
   let responseText: string
   try {
     responseText = await response.text()
   } catch (error) {
-    throw asClientFailure(error, `${fallbackErrorMessage}：${NETWORK_FAILURE}`)
+    throw networkErrorOf(error, fallbackErrorMessage)
   }
   let payload: unknown
   try {

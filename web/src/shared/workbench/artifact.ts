@@ -8,17 +8,13 @@ export interface FileArtifactSource {
   version: number
 }
 
-export interface FrameAgentRef {
-  agentId: string
-}
-
 export interface FrameArtifactSource {
   kind: 'frame'
   toolCallId: string
   view: string
   metadata: unknown
   display?: unknown
-  agentRefs?: readonly FrameAgentRef[]
+  agentId?: string
 }
 
 export interface WorkspaceArtifactSource {
@@ -103,7 +99,7 @@ export interface WorkbenchFrame {
   view: string
   metadata?: unknown
   display?: unknown
-  agentRefs?: readonly FrameAgentRef[]
+  agentId?: string
 }
 
 export const fileArtifactId = (path: string) => `file:${path}`

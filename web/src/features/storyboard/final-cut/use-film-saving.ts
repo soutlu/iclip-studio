@@ -1,6 +1,6 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessageOf, isConflict } from '@/shared/api/client'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
 import { BEATS_DIR } from './beat-file'
 import { PROJECT_MAIN } from './composition/film'
 import { storedFilesOf, unsaved } from './film-files'
@@ -117,10 +117,10 @@ export function useFilmSaving(
     }
   }, [adoptStored, conversationId, settled, projectRef])
 
-  const connection = use(TranscriptConnectionContext)
+  const updates = use(SessionUpdatesContext)
   useEffect(() => {
-    if (connection === null) return undefined
-    const unwatchFiles = connection.watchFs(
+    if (updates === null) return undefined
+    const unwatchFiles = updates.watchFs(
       conversationId,
       [PROJECT_DIR],
       (changes) => {
@@ -153,7 +153,7 @@ export function useFilmSaving(
       { recursive: true },
     )
     // 断线期间的通知收不到：重连后按打开着的文件变了、别的文件也变了处理
-    const unwatchSessions = connection.watchSessions((update) => {
+    const unwatchSessions = updates.watchSessions((update) => {
       if (update.kind !== 'reconnected') return
       void checkStored()
       setFilesRevision((revision) => revision + 1)
@@ -162,7 +162,7 @@ export function useFilmSaving(
       unwatchFiles()
       unwatchSessions()
     }
-  }, [checkStored, connection, conversationId, projectRef])
+  }, [checkStored, conversationId, projectRef, updates])
 
   useEffect(() => {
     if (film === null || !pending()) return

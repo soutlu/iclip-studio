@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { SessionRow } from '@/shared/transcript/connection'
+import type { SessionRow } from '@/shared/conversation/session-updates'
 import { ConversationRowStore } from './conversation-rows'
 
 const ID = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0001'

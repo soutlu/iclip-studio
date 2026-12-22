@@ -1,3 +1,4 @@
+import type { Turn } from '@soutlu/cue-sdk'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { maxOf } from '@/shared/api/contract-limits'
@@ -6,7 +7,6 @@ import { MEDIA_IMAGE_ACCEPT } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
 import { isEditableTarget } from '@/shared/lib/editable-target'
 import { cn } from '@/shared/lib/utils'
-import type { TranscriptTurn } from '@/shared/transcript/vendor'
 import { Button, IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
@@ -33,15 +33,15 @@ type Draft = { tags: ProblemTag[]; comment: string; good: boolean }
 type Expanded = 'closed' | 'open' | 'comment'
 
 type TurnFeedbackProps = {
-  turn: TranscriptTurn
+  turn: Turn
   onSubmit: (body: FeedbackIn) => Promise<void>
   /** 拿到入口按钮，放进它所在的那一行；展开条渲染在返回内容之后。 */
   children: (entry: ReactNode) => ReactNode
 }
 
 /**
- * 一轮回复的反馈入口与原位展开条。状态只留在当前页面；`triggerPromptId` 变了要回到初始状态，
- * 调用方以它作 key。
+ * 一轮回复的反馈入口与原位展开条。状态只留在当前页面；换成另一条消息的回复时要回到初始状态，
+ * 调用方以消息编号作 key。
  */
 export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
   const failed = turn.error !== undefined

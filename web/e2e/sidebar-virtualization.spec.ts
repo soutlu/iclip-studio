@@ -44,16 +44,16 @@ const expandHistory = async (page: Page, count = SESSION_COUNT) => {
 test('展开千条合集只挂载视口附近的行，滚到底可打开最后一条', async ({ page }) => {
   await prepareHistory(page)
   const pageRequests: string[] = []
-  const transcriptRequests: string[] = []
+  const turnRequests: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
     if (path === paginationPath) pageRequests.push(request.url())
-    if (path.endsWith('/transcript')) transcriptRequests.push(request.url())
+    if (path.endsWith('/turns')) turnRequests.push(request.url())
   })
   await expandHistory(page)
 
   expect(pageRequests).toHaveLength(100)
-  expect(transcriptRequests).toHaveLength(0)
+  expect(turnRequests).toHaveLength(0)
   expect(await scrollTopOf(listOf(page))).toBe(0)
   expect(await sessionRows(page).count()).toBeLessThan(SESSION_COUNT)
   const earlyRow = listOf(page).getByRole('link', { name: sessionTitle(3), exact: true })

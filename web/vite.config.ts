@@ -89,6 +89,10 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(import.meta.dirname, './src'),
       },
     },
-    server: profile.proxyBackend ? { proxy: apiProxy } : {},
+    server: {
+      // SDK 的源码在 web/ 外面，开发服务器默认不提供。
+      fs: { allow: ['.', '../runtime/sdk'] },
+      ...(profile.proxyBackend ? { proxy: apiProxy } : {}),
+    },
   }
 })

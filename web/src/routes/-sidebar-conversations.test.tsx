@@ -17,7 +17,7 @@ import {
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
 import { stubSidebarViewport } from '@/testing/scroll-viewport'
-import { SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
+import { sessionEnvelope } from '@/testing/ws'
 import { SidebarConversations } from './-sidebar-conversations'
 
 beforeEach(stubSidebarViewport)
@@ -369,11 +369,8 @@ describe('SidebarConversations 原位编辑、分页与实时同步', () => {
     await vi.waitFor(() => expect(btn('夏季亚麻系列 (1)')).toBeVisible())
 
     const b0 = listReads.count
-    const h0 = socket.onmessage
     socket.onclose?.()
     await advance()
-    expect(typeof socket.onmessage === 'function' && socket.onmessage !== h0).toBe(true)
-    socket.deliver(SERVER_HELLO)
     await advance()
     await vi.waitFor(() => expect(listReads.count).toBe(b0 + 2))
     vi.useRealTimers()

@@ -1,18 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { use, useEffect } from 'react'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
 import { conversationRowsOf } from './conversation-rows'
 import { taskConversationsQueryKey } from './task-conversations.api'
 
 export const useLiveTaskConversations = (taskId: string, canAudit: boolean): void => {
-  const connection = use(TranscriptConnectionContext)
-  if (connection === null) throw new Error('useLiveTaskConversations 要在 TranscriptProvider 里用')
+  const updates = use(SessionUpdatesContext)
+  if (updates === null)
+    throw new Error('useLiveTaskConversations 要在 ConversationClientProvider 里用')
   const queryClient = useQueryClient()
 
   useEffect(() => {
     const queryKey = taskConversationsQueryKey(taskId, canAudit)
     const rows = conversationRowsOf(queryClient)
-    return connection.watchSessions((update) => {
+    return updates.watchSessions((update) => {
       if (update.kind === 'reconnected') {
         void queryClient.invalidateQueries({ queryKey })
         return
@@ -31,5 +32,5 @@ export const useLiveTaskConversations = (taskId: string, canAudit: boolean): voi
         if (listed === true) void queryClient.invalidateQueries({ queryKey })
       }
     })
-  }, [canAudit, connection, queryClient, taskId])
+  }, [canAudit, queryClient, taskId, updates])
 }

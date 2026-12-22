@@ -278,6 +278,75 @@ def test_subscribe_acks_verbatim_relay_and_idle_row(
     assert row["activity"]["lastTurnReason"] == "completed"
 
 
+def test_turn_subscriptions_follow_visible_conversations_and_match_the_turns_page(
+    ws_agent_app: FastAPI, pg_url: str
+) -> None:
+    def respond(ws: Any, request_id: str) -> dict[str, Any]:
+        while True:
+            frame = until(ws, "response")
+            if frame["request_id"] == request_id:
+                return frame
+
+    def ask(ws: Any, kind: str, request_id: str, session_id: str, *agent_ids: str) -> None:
+        ws.send_json(
+            {
+                "type": kind,
+                "request_id": request_id,
+                "session_id": session_id,
+                "agent_ids": agent_ids or ("main",),
+            }
+        )
+
+    with TestClient(ws_agent_app) as tc:
+        theirs = open_conversation(
+            tc, sign_in_as(tc, pg_url, username="someone", roles=("editor",))
+        )
+        me = sign_in_as(tc, pg_url, username="logan", roles=("editor",))
+        mine = open_conversation(tc, me)
+        with tc.websocket_connect("/ws", headers=me) as ws:
+            assert ws.receive_json()["type"] == "server_hello"
+            for request_id, session_id in (("theirs", theirs), ("malformed", "not-a-uuid")):
+                ask(ws, "subscribe", request_id, session_id)
+                assert respond(ws, request_id) == {
+                    "type": "response",
+                    "request_id": request_id,
+                    "code": 404,
+                    "msg": f"session not found: {session_id}",
+                }
+            ask(ws, "subscribe", "stranger", mine, "run-nobody")
+            assert respond(ws, "stranger")["code"] == 404
+
+            ask(ws, "subscribe", "mine", uuid.UUID(mine).hex)
+            assert respond(ws, "mine")["code"] == 0
+            opened = until(ws, "turns")
+            assert (opened["session_id"], opened["agent_id"], opened["turns"]) == (mine, "main", [])
+
+            sent = tc.post(
+                f"/conversations/{mine}/prompts",
+                json={"prompt_id": "prm_first", "content": [{"type": "text", "text": "走"}]},
+                headers=me,
+            )
+            assert sent.status_code == 200, sent.text
+            ended = until(ws, "turn.ended")
+            settled(tc, mine, headers=me)
+            ask(ws, "unsubscribe", "leave", uuid.UUID(mine).hex)
+            assert respond(ws, "leave")["code"] == 0
+
+        page = tc.get(f"/conversations/{mine}/turns", headers=me)
+        assert page.status_code == 200, page.text
+        (turn,) = page.json()["turns"]
+        assert (turn["turn_id"], turn["outcome"]) == (ended["turn"]["turn_id"], "completed")
+        assert turn["items"][0]["prompt_ids"] == ["prm_first"]
+
+        older = tc.get(f"/conversations/{mine}/turns", params={"before": 1}, headers=me)
+        assert older.json() == {"turns": [], "has_more": False}
+        for path, params in (
+            (f"/conversations/{theirs}/turns", {}),
+            (f"/conversations/{mine}/turns", {"agent": "run-nobody"}),
+        ):
+            assert tc.get(path, params=params, headers=me).status_code == 404
+
+
 def test_unknown_fields_and_event_types_relay_without_closing_browser(
     ws_agent_app: FastAPI, pg_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

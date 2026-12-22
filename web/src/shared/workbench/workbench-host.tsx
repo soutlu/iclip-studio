@@ -1,8 +1,8 @@
+import type { Turn } from '@soutlu/cue-sdk'
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useConversationReadOnly } from '@/shared/transcript/use-conversation-read-only'
-import { useTranscript } from '@/shared/transcript/use-transcript'
-import type { TranscriptItem } from '@/shared/transcript/vendor'
+import { useChat } from '@/shared/conversation/use-chat'
+import { useConversationReadOnly } from '@/shared/conversation/use-conversation'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { useShellChrome } from '@/shared/shell'
@@ -23,25 +23,21 @@ import { WorkbenchRail } from './workbench-rail'
 import { useWorkspaceFileWatch } from './use-workspace-file-watch'
 import { useWorkspaceFiles } from './workspace.api'
 
-const toolFrames = (items: readonly TranscriptItem[]): WorkbenchFrame[] =>
-  items.flatMap((item) =>
-    item.kind !== 'turn'
-      ? []
-      : item.steps.flatMap((step) =>
-          step.frames.flatMap((frame) =>
-            frame.kind !== 'tool'
-              ? []
-              : [
-                  {
-                    toolCallId: frame.toolCallId,
-                    view: frame.view ?? 'generic',
-                    ...(frame.metadata === undefined ? {} : { metadata: frame.metadata }),
-                    ...(frame.display === undefined ? {} : { display: frame.display }),
-                    ...(frame.agentRefs === undefined ? {} : { agentRefs: frame.agentRefs }),
-                  },
-                ],
-          ),
-        ),
+const toolFrames = (turns: readonly Turn[]): WorkbenchFrame[] =>
+  turns.flatMap((turn) =>
+    turn.items.flatMap((item) =>
+      item.type !== 'tool_call'
+        ? []
+        : [
+            {
+              toolCallId: item.tool_call_id,
+              view: item.view ?? 'generic',
+              ...(item.metadata === undefined ? {} : { metadata: item.metadata }),
+              ...(item.display === undefined ? {} : { display: item.display }),
+              ...(item.subagent === undefined ? {} : { agentId: item.subagent.agent_id }),
+            },
+          ],
+    ),
   )
 
 const isStandingType = (registry: ArtifactRegistry, type: string): boolean => {
@@ -104,9 +100,9 @@ export function WorkbenchHost({ conversationId }: WorkbenchHostProps) {
   const artifactId = useArtifactSearch()
   const openArtifact = useOpenArtifact()
   const files = useWorkspaceFiles(conversationId)
-  const { view } = useTranscript(conversationId)
-  const readOnly = useConversationReadOnly(view)
-  const frames = useMemo(() => toolFrames(view.items), [view.items])
+  const { turns } = useChat(conversationId).state
+  const readOnly = useConversationReadOnly(conversationId)
+  const frames = useMemo(() => toolFrames(turns), [turns])
   const { openToken, requestOpen } = useWorkbenchOpenRequest()
   const layout = use(WorkbenchLayoutContext)
   if (layout === null) throw new Error('WorkbenchHost 必须在 WorkbenchLayoutProvider 内使用')

@@ -1,6 +1,6 @@
+import type { Turn } from '@soutlu/cue-sdk'
 import { useRef } from 'react'
-import { useTranscript } from '@/shared/transcript/use-transcript'
-import type { TranscriptTurn } from '@/shared/transcript/vendor'
+import { useChat } from '@/shared/conversation/use-chat'
 import { Icon } from '@/shared/icons'
 import { formatElapsed } from '@/shared/lib/duration'
 import { Button } from '@/shared/ui/button'
@@ -9,20 +9,22 @@ import type { ArtifactRendererProps } from '@/shared/workbench'
 import { ConversationTurn } from './conversation-turn'
 import { LoadOlder } from './load-older'
 import { useKeepPlaceOnPrepend } from './use-keep-place-on-prepend'
-import { useToolTasks } from './use-tool-tasks'
 import { agentCallOf } from './tool-display'
+import { useBackgroundTasks } from './use-background-tasks'
 
-const STATUS = {
-  cancelled: { label: '已停止', variant: 'soft' },
+const RUNNING = { label: '进行中', variant: 'running' } as const
+
+const OUTCOMES = {
   completed: { label: '完成', variant: 'success' },
   failed: { label: '失败', variant: 'error' },
-  queued: { label: '排队中', variant: 'soft' },
-  running: { label: '进行中', variant: 'running' },
+  interrupted: { label: '已停止', variant: 'soft' },
 } as const
+
+const statusOf = ({ outcome }: Turn) => (outcome === undefined ? RUNNING : OUTCOMES[outcome])
 
 export function SubAgentPanel({ artifact, conversationId }: ArtifactRendererProps) {
   const source = artifact.source.kind === 'frame' ? artifact.source : undefined
-  const agentId = source?.agentRefs?.[0]?.agentId
+  const agentId = source?.agentId
   if (agentId === undefined) return <PanelNotice text="该卡片未派出子代理" />
   return (
     <SubAgentStream
@@ -40,15 +42,14 @@ type SubAgentStreamProps = {
 }
 
 function SubAgentStream({ agentId, agentName, conversationId }: SubAgentStreamProps) {
-  const { loadOlder, refresh, view } = useTranscript(conversationId, agentId)
-  const turns = view.items.filter((item): item is TranscriptTurn => item.kind === 'turn')
-  const toolTasks = useToolTasks(view.tasks)
+  const { chat, state } = useChat(conversationId, agentId)
+  const { turns } = state
+  const backgroundTasks = useBackgroundTasks(turns)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
-  const keepPlace = useKeepPlaceOnPrepend(scrollerRef, turns[0]?.turnId, view.loadingOlder)
+  const keepPlace = useKeepPlaceOnPrepend(scrollerRef, turns[0]?.turn_id, state.loadingOlder)
   const latest = turns.at(-1)
-  const state = view.activity === 'turn' ? 'running' : latest?.state
-  const status = state === undefined ? undefined : STATUS[state]
-  const elapsed = latest?.durationMs === undefined ? null : formatElapsed(latest.durationMs)
+  const status = latest === undefined ? undefined : statusOf(latest)
+  const elapsed = latest?.duration_ms === undefined ? null : formatElapsed(latest.duration_ms)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -60,34 +61,28 @@ function SubAgentStream({ agentId, agentName, conversationId }: SubAgentStreamPr
           <span className="text-body-sm text-chat-muted-text">{elapsed}</span>
         )}
       </div>
-      {view.status === 'loading' ? <PanelNotice text="正在读取子代理的过程…" /> : null}
-      {view.status === 'error' ? (
+      {state.status === 'loading' ? <PanelNotice text="正在读取子代理的过程…" /> : null}
+      {state.status === 'missing' ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <p className="text-body-sm text-on-surface-variant">{view.error}</p>
-          <Button leadingIcon="refresh" onClick={refresh} size="md" variant="outlined">
+          <p className="text-body-sm text-on-surface-variant">该子代理的对话加载失败</p>
+          <Button leadingIcon="refresh" onClick={() => chat.reload()} size="md" variant="outlined">
             重新加载
           </Button>
         </div>
       ) : null}
-      {view.status === 'ready' ? (
+      {state.status === 'ready' ? (
         <div className="chat-scroller min-h-0 flex-1 overflow-y-auto" ref={scrollerRef}>
           <div className="flex flex-col gap-7 px-5 pt-4 pb-11">
             <LoadOlder
-              hasMoreOlder={view.hasMoreOlder}
-              loadOlderError={view.loadOlderError}
-              loadingOlder={view.loadingOlder}
+              hasMore={state.hasMore}
+              loading={state.loadingOlder}
               onLoad={() => {
                 keepPlace()
-                void loadOlder().catch(() => {})
+                return chat.loadOlder()
               }}
             />
             {turns.map((turn) => (
-              <ConversationTurn
-                interactions={view.interactions}
-                key={turn.turnId}
-                toolTasks={toolTasks}
-                turn={turn}
-              />
+              <ConversationTurn backgroundTasks={backgroundTasks} key={turn.turn_id} turn={turn} />
             ))}
           </div>
         </div>

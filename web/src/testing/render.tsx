@@ -8,14 +8,15 @@ import {
 } from '@tanstack/react-router'
 import { act, render, type RenderOptions } from '@testing-library/react'
 import { createContext, use, type ReactElement, type ReactNode } from 'react'
-import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
+import { ConversationClientProvider } from '@/shared/conversation/conversation-client-provider'
 import { TooltipProvider } from '@/shared/ui/tooltip'
 import {
   ArtifactRegistry,
   WorkbenchOpenRequestProvider,
   WorkbenchRegistryProvider,
 } from '@/shared/workbench'
-import { FakeSocket, SERVER_HELLO } from './ws'
+import type { ChatServer } from './chat-server'
+import { FakeSocket } from './ws'
 
 export const renderWithTooltip = (ui: ReactElement, options: RenderOptions = {}) => {
   const Inner = options.wrapper
@@ -36,11 +37,12 @@ const useSubject = () => use(SubjectContext)
 export const renderWithProviders = async (
   ui: ReactNode,
   {
-    createSocket,
+    chats,
     initialPath = '/',
     registry = new ArtifactRegistry(),
   }: {
-    createSocket?: () => WebSocket
+    /** 对话内容从哪个假后端来；缺省用全局的 `mockChats`。 */
+    chats?: ChatServer
     initialPath?: string
     registry?: ArtifactRegistry
   } = {},
@@ -48,7 +50,8 @@ export const renderWithProviders = async (
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   })
-  const socket = new FakeSocket()
+  const socket = new FakeSocket(chats)
+  const createSocket = () => socket as unknown as WebSocket
   const rootRoute = createRootRoute({ component: useSubject })
   const conversationRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -62,7 +65,7 @@ export const renderWithProviders = async (
 
   const tree = (subject: ReactNode) => (
     <QueryClientProvider client={queryClient}>
-      <TranscriptProvider createSocket={createSocket ?? (() => socket as unknown as WebSocket)}>
+      <ConversationClientProvider createSocket={createSocket}>
         <WorkbenchRegistryProvider registry={registry}>
           <WorkbenchOpenRequestProvider>
             <TooltipProvider>
@@ -72,12 +75,11 @@ export const renderWithProviders = async (
             </TooltipProvider>
           </WorkbenchOpenRequestProvider>
         </WorkbenchRegistryProvider>
-      </TranscriptProvider>
+      </ConversationClientProvider>
     </QueryClientProvider>
   )
   const result = render(tree(ui))
   await act(async () => {})
-  if (createSocket === undefined) socket.deliver(SERVER_HELLO)
 
   return {
     ...result,

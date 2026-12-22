@@ -1,5 +1,5 @@
+import type { Usage } from '@soutlu/cue-sdk'
 import { useRef, useState, type ReactNode } from 'react'
-import type { TranscriptUsage } from '@/shared/transcript/vendor'
 import { formatFullTime, formatLocalClock } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
@@ -24,10 +24,10 @@ const messageTime = (iso: string, now: Date): string => {
   return `${then.getFullYear()}年${date} ${time}`
 }
 
-const usageLine = (usage: TranscriptUsage): string =>
-  `输入 ${exactTokens(usage.inputTokens ?? 0)} · 缓存 ${exactTokens(usage.cachedTokens ?? 0)} · 输出 ${exactTokens(usage.outputTokens ?? 0)}`
+const usageLine = (usage: Usage): string =>
+  `输入 ${exactTokens(usage.input_other + usage.input_cache_creation)} · 缓存 ${exactTokens(usage.input_cache_read)} · 输出 ${exactTokens(usage.output)}`
 
-const TurnTime = ({ endedAt, usage }: { endedAt: string; usage: TranscriptUsage | undefined }) => {
+const TurnTime = ({ endedAt, usage }: { endedAt: string; usage: Usage | undefined }) => {
   const [now] = useState(() => new Date())
   const [open, setOpen] = useState(false)
   const openAtPressRef = useRef<boolean | null>(null)
@@ -70,7 +70,7 @@ const TurnTime = ({ endedAt, usage }: { endedAt: string; usage: TranscriptUsage 
 type TurnActionsProps = {
   copyText: string
   endedAt?: string | undefined
-  usage?: TranscriptUsage | undefined
+  usage?: Usage | undefined
   onRegenerate?: (() => void) | undefined
   regenerateDisabled?: boolean | undefined
   onFork?: (() => void) | undefined

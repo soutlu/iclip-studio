@@ -10,6 +10,7 @@ import {
 } from './mocks/handlers'
 import { resetMockAgentConfig } from './mocks/agent-config'
 import { resetMockAgentPreviews } from './mocks/agent-previews'
+import { resetMockChatServer } from './mocks/chat-handlers'
 import { resetMockEnhancements } from './mocks/enhancements'
 import { resetMockFilm } from './mocks/film'
 import { resetMockLibraryTags } from './mocks/library-tags'
@@ -21,7 +22,6 @@ import { resetMockReferenceAudios } from './mocks/reference-audios'
 import { resetMockReferences } from './mocks/references'
 import { server } from './mocks/server'
 import { resetMockSkills } from './mocks/skills'
-import { resetMockTranscript } from './mocks/transcript'
 import { resetMockVideoModelGroups } from './mocks/video-model-groups'
 import { resetMockPublications } from './mocks/publications'
 import { resetMockWholeFilm } from './mocks/whole-film'
@@ -137,6 +137,7 @@ afterEach(() => {
   resetMockAgentPreviews()
   resetMockMcpServers()
   resetMockMcpConnections()
+  resetMockChatServer()
   resetMockClock()
   resetMockConversations()
   resetMockEnhancements()
@@ -148,7 +149,6 @@ afterEach(() => {
   resetMockSession()
   resetMockSkills()
   resetMockTasks()
-  resetMockTranscript()
   resetMockUsers()
   resetMockVideoModelGroups()
   resetMockWholeFilm()

@@ -12,8 +12,8 @@ import {
   videoEnhancementsKeys,
 } from '@/shared/api/video-enhancements'
 import { markEnhancementsSeen } from '@/shared/api/video-enhancements-seen'
-import type { SessionUpdate } from '@/shared/transcript/connection'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
+import type { SessionUpdate } from '@/shared/conversation/session-updates'
 import { toast } from '@/shared/ui/toast'
 
 const NOTICE_MS = 8000
@@ -24,7 +24,7 @@ const sourceLabel = (job: { shotIndex?: number | null | undefined }): string => 
 }
 
 export function EnhanceNotices() {
-  const connection = use(TranscriptConnectionContext)
+  const updates = use(SessionUpdatesContext)
   const queryClient = useQueryClient()
   const { data: user } = useUser()
   const submit = useSubmitVideoEnhancement()
@@ -87,7 +87,7 @@ export function EnhanceNotices() {
     })
   })
 
-  useEffect(() => connection?.watchSessions((update) => onUpdate(update)), [connection])
+  useEffect(() => updates?.watchSessions((update) => onUpdate(update)), [updates])
 
   return null
 }

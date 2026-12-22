@@ -70,10 +70,10 @@ def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
             pass
         assert anonymous.value.code == 1008
 
-        viewer = sign_in_as(tc, pg_url, username="vic", roles=("viewer",))
+        nobody = sign_in_as(tc, pg_url, username="nora", roles=())
         with (
             pytest.raises(WebSocketDisconnect) as forbidden,
-            tc.websocket_connect("/ws", headers=viewer),
+            tc.websocket_connect("/ws", headers=nobody),
         ):
             pass
         assert forbidden.value.code == 1008
@@ -83,6 +83,10 @@ def test_ws_upgrade_checks_auth_permission_api_key_and_origin(
             and record.msg.get("user_id")
             for record in caplog.records
         )
+
+        viewer = sign_in_as(tc, pg_url, username="vic", roles=("viewer",))
+        with tc.websocket_connect("/ws", headers=viewer) as ws:
+            assert ws.receive_json()["type"] == "server_hello"
 
         root = sign_in_as(tc, pg_url, username="logan", roles=("root",))
         with (

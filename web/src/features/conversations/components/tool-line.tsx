@@ -1,5 +1,5 @@
+import type { ToolCall } from '@soutlu/cue-sdk'
 import { useState, type ReactNode } from 'react'
-import type { ToolCallFrame, TranscriptInteraction } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
 import { baseName } from '@/shared/lib/file-kind'
 import { cn } from '@/shared/lib/utils'
@@ -27,18 +27,12 @@ import {
 } from './tool-display'
 import { useFileLinks } from './workbench-links'
 
-type ToolLineProps = {
-  frame: ToolCallFrame
-  interactions: ReadonlyMap<string, TranscriptInteraction>
-  backgrounded: boolean
-}
-
-export function ToolLine({ backgrounded, frame, interactions }: ToolLineProps) {
-  const card = toolCard(frame.display, frame.view)
-  const outcome = toolOutcome(frame, interactions)
-  const delegated = (frame.agentRefs?.length ?? 0) > 0
-  const panel = delegated ? undefined : toolPanel(frame, outcome)
-  const media = toolMedia(frame)
+export function ToolLine({ call }: { call: ToolCall }) {
+  const card = toolCard(call.display, call.view)
+  const outcome = toolOutcome(call)
+  const delegated = call.subagent !== undefined
+  const panel = delegated ? undefined : toolPanel(call, outcome)
+  const media = toolMedia(call)
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [preview, setPreview] = useState<LightboxMedia | null>(null)
@@ -52,11 +46,7 @@ export function ToolLine({ backgrounded, frame, interactions }: ToolLineProps) {
     ) : (
       <FileName name={name} onOpen={openFile} workbench={links.workbench} />
     )
-  const approved =
-    frame.approvalId !== undefined && interactions.get(frame.approvalId)?.state === 'approved'
-  const tail = (
-    <Tail approved={approved} backgrounded={backgrounded} frame={frame} outcome={outcome} />
-  )
+  const tail = <Tail call={call} outcome={outcome} />
 
   return (
     <div className="flex flex-col">
@@ -65,7 +55,7 @@ export function ToolLine({ backgrounded, frame, interactions }: ToolLineProps) {
           icon={card.icon}
           label={card.label}
           tail={tail}
-          toolCallId={frame.toolCallId}
+          toolCallId={call.tool_call_id}
         >
           {subject}
         </DelegatedHead>
@@ -160,18 +150,8 @@ export function DetailText({ children }: { children: ReactNode }) {
   )
 }
 
-function Tail({
-  approved,
-  backgrounded,
-  frame,
-  outcome,
-}: {
-  approved: boolean
-  backgrounded: boolean
-  frame: ToolCallFrame
-  outcome: ToolOutcome
-}) {
-  const count = toolSearchCount(frame)
+function Tail({ call, outcome }: { call: ToolCall; outcome: ToolOutcome }) {
+  const count = toolSearchCount(call)
   return (
     <span className="flex shrink-0 items-center gap-2">
       {count === undefined ? null : (
@@ -191,9 +171,9 @@ function Tail({
           已拒绝
           <Icon decorative name="failed" size="sm" />
         </span>
-      ) : outcome === 'done' && backgrounded ? (
+      ) : outcome === 'done' && call.background !== undefined ? (
         <span className="text-body-sm text-chat-muted-text">已转入后台</span>
-      ) : outcome === 'done' && approved ? (
+      ) : outcome === 'done' && call.approval?.state === 'approved' ? (
         <span className="flex items-center gap-1 text-body-sm text-chat-muted-text">
           已同意
           <Icon className="text-chat-status-success" decorative name="check" size="sm" />

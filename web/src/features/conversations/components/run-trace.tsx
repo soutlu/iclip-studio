@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useTranscript } from '@/shared/transcript/use-transcript'
+import { useChat } from '@/shared/conversation/use-chat'
 import { Icon, type IconName } from '@/shared/icons'
 import { formatElapsed } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
@@ -14,11 +14,8 @@ const OUTCOME_LABELS: Partial<Record<ToolOutcome, string>> = {
 }
 
 export function RunTrace({ conversationId }: { conversationId: string | null }) {
-  const { view } = useTranscript(conversationId)
-  const turns = runTurns(
-    view.items.filter((item) => item.kind === 'turn'),
-    view.interactions,
-  )
+  const { state } = useChat(conversationId)
+  const turns = runTurns(state.turns)
   if (turns.length === 0)
     return (
       <p className="px-6 py-16 text-center text-body-sm text-on-surface-variant">
@@ -45,7 +42,7 @@ function TurnSteps({ turn }: { turn: RunTurn }) {
         <Tail
           durationMs={turn.durationMs}
           failed={turn.state === 'failed'}
-          running={turn.state === 'running' || turn.state === 'queued'}
+          running={turn.state === 'running'}
         />
       </header>
       <ol className="flex flex-col">
@@ -81,7 +78,7 @@ function StepRow({ step }: { step: RunStep }) {
       <span className="min-w-0 flex-1 truncate text-body text-on-surface">{step.label}</span>
       <Tail
         durationMs={step.durationMs}
-        failed={step.state === 'failed' || step.state === 'interrupted'}
+        failed={step.state === 'failed'}
         running={step.state === 'running'}
       />
       {canOpen ? (
