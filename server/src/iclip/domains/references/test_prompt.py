@@ -2,24 +2,25 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from iclip_video.shot_prompt import ShotCut, ShotScript, format_shot_prompt
 
 from iclip.common.errors import ValidationFailed
+from iclip.domains.references.breakdown_document import (
+    PICTURE,
+    DocumentShot,
+    sections_of,
+    shots_of,
+)
 
 _ELEMENTS: Final = "出场元素"
-_TIMELINE: Final = "时间线"
 _LENS: Final = "镜头语言"
-_PICTURE: Final = "画面"
 _SOUND: Final = "音效"
 _NONE: Final = "无"
 
-_SECTION: Final = re.compile(r"^#\s+(.+?)\s*$")
-_HEADING: Final = re.compile(r"^#{1,6}\s")
-_SHOT: Final = re.compile(r"^###\s*镜\s*\d+\s*·\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*$")
-_BLOCK: Final = re.compile(r"^\*\*(.+?)\*\*\s*[：:]\s*(.*)$")
 _SEPARATOR_CELL: Final = re.compile(r"^:?-+:?$")
 _HEADER: Final = ("类型", "名字", "辨识特征", "首次出现")
 
@@ -34,17 +35,9 @@ class TestPrompt:
     seconds: int
 
 
-@dataclass(frozen=True, slots=True)
-class _Shot:
-    start: float
-    end: float
-    blocks: dict[str, list[str]]
-
-
 def build_test_prompt(document: str) -> TestPrompt:
-    sections = _sections(document)
-    elements = _element_lines(sections.get(_ELEMENTS, []))
-    shots = _shots(sections.get(_TIMELINE, []))
+    elements = _element_lines(sections_of(document).get(_ELEMENTS, ()))
+    shots = shots_of(document)
     if not elements or not shots:
         raise ValidationFailed(_INCOMPLETE)
     script = ShotScript(
@@ -57,21 +50,7 @@ def build_test_prompt(document: str) -> TestPrompt:
     return TestPrompt(text=format_shot_prompt(script), seconds=math.ceil(shots[-1].end))
 
 
-def _sections(document: str) -> dict[str, list[str]]:
-    sections: dict[str, list[str]] = {}
-    current: list[str] | None = None
-    for line in document.splitlines():
-        heading = _SECTION.match(line)
-        if heading is not None:
-            name = heading.group(1)
-            current = None if name in sections else sections.setdefault(name, [])
-            continue
-        if current is not None:
-            current.append(line)
-    return sections
-
-
-def _element_lines(lines: list[str]) -> list[str]:
+def _element_lines(lines: Sequence[str]) -> list[str]:
     found: list[str] = []
     for line in lines:
         stripped = line.strip()
@@ -87,38 +66,13 @@ def _element_lines(lines: list[str]) -> list[str]:
     return found
 
 
-def _shots(lines: list[str]) -> list[_Shot]:
-    shots: list[_Shot] = []
-    block: list[str] | None = None
-    for line in lines:
-        stripped = line.strip()
-        shot = _SHOT.match(stripped)
-        if shot is not None:
-            shots.append(_Shot(start=float(shot.group(1)), end=float(shot.group(2)), blocks={}))
-            block = None
-            continue
-        if _HEADING.match(stripped):
-            block = None
-            continue
-        if not shots:
-            continue
-        labelled = _BLOCK.match(stripped)
-        if labelled is not None:
-            block = shots[-1].blocks.setdefault(labelled.group(1).strip(), [])
-            stripped = labelled.group(2).strip()
-        if block is None or not stripped:
-            continue
-        block.append(stripped.removeprefix("- ").strip())
-    return shots
-
-
-def _shot_body(shot: _Shot) -> str:
-    lens = "；".join(shot.blocks.get(_LENS, []))
-    picture = "；".join(shot.blocks.get(_PICTURE, []))
+def _shot_body(shot: DocumentShot) -> str:
+    lens = shot.text(_LENS)
+    picture = shot.text(PICTURE)
     if not lens or not picture:
         raise ValidationFailed(_INCOMPLETE)
     body = f"{lens.rstrip('。')}。{picture}"
-    sound = "；".join(shot.blocks.get(_SOUND, []))
+    sound = shot.text(_SOUND)
     if sound and sound != _NONE:
         body += f" 音效：{sound}"
     return body

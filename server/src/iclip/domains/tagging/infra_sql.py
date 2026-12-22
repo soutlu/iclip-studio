@@ -37,6 +37,7 @@ from iclip.domains.tagging.models import (
     Claim,
     TagErrorCode,
     TagNode,
+    TagUsage,
 )
 from iclip.platform.db.schema import DB_SCHEMA
 
@@ -138,13 +139,14 @@ _DUPLICATE_NAME_CONSTRAINTS: Final = frozenset(
     {"uq_library_tags_parent_name", "uq_library_tags_dimension_name"}
 )
 
-_COUNTS: Final = text("""
+_USAGE: Final = text("""
 WITH RECURSIVE closure(ancestor, tag_id) AS (
     SELECT id, id FROM iclip.library_tags
     UNION ALL
     SELECT c.ancestor, t.id FROM iclip.library_tags t JOIN closure c ON t.parent_id = c.tag_id
 )
-SELECT c.ancestor AS tag_id, count(DISTINCT e.id) AS n
+SELECT c.ancestor AS tag_id, count(DISTINCT e.id) AS n,
+       (array_agg(r.url ORDER BY r.created_at DESC, r.id DESC))[1] AS latest_video_url
 FROM closure c
 JOIN iclip.library_entry_tags et ON et.tag_id = c.tag_id
 JOIN iclip.library_entries e ON e.id = et.entry_id
@@ -315,10 +317,15 @@ class SqlTagStore:
                 raise ValidationFailed("同一上级下已有同名标签") from exc
             raise
 
-    async def counts(self) -> Mapping[uuid.UUID, int]:
+    async def usage(self) -> Mapping[uuid.UUID, TagUsage]:
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(_COUNTS)).mappings()
-            return {row["tag_id"]: int(row["n"]) for row in rows}
+            rows = (await conn.execute(_USAGE)).mappings()
+            return {
+                row["tag_id"]: TagUsage(
+                    count=int(row["n"]), latest_video_url=row["latest_video_url"]
+                )
+                for row in rows
+            }
 
     async def ensure(self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None) -> None:
         async with self._engine.begin() as conn:

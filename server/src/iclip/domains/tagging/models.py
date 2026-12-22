@@ -54,6 +54,14 @@ class TagNode:
 
 
 @dataclass(frozen=True, slots=True)
+class TagUsage:
+    """灵感库里带某个标签或它任一下级的条数，与其中最新一条的视频地址。"""
+
+    count: int = 0
+    latest_video_url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Claim:
     """认领下来要打标的一条；``created_by`` 是条目的创建人，打标按他的配置组调模型，为空即默认组。"""
 
@@ -90,5 +98,6 @@ __all__ = [
     "TagErrorCode",
     "TagNode",
     "TagStatus",
+    "TagUsage",
     "TaggingFailed",
 ]

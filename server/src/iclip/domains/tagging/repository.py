@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
-from iclip.domains.tagging.models import AutoFill, Claim, TagErrorCode, TagNode
+from iclip.domains.tagging.models import AutoFill, Claim, TagErrorCode, TagNode, TagUsage
 
 
 class TagTreeWriter(Protocol):
@@ -36,7 +36,7 @@ class TagStore(Protocol):
 
     def edit(self) -> AbstractAsyncContextManager[TagTreeWriter]: ...
 
-    async def counts(self) -> Mapping[uuid.UUID, int]: ...
+    async def usage(self) -> Mapping[uuid.UUID, TagUsage]: ...
 
     async def ensure(self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None) -> None: ...
 

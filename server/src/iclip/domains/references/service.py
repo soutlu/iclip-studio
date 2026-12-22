@@ -11,6 +11,7 @@ import structlog
 from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from iclip.common.final_cut import TargetLocale
 from iclip.domains.identity.public import Principal, visible_owner_incl_act_as
+from iclip.domains.references.breakdown_document import PICTURE, shots_of
 from iclip.domains.references.models import (
     AUDIO_VOICE,
     BREAKDOWN_TIMEOUT_SECONDS,
@@ -58,6 +59,7 @@ from iclip.domains.references.schemas import (
     ReferenceAudioOut,
     ReferenceAudiosOut,
     ReferenceAudioUpdateIn,
+    ReferenceShotOut,
     ReferenceTagsIn,
     ReferenceVideoCreateIn,
     ReferenceVideoFiltersOut,
@@ -95,6 +97,17 @@ def _require_owner(principal: Principal, row: ReferenceVideo) -> None:
         raise PermissionDenied("仅属主可修改该参考视频")
 
 
+def _shots(document: str | None) -> list[ReferenceShotOut]:
+    if document is None:
+        return []
+    return [
+        ReferenceShotOut(
+            start=shot.start, end=shot.end, frame_at=shot.frame_at, picture=shot.text(PICTURE)
+        )
+        for shot in shots_of(document)
+    ]
+
+
 def _item_fields(principal: Principal, row: ReferenceVideo) -> dict[str, object]:
     return {
         "id": row.id,
@@ -105,6 +118,7 @@ def _item_fields(principal: Principal, row: ReferenceVideo) -> dict[str, object]
         "tag_error": row.tag_error,
         "breakdown_status": row.breakdown_status,
         "error_code": row.error_code,
+        "shots": _shots(row.document),
         "version": row.version,
         "can_edit": _can_edit(principal, row),
         "created_at": row.created_at,
