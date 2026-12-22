@@ -1,6 +1,7 @@
 import { createContext, use, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
+import { FILTER_BUTTON_CLASS, FILTER_BUTTON_SELECTED_CLASS } from '@/shared/ui/chip'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 
 type FilterBarContextValue = {
@@ -57,7 +58,6 @@ export function FilterBarRoot({
 
 type FilterPopupProps = {
   id: string
-  /** 不给时是素净的样子：只有字和箭头，选中后照旧是正文色。 */
   icon?: IconName | undefined
   label: string
   triggerLabel?: string | undefined
@@ -94,8 +94,9 @@ export function FilterPopup({
         <button
           aria-label={triggerLabel ?? label}
           className={cn(
-            'inline-flex min-w-0 ui-state cursor-pointer items-center gap-2 text-body text-on-surface ui-focus data-[state=open]:bg-state-active',
-            icon === undefined ? 'gap-1 font-medium' : selected && 'text-primary',
+            FILTER_BUTTON_CLASS,
+            'min-w-0',
+            selected && FILTER_BUTTON_SELECTED_CLASS,
             className,
           )}
           disabled={disabled}
@@ -105,7 +106,7 @@ export function FilterPopup({
         >
           {icon === undefined ? null : <Icon decorative name={icon} size="sm" />}
           <span className="max-w-44 truncate">{label}</span>
-          <Icon className="text-on-surface-variant" decorative name="expand" size="xs" />
+          <Icon className="shrink-0 text-on-surface-faint" decorative name="expand" size="xs" />
         </button>
       </PopupTrigger>
       <PopupSurface
@@ -113,7 +114,6 @@ export function FilterPopup({
         aria-label={popupLabel}
         className={width}
         collisionPadding={12}
-        showArrow
         sideOffset={6}
       >
         {open ? children : null}

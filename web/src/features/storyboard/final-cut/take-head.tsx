@@ -78,8 +78,7 @@ function TakeVersions({
   return (
     <ChipGroup
       aria-label={`${take.label} 的版本`}
-      // 槽内圈的细线同「镜头」页签里的筛选分段
-      className="wf-take-versions min-w-0 shrink auto-cols-auto inset-ring inset-ring-panel-line"
+      className="wf-take-versions min-w-0 shrink auto-cols-auto"
       onValueChange={(next) => {
         // 再点当前正在展示的版本报的是空值，不切换，避免误清空该原作下的镜头选区
         const picked = take.versions.find((item) => item.jobId === next)

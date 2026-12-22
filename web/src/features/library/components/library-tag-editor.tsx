@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button, IconButton } from '@/shared/ui/button'
-import { PopupAnchor, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import {
+  POPUP_ITEM_CLASS,
+  PopupAnchor,
+  PopupRoot,
+  PopupSurface,
+  PopupTrigger,
+} from '@/shared/ui/popup'
 import {
   SearchListInput,
   SearchListOptionContent,
@@ -259,10 +265,7 @@ function TagPicker({
         return (
           <button
             aria-checked={checked}
-            className={cn(
-              'flex min-h-9 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-body-sm text-on-surface ui-focus',
-              checked && 'bg-state-active',
-            )}
+            className={POPUP_ITEM_CLASS}
             key={option.id}
             onClick={() => onToggle(option.id)}
             role="checkbox"

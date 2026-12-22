@@ -2,7 +2,7 @@ import { ContextMenu, DropdownMenu } from 'radix-ui'
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode } from 'react'
 import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import { POPUP_SURFACE_CLASS } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, POPUP_SURFACE_CLASS } from '@/shared/ui/popup'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 
 export const MenuRoot = DropdownMenu.Root
@@ -14,14 +14,18 @@ export const MenuBareItem = DropdownMenu.Item
 
 // 下拉菜单和右键菜单的置灰项（`disabled` 或 `aria-disabled`）都只由 ui-state 画，条目不再自写一套；
 // 条目里自带颜色的图标和快捷键按 `DIMMED_WITH_ITEM` 跟着变暗
-const ITEM_CLASS =
+const ITEM_CLASS = cn(
+  POPUP_ITEM_CLASS,
   // design-allow -- Radix 用 .focus() 移动高亮，浏览器默认框会和 ui-focus 的焦点环叠一起
-  'group/menu-item ui-state ui-focus ui-focus-row flex h-(--control-height-sm) cursor-pointer items-center gap-2 rounded-sm px-2 text-body outline-none select-none'
+  'group/menu-item outline-none select-none',
+)
 
 // Radix 置灰的条目也写 aria-disabled，和 ui-state 认的是同一个
 const DIMMED_WITH_ITEM = 'group-aria-disabled/menu-item:text-disabled-text'
 
-const SEPARATOR_CLASS = 'mx-2 my-1 h-px bg-hairline'
+const SURFACE_CLASS = cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1.5')
+
+const SEPARATOR_CLASS = 'mx-2.5 my-1 h-px bg-hairline'
 
 /** 菜单里一组条目上方的小标题；不可点击，不进方向键导航。 */
 export function MenuLabel({
@@ -30,7 +34,7 @@ export function MenuLabel({
 }: ComponentPropsWithoutRef<typeof DropdownMenu.Label>) {
   return (
     <DropdownMenu.Label
-      className={cn('px-2 py-1 text-caption text-on-surface-muted', className)}
+      className={cn('px-2.5 py-1 text-caption text-on-surface-muted', className)}
       {...props}
     />
   )
@@ -57,7 +61,7 @@ export function MenuSurface({
   return (
     <DropdownMenu.Portal container={container}>
       <DropdownMenu.Content
-        className={cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1', className)}
+        className={cn(SURFACE_CLASS, className)}
         sideOffset={sideOffset}
         {...props}
       />
@@ -76,7 +80,7 @@ type ItemLook = {
 }
 
 const itemClass = (destructive: boolean, className: string | undefined) =>
-  cn(ITEM_CLASS, destructive ? 'text-error' : 'text-on-surface', className)
+  cn(ITEM_CLASS, destructive && 'text-error', className)
 
 function ItemBody({
   children,
@@ -150,10 +154,7 @@ export function ContextMenuSurface({
 }: ComponentPropsWithoutRef<typeof ContextMenu.Content>) {
   return (
     <ContextMenu.Portal>
-      <ContextMenu.Content
-        className={cn(POPUP_SURFACE_CLASS, 'flex min-w-36 flex-col gap-0.5 p-1', className)}
-        {...props}
-      />
+      <ContextMenu.Content className={cn(SURFACE_CLASS, className)} {...props} />
     </ContextMenu.Portal>
   )
 }
@@ -189,13 +190,10 @@ export function MenuRadioItem({
   ...props
 }: ComponentProps<typeof DropdownMenu.RadioItem>) {
   return (
-    <DropdownMenu.RadioItem
-      className={cn(ITEM_CLASS, 'justify-between text-on-surface', className)}
-      {...props}
-    >
+    <DropdownMenu.RadioItem className={cn(ITEM_CLASS, 'justify-between', className)} {...props}>
       {children}
       <DropdownMenu.ItemIndicator asChild>
-        <Icon className="text-on-surface" decorative name="check" size="md" />
+        <Icon className="shrink-0" decorative name="check" size="sm" />
       </DropdownMenu.ItemIndicator>
     </DropdownMenu.RadioItem>
   )

@@ -14,11 +14,7 @@ export type FilterOption = {
   group?: boolean | undefined
 }
 
-/** 筛选弹层里一行的样子，单选和多选共用；选中的行另加 `bg-state-active`。 */
-export const FILTER_ROW_CLASS =
-  'flex w-full ui-state cursor-pointer items-start gap-2.5 rounded-sm px-2.5 py-2 text-left text-body-sm text-on-surface ui-focus ui-focus-row'
-
-/** 一行的内容：选中时打 ✓、名字加粗，下面是说明，右边是条数或补充。 */
+/** 一行的内容：名字和下面的说明，右边是条数或补充；选中时名字加粗，最右边打 ✓。 */
 export function FilterOptionContent({
   option,
   selected,
@@ -29,15 +25,8 @@ export function FilterOptionContent({
   return (
     <>
       <span
-        className={cn(
-          'grid size-(--icon-sm) shrink-0 place-items-center pt-0.5',
-          option.depth === 1 && 'ml-4',
-          option.depth === 2 && 'ml-8',
-        )}
+        className={cn('min-w-0 flex-1', option.depth === 1 && 'pl-4', option.depth === 2 && 'pl-8')}
       >
-        {selected ? <Icon decorative name="check" size="sm" /> : null}
-      </span>
-      <span className="min-w-0 flex-1">
         <span className={cn('block truncate', (selected || option.group) && 'font-medium')}>
           {option.label}
         </span>
@@ -48,10 +37,14 @@ export function FilterOptionContent({
         )}
       </span>
       {(option.count ?? option.note) === undefined ? null : (
-        <span className="shrink-0 pt-0.5 text-caption text-on-surface-faint tabular-nums">
+        <span className="shrink-0 text-caption text-on-surface-faint tabular-nums">
           {option.count ?? option.note}
         </span>
       )}
+      {/* 没选中也占着位，各行的条数才对得齐 */}
+      <span className="size-(--icon-sm) shrink-0">
+        {selected ? <Icon decorative name="check" size="sm" /> : null}
+      </span>
     </>
   )
 }

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
+import { cn } from '@/shared/lib/utils'
 import { Input } from '@/shared/ui/field'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import { isHttpUrl, MAX_URL_CHARS, referenceLinkError } from '../task-form'
 import { FieldError } from './task-field-controls'
 
@@ -47,7 +48,7 @@ export function ReferencePopup({ children, onAdd, onUpload, references }: Refere
       <PopupSurface
         align="start"
         aria-label="添加参考视频"
-        className="flex w-75 max-w-[calc(100vw-32px)] flex-col gap-1 p-1 text-on-surface"
+        className="flex w-75 max-w-[calc(100vw-32px)] flex-col gap-1.5 p-1.5 text-on-surface"
         collisionPadding={12}
         sideOffset={8}
       >
@@ -95,7 +96,7 @@ export function ReferencePopup({ children, onAdd, onUpload, references }: Refere
 export function UploadOption({ disabled, onChoose }: { disabled: boolean; onChoose: () => void }) {
   return (
     <button
-      className="flex h-9 w-full shrink-0 ui-state cursor-pointer items-center gap-2 rounded-sm px-2.5 text-body-sm text-on-surface ui-focus disabled:cursor-not-allowed disabled:text-disabled-text"
+      className={cn(POPUP_ITEM_CLASS, 'shrink-0')}
       disabled={disabled}
       onClick={onChoose}
       type="button"

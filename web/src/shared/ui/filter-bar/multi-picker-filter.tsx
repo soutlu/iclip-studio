@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
+import { POPUP_ITEM_CLASS } from '@/shared/ui/popup'
 import {
   SearchListInput,
   SearchListOptions,
@@ -9,7 +10,7 @@ import {
   SearchListStatus,
 } from '@/shared/ui/search-list'
 import { FilterPopup } from './filter-bar'
-import { FILTER_ROW_CLASS, FilterOptionContent, type FilterOption } from './filter-option'
+import { FilterOptionContent, type FilterOption } from './filter-option'
 
 type MultiPickerFilterProps = {
   id: string
@@ -192,7 +193,7 @@ function CheckList({
         return (
           <button
             aria-checked={selected}
-            className={cn(FILTER_ROW_CLASS, selected && 'bg-state-active')}
+            className={POPUP_ITEM_CLASS}
             key={option.id}
             onClick={() => onToggle(option.id)}
             role="checkbox"

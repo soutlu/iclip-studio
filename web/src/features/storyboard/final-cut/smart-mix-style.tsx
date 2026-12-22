@@ -76,7 +76,7 @@ export function MixStyle({
                     {PRESET_FAMILY_NAMES[family]}
                   </div>
                   {ids.map((id) => (
-                    <MenuRadioItem className="h-auto py-1.5" key={id} value={id}>
+                    <MenuRadioItem key={id} value={id}>
                       <span className="wf-mix-role-option">
                         <span>{presetLabel(id)}</span>
                         <span className="wf-mix-role-description">

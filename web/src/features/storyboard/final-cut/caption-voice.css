@@ -80,7 +80,7 @@
 }
 
 /* 同页选音浮层：宽度跟着锚（右栏内容区去掉两边留白），高度不超过可用空间，列表自己滚 */
-.wf-menu.wf-voice-pop {
+.wf-voice-pop {
   display: flex;
   width: var(--radix-popover-trigger-width);
   max-height: min(520px, var(--radix-popover-content-available-height));

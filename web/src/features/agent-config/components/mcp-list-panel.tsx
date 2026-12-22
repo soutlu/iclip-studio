@@ -54,7 +54,7 @@ export function McpListPanel({
           placeholder="搜索 MCP 服务"
           type="search"
           value={query}
-          wrapperClassName="h-(--control-height-md) min-w-0 flex-1 rounded-sm"
+          wrapperClassName="min-w-0 flex-1"
         />
         <Button
           leadingIcon="add"

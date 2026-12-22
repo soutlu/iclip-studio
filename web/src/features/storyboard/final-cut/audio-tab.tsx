@@ -258,12 +258,11 @@ export function AudioTab({
   const search = (
     <Input
       aria-label="搜索音频"
-      leadingIcon="final-cut-search"
+      leadingIcon="search"
       onChange={(event) => setQuery(event.currentTarget.value)}
       placeholder="搜索"
       type="search"
       value={query}
-      wrapperClassName="wf-field wf-search"
     />
   )
   const top = (
@@ -337,6 +336,7 @@ export function AudioTab({
             <ChipGroup
               aria-label="音频库分类"
               className="wf-filters"
+              size="compact"
               onValueChange={(value) => {
                 const kind = LIBRARY_KINDS.find((each) => each === value)
                 // 换子类时清掉属性筛选，关键词留着
@@ -346,7 +346,7 @@ export function AudioTab({
               value={scope.kind}
             >
               {LIBRARY_KINDS.map((kind) => (
-                <FilterChip className="wf-filter" key={kind} value={kind}>
+                <FilterChip key={kind} value={kind}>
                   {AUDIO_KIND_LABELS[kind]}
                 </FilterChip>
               ))}

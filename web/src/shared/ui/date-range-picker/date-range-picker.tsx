@@ -112,17 +112,13 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
     <div className="p-4" ref={rootRef}>
       <ChipGroup
         aria-label="时间范围"
-        className="flex-nowrap gap-1 rounded-full bg-surface-container-low p-1"
         onValueChange={selectRange}
         type="single"
         value={activeRange}
+        variant="segmented"
       >
         {[...DATE_RANGE_DAY_PRESETS, 'custom' as const].map((range) => (
-          <FilterChip
-            className="min-w-0 flex-1 justify-center border-0 bg-transparent px-1 text-body font-normal data-[state=on]:bg-top-layer data-[state=on]:shadow-[var(--shadow-1)]"
-            key={range}
-            value={range}
-          >
+          <FilterChip className="px-1" key={range} value={range} variant="segmented">
             {range === 'custom' ? '自定义' : dateRangeLabel({ range, since: null, until: null })}
           </FilterChip>
         ))}

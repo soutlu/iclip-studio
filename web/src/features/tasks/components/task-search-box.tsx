@@ -4,7 +4,7 @@ import { useSearchDraft } from '@/shared/lib/search-debounce'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/field'
-import { PopupAnchor, PopupRoot, PopupSurface } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupAnchor, PopupRoot, PopupSurface } from '@/shared/ui/popup'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import {
   filtersByUser,
@@ -111,7 +111,6 @@ export function TaskSearchBox({ list, onChange }: TaskSearchBoxProps) {
             aria-expanded={shown}
             aria-label="搜索需求单"
             autoComplete="off"
-            className="text-ui"
             leading={
               list.userIds.length === 0 ? undefined : (
                 <span className="flex min-w-0 gap-1 overflow-hidden">
@@ -159,8 +158,6 @@ export function TaskSearchBox({ list, onChange }: TaskSearchBoxProps) {
               )
             }
             value={draft}
-            // 和筛选行同高
-            wrapperClassName="h-(--control-height-sm) w-full rounded-sm px-3"
           />
         </div>
       </PopupAnchor>
@@ -189,10 +186,7 @@ export function TaskSearchBox({ list, onChange }: TaskSearchBoxProps) {
             return (
               <button
                 aria-selected={selected}
-                className={cn(
-                  'flex h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-left text-body text-on-surface',
-                  user.id === active?.id && 'bg-state-focus',
-                )}
+                className={cn(POPUP_ITEM_CLASS, user.id === active?.id && 'bg-state-hover')}
                 id={`${listId}-${user.id}`}
                 key={user.id}
                 onClick={() => toggle(user.id)}
@@ -202,7 +196,7 @@ export function TaskSearchBox({ list, onChange }: TaskSearchBoxProps) {
               >
                 <UserAvatar
                   avatarUrl={user.avatarUrl ?? ''}
-                  className="size-6.5 text-caption"
+                  className="size-5 text-caption"
                   name={user.name}
                 />
                 <span className="shrink-0">{user.name}</span>

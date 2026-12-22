@@ -3,7 +3,7 @@ import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { Input } from '@/shared/ui/field'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import { SEGMENTED_ITEM, SEGMENTED_TRACK } from '@/shared/ui/segmented'
 
 /** 一行选项：左边名称，右边一条或两条分段槽；每行分几格、哪几格更宽按 `field` 写在样式表里。 */
@@ -91,9 +91,6 @@ export function OptionChoices<T extends string>({
   )
 }
 
-const CURRENT_CELL =
-  'bg-card font-semibold text-on-surface shadow-[var(--shadow-pill),var(--shadow-specular)] dark:bg-surface-container-high'
-
 type OptionPopupCellProps = {
   /** 弹层里的内容；`close` 收起弹层。 */
   children: (close: () => void) => ReactNode
@@ -126,7 +123,6 @@ export function OptionPopupCell({
           className={cn(
             'task-option-cell inline-flex min-w-0 cursor-pointer items-center justify-center gap-1.5 ui-focus-row px-2 whitespace-nowrap ui-focus',
             SEGMENTED_ITEM,
-            current !== null && CURRENT_CELL,
           )}
           data-current={current === null ? undefined : ''}
           data-framed={framed ? '' : undefined}
@@ -193,7 +189,6 @@ export function OptionNumberCell({
       className={cn(
         'task-option-cell inline-flex min-w-0 cursor-text items-center justify-center gap-1 px-2 whitespace-nowrap',
         SEGMENTED_ITEM,
-        chosen && CURRENT_CELL,
       )}
       data-current={chosen ? '' : undefined}
       data-framed=""
@@ -249,7 +244,7 @@ export function MoreChoices({
 }: MoreChoicesProps) {
   const [text, setText] = useState(other.value)
   return (
-    <div className="flex flex-col gap-1 p-1">
+    <div className="flex flex-col gap-1.5 p-1.5">
       <div
         className="grid gap-0.5"
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
@@ -257,7 +252,7 @@ export function MoreChoices({
         {choices.map((choice) => (
           <button
             aria-pressed={choice.value === value}
-            className="flex h-9 ui-state cursor-pointer items-center gap-2 rounded-sm ui-focus-row px-2.5 text-body-sm text-on-surface ui-focus aria-pressed:bg-state-active aria-pressed:font-semibold"
+            className={cn(POPUP_ITEM_CLASS, 'aria-pressed:font-medium')}
             key={choice.value}
             onClick={() => {
               onChange(choice.value)
@@ -266,14 +261,17 @@ export function MoreChoices({
             type="button"
           >
             {choice.icon === undefined ? null : <Icon decorative name={choice.icon} size="sm" />}
-            {choice.label}
+            <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+            {choice.value === value ? (
+              <Icon className="shrink-0" decorative name="check" size="sm" />
+            ) : null}
           </button>
         ))}
       </div>
       <Input
         aria-label={other.label}
         autoComplete="off"
-        className="h-9 rounded-sm px-2.5 text-body-sm"
+        className="h-(--control-height-md) rounded-control px-2.5 text-ui"
         maxLength={other.maxLength}
         onChange={(event) => {
           setText(event.target.value)

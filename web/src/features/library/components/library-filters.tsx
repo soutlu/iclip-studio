@@ -15,9 +15,6 @@ type LibraryFiltersProps<S extends FilterScope> = {
 const orientationOf = (value: string): Orientation | null =>
   value === 'portrait' || value === 'landscape' ? value : null
 
-const TRIGGER_CLASS =
-  'h-(--control-height-sm) rounded-full border border-chip-border bg-chip-bg px-3.5 text-body-sm'
-
 export function LibraryFilters<S extends FilterScope>(props: LibraryFiltersProps<S>) {
   return (
     <FilterBarRoot className="gap-x-5 gap-y-2">
@@ -73,7 +70,6 @@ function Filters<S extends FilterScope>({
         </ChipGroup>
 
         <PickerFilter
-          className={TRIGGER_CLASS}
           fallbackLabel={scope.userName ?? '人'}
           icon="user"
           id="user"
@@ -87,7 +83,6 @@ function Filters<S extends FilterScope>({
       </div>
 
       <DateRangeFilter
-        className={TRIGGER_CLASS}
         label={dateRangeLabel(scope)}
         onChange={(range) => apply(range)}
         popupLabel="选择时间范围"

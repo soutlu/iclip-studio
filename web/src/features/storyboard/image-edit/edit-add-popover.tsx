@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { IconButton } from '@/shared/ui/button'
 import { CheckBadge } from '@/shared/ui/check-badge'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import { FrameTile } from '../components/frame-tile'
 import type { EditFrame } from './image-edit-types'
 
@@ -80,7 +80,7 @@ export function EditAddPopover({
           <>
             <div className="mx-1.5 my-1 h-px bg-outline-variant" role="presentation" />
             <button
-              className="flex h-9 w-full ui-state cursor-pointer items-center gap-2 rounded-sm px-2.5 text-body-sm text-on-surface ui-focus"
+              className={POPUP_ITEM_CLASS}
               onClick={() => {
                 setOpen(false)
                 onUpload()

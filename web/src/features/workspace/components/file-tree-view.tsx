@@ -3,6 +3,7 @@ import { useTree } from '@headless-tree/react'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
+import { Input } from '@/shared/ui/field'
 import { NO_HOVER_WASH_CLASS } from '@/shared/workbench'
 import { formatBytes } from '../file-kind'
 import { ROOT_ID, type FileTree, type TreeNode } from '../file-tree'
@@ -80,18 +81,18 @@ export function FileTreeView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-2.5 pt-2.5 pb-2">
-        <label className="flex h-7.75 items-center gap-1.5 rounded-control bg-surface-container-low px-2 text-on-surface-faint shadow-[var(--shadow-control-well),inset_0_0_0_1px_var(--color-panel-line)] focus-within:shadow-[var(--shadow-control-well),inset_0_0_0_1px_var(--color-on-surface-variant)]">
-          <Icon decorative name="search" size="xs" />
-          <input
-            aria-label="筛选文件"
-            className="field-nested-input min-w-0 flex-1 bg-transparent text-label text-on-surface placeholder:text-on-surface-faint"
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="筛选文件…"
-            type="text"
-            value={query}
-          />
-          <span className="shrink-0 font-mono text-caption">{count}</span>
-        </label>
+        <Input
+          aria-label="筛选文件"
+          leadingIcon="search"
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="筛选文件…"
+          size="compact"
+          trailingAction={
+            <span className="shrink-0 font-mono text-caption text-on-surface-faint">{count}</span>
+          }
+          type="text"
+          value={query}
+        />
       </div>
       {count === 0 ? (
         <PanelNotice text="暂无匹配的文件" />

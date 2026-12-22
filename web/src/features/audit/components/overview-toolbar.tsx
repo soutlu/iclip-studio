@@ -3,9 +3,14 @@ import { Icon } from '@/shared/icons'
 import { useBusinessToday } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
-import { ChipGroup, FilterChip } from '@/shared/ui/chip'
+import {
+  ChipGroup,
+  FILTER_BUTTON_CLASS,
+  FILTER_BUTTON_SELECTED_CLASS,
+  FilterChip,
+} from '@/shared/ui/chip'
 import { RangeCalendar } from '@/shared/ui/date-range-picker'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import { fromCalendarDay, startOfBusinessMonth, toCalendarDay } from '../audit-time'
 import { monthDay } from '../overview-format'
 import {
@@ -26,21 +31,13 @@ type OverviewToolbarProps = {
   children?: ReactNode
 }
 
-const RAISED = 'border border-dashboard-card-edge bg-dashboard-card shadow-[var(--shadow-xs)]'
-
 export function PickButton({
   selected,
-  className,
   ...props
 }: ComponentPropsWithRef<'button'> & { selected: boolean }) {
   return (
     <button
-      className={cn(
-        'inline-flex h-8.5 ui-state cursor-pointer items-center gap-1.5 rounded-md px-3 text-body whitespace-nowrap text-on-surface-variant ui-focus hover:text-on-surface',
-        RAISED,
-        selected && 'font-semibold text-on-surface',
-        className,
-      )}
+      className={cn(FILTER_BUTTON_CLASS, selected && FILTER_BUTTON_SELECTED_CLASS)}
       type="button"
       {...props}
     />
@@ -55,20 +52,16 @@ export function OverviewToolbar({ range, onChange, children }: OverviewToolbarPr
       <div className="flex flex-wrap items-center gap-2">
         <ChipGroup
           aria-label="时间范围"
-          className={cn('flex-nowrap gap-0.5 rounded-md p-0.5', RAISED)}
           onValueChange={(value) => {
             const preset = QUICK_PRESETS.find((item) => item.preset === value)?.preset
             if (preset !== undefined) onChange({ preset })
           }}
           type="single"
           value={quick ? range.preset : ''}
+          variant="segmented"
         >
           {QUICK_PRESETS.map((item) => (
-            <FilterChip
-              className="h-7 rounded-sm border-0 bg-transparent px-3 text-body font-normal text-on-surface-muted hover:text-on-surface data-[state=on]:bg-state-active data-[state=on]:font-semibold data-[state=on]:text-on-surface"
-              key={item.preset}
-              value={item.preset}
-            >
+            <FilterChip key={item.preset} value={item.preset} variant="segmented">
               {item.label}
             </FilterChip>
           ))}
@@ -109,7 +102,7 @@ function RangePopover({
       <PopupSurface
         align="start"
         aria-label="选择时间范围"
-        className="max-w-[calc(100vw-32px)] overflow-hidden rounded-lg"
+        className="max-w-[calc(100vw-32px)] overflow-hidden"
         collisionPadding={16}
         role="dialog"
         sideOffset={8}
@@ -216,15 +209,16 @@ function RangePicker({
           <button
             aria-pressed={preset === key}
             className={cn(
-              'flex h-8.5 ui-state cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 text-left text-body text-on-surface-variant ui-focus hover:text-on-surface',
-              preset === key && 'font-semibold text-on-surface',
+              POPUP_ITEM_CLASS,
+              'w-auto justify-between',
+              preset === key && 'font-medium',
             )}
             key={key}
             onClick={() => pickPreset(key)}
             type="button"
           >
             {PRESET_LABELS[key]}
-            {preset === key ? <Icon decorative name="check" size="md" /> : null}
+            {preset === key ? <Icon decorative name="check" size="sm" /> : null}
           </button>
         ))}
       </div>

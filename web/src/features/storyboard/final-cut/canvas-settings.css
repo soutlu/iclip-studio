@@ -133,9 +133,8 @@
   color: var(--color-tertiary-fixed);
 }
 
-/* 画面设置浮层（基础白卡外观复用 .wf-menu）：上方 3×2 比例网格，下方逐行排布配置项且右侧控件等宽对齐；
-   与 .wf-menu[data-state] 同优先级且置于其后，以覆盖默认 6px 内边距 */
-.wf-canvas-settings[data-state] {
+/* 画面设置浮层：上方 3×2 比例网格，下方逐行排布配置项且右侧控件等宽对齐 */
+.wf-canvas-settings {
   display: flex;
   width: 256px;
   flex-direction: column;

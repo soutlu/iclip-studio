@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 
 type SelectChipOption = { id: string; label: string }
 
@@ -67,7 +67,7 @@ export function SelectChip({
               return (
                 <button
                   aria-checked={selected}
-                  className="wf-select-chip-option ui-state ui-focus"
+                  className={cn(POPUP_ITEM_CLASS, 'justify-between whitespace-nowrap')}
                   key={option.id}
                   onClick={() => {
                     setOpen(false)
@@ -77,6 +77,9 @@ export function SelectChip({
                   type="button"
                 >
                   {option.label}
+                  {selected ? (
+                    <Icon className="shrink-0" decorative name="check" size="sm" />
+                  ) : null}
                 </button>
               )
             })}
