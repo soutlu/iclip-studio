@@ -13,7 +13,7 @@ apps:
     hooks:
       # 须与后端 RUNTIME_INTERNAL_TOKEN 一致（不少于 32 个字符）。
       token_env: RUNTIME_INTERNAL_TOKEN
-      # 后端内部回调接口（conventions §21）。本地 make dev 为 http://localhost:7788，Compose 为 http://server:7788。
+      # 后端内部回调接口。本地 make dev 为 http://localhost:7788，Compose 为 http://server:7788。
       gate: http://server:7788/internal/runtime/hooks/gate
       run_started: http://server:7788/internal/runtime/hooks/run-started
       turn_started: http://server:7788/internal/runtime/hooks/turn-started

@@ -13,7 +13,7 @@ import tseslint from 'typescript-eslint'
 const LUCIDE_LOCK = {
   name: 'lucide-react',
   message:
-    '图标只经 @/shared/icons 的 Icon 使用语义名称；新图形先加进 src/shared/icons/icon.tsx 的注册表',
+    '图标只经 @/shared/icons 的 Icon 使用语义名称；新图形先加进 src/shared/icons/registry.ts 的注册表',
 }
 const LUCIDE_DEEP = ['lucide-react/*']
 
@@ -151,18 +151,17 @@ const OVERSIZED_FILES = {
   'src/features/agent-config/components/provider-forms.tsx': 711,
   'src/features/agent-config/components/provider-panel.tsx': 547,
   'src/features/agent-config/components/skill-editor.tsx': 550,
-  'src/features/audit/components/overview-sections.tsx': 588,
-  'src/features/audit/overview-model.ts': 543,
+  'src/features/audit/components/overview-sections.tsx': 533,
+  'src/features/audit/overview-model.ts': 518,
   'src/features/library/components/library-tag-admin.tsx': 623,
-  'src/features/library/components/reference-viewer.tsx': 687,
   'src/features/storyboard/editing/editor-preview.tsx': 538,
   'src/features/storyboard/editing/timeline.tsx': 511,
   'src/features/storyboard/film/film-reader.tsx': 544,
-  'src/features/storyboard/final-cut/audio-tab.tsx': 739,
+  'src/features/storyboard/final-cut/audio-tab.tsx': 738,
   'src/features/storyboard/final-cut/preview-page.ts': 731,
   'src/features/storyboard/image-edit/annotation-canvas.tsx': 642,
   'src/features/storyboard/video-editor/editor-timeline.tsx': 1393,
-  'src/features/storyboard/video-editor/video-editor.tsx': 1030,
+  'src/features/storyboard/video-editor/video-editor.tsx': 1027,
   'src/routes/-sidebar-conversations.tsx': 798,
   'src/shared/transcript/connection.ts': 501,
 }

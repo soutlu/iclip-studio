@@ -59,7 +59,7 @@ test:
 
 check: lint format-check typecheck tach test contract-check docs-check lock-check
 
-# 核对 Markdown 相对链接与 make 目标。
+# 核对 Markdown 相对链接与 make 目标，禁止新增说明文档，限制 AGENTS.md 的大小。
 docs-check:
 	python3 scripts/check-docs.py
 
