@@ -152,9 +152,9 @@ describe('uploadMediaFile', () => {
     ).toBe('video/quicktime')
     for (const [kind, file, reason] of [
       ['video', { name: 'a.webm', size: 1, type: 'video/webm' }, 'MP4 或 MOV'],
-      ['video', { name: 'a.mp4', size: 512 * MIB + 1, type: 'video/mp4' }, '512 MiB'],
+      ['video', { name: 'a.mp4', size: 512 * MIB + 1, type: 'video/mp4' }, '512 MB'],
       ['audio', { name: 'a.ogg', size: 1, type: 'audio/ogg' }, 'MP3、WAV 或 M4A'],
-      ['audio', { name: 'a.mp3', size: 50 * MIB + 1, type: 'audio/mpeg' }, '50 MiB'],
+      ['audio', { name: 'a.mp3', size: 50 * MIB + 1, type: 'audio/mpeg' }, '50 MB'],
     ] as const)
       expect(() => checkUploadFile(file, kind)).toThrow(reason)
   })
