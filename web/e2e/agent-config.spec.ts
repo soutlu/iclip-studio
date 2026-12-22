@@ -180,7 +180,7 @@ test('Agent 配置：添加 MCP 服务、挂到 Agent 上设工具权限；自�
 }) => {
   const { editor, main, side } = await openAgentConfig(page)
   const servicesTab = main.getByRole('tab', { name: 'MCP 服务' })
-  const test = side.getByRole('button', { name: '测试连接' })
+  const check = side.getByRole('button', { name: '测试连接' })
   const save = side.getByRole('button', { name: '保存配置' })
 
   await servicesTab.click()
@@ -192,7 +192,7 @@ test('Agent 配置：添加 MCP 服务、挂到 Agent 上设工具权限；自�
   await side.getByRole('textbox', { name: '请求头名称 1' }).fill('X-Api-Key')
   await side.getByLabel('请求头的值 1').fill('secret-1234')
   await expect(save).toBeDisabled()
-  await test.click()
+  await check.click()
   await expect(save).toBeEnabled()
   await save.click()
   await expect(side.getByRole('heading', { name: '配置 MCP' })).toBeVisible()
@@ -219,7 +219,7 @@ test('Agent 配置：添加 MCP 服务、挂到 Agent 上设工具权限；自�
   await account.getByRole('button', { name: '断开' }).click()
   await expect(account).toHaveCount(0)
   const opening = context.waitForEvent('page')
-  await test.click()
+  await check.click()
   const popup = await opening
   const closed = popup.waitForEvent('close')
   await expect(popup.getByRole('heading', { name: 'PickFu 已连接' })).toBeVisible()
