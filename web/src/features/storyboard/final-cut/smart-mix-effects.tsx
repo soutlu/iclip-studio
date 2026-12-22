@@ -64,7 +64,6 @@ export function MixEffects({
             <MenuSurface align="end" aria-label="添加效果" className="wf-menu wf-mix-menu">
               {ADDABLE_EFFECTS.map((type) => (
                 <MenuItem
-                  className="h-auto py-1.5"
                   key={type}
                   onSelect={() => onChange((current) => withEffect(current, type))}
                 >

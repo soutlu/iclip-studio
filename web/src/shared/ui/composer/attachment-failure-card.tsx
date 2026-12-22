@@ -40,7 +40,7 @@ export function AttachmentFailureCard({
       <PopupSurface
         aria-label={`${displayName}上传失败`}
         arrowClassName="fill-inverse-surface"
-        className="w-[196px] rounded-md border-0 bg-inverse-surface p-1.5 text-body-sm text-inverse-on-surface backdrop-blur-none"
+        className="w-[196px] rounded-md bg-inverse-surface p-1.5 text-body-sm text-inverse-on-surface"
         collisionPadding={12}
         container={container}
         onCloseAutoFocus={(event) => {

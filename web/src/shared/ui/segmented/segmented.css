@@ -1,0 +1,56 @@
+/* 分段切换的槽和当前项的浮块。浮块画在槽的 ::before 上，用锚点定位贴住当前项，换项时滑过去；
+   系统要求减少动效时由 utility-classes.css 统一去掉过渡。槽的圆角由 --segment-track-radius 给，浮块按 2px 内边距收小，两者同心。
+   只有槽里真有当前项时才画：都没选中时不留空块。当前项认 aria 状态，不是单选格的（点开弹层、直接输入数字）认 data-current */
+:where(.segmented-track) {
+  --segment-track-radius: var(--radius-control);
+  --segment-fill: var(--color-card);
+}
+
+/* 深色用叠色，页面上和更亮的弹层里都比槽亮一档 */
+:where(.dark .segmented-track) {
+  --segment-fill: color-mix(in srgb, var(--color-on-surface) 12%, transparent);
+}
+
+.segmented-track {
+  --segment-radius: calc(var(--segment-track-radius) - 2px);
+
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--segment-track-radius);
+  background-color: var(--color-state-active);
+  anchor-scope: --segment-current;
+}
+
+.segmented-item {
+  border-radius: var(--segment-radius);
+}
+
+.segmented-item:is([aria-checked='true'], [aria-selected='true'], [data-current]) {
+  anchor-name: --segment-current;
+}
+
+.segmented-track:has(
+    .segmented-item:is([aria-checked='true'], [aria-selected='true'], [data-current])
+  )::before {
+  position: absolute;
+  z-index: -1;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  border-radius: var(--segment-radius);
+  background-color: var(--segment-fill);
+  box-shadow: var(--shadow-pill);
+  content: '';
+  position-anchor: --segment-current;
+  transition: inset var(--dur-m) var(--ease);
+}
+
+/* 不支持锚点定位的浏览器：浮块直接画在当前项上，不滑动 */
+@supports not (anchor-scope: --segment-current) {
+  .segmented-track::before {
+    display: none;
+  }
+
+  .segmented-item:is([aria-checked='true'], [aria-selected='true'], [data-current]) {
+    background-color: var(--segment-fill);
+    box-shadow: var(--shadow-pill);
+  }
+}

@@ -234,7 +234,7 @@
   rotate: 180deg;
 }
 
-/* 输入槽（输入框、文本域、搜索框、宽高框、生成音乐的描述框，属性里的下拉、颜色、步进胶囊、只读的值）：材质是共用的
+/* 输入槽（输入框、文本域、宽高框、生成音乐的描述框，属性里的下拉、颜色、步进胶囊、只读的值）：材质是共用的
    field-well（shared/ui/field/field.css），这里只把圆角收成控件档；各处另写尺寸和排版 */
 .wf-editor .wf-field {
   border-radius: var(--radius-control);
@@ -243,44 +243,6 @@
 /* 点不了的按钮槽（如没接选音的「音色」）：底和细线照共用的不可用样子，字用次要色 */
 .wf-editor button.wf-field:is(:disabled, [aria-disabled='true']) {
   color: var(--color-on-surface-muted);
-}
-
-/* 侧栏页签顶部和选音浮层里的搜索框：比一般输入框高一档（外边距由所属页签头部控制） */
-.wf-editor .wf-search {
-  width: auto;
-  height: var(--control-height-md);
-  flex: none;
-  gap: 8px;
-  padding: 0 12px;
-}
-
-.wf-search svg {
-  width: 16px;
-  height: 16px;
-  color: var(--color-on-surface-muted);
-}
-
-.wf-search input {
-  font-size: var(--text-ui);
-}
-
-/* 浮层菜单：白底大圆角、浮层阴影与顶部高光，选中项配中性浅底；
-   菜单挂载于 body 下，通过 .wf-menu[data-state] 双条件覆盖默认边框、背景与阴影 */
-.wf-menu[data-state] {
-  padding: 6px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--color-card);
-  box-shadow: var(--shadow-float), var(--shadow-specular);
-  backdrop-filter: none;
-}
-
-.wf-menu [role^='menuitem'] {
-  font-size: var(--text-label);
-}
-
-.wf-menu [role^='menuitem'][data-state='checked'] {
-  background: var(--wf-control-soft);
 }
 
 /* ---- 外框：凹底三区浮起网格（左上预览舞台、右上右栏、底部全宽时间线），面板间置可拖拽分隔条 ----

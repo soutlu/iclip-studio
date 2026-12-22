@@ -164,7 +164,6 @@ export function LibraryTagAdmin({ index, onClose }: { index: TagIndex; onClose: 
         <h2>管理标签</h2>
         <Input
           aria-label="搜索标签名称"
-          className="text-body"
           leadingIcon="search"
           onChange={(event) => setSearch(event.currentTarget.value)}
           placeholder="搜索标签名称"

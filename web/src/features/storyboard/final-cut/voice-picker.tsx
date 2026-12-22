@@ -239,12 +239,11 @@ function VoicePickerBody({
       ) : null}
       <Input
         aria-label="搜索音色"
-        leadingIcon="final-cut-search"
+        leadingIcon="search"
         onChange={(event) => setQuery(event.currentTarget.value)}
         placeholder="搜索音色名或描述"
         type="search"
         value={query}
-        wrapperClassName="wf-field wf-search"
       />
       <div className="wf-voice-pop-filters">
         <ChipGroup

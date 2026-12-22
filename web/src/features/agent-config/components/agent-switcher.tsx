@@ -1,6 +1,6 @@
 import { useRef, useState, type RefObject } from 'react'
 import { Icon } from '@/shared/icons'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import {
   SearchListInput,
   SearchListOptionContent,
@@ -54,7 +54,7 @@ export function AgentSwitcher({
         <PopupSurface
           align="start"
           aria-label="切换 Agent"
-          className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-32px)] flex-col overflow-y-auto overscroll-contain p-2 text-on-surface"
+          className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-32px)] flex-col overflow-y-auto overscroll-contain p-1.5 text-on-surface"
           onCloseAutoFocus={(event) => {
             if (!creatingRef.current) return
             creatingRef.current = false
@@ -138,11 +138,7 @@ function SwitcherList({
       />
       <SearchListStatus label="Agent" renderEmpty={() => '无匹配结果'} />
       <div className="shrink-0 border-t border-hairline pt-1">
-        <button
-          className="flex min-h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body ui-focus"
-          onClick={onCreate}
-          type="button"
-        >
+        <button className={POPUP_ITEM_CLASS} onClick={onCreate} type="button">
           <Icon className="shrink-0" decorative name="add" size="sm" />
           新建 Agent
         </button>

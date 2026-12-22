@@ -56,7 +56,7 @@ export function AudioToolbar({ scope, onScopeChange, summary }: AudioToolbarProp
         {TABS.map((tab) => {
           const count = countOf(tab)
           return (
-            <FilterChip className="gap-1.5 px-3" key={tab} value={tab} variant="segmented">
+            <FilterChip key={tab} value={tab} variant="segmented">
               {TAB_LABELS[tab]}
               {count === undefined ? null : (
                 <span className="font-normal text-on-surface-faint tabular-nums">{count}</span>
@@ -68,7 +68,6 @@ export function AudioToolbar({ scope, onScopeChange, summary }: AudioToolbarProp
       {traitKeys.length === 0 ? null : <span aria-hidden className="mx-2 h-4 w-px bg-hairline" />}
       {traitKeys.map((key) => (
         <SelectFilter
-          className="h-8 rounded-sm px-2.5"
           id={key}
           key={key}
           noun={AUDIO_FILTER_LABELS[key].name}

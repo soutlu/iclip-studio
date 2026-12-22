@@ -140,7 +140,7 @@ export function AddAudioDialog({
             variant="segmented"
           >
             {AUDIO_KINDS.map((kind) => (
-              <FilterChip className="px-3.5" key={kind} value={kind} variant="segmented">
+              <FilterChip key={kind} value={kind} variant="segmented">
                 {AUDIO_KIND_LABELS[kind]}
               </FilterChip>
             ))}

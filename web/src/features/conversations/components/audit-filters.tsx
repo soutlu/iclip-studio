@@ -1,5 +1,4 @@
 import { dateRangeLabel } from '@/shared/lib/date-range'
-import { cn } from '@/shared/lib/utils'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { DateRangeFilter, FilterBarRoot, PickerFilter, useFilterBar } from '@/shared/ui/filter-bar'
 import type { PickerSource } from '@/shared/ui/search-picker'
@@ -27,21 +26,12 @@ const DELETED_LABELS = {
   all: '不限',
 } satisfies Record<AuditFilters['deleted'], string>
 
-const SEGMENT_GROUP_CLASS = 'flex-nowrap gap-0.5 rounded-full bg-surface-container-low p-0.5'
-
-const SEGMENT_CLASS =
-  'h-8 border-0 bg-transparent text-body font-normal text-on-surface-muted hover:text-on-surface data-[state=on]:bg-top-layer data-[state=on]:font-medium data-[state=on]:text-on-surface data-[state=on]:shadow-[var(--shadow-1)]'
-
-const TRIGGER_CLASS = 'h-9 gap-1.5 rounded-full border border-chip-border bg-chip-bg px-3'
-
-const triggerClass = (selected: boolean) => cn(TRIGGER_CLASS, selected && 'font-medium')
-
 const createdRangeLabel = (filters: AuditFilters): string =>
   filters.range === 'all' ? '建立时间' : `建立时间：${dateRangeLabel(filters)}`
 
 export function AuditFiltersBar(props: AuditFiltersBarProps) {
   return (
-    <FilterBarRoot className="gap-2">
+    <FilterBarRoot className="gap-x-1 gap-y-2">
       <ConversationFilters {...props} />
     </FilterBarRoot>
   )
@@ -58,7 +48,6 @@ function ConversationFilters({ filters, onChange, users, tasks, totals }: AuditF
   return (
     <>
       <PickerFilter
-        className={triggerClass(filters.ownerUserId !== null)}
         fallbackLabel="已选用户"
         icon="user"
         id="user"
@@ -71,7 +60,6 @@ function ConversationFilters({ filters, onChange, users, tasks, totals }: AuditF
       />
 
       <PickerFilter
-        className={triggerClass(filters.taskId !== null)}
         disabledTitle="当前账号没有查看需求单权限"
         fallbackLabel="已选需求单"
         icon="task"
@@ -85,7 +73,6 @@ function ConversationFilters({ filters, onChange, users, tasks, totals }: AuditF
 
       <DateRangeFilter
         align="end"
-        className={triggerClass(filters.range !== 'all')}
         label={createdRangeLabel(filters)}
         onChange={apply}
         popupLabel="选择建立时间范围"
@@ -96,20 +83,17 @@ function ConversationFilters({ filters, onChange, users, tasks, totals }: AuditF
 
       <ChipGroup
         aria-label="任务状态"
-        className={cn(SEGMENT_GROUP_CLASS, 'w-full md:w-auto')}
+        className="w-full md:w-auto"
         onValueChange={(value) => {
           const state = conversationListStateSchema.safeParse(value)
           if (state.success) apply({ state: state.data })
         }}
         type="single"
         value={filters.state}
+        variant="segmented"
       >
         {Object.entries(STATUS_LABELS).map(([value, label]) => (
-          <FilterChip
-            className={cn(SEGMENT_CLASS, 'flex-1 justify-center px-2 md:flex-none md:px-3.5')}
-            key={value}
-            value={value}
-          >
+          <FilterChip key={value} value={value} variant="segmented">
             {label}
           </FilterChip>
         ))}
@@ -117,16 +101,17 @@ function ConversationFilters({ filters, onChange, users, tasks, totals }: AuditF
 
       <ChipGroup
         aria-label="删除状态"
-        className={cn(SEGMENT_GROUP_CLASS, 'md:ml-1')}
+        className="md:ml-2"
         onValueChange={(value) => {
           const deleted = auditDeletedSchema.safeParse(value)
           if (deleted.success) apply({ deleted: deleted.data })
         }}
         type="single"
         value={filters.deleted}
+        variant="segmented"
       >
         {Object.entries(DELETED_LABELS).map(([value, label]) => (
-          <FilterChip className={cn(SEGMENT_CLASS, 'px-3 md:px-3.5')} key={value} value={value}>
+          <FilterChip key={value} value={value} variant="segmented">
             {label}
           </FilterChip>
         ))}

@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import {
@@ -24,11 +23,6 @@ type FilterProps = {
   list: TaskListQuery
   onChange: (next: TaskListQuery) => void
 }
-
-// 业务线小块与下拉按钮同一副样子：没选描细线，选中描边加深、垫浅底
-const FILTER_CLASS =
-  'h-(--control-height-sm) rounded-sm border border-chip-border bg-transparent px-3 text-ui font-normal text-on-surface-variant'
-const FILTER_ON_CLASS = 'border-on-surface bg-state-active font-semibold text-on-surface'
 
 const FILTER_KINDS = ['brand', 'ct'] as const
 type FilterKind = (typeof FILTER_KINDS)[number]
@@ -64,10 +58,10 @@ export function TaskFilters({ children, list, onChange }: FilterProps & { childr
     FILTER_KINDS.some((kind) => selectedOf(list, kind).length > 0)
   return (
     <div className="task-filters flex items-start justify-between gap-4 py-3">
-      <FilterBarRoot className="task-filter-bar min-w-0 gap-1.5">
+      <FilterBarRoot className="task-filter-bar min-w-0 gap-1">
         <ChipGroup
           aria-label="业务线"
-          className="task-filter-lines gap-1.5"
+          className="task-filter-lines"
           onValueChange={(lines: string[]) =>
             onChange({
               ...list,
@@ -78,15 +72,7 @@ export function TaskFilters({ children, list, onChange }: FilterProps & { childr
           value={[...list.businessLines]}
         >
           {TASK_BUSINESS_LINES.map((line) => (
-            <FilterChip
-              className={cn(
-                FILTER_CLASS,
-                list.businessLines.includes(line) &&
-                  cn(FILTER_ON_CLASS, 'data-[state=on]:border-on-surface'),
-              )}
-              key={line}
-              value={line}
-            >
+            <FilterChip key={line} value={line}>
               {BUSINESS_LINE_LABELS[line]}
             </FilterChip>
           ))}
@@ -95,7 +81,6 @@ export function TaskFilters({ children, list, onChange }: FilterProps & { childr
         <FilterPickers list={list} onChange={onChange} />
         {mayHoldAccepted(list.scope) ? (
           <TaskAcceptedFilter
-            className={cn(FILTER_CLASS, list.accepted !== null && FILTER_ON_CLASS)}
             onChange={(accepted) => onChange({ ...list, accepted })}
             value={list.accepted}
           />
@@ -171,7 +156,6 @@ function FilterPickers({ list, onChange }: FilterProps) {
     const name = FILTER_NAMES[kind]
     return (
       <FilterPopup
-        className={cn(FILTER_CLASS, first !== undefined && FILTER_ON_CLASS)}
         id={kind}
         key={kind}
         label={

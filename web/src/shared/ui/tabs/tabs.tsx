@@ -16,7 +16,7 @@ export function TabsContent(
   return <Tabs.Content {...props} tabIndex={undefined} />
 }
 
-/** `underline`：选中项底部显示下划线（默认）；`segmented`：凹槽分段控件，选中项呈现浮起白卡样式。 */
+/** `underline`：选中项底部显示下划线（默认）；`segmented`：分段控件，浅灰槽里一块白色浮块。 */
 type TabsVariant = 'underline' | 'segmented'
 
 // 变体仅在 TabsList 上指定，内部 TabsTrigger 通过 Context 自动继承
@@ -26,11 +26,8 @@ const listVariants = cva('flex min-w-0', {
   variants: {
     variant: {
       underline: 'items-stretch gap-1',
-      // 材质见 SEGMENTED_TRACK，另在槽内圈加一道细线；页签不收缩，宽度不足时在凹槽内裁切溢出部分
-      segmented: [
-        SEGMENTED_TRACK,
-        'h-8 items-center gap-0.5 overflow-clip p-0.5 inset-ring inset-ring-panel-line',
-      ],
+      // 材质见 SEGMENTED_TRACK；页签不收缩，宽度不足时在槽内裁切溢出部分
+      segmented: [SEGMENTED_TRACK, 'h-(--control-height-sm) gap-0.5 overflow-clip p-0.5'],
     },
   },
 })
@@ -58,10 +55,7 @@ const triggerVariants = cva(
           'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-on-surface after:opacity-0 after:transition-opacity after:duration-(--dur-s) data-[state=active]:after:opacity-100',
         ],
         // 材质见 SEGMENTED_ITEM；外槽启用裁切，焦点环画在项里面
-        segmented: [
-          'h-7 shrink-0 ui-focus-row px-3 transition-[color,background-color,box-shadow]',
-          SEGMENTED_ITEM,
-        ],
+        segmented: ['shrink-0 ui-focus-row px-3 transition-colors', SEGMENTED_ITEM],
       },
     },
   },

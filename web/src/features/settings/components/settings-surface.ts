@@ -3,7 +3,7 @@ import { NO_HOVER_WASH_CLASS } from '@/shared/workbench'
 /** 弹窗托盘底色（托盘内小徽标与空态圆形底盘复用）；深色模式下低于卡片表面一档。 */
 export const TRAY_SURFACE_CLASS = 'bg-surface-container-low dark:bg-surface'
 
-/** 浮起白块表面（用于头部图标容器与搜索框，与分段控件选中项材质一致）。 */
+/** 浮起白块表面（用于头部图标容器）。 */
 export const RAISED_CLASS =
   'bg-card shadow-[var(--shadow-pill),var(--shadow-specular)] dark:bg-surface-container-high'
 

@@ -113,7 +113,7 @@ export function CueUserMenu({
         side={ALIGN_PLACEMENT[align].side}
         className="w-[280px] gap-0 overflow-hidden"
       >
-        <div className="border-b border-border px-3 py-2.5">
+        <div className="px-2.5 pt-2 pb-1.5">
           <p className="truncate text-body-sm font-semibold text-on-background">{userLabel}</p>
           <p className="mt-0.5 text-caption text-on-surface-variant">当前账号</p>
           {hasProfileDetails ? (
@@ -153,7 +153,8 @@ export function CueUserMenu({
             </dl>
           ) : null}
         </div>
-        <div className="flex h-(--control-height-sm) items-center gap-2 pr-1 pl-2 text-body text-on-surface">
+        <MenuSeparator />
+        <div className="flex h-(--control-height-sm) items-center gap-2.5 pr-1 pl-2.5 text-ui text-on-surface">
           <Icon
             className="shrink-0 text-on-surface-variant"
             decorative

@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import type { ComposerMentionMenu } from '@/shared/ui/composer'
 import { cn } from '@/shared/lib/utils'
-import { PopupAnchor, PopupRoot, PopupSurface } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupAnchor, PopupRoot, PopupSurface } from '@/shared/ui/popup'
 import { mentionLabelOf, type EditMentionItem } from './edit-mention-items'
 
 const groupLabelOf = (kind: EditMentionItem['kind'], frames: string) =>
@@ -37,7 +37,7 @@ export function EditMentionMenu({ blockedReason, frames, menu }: EditMentionMenu
       <PopupSurface
         align="start"
         aria-label="引用图片或标注"
-        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-64 max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain p-1"
+        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-64 max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain p-1.5"
         collisionPadding={12}
         onCloseAutoFocus={keepEditorFocus}
         onOpenAutoFocus={keepEditorFocus}
@@ -66,8 +66,8 @@ export function EditMentionMenu({ blockedReason, frames, menu }: EditMentionMenu
                         aria-disabled={blocked === undefined ? undefined : true}
                         aria-selected={index === active}
                         className={cn(
-                          'flex h-9 w-full ui-state cursor-pointer items-center gap-2 rounded-sm px-2.5 text-left text-body-sm text-on-surface',
-                          'aria-disabled:cursor-not-allowed aria-disabled:text-on-surface-faint aria-selected:bg-state-active',
+                          POPUP_ITEM_CLASS,
+                          'aria-disabled:text-on-surface-faint aria-selected:bg-state-hover',
                         )}
                         onClick={() => onPick(index)}
                         onPointerDown={keepEditorFocus}

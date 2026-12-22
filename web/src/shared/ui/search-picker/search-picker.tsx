@@ -40,7 +40,7 @@ export function SearchPicker({
 
   return (
     <SearchListRoot
-      className="p-2.5"
+      className="p-1.5"
       error={error}
       onSelect={(id) => onChange(id === value ? null : id)}
       options={choices}

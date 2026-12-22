@@ -13,7 +13,6 @@ type PickerFilterProps = {
   value: string | null
   onChange: (value: string | null) => void
   width: string
-  className?: string | undefined
   withAvatars?: boolean | undefined
   disabledTitle?: string | undefined
 }
@@ -27,7 +26,6 @@ export function PickerFilter({
   value,
   onChange,
   width,
-  className,
   withAvatars,
   disabledTitle,
 }: PickerFilterProps) {
@@ -37,7 +35,6 @@ export function PickerFilter({
       : (source?.options.find((option) => option.id === value)?.label ?? fallbackLabel)
   return (
     <FilterPopup
-      className={className}
       disabled={source === null}
       icon={icon}
       id={id}
@@ -69,7 +66,6 @@ type DateRangeFilterProps = {
   triggerLabel?: string | undefined
   popupLabel: string
   align?: 'start' | 'end' | undefined
-  className?: string | undefined
 }
 
 export function DateRangeFilter({
@@ -79,19 +75,17 @@ export function DateRangeFilter({
   triggerLabel,
   popupLabel,
   align,
-  className,
 }: DateRangeFilterProps) {
   return (
     <FilterPopup
       {...(align === undefined ? {} : { align })}
-      className={className}
       icon="duration"
       id="time"
       label={label}
       popupLabel={popupLabel}
       selected={value.range !== 'all'}
       triggerLabel={triggerLabel}
-      width="w-max max-w-[calc(100vw-24px)] rounded-lg"
+      width="w-max max-w-[calc(100vw-24px)]"
     >
       <DateRangePicker onChange={onChange} value={value} />
     </FilterPopup>

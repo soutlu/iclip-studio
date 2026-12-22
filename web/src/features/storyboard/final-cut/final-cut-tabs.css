@@ -253,36 +253,16 @@
   gap: 4px;
 }
 
-/* 分类小块：一排平铺，选中的那块垫一层浅底。两个类压过 ChipGroup、FilterChip 自带的换行、边框、底色和高度 */
+/* 分类小块排成一行不换行。两个类压过 ChipGroup 自带的换行 */
 .wf-tab-head .wf-filters {
   min-width: 0;
   flex-wrap: nowrap;
-  gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.wf-filters .wf-filter {
-  height: 26px;
+.wf-filters > * {
   flex: none;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: var(--color-on-surface-muted);
-  font-size: var(--text-label);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.wf-filters .wf-filter:hover {
-  color: var(--color-on-surface);
-}
-
-.wf-filters .wf-filter[data-state='on'] {
-  background-color: var(--wf-fill-selected);
-  color: var(--color-on-surface);
-  font-weight: 600;
 }
 
 .wf-item-brand {

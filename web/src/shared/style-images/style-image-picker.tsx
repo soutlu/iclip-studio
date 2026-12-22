@@ -2,7 +2,13 @@ import { useState, type RefObject } from 'react'
 import { Icon } from '@/shared/icons'
 import { IconButton } from '@/shared/ui/button'
 import type { ComposerHandle, ComposerPart } from '@/shared/ui/composer'
-import { PopupAnchor, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import {
+  POPUP_ITEM_CLASS,
+  PopupAnchor,
+  PopupRoot,
+  PopupSurface,
+  PopupTrigger,
+} from '@/shared/ui/popup'
 import type { StyleImageTileItem } from './style-image-grid'
 import { StyleImagePanel, type StyleImagePanelMemory } from './style-image-panel'
 import { importCatalogImage } from './style-images.api'
@@ -83,7 +89,7 @@ export function StyleImagePicker({ composer, onUpload, parts }: StyleImagePicker
         <div className="shrink-0">
           <div className="mx-1.5 mb-1 h-px bg-outline-variant" role="presentation" />
           <button
-            className="flex h-9 w-full ui-state cursor-pointer items-center gap-2 rounded-sm px-2.5 text-body-sm text-on-surface ui-focus"
+            className={POPUP_ITEM_CLASS}
             onClick={() => {
               setOpen(false)
               onUpload()

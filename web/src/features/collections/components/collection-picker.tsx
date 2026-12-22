@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
-import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
+import { POPUP_ITEM_CLASS, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import {
   SearchListInput,
   SearchListOptionContent,
@@ -108,7 +108,7 @@ function PickerContent({
       align="start"
       aria-label="关联合集"
       avoidCollisions={false}
-      className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-32px)] flex-col overflow-y-auto overscroll-contain p-2 text-on-surface"
+      className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-32px)] flex-col overflow-y-auto overscroll-contain p-1.5 text-on-surface"
       onCloseAutoFocus={(event) => {
         if (openingDialogRef.current) event.preventDefault()
       }}
@@ -123,7 +123,7 @@ function PickerContent({
         pending={loading}
         value={value}
       >
-        <h2 className="px-1 pt-1 text-body-sm font-semibold">关联合集</h2>
+        <h2 className="px-2.5 pt-1 text-body-sm font-semibold">关联合集</h2>
         <SearchListInput
           label="搜索合集"
           trailingAction={<ClearSearchButton disabled={disabled} />}
@@ -201,22 +201,19 @@ type PickerFooterProps = {
   onCreate: ((initialName: string) => void) | undefined
 }
 
-const FOOTER_ROW_CLASS =
-  'flex min-h-10 w-full ui-state cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 text-left text-body ui-focus disabled:cursor-not-allowed disabled:text-disabled-text'
-
 function PickerFooter({ disabled, unassigned, onClear, onCreate }: PickerFooterProps) {
   const { query } = useSearchList()
   const search = query.trim()
   return (
     <div className="shrink-0 border-t border-border pt-1">
-      <button className={FOOTER_ROW_CLASS} disabled={disabled} onClick={onClear} type="button">
+      <button className={POPUP_ITEM_CLASS} disabled={disabled} onClick={onClear} type="button">
         <Icon decorative name="folder" size="md" />
         <span className="flex-1">不关联合集</span>
-        {unassigned ? <Icon decorative name="check" size="md" /> : null}
+        {unassigned ? <Icon decorative name="check" size="sm" /> : null}
       </button>
       {onCreate ? (
         <button
-          className={cn(FOOTER_ROW_CLASS, 'text-primary')}
+          className={cn(POPUP_ITEM_CLASS, 'text-primary')}
           disabled={disabled}
           onClick={() => onCreate(search)}
           title={search ? `新建“${search}”` : undefined}

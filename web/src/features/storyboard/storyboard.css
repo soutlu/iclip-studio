@@ -319,20 +319,10 @@
 
 /* ===== 两行菜单项 =====
    镜头组列表与出片栏视频模型菜单共用的行：粗体标题（后面可跟一段淡色注记），下面是次级说明；
-   选中的行铺选中态底色，右侧墨色对勾；置灰的行两行文字一起走置灰色（同 shared/ui/menu 的 DIMMED_WITH_ITEM）。 */
+   置灰的行两行文字一起走置灰色（同 shared/ui/menu 的 DIMMED_WITH_ITEM）。 */
 .storyboard-menu-row {
-  height: auto;
   flex: none;
   gap: 12px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-}
-.storyboard-menu-row[data-state='checked'] {
-  background-color: var(--color-state-active);
-}
-.storyboard-menu-row > svg {
-  margin-left: auto;
-  flex: none;
 }
 .storyboard-menu-row-copy {
   display: flex;
@@ -371,7 +361,7 @@
 }
 
 /* ===== 顶栏镜头组列表 =====
-   挂在组号胶囊下方、右缘对齐的下拉：抬高层底色、发丝描边与弹窗投影，组多时内部滚动。
+   挂在组号胶囊下方、右缘对齐的下拉，组多时内部滚动。
    每行是上面的两行菜单项，前面加首帧缩略图（按分镜画幅、宽 40px），标题与组名之间夹一根细条，按各镜头时长分段，只用中性色。 */
 .shot-group-menu {
   width: 360px;
@@ -380,11 +370,6 @@
   gap: 0;
   padding: 0 0 6px;
   overflow: hidden;
-  border-color: var(--color-hairline);
-  border-radius: var(--radius-md);
-  background: var(--color-top-layer);
-  box-shadow: var(--shadow-3);
-  backdrop-filter: none;
 }
 .shot-group-menu-header {
   flex: none;
@@ -870,25 +855,6 @@
 /* 音频关着：图标换成静音并变淡。 */
 .storyboard-bar-audio[aria-pressed='false']:enabled {
   color: var(--color-on-surface-muted);
-}
-/* 弹窗里的分段（视频编辑卡的「图生 / 编辑」）：外框与单点键同高、同描边、同底，选中项是一块中性灰底，不浮起。 */
-.storyboard-bar-segmented {
-  height: var(--control-height-sm);
-  padding: 2px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-surface-container-lowest);
-}
-.storyboard-bar-segment {
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  font-size: var(--text-body);
-  font-variant-numeric: tabular-nums;
-}
-/* 共享分段的选中项是浮起的白块，这里外框已是白底，换成灰底、去掉投影。 */
-.storyboard-bar-segment[data-state='on'] {
-  background-color: var(--color-surface-container-high);
-  box-shadow: none;
 }
 /* 画幅小图形：按比例描的空心框，颜色随所在控件。 */
 .storyboard-bar-glyph {
