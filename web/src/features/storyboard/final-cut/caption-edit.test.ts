@@ -245,7 +245,7 @@ describe('字幕与配音联动跟随、拆分归属与面板聚焦', () => {
         id,
         start,
         duration: 1_000,
-        dub: { locale, caption: of, trimmed: false, text: null, voice: null, speed: 1 },
+        dub: { locale, caption: of, trimmed: false, text: '配音', voice: null, speed: 1 },
       })
     const before: FilmClip[] = [
       captionClip({ id: 'a1', start: 500, duration: 1_000, owner: 'v1' }),

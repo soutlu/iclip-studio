@@ -100,14 +100,13 @@ export interface AudioClip extends MediaBase {
  *
  * 合成时的记录：`text` 是 `data-dub-text`，念的字；`voice` 是 `data-dub-voice`，用的参考音频库音色的编号，写成
  * `original`（`DUB_ORIGINAL_VOICE`）的是从素材片的原声里取的（这里是 null）；`speed` 是 `data-dub-speed`，加速的
- * 倍数（没写是 1）。写了 `data-dub-text` 才算有记录（`text` 不是 null），老的配音片段没有：老的旁白只写了
- * `data-dub-voice`，`voice` 照样读出来。哪种语言下出不出声见 `voices.ts`。
+ * 倍数（没写是 1）。哪种语言下出不出声见 `voices.ts`。
  */
 export interface AudioDub {
   locale: string | null
   caption: string
   trimmed: boolean
-  text: string | null
+  text: string
   voice: string | null
   speed: number
 }
@@ -287,7 +286,7 @@ export function clipOf(
               locale: nameOf(attributes['data-locale']),
               caption,
               trimmed: attributes['data-dub-trimmed'] !== undefined,
-              text: nameOf(attributes['data-dub-text']),
+              text: attributes['data-dub-text'] ?? '',
               voice: voice === DUB_ORIGINAL_VOICE ? null : voice,
               speed: Math.max(1, numberOr(attributes['data-dub-speed'], 1)),
             },
@@ -367,10 +366,6 @@ export function videoElement(clip: Omit<VideoClip, 'kind'>): string {
   })
 }
 
-/** 配音片段的音色要写的值：有记录时原声的音色写成 `DUB_ORIGINAL_VOICE`，没记录也没音色时不写。 */
-const dubVoiceAttribute = ({ text, voice }: AudioDub) =>
-  voice ?? (text === null ? undefined : DUB_ORIGINAL_VOICE)
-
 /** 新加的音频片段；配音片段带上语言（原文不带）、配的哪句、截没截尾和合成时的记录（见 `AudioDub`）。 */
 export function audioElement(clip: Omit<AudioClip, 'kind'>): string {
   const { dub } = clip
@@ -383,8 +378,8 @@ export function audioElement(clip: Omit<AudioClip, 'kind'>): string {
     'data-locale': dub?.locale ?? undefined,
     'data-dub-of': dub?.caption,
     'data-dub-trimmed': dub?.trimmed === true ? '' : undefined,
-    'data-dub-text': dub?.text ?? undefined,
-    'data-dub-voice': dub === null ? undefined : dubVoiceAttribute(dub),
+    'data-dub-text': dub?.text,
+    'data-dub-voice': dub === null ? undefined : (dub.voice ?? DUB_ORIGINAL_VOICE),
     'data-dub-speed': dub === null || dub.speed === 1 ? undefined : String(dub.speed),
   })
 }

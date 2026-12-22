@@ -30,7 +30,7 @@ const dubEn = audio({
   id: 'dub-en',
   start: 1_000,
   duration: 1_000,
-  dub: { locale: 'en', caption: 'cap-1', trimmed: false, text: null, voice: null, speed: 1 },
+  dub: { locale: 'en', caption: 'cap-1', trimmed: false, text: '配音', voice: null, speed: 1 },
 })
 
 describe('声音角色', () => {
@@ -60,7 +60,14 @@ describe('谁是人声', () => {
       dubEn,
       audio({
         id: 'dub-de',
-        dub: { locale: 'de', caption: 'cap-1', trimmed: false, text: null, voice: null, speed: 1 },
+        dub: {
+          locale: 'de',
+          caption: 'cap-1',
+          trimmed: false,
+          text: '配音',
+          voice: null,
+          speed: 1,
+        },
       }),
       audio({ id: 'other-music', duration: 4_000 }),
     ]

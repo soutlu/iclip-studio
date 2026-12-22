@@ -230,20 +230,6 @@ describe('按标签认片段', () => {
     expect(audioElement(dubbed)).toContain('data-dub-voice="original"')
     expect(audioElement(dubbed)).toContain('data-dub-speed="1.183"')
   })
-
-  it('没有记录的老配音片段：不写字和倍数，老旁白只有音色；读回来没有记录', () => {
-    const legacy = audio({
-      id: 'l',
-      dub: { locale: 'en', caption: 'cap-1', trimmed: false, text: null, voice: null, speed: 1 },
-    })
-    const narration = audio({
-      id: 'n',
-      dub: { locale: null, caption: 'cap-2', trimmed: false, text: null, voice: 'v-1', speed: 1 },
-    })
-    expect(readBack(mainFile([legacy, narration], CANVAS))).toEqual([legacy, narration])
-    expect(audioElement(legacy)).not.toMatch(/data-dub-(text|voice|speed)/)
-    expect(audioElement(narration)).not.toMatch(/data-dub-(text|speed)/)
-  })
 })
 
 describe('组件或块的片段的摆放和字体（宿主元素的行内样式）', () => {

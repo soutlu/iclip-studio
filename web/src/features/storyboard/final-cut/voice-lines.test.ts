@@ -18,10 +18,10 @@ const dubOf = (
 ) =>
   audio({
     id: `d-${locale ?? 'src'}-${of}`,
-    dub: { locale, caption: of, trimmed: false, text: null, voice: null, speed: 1, ...record },
+    dub: { locale, caption: of, trimmed: false, text: '', voice: null, speed: 1, ...record },
   })
 
-const narration = dubOf(null, 'n', { voice: 'v-own' })
+const narration = dubOf(null, 'n', { text: '旁白', voice: 'v-own' })
 const CLIPS: FilmClip[] = [take, c1, n, m, narration]
 const EN: ShownLocale = { code: 'en', values: { v1: 'one', vn: 'narr', vm: 'new' } }
 
@@ -166,12 +166,6 @@ describe('各句的样子（lineStates）', () => {
       [SOURCE_VOICES]: setting({ mode: 'original', lines: { n: { voice: 'emma' } } }),
     }
     expect(statesOf({ clips, modes: renamed }).get('n')?.status).toBe('stale')
-  })
-
-  it('没有记录的老配音片段一律不过期', () => {
-    const legacy = dubOf('en', 'c1')
-    const edited: ShownLocale = { code: 'en', values: { ...EN.values, v1: 'changed' } }
-    expect(statesOf({ clips: [...CLIPS, legacy], shown: edited }).get('c1')?.status).toBe('ready')
   })
 
   it('保留原声的句子不能选音色、不能合成；配不了的原因和在合成别的都挡住合成', () => {
