@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
+import { MEDIA_VIDEO_ACCEPT, UPLOAD_MAX_MIB } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { TIKTOK_MAX_VIDEO_BYTES, TIKTOK_MAX_VIDEO_SIZE, targetsTikTok } from '@/shared/publications'
@@ -168,7 +168,8 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
                 {drop.dragOver ? '松开添加视频' : '选择视频，或拖到这里'}
               </span>
               <span className="text-caption text-on-surface-muted">
-                mp4、mov，一个视频，不超过 {tiktok ? TIKTOK_MAX_VIDEO_SIZE : '512 MB'}
+                mp4、mov，一个视频，不超过{' '}
+                {tiktok ? TIKTOK_MAX_VIDEO_SIZE : `${UPLOAD_MAX_MIB.video} MB`}
               </span>
             </button>
           ) : (
