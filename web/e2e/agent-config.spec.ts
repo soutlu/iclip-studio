@@ -1,5 +1,18 @@
-import { expect, test } from '@playwright/test'
+/// <reference lib="dom" />
+
+import { expect, test, type Page } from '@playwright/test'
 import { login } from './login'
+
+const noticeInPlace = async (page: Page, text: string) => {
+  const notice = page
+    .getByRole('region', { name: /^Notifications/ })
+    .getByRole('listitem')
+    .filter({ hasText: text })
+  await expect(notice).toHaveAttribute('data-mounted', 'true')
+  await notice.evaluate((item) =>
+    Promise.all(item.getAnimations().map((animation) => animation.finished)),
+  )
+}
 
 test('Agent 配置：从侧栏进入，改系统提示词、保存草稿、发布，版本菜单里出现新的当前版本', async ({
   page,
@@ -28,12 +41,15 @@ test('Agent 配置：从侧栏进入，改系统提示词、保存草稿、发�
   const save = editor.getByRole('button', { name: '保存草稿' })
   await save.click()
   await expect(save).toBeDisabled()
+  // 提示条滑到位后停留约 4 秒，这期间接着点也要点得到
+  await noticeInPlace(page, '草稿已保存')
 
   const publish = editor.getByRole('button', { name: '发布' })
-  await publish.click()
+  await publish.click({ timeout: 3_000 })
   await expect(publish).toBeDisabled()
+  await noticeInPlace(page, '已发布 v7')
 
-  await editor.getByRole('button', { name: /^查看版本/ }).click()
+  await editor.getByRole('button', { name: /^查看版本/ }).click({ timeout: 3_000 })
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitemradio', { name: /^v7，当前版本，治理者/ })).toBeVisible()
   await expect(menu.getByRole('menuitemradio', { name: /^v6，陈思远/ })).toBeVisible()

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import { toast } from '@/shared/ui/toast'
 import {
   resetMockConversations,
   resetMockSession,
@@ -114,6 +115,10 @@ if (!('animate' in Element.prototype)) {
   })
 }
 
+// 提示条退场要 200ms，卸载时不清这个定时器；文件结束得比它早，它会在环境拆掉后报 window is not defined。
+const TOAST_EXIT_MS = 250
+const realSetTimeout = globalThis.setTimeout
+
 const unhandledRequests: string[] = []
 
 beforeAll(() => {
@@ -160,6 +165,8 @@ afterEach(() => {
   }
 })
 
-afterAll(() => {
+afterAll(async () => {
   server.close()
+  if (toast.getHistory().length > 0)
+    await new Promise((resolve) => realSetTimeout(resolve, TOAST_EXIT_MS))
 })

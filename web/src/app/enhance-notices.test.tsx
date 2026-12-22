@@ -167,9 +167,9 @@ describe('EnhanceNotices', () => {
     const notice = await noticeOf('第 2 组的视频超分 1080p 30fps 已完成')
     for (const [fn, y] of [
       [fireEvent.pointerDown, 0],
-      [fireEvent.pointerMove, 5],
-      [fireEvent.pointerMove, 120],
-      [fireEvent.pointerUp, 120],
+      [fireEvent.pointerMove, -5],
+      [fireEvent.pointerMove, -120],
+      [fireEvent.pointerUp, -120],
     ] as const)
       fn(notice, { clientX: 0, clientY: y, pointerId: 1 })
     await waitFor(() => expect(seenIds()).toContain(id1))
