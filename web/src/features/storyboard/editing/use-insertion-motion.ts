@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 
 const poseKeys = ['x', 'y', 'width', 'height', 'opacity', 'scale'] as const
 type Pose = Partial<Record<(typeof poseKeys)[number], number>>
@@ -68,12 +69,6 @@ function createMotionDriver() {
   let states = new WeakMap<HTMLElement, MotionState>()
   const moving = new Set<MotionState>()
   let frame = 0
-  let preference: MediaQueryList | undefined
-
-  const reducedMotion = () => {
-    preference ??= window.matchMedia('(prefers-reduced-motion: reduce)')
-    return preference.matches
-  }
 
   const finish = (state: MotionState) => {
     moving.delete(state)
@@ -88,7 +83,7 @@ function createMotionDriver() {
 
   const tick = (now: number) => {
     frame = 0
-    const reduced = reducedMotion()
+    const reduced = prefersReducedMotion()
     for (const state of [...moving]) {
       if (!moving.has(state)) continue
       if (!state.node.isConnected) {
@@ -125,7 +120,7 @@ function createMotionDriver() {
 
   return {
     move(node: HTMLElement, target: Pose, options: MoveOptions = {}) {
-      const reduced = reducedMotion()
+      const reduced = prefersReducedMotion()
       const now = performance.now()
       const state = states.get(node) ?? seed(node, { value: target, velocity: {} })
       advance(state, now, reduced)
@@ -161,7 +156,6 @@ function createMotionDriver() {
       frame = 0
       moving.clear()
       states = new WeakMap()
-      preference = undefined
     },
   }
 }

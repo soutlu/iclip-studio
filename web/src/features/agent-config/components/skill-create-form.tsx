@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { Button } from '@/shared/ui/button'
 import { Input, Textarea } from '@/shared/ui/field'
 import { isValidName, MAX_NAME, NAME_RULE } from '../skill-files'
@@ -74,9 +74,7 @@ export function SkillCreateForm({
       onCreated(created.id)
     } catch (error) {
       const message = errorMessageOf(error, '创建失败，请重试创建')
-      reject(
-        error instanceof ApiError && error.status === 409 ? { name: message } : { form: message },
-      )
+      reject(isConflict(error) ? { name: message } : { form: message })
     }
   }
 

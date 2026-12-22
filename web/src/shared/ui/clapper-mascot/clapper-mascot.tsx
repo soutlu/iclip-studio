@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { AnimationItem } from 'lottie-web'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { cn } from '@/shared/lib/utils'
 
 const CLAPPER_VIEW_BOX = '71 65 299 275'
-
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type ClapperMascotProps = {
   still?: boolean | undefined

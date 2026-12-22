@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { Icon } from '@/shared/icons'
 import { Button } from '@/shared/ui/button'
 import { toast } from '@/shared/ui/toast'
@@ -137,8 +137,6 @@ export function TagSection({
     </div>
   )
 }
-
-const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
 /**
  * 标签改动先在界面生效，再串行保存：同一时刻只发一个请求，期间的多次改动只留最后一次，

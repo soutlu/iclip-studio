@@ -211,6 +211,3 @@ export const publishProblemsOf = (error: unknown): AgentProblem[] | null => {
   const parsed = zAgentPublishProblemsOut.safeParse(error.body)
   return parsed.success && parsed.data.problems.length > 0 ? parsed.data.problems : null
 }
-
-export const isStaleDraft = (error: unknown): boolean =>
-  error instanceof ApiError && error.status === 409

@@ -1,4 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import type { DraftItem } from './draft'
 
 export type Span = { left: number; width: number }
@@ -10,8 +11,6 @@ const SCROLL_WAIT_MS = 700
 const SCROLL_MARGIN_PX = 24
 
 const after = (ms: number, run: () => void) => window.setTimeout(run, ms)
-
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const idsOf = (items: readonly DraftItem[]) => items.map((item) => item.id).join(' ')
 
@@ -97,7 +96,7 @@ export function useDraftReflow({
   ) {
     const changed = shownKey !== last.shownKey || committedKey !== last.committedKey
     if (changed && !frozen) {
-      const reduce = reducedMotion()
+      const reduce = prefersReducedMotion()
       setLeaving(reduce ? [] : last.shown.filter((item) => !shown.some((o) => o.id === item.id)))
       const wide = Math.max(last.content, hold ?? 0)
       setHold(!reduce && wide > content ? wide : undefined)
@@ -130,7 +129,7 @@ export function useDraftReflow({
     const now = measure(lanes, seconds)
     const landing = landingRef.current
     landingRef.current = undefined
-    const reduce = reducedMotion()
+    const reduce = prefersReducedMotion()
     const style = getComputedStyle(lanes)
     const timing = {
       duration: Number.parseFloat(style.getPropertyValue('--dur-m')),

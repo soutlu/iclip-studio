@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
@@ -404,7 +405,7 @@ export function AiEditCard({
       miniRef.current?.focus()
     const after = boxRef.current
     if (before === null || after === null) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (prefersReducedMotion()) return
     const style = getComputedStyle(card)
     const radiusOf = (box: Box, isOpen: boolean) =>
       isOpen ? style.getPropertyValue('--radius-xl') : `${box.height / 2}px`

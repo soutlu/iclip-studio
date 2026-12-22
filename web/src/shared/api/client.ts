@@ -21,6 +21,10 @@ export class ApiError extends UserFacingError {
   }
 }
 
+/** 后端答 409：要改的东西已经变了、被占用或正在处理。 */
+export const isConflict = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 409
+
 export const errorMessageOf = (error: unknown, fallback: string): string =>
   error instanceof UserFacingError ? error.message : fallback
 

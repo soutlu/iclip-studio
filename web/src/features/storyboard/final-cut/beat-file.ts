@@ -1,6 +1,6 @@
 import { beatFilePathForSrc, parseBeats, serializeBeats } from '@hyperframes/core/beats'
 import { z } from 'zod'
-import { ApiError } from '@/shared/api/client'
+import { isConflict } from '@/shared/api/client'
 import type { StoredFile } from './final-cut.api'
 import type { BeatGrid } from './music-beats'
 
@@ -93,8 +93,7 @@ export async function projectBeats(
     if (stored === null) await store.create(path, content)
     else await store.write(path, content, stored.version)
   } catch (error) {
-    if (!(stored === null && error instanceof ApiError && error.status === 409))
-      console.error('final-cut 节拍文件保存失败', error)
+    if (!(stored === null && isConflict(error))) console.error('final-cut 节拍文件保存失败', error)
   }
   return grid
 }

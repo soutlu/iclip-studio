@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { cn } from '@/shared/lib/utils'
 import { ListError } from '@/shared/ui/list-state'
 import { useAuditOverview, type Overview } from '../audit.api'
@@ -73,10 +74,9 @@ export function OverviewPanel({ range, onRangeChange, nameOf }: OverviewPanelPro
   const baseId = useId()
   const sectionId = (key: SectionKey) => `${baseId}-${key}`
   const jumpTo = (key: SectionKey) => {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     document
       .getElementById(sectionId(key))
-      ?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+      ?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }
   const data = overview.data
 

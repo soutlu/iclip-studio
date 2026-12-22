@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
-import { errorMessageOf, UserFacingError } from '@/shared/api/client'
+import { errorMessageOf, isConflict, UserFacingError } from '@/shared/api/client'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { ListError, ListPending } from '@/shared/ui/list-state'
@@ -8,7 +8,6 @@ import { toast } from '@/shared/ui/toast'
 import { sameDraft, sectionOfProblem, type DraftValue } from '../agent-draft'
 import {
   agentQueryKeys,
-  isStaleDraft,
   publishProblemsOf,
   useAgent,
   useAgentPlugins,
@@ -126,7 +125,7 @@ function LoadedWorkspace({
   }
 
   const fail = (error: unknown, fallback: string) => {
-    if (isStaleDraft(error)) {
+    if (isConflict(error)) {
       onEditChange(undefined)
       void queryClient.invalidateQueries({ queryKey: agentQueryKeys.detail(agentId) })
       setNotice(STALE_NOTICE)

@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { Button, IconButton } from '@/shared/ui/button'
 import { ListError, ListPending } from '@/shared/ui/list-state'
 import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
@@ -285,8 +285,7 @@ function McpServerForm({
         return
       }
       const message = errorMessageOf(error, '保存失败，请重试保存')
-      if (creating && error instanceof ApiError && error.status === 409 && message.includes('标识'))
-        setErrors({ id: message })
+      if (creating && isConflict(error) && message.includes('标识')) setErrors({ id: message })
       else setFormError(message)
     }
   }

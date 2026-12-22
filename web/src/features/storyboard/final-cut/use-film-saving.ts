@@ -1,5 +1,5 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
 import { BEATS_DIR } from './beat-file'
 import { PROJECT_MAIN } from './composition/film'
@@ -68,7 +68,7 @@ export function useFilmSaving(
         setSave({ kind: 'idle' })
         return 'saved' as const
       } catch (error) {
-        if (error instanceof ApiError && error.status === 409) {
+        if (isConflict(error)) {
           try {
             await adoptStored(await readProject(conversationId))
             setSave({ kind: 'idle' })

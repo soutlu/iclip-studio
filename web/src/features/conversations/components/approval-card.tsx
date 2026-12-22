@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { ApiError, errorMessageOf, isConflict } from '@/shared/api/client'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { type McpConnectionsScope, useMcpConnections } from '@/shared/mcp-connections'
@@ -96,7 +96,7 @@ export function ApprovalCard({
       )
       if (next !== undefined) setSelected(next.interactionId)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
+      if (isConflict(error)) {
         toast.error('该步骤已做出决定，无法再次提交')
         onRefresh()
       } else if (error instanceof ApiError && error.status === 404) {

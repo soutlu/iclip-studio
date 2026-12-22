@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type RefObject, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { useDebouncedSearch } from '@/shared/lib/search-debounce'
 import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/field'
 import { conversationsQueryKeys, searchConversations } from '../conversations.api'
@@ -43,12 +44,7 @@ function SearchPanel({
   onNavigate: () => void
 }) {
   const [keyword, setKeyword] = useState('')
-  const [submitted, setSubmitted] = useState('')
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSubmitted(keyword.trim()), 250)
-    return () => clearTimeout(timer)
-  }, [keyword])
+  const submitted = useDebouncedSearch(keyword)
 
   const results = useQuery({
     enabled: submitted.length > 0,

@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ApiError, errorMessageOf } from '@/shared/api/client'
+import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { useMediaDownload } from '@/shared/api/media-download'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { Button, IconButton } from '@/shared/ui/button'
@@ -39,8 +39,6 @@ const CONFLICT_MESSAGE = '该拆解已被修改，刷新将丢弃本次修改'
 const REMOVE_MESSAGE = '移除后该视频不再出现在资料库中，AI 导演仍可使用它的拆解'
 
 const REFERENCE_AI_HINT = '由 AI 自动打标，重新拆解或重新打标时会重写该项标签'
-
-const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
 type Mode = 'view' | 'edit'
 
