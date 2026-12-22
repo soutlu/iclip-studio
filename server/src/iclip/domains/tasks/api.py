@@ -117,8 +117,8 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
     ) -> TaskListOut:
         """按范围、筛选与搜索翻页。
 
-        ``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、已交付或已验收的单；``todo`` 是当前处理人为
-        调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的已交付；``published`` 是
+        ``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为
+        调用者的单：调用者是制作人的进行中（含待修改、待重交）与调用者是下单人的待验收；``published`` 是
         已发布的单。``brandId``、``ctCode``、``requester``、``stage`` 都可重复给：同一项内任一命中即可，不同项
         之间须同时满足；``status`` 按粗分状态筛，可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），
         ``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，
@@ -286,7 +286,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         body: TaskDeliverIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人交付进行中的需求单，需求单变为已交付，这次交付记为新的一版。
+        """制作人交付进行中的需求单，需求单变为待验收，这次交付记为新的一版。
 
         一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大
         版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是
@@ -302,9 +302,9 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         body: TaskDeliveryVersionIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """下单人验收通过：已交付的需求单变为已验收，待验收的那一版记为验收通过。
+        """下单人验收通过：需求单由待验收变为已验收，待验收的那一版记为验收通过。
 
-        待验收的那一版是已交付时版本号最大的一版。``expectedVersion`` 是调用方看到的待验收版本号；待验收的
+        待验收的那一版是此时版本号最大的一版。``expectedVersion`` 是调用方看到的待验收版本号；待验收的
         已不是这一版时不验收，答 409（``code`` 为 ``task_delivery_changed``）。已验收是终态，之后不能再交付、
         撤回交付、验收或提修改意见；只有验收通过的版本可以发布。"""
 
@@ -333,7 +333,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
         """下单人撤回一版都没交付过的待认领或进行中需求单，制作人保留。交付过的单（含被提修改意见、被撤回交付、
-        放弃认领后回到待认领的）以及已交付、已验收的不能撤回，答 409。"""
+        放弃认领后回到待认领的）以及待验收、已验收的不能撤回，答 409。"""
 
         return await envelope(await service.withdraw(principal, task_id))
 
@@ -343,7 +343,7 @@ def create_tasks_router(service: TaskService, *, act_as: ActAs) -> APIRouter:
         body: TaskDeliveryVersionIn,
         principal: Annotated[Principal, require_permission("tasks:write")],
     ) -> TaskEnvelope:
-        """制作人撤回还没被处理的那一版：已交付的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号
+        """制作人撤回还没被处理的那一版：待验收的需求单回到进行中，这一版保留并记为已撤回，再交付时版本号
         接着往后排。
 
         ``expectedVersion`` 是调用方看到的待验收版本号；待验收的已不是这一版时不撤回，答 409（``code`` 为

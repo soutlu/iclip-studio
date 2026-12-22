@@ -43,7 +43,7 @@ type TaskDeliverDialogProps = {
   onOpenChange: (open: boolean) => void
 }
 
-/** 制作人提交交付物：一个视频、交付链接，至少一项，记为新的一版；进行中 → 已交付。 */
+/** 制作人提交交付物：一个视频、交付链接，至少一项，记为新的一版；进行中 → 待验收。 */
 export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialogProps) {
   const deliver = useDeliverTask()
   return (

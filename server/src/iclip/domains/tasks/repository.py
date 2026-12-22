@@ -225,7 +225,7 @@ class TaskRepository(Protocol):
     ) -> Task | None: ...
 
     async def deliver(self, task_id: uuid.UUID, *, delivery: TaskDelivery) -> Task | None:
-        """进行中 → 已交付，同一个事务里插入这一版。
+        """进行中 → 待验收，同一个事务里插入这一版。
 
         仅当需求单在进行中、``delivery.producer_user_id`` 是制作人、且还没有不小于 ``delivery.version``
         的版本时写入。
@@ -241,7 +241,7 @@ class TaskRepository(Protocol):
     async def accept(
         self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, creator: uuid.UUID, now: datetime
     ) -> Task | None:
-        """已交付 → 已验收，``delivery_id`` 那一版记为验收通过。"""
+        """待验收 → 已验收，``delivery_id`` 那一版记为验收通过。"""
         ...
 
     async def request_changes(
@@ -253,13 +253,13 @@ class TaskRepository(Protocol):
         feedback: str,
         now: datetime,
     ) -> Task | None:
-        """已交付 → 进行中，``delivery_id`` 那一版记为提了修改意见。"""
+        """待验收 → 进行中，``delivery_id`` 那一版记为提了修改意见。"""
         ...
 
     async def withdraw_delivery(
         self, task_id: uuid.UUID, *, delivery_id: uuid.UUID, producer: uuid.UUID, now: datetime
     ) -> Task | None:
-        """已交付 → 进行中，``delivery_id`` 那一版记为已撤回，不删除。"""
+        """待验收 → 进行中，``delivery_id`` 那一版记为已撤回，不删除。"""
         ...
 
     async def replace_images(

@@ -58,7 +58,7 @@ type OpenStep = { kind: StepKind; number: number; version: number }
  * 修改意见与上一轮要求，商品、规格、需求描述、参考视频；还没有交付时最后是当前进度，交付过的最后是验收操作或这一版的结论。
  *
  * 默认看最新一版；切换版本时名称、视频、时长、制作人、交付时间、状态、意见与可用操作一起换，需求单的整体状态不变。
- * 视图允许处理（`can_resolve`）、需求单已交付、看的是视图里的待验收版本且这一版还没有结论时才有验收通过与提修改意见，
+ * 视图允许处理（`can_resolve`）、需求单待验收、看的是视图里的待验收版本且这一版还没有结论时才有验收通过与提修改意见，
  * 提交的期望版本就是正在看的这一版；其余版本只读。
  */
 export function TaskDetail({ embedded = false, onRefreshed, onResolved, view }: DetailProps) {
@@ -275,7 +275,7 @@ function DetailHead({ locked, onPick, shown, versions, view }: DetailHeadProps) 
       </div>
       <div className="flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-between">
         {shown === null ? (
-          <StageTag label={view.stage_label} stage={view.stage} />
+          <StageTag stage={view.stage} />
         ) : (
           <VersionState
             locked={locked}

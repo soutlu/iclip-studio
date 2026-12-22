@@ -48,7 +48,7 @@ def publishing(uploads_app: FastAPI) -> PublicationService:
 
 
 async def delivered_with_video(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
-    """走真实的认领、上传与交付，交回已交付、带一个视频的需求单。"""
+    """走真实的认领、上传与交付，交回待验收、带一个视频的需求单。"""
 
     task = await producing(people.creator, people.producer)
     upload = await upload_file(people.producer, bucket, f"cut-{uuid.uuid4()}".encode())

@@ -158,7 +158,7 @@ test('需求单主流程：提交、认领、放弃认领、再认领、改产�
     await deliver.getByRole('textbox', { name: '交付链接' }).fill(DELIVERY_URL)
     await deliver.getByRole('button', { name: '确认交付' }).click()
     await expect(deliver).toBeHidden()
-    await expectStage(page, number, '已交付')
+    await expectStage(page, number, '待验收')
     // 有了交付，右栏从处理记录换成交付时间线
     await expect(versionsOf(page)).toHaveCount(1)
     await expect(versionsOf(page).first().getByRole('link', { name: DELIVERY_URL })).toBeVisible()
@@ -173,9 +173,9 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
   await page.getByRole('button', { name: '需求单', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks/)
 
-  await test.step('下单人展开已交付的单，提修改意见', async () => {
+  await test.step('下单人展开待验收的单，提修改意见', async () => {
     await openScope(page, '我提交的')
-    await expectStage(page, number, '已交付')
+    await expectStage(page, number, '待验收')
     await rowOf(page, number).click()
     await expect(versionsOf(page)).toHaveCount(1)
     await expect(versionsOf(page).first()).toContainText('第 1 版待验收')
@@ -215,7 +215,7 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await deliver.getByRole('textbox', { name: '交付链接' }).fill(REVISED_URL)
     await deliver.getByRole('button', { name: '确认交付' }).click()
     await expect(deliver).toBeHidden()
-    await expectStage(page, number, '已交付')
+    await expectStage(page, number, '待验收')
     // 时间线从旧到新，新的一版排在最后，旧版本和意见都留着
     await expect(versions).toHaveCount(2)
     await expect(versions.first()).toContainText('第 1 版有修改意见')
@@ -290,7 +290,7 @@ test('列表筛选写进地址，跳走退回还原；草稿箱与收到的交�
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('收到的交付')
     await expect(deliveries).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('tab', { selected: true })).toHaveCount(0)
-    await expect(rowOf(page, DEMO_NUMBER)).toHaveAccessibleName(/ 已交付$/)
+    await expect(rowOf(page, DEMO_NUMBER)).toHaveAccessibleName(/ 待验收$/)
     await deliveries.click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('需求单')
     await expect(page.getByRole('tab', { selected: true })).toHaveText(/^全部/)

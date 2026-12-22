@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
+import { TASK_STAGE_LABELS } from '@/features/tasks/task-labels'
 import { Icon } from '@/shared/icons'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { IconButton } from '@/shared/ui/button'
@@ -24,14 +25,8 @@ const STATUS_FILTERS = [
 ] as const
 type StatusFilter = (typeof STATUS_FILTERS)[number]
 
-const FILTER_LABELS = {
-  all: '全部',
-  submitted: '待认领',
-  producing: '进行中',
-  delivered: '待验收',
-  accepted: '已验收',
-  withdrawn: '已撤回',
-} as const satisfies Record<StatusFilter, string>
+const filterLabel = (status: StatusFilter): string =>
+  status === 'all' ? '全部' : TASK_STAGE_LABELS[status]
 
 const listInput = z.object({
   status: z.enum(STATUS_FILTERS).optional(),
@@ -210,7 +205,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
               value={each}
               variant="segmented"
             >
-              {FILTER_LABELS[each]}
+              {filterLabel(each)}
             </FilterChip>
           ))}
         </ChipGroup>

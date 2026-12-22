@@ -147,7 +147,7 @@ export function DraftRow({
             tag={
               !isDraft ? (
                 <span className="flex shrink-0">
-                  <StageTag label={draft.stage_label} stage={draft.stage} />
+                  <StageTag stage={draft.stage} />
                 </span>
               ) : problem === null ? null : (
                 // 窄时行上放不下那句话，只写「需调整」，全文在展开区

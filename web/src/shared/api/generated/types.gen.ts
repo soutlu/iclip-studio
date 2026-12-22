@@ -7194,7 +7194,7 @@ export type TaskListOut = {
  * ``stage`` 是细分状态：``status`` 为 ``producing`` 时，版本号最大的一版被提修改意见为
  * ``changes_requested``、被制作人撤回为 ``delivery_withdrawn``，其余为 ``producing``；``status`` 为
  * ``accepted`` 且有一版已发布时为 ``published``；其余与 ``status`` 相同。``handler`` 是当前处理人：草稿与
- * 已交付是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
+ * 待验收是下单人，进行中（含待修改、待重交）是制作人，待认领、已验收、已发布、已撤回为空。
  *
  * ``referenceUrls`` 是各参考项对外的地址，与 ``references`` 一一对应、顺序相同；短视频平台的视频链接转存
  * 完成后，这里就是我们存储里的视频地址。

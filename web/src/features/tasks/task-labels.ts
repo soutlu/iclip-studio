@@ -1,8 +1,8 @@
 import type { Task, TaskScope, TaskSort, TaskStage } from './tasks.api'
 
 /**
- * 需求单状态的说法，全站只此一张：按细分状态（`stage`）取。`stage` 的取值包含 `status` 的全部取值，
- * 只有 `status` 的地方也从这里取。
+ * 需求单状态的说法，网页与 MCP 卡片只此一张：按细分状态（`stage`）取。`stage` 的取值包含 `status` 的全部取值，
+ * 只有 `status` 的地方也从这里取。后端给模型的说法与此相同，由 mcp-apps/shared/views.test.ts 对照。
  */
 export const TASK_STAGE_LABELS = {
   draft: '草稿',
@@ -10,7 +10,7 @@ export const TASK_STAGE_LABELS = {
   producing: '进行中',
   changes_requested: '待修改',
   delivery_withdrawn: '待重交',
-  delivered: '已交付',
+  delivered: '待验收',
   accepted: '已验收',
   published: '已发布',
   withdrawn: '已撤回',

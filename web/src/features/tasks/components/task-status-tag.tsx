@@ -20,16 +20,8 @@ type StageVariant = (typeof STAGE_VARIANT)[TaskStage]
 
 /**
  * 需求单状态的标签；只有粗状态（`status`）时直接传它，取值是 `stage` 的子集。颜色按 `stage`，给了 `variant` 时用它
- * （MCP 卡片面向下单人，个别状态换色）；`label` 给了就显示它（MCP 卡片用视图里后端给的说法），不给用全站的说法。
+ * （MCP 卡片面向下单人，个别状态换色）。
  */
-export function TaskStatusTag({
-  label,
-  stage,
-  variant,
-}: {
-  label?: string
-  stage: TaskStage
-  variant?: StageVariant
-}) {
-  return <Tag variant={variant ?? STAGE_VARIANT[stage]}>{label ?? TASK_STAGE_LABELS[stage]}</Tag>
+export function TaskStatusTag({ stage, variant }: { stage: TaskStage; variant?: StageVariant }) {
+  return <Tag variant={variant ?? STAGE_VARIANT[stage]}>{TASK_STAGE_LABELS[stage]}</Tag>
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { z } from 'zod'
+import { TASK_STAGE_LABELS } from '@/features/tasks/task-labels'
 import drafts from '../../../../contract/mcp-views/drafts.json'
 import style from '../../../../contract/mcp-views/style.json'
 import taskDetail from '../../../../contract/mcp-views/task-detail.json'
@@ -23,6 +24,14 @@ const SAMPLES: [string, unknown, z.ZodType][] = [
 describe('卡片视图 schema', () => {
   it.each(SAMPLES)('%s 样例原样通过校验', (_name, value, schema) => {
     expect(schema.parse(value)).toEqual(value)
+  })
+
+  // 样例凑齐了全部细分状态；两端任何一个状态叫法不同，或少了一个状态，这里都失败
+  it('需求单状态的说法与网页端一致', () => {
+    const shown = [...drafts.drafts, ...taskList.tasks, taskDetail]
+    expect(Object.fromEntries(shown.map((task) => [task.stage, task.stage_label]))).toEqual(
+      TASK_STAGE_LABELS,
+    )
   })
 
   it('视图生成 5 分钟内算新鲜，更旧的要重新取', () => {

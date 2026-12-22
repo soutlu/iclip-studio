@@ -69,7 +69,7 @@ const contentCenter: Department = {
 
 const at = (day: number) => `2026-12-0${day}T12:00:00Z`
 
-/** 小王提交的待认领单 A、测试用户在做的单 B、测试用户提交且已交付的单 C；按编号旧到新是 A、B、C。 */
+/** 小王提交的待认领单 A、测试用户在做的单 B、测试用户提交且待验收的单 C；按编号旧到新是 A、B、C。 */
 const seed = () => {
   loginAs(mockAuthUser)
   const wang = mockTaskUser(addMockUser('小王', undefined, { departments: [contentCenter] }))

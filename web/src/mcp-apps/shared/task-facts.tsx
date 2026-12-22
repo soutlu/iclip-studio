@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { TASK_STAGE_LABELS } from '@/features/tasks/task-labels'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { videoClock } from '@/shared/ui/media-preview/attachment-format'
@@ -78,19 +79,19 @@ export function FactSection({ children, title }: { title: string; children: Reac
   )
 }
 
-const PROGRESS_STEPS = [
-  { label: '待认领', status: 'submitted' },
-  { label: '进行中', status: 'producing' },
-  { label: '待验收', status: 'delivered' },
-  { label: '已验收', status: 'accepted' },
-] as const satisfies readonly { label: string; status: TaskDetailView['status'] }[]
+const PROGRESS_STEPS: readonly TaskDetailView['status'][] = [
+  'submitted',
+  'producing',
+  'delivered',
+  'accepted',
+]
 
 /**
  * 当前进度：一行四步，按需求单的主状态（`status`）标出所在的一步，之前的算走过。
  * 不在这四步里的（已撤回、草稿）不显示。
  */
 export function TaskProgress({ status }: { status: TaskDetailView['status'] }) {
-  const current = PROGRESS_STEPS.findIndex((step) => step.status === status)
+  const current = PROGRESS_STEPS.indexOf(status)
   if (current < 0) return null
   return (
     <ol
@@ -108,11 +109,11 @@ export function TaskProgress({ status }: { status: TaskDetailView['status'] }) {
                 ? 'text-on-surface-variant'
                 : 'text-on-surface-faint',
           )}
-          key={step.status}
+          key={step}
         >
           {index === 0 ? null : <span aria-hidden className="mr-1.5 h-px w-5 bg-hairline" />}
           <span aria-hidden className="size-1.5 rounded-full bg-current" />
-          {step.label}
+          {TASK_STAGE_LABELS[step]}
         </li>
       ))}
     </ol>

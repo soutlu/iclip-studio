@@ -306,7 +306,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     fields: { platform: 'TikTok' },
   },
   { status: 'draft', creator: 'governor', products: [{ styleNo: 'SBLS2407M', color: '不限颜色' }] },
-  // 测试用户既不是下单人也不是制作人的已交付单；排在最后，不改前面各单的编号
+  // 测试用户既不是下单人也不是制作人的待验收单；排在最后，不改前面各单的编号
   {
     status: 'delivered',
     creator: '孙悦',
