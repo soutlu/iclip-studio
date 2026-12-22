@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
-from typing import Final
 
 from sqlalchemy import Column, DateTime, Index, Integer, MetaData, Table, Text, Uuid, select, update
 from sqlalchemy.dialects.postgresql import JSONB
@@ -11,8 +10,7 @@ from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.feedback.models import Feedback, FeedbackContent, should_notify
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -130,4 +128,4 @@ class SqlFeedbackRepository:
         return None if row is None else _feedback(row)
 
 
-__all__ = ["DB_SCHEMA", "SqlFeedbackRepository", "conversation_feedback_table", "metadata_obj"]
+__all__ = ["SqlFeedbackRepository", "conversation_feedback_table", "metadata_obj"]

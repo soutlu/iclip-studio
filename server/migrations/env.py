@@ -10,8 +10,9 @@ from alembic.runtime.environment import NameFilterParentNames, NameFilterType
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 
-from iclip.domains.identity.infra_sql import DB_SCHEMA, Base
+from iclip.domains.identity.infra_sql import Base
 from iclip.platform.db.engine import build_engine
+from iclip.platform.db.schema import DB_SCHEMA
 
 target_metadata = Base.metadata
 

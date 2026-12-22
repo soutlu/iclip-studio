@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import uuid
-from dataclasses import dataclass
 from typing import Final, Protocol
 
 import procrastinate
@@ -12,6 +10,7 @@ from procrastinate.exceptions import AlreadyEnqueued
 
 from iclip.domains.feedback.feishu import FeishuFailure, FeishuWebhook, feedback_card
 from iclip.domains.feedback.repository import FeedbackRepository
+from iclip.platform.queue_workers import QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
 
@@ -19,7 +18,8 @@ QUEUE: Final = "feedback"
 
 NOTIFY_TASK: Final = "feedback.notify"
 
-_STOP_MARGIN_SECONDS: Final = 5
+_CONCURRENCY: Final = 1
+_SHUTDOWN_GRACE_SECONDS: Final = 10
 
 
 class ReporterName(Protocol):
@@ -28,14 +28,6 @@ class ReporterName(Protocol):
 
 class ConversationTitle(Protocol):
     async def __call__(self, conversation_id: uuid.UUID, /) -> str: ...
-
-
-@dataclass(frozen=True, slots=True)
-class FeedbackQueueSettings:
-    concurrency: int = 1
-    shutdown_grace_seconds: int = 10
-    heartbeat_interval_seconds: int = 10
-    stalled_worker_timeout_seconds: int = 30
 
 
 class FeedbackQueue:
@@ -49,15 +41,15 @@ class FeedbackQueue:
         reporter_name: ReporterName,
         conversation_title: ConversationTitle,
         connector: procrastinate.BaseConnector,
-        settings: FeedbackQueueSettings | None = None,
     ) -> None:
         self._repo = repo
         self._feishu = feishu
         self._reporter_name = reporter_name
         self._conversation_title = conversation_title
-        self._settings = settings or FeedbackQueueSettings()
         self._app = procrastinate.App(connector=connector)
-        self._worker: asyncio.Task[None] | None = None
+        self._workers = QueueWorkers(
+            self._app, {QUEUE: _CONCURRENCY}, shutdown_grace_seconds=_SHUTDOWN_GRACE_SECONDS
+        )
         self._notify = self._app.task(name=NOTIFY_TASK, queue=QUEUE)(self.run_notify)
 
     @property
@@ -100,33 +92,10 @@ class FeedbackQueue:
         _logger.info("反馈已推送到飞书", feedback_id=str(feedback_id))
 
     def start(self) -> None:
-        if self._worker is not None:
-            return
-        settings = self._settings
-        self._worker = asyncio.create_task(
-            self._app.run_worker_async(
-                queues=[QUEUE],
-                name=QUEUE,
-                concurrency=settings.concurrency,
-                shutdown_graceful_timeout=settings.shutdown_grace_seconds,
-                update_heartbeat_interval=settings.heartbeat_interval_seconds,
-                stalled_worker_timeout=settings.stalled_worker_timeout_seconds,
-                install_signal_handlers=False,
-                delete_jobs="successful",
-            ),
-            name="feedback-worker",
-        )
+        self._workers.start()
 
     async def stop(self) -> None:
-        if self._worker is None:
-            return
-        worker, self._worker = self._worker, None
-        worker.cancel()
-        _, pending = await asyncio.wait(
-            {worker}, timeout=self._settings.shutdown_grace_seconds + _STOP_MARGIN_SECONDS
-        )
-        if pending:
-            _logger.warning("反馈推送 worker 没在关停宽限期内收干净，不再等它")
+        await self._workers.stop()
 
 
 __all__ = [
@@ -134,6 +103,5 @@ __all__ = [
     "QUEUE",
     "ConversationTitle",
     "FeedbackQueue",
-    "FeedbackQueueSettings",
     "ReporterName",
 ]

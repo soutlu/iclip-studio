@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any, Final
+from typing import Any
 
 from sqlalchemy import (
     Column,
@@ -24,8 +24,7 @@ from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from iclip.domains.mcp_endpoint.models import ApprovedCode, GrantToken, PendingRequest, TokenKind
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 

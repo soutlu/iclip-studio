@@ -41,8 +41,7 @@ from iclip.domains.conversations.repository import (
     StateFilter,
 )
 from iclip.platform.db.ownership import owner_conditions
-
-DB_SCHEMA: Final = "iclip"
+from iclip.platform.db.schema import DB_SCHEMA
 
 metadata_obj = MetaData(schema=DB_SCHEMA)
 
@@ -603,7 +602,6 @@ class SqlAgentPreviewStore:
 
 
 __all__ = [
-    "DB_SCHEMA",
     "SqlAgentPreviewStore",
     "SqlConversationRepository",
     "agent_previews_table",

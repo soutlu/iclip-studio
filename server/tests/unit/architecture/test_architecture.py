@@ -53,6 +53,7 @@ FRAMEWORK_FENCES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("oss2",): ("platform/object_store/oss.py",),
     ("PIL",): ("platform/shot_media/board.py", "platform/media/image.py"),
     ("procrastinate",): (
+        "platform/queue_workers.py",
         "domains/generation/queue.py",
         "domains/generation/module.py",
         "domains/references/queue.py",

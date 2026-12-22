@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
-from dataclasses import dataclass
 from typing import Final
 
 import procrastinate
@@ -12,22 +10,11 @@ from iclip.domains.identity.public import ModelGroupOf
 from iclip.domains.references.models import BREAKDOWN_TIMEOUT_SECONDS, BreakdownFailed
 from iclip.domains.references.repository import ReferenceStore, VideoBreakdowns
 from iclip.domains.tagging.public import KIND_REFERENCE, EntryKey, TaggingService
+from iclip.platform.queue_workers import QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
 
 QUEUE: Final = "references"
-
-_STOP_MARGIN_SECONDS: Final = 5
-
-
-@dataclass(frozen=True, slots=True)
-class ReferenceQueueSettings:
-    concurrency: int = 2
-
-    shutdown_grace_seconds: int = 15
-
-    heartbeat_interval_seconds: int = 10
-    stalled_worker_timeout_seconds: int = 30
 
 
 class ReferenceQueue:
@@ -39,15 +26,14 @@ class ReferenceQueue:
         tagging: TaggingService,
         model_group_of: ModelGroupOf,
         connector: procrastinate.BaseConnector,
-        settings: ReferenceQueueSettings | None = None,
+        concurrency: int = 2,
     ) -> None:
         self._store = store
         self._breakdowns = breakdowns
         self._tagging = tagging
         self._model_group_of = model_group_of
-        self._settings = settings or ReferenceQueueSettings()
         self._app = procrastinate.App(connector=connector)
-        self._worker: asyncio.Task[None] | None = None
+        self._workers = QueueWorkers(self._app, {QUEUE: concurrency})
 
         self._run = self._app.task(name="references.run_breakdown", queue=QUEUE)(self.run_breakdown)
         heal = self._app.task(name="references.time_out_stalled", queue=QUEUE, pass_context=True)(
@@ -100,33 +86,10 @@ class ReferenceQueue:
         await self.time_out_stalled()
 
     def start(self) -> None:
-        if self._worker is not None:
-            return
-        settings = self._settings
-        self._worker = asyncio.create_task(
-            self._app.run_worker_async(
-                queues=[QUEUE],
-                name=QUEUE,
-                concurrency=settings.concurrency,
-                shutdown_graceful_timeout=settings.shutdown_grace_seconds,
-                update_heartbeat_interval=settings.heartbeat_interval_seconds,
-                stalled_worker_timeout=settings.stalled_worker_timeout_seconds,
-                install_signal_handlers=False,
-                delete_jobs="successful",
-            ),
-            name="references-worker",
-        )
+        self._workers.start()
 
     async def stop(self) -> None:
-        if self._worker is None:
-            return
-        worker, self._worker = self._worker, None
-        worker.cancel()
-        _, pending = await asyncio.wait(
-            {worker}, timeout=self._settings.shutdown_grace_seconds + _STOP_MARGIN_SECONDS
-        )
-        if pending:
-            _logger.warning("参考视频 worker 没在关停宽限期内收干净，不再等它")
+        await self._workers.stop()
 
 
-__all__ = ["QUEUE", "ReferenceQueue", "ReferenceQueueSettings"]
+__all__ = ["QUEUE", "ReferenceQueue"]

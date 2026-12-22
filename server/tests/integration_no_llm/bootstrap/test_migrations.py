@@ -14,7 +14,7 @@ from iclip.domains.conversations.infra_sql import metadata_obj as conversations_
 from iclip.domains.feedback.infra_sql import metadata_obj as feedback_metadata
 from iclip.domains.generation.infra_sql import generation_jobs_table
 from iclip.domains.generation.infra_sql import metadata_obj as generation_metadata
-from iclip.domains.identity.infra_sql import DB_SCHEMA, Base
+from iclip.domains.identity.infra_sql import Base
 from iclip.domains.inspirations.infra_sql import metadata_obj as inspirations_metadata
 from iclip.domains.mcp_endpoint.infra_sql import metadata_obj as mcp_endpoint_metadata
 from iclip.domains.publishing.infra_sql import metadata_obj as publishing_metadata
@@ -24,6 +24,7 @@ from iclip.domains.tasks.infra_sql import metadata_obj as tasks_metadata
 from iclip.domains.tracking.infra_sql import metadata_obj as tracking_metadata
 from iclip.domains.uploads.infra_sql import metadata_obj as uploads_metadata
 from iclip.platform.db.engine import build_engine
+from iclip.platform.db.schema import DB_SCHEMA
 from tests.helpers.pg import connected
 
 SERVER_DIR = Path(__file__).resolve().parents[3]

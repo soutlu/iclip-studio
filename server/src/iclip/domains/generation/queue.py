@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -22,12 +21,11 @@ from iclip.domains.generation.models import (
 )
 from iclip.domains.generation.provider import GenerationProvider, ProviderError
 from iclip.domains.generation.repository import GenerationRepository
+from iclip.platform.queue_workers import STALLED_WORKER_SECONDS, QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
 
 QUEUE_POLL: Final = "generation-poll"
-
-_STOP_MARGIN_SECONDS: Final = 5
 
 
 def submit_queue(provider: str) -> str:
@@ -79,10 +77,6 @@ class GenerationQueueSettings:
 
     shutdown_grace_seconds: int = 15
 
-    stalled_worker_timeout_seconds: int = 30
-
-    heartbeat_interval_seconds: int = 10
-
 
 class _Retry(procrastinate.RetryStrategy):
     def __init__(self, settings: GenerationQueueSettings) -> None:
@@ -114,7 +108,14 @@ class GenerationQueue:
         self._lanes: Mapping[str, ProviderLane] = _by_name(lanes)
         self._settings = settings or GenerationQueueSettings()
         self._app = procrastinate.App(connector=connector)
-        self._workers: tuple[asyncio.Task[None], ...] = ()
+        self._workers = QueueWorkers(
+            self._app,
+            {
+                **{submit_queue(name): lane.concurrency for name, lane in self._lanes.items()},
+                QUEUE_POLL: self._settings.poll_concurrency,
+            },
+            shutdown_grace_seconds=self._settings.shutdown_grace_seconds,
+        )
 
         retry = _Retry(self._settings)
         self._submit = self._app.task(
@@ -306,7 +307,7 @@ class GenerationQueue:
 
     async def heal_stalled(self, *, skip_job_id: int | None = None) -> int:
         stalled = await self._app.job_manager.get_stalled_jobs(
-            seconds_since_heartbeat=self._settings.stalled_worker_timeout_seconds
+            seconds_since_heartbeat=STALLED_WORKER_SECONDS
         )
         healed = 0
         now = datetime.now(UTC)
@@ -323,43 +324,10 @@ class GenerationQueue:
         await self.heal_stalled(skip_job_id=context.job.id)
 
     def start(self) -> None:
-        if self._workers:
-            return
-        settings = self._settings
-        lanes = (
-            *((submit_queue(name), lane.concurrency) for name, lane in self._lanes.items()),
-            (QUEUE_POLL, settings.poll_concurrency),
-        )
-        self._workers = tuple(
-            asyncio.create_task(
-                self._app.run_worker_async(
-                    queues=[queue],
-                    name=queue,
-                    concurrency=concurrency,
-                    shutdown_graceful_timeout=settings.shutdown_grace_seconds,
-                    update_heartbeat_interval=settings.heartbeat_interval_seconds,
-                    stalled_worker_timeout=settings.stalled_worker_timeout_seconds,
-                    install_signal_handlers=False,
-                    delete_jobs="successful",
-                ),
-                name=f"generation-worker-{queue}",
-            )
-            for queue, concurrency in lanes
-        )
+        self._workers.start()
 
     async def stop(self) -> None:
-        if not self._workers:
-            return
-        workers, self._workers = self._workers, ()
-        for worker in workers:
-            worker.cancel()
-        _, pending = await asyncio.wait(
-            workers, timeout=self._settings.shutdown_grace_seconds + _STOP_MARGIN_SECONDS
-        )
-        for worker in pending:
-            _logger.warning(
-                "生成 worker 没在关停宽限期内收干净，不再等它", worker=worker.get_name()
-            )
+        await self._workers.stop()
 
     async def _not_configured(
         self, job: GenerationJob, *, only_if_status: GenerationStatus

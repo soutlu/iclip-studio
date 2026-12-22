@@ -40,6 +40,7 @@ from iclip.domains.tagging.public import (
     entry_filter_sql,
     entry_join_sql,
 )
+from iclip.platform.db.like import contains_pattern
 
 _COMPOSE: Final = "compose"
 
@@ -568,18 +569,13 @@ def _groups_of(rows: Sequence[RowMapping]) -> list[ShotGroupOut]:
     return [ShotGroupOut(shot_index=shot, versions=versions) for shot, versions in ordered]
 
 
-def _like_pattern(q: str) -> str:
-    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _scope_params(scope: Scope) -> dict[str, Any]:
     return {
         "user_name": scope.user_name,
         "since": scope.since,
         "until": scope.until,
         "orientation": scope.orientation,
-        "pattern": None if scope.q is None else _like_pattern(scope.q),
+        "pattern": None if scope.q is None else contains_pattern(scope.q),
     }
 
 
@@ -592,7 +588,7 @@ def _film_scope_params(scope: WholeFilmScope) -> dict[str, Any]:
         "user_name": scope.user_name,
         "since": scope.since,
         "until": scope.until,
-        "pattern": None if scope.q is None else _like_pattern(scope.q),
+        "pattern": None if scope.q is None else contains_pattern(scope.q),
     }
 
 
