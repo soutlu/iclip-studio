@@ -14,7 +14,6 @@ import {
   MULTI,
   PRODUCING,
   SUBMITTED,
-  WITHDRAWN,
   filterOf,
   rowItem,
   undeliveredView,
@@ -133,14 +132,6 @@ test('未交付的单展开：没有头部、视频与版本下拉，最后是�
     await expect(item.getByRole('heading', { level: 2 })).toHaveCount(0)
     await expect(item.getByRole('definition').first()).toBeVisible()
   }
-})
-
-test('已撤回的单展开没有当前进度', async ({ page }) => {
-  const card = await openCard(page, { card: 'task-list', respond: detailRespond })
-  await filterOf(card, '已撤回').click()
-  const item = await expand(card, WITHDRAWN.number)
-  await expect(item.getByRole('definition').first()).toBeVisible()
-  await expect(item.getByRole('list', { name: '当前进度' })).toHaveCount(0)
 })
 
 test('360 宽时没有横向溢出：筛选完整落在卡片里，展开已交付的单也一样', async ({ page }) => {

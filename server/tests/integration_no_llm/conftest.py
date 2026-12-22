@@ -4,6 +4,7 @@ import asyncio
 import fcntl
 import os
 from collections.abc import AsyncGenerator, Generator, Mapping
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -13,6 +14,7 @@ from agent_runtime.plugins.base import PluginBinder, PluginRegistry
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
+from pwdlib.hashers.argon2 import Argon2Hasher
 from pydantic_ai import models as pydantic_ai_models
 from pydantic_ai.models import Model
 from pydantic_ai.models.test import TestModel
@@ -73,6 +75,15 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 @pytest.fixture(autouse=True)
 def _no_real_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pydantic_ai_models, "ALLOW_MODEL_REQUESTS", False)
+
+
+@pytest.fixture(autouse=True)
+def _cheap_password_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 正式强度的哈希每次注册、登录都要占满多个核几十毫秒，用例只需要密码能对上
+    monkeypatch.setattr(
+        "fastapi_users.password.Argon2Hasher",
+        partial(Argon2Hasher, time_cost=1, memory_cost=8, parallelism=1),
+    )
 
 
 @pytest.fixture(autouse=True)

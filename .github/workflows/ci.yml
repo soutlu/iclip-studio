@@ -321,18 +321,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-web
-      - name: Check frontend static rules
-        run: |
-          set -euo pipefail
-          # 4 核机器上把最耗时的 ESLint（3 线程）与其余 4 项独立静态检查并行执行，避免串行等待。
-          pnpm exec eslint . --max-warnings 0 --concurrency=3 &
-          pid_eslint=$!
-          (pnpm format:check && pnpm lint:design && pnpm lint:dead && pnpm contract:check) &
-          pid_rest=$!
-          status=0
-          wait "$pid_eslint" || status=1
-          wait "$pid_rest" || status=1
-          exit "$status"
+      - name: Check formatting
+        run: pnpm format:check
+      - name: Check design rules
+        run: pnpm lint:design
+      - name: Check unused code
+        run: pnpm lint:dead
+      - name: Check API contract
+        run: pnpm contract:check
+
+  # ESLint 要算类型、最耗 CPU，独占一台机器，不和其余静态检查抢。
+  web_lint:
+    name: web-lint
+    needs: scope
+    if: needs.scope.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-web
+      - name: Lint
+        run: pnpm exec eslint . --max-warnings 0 --concurrency=4
 
   web_build:
     name: web-build
@@ -390,13 +402,6 @@ jobs:
       # 每片自行构建 mock 并启动 preview；生产构建由 web-build 独立验证。
       - name: Run end-to-end tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/2
-      # MCP 卡片测的是构建出的单文件，只在第一片里构建并跑一次；前面的用例失败也照跑
-      - name: Build MCP cards
-        if: ${{ !cancelled() && matrix.shard == 1 }}
-        run: pnpm build:mcp-apps
-      - name: Run MCP card end-to-end tests
-        if: ${{ !cancelled() && matrix.shard == 1 }}
-        run: pnpm test:e2e:mcp-apps
       - name: Upload Playwright traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -405,6 +410,34 @@ jobs:
           path: |
             web/test-results
             !web/test-results/.last-run.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  web_mcp_cards:
+    name: web-mcp-cards
+    needs: scope
+    if: needs.scope.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-web
+        with:
+          playwright: 'true'
+      # 测的是构建出的单文件
+      - name: Build MCP cards
+        run: pnpm build:mcp-apps
+      - name: Run MCP card end-to-end tests
+        run: pnpm test:e2e:mcp-apps
+      - name: Upload Playwright traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-mcp-cards-attempt-${{ github.run_attempt }}
+          path: web/test-results/mcp-apps
           if-no-files-found: ignore
           retention-days: 7
 
@@ -473,9 +506,11 @@ jobs:
       - server_integration
       - runtime_image_lock
       - web_static
+      - web_lint
       - web_build
       - web_unit
       - web_e2e
+      - web_mcp_cards
       - web_format
       - render_static
       - render_unit
@@ -507,9 +542,11 @@ jobs:
           RUNTIME_IMAGE_LOCK_RESULT: ${{ needs.runtime_image_lock.result }}
           WEB_REQUIRED: ${{ needs.scope.outputs.web }}
           WEB_STATIC_RESULT: ${{ needs.web_static.result }}
+          WEB_LINT_RESULT: ${{ needs.web_lint.result }}
           WEB_BUILD_RESULT: ${{ needs.web_build.result }}
           WEB_UNIT_RESULT: ${{ needs.web_unit.result }}
           WEB_E2E_RESULT: ${{ needs.web_e2e.result }}
+          WEB_MCP_CARDS_RESULT: ${{ needs.web_mcp_cards.result }}
           WEB_FORMAT_REQUIRED: ${{ needs.scope.outputs.web_format }}
           WEB_FORMAT_RESULT: ${{ needs.web_format.result }}
           RENDER_REQUIRED: ${{ needs.scope.outputs.render }}
@@ -541,9 +578,11 @@ jobs:
             printf '| server-integration（3 组） | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT"
             printf '| runtime-image-lock | %s | %s |\n' "$SERVER_REQUIRED" "$RUNTIME_IMAGE_LOCK_RESULT"
             printf '| web-static | %s | %s |\n' "$WEB_REQUIRED" "$WEB_STATIC_RESULT"
+            printf '| web-lint | %s | %s |\n' "$WEB_REQUIRED" "$WEB_LINT_RESULT"
             printf '| web-build | %s | %s |\n' "$WEB_REQUIRED" "$WEB_BUILD_RESULT"
             printf '| web-unit（3 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_UNIT_RESULT"
-            printf '| web-e2e（2 片，含 MCP 卡片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
+            printf '| web-e2e（2 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
+            printf '| web-mcp-cards | %s | %s |\n' "$WEB_REQUIRED" "$WEB_MCP_CARDS_RESULT"
             printf '| web-format | %s | %s |\n' "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT"
             printf '| render-static | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT"
             printf '| render-unit | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT"
@@ -570,9 +609,11 @@ jobs:
           require_result server-integration "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT" || failed=1
           require_result runtime-image-lock "$SERVER_REQUIRED" "$RUNTIME_IMAGE_LOCK_RESULT" || failed=1
           require_result web-static "$WEB_REQUIRED" "$WEB_STATIC_RESULT" || failed=1
+          require_result web-lint "$WEB_REQUIRED" "$WEB_LINT_RESULT" || failed=1
           require_result web-build "$WEB_REQUIRED" "$WEB_BUILD_RESULT" || failed=1
           require_result web-unit "$WEB_REQUIRED" "$WEB_UNIT_RESULT" || failed=1
           require_result web-e2e "$WEB_REQUIRED" "$WEB_E2E_RESULT" || failed=1
+          require_result web-mcp-cards "$WEB_REQUIRED" "$WEB_MCP_CARDS_RESULT" || failed=1
           require_result web-format "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT" || failed=1
           require_result render-static "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT" || failed=1
           require_result render-unit "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT" || failed=1

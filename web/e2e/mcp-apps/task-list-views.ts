@@ -26,11 +26,10 @@ const sampleRow = (number: number): ListRow => {
   return found
 }
 
-/** 样例里的几行：待认领、进行中、待验收、已撤回、五款。 */
+/** 样例里的几行：待认领、进行中、待验收、五款。 */
 export const SUBMITTED = sampleRow(1112)
 export const PRODUCING = sampleRow(1111)
 export const DELIVERED = sampleRow(1108)
-export const WITHDRAWN = sampleRow(1105)
 export const MULTI = sampleRow(1104)
 
 /** 照着某一行改出另一张单：换编号，名称里的编号跟着换。 */

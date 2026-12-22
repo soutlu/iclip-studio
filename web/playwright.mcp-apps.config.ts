@@ -17,7 +17,7 @@ export default defineConfig({
   retries: CI ? 1 : 0,
   workers: CI ? 4 : undefined,
   testDir: 'e2e/mcp-apps',
-  // CI 上接在应用的端到端之后跑：各用自己的输出目录，不清掉对方留下的 trace
+  // 与应用的端到端各用自己的输出目录，不清掉对方留下的 trace
   outputDir: 'test-results/mcp-apps',
   expect: { timeout: CI ? 10_000 : 5_000 },
   use: { baseURL: BASE_URL, trace: 'retain-on-failure' },

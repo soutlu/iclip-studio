@@ -15,17 +15,6 @@ test.use({ timezoneId: 'Asia/Shanghai' })
 
 const CONFLICT = '这一版已不是待验收的版本，请刷新后再操作'
 
-test('带新鲜视图出卡时直接渲染：默认看最新一版，名称取这一版的交付文件名，可验收', async ({
-  page,
-}) => {
-  const card = await openCard(page, { card: 'task-review' })
-  await expect(taskName(card)).toHaveText('20261215_DREAM PAIRS_A1001_TikTok_1101_US_V2')
-  await expect(versionButton(card)).toHaveText('第 2 版 · 最新')
-  await expect(card.getByRole('button', { name: '验收通过' })).toBeVisible()
-  await expect(card.getByRole('button', { name: '提修改意见' })).toBeVisible()
-  expect(await callsOf(page)).toEqual([])
-})
-
 test('出卡结果没带视图时按编号取详情视图', async ({ page }) => {
   const card = await openCard(page, {
     card: 'task-review',

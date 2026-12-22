@@ -65,12 +65,10 @@ export const draftsResult = (drafts: Draft[], position: Position = {}, canWrite 
   textResult(draftsView(drafts, position, canWrite))
 
 type OpenOptions = Omit<Parameters<typeof openCard>[1], 'card' | 'toolInput' | 'toolResult'> &
-  Position & {
+  Pick<Position, 'next'> & {
     entry: DraftsEntry
     drafts: Draft[]
     canWrite?: boolean
-    /** 出卡调用的入参；不给时按入口照样例的写法。 */
-    input?: Record<string, unknown>
     /** 出卡结果不带视图（旧卡片重开），卡片自己用视图工具取。 */
     stale?: boolean
   }
@@ -85,19 +83,9 @@ const inputOf = (entry: DraftsEntry, drafts: Draft[]) =>
 /** 按某个入口出草稿卡；出卡结果的编号与视图都取 `drafts`。 */
 export const openDrafts = (
   page: Page,
-  {
-    canWrite,
-    drafts,
-    entry,
-    input,
-    next,
-    offset,
-    previous,
-    stale = false,
-    ...options
-  }: OpenOptions,
+  { canWrite, drafts, entry, next, stale = false, ...options }: OpenOptions,
 ) => {
-  const view = draftsView(drafts, { next, offset, previous }, canWrite)
+  const view = draftsView(drafts, { next }, canWrite)
   const out = drafts.map(({ number, products, stage, stage_label, status }) => ({
     number,
     products,
@@ -108,7 +96,7 @@ export const openDrafts = (
   return openCard(page, {
     ...options,
     card: 'drafts',
-    toolInput: input ?? inputOf(entry, drafts),
+    toolInput: inputOf(entry, drafts),
     toolResult: textResult(
       entry === 'create' ? { drafts: out } : { drafts: out, next_cursor: view.next_cursor },
       stale ? undefined : { view },
