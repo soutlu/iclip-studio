@@ -1,4 +1,5 @@
 import { UserFacingError } from '@/shared/api/client'
+import { exceedsUploadSize, IMAGE_MAX_LONG_EDGE, UPLOAD_MAX_MIB } from '@/shared/api/media-upload'
 import { loadCrossOriginImage } from '../cross-origin-image'
 import { annotationVisual } from './annotation-geometry'
 import type { ImageAnnotation } from './image-edit-types'
@@ -9,7 +10,7 @@ export async function exportAnnotatedImage(
 ): Promise<File> {
   const image = await loadCrossOriginImage(url)
   if (!image.naturalWidth || !image.naturalHeight) throw new UserFacingError('原图尺寸无效')
-  const scale = Math.min(1, 6000 / image.naturalWidth, 6000 / image.naturalHeight)
+  const scale = Math.min(1, IMAGE_MAX_LONG_EDGE / Math.max(image.naturalWidth, image.naturalHeight))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
@@ -122,7 +123,7 @@ export async function exportAnnotatedImage(
       reject(new UserFacingError('原图不允许跨域导出，请上传原图后重试'))
     }
   })
-  if (blob.size > 16 * 1024 * 1024)
-    throw new UserFacingError('标注图片超过 16 MB，无法提交；请使用更小的原图')
+  if (exceedsUploadSize(blob, 'image'))
+    throw new UserFacingError(`标注图片超过 ${UPLOAD_MAX_MIB.image} MB，无法提交；请使用更小的原图`)
   return new File([blob], 'annotated-frame.png', { type: blob.type })
 }
