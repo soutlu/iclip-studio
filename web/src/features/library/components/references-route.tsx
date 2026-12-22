@@ -154,7 +154,6 @@ export function ReferencesRoute({
         canManageTags && managingTags && tags !== undefined ? null : (
           <TaggedLibraryFilters
             authors={owners}
-            countKey="references"
             manageTags={
               canManageTags
                 ? { onToggle: () => setManagingTags((open) => !open), open: managingTags }

@@ -8,6 +8,8 @@ type LibraryFiltersProps<S extends FilterScope> = {
   scope: S
   onChange: (next: S) => void
   myUserName: string | null
+  /** 「只看自己」那一项的叫法。 */
+  mineLabel: string
   authors: PickerSource
   trailing?: React.ReactNode
 }
@@ -17,7 +19,7 @@ const orientationOf = (value: string): Orientation | null =>
 
 export function LibraryFilters<S extends FilterScope>(props: LibraryFiltersProps<S>) {
   return (
-    <FilterBarRoot className="gap-x-5 gap-y-2">
+    <FilterBarRoot className="gap-x-1 gap-y-2">
       <Filters {...props} />
     </FilterBarRoot>
   )
@@ -27,6 +29,7 @@ function Filters<S extends FilterScope>({
   scope,
   onChange,
   myUserName,
+  mineLabel,
   authors,
   trailing,
 }: LibraryFiltersProps<S>) {
@@ -40,7 +43,7 @@ function Filters<S extends FilterScope>({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1">
         <ChipGroup
           aria-label="范围"
           onValueChange={(value) => {
@@ -64,7 +67,7 @@ function Filters<S extends FilterScope>({
           </FilterChip>
           {myUserName === null ? null : (
             <FilterChip value="mine" variant="segmented">
-              我生成的
+              {mineLabel}
             </FilterChip>
           )}
         </ChipGroup>

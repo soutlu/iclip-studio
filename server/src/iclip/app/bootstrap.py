@@ -34,11 +34,7 @@ from iclip.app.final_cut_translation import build_final_cut_translator
 from iclip.app.generation_live import AnnouncingGenerationRepository
 from iclip.app.generation_references import GenerationReferenceAssets
 from iclip.app.image_generations import GenerationsAdapter
-from iclip.app.library_tagging import (
-    HitCaseTreatments,
-    LibrarySourceText,
-    build_library_tagger,
-)
+from iclip.app.library_tagging import LibrarySourceText, build_library_tagger
 from iclip.app.logging import configure_logging
 from iclip.app.mcp_dispatch import McpEndpointDispatch
 from iclip.app.preview_host import PreviewHostSplit
@@ -690,13 +686,9 @@ def build_app(
             model_group_of=model_group_of,
             connector=connector,
         )
-    library_reports = PgLibraryReports(active_engine)
-    hit_case_treatments = HitCaseTreatments(workspace_files)
     tagging = build_tagging_module(
         SqlTagStore(active_engine),
-        source_text=LibrarySourceText(
-            reference_store, library=library_reports, treatments=hit_case_treatments
-        ),
+        source_text=LibrarySourceText(reference_store),
         setup=tagging_setup,
     )
     references = build_references_module(
@@ -891,11 +883,10 @@ def build_app(
     agent_config = build_agent_config_module(runtime_client, identity.users.display_names)
 
     audit = build_audit_module(PgAuditReports(active_engine, RuntimeStats(runtime_client)))
+    library_reports = PgLibraryReports(active_engine)
     library = build_library_module(
         library_reports,
         has_production_files=ProductionFilesProbe(workspace_files).has_production_files,
-        tagging=tagging.service,
-        has_treatment=hit_case_treatments.exists,
     )
     conversations = build_conversations_module(
         conversation_repo,

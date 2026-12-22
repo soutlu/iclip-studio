@@ -932,44 +932,6 @@ export const zDefaultModelsOut = z.object({
 })
 
 /**
- * DeliveryFilmVersionOut
- *
- * 交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；
- * ``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或
- * ``changes_requested``），还没有结论时为空。
- */
-export const zDeliveryFilmVersionOut = z.object({
-  deliveredAt: z.iso.datetime(),
-  deliveryId: z.uuid(),
-  durationMs: z.int().nullable(),
-  fileName: z.string(),
-  outcome: z.enum(['accepted', 'changes_requested']).nullable(),
-  sizeBytes: z.int(),
-  url: z.string(),
-  userName: z.string().nullable(),
-  version: z.int(),
-})
-
-/**
- * DeliveryFilmCardOut
- *
- * 资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
- *
- * ``versions`` 是这张单带视频且没被撤回的各版，按版本号从旧到新；``face`` 是最后一版，卡的时刻取它的
- * ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。
- */
-export const zDeliveryFilmCardOut = z.object({
-  face: zDeliveryFilmVersionOut,
-  id: z.uuid(),
-  source: z.literal('delivery').optional().default('delivery'),
-  taskId: z.uuid(),
-  taskNumber: z.int(),
-  title: z.string().nullable(),
-  userName: z.string().nullable(),
-  versions: z.array(zDeliveryFilmVersionOut),
-})
-
-/**
  * DepartmentOut
  */
 export const zDepartmentOut = z.object({
@@ -1251,6 +1213,17 @@ export const zFilmLineOut = z.object({
 })
 
 /**
+ * FilmPerformanceOut
+ *
+ * 成片发布后的播放数据：``views`` 是最新的累计播放；``multiple`` 是播放相对账号平时的倍数，账号此前的
+ * 视频太少、算不出平时的播放时为空。
+ */
+export const zFilmPerformanceOut = z.object({
+  multiple: z.number().nullable(),
+  views: z.int(),
+})
+
+/**
  * FilmPromptImageOut
  *
  * 描述里引用一张图的地方，发给模型时写作 ``@ImageN``。``number`` 是这张图在本图参考图里的
@@ -1529,51 +1502,6 @@ export const zHttpValidationError = z.object({
 })
 
 /**
- * HitCaseEntryOut
- *
- * 一条素材片在爆款素材库里的条目。
- */
-export const zHitCaseEntryOut = z.object({
-  addedAt: z.iso.datetime(),
-  addedBy: z.string().nullable(),
-  tagError: z
-    .enum(['no_source_text', 'model_call_failed', 'model_failed', 'model_unavailable', 'timeout'])
-    .nullable(),
-  tagIds: z.array(z.uuid()),
-  tagStatus: z.enum(['pending', 'running', 'completed', 'failed']).nullable(),
-})
-
-/**
- * HitCaseIn
- *
- * 入选时一起写上的标签。
- */
-export const zHitCaseIn = z.object({
-  tagIds: z.array(z.uuid()).optional(),
-})
-
-/**
- * HitCaseStateOut
- *
- * 一条素材片与爆款素材库的关系：能不能入选、入选了没有。
- */
-export const zHitCaseStateOut = z.object({
-  eligible: z.boolean(),
-  entry: zHitCaseEntryOut.nullable(),
-  ineligibleReason: z.enum(['not_material', 'no_conversation', 'no_treatment']).nullable(),
-  jobId: z.uuid(),
-})
-
-/**
- * HitCaseTagsIn
- *
- * 整份替换这条爆款素材在所有维度上的标签。
- */
-export const zHitCaseTagsIn = z.object({
-  tagIds: z.array(z.uuid()),
-})
-
-/**
  * ImageContent
  */
 export const zImageContent = z.object({
@@ -1680,6 +1608,21 @@ export const zLibraryTagCreateIn = z.object({
 })
 
 /**
+ * LibraryTagOut
+ *
+ * 标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。
+ */
+export const zLibraryTagOut = z.object({
+  autoFill: z.literal('ai').nullable(),
+  children: z.array(z.lazy((): any => zLibraryTagOut)),
+  count: z.int(),
+  guide: z.string().nullable(),
+  id: z.uuid(),
+  name: z.string(),
+  position: z.int(),
+})
+
+/**
  * LibraryTagUpdateIn
  *
  * 改一个标签，不给的项不动；上级改不了。
@@ -1689,6 +1632,13 @@ export const zLibraryTagUpdateIn = z.object({
   guide: z.string().max(1000).nullish(),
   name: z.string().max(50).nullish(),
   position: z.int().nullish(),
+})
+
+/**
+ * LibraryTagsOut
+ */
+export const zLibraryTagsOut = z.object({
+  dimensions: z.array(zLibraryTagOut),
 })
 
 /**
@@ -3037,38 +2987,6 @@ export const zGenerationsPageOut = z.object({
 })
 
 /**
- * TagCountsOut
- *
- * 带这个标签或它任一下级的条目数。
- */
-export const zTagCountsOut = z.object({
-  hitCases: z.int(),
-  references: z.int(),
-})
-
-/**
- * LibraryTagOut
- *
- * 标签树的一个节点：顶层是维度，维度下最多三级取值。
- */
-export const zLibraryTagOut = z.object({
-  autoFill: z.literal('ai').nullable(),
-  children: z.array(z.lazy((): any => zLibraryTagOut)),
-  counts: zTagCountsOut,
-  guide: z.string().nullable(),
-  id: z.uuid(),
-  name: z.string(),
-  position: z.int(),
-})
-
-/**
- * LibraryTagsOut
- */
-export const zLibraryTagsOut = z.object({
-  dimensions: z.array(zLibraryTagOut),
-})
-
-/**
  * TakeOut
  *
  * 一版素材片对应的出片：参数与脚本照出片那一刻的请求。合成沿原作取，原作可以在祖先对话里。
@@ -3083,34 +3001,6 @@ export const zTakeOut = z.object({
   resolution: z.string().nullable(),
   script: zScriptOut.nullable(),
   seconds: z.int().nullable(),
-})
-
-/**
- * HitCaseOut
- *
- * 爆款素材库的一条：成片素材里被挑进来的一条素材片（一版），连同它的标签。
- */
-export const zHitCaseOut = z.object({
-  addedAt: z.iso.datetime(),
-  cardId: z.uuid(),
-  face: zFaceOut,
-  jobId: z.uuid(),
-  tagError: z
-    .enum(['no_source_text', 'model_call_failed', 'model_failed', 'model_unavailable', 'timeout'])
-    .nullable(),
-  tagIds: z.array(z.uuid()),
-  tagStatus: z.enum(['pending', 'running', 'completed', 'failed']).nullable(),
-  take: zTakeOut,
-  title: z.string().nullable(),
-})
-
-/**
- * HitCasesOut
- */
-export const zHitCasesOut = z.object({
-  items: z.array(zHitCaseOut),
-  nextCursor: z.string().nullable(),
-  total: z.int().nullable(),
 })
 
 /**
@@ -3945,7 +3835,7 @@ export const zAuditPeopleOut = z.object({
  *
  * 做同款对话在本期与上期的指标，以及本期其他出片的指标。
  *
- * 做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。
+ * 做同款对话指从资料库「成片素材」的视频点做同款新开的对话，分叉出来的对话不算。
  * 各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。``others`` 是本期
  * 除做同款之外的部分，没有对话的出片也算在内；出片条数、镜数、出片次数与 ``current`` 相加等于全部。
  */
@@ -4718,39 +4608,40 @@ export const zWholeFilmExportStartedOut = z.object({
 })
 
 /**
- * WholeFilmVersionOut
+ * WholeFilmOut
  *
- * 成片卡里的一版：这段对话的一次已完成导出。
- */
-export const zWholeFilmVersionOut = z.object({
-  finishedAt: z.iso.datetime(),
-  jobId: z.uuid(),
-  outputUrl: z.string(),
-  userName: z.string().nullable(),
-})
-
-/**
- * ExportFilmCardOut
+ * 资料库的一条成片：一张需求单最后验收通过的那一版交付。
  *
- * 资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。
- * 成片没有脚本，不能做同款。
+ * ``userName`` 是交付人；``deliveryId`` 是这一版的 id，发布记录按它认；没有发布或还没有取到播放时
+ * ``performance`` 为空。
  */
-export const zExportFilmCardOut = z.object({
-  canOpenConversation: z.boolean(),
-  conversationId: z.uuid(),
-  face: zWholeFilmVersionOut,
-  id: z.uuid(),
-  source: z.literal('export').optional().default('export'),
+export const zWholeFilmOut = z.object({
+  deliveredAt: z.iso.datetime(),
+  deliveryId: z.uuid(),
+  durationMs: z.int().nullable(),
+  fileName: z.string(),
+  performance: zFilmPerformanceOut.nullable(),
+  sizeBytes: z.int(),
+  taskId: z.uuid(),
+  taskNumber: z.int(),
   title: z.string().nullable(),
+  url: z.string(),
   userName: z.string().nullable(),
-  versions: z.array(zWholeFilmVersionOut),
+  version: z.int(),
 })
 
 /**
- * WholeFilmCardsOut
+ * HitCasesOut
  */
-export const zWholeFilmCardsOut = z.object({
-  items: z.array(z.union([zExportFilmCardOut, zDeliveryFilmCardOut])),
+export const zHitCasesOut = z.object({
+  items: z.array(zWholeFilmOut),
+})
+
+/**
+ * WholeFilmsOut
+ */
+export const zWholeFilmsOut = z.object({
+  items: z.array(zWholeFilmOut),
   nextCursor: z.string().nullable(),
   total: z.int().nullable(),
 })
@@ -5807,73 +5698,22 @@ export const zUpdateLibraryTagLibraryTagsTagIdPatchResponse = zLibraryTagOut
  */
 export const zAuthorsLibraryAuthorsGetResponse = zLibraryAuthorsOut
 
-export const zListHitCasesLibraryHitCasesGetQuery = z.object({
-  tags: z.array(z.uuid()).nullish(),
+export const zHitCasesLibraryHitCasesGetQuery = z.object({
   userName: z.string().max(150).nullish(),
   since: z.iso.datetime().nullish(),
   until: z.iso.datetime().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  cursor: z.string().nullish(),
+  q: z.string().max(100).nullish(),
 })
 
 /**
  * Successful Response
  */
-export const zListHitCasesLibraryHitCasesGetResponse = zHitCasesOut
+export const zHitCasesLibraryHitCasesGetResponse = zHitCasesOut
 
 /**
  * Successful Response
  */
 export const zHitCaseAuthorsLibraryHitCasesAuthorsGetResponse = zLibraryAuthorsOut
-
-export const zRemoveHitCaseLibraryHitCasesJobIdDeletePath = z.object({
-  job_id: z.uuid(),
-})
-
-/**
- * Successful Response
- */
-export const zRemoveHitCaseLibraryHitCasesJobIdDeleteResponse = z.void()
-
-export const zHitCaseStateLibraryHitCasesJobIdGetPath = z.object({
-  job_id: z.uuid(),
-})
-
-/**
- * Successful Response
- */
-export const zHitCaseStateLibraryHitCasesJobIdGetResponse = zHitCaseStateOut
-
-export const zAddHitCaseLibraryHitCasesJobIdPutBody = zHitCaseIn
-
-export const zAddHitCaseLibraryHitCasesJobIdPutPath = z.object({
-  job_id: z.uuid(),
-})
-
-/**
- * Successful Response
- */
-export const zAddHitCaseLibraryHitCasesJobIdPutResponse = zHitCaseStateOut
-
-export const zRetagHitCaseLibraryHitCasesJobIdTaggingPostPath = z.object({
-  job_id: z.uuid(),
-})
-
-/**
- * Successful Response
- */
-export const zRetagHitCaseLibraryHitCasesJobIdTaggingPostResponse = zHitCaseStateOut
-
-export const zReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutBody = zHitCaseTagsIn
-
-export const zReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutPath = z.object({
-  job_id: z.uuid(),
-})
-
-/**
- * Successful Response
- */
-export const zReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutResponse = zHitCaseStateOut
 
 export const zVideosLibraryVideosGetQuery = z.object({
   userName: z.string().max(150).nullish(),
@@ -5911,7 +5751,7 @@ export const zWholeFilmsLibraryWholeFilmsGetQuery = z.object({
 /**
  * Successful Response
  */
-export const zWholeFilmsLibraryWholeFilmsGetResponse = zWholeFilmCardsOut
+export const zWholeFilmsLibraryWholeFilmsGetResponse = zWholeFilmsOut
 
 /**
  * Successful Response

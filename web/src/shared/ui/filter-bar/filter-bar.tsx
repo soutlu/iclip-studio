@@ -67,14 +67,12 @@ type FilterPopupProps = {
   title?: string | undefined
   align?: 'start' | 'end'
   width: string
-  className?: string | undefined
   children: ReactNode
 }
 
 export function FilterPopup({
   align = 'start',
   children,
-  className,
   disabled,
   icon,
   id,
@@ -93,12 +91,7 @@ export function FilterPopup({
       <PopupTrigger asChild>
         <button
           aria-label={triggerLabel ?? label}
-          className={cn(
-            FILTER_BUTTON_CLASS,
-            'min-w-0',
-            selected && FILTER_BUTTON_SELECTED_CLASS,
-            className,
-          )}
+          className={cn(FILTER_BUTTON_CLASS, 'min-w-0', selected && FILTER_BUTTON_SELECTED_CLASS)}
           disabled={disabled}
           ref={triggerRef(id)}
           title={title ?? label}

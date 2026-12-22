@@ -9,7 +9,7 @@ import structlog
 from iclip.domains.identity.public import ModelGroupOf
 from iclip.domains.references.models import BREAKDOWN_TIMEOUT_SECONDS, BreakdownFailed
 from iclip.domains.references.repository import ReferenceStore, VideoBreakdowns
-from iclip.domains.tagging.public import KIND_REFERENCE, EntryKey, TaggingService
+from iclip.domains.tagging.public import TaggingService
 from iclip.platform.queue_workers import QueueWorkers
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -72,9 +72,7 @@ class ReferenceQueue:
         if not await self._store.finish(claim, document=document):
             _logger.info("参考视频在写回之前已被收尾，这次的结果不写", reference_id=claim.id)
             return
-        await self._tagging.enqueue(
-            EntryKey(kind=KIND_REFERENCE, subject_id=claim.id), created_by=claim.owner_user_id
-        )
+        await self._tagging.enqueue(claim.id, created_by=claim.owner_user_id)
 
     async def time_out_stalled(self) -> int:
         count = await self._store.time_out_stalled(older_than_seconds=BREAKDOWN_TIMEOUT_SECONDS)

@@ -3,14 +3,13 @@ import { ChipGroup, FILTER_BUTTON_CLASS, FilterChip } from '@/shared/ui/chip'
 import { DateRangeFilter, FilterBarRoot, PickerFilter, useFilterBar } from '@/shared/ui/filter-bar'
 import type { PickerSource } from '@/shared/ui/search-picker'
 import { isDefaultLibraryTagScope, type LibraryTagScope } from '../library-tag-scope'
-import type { TagCountKey, TagIndex } from '../library-tags'
+import type { TagIndex } from '../library-tags'
 import { ManageTagsToggle } from './library-tag-admin'
 import { LibraryTagFilters } from './library-tag-filters'
 
 type TaggedLibraryFiltersProps<S extends LibraryTagScope> = {
   scope: S
   onChange: (next: S) => void
-  countKey: TagCountKey
   myUserName: string | null
   authors: PickerSource
   tags: TagIndex | undefined
@@ -18,13 +17,13 @@ type TaggedLibraryFiltersProps<S extends LibraryTagScope> = {
   manageTags?: { open: boolean; onToggle: () => void } | undefined
 }
 
-const GROUP_CLASS = 'flex flex-wrap items-center gap-2'
+const GROUP_CLASS = 'flex flex-wrap items-center gap-1'
 
 export function TaggedLibraryFilters<S extends LibraryTagScope>(
   props: TaggedLibraryFiltersProps<S>,
 ) {
   return (
-    <FilterBarRoot className="gap-x-5 gap-y-2">
+    <FilterBarRoot className="gap-x-1 gap-y-2">
       <Filters {...props} />
     </FilterBarRoot>
   )
@@ -38,7 +37,6 @@ function Filters<S extends LibraryTagScope>({
   tags,
   trailing,
   manageTags,
-  countKey,
 }: TaggedLibraryFiltersProps<S>) {
   const { close } = useFilterBar()
   const apply = (patch: Partial<LibraryTagScope>) => {
@@ -88,8 +86,6 @@ function Filters<S extends LibraryTagScope>({
       {tags?.dimensions.some((dimension) => dimension.children.length > 0) ? (
         <div className={GROUP_CLASS}>
           <LibraryTagFilters
-            className=""
-            countKey={countKey}
             index={tags}
             onChange={(next) => onChange({ ...scope, tags: next })}
             value={scope.tags}

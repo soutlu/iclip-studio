@@ -5,7 +5,6 @@ import {
   zDeleteLibraryTagLibraryTagsTagIdDeleteResponse,
   zLibraryTagOut,
 } from '@/shared/api/generated/zod.gen'
-import { hitCaseQueryKeys } from './hit-cases.api'
 import { libraryTagQueryKeys } from './library-tags.api'
 import { referenceQueryKeys } from './references.api'
 
@@ -15,7 +14,6 @@ const useRefresh = () => {
   const queryClient = useQueryClient()
   return () => {
     void queryClient.invalidateQueries({ queryKey: referenceQueryKeys.all })
-    void queryClient.invalidateQueries({ queryKey: hitCaseQueryKeys.all })
     return queryClient.invalidateQueries({ queryKey: libraryTagQueryKeys.tree })
   }
 }

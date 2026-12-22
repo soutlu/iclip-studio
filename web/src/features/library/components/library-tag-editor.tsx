@@ -30,6 +30,8 @@ import {
   type TagOption,
 } from '../library-tags'
 
+const AI_HINT = '由 AI 自动打标，重新拆解或重新打标时会重写该项标签'
+
 type TagRowsProps = {
   index: TagIndex
   value: readonly string[]
@@ -42,7 +44,6 @@ type TagRowsProps = {
   aiPending: boolean
   /** 点亮 AI 维度的行，提示「重新打标 / 重新拆解」会重写它们。 */
   highlightAi: boolean
-  aiHint: string
 }
 
 /** 按维度一行一行列出标签；能改时可移除、可从弹层里多选添加。 */
@@ -54,7 +55,6 @@ export function TagRows({
   tagging,
   aiPending,
   highlightAi,
-  aiHint,
 }: TagRowsProps) {
   return (
     <div className="grid gap-0.5">
@@ -62,7 +62,6 @@ export function TagRows({
         const ai = isAiDimension(dimension)
         return (
           <TagRow
-            aiHint={ai ? aiHint : null}
             dimension={dimension}
             faded={ai && tagging}
             highlighted={ai && highlightAi}
@@ -86,7 +85,6 @@ type TagRowProps = {
   skeleton: boolean
   highlighted: boolean
   onChange: (ids: string[]) => void
-  aiHint: string | null
 }
 
 function TagRow({
@@ -97,7 +95,6 @@ function TagRow({
   skeleton,
   highlighted,
   onChange,
-  aiHint,
 }: TagRowProps) {
   const [adding, setAdding] = useState(false)
   const [pickerHost, setPickerHost] = useState<HTMLLIElement | null>(null)
@@ -120,7 +117,7 @@ function TagRow({
     >
       <span className="flex h-(--control-height-xs) w-20 shrink-0 items-center gap-1 text-body-sm text-on-surface-faint">
         <span className="truncate">{label}</span>
-        {aiHint === null ? null : <AiHint hint={aiHint} />}
+        {isAiDimension(dimension) ? <AiHint /> : null}
       </span>
       <PopupRoot onOpenChange={setAdding} open={adding}>
         <PopupAnchor asChild>
@@ -207,15 +204,15 @@ function SkeletonTags() {
   )
 }
 
-function AiHint({ hint }: { hint: string }) {
+function AiHint() {
   return (
     <TooltipRoot>
       <TooltipTrigger asChild>
         <span className="grid shrink-0 place-items-center">
-          <Icon label={hint} name="sparkles" size="xs" />
+          <Icon label={AI_HINT} name="sparkles" size="xs" />
         </span>
       </TooltipTrigger>
-      <TooltipContent side="top">{hint}</TooltipContent>
+      <TooltipContent side="top">{AI_HINT}</TooltipContent>
     </TooltipRoot>
   )
 }

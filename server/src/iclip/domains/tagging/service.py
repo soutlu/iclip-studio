@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 import structlog
 
 from iclip.common.errors import Conflict, NotFound, ValidationFailed
-from iclip.domains.tagging.models import EntryKey, TagCounts, TagNode
+from iclip.domains.tagging.models import TagNode
 from iclip.domains.tagging.repository import TaggingQueuePort, TagStore
 from iclip.domains.tagging.rules import check_change, check_new, clean_guide, clean_name, reorder
 from iclip.domains.tagging.schemas import (
@@ -14,7 +14,6 @@ from iclip.domains.tagging.schemas import (
     LibraryTagOut,
     LibraryTagsOut,
     LibraryTagUpdateIn,
-    TagCountsOut,
 )
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -56,15 +55,14 @@ def expand_filter(
     return tuple(tuple(groups[dimension.id]) for dimension in tree if dimension.id in groups)
 
 
-def _tag_out(node: TagNode, counts: Mapping[uuid.UUID, TagCounts]) -> LibraryTagOut:
-    found = counts.get(node.id, TagCounts())
+def _tag_out(node: TagNode, counts: Mapping[uuid.UUID, int]) -> LibraryTagOut:
     return LibraryTagOut(
         id=node.id,
         name=node.name,
         auto_fill=node.auto_fill,
         guide=node.guide,
         position=node.position,
-        counts=TagCountsOut(references=found.references, hit_cases=found.hit_cases),
+        count=counts.get(node.id, 0),
         children=[_tag_out(child, counts) for child in node.children],
     )
 
@@ -148,24 +146,28 @@ class TaggingService:
             return ()
         return expand_filter(await self._store.tree(), tag_ids)
 
-    async def ensure(self, key: EntryKey, *, created_by: uuid.UUID | None) -> None:
-        await self._store.ensure(key, created_by=created_by)
+    async def ensure(self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None) -> None:
+        await self._store.ensure(reference_id, created_by=created_by)
 
-    async def enqueue(self, key: EntryKey, *, created_by: uuid.UUID | None) -> None:
+    async def enqueue(self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None) -> None:
         queue = self._require_queue()
-        entry_id = await self._store.mark_pending(key, created_by=created_by)
+        entry_id = await self._store.mark_pending(reference_id, created_by=created_by)
         await self._defer(queue, entry_id)
 
-    async def retag(self, key: EntryKey, *, created_by: uuid.UUID | None) -> None:
+    async def retag(self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None) -> None:
         queue = self._require_queue()
-        await self._store.ensure(key, created_by=created_by)
-        entry_id = await self._store.request(key)
+        await self._store.ensure(reference_id, created_by=created_by)
+        entry_id = await self._store.request(reference_id)
         if entry_id is None:
             raise Conflict("正在打标中，请待完成后再重新打标")
         await self._defer(queue, entry_id)
 
     async def replace(
-        self, key: EntryKey, tag_ids: Collection[uuid.UUID], *, created_by: uuid.UUID | None
+        self,
+        reference_id: uuid.UUID,
+        tag_ids: Collection[uuid.UUID],
+        *,
+        created_by: uuid.UUID | None,
     ) -> None:
         nodes = _index(await self._store.tree())
         for tag_id in tag_ids:
@@ -174,12 +176,9 @@ class TaggingService:
                 raise ValidationFailed(f"标签 {tag_id} 不存在")
             if node.parent_id is None:
                 raise ValidationFailed(f"「{node.name}」为维度，无法作为标签使用")
-        await self._store.ensure(key, created_by=created_by)
-        if not await self._store.replace(key, set(tag_ids)):
+        await self._store.ensure(reference_id, created_by=created_by)
+        if not await self._store.replace(reference_id, set(tag_ids)):
             raise Conflict("正在打标中，请待完成后再修改标签")
-
-    async def remove(self, key: EntryKey) -> None:
-        await self._store.remove(key)
 
     async def _defer(self, queue: TaggingQueuePort, entry_id: uuid.UUID) -> None:
         try:

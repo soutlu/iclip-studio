@@ -1997,92 +1997,6 @@ export type DefaultModelsOut = {
 }
 
 /**
- * DeliveryFilmCardOut
- *
- * 资料库「成片」里交付的一张卡：一张需求单一张卡，``id`` 即需求单 id。
- *
- * ``versions`` 是这张单带视频且没被撤回的各版，按版本号从旧到新；``face`` 是最后一版，卡的时刻取它的
- * ``deliveredAt``。``title`` 是需求单标题，``userName`` 是最新一版的交付人。
- */
-export type DeliveryFilmCardOut = {
-  face: DeliveryFilmVersionOut
-  /**
-   * Id
-   */
-  id: string
-  /**
-   * Source
-   */
-  source?: 'delivery'
-  /**
-   * Taskid
-   */
-  taskId: string
-  /**
-   * Tasknumber
-   */
-  taskNumber: number
-  /**
-   * Title
-   */
-  title: string | null
-  /**
-   * Username
-   */
-  userName: string | null
-  /**
-   * Versions
-   */
-  versions: Array<DeliveryFilmVersionOut>
-}
-
-/**
- * DeliveryFilmVersionOut
- *
- * 交付卡里的一版：需求单的一次带视频的交付。``deliveryId`` 是这一版的 id，发布记录按它认；
- * ``userName`` 是交这一版的人；``outcome`` 同需求单里这一版的结论（``accepted`` 或
- * ``changes_requested``），还没有结论时为空。
- */
-export type DeliveryFilmVersionOut = {
-  /**
-   * Deliveredat
-   */
-  deliveredAt: string
-  /**
-   * Deliveryid
-   */
-  deliveryId: string
-  /**
-   * Durationms
-   */
-  durationMs: number | null
-  /**
-   * Filename
-   */
-  fileName: string
-  /**
-   * Outcome
-   */
-  outcome: 'accepted' | 'changes_requested' | null
-  /**
-   * Sizebytes
-   */
-  sizeBytes: number
-  /**
-   * Url
-   */
-  url: string
-  /**
-   * Username
-   */
-  userName: string | null
-  /**
-   * Version
-   */
-  version: number
-}
-
-/**
  * DepartmentOut
  */
 export type DepartmentOut = {
@@ -2499,44 +2413,6 @@ export type ExecutionThresholdsOut = {
 }
 
 /**
- * ExportFilmCardOut
- *
- * 资料库「成片」里导出的一张卡：一段对话自己的全部导出，不含继承来的；``id`` 即对话 id。
- * 成片没有脚本，不能做同款。
- */
-export type ExportFilmCardOut = {
-  /**
-   * Canopenconversation
-   */
-  canOpenConversation: boolean
-  /**
-   * Conversationid
-   */
-  conversationId: string
-  face: WholeFilmVersionOut
-  /**
-   * Id
-   */
-  id: string
-  /**
-   * Source
-   */
-  source?: 'export'
-  /**
-   * Title
-   */
-  title: string | null
-  /**
-   * Username
-   */
-  userName: string | null
-  /**
-   * Versions
-   */
-  versions: Array<WholeFilmVersionOut>
-}
-
-/**
  * FaceOut
  *
  * 一版素材片的版本头：卡面放的那一版，也是详情里每一版的公共部分。
@@ -2820,6 +2696,23 @@ export type FilmLineOut = {
    * Text
    */
   text: string
+}
+
+/**
+ * FilmPerformanceOut
+ *
+ * 成片发布后的播放数据：``views`` 是最新的累计播放；``multiple`` 是播放相对账号平时的倍数，账号此前的
+ * 视频太少、算不出平时的播放时为空。
+ */
+export type FilmPerformanceOut = {
+  /**
+   * Multiple
+   */
+  multiple: number | null
+  /**
+   * Views
+   */
+  views: number
 }
 
 /**
@@ -3381,134 +3274,13 @@ export type HttpValidationError = {
 }
 
 /**
- * HitCaseEntryOut
- *
- * 一条素材片在爆款素材库里的条目。
- */
-export type HitCaseEntryOut = {
-  /**
-   * Addedat
-   */
-  addedAt: string
-  /**
-   * Addedby
-   */
-  addedBy: string | null
-  /**
-   * Tagerror
-   */
-  tagError:
-    'no_source_text' | 'model_call_failed' | 'model_failed' | 'model_unavailable' | 'timeout' | null
-  /**
-   * Tagids
-   */
-  tagIds: Array<string>
-  /**
-   * Tagstatus
-   */
-  tagStatus: 'pending' | 'running' | 'completed' | 'failed' | null
-}
-
-/**
- * HitCaseIn
- *
- * 入选时一起写上的标签。
- */
-export type HitCaseIn = {
-  /**
-   * Tagids
-   */
-  tagIds?: Array<string>
-}
-
-/**
- * HitCaseOut
- *
- * 爆款素材库的一条：成片素材里被挑进来的一条素材片（一版），连同它的标签。
- */
-export type HitCaseOut = {
-  /**
-   * Addedat
-   */
-  addedAt: string
-  /**
-   * Cardid
-   */
-  cardId: string
-  face: FaceOut
-  /**
-   * Jobid
-   */
-  jobId: string
-  /**
-   * Tagerror
-   */
-  tagError:
-    'no_source_text' | 'model_call_failed' | 'model_failed' | 'model_unavailable' | 'timeout' | null
-  /**
-   * Tagids
-   */
-  tagIds: Array<string>
-  /**
-   * Tagstatus
-   */
-  tagStatus: 'pending' | 'running' | 'completed' | 'failed' | null
-  take: TakeOut
-  /**
-   * Title
-   */
-  title: string | null
-}
-
-/**
- * HitCaseStateOut
- *
- * 一条素材片与爆款素材库的关系：能不能入选、入选了没有。
- */
-export type HitCaseStateOut = {
-  /**
-   * Eligible
-   */
-  eligible: boolean
-  entry: HitCaseEntryOut | null
-  /**
-   * Ineligiblereason
-   */
-  ineligibleReason: 'not_material' | 'no_conversation' | 'no_treatment' | null
-  /**
-   * Jobid
-   */
-  jobId: string
-}
-
-/**
- * HitCaseTagsIn
- *
- * 整份替换这条爆款素材在所有维度上的标签。
- */
-export type HitCaseTagsIn = {
-  /**
-   * Tagids
-   */
-  tagIds: Array<string>
-}
-
-/**
  * HitCasesOut
  */
 export type HitCasesOut = {
   /**
    * Items
    */
-  items: Array<HitCaseOut>
-  /**
-   * Nextcursor
-   */
-  nextCursor: string | null
-  /**
-   * Total
-   */
-  total: number | null
+  items: Array<WholeFilmOut>
 }
 
 /**
@@ -3730,7 +3502,7 @@ export type LibraryTagCreateIn = {
 /**
  * LibraryTagOut
  *
- * 标签树的一个节点：顶层是维度，维度下最多三级取值。
+ * 标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。
  */
 export type LibraryTagOut = {
   /**
@@ -3741,7 +3513,10 @@ export type LibraryTagOut = {
    * Children
    */
   children: Array<LibraryTagOut>
-  counts: TagCountsOut
+  /**
+   * Count
+   */
+  count: number
   /**
    * Guide
    */
@@ -6002,7 +5777,7 @@ export type RunStatusOut = {
  *
  * 做同款对话在本期与上期的指标，以及本期其他出片的指标。
  *
- * 做同款对话指从资料库「成片素材」「爆款素材库」的视频点做同款新开的对话，分叉出来的对话不算。
+ * 做同款对话指从资料库「成片素材」的视频点做同款新开的对话，分叉出来的对话不算。
  * 各项指标只统计这些对话里的出片、镜、运行与用量，口径和分母与全部一致。``others`` 是本期
  * 除做同款之外的部分，没有对话的出片也算在内；出片条数、镜数、出片次数与 ``current`` 相加等于全部。
  */
@@ -6747,22 +6522,6 @@ export type SubtitleWord = {
    * Text
    */
   text: string
-}
-
-/**
- * TagCountsOut
- *
- * 带这个标签或它任一下级的条目数。
- */
-export type TagCountsOut = {
-  /**
-   * Hitcases
-   */
-  hitCases: number
-  /**
-   * References
-   */
-  references: number
 }
 
 /**
@@ -9275,24 +9034,6 @@ export type VideoTransitionIn = {
 }
 
 /**
- * WholeFilmCardsOut
- */
-export type WholeFilmCardsOut = {
-  /**
-   * Items
-   */
-  items: Array<ExportFilmCardOut | DeliveryFilmCardOut>
-  /**
-   * Nextcursor
-   */
-  nextCursor: string | null
-  /**
-   * Total
-   */
-  total: number | null
-}
-
-/**
  * WholeFilmExportErrorOut
  */
 export type WholeFilmExportErrorOut = {
@@ -9383,27 +9124,77 @@ export type WholeFilmExportStartedOut = {
 }
 
 /**
- * WholeFilmVersionOut
+ * WholeFilmOut
  *
- * 成片卡里的一版：这段对话的一次已完成导出。
+ * 资料库的一条成片：一张需求单最后验收通过的那一版交付。
+ *
+ * ``userName`` 是交付人；``deliveryId`` 是这一版的 id，发布记录按它认；没有发布或还没有取到播放时
+ * ``performance`` 为空。
  */
-export type WholeFilmVersionOut = {
+export type WholeFilmOut = {
   /**
-   * Finishedat
+   * Deliveredat
    */
-  finishedAt: string
+  deliveredAt: string
   /**
-   * Jobid
+   * Deliveryid
    */
-  jobId: string
+  deliveryId: string
   /**
-   * Outputurl
+   * Durationms
    */
-  outputUrl: string
+  durationMs: number | null
+  /**
+   * Filename
+   */
+  fileName: string
+  performance: FilmPerformanceOut | null
+  /**
+   * Sizebytes
+   */
+  sizeBytes: number
+  /**
+   * Taskid
+   */
+  taskId: string
+  /**
+   * Tasknumber
+   */
+  taskNumber: number
+  /**
+   * Title
+   */
+  title: string | null
+  /**
+   * Url
+   */
+  url: string
   /**
    * Username
    */
   userName: string | null
+  /**
+   * Version
+   */
+  version: number
+}
+
+/**
+ * WholeFilmsOut
+ */
+export type WholeFilmsOut = {
+  /**
+   * Items
+   */
+  items: Array<WholeFilmOut>
+  /**
+   * Nextcursor
+   */
+  nextCursor: string | null
+  /**
+   * Total
+   */
+  total: number | null
 }
 
 export type ListAgentsAgentsGetData = {
@@ -12823,14 +12614,10 @@ export type AuthorsLibraryAuthorsGetResponses = {
 export type AuthorsLibraryAuthorsGetResponse =
   AuthorsLibraryAuthorsGetResponses[keyof AuthorsLibraryAuthorsGetResponses]
 
-export type ListHitCasesLibraryHitCasesGetData = {
+export type HitCasesLibraryHitCasesGetData = {
   body?: never
   path?: never
   query?: {
-    /**
-     * Tags
-     */
-    tags?: Array<string> | null
     /**
      * Username
      */
@@ -12844,36 +12631,32 @@ export type ListHitCasesLibraryHitCasesGetData = {
      */
     until?: string | null
     /**
-     * Limit
+     * Q
      */
-    limit?: number
-    /**
-     * Cursor
-     */
-    cursor?: string | null
+    q?: string | null
   }
   url: '/library/hit-cases'
 }
 
-export type ListHitCasesLibraryHitCasesGetErrors = {
+export type HitCasesLibraryHitCasesGetErrors = {
   /**
    * Validation Error
    */
   422: HttpValidationError
 }
 
-export type ListHitCasesLibraryHitCasesGetError =
-  ListHitCasesLibraryHitCasesGetErrors[keyof ListHitCasesLibraryHitCasesGetErrors]
+export type HitCasesLibraryHitCasesGetError =
+  HitCasesLibraryHitCasesGetErrors[keyof HitCasesLibraryHitCasesGetErrors]
 
-export type ListHitCasesLibraryHitCasesGetResponses = {
+export type HitCasesLibraryHitCasesGetResponses = {
   /**
    * Successful Response
    */
   200: HitCasesOut
 }
 
-export type ListHitCasesLibraryHitCasesGetResponse =
-  ListHitCasesLibraryHitCasesGetResponses[keyof ListHitCasesLibraryHitCasesGetResponses]
+export type HitCasesLibraryHitCasesGetResponse =
+  HitCasesLibraryHitCasesGetResponses[keyof HitCasesLibraryHitCasesGetResponses]
 
 export type HitCaseAuthorsLibraryHitCasesAuthorsGetData = {
   body?: never
@@ -12891,166 +12674,6 @@ export type HitCaseAuthorsLibraryHitCasesAuthorsGetResponses = {
 
 export type HitCaseAuthorsLibraryHitCasesAuthorsGetResponse =
   HitCaseAuthorsLibraryHitCasesAuthorsGetResponses[keyof HitCaseAuthorsLibraryHitCasesAuthorsGetResponses]
-
-export type RemoveHitCaseLibraryHitCasesJobIdDeleteData = {
-  body?: never
-  path: {
-    /**
-     * Job Id
-     */
-    job_id: string
-  }
-  query?: never
-  url: '/library/hit-cases/{job_id}'
-}
-
-export type RemoveHitCaseLibraryHitCasesJobIdDeleteErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type RemoveHitCaseLibraryHitCasesJobIdDeleteError =
-  RemoveHitCaseLibraryHitCasesJobIdDeleteErrors[keyof RemoveHitCaseLibraryHitCasesJobIdDeleteErrors]
-
-export type RemoveHitCaseLibraryHitCasesJobIdDeleteResponses = {
-  /**
-   * Successful Response
-   */
-  204: void
-}
-
-export type RemoveHitCaseLibraryHitCasesJobIdDeleteResponse =
-  RemoveHitCaseLibraryHitCasesJobIdDeleteResponses[keyof RemoveHitCaseLibraryHitCasesJobIdDeleteResponses]
-
-export type HitCaseStateLibraryHitCasesJobIdGetData = {
-  body?: never
-  path: {
-    /**
-     * Job Id
-     */
-    job_id: string
-  }
-  query?: never
-  url: '/library/hit-cases/{job_id}'
-}
-
-export type HitCaseStateLibraryHitCasesJobIdGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type HitCaseStateLibraryHitCasesJobIdGetError =
-  HitCaseStateLibraryHitCasesJobIdGetErrors[keyof HitCaseStateLibraryHitCasesJobIdGetErrors]
-
-export type HitCaseStateLibraryHitCasesJobIdGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: HitCaseStateOut
-}
-
-export type HitCaseStateLibraryHitCasesJobIdGetResponse =
-  HitCaseStateLibraryHitCasesJobIdGetResponses[keyof HitCaseStateLibraryHitCasesJobIdGetResponses]
-
-export type AddHitCaseLibraryHitCasesJobIdPutData = {
-  body: HitCaseIn
-  path: {
-    /**
-     * Job Id
-     */
-    job_id: string
-  }
-  query?: never
-  url: '/library/hit-cases/{job_id}'
-}
-
-export type AddHitCaseLibraryHitCasesJobIdPutErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type AddHitCaseLibraryHitCasesJobIdPutError =
-  AddHitCaseLibraryHitCasesJobIdPutErrors[keyof AddHitCaseLibraryHitCasesJobIdPutErrors]
-
-export type AddHitCaseLibraryHitCasesJobIdPutResponses = {
-  /**
-   * Successful Response
-   */
-  200: HitCaseStateOut
-}
-
-export type AddHitCaseLibraryHitCasesJobIdPutResponse =
-  AddHitCaseLibraryHitCasesJobIdPutResponses[keyof AddHitCaseLibraryHitCasesJobIdPutResponses]
-
-export type RetagHitCaseLibraryHitCasesJobIdTaggingPostData = {
-  body?: never
-  path: {
-    /**
-     * Job Id
-     */
-    job_id: string
-  }
-  query?: never
-  url: '/library/hit-cases/{job_id}/tagging'
-}
-
-export type RetagHitCaseLibraryHitCasesJobIdTaggingPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type RetagHitCaseLibraryHitCasesJobIdTaggingPostError =
-  RetagHitCaseLibraryHitCasesJobIdTaggingPostErrors[keyof RetagHitCaseLibraryHitCasesJobIdTaggingPostErrors]
-
-export type RetagHitCaseLibraryHitCasesJobIdTaggingPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: HitCaseStateOut
-}
-
-export type RetagHitCaseLibraryHitCasesJobIdTaggingPostResponse =
-  RetagHitCaseLibraryHitCasesJobIdTaggingPostResponses[keyof RetagHitCaseLibraryHitCasesJobIdTaggingPostResponses]
-
-export type ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutData = {
-  body: HitCaseTagsIn
-  path: {
-    /**
-     * Job Id
-     */
-    job_id: string
-  }
-  query?: never
-  url: '/library/hit-cases/{job_id}/tags'
-}
-
-export type ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutError =
-  ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutErrors[keyof ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutErrors]
-
-export type ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutResponses = {
-  /**
-   * Successful Response
-   */
-  200: HitCaseStateOut
-}
-
-export type ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutResponse =
-  ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutResponses[keyof ReplaceHitCaseTagsLibraryHitCasesJobIdTagsPutResponses]
 
 export type VideosLibraryVideosGetData = {
   body?: never
@@ -13186,7 +12809,7 @@ export type WholeFilmsLibraryWholeFilmsGetResponses = {
   /**
    * Successful Response
    */
-  200: WholeFilmCardsOut
+  200: WholeFilmsOut
 }
 
 export type WholeFilmsLibraryWholeFilmsGetResponse =

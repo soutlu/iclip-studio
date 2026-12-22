@@ -22,7 +22,7 @@ def create_tagging_router(service: TaggingService) -> APIRouter:
     async def library_tags(
         _: Annotated[Principal, require_permission("generation:read")],
     ) -> LibraryTagsOut:
-        """整棵标签树，每个标签带灵感库与爆款素材库里各有几条带它或它的下级。"""
+        """整棵标签树，每个标签带灵感库里有几条带它或它的下级。"""
 
         return await service.tree()
 
@@ -50,7 +50,7 @@ def create_tagging_router(service: TaggingService) -> APIRouter:
         tag_id: uuid.UUID,
         _: Annotated[Principal, require_permission("library_tags:manage")],
     ) -> Response:
-        """删掉一个标签连同它的下级，两库条目上的这些标签一起去掉。"""
+        """删掉一个标签连同它的下级，灵感库条目上的这些标签一起去掉。"""
 
         await service.delete(tag_id)
         return Response(status_code=204)

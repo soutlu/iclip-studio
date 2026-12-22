@@ -24,7 +24,6 @@ type MultiPickerFilterProps = {
   error?: string | undefined
   onRetry?: (() => void) | undefined
   width: string
-  className?: string | undefined
 }
 
 const triggerText = (noun: string, labels: readonly string[]): string => {
@@ -45,7 +44,6 @@ export function MultiPickerFilter({
   error,
   onRetry,
   width,
-  className,
 }: MultiPickerFilterProps) {
   const choices: readonly FilterOption[] = [
     ...value
@@ -65,7 +63,6 @@ export function MultiPickerFilter({
 
   return (
     <FilterPopup
-      className={className}
       icon={icon}
       id={id}
       label={label}

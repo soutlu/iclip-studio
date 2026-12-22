@@ -54,12 +54,7 @@ from iclip.domains.references.models import (
     VoiceGender,
     VoiceScenario,
 )
-from iclip.domains.tagging.public import (
-    KIND_REFERENCE,
-    entry_columns_sql,
-    entry_filter_sql,
-    entry_join_sql,
-)
+from iclip.domains.tagging.public import entry_columns_sql, entry_filter_sql, entry_join_sql
 from iclip.platform.db.like import contains_pattern
 from iclip.platform.db.schema import DB_SCHEMA
 
@@ -155,7 +150,7 @@ SELECT r.id, r.url AS video_url, r.owner_user_id, u.username AS owner_user_name,
 FROM iclip.references r
 JOIN iclip.reference_videos v ON v.reference_id = r.id
 JOIN iclip.users u ON u.id = r.owner_user_id
-{entry_join_sql(kind=KIND_REFERENCE, subject_expr="r.id")}"""
+{entry_join_sql("r.id")}"""
 
 _VIDEO_BY_ID: Final = text(f"{_VIDEO_ROW}\nWHERE r.id = :id AND r.kind = '{KIND_VIDEO}'")
 
@@ -505,7 +500,7 @@ def _audio_scope_params(scope: AudioScope) -> dict[str, Any]:
 
 
 def _tag_filter(scope: Scope) -> tuple[str, dict[str, Any]]:
-    return entry_filter_sql(scope.tag_groups, kind=KIND_REFERENCE, subject_expr="r.id")
+    return entry_filter_sql(scope.tag_groups, reference_expr="r.id")
 
 
 async def _one(conn: AsyncConnection, statement: Any, params: Mapping[str, Any]) -> RowMapping:

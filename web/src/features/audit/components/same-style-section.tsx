@@ -151,7 +151,7 @@ export function SameStyleSection({ id, overview }: { id: string; overview: Overv
         </span>
       }
       id={id}
-      info="从资料库「成片素材」「爆款素材库」点做同款新开的对话；其他出片为同一时间范围内不是做同款的出片"
+      info="从资料库「成片素材」点做同款新开的对话；其他出片为同一时间范围内不是做同款的出片"
       title="做同款"
     >
       <div className="grid gap-3 md:grid-cols-3">

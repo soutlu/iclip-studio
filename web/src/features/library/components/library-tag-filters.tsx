@@ -5,39 +5,22 @@ import {
   replaceDimensionTags,
   TAG_SEARCHABLE_FROM,
   tagOptionsOf,
-  type TagCountKey,
   type TagIndex,
 } from '../library-tags'
 
 type LibraryTagFiltersProps = {
   index: TagIndex
-  countKey: TagCountKey
   value: readonly string[]
   onChange: (tags: string[]) => void
-  className: string
 }
 
-export function LibraryTagFilters({
-  index,
-  countKey,
-  value,
-  onChange,
-  className,
-}: LibraryTagFiltersProps) {
+export function LibraryTagFilters({ index, value, onChange }: LibraryTagFiltersProps) {
   return index.dimensions.map((dimension) => {
     if (dimension.children.length === 0) return null
-    const options = tagOptionsOf(dimension).map((option) => ({
-      count: option.counts[countKey],
-      depth: option.depth,
-      description: option.description,
-      group: option.group,
-      id: option.id,
-      label: option.label,
-    }))
+    const options = tagOptionsOf(dimension)
     const nested = options.some((option) => option.group)
     return (
       <MultiPickerFilter
-        className={className}
         icon="tag"
         id={`tag-${dimension.id}`}
         key={dimension.id}

@@ -18,7 +18,6 @@ import { VIDEO_PLAYER_SELECTOR } from '@/shared/ui/video-player'
 import { useLibraryVideo, type LibraryVideo, type LibraryVideoDetail } from '../library.api'
 import { cardTitleOf, durationSecondsOf, formatSecond, versionsOf } from '../library-media'
 import { AuthorLine } from './author-avatar'
-import { HitCasePanel, HitCasePanelSkeleton } from './hit-case-panel'
 import { LibraryParamsPanel, LibraryScriptPanel } from './library-script'
 import { LibraryVersionBar, LibraryVersionBarSkeleton } from './library-version-bar'
 import { LibraryViewerFrame } from './library-viewer-frame'
@@ -30,11 +29,10 @@ const SEEK_NUDGE_S = 0.05
 const PANEL_CLASS =
   'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-4 max-md:overflow-visible'
 
-type DetailPanel = 'script' | 'params' | 'hit-case'
+type DetailPanel = 'script' | 'params'
 
 type LibraryViewerProps = {
   videoId: string
-  versionId: string | null
   listed: LibraryVideo | undefined
   startAt: number | null
   prevId: string | null
@@ -42,13 +40,12 @@ type LibraryViewerProps = {
   shareLink: string
   onNavigate: (id: string) => void
   onClose: () => void
-  onAuthor?: ((userName: string) => void) | undefined
+  onAuthor: (userName: string) => void
   onRestoreFocus: () => boolean
 }
 
 export function LibraryViewer({
   videoId,
-  versionId,
   listed,
   startAt,
   prevId,
@@ -103,8 +100,7 @@ export function LibraryViewer({
           detailError={
             detail.isError ? errorMessageOf(detail.error, '读取该视频的全部版本失败') : null
           }
-          initialVersionId={versionId}
-          key={`${videoId}:${versionId ?? ''}`}
+          key={videoId}
           onAuthor={onAuthor}
           onClose={onClose}
           onPanelChange={setPanel}
@@ -145,24 +141,22 @@ type ViewerBodyProps = {
   video: LibraryVideo
   detail: LibraryVideoDetail | undefined
   detailError: string | null
-  initialVersionId: string | null
   startAt: number | null
   shareLink: string
   panel: DetailPanel
   onPanelChange: (panel: DetailPanel) => void
   onClose: () => void
-  onAuthor: ((userName: string) => void) | undefined
+  onAuthor: (userName: string) => void
   onRetry: () => void
 }
 
 const isDetailPanel = (value: string): value is DetailPanel =>
-  value === 'script' || value === 'params' || value === 'hit-case'
+  value === 'script' || value === 'params'
 
 function ViewerBody({
   video,
   detail,
   detailError,
-  initialVersionId,
   startAt,
   shareLink,
   panel,
@@ -173,7 +167,7 @@ function ViewerBody({
 }: ViewerBodyProps) {
   const playerRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(startAt)
-  const [selectedId, setSelectedId] = useState<string | null>(initialVersionId)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [currentTime, setCurrentTime] = useState(0)
   const [preview, setPreview] = useState<LightboxMedia | null>(null)
   const { copied, copy } = useCopyFeedback()
@@ -255,11 +249,7 @@ function ViewerBody({
       >
         <header className="px-4 pt-4">
           <div className="flex min-w-0 items-center gap-2">
-            {author === null ? null : onAuthor === undefined ? (
-              <div className="-ml-1 inline-flex max-w-full items-center gap-2.5 py-1 pr-3 pl-1">
-                <AuthorLine at={version.finishedAt} author={author} />
-              </div>
-            ) : (
+            {author === null ? null : (
               <button
                 className="-ml-1 inline-flex max-w-full ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
                 onClick={() => onAuthor(author)}
@@ -308,9 +298,6 @@ function ViewerBody({
             <TabsTrigger className="px-0 after:inset-x-0" value="params">
               参数与来源
             </TabsTrigger>
-            <TabsTrigger className="px-0 after:inset-x-0" value="hit-case">
-              爆款素材
-            </TabsTrigger>
           </TabsList>
           <TabsContent className={PANEL_CLASS} value="script">
             <LibraryScriptPanel
@@ -326,13 +313,6 @@ function ViewerBody({
               version={version}
               video={video}
             />
-          </TabsContent>
-          <TabsContent className={PANEL_CLASS} value="hit-case">
-            {detail === undefined && detailError === null ? (
-              <HitCasePanelSkeleton />
-            ) : (
-              <HitCasePanel jobId={version.jobId} key={version.jobId} />
-            )}
           </TabsContent>
         </TabsRoot>
 

@@ -164,7 +164,6 @@ export function LibraryTagAdmin({ index, onClose }: { index: TagIndex; onClose: 
         <h2>管理标签</h2>
         <Input
           aria-label="搜索标签名称"
-          className="text-body"
           leadingIcon="search"
           onChange={(event) => setSearch(event.currentTarget.value)}
           placeholder="搜索标签名称"
@@ -265,8 +264,7 @@ export function LibraryTagAdmin({ index, onClose }: { index: TagIndex; onClose: 
                 <DialogHeader closeLabel="关闭删除确认" title={`删除「${dialog.tag.name}」`} />
                 <DialogBody>
                   <p className="text-body leading-relaxed text-on-surface-variant">
-                    删除后，灵感库 {dialog.tag.counts.references} 条、爆款素材库{' '}
-                    {dialog.tag.counts.hitCases} 条中的
+                    删除后，灵感库 {dialog.tag.count} 条中的
                     {dialog.dimension
                       ? '该维度及全部下级标签'
                       : dialog.tag.children.length > 0
@@ -369,7 +367,6 @@ function DimensionCard({
           <div aria-hidden className="tag-admin__count-head">
             <span />
             <span>灵感库</span>
-            <span>爆款</span>
             <span />
           </div>
           <ul aria-label={`${dimension.name}的标签`} className="tag-admin__list">
@@ -509,16 +506,10 @@ function TagRow({
             <span className="tag-admin__name">{tag.name}</span>
           )}
           <span
-            aria-label={`灵感库 ${tag.counts.references} 条`}
-            className={cn('tag-admin__count', tag.counts.references === 0 && 'is-zero')}
+            aria-label={`灵感库 ${tag.count} 条`}
+            className={cn('tag-admin__count', tag.count === 0 && 'is-zero')}
           >
-            {tag.counts.references}
-          </span>
-          <span
-            aria-label={`爆款素材库 ${tag.counts.hitCases} 条`}
-            className={cn('tag-admin__count', tag.counts.hitCases === 0 && 'is-zero')}
-          >
-            {tag.counts.hitCases}
+            {tag.count}
           </span>
           <div className="tag-admin__row-tools">
             {depth < 2 ? (

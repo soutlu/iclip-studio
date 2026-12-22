@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@/shared/icons'
 import { aspectOf } from '@/shared/lib/aspect-ratio'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
@@ -41,18 +41,14 @@ const usePreviewIntent = () => {
   }
 }
 
-export type CardVideo = Pick<LibraryVideo, 'id' | 'title' | 'userName' | 'face' | 'take'> &
-  Partial<Pick<LibraryVideo, 'groupCount' | 'versionCount'>>
-
 type LibraryCardProps = {
-  video: CardVideo
+  video: LibraryVideo
   width: number
-  onAuthor?: (userName: string) => void
+  onAuthor: (userName: string) => void
   onOpen: (id: string, startAt: number | null) => void
-  status?: ReactNode
 }
 
-export function LibraryCard({ video, width, onAuthor, onOpen, status }: LibraryCardProps) {
+export function LibraryCard({ video, width, onAuthor, onOpen }: LibraryCardProps) {
   const { face, take } = video
   const aspect = aspectOf(take.aspectRatio)
   const poster =
@@ -104,18 +100,13 @@ export function LibraryCard({ video, width, onAuthor, onOpen, status }: LibraryC
 
         <div className="pointer-events-none absolute top-2 left-2 flex gap-1.5">
           {face.kind === 'composite' ? <Tag variant="success">合成</Tag> : null}
-          {(video.groupCount ?? 0) > 1 ? (
+          {video.groupCount > 1 ? (
             <span className="library-card-badge">{video.groupCount} 组</span>
           ) : null}
-          {(video.versionCount ?? 0) > 1 ? (
+          {video.versionCount > 1 ? (
             <span className="library-card-badge">{video.versionCount} 版</span>
           ) : null}
         </div>
-        {status === undefined ? null : (
-          <div className="library-card-hide-on-hover pointer-events-none absolute bottom-2 left-2">
-            {status}
-          </div>
-        )}
         <StoryboardBadge
           compact={compact}
           onFocusFrame={setStoryboardAt}
@@ -123,7 +114,7 @@ export function LibraryCard({ video, width, onAuthor, onOpen, status }: LibraryC
           seconds={seconds}
           video={video}
         />
-        {take.model === null || compact || status !== undefined ? null : (
+        {take.model === null || compact ? null : (
           <span className="library-card-badge library-card-hide-on-hover pointer-events-none absolute right-2 bottom-2">
             {take.model}
           </span>

@@ -10,7 +10,7 @@ from iclip_video.shot_prompt import ShotCut, ShotScript, format_shot_prompt
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from iclip.domains.generation.models import STATUS_COMPLETED, STATUS_FAILED, STATUS_SUBMITTED
+from iclip.domains.generation.models import STATUS_COMPLETED, STATUS_FAILED
 from iclip.domains.generation.render import PROVIDER_NAME as RENDER_PROVIDER
 from iclip.domains.generation.schemas import (
     KIND_VIDEO,
@@ -20,9 +20,8 @@ from iclip.domains.generation.schemas import (
     OPERATION_RENDER,
     request_to_payload,
 )
-from iclip.domains.library.models import Scope, VideoCursor, WholeFilmScope
+from iclip.domains.library.models import Scope
 from iclip.domains.library.reports_pg import PgLibraryReports
-from iclip.domains.library.repository import ExportFilmCardRow
 from iclip.domains.library.schemas import ShotGroupOut
 from tests.helpers.generation import whole_film_request
 
@@ -72,27 +71,6 @@ def shape(groups: Sequence[ShotGroupOut]) -> list[tuple[int | None, list[uuid.UU
 
 async def ids(reports: PgLibraryReports, scope: Scope) -> list[uuid.UUID]:
     return [row.video.id for row in await reports.videos(scope, limit=20, after=None)]
-
-
-async def export_films(
-    reports: PgLibraryReports,
-    scope: WholeFilmScope,
-    *,
-    limit: int = 20,
-    after: VideoCursor | None = None,
-) -> list[ExportFilmCardRow]:
-    """只有导出卡时的成片列表；混进交付卡算失败。"""
-
-    rows = await reports.whole_films(scope, limit=limit, after=after)
-    exported = [row for row in rows if isinstance(row, ExportFilmCardRow)]
-    assert len(exported) == len(rows)
-    return exported
-
-
-async def film_cards(
-    reports: PgLibraryReports, scope: WholeFilmScope, *, limit: int = 20
-) -> list[uuid.UUID]:
-    return [row.card.id for row in await export_films(reports, scope, limit=limit)]
 
 
 class Seed:
@@ -253,54 +231,6 @@ class Seed:
                 shot=None,
                 created=15,
                 finished=16,
-            )
-
-
-class Films:
-    def __init__(self) -> None:
-        self.w0, self.w1, self.w2, self.w4, self.w5 = (uuid.uuid4() for _ in range(5))
-        self.failed, self.running, self.dangling = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-
-    async def plant(self, engine: AsyncEngine, seed: Seed) -> None:
-        async with engine.begin() as conn:
-            await plant_whole_film(
-                conn, self.w0, seed.c1, owner=seed.nora, finished=45, sources=[seed.a]
-            )
-            await plant_whole_film(
-                conn, self.w1, seed.c1, owner=seed.nora, finished=200, sources=[seed.a, seed.d]
-            )
-            await plant_whole_film(
-                conn,
-                self.w2,
-                seed.c1,
-                owner=seed.lena,
-                finished=300,
-                sources=[seed.d, seed.a, seed.b],
-            )
-            await plant_whole_film(
-                conn,
-                self.failed,
-                seed.c1,
-                owner=seed.nora,
-                finished=400,
-                sources=[seed.a],
-                status=STATUS_FAILED,
-            )
-            await plant_whole_film(
-                conn,
-                self.running,
-                seed.c1,
-                owner=seed.nora,
-                finished=None,
-                sources=[seed.a],
-                status=STATUS_SUBMITTED,
-            )
-            await plant_whole_film(
-                conn, self.w4, seed.c4, owner=seed.lena, finished=250, sources=[seed.g]
-            )
-            await plant_whole_film(conn, self.w5, seed.c2, owner=seed.lena, finished=150)
-            await plant_whole_film(
-                conn, self.dangling, uuid.uuid4(), owner=seed.lena, finished=500, sources=[seed.k]
             )
 
 
@@ -495,11 +425,9 @@ async def plant_whole_film(
     conversation_id: uuid.UUID,
     *,
     owner: uuid.UUID,
-    finished: float | None,
+    finished: float,
     sources: Sequence[uuid.UUID] = (),
-    status: str = STATUS_COMPLETED,
 ) -> None:
-    completed = status == STATUS_COMPLETED
     await conn.execute(
         text(
             "INSERT INTO iclip.generation_jobs (id, owner_user_id, conversation_id, kind,"
@@ -515,12 +443,90 @@ async def plant_whole_film(
             "operation": OPERATION_RENDER,
             "provider": RENDER_PROVIDER,
             "request": json.dumps(request_to_payload(whole_film_request(*sources))),
-            "status": status,
-            "output": json.dumps({"url": url(f"film-{film_id}")}) if completed else None,
-            "created_at": at((finished or 600) - 1),
-            "at": None if finished is None else at(finished),
+            "status": STATUS_COMPLETED,
+            "output": json.dumps({"url": url(f"film-{film_id}")}),
+            "created_at": at(finished - 1),
+            "at": at(finished),
         },
     )
+
+
+async def plant_delivery(
+    conn: AsyncConnection,
+    task_id: uuid.UUID,
+    *,
+    producer: uuid.UUID,
+    delivered: float,
+    version: int = 1,
+    file_name: str = "cut.mp4",
+    outcome: str | None = "accepted",
+) -> uuid.UUID:
+    delivery_id = uuid.uuid4()
+    await conn.execute(
+        text(
+            "INSERT INTO iclip.task_deliveries (id, task_id, version, producer_user_id,"
+            " delivered_at, upload_id, video_url, file_name, size_bytes, outcome)"
+            " VALUES (:id, :task_id, :version, :producer, :at, :upload_id, :url, :file_name,"
+            " 1024, :outcome)"
+        ),
+        {
+            "id": delivery_id,
+            "task_id": task_id,
+            "version": version,
+            "producer": producer,
+            "at": at(delivered),
+            "upload_id": uuid.uuid4(),
+            "url": url(str(delivery_id)),
+            "file_name": file_name,
+            "outcome": outcome,
+        },
+    )
+    return delivery_id
+
+
+async def plant_publication(
+    conn: AsyncConnection,
+    delivery_id: uuid.UUID,
+    *,
+    published: float,
+    channel: str | None,
+    snapshots: Sequence[dict[str, int]] = (),
+) -> None:
+    """已发布的一条发布记录；``snapshots`` 从发布当天起每天一份。"""
+
+    publication_id = uuid.uuid4()
+    moment = at(published)
+    await conn.execute(
+        text(
+            "INSERT INTO iclip.publications (id, delivery_id, task_id, platform, account, caption,"
+            " ai_generated, status, channel_id, published_at, created_by, created_at, updated_at)"
+            " VALUES (:id, :delivery_id, :task_id, 'tiktok', 'fake_account', '', true,"
+            " 'published', :channel, :at, :created_by, :at, :at)"
+        ),
+        {
+            "id": publication_id,
+            "delivery_id": delivery_id,
+            "task_id": uuid.uuid4(),
+            "channel": channel,
+            "at": moment,
+            "created_by": uuid.uuid4(),
+        },
+    )
+    for days, metrics in enumerate(snapshots):
+        captured = moment + timedelta(days=days)
+        await conn.execute(
+            text(
+                "INSERT INTO iclip.publication_daily_metrics"
+                " (publication_id, day, metrics, captured_at)"
+                " VALUES (:id, :day, CAST(:metrics AS jsonb), :at)"
+            ),
+            {
+                "id": publication_id,
+                "day": captured.date(),
+                "metrics": json.dumps(metrics),
+                "at": captured,
+            },
+        )
 
 
 __all__ = [
@@ -532,15 +538,14 @@ __all__ = [
     "SHOT_ONE",
     "SHOT_ONE_CUTS",
     "SHOT_ONE_PROMPT",
-    "Films",
     "Seed",
     "at",
-    "export_films",
-    "film_cards",
     "ids",
     "plant_composite",
     "plant_conversation",
+    "plant_delivery",
     "plant_edit",
+    "plant_publication",
     "plant_video",
     "plant_whole_film",
     "shape",
