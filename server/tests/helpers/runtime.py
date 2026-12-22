@@ -16,6 +16,7 @@ from agent_runtime.harness.agents import (
     profile_metadata,
     subagent_profile,
 )
+from agent_runtime.harness.context_compaction import CompactionPolicy
 from agent_runtime.harness.jobs import JobQueue, JobRow
 from agent_runtime.harness.step_store_pg import PgMediaStore, PgStepStore
 from agent_runtime.harness.transcript.history import TranscriptHistory
@@ -232,18 +233,12 @@ def make_runner(
     on_run_started: RunStarted | None = None,
     on_turn_started: TurnStarted | None = None,
     deps_for: DepsFor | None = None,
-    compaction_keep_messages: int | None = None,
 ) -> tuple[ConversationRunner, PgStepStore, JobQueue]:
     queue = JobQueue(engine)
 
     async def no_deps(_row: Any) -> object:
         return None
 
-    compaction: dict[str, int] = (
-        {}
-        if compaction_keep_messages is None
-        else {"compaction_keep_messages": compaction_keep_messages}
-    )
     runner = ConversationRunner(
         agents=FixedAgents(
             agents,
@@ -259,10 +254,10 @@ def make_runner(
         lease_seconds=30,
         sweep_seconds=15,
         max_attempts=max_attempts,
+        compaction=CompactionPolicy(summarize_at=0.85, drop_at=0.95, keep_tokens=1000),
         on_run_started=on_run_started,
         on_turn_started=on_turn_started,
         display=display,
-        **compaction,
     )
     return runner, step_store, queue
 
@@ -280,7 +275,6 @@ def build_runner(
     on_turn_started: TurnStarted | None = None,
     capabilities: Sequence[AgentCapability[Any]] = (),
     deps_for: DepsFor | None = None,
-    compaction_keep_messages: int | None = None,
 ) -> tuple[ConversationRunner, PgStepStore, JobQueue]:
     step_store = PgStepStore(engine)
     agent = Agent(
@@ -301,7 +295,6 @@ def build_runner(
         on_run_started=on_run_started,
         on_turn_started=on_turn_started,
         deps_for=deps_for,
-        compaction_keep_messages=compaction_keep_messages,
     )
 
 
