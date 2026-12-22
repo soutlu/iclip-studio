@@ -91,7 +91,7 @@ test('Agent 配置：在右栏试聊草稿，回复出现后切到运行过程�
   await expect(steps.nth(0)).toContainText('读取参考素材')
   await expect(steps.nth(1)).toContainText('理解视频')
   await expect(steps.nth(2)).toContainText('回复')
-  await expect(steps.nth(1)).toContainText(/\d+\.\d s/)
+  await expect(steps.nth(1)).toContainText(/\d+ 秒/)
 
   await steps
     .nth(1)
