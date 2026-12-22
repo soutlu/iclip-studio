@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { formatClock, formatDuration } from '@/shared/lib/duration'
 import { useElementSize } from '@/shared/lib/use-element-size'
 import { cn } from '@/shared/lib/utils'
-import { audioClockText } from './audio-labels'
 
 // 静音段也留一点高度，波形不断成空白
 const MIN_LEVEL = 0.08
@@ -153,7 +153,7 @@ function SeekArea({
       aria-valuemax={Math.round(durationMs / 1000)}
       aria-valuemin={0}
       aria-valuenow={Math.floor(nowMs / 1000)}
-      aria-valuetext={`${audioClockText(nowMs)} / ${audioClockText(durationMs)}`}
+      aria-valuetext={`${formatClock(nowMs / 1000)} / ${formatDuration(durationMs / 1000)}`}
       className={cn(
         'flex h-6 min-w-0 cursor-pointer touch-none items-center rounded-xs ui-focus',
         className,

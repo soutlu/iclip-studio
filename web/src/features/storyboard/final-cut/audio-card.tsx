@@ -1,9 +1,8 @@
 import type { PointerEvent } from 'react'
+import { formatClock, formatDuration } from '@/shared/lib/duration'
 import {
   AudioCover,
   AuditionBuffering,
-  audioClockText,
-  audioDurationText,
   useAuditionProgress,
   useAuditionRatio,
   Waveform,
@@ -55,7 +54,7 @@ export function TabAuditionBar({ audition, item }: { audition: Audition; item: A
             onChange={(next) => audition.seek(next / length, totalMs)}
             step={100}
             value={Math.min(timeMs, length)}
-            valueText={`${audioClockText(timeMs)} / ${audioDurationText(totalMs)}`}
+            valueText={`${formatClock(timeMs / 1000)} / ${formatDuration(totalMs / 1000)}`}
           />
           <AudioClock timeMs={timeMs} totalMs={totalMs} />
         </>
@@ -69,7 +68,7 @@ export function TabAuditionBar({ audition, item }: { audition: Audition; item: A
 function AudioClock({ timeMs, totalMs }: { timeMs: number; totalMs: number }) {
   return (
     <span className="wf-audio-clock">
-      <b>{audioClockText(timeMs)}</b> / {audioDurationText(totalMs)}
+      <b>{formatClock(timeMs / 1000)}</b> / {formatDuration(totalMs / 1000)}
     </span>
   )
 }

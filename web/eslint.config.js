@@ -155,7 +155,7 @@ const OVERSIZED_FILES = {
   'src/features/audit/overview-model.ts': 518,
   'src/features/library/components/library-tag-admin.tsx': 623,
   'src/features/storyboard/editing/editor-preview.tsx': 538,
-  'src/features/storyboard/editing/timeline.tsx': 511,
+  'src/features/storyboard/editing/timeline.tsx': 507,
   'src/features/storyboard/film/film-reader.tsx': 544,
   'src/features/storyboard/final-cut/audio-tab.tsx': 738,
   'src/features/storyboard/final-cut/preview-page.ts': 731,

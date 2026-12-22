@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/shared/icons'
+import { formatPreciseClock } from '@/shared/lib/duration'
 import { mergeSpans, sameSpans, spansOf, windowSpans, type TimeSpan } from '@/shared/lib/time-spans'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
@@ -20,7 +21,6 @@ import { MediaFallback } from '@/shared/ui/media-fallback'
 import { StageBackdrop } from '../components/stage-backdrop'
 import { framePosition } from './frame-seek'
 import { locateClock, totalDuration, type LaidOutSegment } from './play-layout'
-import { timeLabel } from './time-label'
 
 type Boundary = 'start' | 'end'
 
@@ -361,8 +361,8 @@ export function EditorPreview({
   )
   const clock = (
     <span className="editor-clock">
-      {timeLabel(shownTime)}
-      <span> / {timeLabel(shownDuration ?? duration)}</span>
+      {formatPreciseClock(shownTime)}
+      <span> / {formatPreciseClock(shownDuration ?? duration)}</span>
     </span>
   )
   const muteButton = (

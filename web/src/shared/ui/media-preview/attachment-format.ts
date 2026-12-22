@@ -1,3 +1,5 @@
+import { formatDuration } from '@/shared/lib/duration'
+
 const KB = 1024
 const MB = 1024 * 1024
 
@@ -8,15 +10,6 @@ export const formatAttachmentSize = (bytes: number): string => {
 }
 
 export const formatDimensions = (width: number, height: number): string => `${width} × ${height}`
-
-export const formatDuration = (seconds: number): string => {
-  const total = Math.round(seconds)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
-  return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`
-}
 
 /** 视频时长的钟表写法；时长没读到为 null。 */
 export const videoClock = (durationMs: number | null): string | null =>

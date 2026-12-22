@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { errorMessageOf } from '@/shared/api/client'
 import { userPickerSourceOf, useUsersDirectory } from '@/shared/auth'
 import { Icon } from '@/shared/icons'
+import { formatFullTime } from '@/shared/lib/date-time'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
 import type { TaskPreview, TaskPreviewState } from '@/shared/lib/task-preview'
 import { cn } from '@/shared/lib/utils'
@@ -217,7 +218,7 @@ function AuditRow({
                 <Icon decorative name="delete" size="sm" />
                 <time
                   dateTime={conversation.deletedAt}
-                  title={new Date(conversation.deletedAt).toLocaleString('zh-CN')}
+                  title={formatFullTime(conversation.deletedAt)}
                 >
                   已删除 · {formatRelativeTime(conversation.deletedAt)}
                 </time>
@@ -275,7 +276,7 @@ function AuditRow({
           <time
             className="text-label whitespace-nowrap text-on-surface-faint tabular-nums lg:text-body lg:text-on-surface-muted"
             dateTime={conversation.createdAt}
-            title={new Date(conversation.createdAt).toLocaleString('zh-CN')}
+            title={formatFullTime(conversation.createdAt)}
           >
             {formatRelativeTime(conversation.createdAt)}
           </time>

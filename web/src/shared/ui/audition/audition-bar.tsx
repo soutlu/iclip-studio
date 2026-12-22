@@ -1,9 +1,9 @@
+import { formatClock, formatDuration } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaBuffering } from '@/shared/ui/media-buffering'
 import { MediaFallback } from '@/shared/ui/media-fallback'
 import { AuditionButton } from './audio-cover'
-import { audioClockText, audioDurationText } from './audio-labels'
 import { useAuditionProgress, type Audition } from './use-audition'
 import { Waveform } from './waveform'
 
@@ -91,7 +91,7 @@ export function AuditionBar({
       ) : (
         <>
           <span className="shrink-0 text-caption text-on-surface tabular-nums max-sm:hidden">
-            {audioClockText(timeMs)}
+            {formatClock(timeMs / 1000)}
           </span>
           <Waveform
             className="min-w-0 flex-1"
@@ -104,7 +104,7 @@ export function AuditionBar({
             }}
           />
           <span className="shrink-0 text-caption text-on-surface-faint tabular-nums max-sm:hidden">
-            {audioDurationText(totalMs)}
+            {formatDuration(totalMs / 1000)}
           </span>
         </>
       )}

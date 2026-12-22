@@ -1,11 +1,11 @@
 import { Slider } from 'radix-ui'
 import { useState } from 'react'
 import { Icon } from '@/shared/icons'
+import { formatPreciseClock } from '@/shared/lib/duration'
 import type { TimeSpan } from '@/shared/lib/time-spans'
 import { MenuRadioGroup, MenuRadioItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { timeLabel } from '../editing/time-label'
 import { Keys, Tool } from './editor-toolbar'
 import { usePlayheadClock, type PlayheadClock } from './playhead-clock'
 import type { PlaybackSettings } from './preview-player'
@@ -194,7 +194,7 @@ function SeekBar({
       </Slider.Track>
       <Slider.Thumb
         aria-label="播放进度"
-        aria-valuetext={`${timeLabel(time)} / ${timeLabel(total)}`}
+        aria-valuetext={`${formatPreciseClock(time)} / ${formatPreciseClock(total)}`}
         className="wf-seek-thumb ui-focus"
       />
     </Slider.Root>
@@ -206,7 +206,7 @@ function ClockReading({ clock, totalMs }: ClockProps) {
   const time = Math.min(usePlayheadClock(clock), totalMs) / 1000
   return (
     <span className="wf-clock">
-      {timeLabel(time)} <span>/ {timeLabel(totalMs / 1000)}</span>
+      {formatPreciseClock(time)} <span>/ {formatPreciseClock(totalMs / 1000)}</span>
     </span>
   )
 }

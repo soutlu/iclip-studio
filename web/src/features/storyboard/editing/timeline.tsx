@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/shared/icons'
+import { formatPreciseClock, formatTickClock } from '@/shared/lib/duration'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import type { TimeSpan } from '@/shared/lib/time-spans'
 import { useElementSize } from '@/shared/lib/use-element-size'
@@ -19,8 +20,8 @@ import type { AudioPeaks } from './audio-peaks'
 import { bubbleAlign } from './bubble-align'
 import type { PeaksState } from './media-analysis'
 import type { PlaySegment } from './play-layout'
+import { roundSeconds } from './round-seconds'
 import { acquire } from './thumbnail-queue'
-import { roundSeconds, timeLabel } from './time-label'
 import { releasePointer, type Edge } from './timeline-drag'
 import './timeline.css'
 
@@ -28,13 +29,6 @@ const TICK_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60]
 
 /** 时钟写法的刻度之间分几格画副刻度（按刻度间隔，秒）；没列的（更长的整分钟）分 4 格。 */
 const NOTCH_DIVISIONS: Readonly<Record<number, number>> = { 1: 4, 2: 4, 5: 5, 10: 5, 15: 3, 30: 6 }
-
-/** 时钟写法的刻度字：`00:05`、`01:30`。 */
-const clockTick = (seconds: number) => {
-  const whole = Math.round(seconds)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}`
-}
 
 type TimelineRulerProps = {
   scale: number
@@ -150,7 +144,7 @@ export function TimelineRuler({
             key={time}
             style={{ left: `${(time / scale) * 100}%` }}
           >
-            {clockTicks ? clockTick(time) : <>{roundSeconds(time)}s</>}
+            {clockTicks ? formatTickClock(time) : <>{roundSeconds(time)}s</>}
           </span>
         ))}
         {notches.map((at) => (
@@ -180,7 +174,7 @@ export function TimelineRuler({
         ))}
         <input
           aria-label="时间线播放位置"
-          aria-valuetext={timeLabel(boundedTime)}
+          aria-valuetext={formatPreciseClock(boundedTime)}
           className="timeline-seek"
           data-pointer={seekByPointer ? '' : undefined}
           data-seeking={seeking ? '' : undefined}
@@ -233,7 +227,7 @@ export function TimelineRuler({
                 style={{ left: preview.left, top: preview.top }}
               >
                 <span>{seeking ? '定位' : '预览'}</span>
-                <b>{timeLabel(preview.time)}</b>
+                <b>{formatPreciseClock(preview.time)}</b>
               </span>,
               document.body,
             )}

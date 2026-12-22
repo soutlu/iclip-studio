@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import type { TranscriptTask } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
+import { formatElapsed } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
-import { formatActivityDuration } from './activity-group'
 import { DisclosureBody } from './disclosure'
 
 type BackgroundTaskBarProps = {
@@ -32,12 +32,8 @@ function useNow(): number {
 const doingLabel = (task: TranscriptTask): string =>
   task.description === undefined ? '后台任务进行中' : `正在${task.description}`
 
-const elapsedOf = (task: TranscriptTask, now: number): string | undefined => {
-  const started = task.startedAt === undefined ? Number.NaN : Date.parse(task.startedAt)
-  if (Number.isNaN(started)) return undefined
-  const text = formatActivityDuration(Math.max(0, now - started))
-  return text === '' ? undefined : text
-}
+const elapsedOf = (task: TranscriptTask, now: number): string | null =>
+  task.startedAt === undefined ? null : formatElapsed(now - Date.parse(task.startedAt))
 
 function TaskRow({ now, task }: { now: number; task: TranscriptTask }) {
   const elapsed = elapsedOf(task, now)
@@ -45,7 +41,7 @@ function TaskRow({ now, task }: { now: number; task: TranscriptTask }) {
     <>
       <Icon className="shrink-0 text-chat-muted-text" decorative name="duration" size="sm" />
       <span className="min-w-0 flex-1 truncate">{doingLabel(task)}</span>
-      {elapsed === undefined ? null : (
+      {elapsed === null ? null : (
         <span className="shrink-0 text-chat-muted-text tabular-nums">{elapsed}</span>
       )}
     </>

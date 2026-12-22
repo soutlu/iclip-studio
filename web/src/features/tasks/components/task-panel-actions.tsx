@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
+import { formatFullTime } from '@/shared/lib/date-time'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { Button } from '@/shared/ui/button'
 import { InlineAlert } from '@/shared/ui/inline-alert'
@@ -232,10 +233,7 @@ function ConversationOptions({
             ) : (
               <StatusBadge appearance="label" kind="conversation" status={conversation.status} />
             )}
-            <time
-              dateTime={conversation.updatedAt}
-              title={new Date(conversation.updatedAt).toLocaleString('zh-CN')}
-            >
+            <time dateTime={conversation.updatedAt} title={formatFullTime(conversation.updatedAt)}>
               {formatRelativeTime(conversation.updatedAt)}
             </time>
           </span>

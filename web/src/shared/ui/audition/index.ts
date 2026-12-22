@@ -1,8 +1,6 @@
 export {
   AUDIO_FILTER_LABELS,
   AUDIO_KIND_LABELS,
-  audioClockText,
-  audioDurationText,
   audioFilterOptions,
   audioTraitsText,
   bgmStyleText,

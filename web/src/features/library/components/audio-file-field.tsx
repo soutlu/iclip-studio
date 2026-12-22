@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { MEDIA_AUDIO_ACCEPT } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
+import { formatDuration } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import {
   AuditionBuffering,
   AuditionButton,
-  audioDurationText,
   useAuditionRatio,
   Waveform,
   type Audition,
@@ -123,7 +123,7 @@ function PickedCard({
           </p>
           {levels === null ? null : (
             <span className="shrink-0 text-caption text-on-surface-faint tabular-nums">
-              {audioDurationText(levels.durationMs)}
+              {formatDuration(levels.durationMs / 1000)}
             </span>
           )}
         </div>

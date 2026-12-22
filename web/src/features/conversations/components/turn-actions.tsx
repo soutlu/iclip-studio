@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import type { TranscriptUsage } from '@/shared/transcript/vendor'
-import { formatLocalClock } from '@/shared/lib/date-time'
+import { formatFullTime, formatLocalClock } from '@/shared/lib/date-time'
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
@@ -8,8 +8,6 @@ import { CopyButton } from './copy-button'
 import { TOUCH_HIT_40 } from './touch-hit'
 
 const exactTokens = (tokens: number): string => tokens.toLocaleString('zh-CN')
-
-const pad2 = (value: number): string => String(value).padStart(2, '0')
 
 const isSameDay = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString()
 
@@ -24,11 +22,6 @@ const messageTime = (iso: string, now: Date): string => {
   const date = `${then.getMonth() + 1}月${then.getDate()}日`
   if (then.getFullYear() === now.getFullYear()) return `${date} ${time}`
   return `${then.getFullYear()}年${date} ${time}`
-}
-
-const fullTime = (iso: string): string => {
-  const then = new Date(iso)
-  return `${then.getFullYear()}/${pad2(then.getMonth() + 1)}/${pad2(then.getDate())} ${pad2(then.getHours())}:${pad2(then.getMinutes())}:${pad2(then.getSeconds())}`
 }
 
 const usageLine = (usage: TranscriptUsage): string =>
@@ -66,7 +59,7 @@ const TurnTime = ({ endedAt, usage }: { endedAt: string; usage: TranscriptUsage 
           </button>
         </TooltipTrigger>
         <TooltipContent className="tabular-nums" side="top">
-          <p>{fullTime(endedAt)}</p>
+          <p>{formatFullTime(endedAt)}</p>
           {usage === undefined ? null : <p>{usageLine(usage)}</p>}
         </TooltipContent>
       </TooltipRoot>

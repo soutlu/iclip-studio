@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { AUDIO_FILTER_VALUES, type ReferenceAudio } from '@/shared/api/reference-audios'
+import { formatDuration } from '@/shared/lib/duration'
 import {
   AUDIO_FILTER_LABELS,
   AudioCover,
   AuditionBuffering,
-  audioDurationText,
   type Audition,
 } from '@/shared/ui/audition'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
@@ -446,7 +446,7 @@ function VoiceRow({
         picked ? undefined : current ? (
           <RowClock audition={audition} durationMs={audio.durationMs} />
         ) : (
-          <span className="wf-media-duration">{audioDurationText(audio.durationMs)}</span>
+          <span className="wf-media-duration">{formatDuration(audio.durationMs / 1000)}</span>
         )
       }
       hit={

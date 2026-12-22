@@ -14,6 +14,13 @@ export const formatDateTime = (iso: string): string => {
   return `${formatLocalDate(at)} ${formatLocalClock(at)}`
 }
 
+/** 精确到秒的时间，如 `2026-12-17 08:30:05`，用在悬停提示里。 */
+export const formatFullTime = (iso: string): string => {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  return `${formatLocalDate(at)} ${formatLocalClock(at)}:${pad(at.getSeconds())}`
+}
+
 export const formatShortTime = (iso: string, now: Date): string => {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''

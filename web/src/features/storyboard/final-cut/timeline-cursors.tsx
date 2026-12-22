@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
+import { formatPreciseClock } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
-import { timeLabel } from '../editing/time-label'
 import { TimelinePlayhead } from '../editing/timeline'
 import { usePlayheadClock, type PlayheadClock } from './playhead-clock'
 import { msToPx, pxToMs } from './timeline-scale'
@@ -92,7 +92,7 @@ export function Skimmer({
         data-testid="timeline-skimmer-time"
         style={{ left }}
       >
-        {timeLabel(at.ms / 1000)}
+        {formatPreciseClock(at.ms / 1000)}
       </span>
     </>
   )

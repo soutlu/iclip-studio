@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '@/shared/icons'
 import { aspectOf } from '@/shared/lib/aspect-ratio'
+import { formatDuration } from '@/shared/lib/duration'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
@@ -8,7 +9,7 @@ import { useHoverPreview } from '@/shared/ui/media-preview'
 import { PopupAnchor, PopupRoot, PopupSurface, PopupTrigger } from '@/shared/ui/popup'
 import type { LibraryVideo } from '../library.api'
 import { snapshotWidthFor } from '../library-layout'
-import { cutCountOf, formatClock, formatSecond, keyframesOf, type Keyframe } from '../library-media'
+import { cutCountOf, formatSecond, keyframesOf, type Keyframe } from '../library-media'
 
 const canHover = () => window.matchMedia('(hover: hover)').matches
 
@@ -55,7 +56,7 @@ export function StoryboardBadge({
       if (hovering(event)) hover.onLeave()
     },
   }
-  const label = `故事板：${cuts === null ? `${frames.length} 段` : `${cuts} 镜`}${seconds === null ? '' : `，${formatClock(seconds)}`}`
+  const label = `故事板：${cuts === null ? `${frames.length} 段` : `${cuts} 镜`}${seconds === null ? '' : `，${formatDuration(seconds)}`}`
 
   return (
     <>
@@ -83,7 +84,7 @@ export function StoryboardBadge({
             {cuts !== null && seconds !== null && !compact ? (
               <span aria-hidden className="library-card-badge-divider" />
             ) : null}
-            {seconds === null || (compact && cuts !== null) ? null : formatClock(seconds)}
+            {seconds === null || (compact && cuts !== null) ? null : formatDuration(seconds)}
           </button>
         </PopupTrigger>
         <PopupAnchor className="pointer-events-none absolute inset-0" />

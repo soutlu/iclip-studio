@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useId, useRef, type Ref } from 'react'
 import { Icon } from '@/shared/icons'
+import { formatPreciseClock } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import type { Audition } from '@/shared/ui/audition'
 import { IconButton } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/field'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import { ADD_LABEL, RECOGNIZE_LABEL } from './caption-head-buttons'
-import { captionClock, captionsInOrder } from './caption-edit'
+import { captionsInOrder } from './caption-edit'
 import type { ScriptNote } from './caption-script'
 import type { CaptionsTabProps, CaptionTextChange } from './captions-tab'
 import { ownsStyle } from './composition/captions'
@@ -184,7 +185,7 @@ function CaptionRow({
     onFocused()
   }, [focus, onFocused])
 
-  const range = `${captionClock(caption.start)} – ${captionClock(caption.start + caption.duration)}`
+  const range = `${formatPreciseClock(caption.start / 1000)} – ${formatPreciseClock((caption.start + caption.duration) / 1000)}`
   const listening = audition.current === auditionId
   const state = dub?.state
   const speed =

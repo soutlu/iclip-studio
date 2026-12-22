@@ -19,7 +19,7 @@ import { insertionIndex } from '../editing/insertion-index'
 import type { PeaksState } from '../editing/media-analysis'
 import { trimSpans, usePreviewGesture, type TrimTarget } from '../editing/preview-gesture'
 import { shiftSelect, stepSelect } from '../editing/range-select'
-import { roundSeconds } from '../editing/time-label'
+import { roundSeconds } from '../editing/round-seconds'
 import {
   Frames,
   LimitBubble,

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { AudioKind, ReferenceAudio } from '@/shared/api/reference-audios'
+import { formatDuration } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import {
   AudioCover,
   AuditionBuffering,
   AuditionButton,
   AuditionProgressLine,
-  audioDurationText,
   bgmStyleText,
   bpmText,
   localeLabel,
@@ -176,7 +176,7 @@ function AudioRow({ audio, actions }: { audio: ReferenceAudio; actions: AudioRow
           {current ? (
             <RowClock audio={audio} audition={audition} />
           ) : (
-            audioDurationText(audio.durationMs)
+            formatDuration(audio.durationMs / 1000)
           )}
         </span>
         <div
