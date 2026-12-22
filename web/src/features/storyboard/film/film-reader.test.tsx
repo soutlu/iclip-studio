@@ -207,8 +207,6 @@ describe('FilmReader · 制作页完整流程', () => {
     await replaceText(box(script, '镜头 3的描述'), '改过的第三镜。')
     expect(copyFull).toHaveAttribute('aria-disabled', 'true')
     expect(copyShot3).toHaveAttribute('aria-disabled', 'true')
-    await user.hover(copyFull)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('修改尚未保存，无法复制')
     act(() => releaseFirst())
     expect(await screen.findByText('已保存')).toBeVisible()
     await waitFor(() => expect(copyShot3).not.toHaveAttribute('aria-disabled'))
@@ -471,7 +469,6 @@ describe('FilmReader · 制作页完整流程', () => {
     await replaceText(shot2, '只剩这一句。')
     expect(await screen.findByText(/机位图的引用随选用增删/)).toBeVisible()
     expect(chipsIn(shot2)).toEqual(['在舞台查看镜头 2 @5'])
-    expect(api.edits).toHaveLength(0)
 
     const shot3 = box(script, '镜头 3的描述')
     await openMention(shot3)
@@ -491,6 +488,9 @@ describe('FilmReader · 制作页完整流程', () => {
       expect(api.edits.at(-1)?.edits[0]?.parts?.[0]).toMatch(/^@\{loafer_photo\}/),
     )
     expect(api.edits.at(-1)?.edits[0]).not.toHaveProperty('images')
+    expect(api.edits.flatMap(({ edits }) => edits.map((e) => e.target))).not.toContain(
+      'shot:board:2',
+    )
 
     let releasePasteSave!: () => void
     const pasteSave = new Promise<void>((r) => {

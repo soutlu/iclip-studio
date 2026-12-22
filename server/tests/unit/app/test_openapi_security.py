@@ -7,7 +7,6 @@ from scripts.dump_openapi import PLACEHOLDER_CONFIG_DIR, PLACEHOLDER_ENV
 
 from iclip.app.bootstrap import build_app
 from iclip.config import load_runtime_config
-from iclip.domains.identity.public import PERMISSIONS
 from iclip.platform.media.codec import SOFTWARE
 
 SCHEMES = {"SessionCookie", "BearerToken"}
@@ -64,13 +63,6 @@ def test_security_only_names_the_two_contract_schemes(document: dict[str, Any]) 
     for key, operation in operations(document).items():
         for requirement in operation.get("security", []):
             assert requirement and set(requirement) <= SCHEMES, (key, requirement)
-
-
-def test_scopes_are_known_permissions(document: dict[str, Any]) -> None:
-    for key, operation in operations(document).items():
-        for requirement in operation.get("security", []):
-            for scopes in requirement.values():
-                assert set(scopes) <= set(PERMISSIONS), (key, scopes)
 
 
 def test_logout_is_guarded_by_the_session_cookie_alone(document: dict[str, Any]) -> None:

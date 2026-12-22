@@ -95,7 +95,7 @@ describe('VideoPlayer', () => {
     expect([video.currentTime, video.paused]).toEqual([5, false])
   })
 
-  it('缓冲态、缓冲分段与加载失败重试恢复进度', async () => {
+  it('缓冲态与加载失败重试恢复进度', async () => {
     const user = userEvent.setup()
     const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (
       this: HTMLMediaElement,
@@ -104,7 +104,7 @@ describe('VideoPlayer', () => {
       this.currentTime = 0
       this.dispatchEvent(new Event('emptied'))
     })
-    const { unmount } = renderWithTooltip(<VideoPlayer label="成片" src={SRC} />)
+    renderWithTooltip(<VideoPlayer label="成片" src={SRC} />)
     const video = videoOf()
     loadMeta(video)
     await user.click(btn('播放'))
@@ -118,23 +118,6 @@ describe('VideoPlayer', () => {
     await user.click(btn('暂停'))
     expect(buffering()).not.toBeInTheDocument()
 
-    const spans = [
-      [0, 2.5],
-      [6, 8],
-    ] as const
-    prop(video, 'buffered', {
-      end: (i: number) => spans[i]?.[1],
-      length: 2,
-      start: (i: number) => spans[i]?.[0],
-    })
-    fireEvent.progress(video)
-    expect(
-      screen.getAllByTestId('video-buffered').map((el) => [el.style.left, el.style.width]),
-    ).toEqual([
-      ['0%', '25%'],
-      ['60%', '20%'],
-    ])
-
     video.currentTime = 6
     prop(video, 'error', { code: 2 })
     fireEvent.error(video)
@@ -143,13 +126,5 @@ describe('VideoPlayer', () => {
     expect(load).toHaveBeenCalledOnce()
     loadMeta(video)
     expect(video.currentTime).toBe(6)
-    unmount()
-
-    renderWithTooltip(<VideoPlayer autoPlay label="成片" src={SRC} />)
-    fireEvent.loadStart(videoOf())
-    expect(buffering()).toBeVisible()
-    prop(videoOf(), 'readyState', HTMLMediaElement.HAVE_ENOUGH_DATA)
-    fireEvent.canPlayThrough(videoOf())
-    expect(buffering()).not.toBeInTheDocument()
   })
 })

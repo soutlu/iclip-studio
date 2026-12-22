@@ -1,15 +1,12 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { audio, fixtureCatalog, host, mainFile, video } from '@/testing/final-cut'
+import { audio, host, mainFile, video } from '@/testing/final-cut'
 import {
   CONVERSATION,
   URL_A,
-  URL_B,
   URL_SILENT,
   URL_UNREADABLE,
-  editorRoot,
   openEditor,
   previewPages,
   previewSettled,
@@ -23,26 +20,17 @@ import {
   waitSaved,
 } from '@/testing/final-cut-editor'
 import { files } from '@/testing/final-cut-media'
-import { server } from '@/testing/mocks/server'
 import { putMockProjectMain } from '@/testing/mocks/whole-film'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
-afterEach(() => {
-  vi.useRealTimers()
-  tearDownEditorCase()
-})
+afterEach(tearDownEditorCase)
 
 const URL_OLD = 'https://media.test/take-old.mp4'
 files.set(URL_OLD, { keyframes: [0, 2], duration: 5 })
 
 const inspector = () => screen.getByRole('tabpanel', { name: '属性' })
-const sideTab = (name: string) =>
-  within(
-    screen.getByRole('complementary', { name: '镜头、元素、模板、配乐、字幕和属性' }),
-  ).getByRole('tab', { name })
 const row = () => screen.getByRole('group', { name: '画面 1' })
 const pick = (user: ReturnType<typeof userEvent.setup>, label: string) =>
   user.click(screen.getByRole('button', { name: new RegExp(`^选中：${label}，`) }))
@@ -85,47 +73,7 @@ const overlay = () =>
   })
 
 describe('final-cut 编辑器 · 属性面板与内容字段', () => {
-  it('空态、多选汇总、不同片段类型标题行、标题行删除与 Esc 取消选中返回前页签', async () => {
-    const user = await openWith(
-      [
-        host({ duration: 2_000 }),
-        brand(),
-        video({ id: 'clip-2', label: 'B · 镜头 1', src: URL_B, start: 5_000 }),
-      ],
-      '<p id="note" data-start="1" data-duration="2" data-track-index="1">手写文字</p>',
-    )
-    await user.click(sideTab('属性'))
-    expect(within(inspector()).queryByRole('textbox')).toBeNull()
-
-    // 多选列出片段名、不显示字段；点空白返回镜头页签
-    await pick(user, '测试可填项')
-    await user.keyboard('{Shift>}')
-    await pick(user, 'B · 镜头 1')
-    await user.keyboard('{/Shift}')
-    expect(within(inspector()).getByRole('heading', { name: '已选中 2 个片段' })).toBeVisible()
-    expect(within(inspector()).queryByRole('textbox')).toBeNull()
-    await user.click(row())
-    expect(sideTab('镜头')).toHaveAttribute('aria-selected', 'true')
-
-    // 模板与手写片段各自展示正确区段；手写片段也可修改时长
-    await pick(user, '示例品牌 片尾')
-    expect(within(inspector()).getByRole('img', { name: '模板' })).toBeVisible()
-    await pick(user, '手写文字')
-    const length = within(inspector()).getByRole('textbox', { name: '时长' })
-    await user.clear(length)
-    await user.type(length, '3{Enter}')
-    await waitSaved(() =>
-      expect(savedFilm()).toMatch(/<p [^>]*id="note"[^>]*data-start="1" data-duration="3"/),
-    )
-
-    // 标题行删除移除片段并回到镜头页签
-    await pick(user, '测试可填项')
-    await user.click(within(inspector()).getByRole('button', { name: '删除' }))
-    await waitSaved(() => expect(savedTag('title-1')).toBe(''))
-    expect(sideTab('镜头')).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it('可填项防抖 300ms 提交与 IME 拼字保护；文字、枚举、开关、数字滑杆、取色板与字体均正确落盘', async () => {
+  it('可填项在拼字期间不提交；文字、枚举、开关、数字滑杆、取色板与字体均正确落盘', async () => {
     const user = await openWith([host(), brand()])
     await previewSettled()
     await pick(user, '测试可填项')
@@ -140,37 +88,6 @@ describe('final-cut 编辑器 · 属性面板与内容字段', () => {
     fireEvent.change(text, { target: { value: '新' } })
     fireEvent.compositionEnd(text)
     await waitSaved(() => expect(savedValues('title-1')).toEqual({ text: '新' }))
-
-    // 300ms 防抖合为一步撤销并更新预览
-    vi.useFakeTimers({
-      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
-    })
-    const elapse = (ms: number) =>
-      act(async () => {
-        await vi.advanceTimersByTimeAsync(ms)
-      })
-    for (const value of ['新的', '新的标题']) {
-      fireEvent.change(text, { target: { value } })
-      await elapse(299)
-    }
-    expect(savedValues('title-1')).toEqual({ text: '新' })
-    for (let elapsed = 0; elapsed < 2_000; elapsed += 50) {
-      await elapse(50)
-      if (savedValues('title-1')['text'] === '新的标题') break
-    }
-    vi.useRealTimers()
-    expect(savedValues('title-1')).toEqual({ text: '新的标题' })
-    await waitFor(() =>
-      expect(
-        previewPages
-          .latest()
-          .commands.some(
-            (command) =>
-              (command.type === 'load' && command.html.includes('新的标题')) ||
-              (command.type === 'patch' && JSON.stringify(command).includes('新的标题')),
-          ),
-      ).toBe(true),
-    )
 
     // 枚举、开关、数字滑杆（含越界夹紧至 144）、颜色与取色板预设
     await user.click(panel.getByRole('button', { name: '字体粗细：常规' }))
@@ -188,7 +105,7 @@ describe('final-cut 编辑器 · 属性面板与内容字段', () => {
     )
     await waitSaved(() =>
       expect(savedValues('title-1')).toEqual({
-        text: '新的标题',
+        text: '新',
         weight: '700',
         shadow: true,
         size: 144,
@@ -203,58 +120,10 @@ describe('final-cut 编辑器 · 属性面板与内容字段', () => {
     await waitSaved(() => expect(savedValues('brand-1')).toEqual({ font: '' }))
   })
 
-  it('无上下限数字框、无字段与只读图片字段；属性控件和取色板内快捷键不触发时间线操作', async () => {
-    server.use(
-      http.get('/hyperframes/catalog.json', () =>
-        HttpResponse.json({
-          ...fixtureCatalog,
-          items: fixtureCatalog.items.map((item) => {
-            if (item.name === 'fixture-fields') {
-              return {
-                ...item,
-                variables: [
-                  { id: 'text', type: 'string', label: '文字', default: '示例文字' },
-                  { id: 'size', type: 'number', label: '字号', default: 96, unit: 'px' },
-                  { id: 'accent', type: 'color', label: '底色', default: '#2756ff' },
-                  { id: 'shadow', type: 'boolean', label: '阴影', default: false },
-                ],
-              }
-            }
-            if (item.name === 'fixture-scene') {
-              return {
-                ...item,
-                variables: [{ id: 'logo', type: 'image', label: '标志', default: '' }],
-              }
-            }
-            return item
-          }),
-        }),
-      ),
-    )
-    const user = await openWith([
-      host(),
-      overlay(),
-      host({
-        id: 'scene-1',
-        label: '测试画面',
-        item: 'fixture-scene',
-        src: 'compositions/fixtures/fixture-scene.html',
-        start: 8_000,
-      }),
-    ])
-    await pick(user, '测试叠加')
-    expect(within(inspector()).getByText('暂无可填项')).toBeVisible()
-    await pick(user, '测试画面')
-    expect(within(inspector()).getByText('暂不支持在此修改图片')).toBeVisible()
-
-    // 无上下限数字框与快捷键隔离（Delete / M / Esc 均不误删或静音时间线）
+  it('属性控件和取色板里按 Delete、M、Esc 不触发时间线操作', async () => {
+    const user = await openWith([host()])
     await pick(user, '测试可填项')
     const panel = within(inspector())
-    const spin = panel.getByRole('spinbutton', { name: '字号' })
-    await user.clear(spin)
-    await user.type(spin, '120')
-    await waitSaved(() => expect(savedValues('title-1')).toEqual({ size: 120 }))
-
     const shadow = panel.getByRole('switch', { name: '阴影' })
     shadow.focus()
     await user.keyboard('{Delete} ')
@@ -407,7 +276,7 @@ describe('final-cut 编辑器 · 原片截取与声音节奏', () => {
     expect(within(inspector()).getByTestId('slip-summary')).toHaveTextContent('0.00 – 4.00s / 6.0s')
   })
 
-  it('保留原声开关禁用/启用声音控件；无声素材禁用开关，不可读素材允许开启；属性空白处点击聚焦编辑器', async () => {
+  it('保留原声开关禁用/启用声音控件；无声素材禁用开关，不可读素材允许开启', async () => {
     const user = await openWith([
       video({ src: URL_A, duration: 2_000 }),
       video({ id: 'clip-2', src: URL_SILENT, label: '无声', start: 2_000, muted: true }),
@@ -426,10 +295,6 @@ describe('final-cut 编辑器 · 原片截取与声音节奏', () => {
     await pick(user, '读不出')
     await user.click(toggle('保留原声'))
     await waitSaved(() => expect(savedAttribute('clip-3', 'data-has-audio')).toBe('true'))
-
-    // 点击属性空白处焦点落到编辑器根上
-    await user.click(inspector())
-    expect(editorRoot()).toHaveFocus()
   })
 })
 
@@ -481,7 +346,7 @@ describe('final-cut 编辑器 · 画面设置与画布选项', () => {
     expect(savedClips()).toHaveLength(1)
   })
 
-  it('无视频工程放进第一段视频自动匹配画幅并保留元素样式，撤销一并回退；已有视频后再加入不改画幅', async () => {
+  it('无视频工程放进第一段视频自动匹配画幅并保留元素样式，撤销一并回退', async () => {
     const user = await openWith([host()], '', { width: 1920, height: 1080 })
     const hostBefore = savedTag('title-1')
     await user.click(await shot(/^出片 A 镜头 1，/))

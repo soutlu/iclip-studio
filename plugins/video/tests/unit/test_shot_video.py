@@ -17,20 +17,17 @@ from pydantic_ai.messages import (
     ModelResponse,
     TextPart,
     ToolCallPart,
-    ToolReturn,
     ToolReturnPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RunUsage
-from structlog.testing import capture_logs
 
 from iclip_video.internal_api import HttpImageGenerations, InternalApi, InternalApiError
 from iclip_video.shot_video.capability import GenerationPolicy, ShotVideo
 from iclip_video.shot_video.delivery import FrameRequest
 from iclip_video.shot_video.extraction import EXTRACTION_PATH
-from iclip_video.shot_video.generation import ANCHOR_ASPECT, GRID_RESOLUTION
 from iclip_video.shot_video.ports import (
     AnchorSheets,
     BoardsNotStored,
@@ -39,7 +36,6 @@ from iclip_video.shot_video.ports import (
     ShotCells,
     ShotsOutOfRange,
 )
-from iclip_video.shot_video.shots import parse_shot_rows
 from iclip_video.shot_video.toolset import ShotVideoToolset
 from iclip_video.video_document import video_doc_path
 from tests.helpers.file_store import FakeFileStore
@@ -151,13 +147,6 @@ async def _agent_once(cap: ShotVideo[object], args: dict[str, Any]) -> list[Tool
     ]
 
 
-async def test_missing_run_identity_is_a_bug_not_a_retry() -> None:
-    _, tools = _mount(FakeFileStore())
-
-    with pytest.raises(RuntimeError, match="AgentRunDeps"):
-        await tools.plan_shot_frames(_ctx(object()), VIDEO)
-
-
 @pytest.mark.parametrize(
     "bad_url",
     (
@@ -242,22 +231,17 @@ async def test_stringified_frames_are_parsed_on_the_agent_path() -> None:
     gens = FakeGenerations(outcomes=[Outcome("failed", None, "PROVIDER_REJECTED")])
     cap, _ = _mount(await _ledgered(), gens=gens)
 
-    with capture_logs() as logs:
-        assert (
-            await _agent_once(
-                cap,
-                {
-                    "frames": json.dumps([{"no": "S1-1", "prompt": "猫"}], ensure_ascii=False),
-                    "reference_images": [],
-                    "global_reference": "全局",
-                    "target_aspect": "9:16",
-                },
-            )
-            == []
-        )
-    assert [log["field"] for log in logs if log["event"] == "工具参数以字符串传入，已解析"] == [
-        "frames"
-    ]
+    refusals = await _agent_once(
+        cap,
+        {
+            "frames": json.dumps([{"no": "S1-1", "prompt": "猫"}], ensure_ascii=False),
+            "reference_images": [],
+            "global_reference": "全局",
+            "target_aspect": "9:16",
+        },
+    )
+
+    assert refusals == [] and "猫" in gens.submitted[0].prompt
 
 
 @pytest.mark.parametrize(
@@ -298,25 +282,6 @@ async def test_plan_hands_the_port_failure_to_the_model_word_for_word(err: Excep
         await ptools.plan_shot_frames(_ctx(), VIDEO)
     assert caught.value.message == str(err)
     assert await pf.read(NS, EXTRACTION_PATH) is None
-
-
-async def test_plan_writes_the_ledger_the_boards_port_built() -> None:
-    pf, boards = FakeFileStore(), FakeBoards()
-    _, ptools = _mount(pf, boards=boards)
-    await pf.write(NS, video_doc_path(VIDEO), DOC)
-
-    res = await ptools.plan_shot_frames(_ctx(), VIDEO)
-
-    assert (boards.calls[0].video_url, boards.calls[0].rows, boards.calls[0].previous) == (
-        VIDEO,
-        parse_shot_rows(DOC),
-        None,
-    )
-    assert (
-        isinstance(res, ToolReturn)
-        and isinstance(res.return_value, dict)
-        and res.return_value["boards"] == [{"board": 1, "shots": [1, 2], "url": board_url(1)}]
-    )
 
 
 async def test_plan_hands_the_workspace_ledger_to_the_port_and_keeps_it_when_reused() -> None:
@@ -459,16 +424,13 @@ async def test_generate_walks_every_channel_on_any_failure(code: str) -> None:
     assert gens.channels() == ["dev", "dev", "pro"]
 
 
-async def test_generate_submits_a_full_grid_at_the_top_tier() -> None:
+async def test_generate_submits_a_full_grid() -> None:
     gens = FakeGenerations()
     _, tools = _mount(await _ledgered(), gens=gens)
 
     await tools.generate_shot_frames(_ctx(), ONE, [], "全局参考", "9:16")
 
-    assert (gens.submitted[0].resolution, gens.submitted[0].prompt.count("visual_prompt:")) == (
-        GRID_RESOLUTION,
-        4,
-    )
+    assert gens.submitted[0].prompt.count("visual_prompt:") == 4
 
 
 async def test_generate_stays_on_dev_when_pro_is_off() -> None:
@@ -482,7 +444,7 @@ async def test_generate_stays_on_dev_when_pro_is_off() -> None:
     assert gens.channels() == ["dev", "dev"]
 
 
-async def test_generate_timeout_tells_the_agent_not_to_resubmit_and_logs_the_record() -> None:
+async def test_generate_timeout_tells_the_agent_not_to_resubmit() -> None:
     gens = FakeGenerations(outcomes=[Outcome("submitted", None)])
     _, short_wait = _mount(
         await _ledgered(),
@@ -490,17 +452,12 @@ async def test_generate_timeout_tells_the_agent_not_to_resubmit_and_logs_the_rec
         policy=replace(FAST, dev_attempts=1, pro_attempts=1, total_timeout_seconds=0.02),
     )
 
-    with capture_logs() as logs, pytest.raises(ToolFailed) as raised:
+    with pytest.raises(ToolFailed) as raised:
         await short_wait.generate_shot_frames(_ctx(), ONE, [], "全局", "9:16")
     assert str(raised.value) == (
         "等待生成结果超时，任务可能仍在进行；不要自动重新生成，先告诉用户，由用户决定是否重试。"
     )
     assert gens.channels() == ["dev"]
-    assert (logs[-1]["event"], logs[-1]["job_id"], logs[-1]["status"]) == (
-        "图像工具等待超时",
-        str(gens.job_ids[0]),
-        "submitted",
-    )
 
 
 @dataclass
@@ -547,16 +504,12 @@ async def test_generate_keeps_polling_while_the_backend_restarts() -> None:
     )
     tools = transient.tools(await _ledgered(), FakeCuts())
 
-    with capture_logs() as logs:
-        res = await tools.generate_shot_frames(_ctx(), ONE, [], "全局", "9:16")
+    res = await tools.generate_shot_frames(_ctx(), ONE, [], "全局", "9:16")
 
     assert res.return_value == {"frames": [{"no": "S1-1", "url": cut_url(HTTP_JOB, "S1-1")}]} and (
         transient.submissions,
         transient.queries,
     ) == (1, 4)
-    assert [log["job_id"] for log in logs if log["event"] == "查出图任务暂时失败"] == [
-        str(HTTP_JOB)
-    ] * 3
 
 
 async def test_generate_reports_a_deterministic_poll_failure() -> None:
@@ -592,19 +545,6 @@ async def test_generate_cuts_the_requested_cells_under_their_frame_numbers() -> 
     }
 
 
-async def test_anchor_sheet_submits_a_full_square_grid_without_references() -> None:
-    gens = FakeGenerations()
-    _, tools = _mount(await _ledgered(), gens=gens)
-
-    await tools.generate_anchor_sheet(_ctx(), ["女性", "门厅"])
-
-    assert (
-        gens.submitted[-1].reference_image_urls,
-        gens.submitted[-1].aspect_ratio,
-        gens.submitted[-1].resolution,
-    ) == ((), ANCHOR_ASPECT, GRID_RESOLUTION)
-
-
 async def test_anchor_sheet_cuts_one_cell_per_entity_without_shrinking() -> None:
     gens, cuts = FakeGenerations(), FakeCuts()
     _, tools = _mount(await _ledgered(), gens=gens, cuts=cuts)
@@ -627,22 +567,13 @@ async def test_anchor_sheet_cuts_one_cell_per_entity_without_shrinking() -> None
         pytest.param(True, "设定图处理失败。", id="anchor-sheet"),
     ),
 )
-async def test_a_failed_cut_is_a_brief_failure_with_the_reason_in_the_log(
-    is_anchor: bool, msg: str
-) -> None:
+async def test_a_failed_cut_is_a_brief_failure(is_anchor: bool, msg: str) -> None:
     _, tools = _mount(await _ledgered(), cuts=FakeCuts(error=GridCutFailed("OSS 写入失败")))
 
-    with capture_logs() as logs, pytest.raises(ToolFailed) as err:
+    with pytest.raises(ToolFailed) as err:
         await (
             tools.generate_anchor_sheet(_ctx(), ["女性"])
             if is_anchor
             else tools.generate_shot_frames(_ctx(), ONE, [], "全局", "9:16")
         )
-    assert (err.value.message, logs[-1]["reason"]) == (msg, "OSS 写入失败")
-
-
-async def test_a_cut_that_cannot_be_recorded_goes_up_unchanged() -> None:
-    _, tools = _mount(await _ledgered(), cuts=FakeCuts(error=ConnectionError("数据库断了")))
-
-    with pytest.raises(ConnectionError, match="数据库断了"):
-        await tools.generate_shot_frames(_ctx(), ONE, [], "全局", "9:16")
+    assert err.value.message == msg

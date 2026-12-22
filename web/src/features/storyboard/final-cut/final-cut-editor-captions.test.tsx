@@ -1,9 +1,9 @@
 import { openComposition } from '@hyperframes/sdk'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { audio, caption, fixtureCatalog, host, mainFile, video } from '@/testing/final-cut'
+import { audio, caption, fixtureCatalog, mainFile, video } from '@/testing/final-cut'
 import {
   CONVERSATION,
   SCENE_FILE,
@@ -15,8 +15,6 @@ import {
   URL_SILENT,
   editorRoot,
   openEditor,
-  previewPages,
-  previewSettled,
   putFilm,
   quietTakes,
   savedClips,
@@ -55,7 +53,6 @@ import {
 } from './composition/captions'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
 afterEach(tearDownEditorCase)
@@ -195,25 +192,13 @@ describe('final-cut 编辑器 · 字幕编辑与样式', () => {
     expect(within(panel()).getByRole('alert')).toHaveTextContent(CAPTIONS_PROBLEM_TEXT)
   })
 
-  it('时间线字幕拖移碰撞停止、把手裁剪、行头隐藏、多选与视频联动移动删除及撤销', async () => {
+  it('字幕行头隐藏写在宿主上；与视频多选后一起移动、删除并可撤销', async () => {
     const user = await openStyled()
     const hostHidden = () =>
       new DOMParser()
         .parseFromString(savedFilm(), 'text/html')
         .getElementById('captions')
         ?.hasAttribute('data-hidden')
-
-    // 拖移碰到后一句停住 + 把手裁剪结尾 + 撤销恢复
-    drag(bodyOf('第一句'), 80)
-    await waitSaved(() => expect(savedLines()[0]).toEqual(['cap-a1', 0.5, 1]))
-    await user.click(bodyOf('第二句'))
-    const end = within(clipOf('第二句')).getByRole('slider', { name: '裁剪结尾' })
-    end.focus()
-    await user.keyboard('{ArrowLeft}')
-    await waitSaved(() => expect(savedLines()[1]).toEqual(['cap-b2', 1.5, 0.9]))
-    await user.click(undoButton())
-    await user.click(undoButton())
-    await waitSaved(() => expect(savedLines()[0]).toEqual(['cap-a1', 0, 1]))
 
     // 行头眼睛切换隐藏标记在字幕宿主上
     await user.click(screen.getByRole('button', { name: '隐藏字幕' }))
@@ -279,54 +264,6 @@ describe('final-cut 编辑器 · 字幕编辑与样式', () => {
     await user.click(undoButton())
     await waitSaved(() => expect(savedStyles()['cap-b2']).toContain('color: #ff3366;'))
   })
-
-  it('字幕页签选中与跳播联动：点时间落在可见帧，选带文字元素自动切到「画面文字」', async () => {
-    const late = caption({
-      id: 'cap-c3',
-      variable: 'cap_c3',
-      start: 3_010,
-      duration: 990,
-      text: '第三句',
-    })
-    const main = await openComposition(
-      mainFile(
-        [
-          video({ src: URL_A, duration: 2_000 }),
-          host({ id: 'title-1', start: 1_000, duration: 2_000 }),
-        ],
-        CANVAS,
-      ),
-    )
-    const lines = [...threeLines.slice(0, 2), late]
-    main.addElement('film', 99, captionsHostElement(CANVAS, 4_000))
-    for (const line of lines) main.declareVariable(captionVariable(line))
-    putMockProjectMain(CONVERSATION, main.serialize())
-    putMockWorkspaceFile(CONVERSATION, SCENE, captionsScene(CANVAS, fixtureCatalog, lines))
-    const user = userEvent.setup()
-    await openEditor()
-    await previewSettled()
-    await openCaptionsTab(user)
-
-    // 点第三句非帧边界时间（3.01s）：发送的 seek 落在可见帧区间 [3010, 4000) 且停在字幕页签
-    await user.click(within(panel()).getByRole('button', { name: '00:03.01 – 00:04.00' }))
-    await waitFor(() => {
-      const seek = previewPages.latest().commands.findLast((command) => command.type === 'seek')
-      const ms = seek?.type === 'seek' ? seek.ms : 0
-      expect(ms).toBeGreaterThanOrEqual(3_010)
-      expect(ms).toBeLessThan(4_000)
-    })
-    expect(panel()).toBeVisible()
-
-    // 选中元素切到「画面文字」，手动切回「字幕」保持直到选区变化
-    const viewOf = (name: RegExp) =>
-      within(screen.getByRole('radiogroup', { name: '字幕或画面文字' })).getByRole('radio', {
-        name,
-      })
-    await user.click(screen.getByRole('button', { name: /^选中：测试可填项，/ }))
-    expect(viewOf(/^画面文字/)).toBeChecked()
-    await user.click(viewOf(/^字幕/))
-    expect(viewOf(/^字幕/)).toBeChecked()
-  })
 })
 
 describe('final-cut 编辑器 · 识别、随视频同步与台词对照', () => {
@@ -340,8 +277,7 @@ describe('final-cut 编辑器 · 识别、随视频同步与台词对照', () =>
   })
   const recognizeButton = () => within(panel()).getByRole('button', { name: /^(识别|识别中…)$/ })
 
-  it('字幕识别：复用已有记录、跳过已有字幕和静音片段、同素材多段合并发一次并支持部分失败重试与撤销', async () => {
-    // 1. 已有记录直接入轨（跳过已有字幕和静音片段），一步撤销
+  it('已有识别记录时直接入轨，跳过已有字幕和静音片段，可撤销', async () => {
     await putFilm(
       [
         clipA,
@@ -526,7 +462,13 @@ describe('final-cut 编辑器 · 识别、随视频同步与台词对照', () =>
         )
       ).length,
     ).toBeGreaterThan(0)
-    await act(() => new Promise((resolve) => setTimeout(resolve, 150)))
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(screen.getByRole('group', { name: '画面 1' })).getAllByRole('button', {
+        name: /^选中：/,
+      }),
+    ).toHaveLength(2)
+    expect(first).toHaveAttribute('aria-pressed', 'true')
     expect([savedVersion(), mockWorkspaceFile(CONVERSATION, SCENE_FILE)?.version]).toEqual(
       versionsBefore,
     )

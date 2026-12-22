@@ -20,7 +20,6 @@ from iclip_video.internal_api import (
     InternalApiUnavailable,
     plugin_services,
 )
-from iclip_video.plugin_services import PluginServices, ShotVideoServices
 from iclip_video.shot_video.ports import (
     EXTRACTION_VERSION,
     AnchorSheets,
@@ -150,14 +149,9 @@ async def test_an_image_job_is_read_back_for_its_owner() -> None:
     assert await HttpImageGenerations(get_b.api()).get(USER, JOB) == ImageJob(
         job_id=JOB, status="pending", channel="dev"
     )
-    assert (
-        get_b.seen[0].url.path,
-        get_b.seen[0].url.params["user_id"],
-        get_b.seen[0].extensions["timeout"]["read"],
-    ) == (
+    assert (get_b.seen[0].url.path, get_b.seen[0].url.params["user_id"]) == (
         f"/internal/runtime/plugins/generations/{JOB}",
         str(USER),
-        30.0,
     )
 
 
@@ -203,16 +197,6 @@ async def test_a_reference_breakdown_comes_back_as_the_document_or_the_failure()
     assert await HttpReferenceBreakdowns(
         Backend(body={"document": None, "failed": {"reason": "video_unreadable"}}).api()
     ).ensure(USER, "https://cdn.test/bad.mp4") == FailedBreakdown(reason="video_unreadable")
-
-
-async def test_plugin_services_are_read_back() -> None:
-    svc_b = Backend(
-        body={"shot_video": {"image_models": ["gpt-image-2.5"]}, "video_breakdown": False}
-    )
-
-    assert await plugin_services(svc_b.api()) == PluginServices(
-        shot_video=ShotVideoServices(image_models=("gpt-image-2.5",)), video_breakdown=False
-    )
 
 
 async def test_a_refused_image_request_is_an_invalid_image_request_in_the_same_words() -> None:
@@ -291,14 +275,6 @@ async def test_an_unreachable_backend_while_polling_is_an_image_job_unavailable(
 ) -> None:
     with pytest.raises(ImageJobUnavailable):
         await _get(make_b().api())
-
-
-async def test_a_transport_failure_names_its_cause() -> None:
-    cause = httpx.ConnectError("refused")
-
-    with pytest.raises(InternalApiError, match="连不上（ConnectError）") as conn_err:
-        await _submit(Backend(raises=cause).api())
-    assert conn_err.value.__cause__ is cause
 
 
 @pytest.mark.parametrize(

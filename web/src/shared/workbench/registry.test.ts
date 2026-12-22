@@ -36,24 +36,12 @@ const editing = mk({
   match: { anyPath: ['video_shot.json', 'film.icml'] },
   type: 'editing',
 })
-const glob = (pattern: string, type = 'canvas') =>
-  mk({
-    empty: '无',
-    label: '画布',
-    match: { pattern },
-    title: (s) => (s.kind === 'file' ? s.path : '画布'),
-    type,
-  })
 const regOf = (...entries: ArtifactEntry[]) => {
   const reg = new ArtifactRegistry()
   for (const e of entries) reg.register(e)
   return reg
 }
 const f = (path: string, version = 1) => ({ path, version })
-const matched = (reg: ArtifactRegistry, paths: string[]) =>
-  reg
-    .matchFiles(paths.map((p) => f(p)))
-    .map((a) => `${a.type}:${a.source.kind === 'file' ? a.source.path : ''}`)
 
 describe('ArtifactRegistry', () => {
   it('path/displayKind/workspace/anyPath 匹配与 composeArtifacts 顺序及只读/standing/creatable', () => {
@@ -74,10 +62,7 @@ describe('ArtifactRegistry', () => {
     ])
 
     const create = { agentCreatedNotice: '', run: () => Promise.resolve('') }
-    const reg = regOf(agent, ws, { ...editing, create }, shots, {
-      ...glob('canvas/*.json'),
-      create,
-    })
+    const reg = regOf(agent, ws, { ...editing, create }, shots)
     const frames = [{ display: { kind: 'agent_call' }, toolCallId: 'call_f', view: 'generic' }]
     expect(composeArtifacts(reg, [f('video_shot.json')], frames, false).map((a) => a.id)).toEqual([
       'file:video_shot.json',
@@ -89,44 +74,18 @@ describe('ArtifactRegistry', () => {
       'file:video_shot.json',
       'workspace',
     ])
-    expect(reg.standing().map((e) => e.type)).toEqual([
-      'workspace',
-      'editing',
-      'storyboard',
-      'canvas',
-    ])
-    expect(reg.creatable().map((e) => e.type)).toEqual(['editing', 'canvas'])
+    expect(reg.standing().map((e) => e.type)).toEqual(['workspace', 'editing', 'storyboard'])
+    expect(reg.creatable().map((e) => e.type)).toEqual(['editing'])
   })
 
-  it('glob 匹配与优先级、ownerOf 归属及 anyPath.dir 非文档附属语义', () => {
-    expect(matched(regOf(glob('canvas/*.json')), ['canvas/a.json', 'canvas/sub/b.json'])).toEqual([
-      'canvas:canvas/a.json',
-    ])
-    expect(
-      matched(regOf(glob('canvas/**/*.json')), ['canvas/a.json', 'canvas/x/y/b.json']),
-    ).toEqual(['canvas:canvas/a.json', 'canvas:canvas/x/y/b.json'])
-    expect(matched(regOf(glob('notes/(v1).md')), ['notes/(v1).md', 'notes/v1.md'])).toEqual([
-      'canvas:notes/(v1).md',
-    ])
-
-    const anyJson = glob('**/*.json', 'json-view')
-    expect(matched(regOf(anyJson, shots), ['video_shot.json', 'frames/a.json'])).toEqual([
-      'storyboard:video_shot.json',
-      'json-view:frames/a.json',
-    ])
-    expect(
-      matched(regOf(glob('canvas/*', 'first'), glob('**', 'second')), ['canvas/a.json', 'b.json']),
-    ).toEqual(['first:canvas/a.json', 'second:b.json'])
-
+  it('ownerOf 归属及 anyPath.dir 非文档附属语义', () => {
     const reg = regOf(
       { ...editing, match: { anyPath: ['edit/index.html', 'film.icml'], dir: 'edit' } },
-      anyJson,
       shots,
       ws,
     )
     for (const [path, expected] of [
       ['video_shot.json', { document: true, id: 'file:video_shot.json', type: 'storyboard' }],
-      ['frames/a.json', { document: true, id: 'file:frames/a.json', type: 'json-view' }],
       ['film.icml', { document: true, id: 'editing', type: 'editing' }],
       ['edit/beats/a.txt', { document: false, id: 'editing', type: 'editing' }],
     ] as const)

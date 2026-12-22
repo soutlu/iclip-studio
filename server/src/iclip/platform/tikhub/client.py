@@ -236,7 +236,6 @@ class TikHubClient:
 
 __all__ = [
     "INSTAGRAM_POST_PATH",
-    "TIKHUB_API_URL",
     "TIKTOK_VIDEO_PATH",
     "TikHubBalance",
     "TikHubClient",

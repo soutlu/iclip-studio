@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import time
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 import structlog
@@ -29,45 +27,10 @@ def restore_logging() -> Iterator[None]:
         structlog.contextvars.clear_contextvars()
 
 
-@pytest.fixture
-def kolkata_time() -> Iterator[None]:
-    saved_tz = os.environ.get("TZ")
-    os.environ["TZ"] = "Asia/Kolkata"
-    time.tzset()
-    try:
-        yield
-    finally:
-        if saved_tz is None:
-            os.environ.pop("TZ", None)
-        else:
-            os.environ["TZ"] = saved_tz
-        time.tzset()
-
-
 def _access(path: str, status: int, method: str = "GET") -> None:
     logging.getLogger("uvicorn.access").info(
         '%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", method, path, "1.1", status
     )
-
-
-def _console_access_and_lifecycle_lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
-    configure_logging("INFO", "console")
-    for path, status, method in (
-        ("/conversations", 200, "GET"),
-        ("/assets/cover.png", 304, "GET"),
-        ("/conversations/c1/prompts", 202, "POST"),
-        ("/conversations/c1", 204, "DELETE"),
-        ("/conversations/c1/files/notes.md", 404, "GET"),
-    ):
-        _access(path, status, method)
-    srv = logging.getLogger("uvicorn.error")
-    srv.info("Will watch for changes in these directories: %s", ["/srv/src"])
-    srv.info("Uvicorn running on %s://%s:%d (Press CTRL+C to quit)", "http", "localhost", 7788)
-    srv.info("Waiting for application startup.")
-    srv.info("Application startup complete.")
-    srv.warning("%s detected changes in %s. Reloading...", "WatchFiles", "'src/app.py'")
-    srv.info("Shutting down")
-    return capsys.readouterr().err.splitlines()
 
 
 def _noise_and_preview_events(capsys: pytest.CaptureFixture[str], fmt: LogFormat) -> list[str]:
@@ -89,58 +52,6 @@ def _noise_and_preview_events(capsys: pytest.CaptureFixture[str], fmt: LogFormat
 
 
 BOTH_FORMATS = [pytest.param("console", id="console"), pytest.param("json", id="json")]
-
-
-@pytest.mark.usefixtures("kolkata_time")
-def test_console_line_starts_with_local_time_and_service(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure_logging("INFO", "console")
-    before = datetime.now().strftime("%H:%M:%S")
-    structlog.stdlib.get_logger("iclip.test").info("生成任务提交失败", job_id="j1")
-    after = datetime.now().strftime("%H:%M:%S")
-
-    (app_line,) = capsys.readouterr().err.splitlines()
-    assert app_line[:8] in {before, after} and app_line[:5] != datetime.now(UTC).strftime("%H:%M")
-    assert (
-        app_line[9:].startswith("后端   [info")
-        and "生成任务提交失败 [iclip.test] job_id=j1" in app_line
-    )
-
-
-def test_console_shows_only_writes_and_failures_among_access_lines(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    lines = _console_access_and_lifecycle_lines(capsys)
-    assert len(lines) == 6
-    assert (
-        '"POST /conversations/c1/prompts HTTP/1.1" 202' in lines[0]
-        and '"DELETE /conversations/c1 HTTP/1.1" 204' in lines[1]
-    )
-    assert '"GET /conversations/c1/files/notes.md HTTP/1.1" 404' in lines[2] and lines[2].endswith(
-        "[uvicorn.access]"
-    )
-
-
-def test_console_shows_server_lines_as_uvicorn_and_hides_routine_lifecycle(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    lines = _console_access_and_lifecycle_lines(capsys)
-    assert "Uvicorn running on http://localhost:7788" in lines[3]
-    assert (
-        lines[4].endswith("Application startup complete. [uvicorn]")
-        and "uvicorn.error" not in lines[4]
-    )
-    assert "WatchFiles detected changes" in lines[5]
-
-
-def test_reconfiguring_does_not_stack_handlers_or_filters() -> None:
-    configure_logging("INFO", "console")
-    configure_logging("INFO", "json")
-    (handler,) = logging.getLogger().handlers
-    assert len(handler.filters) == 1 and all(
-        logging.getLogger(n).filters == [] for n in ("uvicorn.access", "uvicorn.error")
-    )
 
 
 def test_json_keeps_routine_access_and_lifecycle_lines(

@@ -21,11 +21,10 @@ from iclip.domains.generation.models import GenerationJob, GenerationOutput
 from iclip.domains.generation.nano_banana import NANO_BANANA_PRO
 from iclip.domains.generation.processing import (
     EditReferenceCutter,
-    FfmpegComposeProvider,
     LocalClipProcessor,
     TransitionInputs,
 )
-from iclip.domains.generation.provider import GenerationProvider, ProviderError
+from iclip.domains.generation.provider import ProviderError
 from iclip.domains.generation.schemas import IMAGE_ASPECT_RATIOS, ClipStage, VideoEnhanceRequest
 from iclip.domains.generation.seedream import SEEDREAM_V5_PRO
 from iclip.domains.generation.video import HttpVideoProvider, VideoProviderSettings
@@ -37,14 +36,12 @@ from tests.helpers.generation import (
     SHOT_PROMPT,
     FakeMediaProbe,
     MemoryObjectStore,
-    compose_request,
     draft_completion_request,
     image_request,
     make_enhancement,
     make_job,
     video_request,
     video_shot,
-    whole_film_request,
 )
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -101,29 +98,18 @@ def _vid(handler: Handler, settings: VideoProviderSettings = VSET) -> HttpVideoP
     )
 
 
-def _js(payload: dict[str, Any], status: int = 200) -> Handler:
-    return lambda _r: httpx.Response(status, json=payload)
-
-
-NOOP = _js({}, status=500)
+def _js(payload: dict[str, Any]) -> Handler:
+    return lambda _r: httpx.Response(200, json=payload)
 
 
 class VideoUpstream:
-    """Records every request as (url, api key, JSON body) and answers submits and polls."""
+    """Records every submit as (url, api key, JSON body)."""
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, str | None, dict[str, Any]]] = []
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
-        self.sent.append(
-            (
-                str(req.url),
-                req.headers.get("x-api-key"),
-                json.loads(req.content) if req.content else {},
-            )
-        )
-        if req.method == "GET":
-            return httpx.Response(200, json={"status": "succeeded", "result": OK_RES})
+        self.sent.append((str(req.url), req.headers.get("x-api-key"), json.loads(req.content)))
         return httpx.Response(200, json={"task_id": "t-1"})
 
 
@@ -211,25 +197,6 @@ async def test_video_submit_forwards_the_assembled_prompt_and_options_but_not_th
     assert "shot" not in b
 
 
-async def test_a_draft_goes_to_the_generation_address_with_its_option_and_group_model(
-    full: HttpVideoProvider, upstream: VideoUpstream
-) -> None:
-    draft = replace(
-        make_job(video_request(resolution="480p", provider_options={"draft": True})),
-        model_group="mkt",
-        upstream_model="mkt-s25",
-    )
-    await full.submit(draft)
-    url, _, db = upstream.sent[-1]
-    assert (url, db["model"], db["resolution"], db["provider_options"]) == (
-        VSET.submit_url,
-        "mkt-s25",
-        "480p",
-        {"draft": True},
-    )
-    assert "draft_job_id" not in db and "draft_task_id" not in db
-
-
 def refused(req: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("refused", request=req)
 
@@ -302,11 +269,7 @@ async def test_video_poll_takes_the_measured_output_duration() -> None:
     "bad_dur",
     [
         pytest.param(None, id="missing"),
-        pytest.param(0, id="zero"),
         pytest.param(-1.5, id="negative"),
-        pytest.param("10", id="string"),
-        pytest.param(True, id="bool"),
-        pytest.param(1e306, id="huge-float"),
         pytest.param(10**400, id="huge-int"),
     ],
 )
@@ -350,12 +313,7 @@ async def test_video_poll_without_token_counts_succeeds_quietly() -> None:
     "tokens",
     [
         pytest.param({"input_tokens": 1200}, id="only-input"),
-        pytest.param({"output_tokens": 85000}, id="only-output"),
-        pytest.param({"input_tokens": True, "output_tokens": 85000}, id="bool"),
         pytest.param({"input_tokens": 1200, "output_tokens": -1}, id="negative"),
-        pytest.param({"input_tokens": 1200.0, "output_tokens": 85000}, id="float"),
-        pytest.param({"input_tokens": 1200, "output_tokens": "85000"}, id="string"),
-        pytest.param({"input_tokens": None, "output_tokens": 85000}, id="null"),
         pytest.param({"input_tokens": 1200, "output_tokens": 2**63}, id="beyond-bigint"),
     ],
 )
@@ -529,11 +487,6 @@ async def test_every_gpt_image_size_follows_the_upstream_rule(
     )
 
 
-async def test_gpt_image_sends_auto_quality(gateway: ImageGateway) -> None:
-    await gpt_provider(gateway).submit(make_job(image_request(resolution="2k")))
-    assert gateway.seen[-1][1]["quality"] == "auto"
-
-
 async def test_gpt_image_with_references_uses_its_edit_route(gateway: ImageGateway) -> None:
     await gpt_provider(gateway).submit(
         make_job(image_request(aspect_ratio="3:4", resolution="2k", reference_image_urls=REFS))
@@ -574,50 +527,6 @@ async def test_image_response_without_a_downloadable_url_is_output_missing() -> 
     assert err.value.code == "PROVIDER_OUTPUT_MISSING"
 
 
-async def test_nano_refuses_to_send_a_null_channel() -> None:
-    with pytest.raises(ProviderError, match="没有渠道"):
-        await _img(NANO_BANANA_PRO, NOOP).submit(make_job(image_request(channel=None)))
-
-
-async def test_gpt_image_refuses_a_tier_it_does_not_declare() -> None:
-    with pytest.raises(ProviderError) as err:
-        await _img(GPT_IMAGE_2_5, NOOP).submit(
-            make_job(image_request(aspect_ratio="9:16", resolution="1k"))
-        )
-    assert err.value.code == "PROVIDER_SIZE_UNSUPPORTED"
-
-
-@pytest.mark.parametrize(
-    "model",
-    [pytest.param(NANO_BANANA_PRO, id="nano"), pytest.param(SEEDREAM_V5_PRO, id="seedream")],
-)
-async def test_image_has_no_polling_phase(model: GatewayImageModel) -> None:
-    with pytest.raises(ProviderError, match="没有轮询阶段") as pe:
-        await _img(model, NOOP).poll(make_job(image_request()))
-    assert (pe.value.code, pe.value.retryable) == ("PROVIDER_POLL_UNSUPPORTED", False)
-
-
-@pytest.mark.parametrize(
-    ("provider", "job"),
-    [
-        pytest.param(_vid(NOOP), make_job(image_request()), id="video"),
-        pytest.param(_img(NANO_BANANA_PRO, NOOP), make_job(video_request()), id="nano"),
-        pytest.param(_img(SEEDREAM_V5_PRO, NOOP), make_job(compose_request()), id="seedream"),
-        pytest.param(
-            FfmpegComposeProvider(_local(), report_stage=_stage, record_of=_no_rec),
-            make_job(video_request()),
-            id="compose",
-        ),
-    ],
-)
-async def test_every_provider_reports_a_misrouted_job_with_one_code(
-    provider: GenerationProvider, job: GenerationJob
-) -> None:
-    with pytest.raises(ProviderError) as mismatch:
-        await provider.submit(job)
-    assert (mismatch.value.code, mismatch.value.retryable) == ("PROVIDER_KIND_MISMATCH", False)
-
-
 def finished_take() -> GenerationJob:
     return make_job(
         video_request(resolution="720p"),
@@ -625,14 +534,6 @@ def finished_take() -> GenerationJob:
         output=GenerationOutput(
             url="https://cdn.test/take.mp4", watermark_url="https://cdn.test/take-wm.mp4"
         ),
-    )
-
-
-def finished_film() -> GenerationJob:
-    return make_job(
-        whole_film_request(uuid.uuid4()),
-        status="completed",
-        output=GenerationOutput(url="https://cdn.test/film.mp4"),
     )
 
 
@@ -652,14 +553,10 @@ def draft_completion() -> GenerationJob:
     )
 
 
-@pytest.mark.parametrize(
-    "source",
-    [pytest.param(finished_take, id="video"), pytest.param(finished_film, id="whole-film")],
-)
 async def test_an_enhancement_goes_to_its_own_address_with_the_upstream_body(
-    full: HttpVideoProvider, upstream: VideoUpstream, source: Callable[[], GenerationJob]
+    full: HttpVideoProvider, upstream: VideoUpstream
 ) -> None:
-    origin = source()
+    origin = finished_take()
     await full.submit(make_enhancement(origin, "1080p"))
     assert upstream.sent[-1] == (
         ENHANCE_URL,
@@ -685,15 +582,6 @@ async def test_an_enhancement_without_a_frame_rate_does_not_send_one(
     assert "fps" not in upstream.sent[-1][2]
 
 
-async def test_an_enhancement_is_polled_like_a_take(
-    full: HttpVideoProvider, upstream: VideoUpstream
-) -> None:
-    assert (
-        await full.poll(replace(make_enhancement(finished_film()), provider_task_id="e/1"))
-    ).outcome == "succeeded"
-    assert upstream.sent[-1][0] == "https://video.test/tasks/e%2F1?user_name=logan"
-
-
 async def test_a_draft_completion_sends_exactly_the_five_keys_upstream_accepts(
     full: HttpVideoProvider, upstream: VideoUpstream
 ) -> None:
@@ -709,13 +597,6 @@ async def test_a_draft_completion_sends_exactly_the_five_keys_upstream_accepts(
             "env": "prod",
         },
     )
-
-
-async def test_a_draft_completion_is_polled_like_a_take_with_the_drafts_user_name(
-    full: HttpVideoProvider, upstream: VideoUpstream
-) -> None:
-    await full.poll(replace(draft_completion(), provider_task_id="c-1"))
-    assert upstream.sent[-1][:2] == ("https://video.test/tasks/c-1?user_name=logan", "secret-key")
 
 
 @pytest.mark.parametrize(

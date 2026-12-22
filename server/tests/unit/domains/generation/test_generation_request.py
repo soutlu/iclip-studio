@@ -15,13 +15,11 @@ from iclip.domains.generation.schemas import (
     DubbingOriginalReference,
     DubbingRequest,
     VideoComposeRequest,
-    VideoGenerationIn,
     VideoTransitionRequest,
     request_to_payload,
 )
 from iclip.domains.generation.stored_requests import request_from_payload
 from tests.helpers.generation import (
-    LEGACY_SHOT_PROMPT,
     SHOT_IMAGE_URLS,
     compose_request,
     edit_request,
@@ -32,14 +30,6 @@ from tests.helpers.generation import (
 )
 
 EDIT_PAYLOAD = request_to_payload(edit_request())
-
-
-def shot_payload(prompt: str | None) -> dict[str, Any]:
-    payload = request_to_payload(
-        video_request(prompt=None, shot=video_shot(), reference_image_urls=SHOT_IMAGE_URLS)
-    )
-    payload["prompt"] = prompt
-    return payload
 
 
 @pytest.mark.parametrize(
@@ -60,20 +50,6 @@ def test_a_transition_snapshot_reads_back_as_a_transition_though_it_has_a_source
         == stored
     )
     assert isinstance(stored, VideoTransitionRequest)
-
-
-def test_a_take_snapshot_without_a_source_reads_back_as_a_generation() -> None:
-    assert (
-        type(
-            request_from_payload(
-                KIND_VIDEO,
-                OPERATION_GENERATE,
-                request_to_payload(video_request()),
-                has_source=False,
-            )
-        )
-        is VideoGenerationIn
-    )
 
 
 def test_a_composite_stored_before_user_names_reads_back_without_one() -> None:
@@ -116,16 +92,13 @@ def test_a_dubbing_stored_before_slot_ends_and_speech_spans_reads_back_without_t
     )
 
 
-def test_a_stored_prompt_assembled_by_an_older_rule_reads_back_as_stored() -> None:
-    legacy_vid = request_from_payload(
-        KIND_VIDEO, OPERATION_GENERATE, shot_payload(LEGACY_SHOT_PROMPT), has_source=False
-    )
-    assert isinstance(legacy_vid, VideoGenerationIn) and legacy_vid.prompt == LEGACY_SHOT_PROMPT
-
-
 def test_a_stored_shot_without_its_prompt_fails_loudly() -> None:
+    payload = request_to_payload(
+        video_request(prompt=None, shot=video_shot(), reference_image_urls=SHOT_IMAGE_URLS)
+    )
+    payload["prompt"] = None
     with pytest.raises(ValidationFailed, match="没有 prompt"):
-        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, shot_payload(None), has_source=False)
+        request_from_payload(KIND_VIDEO, OPERATION_GENERATE, payload, has_source=False)
 
 
 @pytest.mark.parametrize(

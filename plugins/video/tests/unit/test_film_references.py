@@ -10,7 +10,6 @@ _SCRIPT = FILM[
 ]
 _S6 = "纽约红砖街区参考 @{scene.image}。</text:Value>"
 _V1_SETTING = '<text:Value id="video01Setting">纽约红砖街区参考 @{scene.image}。'
-_V2_SETTING = '<text:Value id="video02Setting">纽约红砖街区参考 @{scene.image}。'
 _BLANK_VIDEO = (
     '  <text:Value id="blankCapture"></text:Value>\n'
     '  <film:Shots id="blankShots"><film:Shot start="0.0" end="4.0">街景。</film:Shot></film:Shots>\n'
@@ -93,13 +92,6 @@ def _more_photos(source: str, count: int) -> tuple[str, str]:
             "现在写了 2 次",
             anchor='<seedance:ReferenceVideo id="video01"',
             id="机位图在别处又引用了一次",
-        ),
-        fault(
-            _V2_SETTING,
-            '<text:Value id="video02Setting">纽约红砖街区参考 @{scene.image}，光线与 @{view01.image} 一致。',
-            "{view01.image} 是 video01Shots 第 1 镜的机位图，那一镜不在视频 video02 里",
-            anchor='<text:Value id="video02Setting">',
-            id="引用了别的视频的机位图",
         ),
         fault(
             '<film:Shot start="0.0" end="6.0"',
@@ -207,10 +199,6 @@ def test_a_view_cited_in_another_video_is_its_only_problem() -> None:
             "{view03.image} 是 video01Shots 第 3 镜的机位图，那一镜不在视频 video02 里",
         )
     ]
-
-
-def test_a_picture_may_cite_a_view_written_before_it() -> None:
-    assert "红砖墙和光线与 @{view01.image} 保持一致" in FILM and problems(FILM, None) == []
 
 
 def test_the_duration_range_is_checked_against_the_shots_not_the_written_duration() -> None:

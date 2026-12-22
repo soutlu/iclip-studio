@@ -332,7 +332,7 @@ def test_all_domain_sql_metadata_registered_in_migration_check() -> None:
 
 def test_sql_ilike_uses_explicit_escape() -> None:
     violations: list[str] = []
-    for path in (SRC / "domains").rglob("infra_sql.py"):
+    for path in (SRC / "domains").rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (
@@ -345,4 +345,8 @@ def test_sql_ilike_uses_explicit_escape() -> None:
                     violations.append(
                         f"{_rel(path)}:{node.lineno} .ilike() 必须显式传 escape= 或改用 contains(..., autoescape=True)"
                     )
+        for node in _code_strings(tree):
+            _, *conditions = re.split(r"\bILIKE\b", str(node.value))
+            if any("ESCAPE" not in condition for condition in conditions):
+                violations.append(f"{_rel(path)}:{node.lineno} SQL 文本里的 ILIKE 必须带 ESCAPE")
     assert not violations, "SQL ILIKE 必须转义通配符:\n" + "\n".join(violations)

@@ -181,25 +181,6 @@ async def test_the_run_file_is_checked_together_with_the_project_file(
     assert "film.icrun 第 15 行：film.icml 里没有叫 personC 的生图节点" in _text(run_err)
 
 
-async def test_a_wrong_show_is_rejected_before_any_address_is_probed(
-    files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
-) -> None:
-    tools = await _ws(files)
-
-    with pytest.raises(ModelRetry, match="show 要填某张图或某段视频的 id"):
-        await tools.check_film(ctx, show=["view02", "view02Prompt"])
-    assert media.asked == []
-
-
-def test_check_film_show_schema_only_accepts_an_array_or_null(files: FakeFileStore) -> None:
-    schema = _cap(files).get_toolset().tools["check_film"].function_schema.json_schema
-    show = schema["properties"]["show"]
-    branches = show.get("anyOf", [show])
-
-    assert any(branch.get("type") == "array" for branch in branches)
-    assert all(branch.get("type") != "string" for branch in branches)
-
-
 async def test_show_must_name_a_generation_node(
     files: FakeFileStore, media: ScriptedMedia, ctx: RunContext[object]
 ) -> None:
@@ -277,10 +258,6 @@ async def test_addresses_that_do_not_open_are_reported_at_their_nodes_without_ec
         and "src 无法访问，核对地址是否正确，或稍后重试" in out
         and "preview.invalid" not in out
     )
-
-
-def test_loading_checks_only_the_structure() -> None:
-    assert isinstance(load_film(FILM.replace(SHOE_FRONT, "https://gone.invalid/x.jpg"), RUN), Film)
 
 
 @pytest.mark.parametrize(

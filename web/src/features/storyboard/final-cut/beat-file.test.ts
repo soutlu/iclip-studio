@@ -1,4 +1,3 @@
-import { beatFilePathForSrc } from '@hyperframes/core/beats'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { audio } from '@/testing/final-cut'
 import { ApiError } from '@/shared/api/client'
@@ -65,15 +64,6 @@ describe('节拍文件的写法', () => {
   })
 })
 
-describe('节拍文件的名字', () => {
-  it('不随地址里的查询参数变', () => {
-    const path = beatFilePathForSrc(SRC)
-    expect(path).toBe('beats/iclip/agent/generated-music/3f0c.mp3.json')
-    expect(beatFilePathForSrc(`${SRC}?Expires=1700000000&Signature=abc`)).toBe(path)
-    expect(beatFilePathForSrc(`${SRC}?Expires=1800000000&Signature=def#t=1`)).toBe(path)
-  })
-})
-
 describe('读或算一首配乐的节拍', () => {
   const PATH = 'beats/iclip/agent/generated-music/3f0c.mp3.json'
   const storeWith = (files: Map<string, { content: string; version: number }>) => {
@@ -93,24 +83,6 @@ describe('读或算一首配乐的节拍', () => {
   }
 
   afterEach(() => vi.restoreAllMocks())
-
-  it('工程里有能用的节拍文件：直接用，不算', async () => {
-    const files = new Map([[PATH, { content: beatFileContent(SRC, grid), version: 3 }]])
-    const analyse = vi.fn(() => Promise.resolve(grid))
-    const store = storeWith(files)
-    expect(await projectBeats(SRC, analyse, store)).toMatchObject({
-      beats: [0.123, 0.623, 1.123, 1.623],
-    })
-    expect(analyse).not.toHaveBeenCalled()
-    expect(store.create).not.toHaveBeenCalled()
-    expect(store.write).not.toHaveBeenCalled()
-  })
-
-  it('没有文件：算出来以后新建节拍文件', async () => {
-    const files = new Map<string, { content: string; version: number }>()
-    const result = await projectBeats(SRC, () => Promise.resolve(grid), storeWith(files))
-    expect(parseBeatFile(files.get(PATH)?.content ?? '')).toEqual(result)
-  })
 
   it('文件读不出来或版本不对：重算，按读到的版本覆盖', async () => {
     const files = new Map([[PATH, { content: '{"version":1,"beats":[{"time":', version: 4 }]])

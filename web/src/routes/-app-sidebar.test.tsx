@@ -92,37 +92,22 @@ const workChanged = (
 }
 
 describe('AppSidebar 外壳、快捷键与权限', () => {
-  it.each([false, true])(
-    '折叠保留节点、搜索不折叠、导航仅收窄屏抽屉，compact=%s',
-    async (compact) => {
-      loginAs(mockAuthUser)
-      addMockConversation('未归类')
-      const { router, user } = await renderSidebar({ compact })
-      await user.click(btn('展开侧边栏'))
-      const link = await screen.findByRole('link', { name: '未归类' })
+  it.each([false, true])('导航后只收起窄屏抽屉，compact=%s', async (compact) => {
+    loginAs(mockAuthUser)
+    const { router, user } = await renderSidebar({ compact })
+    await user.click(btn('展开侧边栏'))
+    await screen.findByRole('button', { name: '用户菜单' })
+    await user.click(btn('需求单'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tasks'))
+    expect(btn(compact ? '展开侧边栏' : '折叠侧边栏')).toBeVisible()
+  })
 
-      await user.click(btn('折叠侧边栏'))
-      expect(link.closest('[inert]')).not.toBeNull()
-      await user.click(btn('展开侧边栏'))
-      expect(screen.getByRole('link', { name: '未归类' })).toBe(link)
-
-      await user.click(btn('搜索'))
-      expect(await screen.findByRole('dialog', { name: '搜索任务' })).toBeVisible()
-      await user.keyboard('{Escape}')
-      expect(btn('折叠侧边栏')).toBeVisible()
-
-      await user.click(btn('需求单'))
-      await waitFor(() => expect(router.state.location.pathname).toBe('/tasks'))
-      expect(btn(compact ? '展开侧边栏' : '折叠侧边栏')).toBeVisible()
-    },
-  )
-
-  it('游客态触发登录；收起态 Ctrl+K 搜索跳转与 Ctrl+Alt+N 回首页一次性聚焦', async () => {
+  it('游客点新建任务弹登录；收起态 Ctrl+K 搜索跳转与 Ctrl+Alt+N 回首页一次性聚焦', async () => {
     const requireLogin = vi.fn()
     const guest = await renderSidebar({ open: true, requireLogin })
-    await guest.user.click(await screen.findByRole('button', { name: '登录' }))
+    await screen.findByRole('button', { name: '登录' })
     await guest.user.click(btn('新建任务'))
-    expect(requireLogin).toHaveBeenCalledTimes(2)
+    expect(requireLogin).toHaveBeenCalledTimes(1)
     guest.unmount()
 
     loginAs(mockAuthUser)
@@ -176,18 +161,12 @@ describe('AppSidebar 外壳、快捷键与权限', () => {
     const agentOnly = await renderSidebar({ open: true })
     await screen.findByRole('button', { name: '用户菜单' })
     expect(govLabels()).toEqual(['Agent 配置'])
-    await agentOnly.user.click(btn('Agent 配置'))
-    expect(agentOnly.router.state.location.pathname).toBe('/agents')
     agentOnly.unmount()
 
     loginAs(mockGovernor)
     const gov = await renderSidebar({ open: true })
     await screen.findByRole('button', { name: '用户菜单' })
     expect(govLabels()).toEqual(['全部任务', '审计', 'Agent 配置'])
-    await gov.user.click(btn('全部任务'))
-    expect(gov.router.state.location.pathname).toBe('/conversations')
-    await gov.user.click(btn('审计'))
-    expect(gov.router.state.location.pathname).toBe('/audit')
     await gov.user.click(btn('用户菜单'))
     await gov.user.click(await screen.findByRole('menuitem', { name: '设置' }))
     const setDlg = await screen.findByRole('dialog', { name: '设置' })

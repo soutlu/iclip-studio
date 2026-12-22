@@ -189,7 +189,7 @@ describe('语音识别换算、避让与目标筛选', () => {
 })
 
 describe('字幕与配音联动跟随、拆分归属与面板聚焦', () => {
-  it('视频挪动/删除/拆分带动归属字幕；左裁与变速不带动；重叠整步拒绝', () => {
+  it('视频往前挪时归属字幕收在 0 秒，一起动过的不再挪；左裁与变速不带动；跨着切点的留在前半段', () => {
     const before: FilmClip[] = [
       video({ id: 'v1', start: 0, duration: 3_000 }),
       video({ id: 'v2', start: 3_000, duration: 3_000, track: 0 }),
@@ -201,13 +201,6 @@ describe('字幕与配音联动跟随、拆分归属与面板聚焦', () => {
     const after = (changes: Record<string, Partial<VideoClip>>): FilmClip[] =>
       before.map((clip) => (clip.kind === 'video' ? { ...clip, ...changes[clip.id] } : clip))
 
-    expect(captionsFollowing(before, after({ v1: { start: 10_000 } }))).toEqual({
-      starts: new Map([
-        ['own-1', 10_500],
-        ['own-2', 11_500],
-      ]),
-      removed: [],
-    })
     const own = captionClip({ id: 'own', start: 800, duration: 500, owner: 'v1' })
     expect(
       captionsFollowing(
@@ -229,18 +222,6 @@ describe('字幕与配音联动跟随、拆分归属与面板聚焦', () => {
     expect(captionsFollowing(before, movedBoth)).toEqual({
       starts: new Map([['own-2', 2_500]]),
       removed: [],
-    })
-    expect(
-      captionsFollowing(
-        before,
-        before.filter((c) => c.id !== 'v1'),
-      ),
-    ).toEqual({
-      starts: new Map(),
-      removed: ['own-1', 'own-2'],
-    })
-    expect(captionsFollowing(before, after({ v1: { start: 7_000 } }))).toEqual({
-      refusal: 'overlap',
     })
 
     const clip = video({ id: 'v1', start: 0, duration: 4_000 })

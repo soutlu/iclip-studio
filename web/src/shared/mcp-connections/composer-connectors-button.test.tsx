@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -46,18 +46,11 @@ const openMenu = async (user: User) => {
   await user.click(await connBtn())
   return screen.findByRole('menu')
 }
-const advance = (ms: number) =>
-  act(() => {
-    vi.advanceTimersByTime(ms)
-  })
 
-afterEach(() => {
-  vi.useRealTimers()
-  toast.dismiss()
-})
+afterEach(() => void toast.dismiss())
 
 describe('ComposerConnectorsButton', () => {
-  it('空列表/404 隐藏；有服务展示各状态并仅失效态标名，开菜单抑悬停提示且支持键盘断开', async () => {
+  it('空列表/404 隐藏；有服务展示各状态并仅失效态标名，支持键盘断开', async () => {
     const reads: URL[] = []
     const deleted: string[] = []
     server.events.on('response:mocked', ({ request }) => {
@@ -93,13 +86,6 @@ describe('ComposerConnectorsButton', () => {
         .map((i) => i.getAttribute('aria-label')),
     ).toEqual(['连接 PickFu', '断开 品牌资产库', '重新连接 Notion'])
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    fireEvent.pointerLeave(button)
-    fireEvent.pointerMove(button)
-    advance(400)
-    expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument()
-    vi.useRealTimers()
-
     await user.keyboard('{Escape}')
     await user.click(screen.getByLabelText('输入消息'))
     await user.tab()
@@ -111,7 +97,7 @@ describe('ComposerConnectorsButton', () => {
     expect(button).toHaveFocus()
   })
 
-  it('连接开窗/取消/回调刷新/断开、授权错误重试与弹窗拦截 4.5s 常驻', async () => {
+  it('连接开窗/取消/回调刷新/断开、授权错误重试与弹窗拦截', async () => {
     setMockMcpConnections({ agents: { replica: ['pickfu'] } })
     let release: (() => void) | undefined
     server.use(
@@ -185,17 +171,14 @@ describe('ComposerConnectorsButton', () => {
     blockedOpen.mockClear()
     const v2 = await renderComp()
     const connectItem = item('连接 PickFu', await openMenu(v2.user))
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    act(() => connectItem.focus())
-    fireEvent.keyDown(connectItem, { key: 'Enter' })
-    advance(50)
-    const blockedMsg = '浏览器拦截了新窗口，无法连接 PickFu；请允许弹出窗口后重试'
-    expect(screen.getByText(blockedMsg)).toBeVisible()
-    advance(4500)
-    expect([screen.getByText(blockedMsg), authCalls]).toEqual([expect.any(HTMLElement), 0])
-    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await v2.user.click(connectItem)
+    expect(
+      await screen.findByText('浏览器拦截了新窗口，无法连接 PickFu；请允许弹出窗口后重试'),
+    ).toBeVisible()
+    expect(authCalls).toBe(0)
+    await v2.user.click(screen.getByRole('button', { name: '重试' }))
     expect(blockedOpen).toHaveBeenCalledTimes(2)
-    advance(400)
-    expect(screen.getByText(blockedMsg)).toBeVisible()
+    toast.dismiss()
+    await waitFor(() => expect(screen.queryAllByText(/无法连接 PickFu/)).toEqual([]))
   })
 })

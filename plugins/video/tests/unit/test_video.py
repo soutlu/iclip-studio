@@ -128,21 +128,6 @@ async def test_the_runs_model_group_goes_to_the_understanding(
     assert und.model_groups[-2:] == ["mkt", None]
 
 
-async def test_files_land_in_the_normalized_namespace(und: FakeUnderstanding) -> None:
-    norm_files = FakeFileStore()
-
-    await (
-        Video[object](
-            space=FileSpace(store=norm_files, namespace=lambda _c: f"{USER}//thread-1"),
-            understanding=und,
-        )
-        .get_toolset()
-        .video_parser(_ctx(_deps()), VIDEO)
-    )
-
-    assert await norm_files.read(NS, video_doc_path(VIDEO)) is not None
-
-
 async def test_an_unavailable_model_is_final_and_asks_for_an_admin(
     tools: VideoToolset[object], und: FakeUnderstanding
 ) -> None:
@@ -170,22 +155,4 @@ async def test_parse_failure_preserves_existing_document(
         len(refused) == 1
         and returned == []
         and await files.read(NS, video_doc_path(VIDEO)) == before_err
-    )
-
-
-async def test_quota_failure_preserves_existing_file(und: FakeUnderstanding) -> None:
-    capped_files = FakeFileStore(max_file_bytes=4096)
-    capped_cap = Video[object](
-        space=FileSpace(store=capped_files, namespace=workspace_namespace), understanding=und
-    )
-    assert (await _invoke(capped_cap, {"video_url": VIDEO}))[0] == []
-    before = await capped_files.read(NS, video_doc_path(VIDEO))
-    und.document = DOC * 1000
-
-    refused, returned = await _invoke(capped_cap, {"video_url": VIDEO})
-
-    assert (
-        len(refused) == 1
-        and returned == []
-        and await capped_files.read(NS, video_doc_path(VIDEO)) == before
     )

@@ -119,6 +119,7 @@ const takeOverFrames = () => {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   starvedVideos.clear()
   downloadingVideos.clear()
@@ -150,7 +151,7 @@ describe('预览页 · 加载、控制与时钟同步', () => {
     expect(playerOf()).toMatchObject({ playbackRate: 2, muted: true, loop: true })
   })
 
-  it('首份加载前预置播放/暂停/跳转/卸载命令，装好后按最终意图落地', async () => {
+  it('首份加载前预置播放/跳转命令，装好后按最终意图落地', async () => {
     const autoPlay = createPage()
     autoPlay.load(film())
     autoPlay.send({ type: 'play' })
@@ -166,14 +167,17 @@ describe('预览页 · 加载、控制与时钟同步', () => {
     await firstLoaded(seeked)
     expect(seeked.playerOf().currentTime).toBeCloseTo(1.5, 5)
     expect(seeked.playerOf().paused).toBe(true)
+  })
 
+  it('首份加载前卸载：不再装播放器', () => {
+    vi.useFakeTimers()
     const unloaded = createPage()
     unloaded.load(film())
     unloaded.send({ type: 'play' })
     unloaded.send({ type: 'unload' })
     expect(unloaded.playing().at(-1)).toBe(false)
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(unloaded.of('loaded')).toEqual([])
+    vi.advanceTimersByTime(300)
+    expect(unloaded.mount.querySelector('hyperframes-player')).toBeNull()
   })
 
   it('播放期逐帧去重上报运行库时钟并屏蔽 timeupdate；seek/pause/ended 与换新后停报旧时钟', async () => {
@@ -220,7 +224,7 @@ describe('预览页 · 加载、控制与时钟同步', () => {
 
   it('缺少运行库时钟时不报时刻且单播放器只报一次错；播到结尾与循环正确收尾', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { of, playerOf, playing, send } = await openPage()
+    const { of, playerOf, send } = await openPage()
     const frames = takeOverFrames()
     const view = playerOf().iframeElement.contentWindow
     if (view === null) throw new Error('播放器里没有页面')
@@ -252,7 +256,6 @@ describe('预览页 · 加载、控制与时钟同步', () => {
     expect(p2.playing().at(-1)).toBe(false)
     p2.send({ type: 'play' })
     expect(player.currentTime).toBe(0)
-    expect(playing().length).toBeGreaterThan(0)
   })
 })
 
@@ -472,7 +475,7 @@ describe('预览页 · 热更新补丁与安全启动', () => {
     expect(bare.of('needsLoad')).toEqual([{ type: 'needsLoad', seq: 2 }])
   })
 
-  it('热更新字幕场景同步修改、换行与增删节点；失步、缺节点、抛错与重载在途均回退 needsLoad', async () => {
+  it('热更新字幕场景：改时间、换行；序号对不上或抛错时回退 needsLoad', async () => {
     const captionEl = (text: string) =>
       `<div id="cap-1" data-hf-id="cap-1" class="clip caption" data-start="0" data-duration="2">${text}</div>`
     const sceneRoot = (text: string) =>
@@ -497,7 +500,7 @@ describe('预览页 · 热更新补丁与安全启动', () => {
     expect(inPlayer('cap-1')?.innerHTML).toBe('Hi<br>there')
     expect(inPlayer('b')).toHaveAttribute('data-start', '3')
 
-    // 序号失步与缺节点回退 needsLoad；重新 load 后恢复
+    // 序号对不上或抛错时回退 needsLoad
     opened.patch([{ op: 'replace', path: '/elements/b/timing/start', value: 2 }], 99)
     expect(opened.of('needsLoad').at(-1)).toEqual({ type: 'needsLoad', seq: 99 })
 

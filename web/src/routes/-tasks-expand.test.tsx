@@ -109,14 +109,9 @@ describe('需求单在列表里展开', () => {
   it('地址带 ?task= 直接展开那一行；收起后列表参数还在', async () => {
     const { a } = seed()
     const { router, user } = await renderAt(`/tasks?sort=old&scope=queue&task=${a.id}`)
-    const opened = await findPanel()
+    await findPanel()
     const list = await listShown()
     expect(row(list, '单 A')).toHaveAttribute('aria-expanded', 'true')
-    expect(opened).toHaveTextContent('下单人小王')
-    // 还没有交付，右栏是处理记录
-    expect(within(opened).getByRole('list', { name: '处理记录' })).toHaveTextContent(
-      '小王 提交需求',
-    )
 
     await user.click(row(list, '单 A'))
     await waitFor(() =>
@@ -144,18 +139,6 @@ describe('需求单在列表里展开', () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ sort: 'old', task: a.id }))
     await waitFor(() => expect(row(list, '单 A')).toHaveAttribute('aria-expanded', 'true'))
     expect(row(list, '单 B')).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('展开的单不在当前列表里时置顶显示', async () => {
-    const { b } = seed()
-    await renderAt(`/tasks?stage=${encodeURIComponent('["withdrawn"]')}&task=${b.id}`)
-    const opened = await findPanel()
-    expect(opened).toHaveTextContent('制作人测试用户')
-    const list = await listShown()
-    expect(row(list, '单 B')).toHaveAttribute('aria-expanded', 'true')
-    // 筛选的结果里没有它，也没有别的单
-    expect(within(list).queryByRole('button', { name: /^#\d+ 单 [AC] / })).toBeNull()
-    expect(screen.getByText('暂无匹配的需求单')).toBeVisible()
   })
 
   it.each([

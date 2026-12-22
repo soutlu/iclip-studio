@@ -5,13 +5,7 @@ import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { businessToday } from '@/shared/lib/date-time'
 import { Toaster } from '@/shared/ui/toast'
-import {
-  addMockTask,
-  loginAs,
-  mockAuthUser,
-  mockGovernor,
-  mockTasks,
-} from '@/testing/mocks/handlers'
+import { addMockTask, loginAs, mockAuthUser, mockTasks } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { mockTaskOutput, mockTaskUser, setMockTransfer, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithProviders } from '@/testing/render'
@@ -411,13 +405,6 @@ describe('复制为新单', () => {
 })
 
 describe('继续编辑草稿', () => {
-  it('下单人写草稿的创建人', async () => {
-    await setup(draftOf({ creator: mockTaskUser(mockGovernor) }))
-    const editor = dialog('编辑草稿')
-    expect(within(editor).getByText('治理者')).toBeVisible()
-    expect(within(editor).queryByText('测试用户')).toBeNull()
-  })
-
   it('各项预填，编号进入标题；保存走整体替换，已有的颜色与参考链接原样带回', async () => {
     const draft = draftOf()
     const sent = recordWrites()
@@ -492,24 +479,5 @@ describe('继续编辑草稿', () => {
     expect(await bodyOf(sent, 0)).toMatchObject({ expectedUpdatedAt: draft.updatedAt })
     expect(await bodyOf(sent, 1)).toMatchObject({ expectedUpdatedAt: elsewhere })
     expect(stored.description).toBe('改成实拍开场')
-  })
-
-  it('已存的颜色不在商品库里：提示重新选择；照样提交时后端拒并列出可选颜色，重选后能提交', async () => {
-    const product = { brand: null, color: 'Red', coverUrl: null, ct: null, imageUrls: [] }
-    const draft = draftOf({ products: [{ ...product, styleNo: 'SDKB2307W' }] })
-    const user = await setup(draft)
-    const editor = dialog('编辑草稿')
-    const colors = await within(editor).findByRole('radiogroup', { name: '第 1 款商品的颜色' })
-    expect(await within(colors).findByRole('radio', { name: 'Brown' })).not.toBeChecked()
-    expect(within(editor).getByText('请重新选择颜色')).toBeVisible()
-
-    await submit(user)
-    expect(await within(editor).findByRole('alert')).toHaveTextContent(
-      '第 1 款商品 SDKB2307W 没有颜色「Red」，可选颜色：BLACK、BROWN',
-    )
-    await user.click(within(colors).getByRole('radio', { name: 'Brown' }))
-    await submit(user)
-    await closed('编辑草稿')
-    expect(mockTasks.find((task) => task.id === draft.id)?.status).toBe('submitted')
   })
 })

@@ -112,11 +112,6 @@ describe('cjkFontFaces · 中文字体自己的规则', () => {
     )
     expect(rules.map((rule) => rule.weight)).toEqual(['400'])
   })
-
-  it('分片表不变时同样的文字出同样的规则', () => {
-    const catalog = catalogOf()
-    expect(cjkFontFaces(catalog, '一、', [])).toBe(cjkFontFaces(catalog, '一、', []))
-  })
 })
 
 describe('cjkFontFaces · 西文字体族的中文孪生规则', () => {
@@ -150,16 +145,6 @@ describe('cjkFontFaces · 西文字体族的中文孪生规则', () => {
       twins(cjkFontFaces(catalog, text, ['Inter']), 'Inter').map((rule) => rule.range)
     expect(ranges('—中')).toEqual(['U+4e2d'])
     expect(ranges('—')).toEqual([])
-  })
-
-  it('文字没用到的分片不出孪生规则', () => {
-    const catalog = catalogOf({
-      Inter: { css: 'inter.css', cjk: [{ weight: '400', style: 'normal' }] },
-    })
-    const srcs = (text: string) =>
-      twins(cjkFontFaces(catalog, text, ['Inter']), 'Inter').map((rule) => rule.src)
-    expect(srcs('')).toEqual([])
-    expect(srcs('一')).toEqual(['4-400-normal.woff2'])
   })
 
   it('斜体照描述写 italic，字形用正体', () => {

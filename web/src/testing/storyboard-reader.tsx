@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { expect } from 'vitest'
@@ -255,12 +255,6 @@ export const pasteImage = (page: HTMLElement, name: string, file = imageFile()) 
 
 export const findChip = (page: HTMLElement, name: string, file = '新帧.png') =>
   within(editorOf(page, name)).findByText(file)
-
-export const retryChip = async (page: HTMLElement, name: string, file = '新帧.png') => {
-  fireEvent.click(await findChip(page, name, file))
-  const card = await screen.findByRole('dialog', { name: `${file}上传失败` })
-  await userEvent.click(within(card).getByRole('button', { name: '重试' }))
-}
 
 export const fileTransfer = (files: File[]) => ({
   files,

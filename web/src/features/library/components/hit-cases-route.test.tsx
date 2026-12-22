@@ -60,7 +60,6 @@ const btn = (name: string | RegExp, s?: HTMLElement) =>
 
 beforeEach(() => stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 }))
 afterEach(() => {
-  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 

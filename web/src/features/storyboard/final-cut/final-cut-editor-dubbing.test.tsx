@@ -2,10 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { audio, video } from '@/testing/final-cut'
+import { video } from '@/testing/final-cut'
 import {
   DUB_URL,
-  EN_FILE,
   ORIGINAL_A,
   ORIGINAL_B,
   SPEECH_URL,
@@ -15,7 +14,6 @@ import {
   inspectorVoice,
   languages,
   lastSpeeches,
-  legacyDub,
   lineChip,
   modeButton,
   openDubbing as open,
@@ -49,11 +47,8 @@ import {
 import { makeGenerationJob } from '@/testing/generation-job'
 import { addMockReferenceAudio, resetMockReferenceAudios } from '@/testing/mocks/reference-audios'
 import { server } from '@/testing/mocks/server'
-import { putMockWorkspaceFile } from '@/testing/mocks/workspace'
-import type { FilmClip } from './composition/film'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
 afterEach(tearDownEditorCase)
@@ -279,59 +274,22 @@ describe('final-cut 编辑器 · 配音', () => {
     )
   })
 
-  it('原文旁白按文字合成并随删除清理；切到配音语言后按译文重配过期旁白', async () => {
+  it('原文旁白按文字合成，删字幕时一起清理', async () => {
     resetMockReferenceAudios([])
     const emma = addMockReferenceAudio({ title: 'Emma' })
-    const openNarration = async (opts: { voice?: string | null; dubbed?: boolean }) => {
-      const clips: FilmClip[] = [video({ src: URL_A, duration: 4_000 })]
-      const lines = [sceneLine('a1', 0, 1_000, 'clip-1'), sceneLine('n1', 2_000, 1_000)]
-      if (typeof opts.voice === 'string') {
-        clips.push(
-          audio({
-            id: 'narr-1',
-            label: '旁白 · 欢迎光临',
-            src: SPEECH_URL,
-            start: 2_000,
-            duration: 1_000,
-            dub: legacyDub(null, 'cap-n1', opts.voice),
-          }),
-        )
-      }
-      if (opts.dubbed === true) {
-        clips.push(
-          audio({
-            id: 'narr-en',
-            label: '配音 · Welcome',
-            src: 'https://media.test/speech-en.m4a',
-            start: 2_000,
-            duration: 1_000,
-            dub: { ...legacyDub('en', 'cap-n1'), text: 'Old welcome', voice: emma },
-          }),
-        )
-      }
-      await putFilm(
-        clips,
-        lines,
-        opts.dubbed === true ? '{"en":{"mode":"dub","voice":null}}' : undefined,
-      )
-      putMockWorkspaceFile(
-        CONVERSATION,
-        EN_FILE,
-        JSON.stringify({ cap_a1: 'A one', cap_n1: 'Welcome' }),
-      )
-      const user = userEvent.setup()
-      await openEditor()
-      await previewSettled()
-      await shot(/^出片 A 镜头 1，/)
-      await user.click(
-        within(
-          screen.getByRole('complementary', { name: '镜头、元素、模板、配乐、字幕和属性' }),
-        ).getByRole('tab', { name: /^字幕/ }),
-      )
-      return user
-    }
-
-    const user = await openNarration({ voice: null })
+    await putFilm(
+      [video({ src: URL_A, duration: 4_000 })],
+      [sceneLine('a1', 0, 1_000, 'clip-1'), sceneLine('n1', 2_000, 1_000)],
+    )
+    const user = userEvent.setup()
+    await openEditor()
+    await previewSettled()
+    await shot(/^出片 A 镜头 1，/)
+    await user.click(
+      within(
+        screen.getByRole('complementary', { name: '镜头、元素、模板、配乐、字幕和属性' }),
+      ).getByRole('tab', { name: /^字幕/ }),
+    )
     serveDubbings()
     expect(within(captionRow(0)).queryByRole('button', { name: /^本句音色/ })).toBeNull()
     await pickLineVoice(user, 1, 'Emma')

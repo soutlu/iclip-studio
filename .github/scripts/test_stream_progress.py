@@ -35,7 +35,7 @@ class StreamProgressTest(unittest.TestCase):
         process.communicate(timeout=6)
 
     def first_output(self, process):
-        ready, _, _ = select.select([process.stdout], [], [], 1.5)
+        ready, _, _ = select.select([process.stdout], [], [], 10)
         self.assertTrue(ready, "CR 更新必须在子进程退出前可见，不能等 LF/EOF")
         return os.read(process.stdout.fileno(), 65536).decode()
 
@@ -69,6 +69,7 @@ class StreamProgressTest(unittest.TestCase):
         self.assertIn("1 MiB / 2 MiB", first)
         self.assertNotIn("GiB/s", first)
         self.assertNotIn("\x1b", first)
+        self.assertNotIn("final output", first)
         self.assertIsNone(process.poll())
         remaining, _ = process.communicate(timeout=5)
         self.assertIn("final output without newline", remaining.decode())

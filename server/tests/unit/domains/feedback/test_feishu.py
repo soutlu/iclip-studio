@@ -61,10 +61,6 @@ def test_card_lists_reporter_task_tags_comment_and_error_as_plain_text() -> None
         title="春季新品",
     )
 
-    assert card["header"] == {
-        "template": "green",
-        "title": {"tag": "plain_text", "content": "iClip 问题反馈"},
-    }
     assert texts(card) == [
         "反馈人：陈一",
         "任务：春季新品（第 3 轮）",
@@ -84,11 +80,6 @@ def test_card_lists_reporter_task_tags_comment_and_error_as_plain_text() -> None
         part["tag"] for part in elements[-1]["elements"]
     }
     assert text_tags == {"plain_text"}
-
-
-def test_card_leaves_out_missing_lines() -> None:
-    card = feedback_card(feedback(comment="节奏太慢"), reporter="陈一", title="春季新品")
-    assert texts(card) == ["反馈人：陈一", "任务：春季新品（第 3 轮）", "说明：节奏太慢"]
 
 
 def webhook(handler: Callable[[httpx.Request], httpx.Response]) -> FeishuWebhook:

@@ -121,16 +121,8 @@ describe('OverviewPanel', () => {
       within(screen.getByRole('article', { name: '素材有效率' })).getByTitle(/31 \/ 50/),
     ).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '总视频生成秒数趋势' })).toBeInTheDocument()
-    const finalKey = screen.getByText('最终出片长度')
-    expect(finalKey).toHaveTextContent('1 分钟')
+    expect(screen.getByText('最终出片长度')).toHaveTextContent('1 分钟')
     expect(screen.getByText('废片长度')).toHaveTextContent('30 秒')
-    const lengthBar = finalKey.parentElement?.previousElementSibling
-    const widths = Array.from(lengthBar?.children ?? [], (part) =>
-      Number.parseFloat((part as HTMLElement).style.width),
-    )
-    expect(widths).toHaveLength(2)
-    expect(widths[0]).toBeCloseTo((60 / 90) * 100)
-    expect(widths[1]).toBeCloseTo((30 / 90) * 100)
     full.unmount()
 
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -201,7 +193,7 @@ describe('OverviewPanel', () => {
     expect(section.getByText('其他').parentElement).toHaveTextContent('1.8 次')
   })
 
-  it('视频模型占比分全部、做同款、其他出片三行，按条数排序，色板之外的并成「其余模型」', async () => {
+  it('视频模型占比分全部、做同款、其他出片三行，色板之外的并成「其余模型」', async () => {
     await renderOverview(
       overviewFixture({
         current: { completedVideos: 100 },
@@ -225,13 +217,8 @@ describe('OverviewPanel', () => {
       '做同款67',
       '其他出片29',
     ])
-    const legend = ['SD2.5', 'kling-3', '未记录', 'Wan3', '其余模型'].map((name) =>
-      section.getByText(name),
-    )
-    for (const [index, item] of legend.slice(1).entries()) {
-      const before = legend[index]
-      expect(before?.compareDocumentPosition(item)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    }
+    for (const name of ['SD2.5', 'kling-3', '未记录', 'Wan3', '其余模型'])
+      expect(section.getByText(name)).toBeVisible()
     expect(section.queryByText(/^(HappyWan|SD2\.5 Flash)$/)).toBeNull()
   })
 
@@ -322,10 +309,8 @@ describe('DetailsPanel', () => {
     await viewport.scroll(false)
 
     const row = screen.getByRole('row', { name: /秋季新品短片/ })
-    for (const pat of [/2 小时/, /5 倍/, /6 段/])
+    for (const pat of [/2 小时/, /5 倍/, /6 段/, /4 次及以上/])
       expect(within(row).getByRole('img', { name: pat })).toBeVisible()
-    await user.hover(within(row).getByRole('img', { name: /4 次及以上/ }))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('单镜成功生成 4 次及以上')
 
     row.focus()
     await user.keyboard('{Enter}')

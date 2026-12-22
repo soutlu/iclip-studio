@@ -57,7 +57,6 @@ def collection_out(collection: Collection) -> CollectionOut:
 
 
 __all__ = [
-    "MAX_NAME_CHARS",
     "CollectionEnvelope",
     "CollectionIn",
     "CollectionOut",

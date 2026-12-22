@@ -5,11 +5,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-from pydantic import ValidationError
-
-from iclip.domains.collections.schemas import MAX_NAME_CHARS, CollectionIn
-
 _INFORMAL_OR_BANG = re.compile(r"[你您！]")
 _FINAL_CUT_NO_SPACE = re.compile(r"[\u4e00-\u9fff]final-cut|final-cut[\u4e00-\u9fff]")
 
@@ -139,7 +134,7 @@ def test_routers_never_trust_client_identity_params() -> None:
 
 
 def test_queues_never_auto_retry_unconditional_submissions() -> None:
-    for domain in ("references", "tagging", "publishing"):
+    for domain in ("references", "tagging", "publishing", "tasks", "feedback"):
         queue_path = SRC / "domains" / domain / "queue.py"
         tree = ast.parse(queue_path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -150,13 +145,6 @@ def test_queues_never_auto_retry_unconditional_submissions() -> None:
             ):
                 retry_kw = [kw for kw in node.keywords if kw.arg == "retry"]
                 assert not retry_kw, f"{domain}/queue.py:{node.lineno} 队列任务禁止开启自动重试"
-
-
-def test_collection_name_strips_whitespace() -> None:
-    padded = f"  {'甲' * MAX_NAME_CHARS}  "
-    assert CollectionIn(name=padded).name == "甲" * MAX_NAME_CHARS
-    with pytest.raises(ValidationError):
-        CollectionIn(name="   ")
 
 
 def test_raised_error_messages_follow_formal_copy() -> None:

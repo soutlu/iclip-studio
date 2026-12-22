@@ -29,7 +29,7 @@ import { renderWithProviders } from './render'
 import { WithHeaderSlot } from './workbench-header-slot'
 
 // final-cut 编辑器集成测试用例（final-cut-editor-*.test.tsx）共用测试夹具。
-// 各测试文件需自行配置 `vi.mock('mediabunny', ...)` 与 `vi.setConfig`，并在 `beforeEach` / `afterEach` 中调用 `setUpEditorCase` / `tearDownEditorCase`
+// 各测试文件需自行配置 `vi.mock('mediabunny', ...)`，并在 `beforeEach` / `afterEach` 中调用 `setUpEditorCase` / `tearDownEditorCase`
 
 export const CONVERSATION = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
 export const URL_A = 'https://media.test/take-a.mp4'

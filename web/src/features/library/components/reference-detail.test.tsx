@@ -105,7 +105,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   toast.dismiss()
-  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 

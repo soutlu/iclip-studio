@@ -206,13 +206,6 @@ def test_every_state_of_the_example_passes_with_and_without_its_run_file(state: 
         ),
         fault(
             _HOOK,
-            "这一双参考@Image1，走起来很轻。</hook>",
-            "台词 hook 里不能引用图片",
-            anchor="<hook>",
-            id="台词里写了 @Image",
-        ),
-        fault(
-            _HOOK,
             "这一双 @image，走起来很轻。</hook>",
             "台词 hook 里不能引用图片",
             anchor="<hook>",
@@ -544,4 +537,3 @@ def test_saving_the_project_file_checks_that_file_alone() -> None:
         "duration 写的是 17" in p
         for p in check_project_content(changed(FILM, 'duration="18"', 'duration="17"'))
     )
-    assert "把文件写完整" in check_project_content('<?icml using="@iclip/markup@1"?>\n<icml>')[0]

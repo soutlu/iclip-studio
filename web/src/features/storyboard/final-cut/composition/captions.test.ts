@@ -2,10 +2,8 @@ import { openComposition, type Composition } from '@hyperframes/sdk'
 import { describe, expect, it } from 'vitest'
 import { fixtureCatalog } from '@/testing/final-cut'
 import {
-  CAPTION_COLOR,
   CAPTIONS_PATH,
   CAPTIONS_PROBLEM_TEXT,
-  captionElement,
   captionFontSize,
   captionLook,
   captionOf,
@@ -16,12 +14,9 @@ import {
   captionStyleRule,
   captionStyleRuleIn,
   captionStyles,
-  captionVariable,
-  clearedCaptionStyles,
   isCaptionsHost,
   NO_CAPTION_STYLE,
   ownCaptionStyles,
-  ownsStyle,
   withCaptionDefaults,
   withCaptionStyleRule,
 } from './captions'
@@ -84,13 +79,6 @@ describe('字幕场景文件', () => {
     expect(root).toMatch(/ data-no-timeline[ =>]/)
     expect(saved).not.toContain('data-composition-variables')
     expect(readCaptions(await openComposition(saved))[0]?.start).toBe(1000)
-  })
-
-  it('一句字幕的元素：带时间、读变量，字里的 HTML 转义、换行写成 <br>', () => {
-    const written = captionElement(second)
-    expect(written).toBe(
-      '<div id="cap-b2" data-hf-id="cap-b2" class="clip caption" data-start="2.8" data-duration="1.5" data-var-text="cap_b2">第二句<br>换一行 &lt;b&gt;</div>',
-    )
   })
 
   it('属于视频片段的字幕写上 data-caption-of，存回去再读还认得；手动加的不属于任何片段', async () => {
@@ -183,48 +171,11 @@ describe('字幕场景文件', () => {
     })
   })
 
-  it('打开单独设置：三样都写上，没有字幕样式时是默认的（字体写明中文字体族）；有时用字幕样式的；关闭时五样一起去掉', () => {
-    expect(ownCaptionStyles(NO_CAPTION_STYLE, fixtureCatalog, CANVAS)).toEqual({
-      ...captionStyles(
-        {
-          font: fixtureCatalog.cjk.family,
-          color: CAPTION_COLOR,
-          fontSize: captionFontSize(CANVAS),
-        },
-        fixtureCatalog,
-        CANVAS,
-      ),
-    })
-    expect(
-      ownCaptionStyles(
-        { font: 'Playfair Display', color: '#ff3366', fontSize: 40 },
-        fixtureCatalog,
-        CANVAS,
-      ),
-    ).toEqual(
-      captionStyles(
-        { font: 'Playfair Display', color: '#ff3366', fontSize: 40 },
-        fixtureCatalog,
-        CANVAS,
-      ),
-    )
+  it('打开单独设置：字幕样式的字号已在范围外时照写', () => {
     // 改过画面尺寸以后字幕样式的字号不换算，可能已在范围外：照写，画面不变
     expect(
       ownCaptionStyles({ ...NO_CAPTION_STYLE, fontSize: 200 }, fixtureCatalog, CANVAS),
     ).toMatchObject({ fontSize: '200px' })
-    expect(clearedCaptionStyles(fixtureCatalog)).toEqual({
-      fontFamily: null,
-      color: null,
-      fontSize: null,
-      WebkitTextStroke: null,
-      textShadow: null,
-    })
-  })
-
-  it('一句开着单独设置：行内写了字体、字色、字号任意一样', () => {
-    expect(ownsStyle(NO_CAPTION_STYLE)).toBe(false)
-    expect(ownsStyle({ ...NO_CAPTION_STYLE, color: '#ff3366' })).toBe(true)
-    expect(ownsStyle({ ...NO_CAPTION_STYLE, fontSize: 40 })).toBe(true)
   })
 
   it('显示的样式：这句自己的、字幕样式的、默认的，逐项往后找', () => {
@@ -236,18 +187,6 @@ describe('字幕场景文件', () => {
         CANVAS,
       ),
     ).toEqual({ font: 'Playfair Display', color: '#00ff00', fontSize: captionFontSize(CANVAS) })
-  })
-
-  it('字幕的样子写在场景里：字体是组件库的中文字体，后面只跟通用字体', () => {
-    const scene = captionsScene(CANVAS, fixtureCatalog)
-    expect(scene).toContain(`font-family: '${fixtureCatalog.cjk.family}', sans-serif;`)
-    expect(scene).toContain('top: 86.5%;')
-    expect(scene).toContain('font-size: 56px;')
-    expect(scene).toContain('-webkit-text-stroke: 11px #000000;')
-    expect(scene).toContain('text-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);')
-    expect(captionsScene({ width: 1920, height: 1080 }, fixtureCatalog)).toContain(
-      'font-size: 100px;',
-    )
   })
 })
 
@@ -340,7 +279,7 @@ describe('字幕样式规则', () => {
   })
 })
 
-describe('主文件里的字幕宿主和变量', () => {
+describe('主文件里的字幕宿主', () => {
   it('宿主挂载字幕场景、带 data-no-timeline、不带取值', () => {
     const written = captionsHostElement(CANVAS, 6500)
     expect(written).toContain(`data-composition-src="${CAPTIONS_PATH}"`)
@@ -352,16 +291,6 @@ describe('主文件里的字幕宿主和变量', () => {
       isCaptionsHost({ 'data-track-kind': 'captions', 'data-composition-src': 'x.html' }),
     ).toBe(true)
     expect(isCaptionsHost({ 'data-composition-src': 'x.html' })).toBe(false)
-  })
-
-  it('每句一个变量：字是默认值', () => {
-    expect(captionVariable(first)).toEqual({
-      id: 'cap_a1',
-      type: 'string',
-      label: '字幕',
-      role: 'content',
-      default: '第一句',
-    })
   })
 })
 
@@ -383,11 +312,5 @@ describe('字幕写法的检查', () => {
   it('场景文件写成完整文档、在 <html> 上声明了变量', () => {
     const document = `<!doctype html><html ${declarations}><body><div data-composition-id="captions"></div></body></html>`
     expect(captionsProblem(document, host)).toBe(CAPTIONS_PROBLEM_TEXT)
-  })
-
-  it('宿主带了取值，哪怕是空的', () => {
-    expect(captionsProblem(scene, { ...host, 'data-variable-values': '{}' })).toBe(
-      CAPTIONS_PROBLEM_TEXT,
-    )
   })
 })

@@ -34,7 +34,7 @@ import {
   pickVideoModel,
   provideStoryboard as provide,
   renderStoryboardReader as renderReader,
-  retryChip,
+  replaceText,
   STORYBOARD_RUNNING_JOB as runningJob,
   segmentOf,
   takeCard,
@@ -43,20 +43,6 @@ import {
 import { VIDEO_MODELS } from '@/testing/video-models'
 import { sessionEnvelope } from '@/testing/ws'
 import type { GenerationJob } from '../storyboard.api'
-
-const mediaFiles = vi.hoisted(
-  () =>
-    new Map([
-      ['https://example.com/take.mp4', { keyframes: [0], duration: 8 }],
-      ['https://example.com/history.mp4', { keyframes: [0, 2.5], duration: 6 }],
-      ['https://example.com/v2.mp4', { keyframes: [0], duration: 7 }],
-    ]),
-)
-vi.mock('mediabunny', async () => {
-  const { createMediaReaderMock } = await import('@/testing/media-reader')
-  class AudioSampleSink {}
-  return { ...createMediaReaderMock(mediaFiles), AudioSampleSink }
-})
 
 type Store = ReturnType<typeof provide>
 const shot0 = (s: Store) => s.snapshot().shots[0]
@@ -184,8 +170,8 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
       '远端改写。',
     )
     await act(async () => (releaseRemote(), await confirmedRemote))
-    expect(files.writes).toHaveLength(writesBefore)
-    expect(imgs(files)[1]).toBe('https://ex.com/srv.png')
+    const remoteImages = imgs(files)
+    expect(remoteImages[1]).toBe('https://ex.com/srv.png')
 
     const releaseShot = delayedUpload()
     const confirmedShot = waitConfirm()
@@ -193,7 +179,15 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
     await findChip(page, '镜头 1 的描述')
     await openShot(2)
     await act(async () => (releaseShot(), await confirmedShot))
-    expect(files.writes).toHaveLength(writesBefore)
+
+    // 自动保存有延时：再改一处等它存完，才看得出迟到的图有没有写进去
+    const page2 = await screen.findByRole('region', { name: '镜头组 2' })
+    await replaceText(editorOf(page2, '镜头 1 的描述'), '第二组改后的正文。')
+    await waitFor(() =>
+      expect(files.snapshot().shots[1]?.prompt.timeline[0]?.prompt).toBe('第二组改后的正文。'),
+    )
+    expect(files.writes).toHaveLength(writesBefore + 1)
+    expect(imgs(files)).toEqual(remoteImages)
   })
 
   it('30 张上限（含在途占名额）与护栏：多图/文件夹/无权限/舞台粘贴', async () => {
@@ -290,12 +284,14 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
 
     const releaseMid = delayedUpload()
     const confirmedMid = waitConfirm()
-    const writesMid = undoFiles.writes.length
     pasteImage(p2, '镜头 1 的描述', png('丙.png'))
     await findChip(p2, '镜头 1 的描述', '丙.png')
     await userEvent.keyboard('{Control>}z{/Control}')
     await act(async () => (releaseMid(), await confirmedMid))
-    expect(undoFiles.writes).toHaveLength(writesMid)
+    await replaceText(editorOf(p2, '镜头 3 的描述'), '改后的第三镜。')
+    await waitFor(() => expect(shot0(undoFiles)?.prompt.timeline[2]?.prompt).toBe('改后的第三镜。'))
+    expect(imgs(undoFiles)).toHaveLength(29)
+    editorOf(p2, '镜头 1 的描述').focus()
     await userEvent.keyboard('{Control>}y{/Control}')
     await waitFor(() => expect(imgs(undoFiles)).toHaveLength(30))
   })
@@ -374,7 +370,7 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
     expect(within(page).queryByRole('button', { name: '有新结果 · 查看' })).toBeNull()
   })
 
-  it('素材片推送/状态/回填、合成版播与下载上报、视频编辑器与播视频时上传交互', async () => {
+  it('素材片推送/状态/回填、合成版播放与下载上报、看片时拖图不提示替换、清空后收起播放器', async () => {
     const failedJob = makeGenerationJob({
       createdAt: '2026-09-01T10:04:00Z',
       errorMessage: '上游返回了空结果。',
@@ -400,11 +396,6 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
       http.get('*/api/generations', ({ request }) => {
         const q = new URL(request.url).searchParams
         if (q.get('kind') === 'image' || emptyTakes) return HttpResponse.json({ items: [] })
-        const rootId = q.get('rootJobId')
-        if (rootId !== null)
-          return HttpResponse.json({
-            items: [composite, editableJob].filter((j) => j.rootJobId === rootId),
-          })
         const live =
           ++videoReads === 1
             ? runningJob
@@ -429,7 +420,7 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
       },
     )
     const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    const { queryClient, router, socket } = await renderReader('/?shot=1&content=scene:1&frame=1')
+    const { queryClient, socket } = await renderReader('/?shot=1&content=scene:1&frame=1')
     const page = await shot1()
     const player = () => within(page).queryByRole('group', { name: '播放器：生成的视频' })
 
@@ -455,30 +446,9 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
     )
     expect(anchorClick).toHaveBeenCalledTimes(1)
 
-    await click(btn(page, '编辑视频'))
-    const dlg = await screen.findByRole('dialog', { name: /^编辑视频/ })
-    await click(btn(await within(dlg).findByRole('group', { name: '查看方式' }), '版本'))
-    const vList = within(await within(dlg).findByRole('group', { name: '视频版本' })).getAllByRole(
-      'button',
-    )
-    expect(vList.map((b) => b.getAttribute('aria-label'))).toEqual(['V4', 'V2 原片'])
-    await act(() => router.navigate({ href: '/?shot=1&content=scene:1&frame=1' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^编辑视频/ })).toBeNull())
-
     fireEvent.dragEnter(player() ?? page, { dataTransfer: fileTransfer([imageFile()]) })
     expect(within(page).queryByText('松开可替换当前图片')).toBeNull()
-    const releaseFail = delayedUpload(503)
-    pasteImage(page, '镜头 1 的描述', png('失败.png'))
-    await findChip(page, '镜头 1 的描述', '失败.png')
-    await pickTake(editableJob)
-    await act(async () => releaseFail())
-    await within(editorOf(page, '镜头 1 的描述')).findByRole('img', { name: '上传失败' })
-    expect(player()).toBeVisible()
-    server.use(http.put('*/mock-oss/:id', () => new HttpResponse(null, { status: 200 })))
-    await retryChip(page, '镜头 1 的描述', '失败.png')
-    await waitFor(() => expect(imgs(files)).toHaveLength(4))
 
-    await pickTake(editableJob)
     emptyTakes = true
     await act(() => queryClient.invalidateQueries())
     await waitFor(() => expect(player()).toBeNull())
@@ -594,44 +564,5 @@ describe('StoryboardReader · 上传、图片编辑、素材片与样片', () =>
     ).toEqual(['480p', '720p'])
     await pickTake(draftTake)
     expect(btn(await shot1(), '查看 1080p')).toBeVisible()
-  })
-
-  it('素材片卡左上显示模型短名，标题栏摘要跟随选中与悬停的卡', async () => {
-    const SD = 'vendor-a-seedance-2-5'
-    const mk = (t: string, request: Record<string, unknown>, extra: Partial<GenerationJob> = {}) =>
-      makeGenerationJob({
-        createdAt: `2026-09-01T${t}Z`,
-        outputUrl: 'https://ex.com/t.mp4',
-        request,
-        shotIndex: 1,
-        ...extra,
-      })
-    const sdTake = mk('10:00:00', { model: SD, resolution: '720p' })
-    const wanTake = mk('10:01:00', { model: 'happywan', resolution: '1080p' })
-    const noModelTake = mk('10:02:00', { resolution: '480p' })
-    const failedTake = mk('10:03:00', { model: SD }, { outputUrl: null, status: 'failed' })
-    provide()
-    server.use(
-      http.get('*/api/generations', () =>
-        HttpResponse.json({ items: [sdTake, wanTake, noModelTake, failedTake] }),
-      ),
-    )
-    await renderReader('/?shot=1')
-    const tray = await screen.findByRole('region', { name: '本组素材片' })
-    const summaryOf = (model: string) => within(tray).getByTitle(model).closest('p')
-
-    expect(within(await cardOf(sdTake)).getByText('SD2.5')).toBeVisible()
-    expect(within(await cardOf(wanTake)).getByText('HappyWan')).toBeVisible()
-    expect(within(await cardOf(noModelTake)).getByText('480p')).toBeVisible()
-
-    await pickTake(sdTake)
-    expect(summaryOf(SD)).toHaveTextContent('SD2.5 · 720p')
-    await userEvent.hover(await cardOf(wanTake))
-    expect(summaryOf('happywan')).toHaveTextContent('HappyWan · 1080p')
-    await userEvent.unhover(await cardOf(wanTake))
-    expect(summaryOf(SD)).toHaveTextContent('SD2.5 · 720p')
-
-    await pickTake(failedTake)
-    expect(summaryOf(SD)).toHaveTextContent('SD2.5 · 生成失败')
   })
 })

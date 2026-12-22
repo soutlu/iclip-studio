@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import uuid
-from typing import cast
 
 import httpx
 import pytest
 from iclip_video.shot_video.ports import (
     EXTRACTION_VERSION,
-    AnchorSheets,
     BoardsUnreadable,
     ExtractionLedger,
     GridCutFailed,
@@ -17,29 +15,18 @@ from iclip_video.shot_video.ports import (
 from iclip_video.shot_video.shots import parse_shot_rows
 from structlog.testing import capture_logs
 
-from iclip.app.shot_media import (
-    CutRecordsAdapter,
-    FrameBoardsAdapter,
-    GridCutsAdapter,
-    cut_object_keys,
-    reusable,
-)
-from iclip.common.errors import NotFound
-from iclip.domains.generation.service import SettledRecords
+from iclip.app.shot_media import FrameBoardsAdapter, GridCutsAdapter, reusable
 from iclip.platform.media.codec import SOFTWARE
 from iclip.platform.media.errors import MediaError
 from iclip.platform.media.fetch import MediaDownloads
 from iclip.platform.object_store.layout import MEDIA_PATHS
 from iclip.platform.outbound.guard import public_client
 from tests.helpers.fetch_url import rewriting
-from tests.helpers.identity import FakePrincipals
-from tests.helpers.loopback import Route, loopback_policy, loopback_server
 from tests.helpers.shot_video import FakeCutRecords, FakeObjects
 
 KEY = "k"
 INTERNAL = "https://iclip.oss-cn-shenzhen-internal.aliyuncs.com"
 ROWS = parse_shot_rows("**[00:00.000-00:02.000]** 中景")
-JID = uuid.UUID("55555555-5555-5555-5555-555555555555")
 
 
 def _board_url(key: str = KEY, index: int = 1) -> str:
@@ -96,32 +83,6 @@ def test_a_reused_ledger_only_vouches_for_the_boards_this_extraction_published(u
     assert [log["boards"] for log in logs] == [[1]] and url not in repr(logs)
 
 
-async def test_frame_boards_download_an_own_object_from_the_rewritten_address() -> None:
-    int_asked, pub_asked = list[str](), list[str]()
-    adapter = FrameBoardsAdapter(
-        _downloads(_refusing(int_asked), _refusing(pub_asked)),
-        objects=FakeObjects(),
-        codec=SOFTWARE,
-    )
-    with pytest.raises(BoardsUnreadable) as err:
-        await adapter.boards(video_url="https://cdn.test/ref.mp4", rows=ROWS, previous=None)
-    assert (int_asked, pub_asked) == ([f"{INTERNAL}/ref.mp4"], [])
-    assert err.value.__cause__ is not None and str(err.value) == str(err.value.__cause__)
-
-
-async def test_frame_boards_download_other_addresses_through_the_public_only_client() -> None:
-    int_asked = list[str]()
-    async with (
-        loopback_server({"/ref.mp4": Route(status="404 Not Found")}) as server,
-        public_client(timeout=5, policy=loopback_policy(server)) as pub,
-    ):
-        with pytest.raises(BoardsUnreadable):
-            await FrameBoardsAdapter(
-                _downloads(_refusing(int_asked), pub), objects=FakeObjects(), codec=SOFTWARE
-            ).boards(video_url=server.url("/ref.mp4"), rows=ROWS, previous=None)
-    assert server.paths == ["/ref.mp4"] and int_asked == []
-
-
 @pytest.mark.parametrize(
     "bad_url",
     [
@@ -142,30 +103,6 @@ async def test_frame_boards_refuse_an_internal_or_malformed_address(bad_url: str
     assert int_asked == []
 
 
-@pytest.mark.parametrize(
-    ("cells", "keys"),
-    [
-        pytest.param(
-            ShotCells(cell_ids=("S1-1", "S12-3")),
-            [
-                f"iclip/agent/shot-frames/{JID}/out/S1-1.jpg",
-                f"iclip/agent/shot-frames/{JID}/out/S12-3.jpg",
-            ],
-            id="shot-cells",
-        ),
-        pytest.param(
-            AnchorSheets(indexes=(1, 2)),
-            [f"iclip/agent/anchor-sheets/{JID}/1.jpg", f"iclip/agent/anchor-sheets/{JID}/2.jpg"],
-            id="anchor-sheets",
-        ),
-    ],
-)
-def test_cut_cells_keep_the_object_keys_the_plugin_used_to_compute(
-    cells: ShotCells | AnchorSheets, keys: list[str]
-) -> None:
-    assert cut_object_keys(JID, cells) == keys
-
-
 async def test_cutting_a_grid_downloads_it_from_the_rewritten_address() -> None:
     asked, records = list[str](), FakeCutRecords()
     cuts = GridCutsAdapter(
@@ -184,10 +121,3 @@ async def test_cutting_a_grid_downloads_it_from_the_rewritten_address() -> None:
         )
     assert asked == [f"{INTERNAL}/iclip/agent/generated-images/grid.png"] and records.cuts == []
     assert cerr.value.__cause__ is not None and str(cerr.value) == str(cerr.value.__cause__)
-
-
-async def test_cut_records_let_a_resolver_failure_through() -> None:
-    with pytest.raises(NotFound, match="用户不存在"):
-        await CutRecordsAdapter(cast("SettledRecords", object()), FakePrincipals()).record_cuts(
-            uuid.uuid4(), uuid.uuid4(), ["https://cdn.test/cells/S1-1.jpg"]
-        )

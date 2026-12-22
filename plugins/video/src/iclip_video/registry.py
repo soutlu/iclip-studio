@@ -72,16 +72,6 @@ class VideoPluginsConfig(_Section):
     video_breakdown: VideoBreakdownSection | None = None
     shot_video: ShotVideoSection | None = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def _no_video_section(cls, data: Any) -> Any:
-        if isinstance(data, Mapping) and "video" in data:
-            raise ValueError(
-                "video 段已去掉：视频理解总是登记，模型写在代码里，连接用配置页的火山方舟；"
-                "从 plugins.config 里删掉它"
-            )
-        return data
-
     @model_validator(mode="after")
     def _internal_api_when_needed(self) -> Self:
         if self.internal_api is None and (

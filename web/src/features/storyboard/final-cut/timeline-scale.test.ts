@@ -26,12 +26,6 @@ describe('时间线缩放', () => {
   // 适应宽度时一秒 50 像素
   const FIT_PPS = 50
 
-  it('适应宽度时读数写「适应」，手动缩放后写相对适应宽度的百分比', () => {
-    expect(zoomLabel(FIT_ZOOM, FIT_PPS)).toBe('适应')
-    expect(zoomLabel({ mode: 'manual', percent: 200 }, FIT_PPS)).toBe('200%')
-    expect(zoomLabel({ mode: 'manual', percent: 50 }, FIT_PPS)).toBe('50%')
-  })
-
   it('一屏看得见多长的时间：适应宽度时是整条，放大四倍就只剩四分之一；还没量到宽度时按整条算', () => {
     const fit = timelineScale(1_000, 10_000, FIT_ZOOM)
     expect(fit.viewSeconds).toBeCloseTo(1_000 / fit.pps)

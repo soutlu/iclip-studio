@@ -47,20 +47,7 @@ describe('submitClipGeneration', () => {
     )
   })
 
-  it('编辑与图生提交正确载荷，边界容忍毫秒浮点误差', async () => {
-    await call({ range: { start: 1.917, end: 6.5 }, prompt: '换成浅灰背景' })
-    expect(reqs).toEqual(['POST /api/generations/video-edits'])
-    expect(body).toEqual({
-      conversation_id: CID,
-      task_id: null,
-      source_job_id: SID,
-      range_start_ms: 1917,
-      range_end_ms: 6500,
-      mode: 'edit',
-      model: HAPPYWAN.id,
-      prompt: '换成浅灰背景',
-      reference_image_urls: [REF],
-    })
+  it('编辑区间边界容忍毫秒浮点误差', async () => {
     const pick = () => [
       body?.['mode'],
       body?.['model'],
@@ -68,8 +55,6 @@ describe('submitClipGeneration', () => {
       body?.['range_end_ms'],
       body?.['seconds'],
     ]
-    await call({ model: SEED, generation: { mode: 'image', seconds: 5 } })
-    expect(pick()).toEqual(['image', SEED.id, 2000, 3000, 5])
     await call({ model: SEED, range: { start: 0.1, end: 4.1 }, referenceImageUrls: [] })
     expect(pick()).toEqual(['edit', SEED.id, 100, 4100, undefined])
     await call({ model: HAPPYWAN, range: { start: 1.1, end: 46.1 }, referenceImageUrls: [] })

@@ -23,7 +23,6 @@ const isDark = () => document.documentElement.classList.contains('dark')
 describe('theme', () => {
   beforeEach(() => window.localStorage.clear())
   afterEach(() => {
-    vi.restoreAllMocks()
     document.documentElement.classList.remove('dark')
     window.localStorage.clear()
   })

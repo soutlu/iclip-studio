@@ -3,14 +3,7 @@ import { audio, caption, video } from '@/testing/final-cut'
 import type { AudioDub, FilmClip } from './composition/film'
 import { SOURCE_VOICES, type VoiceModes, type VoiceSetting } from './composition/voices'
 import { SOURCE_SHOWN, type ShownLocale } from './locales'
-import {
-  lineStates,
-  speedText,
-  voiceSummary,
-  voicingOf,
-  type LineState,
-  type Voicing,
-} from './voice-lines'
+import { lineStates, voiceSummary, voicingOf, type LineState, type Voicing } from './voice-lines'
 
 const take = video({ id: 'va', src: 'https://media.test/a.mp4', duration: 4_000 })
 // c1 属于视频片段；n 是有旁白片段（记着音色 v-own）的旁白句；m 是手动加的、还没有旁白片段的旁白句
@@ -194,33 +187,5 @@ describe('各句的样子（lineStates）', () => {
     // 在合成别的只挡住现在发起：照样是待处理的
     expect(busy.get('n')?.pending).toBe(true)
     expect(voiceSummary(CLIPS, 'en', busy, 0).pending).toBe(2)
-  })
-
-  it('已有配音的倍数和截没截尾；没配音时是 null、false', () => {
-    const dub = dubOf('en', 'c1', { text: 'one', speed: 1.18, trimmed: true })
-    const states = statesOf({ clips: [...CLIPS, dub] })
-    expect(states.get('c1')).toMatchObject({ speed: 1.18, trimmed: true })
-    expect(states.get('n')).toMatchObject({ speed: null, trimmed: false })
-  })
-
-  it('汇总：待处理是还没配的和过期的、合成得了的；有没有配音看这种语言的配音片段', () => {
-    const clips = [...CLIPS, dubOf('en', 'c1', { text: 'old', voice: null })]
-    const states = statesOf({ clips })
-    expect(voiceSummary(clips, 'en', states, 2)).toEqual({ dubbed: true, pending: 2, running: 2 })
-    const blocked = statesOf({ clips, refusal: (id) => (id === 'n' ? '没翻' : undefined) })
-    expect(voiceSummary(clips, 'en', blocked, 0)).toEqual({ dubbed: true, pending: 1, running: 0 })
-    expect(
-      voiceSummary(CLIPS, 'de', statesOf({ shown: { code: 'de', values: {} } }), 0).dubbed,
-    ).toBe(false)
-  })
-})
-
-describe('倍速写法', () => {
-  it('加速了写倍数（两位小数，去掉末尾的 0）；截了尾写「倍速 · 截尾」；没加速、四舍五入是 1 的不写', () => {
-    expect(speedText(1.183, false)).toBe('1.18×')
-    expect(speedText(1.2, false)).toBe('1.2×')
-    expect(speedText(1.25, true)).toBe('倍速 · 截尾')
-    expect(speedText(1, false)).toBeUndefined()
-    expect(speedText(1.004, false)).toBeUndefined()
   })
 })

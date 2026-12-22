@@ -338,7 +338,6 @@ export function VideoPlayer({
                   <span
                     aria-hidden
                     className="video-player-buffered"
-                    data-testid="video-buffered"
                     key={start}
                     style={{ left: percent(start), width: percent(end - start) }}
                   />

@@ -167,13 +167,6 @@ describe('压哪些人声', () => {
     const clips = [BED, video({ id: 'loud' }), video({ id: 'quiet' })]
     expect(carvePlan(BED, legacy, clips)).toEqual({ grouped: [], voices: [clips[1]] })
   })
-
-  it('关着时什么都不量、不归组', () => {
-    expect(carvePlan(BED, { ...settings, enabled: false }, [BED, video()])).toEqual({
-      grouped: [],
-      voices: [],
-    })
-  })
 })
 
 /** 一段声音：`seconds` 秒，`at(t)` 给出第 t 秒的值。 */

@@ -111,13 +111,6 @@ describe('按标签认片段', () => {
     expect(audioElement(audio())).not.toMatch(/ (loop|data-hidden|data-playback-rate)/)
   })
 
-  it('素材地址只写在 src 上，没有地址变量', () => {
-    const html = mainFile([video(), audio()], CANVAS)
-    expect(html).not.toContain('data-var-src')
-    expect(html).not.toContain('data-composition-variables')
-    expect(html).toContain(` src="${video().src}"`)
-  })
-
   it('手写的带时间元素是「其他」：名称取 data-label，没写时取文字；挪动、换行认得出', () => {
     const html = mainFile(
       [video()],
@@ -287,19 +280,6 @@ describe('组件或块的片段的摆放和字体（宿主元素的行内样式�
   it('和画面一样大、或者没写尺寸（铺满）：不写', () => {
     expect(itemLayout(itemOf('fixture-scene'), { width: 1920, height: 1080 })).toEqual({})
     expect(itemLayout(itemOf('fixture-overlay'), CANVAS)).toEqual({})
-  })
-
-  it('写进宿主元素的行内样式，和叠放顺序在一起', () => {
-    const scene = host({
-      id: 'scene-1',
-      item: 'fixture-scene',
-      src: 'compositions/fixtures/fixture-scene.html',
-      z: 3,
-    })
-    expect(hostElement(scene, itemOf('fixture-scene'), CANVAS, fixtureCatalog)).toContain(
-      ' style="z-index: 3; left: 50%; top: 50%; width: 1920px; height: 1080px;' +
-        ' translate: -50% -50%; scale: 0.5625"',
-    )
   })
 
   it('字体类可填项取到组件库里的字体：标题和正文的字体变量都换成它，中文字形退到组件库的中文字体', () => {

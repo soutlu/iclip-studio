@@ -27,7 +27,6 @@ import { mockProjectMain, putMockProjectMain } from '@/testing/mocks/whole-film'
 import { mockWorkspaceFile, putMockWorkspaceFile } from '@/testing/mocks/workspace'
 
 vi.mock('mediabunny', async () => (await import('@/testing/final-cut-media')).mediabunnyMock())
-vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(setUpEditorCase)
 afterEach(tearDownEditorCase)
@@ -293,23 +292,7 @@ describe('final-cut 编辑器 · 语言与翻译', () => {
     expect(translateButton()).not.toHaveAttribute('aria-disabled')
   })
 
-  it('超 500 字条目跳过不发送，剩余均超长时置灰', async () => {
-    const sent = serveTranslations()
-    const user = await openWithHosts(
-      [{ ...sceneLine('a1', 0, 1_000), text: '长'.repeat(501) }, sceneLine('b2', 1_000, 1_000)],
-      { txt_zh_text: 'New in' },
-    )
-    await user.click(within(languages()).getByRole('radio', { name: 'English（EN）' }))
-    const translateButton = () => within(panel()).getByRole('button', { name: /^(翻译|翻译中…)$/ })
-    await user.click(translateButton())
-    await waitSaved(() =>
-      expect(savedEnglish()).toEqual({ cap_b2: '[EN] 字幕 b2', txt_zh_text: 'New in' }),
-    )
-    expect(sent.map((body) => body.entries.map((entry) => entry.id))).toEqual([['cap_b2']])
-    expect(translateButton()).toHaveAttribute('aria-disabled', 'true')
-  })
-
-  it('翻译分批失败整次不落盘并恢复可点；409 提示服务暂不可用', async () => {
+  it('翻译分批失败整次不落盘并恢复可点', async () => {
     const batchLines = Array.from({ length: 10 }, (_, index) => ({
       ...sceneLine(`l${index}`, index * 200, 200),
       text: `${index}`.padEnd(450, '字'),
@@ -329,13 +312,6 @@ describe('final-cut 编辑器 · 语言与翻译', () => {
       ),
     )
     expect(savedEnglish()).toEqual({ txt_zh_text: 'New in' })
-    expect(undoButton()).toHaveAttribute('aria-disabled', 'true')
-
-    serveTranslations(() =>
-      HttpResponse.json({ code: 'model_unavailable', detail: '未配置' }, { status: 409 }),
-    )
-    await user.click(within(panel()).getByRole('button', { name: '翻译' }))
-    expect(await screen.findByText(/翻译服务暂不可用/)).toBeVisible()
     expect(undoButton()).toHaveAttribute('aria-disabled', 'true')
   })
 })

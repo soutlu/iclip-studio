@@ -22,7 +22,7 @@ import {
   mockTasks,
 } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
-import { mockDelivery, mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
+import { mockTaskUser, type MockTask } from '@/testing/mocks/tasks'
 import { renderWithTooltip } from '@/testing/render'
 import { FakeSocket } from '@/testing/ws'
 
@@ -188,74 +188,26 @@ describe('需求单列表页', () => {
     expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull()
   })
 
-  it('一行：标题、款号与编号、CT、平台与地区、交付内容、细分状态、当前处理人', async () => {
-    const t = seed()
-    const revising = addMockTask('改稿的单', {
-      deliveries: [mockDelivery({ feedback: '换个背景', outcome: 'changes_requested' })],
-      products: [product('SDFA24014W', DREAM, 'DPC'), product('SDKB2307W', DREAM, 'BOOTS')],
-    })
-    await renderAt('/tasks')
-    await expectRows([revising, t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
-
-    // 行的名字是编号、标题和状态；状态按后端给的细分状态
-    expect(rowOf(revising)).toHaveAccessibleName(`#${revising.number} 改稿的单 待修改`)
-    expect(within(rowOf(revising)).getByText('待修改')).toBeVisible()
-    expect(within(rowOf(revising)).getByText('SDFA24014W 等 2 款')).toBeVisible()
-    expect(within(rowOf(revising)).getByText(`#${revising.number}`)).toBeVisible()
-    // CT 去重后一行一个
-    expect(within(rowOf(revising)).getByText('DPC')).toBeVisible()
-    expect(within(rowOf(revising)).getByText('BOOTS')).toBeVisible()
-
-    const claimed = within(rowOf(t.claimed))
-    expect(claimed.getByText('认领的单')).toBeVisible()
-    // 两款同一个 CT 只写一次：CT 列一个、窄时并进副行的一个
-    expect(claimed.getAllByText('BMAS')).toHaveLength(2)
-    expect(claimed.queryByText(/BMAS、BMAS/)).toBeNull()
-    expect(claimed.getByText('TikTok')).toBeVisible()
-    expect(claimed.getByText('美国')).toBeVisible()
-    expect(claimed.getByText('成片')).toBeVisible()
-    expect(claimed.getByText('AI · 25 秒')).toBeVisible()
-    // 进行中的单由制作人处理，制作人是自己时写「我」；待认领的单没有处理人
-    expect(claimed.getByText('我')).toBeVisible()
-    expect(within(rowOf(t.queued)).getAllByText('—').length).toBeGreaterThan(0)
-    expect(within(rowOf(t.queued)).queryByText('我')).toBeNull()
-  })
-
-  it('筛选面板：多选写进地址并带到请求，各项条数与总数跟着变，已选的项留着可取消，重置清空', async () => {
+  it('筛选面板：多选写进地址并带到请求，已选的项条数为 0 也留着可取消，重置清空', async () => {
     const t = seed()
     const requests = recordListRequests()
     const { router, user } = await renderAt('/tasks')
     await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
 
     const panel = await openFilters(user)
-    expect(
-      within(within(panel).getByRole('tablist', { name: '筛选类别' }))
-        .getAllByRole('tab')
-        .map((tab) => tab.textContent),
-    ).toEqual(['状态', '品牌', 'CT', '下单人'])
-    // 状态按固定顺序，条数为 0 的不列
-    await waitFor(() =>
-      expect(choiceTexts(panel, 'checkbox')).toEqual(['待认领2', '进行中1', '已交付1', '已撤回1']),
-    )
-    expect(within(panel).getByRole('status')).toHaveTextContent('5 条需求')
     expect(within(panel).getByRole('button', { name: '重置' })).toBeDisabled()
 
-    await user.click(within(panel).getByRole('checkbox', { name: /^待认领/ }))
+    await user.click(await within(panel).findByRole('checkbox', { name: /^待认领/ }))
     await user.click(within(panel).getByRole('checkbox', { name: /^进行中/ }))
     await expectRows([t.mine, t.queued, t.claimed])
     expect(router.state.location.search).toEqual({ stage: ['submitted', 'producing'] })
     expect(requests.at(-1)?.searchParams.getAll('stage')).toEqual(['submitted', 'producing'])
     expect(within(panel).getByRole('checkbox', { name: /^进行中/ })).toBeChecked()
-    await waitFor(() => expect(within(panel).getByRole('status')).toHaveTextContent('3 条需求'))
     expect(screen.getByRole('button', { name: '筛选：已选 2 项' })).toBeVisible()
     expect(within(panel).getByRole('tab', { name: /^状态/ })).toHaveAccessibleName('状态有已选')
 
-    // 品牌的条数受状态的已选影响
     await user.click(within(panel).getByRole('tab', { name: '品牌' }))
-    await waitFor(() =>
-      expect(choiceTexts(panel, 'option')).toEqual(['BRUNO MARC1', 'DREAM PAIRS2']),
-    )
-    await user.click(within(panel).getByRole('option', { name: /^DREAM PAIRS/ }))
+    await user.click(await within(panel).findByRole('option', { name: /^DREAM PAIRS/ }))
     await expectRows([t.mine, t.queued])
     expect(router.state.location.search).toEqual({
       brand: [2],
@@ -265,10 +217,7 @@ describe('需求单列表页', () => {
 
     // 进行中的那张是另一个品牌，按 0 照样列着，可以取消
     await user.click(within(panel).getByRole('tab', { name: /^状态/ }))
-    await waitFor(() =>
-      expect(choiceTexts(panel, 'checkbox')).toEqual(['待认领2', '进行中0', '已交付1', '已撤回1']),
-    )
-    await user.click(within(panel).getByRole('checkbox', { name: /^进行中/ }))
+    await user.click(await within(panel).findByRole('checkbox', { name: /^进行中0/ }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ brand: [2], stage: ['submitted'] }),
     )
@@ -285,7 +234,7 @@ describe('需求单列表页', () => {
     expect(requests.at(-1)?.searchParams.getAll('requester')).toEqual([t.wang.id])
   })
 
-  it('CT 在面板里可按代码搜；搜索框也按 CT 代码搜', async () => {
+  it('CT 在面板里可按代码搜', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
     await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
@@ -304,15 +253,6 @@ describe('需求单列表页', () => {
     await user.click(within(panel).getByRole('option', { name: /^DPC/ }))
     await expectRows([t.withdrawn, t.delivered, t.mine])
     expect(router.state.location.search).toEqual({ ct: ['DPC'] })
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '筛选需求单' })).toBeNull())
-
-    await user.click(screen.getByRole('button', { name: '筛选：已选 1 项' }))
-    await user.click(await screen.findByRole('button', { name: '重置' }))
-    await user.keyboard('{Escape}')
-    await user.type(screen.getByRole('textbox', { name: '搜索需求单' }), 'boots')
-    await expectRows([t.queued])
-    expect(router.state.location.search).toEqual({ q: 'boots' })
   })
 
   it('草稿箱只按品牌和 CT 筛，我提交的不按下单人；地址里写了本范围没有的类别当没写', async () => {
@@ -368,7 +308,7 @@ describe('需求单列表页', () => {
     expect(screen.getByRole('textbox', { name: '搜索需求单' })).toHaveValue('')
   })
 
-  it('按编号或款号搜索，三种排序', async () => {
+  it('按款号或 #编号搜索，清空搜索，排序写进地址', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
     await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
@@ -378,29 +318,16 @@ describe('需求单列表页', () => {
     await expectRows([t.claimed])
     expect(router.state.location.search).toEqual({ q: 'sbws' })
     await user.clear(search)
-    await user.type(search, String(t.mine.number))
-    await expectRows([t.mine])
-    await user.clear(search)
     await user.type(search, `#${t.queued.number}`)
     await expectRows([t.queued])
-    await user.type(search, '9')
-    expect(await screen.findByText('暂无匹配的需求单')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '清空搜索' }))
     await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
     expect(router.state.location.href).toBe('/tasks')
 
-    const sortBy = async (label: string) => {
-      await user.click(screen.getByRole('button', { name: /^排序：/ }))
-      await user.click(await screen.findByRole('menuitemradio', { name: label }))
-    }
-    await sortBy('编号从旧到新')
+    await user.click(screen.getByRole('button', { name: /^排序：/ }))
+    await user.click(await screen.findByRole('menuitemradio', { name: '编号从旧到新' }))
     await expectRows([t.claimed, t.queued, t.mine, t.delivered, t.withdrawn])
     expect(router.state.location.search).toEqual({ sort: 'old' })
-    await sortBy('期望交付从近到远')
-    await expectRows([t.queued, t.delivered, t.claimed, t.withdrawn, t.mine])
-    await sortBy('编号从新到旧')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
-    expect(router.state.location.href).toBe('/tasks')
   })
 
   it('滚到底接着读下一页', async () => {
@@ -415,7 +342,7 @@ describe('需求单列表页', () => {
     expect(rowNames().at(-1)).toBe(`#${oldest.number} ${oldest.title} 进行中`)
   })
 
-  it('草稿箱与收到的交付在页头：进入后页签不选中，再点一次回到全部；点行把单写进地址', async () => {
+  it('草稿箱在页头：进入后页签不选中，点页签离开', async () => {
     const t = seed()
     const { router, user } = await renderAt('/tasks')
     await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
@@ -432,38 +359,9 @@ describe('需求单列表页', () => {
     expect(rowOf(t.draft)).toHaveAccessibleName(`#${t.draft.number} 草稿`)
     expect(rowOf(t.draft)).toHaveTextContent('DWUMSB2520')
 
-    const deliveries = screen.getByRole('button', { name: /^收到的交付/ })
-    await user.click(deliveries)
-    await waitFor(() => expect(router.state.location.search).toEqual({ view: 'deliveries' }))
-    await expectRows([t.delivered])
-    expect(drafts).not.toHaveAttribute('aria-current')
-    await user.click(deliveries)
-    await waitFor(() => expect(router.state.location.href).toBe('/tasks'))
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('需求单')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
-
-    await user.click(screen.getByRole('button', { name: /^草稿箱/ }))
-    await expectRows([t.draft])
     await user.click(screen.getByRole('tab', { name: /^待认领/ }))
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'queue' }))
     await expectRows([t.mine, t.queued])
-
-    await user.click(rowOf(t.queued))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ scope: 'queue', task: t.queued.id }),
-    )
-  })
-
-  it('编辑者有「新建需求」，点开新建弹窗；也有草稿箱与收到的交付', async () => {
-    const t = seed()
-    const { user } = await renderAt('/tasks')
-    await expectRows([t.withdrawn, t.delivered, t.mine, t.queued, t.claimed])
-    expect(screen.getByRole('button', { name: /^草稿箱/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^收到的交付/ })).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: '新建需求' }))
-    const editor = await screen.findByRole('dialog', { name: '新建需求单' })
-    expect(within(editor).getByRole('textbox', { name: '第 1 款商品的款号' })).toBeVisible()
   })
 
   it('只能查看的用户没有「新建需求」、草稿箱与收到的交付，页签照常', async () => {

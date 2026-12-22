@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ArtifactRegistry, WorkbenchRegistryProvider, workspaceQueryKeys } from '@/shared/workbench'
 import { putMockWorkspaceFile, seedMockWorkspace } from '@/testing/mocks/workspace'
 import { renderWithProviders } from '@/testing/render'
@@ -31,7 +31,6 @@ const widePanel = () => {
     return this.querySelector(':scope > section') === null ? measure.call(this) : RECT
   })
 }
-afterEach(() => vi.restoreAllMocks())
 
 const renderPanel = (initialPath = `/c/${CID}`, readOnly = false) => {
   const reg = new ArtifactRegistry()

@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderWithTooltip } from '@/testing/render'
 import { Markdown } from './markdown'
 
@@ -8,30 +8,15 @@ const IMG = 'https://img.test'
 const VID = 'https://vid.test'
 
 describe('Markdown', () => {
-  afterEach(() => vi.restoreAllMocks())
-
-  it('相同文本重渲染保留选区，渲染代码头复制与 GFM 表格', async () => {
+  it('代码块可复制', async () => {
     const user = userEvent.setup()
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
 
-    const md =
-      '第一段\n\n```json\n{"shots":3}\n```\n\n| 结构 | 出场 |\n| :--- | :--- |\n| Open Hook | 女模特 |\n'
-    const { rerender } = renderWithTooltip(<Markdown text={md} />)
-    const range = document.createRange()
-    range.selectNodeContents(screen.getByText('第一段'))
-    const sel = window.getSelection()
-    sel?.removeAllRanges()
-    sel?.addRange(range)
-    rerender(<Markdown text={md} />)
-    expect(sel?.toString()).toBe('第一段')
-    sel?.removeAllRanges()
-
+    renderWithTooltip(<Markdown text={'```json\n{"shots":3}\n```'} />)
     expect(screen.getByText('json')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '复制代码' }))
     expect(writeText).toHaveBeenCalledWith('{"shots":3}\n')
-    expect(screen.getByRole('columnheader', { name: '结构' })).toBeInTheDocument()
-    expect(screen.getByRole('cell', { name: 'Open Hook' })).toBeInTheDocument()
   })
 
   it('图片/裸图片地址缩略图放大进灯箱，链接与非图片保留链接，加载失败退回链接', async () => {

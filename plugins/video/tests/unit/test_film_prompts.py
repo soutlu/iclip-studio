@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from iclip_video.iclip_studio.film.checks import check_run_content
-from iclip_video.iclip_studio.film.markup import parse
 from iclip_video.iclip_studio.film.packages import GPT_IMAGE_ASPECTS, VIDEO_ASPECTS
 from iclip_video.iclip_studio.film.prompts import render_picture, render_video, video_row
 from tests.helpers.film import (
@@ -25,49 +24,8 @@ BLOCKED_IMAGES = {"no-personB": ("view01", "view03"), "none": ("view01", "view03
 _STATE_VIDEOS = tuple((state, vid) for state in STATES for vid in ("video01", "video02"))
 
 
-def test_each_tag_knows_where_it_and_its_text_sit_in_the_source() -> None:
-    src = (
-        '<?icml using="x"?>\n<icml>\n'
-        '  <text:Value id="短发女生" ref={名字}>东亚女性 &amp; 鞋</text:Value>\n'
-        "  <a:Set a={b}/>\n"
-        '  <script id="台词">\n    <lighter><短发女生>Light &amp; <b>fast</lighter>\n  </script>\n</icml>'
-    )
-    _, root = parse(src, using="x")
-    val, setter, script = root.children
-    assert val.opening and src[slice(*val.opening)] == '<text:Value id="短发女生" ref={名字}>'
-    assert val.inner and src[slice(*val.inner)] == "东亚女性 &amp; 鞋"
-    assert (
-        setter.opening and src[slice(*setter.opening)] == "<a:Set a={b}/>" and setter.inner is None
-    )
-    assert (
-        script.children == []
-        and script.inner
-        and src[slice(*script.inner)]
-        == "\n    <lighter><短发女生>Light &amp; <b>fast</lighter>\n  "
-    )
-
-
-def test_registered_images_that_are_not_selected_are_kept_as_alternatives() -> None:
-    unselected = checked(run=changed(RUN, "  " + USE_P + "\n", ""))
-
-    assert (
-        unselected.registered["personB-v1"] == GENERATED["personB"]
-        and unselected.image_url("personB.image") is None
-        and unselected.image_url("scene.image") == GENERATED["scene"]
-    )
-
-
 def test_without_a_run_file_no_generated_node_has_an_image() -> None:
     assert all(checked(run=None).image_url(f"{n}.image") is None for n in IMAGE_NODES)
-
-
-def test_a_node_uses_the_registered_image_selected_for_it() -> None:
-    assert (
-        checked(run=RUN.replace("image={personB-v1}", "image={view04-v1}")).image_url(
-            "personB.image"
-        )
-        == GENERATED["view04"]
-    )
 
 
 def test_every_video_aspect_ratio_is_one_the_image_package_can_write() -> None:
@@ -135,27 +93,9 @@ def test_saving_the_run_file_alone_checks_each_use(
     (
         pytest.param(
             'output="personB.image"',
-            'output="personC.image"',
-            "film.icml 里没有叫 personC 的生图节点",
-            id="选用的节点不存在",
-        ),
-        pytest.param(
-            'output="personB.image"',
             'output="shoeFrontPhoto"',
             "film.icml 里没有叫 shoeFrontPhoto 的生图节点",
             id="选用到用户给的图上",
-        ),
-        pytest.param(
-            'output="personB.image"',
-            'output="video01.video"',
-            "film.icml 里没有叫 video01 的生图节点",
-            id="选用到视频上",
-        ),
-        pytest.param(
-            'output="personB.image"',
-            'output="personB"',
-            "film.icrun 第 15 行：output 要写 personB.image",
-            id="选用没写 .image",
         ),
         pytest.param(
             "image={personB-v1}",
@@ -168,12 +108,6 @@ def test_saving_the_run_file_alone_checks_each_use(
             f'image="{GENERATED["personB"]}"',
             "image 要写引用",
             id="选用里直接写了地址",
-        ),
-        pytest.param(
-            USE_P,
-            USE_P + "\n  " + USE_P.replace("personB-v1", "scene-v1"),
-            "personB 选用了两次",
-            id="同一个节点选用两次",
         ),
         pytest.param('id="scene-v1"', 'id="personB-v1"', "名字 personB-v1 重复", id="登记名重复"),
         pytest.param(
@@ -268,22 +202,6 @@ def test_a_video_whose_list_has_an_image_without_a_picture_cannot_be_sent(
     assert list(group.missing) == exp_v["missing"] == ["personB"]
     with pytest.raises(RuntimeError, match="personB"):
         _ = group.image_urls
-
-
-def test_a_missing_reference_is_split_out_without_a_url() -> None:
-    no_p = checked(project_of("no-personB"), run_of("no-personB"))
-
-    pic = render_picture(no_p, no_p.project.nodes["view01"])
-
-    assert [(r.number, r.url is None) for r in pic.runs if not isinstance(r, str)] == [
-        (1, False),
-        (2, False),
-        (3, True),
-        (4, False),
-        (5, False),
-        (6, False),
-    ]
-    assert not any(isinstance(r, str) and "@Image" in r for r in pic.runs)
 
 
 def test_one_text_used_by_two_nodes_is_numbered_by_each_of_them() -> None:

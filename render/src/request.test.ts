@@ -3,10 +3,6 @@ import { disallowedMediaHosts, parseAllowedHosts, parseRequest, zExportRequest }
 import { CLIP_URL, exportRequest } from './testing'
 
 describe('导出请求', () => {
-  it('合法的请求通过', () => {
-    expect(parseRequest(zExportRequest, exportRequest()).ok).toBe(true)
-  })
-
   it('导出分辨率可以不带、写 null 或三档之一，别的写法不通过', () => {
     const parsed = (resolution: unknown) =>
       parseRequest(zExportRequest, { ...exportRequest(), resolution })

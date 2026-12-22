@@ -61,7 +61,7 @@ export interface ArtifactCreate {
 
 /**
  * 产物类型登记项。`match` 定义匹配规则：
- * - `{ path }` / `{ pattern }`：每个命中路径的文件对应一件产物，ID 为 `file:<path>`；
+ * - `{ path }`：工作区存在该路径的文件时生成一件产物，ID 为 `file:<path>`；
  * - `{ anyPath }`：工作区存在列表中任一文件时生成一件产物，ID 为 `type`；配置 `dir` 后，该目录下的其余文件也归属此产物
  *   （文件页展示「打开 X」直达按钮），但仅 `anyPath` 中的文件决定产物是否存在；
  * - `{ workspace: true }`：工作区非空时生成一件产物，ID 为 `workspace`；
@@ -75,7 +75,6 @@ export interface ArtifactEntry {
   type: string
   match:
     | { path: string }
-    | { pattern: string }
     | { anyPath: readonly string[]; dir?: string }
     | { displayKind: string }
     | { workspace: true }

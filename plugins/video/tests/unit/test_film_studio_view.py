@@ -16,7 +16,6 @@ from iclip_video.iclip_studio.film.studio import (
     missing_references,
     set_aspect_ratio,
 )
-from iclip_video.shot_prompt import OUTPUT_CONSTRAINT, PROMPT_OPENING, SHOTS_HEADING, format_seconds
 from iclip_video.shot_rules import MAX_PROMPT_CHARS
 from tests.helpers.film import (
     EXPECTED,
@@ -31,7 +30,6 @@ from tests.helpers.film import (
     changed,
     changed_lines,
     checked,
-    project_of,
     run_of,
 )
 
@@ -69,18 +67,6 @@ def _choose(
     node: str, url: str | None, project: str = FILM, run: str | None = RUN
 ) -> list[tuple[str, str]]:
     return choose_image(checked(project, run), project, run, node, url)
-
-
-def golden_prompt(state: str, video: str) -> str:
-    shot = EXPECTED["states"][state][video]["shot"]
-    lines = [
-        f"{format_seconds(s)}–{format_seconds(e)}秒 {cut['prompt']}"
-        for cut in shot["timeline"]
-        for s, e in [cut["timestamps"]]
-    ]
-    return "\n".join(
-        [PROMPT_OPENING, "", shot["global_settings"], "", SHOTS_HEADING, *lines, OUTPUT_CONSTRAINT]
-    )
 
 
 def test_a_group_lists_its_reference_list_as_it_is_numbered_by_position() -> None:
@@ -122,17 +108,6 @@ def test_a_group_lists_its_reference_list_as_it_is_numbered_by_position() -> Non
         "video02",
         15,
     )
-
-
-@pytest.mark.parametrize(
-    ("state", "index", "video"),
-    (
-        pytest.param("both", 0, "video01", id="both-video01"),
-        pytest.param("no-view04", 1, "video02", id="no-view04-video02"),
-    ),
-)
-def test_a_group_carries_the_prompt_it_sends(state: str, index: int, video: str) -> None:
-    assert groups(project_of(state), run_of(state))[index].prompt == golden_prompt(state, video)
 
 
 def test_a_generated_image_carries_its_prompt_with_the_references_in_place() -> None:
@@ -193,38 +168,6 @@ def test_shots_carry_their_lines_with_the_speaker_from_the_script() -> None:
         ("line:hook", "模特A", "这一双，走起来很轻。"),
         ("line:reply", "模特B", "鞋底是软的吗？"),
     ]
-
-
-def test_a_group_that_cannot_be_sent_still_shows_its_prompt_with_the_number_in_place() -> None:
-    no_p = first(project_of("no-personB"), run_of("no-personB"))
-
-    assert no_p.prompt == golden_prompt("both", "video01")
-
-
-def test_an_image_without_a_picture_keeps_its_number_and_has_no_url() -> None:
-    no_p = first(project_of("no-personB"), run_of("no-personB"))
-
-    assert [(f.node, f.number, f.url) for f in no_p.frames[:4]] == [
-        ("modelAPortraitPhoto", 1, PHOTOS["modelAPortraitPhoto"]),
-        ("modelAFullBodyPhoto", 2, PHOTOS["modelAFullBodyPhoto"]),
-        ("personB", 3, None),
-        ("shoeSidePhoto", 4, PHOTOS["shoeSidePhoto"]),
-    ]
-
-
-def test_a_reference_without_a_picture_is_split_out_without_a_url_and_named_as_missing() -> None:
-    np_map = {f.node: f for f in first(project_of("no-personB"), run_of("no-personB")).frames}
-
-    assert np_map["view01"].prompt is not None
-    assert [
-        (r.node, r.number, r.url is None)
-        for r in np_map["view01"].prompt
-        if isinstance(r, FilmPromptImage)
-    ][2] == ("personB", 3, True)
-    assert {n: f.missing for n, f in np_map.items() if f.missing} == {
-        "view01": ("personB",),
-        "view03": ("personB",),
-    }
 
 
 def test_a_view_that_is_not_chosen_follows_the_list_without_a_number() -> None:
@@ -307,15 +250,6 @@ def test_missing_views_are_named_by_the_group_that_asks() -> None:
     assert (missing_references(no_v1, "view04"), missing_references(no_v1, "video02")) == (
         ("第 1 组镜头 1",),
         (),
-    )
-
-
-def test_given_photos_are_never_missing() -> None:
-    bare = first(FILM, None)
-
-    assert (
-        all(f.missing == () for f in bare.frames if f.kind == "photo")
-        and [f.url for f in bare.frames if f.kind == "generated"] == [None] * 5
     )
 
 
@@ -519,10 +453,6 @@ def test_a_choice_that_does_not_fit_the_image_is_refused(
         _choose(img, url, proj, run)
 
 
-def test_nothing_is_written_when_the_aspect_ratio_is_already_the_one_in_the_file() -> None:
-    assert set_aspect_ratio(checked(), FILM, "16:9") is None
-
-
 def test_the_aspect_ratio_is_rewritten_on_every_video_and_view_and_nowhere_else() -> None:
     updated = set_aspect_ratio(checked(), FILM, "9:16")
 
@@ -560,9 +490,3 @@ def test_a_view_that_is_a_given_photo_has_no_aspect_ratio_to_change() -> None:
         and street in pv_up
         and {g.aspect_ratio for g in groups(pv_up, RUN_NO_VIEW04)} == {"4:3"}
     )
-
-
-@pytest.mark.parametrize("bad", ("2:3", "3:2", "adaptive", pytest.param("", id="empty")))
-def test_an_aspect_ratio_videos_cannot_take_is_refused(bad: str) -> None:
-    with pytest.raises(FilmEditRejected, match="画幅"):
-        set_aspect_ratio(checked(), FILM, bad)

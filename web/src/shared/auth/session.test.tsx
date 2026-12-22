@@ -14,7 +14,7 @@ import { server } from '@/testing/mocks/server'
 import { renderWithTooltip } from '@/testing/render'
 import { stubSidebarViewport } from '@/testing/scroll-viewport'
 import { FakeSocket, SERVER_HELLO } from '@/testing/ws'
-import { probeSsoLoginEnabled, refreshSessionUser } from './session'
+import { refreshSessionUser } from './session'
 
 const accA = { ...mockAuthUser, displayName: '账号甲', username: 'account-a' }
 const accB = {
@@ -75,7 +75,7 @@ const serveAccounts = () => {
 
 afterEach(() => queryClient.clear())
 
-describe('session 身份切换缓存隔离与 SSO 探测', () => {
+describe('session 身份切换缓存隔离', () => {
   beforeEach(stubSidebarViewport)
 
   it('退出失败保留原态；切号中止在途请求且迟到不覆盖，被动复核清缓存并重置合集', async () => {
@@ -134,15 +134,5 @@ describe('session 身份切换缓存隔离与 SSO 探测', () => {
     expect(await screen.findByRole('link', { name: '账号甲的对话' })).toBeVisible()
     expect(screen.queryByRole('link', { name: '账号乙的对话' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '关联合集：未关联合集' })).toBeVisible()
-
-    server.use(http.get('*/api/auth/sso/authorize', () => new HttpResponse(null, { status: 404 })))
-    await expect(probeSsoLoginEnabled()).resolves.toBe(false)
-    for (const [resp, status] of [
-      [() => new HttpResponse(null, { status: 500 }), 500],
-      [() => HttpResponse.error(), 0],
-    ] as const) {
-      server.use(http.get('*/api/auth/sso/authorize', resp))
-      await expect(probeSsoLoginEnabled()).rejects.toMatchObject({ name: 'ApiError', status })
-    }
   })
 })

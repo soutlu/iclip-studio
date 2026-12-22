@@ -2,7 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { expect } from 'vitest'
-import type { AudioDub, FilmClip } from '@/features/storyboard/final-cut/composition/film'
 import type { GenerationJob } from '@/features/storyboard/storyboard.api'
 import { video } from './final-cut'
 import {
@@ -22,7 +21,7 @@ import { makeGenerationJob } from './generation-job'
 import { server } from './mocks/server'
 import { putMockWorkspaceFile } from './mocks/workspace'
 
-export const EN_FILE = 'final-cut/locales/en.json'
+const EN_FILE = 'final-cut/locales/en.json'
 export const DUB_URL = (source: string) => `https://media.test/dub-${source}.m4a`
 export const SPEECH_URL = 'https://media.test/speech.m4a'
 
@@ -37,19 +36,6 @@ export const ORIGINAL_A = {
 export const ORIGINAL_B = { kind: 'original', spans: [{ startMs: 900, endMs: 1_900 }] }
 
 type DubbingUser = ReturnType<typeof userEvent.setup>
-
-export const legacyDub = (
-  locale: string | null,
-  caption: string,
-  voice: string | null = null,
-): AudioDub => ({
-  locale,
-  caption,
-  trimmed: false,
-  text: null,
-  voice,
-  speed: 1,
-})
 
 export const languages = () => within(toolbar()).getByRole('radiogroup', { name: '语言' })
 export const panel = () => screen.getByRole('tabpanel', { name: /^字幕/ })
@@ -187,7 +173,6 @@ export const openDubbing = async (
     cap_c3: 'C three',
     cap_e5: 'E five',
   },
-  { dubs = [], modes }: { dubs?: FilmClip[]; modes?: string } = {},
 ) => {
   await putFilm(
     [
@@ -201,7 +186,6 @@ export const openDubbing = async (
         mediaStart: 500,
         playbackRate: 2,
       }),
-      ...dubs,
     ],
     [
       sceneLine('a1', 0, 1_000, 'clip-1'),
@@ -210,7 +194,6 @@ export const openDubbing = async (
       sceneLine('c3', 4_200, 500, 'clip-3'),
       sceneLine('e5', 6_000, 500),
     ],
-    modes,
   )
   putMockWorkspaceFile(CONVERSATION, EN_FILE, JSON.stringify(english))
   const user = userEvent.setup()

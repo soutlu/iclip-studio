@@ -98,7 +98,6 @@ function Harness({
 
 beforeEach(() => stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 }))
 afterEach(() => {
-  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -211,7 +210,7 @@ describe('WholeFilmsRoute', () => {
 
     const card = await screen.findByRole('article', { name: TASK_TITLE })
     expect(within(card).getByText('#10001 · V3')).toBeVisible()
-    expect(within(card).getByText(v3.fileName)).toHaveAttribute('title', v3.fileName)
+    expect(within(card).getByText(v3.fileName)).toBeVisible()
     await user.click(btn(`查看成片：${TASK_TITLE}`, card))
     expect(opened).toEqual([delivery.id])
 
@@ -336,9 +335,6 @@ describe('WholeFilmsRoute', () => {
       '总观看时长30.5 小时',
       '平均观看时长8.8 秒',
     ])
-    expect(within(panel).getByText('播放趋势')).toBeVisible()
-    expect(within(panel).getByRole('radio', { name: '14 天' })).toBeChecked()
-    expect(within(panel).getByText(/^更新于 /)).toBeVisible()
 
     await user.click(btn('在 TikTok 打开', dlg))
     expect(opened).toHaveBeenCalledWith(

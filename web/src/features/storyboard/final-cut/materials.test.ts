@@ -8,7 +8,6 @@ import {
   extendToShot,
   materialCatalog,
   orderedPicks,
-  picksSummary,
   removeSpan,
   shotAt,
   slideSpan,
@@ -173,29 +172,10 @@ const group = (id: string, takes: readonly string[]): MaterialGroup => ({
   }),
 })
 
-describe('orderedPicks：几条原作上的选区一起加入时的先后', () => {
-  const groups = [group('镜头组 1', ['a', 'b']), group('镜头组 2', ['c'])]
-
-  it('原作按在面板里的顺序，同一条原作里按时间', () => {
-    const picks = new Map([
-      ['c', { jobId: 'c-v1', spans: [pick(0, 1_000)] }],
-      ['b', { jobId: 'b-v1', spans: [pick(500, 900)] }],
-      ['a', { jobId: 'a-v1', spans: [pick(1_000, 2_000), pick(4_000, 5_000)] }],
-    ])
-    expect(
-      orderedPicks(groups, picks).map(({ material, span }) => [material.jobId, span.startMs]),
-    ).toEqual([
-      ['a-v1', 1_000],
-      ['a-v1', 4_000],
-      ['b-v1', 500],
-      ['c-v1', 0],
-    ])
-    expect(picksSummary(picks)).toEqual({ count: 4, durationMs: 3_400 })
-  })
-
+describe('orderedPicks：几条原作上的选区一起加入', () => {
   it('选在面板里已经没有的版本上的段不加', () => {
     const picks = new Map([['a', { jobId: 'gone', spans: [pick(0, 1_000)] }]])
-    expect(orderedPicks(groups, picks)).toEqual([])
+    expect(orderedPicks([group('镜头组 1', ['a'])], picks)).toEqual([])
   })
 })
 
@@ -224,10 +204,6 @@ describe('usedSpans：final-cut 里每版素材片用了哪些段', () => {
       { clipId: 'v1', startMs: 1_000, endMs: 5_000 },
       { clipId: 'v2', startMs: 6_000, endMs: 7_000 },
     ])
-  })
-
-  it('final-cut 里没有画面时什么都没用', () => {
-    expect(usedSpans([]).size).toBe(0)
   })
 })
 

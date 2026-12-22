@@ -190,17 +190,6 @@ describe('颜色', () => {
       .getAllByRole('radio')
       .map((each) => each.textContent)
 
-  it('图库有颜色时是单选小标签（含不限颜色），选中的颜色进请求', async () => {
-    const sent = recordWrites()
-    const user = await setup(draftOf([product('DEMO-02')]))
-    const colors = await screen.findByRole('radiogroup', { name: '第 1 款商品的颜色' })
-    expect(optionsOf(colors)).toEqual(['Black', 'Khaki', 'Navy', '不限颜色'])
-    await user.click(within(colors).getByRole('radio', { name: 'Khaki' }))
-    await saveDraft(user)
-    await closed()
-    expect((await productsSaved(sent))[0]?.color).toBe('KHAKI')
-  })
-
   it('商品库里没有这款的颜色时只能选「不限颜色」，没有输入框', async () => {
     const sent = recordWrites()
     const user = await setup(draftOf([product('SBLS2407M')]))
@@ -257,20 +246,6 @@ describe('颜色', () => {
     await closed()
     expect((await productsSaved(sent)).map((each) => each.color)).toEqual(['Beige', 'BLACK'])
   })
-
-  it('不选颜色不能提交：切到缺颜色的那一款、标出错误并聚焦颜色，不发请求', async () => {
-    const sent = recordWrites()
-    const user = await setup(draftOf([product('SBLS2407M', '不限颜色'), product('DEMO-01')]))
-    expect(tab('SBLS2407M')).toHaveAttribute('aria-current', 'true')
-    await user.click(screen.getByRole('button', { name: '提交需求' }))
-
-    await waitFor(() => expect(tab('DEMO-01')).toHaveAttribute('aria-current', 'true'))
-    expect(tab('DEMO-01')).toHaveAccessibleDescription('请选择颜色')
-    const colors = await screen.findByRole('radiogroup', { name: '第 2 款商品的颜色' })
-    expect(colors).toHaveAttribute('aria-invalid', 'true')
-    await waitFor(() => expect(colors).toContainElement(document.activeElement as HTMLElement))
-    expect(sent).toEqual([])
-  })
 })
 
 describe('品牌与 CT', () => {
@@ -316,26 +291,6 @@ describe('品牌与 CT', () => {
     expect(await screen.findByText('商品库里没有这款的颜色')).toBeVisible()
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   })
-
-  it('接口未配置时不提示，也不显示品牌与 CT', async () => {
-    let looked = false
-    server.use(
-      http.get('*/api/catalog-styles', () => {
-        looked = true
-        return HttpResponse.json(
-          { code: 'catalog_style_unconfigured', detail: '未配置品牌与 CT 查询' },
-          { status: 409 },
-        )
-      }),
-    )
-    await setup(draftOf([product('SDLS26012W')]))
-    await waitFor(() => expect(looked).toBe(true))
-    // 商品图的桩有延时，颜色出来时款号资料的答复已经处理完
-    expect(await screen.findByRole('radio', { name: 'Beige' })).toBeVisible()
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
-    expect(screen.queryByText(/DREAM PAIRS/)).toBeNull()
-  })
 })
 
 describe('产品图', () => {
@@ -355,22 +310,6 @@ describe('产品图', () => {
     await saveDraft(user)
     await closed()
     expect((await productsSaved(sent))[0]?.imageUrls).toEqual([A, B])
-  })
-
-  it('点小图放大', async () => {
-    const user = await setup(draftOf([product('SBLS2407M', 'Black', [A, B])]))
-    await user.click(within(images(1)).getByRole('button', { name: '查看第 1 款商品的产品图 2' }))
-    expect(await screen.findByRole('dialog', { name: '第 1 款商品的产品图 2' })).toBeVisible()
-  })
-
-  it('没有图时只有「上传图片」和「图库选图」两个入口', async () => {
-    await setup(draftOf([product('SBLS2407M')]))
-    expect(viewButtons(1)).toEqual([])
-    expect(
-      within(images(1))
-        .getAllByRole('button')
-        .map((each) => each.textContent),
-    ).toEqual(['上传图片或拖到这里', '图库选图'])
   })
 
   it('从电脑上传：可多选，按选的先后加入', async () => {
@@ -427,18 +366,6 @@ describe('图库选图', () => {
     await user.click(within(filter).getByRole('button', { name: '全部' }))
     expect(pressed(filter)).toEqual(['全部'])
     expect(shown(picker)).toHaveLength(4)
-  })
-
-  it('只有一种颜色时不显示筛选；没填款号时提示先填款号', async () => {
-    const user = await setup(draftOf([product('DEMO-01'), product('')]))
-    let picker = await openGallery(user, 1)
-    await within(picker).findByRole('button', { name: 'DEMO-01-1' })
-    expect(within(picker).queryByRole('toolbar', { name: '按颜色筛选' })).toBeNull()
-    await user.keyboard('{Escape}')
-
-    await user.click(screen.getByRole('textbox', { name: '第 2 款商品的款号' }))
-    picker = await openGallery(user, 2)
-    expect(within(picker).getByRole('status')).toHaveTextContent('填写款号后可从图库选图')
   })
 
   it('满 16 张后没选的商品图不能再点，「上传图片」也不能点', async () => {

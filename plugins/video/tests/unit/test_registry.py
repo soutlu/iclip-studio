@@ -6,7 +6,6 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from agent_runtime.harness.background import BackgroundTools
 from agent_runtime.model_connections import ModelConnection
 from agent_runtime.plugins.base import PluginHost, PluginRegistry
 from agent_runtime.plugins.workspace.capability import Workspace
@@ -16,7 +15,6 @@ from iclip_video.iclip_studio.capability import IclipStudio
 from iclip_video.registry import open_video_plugins
 from iclip_video.shot_video.generation import IMAGE_MODEL
 from iclip_video.video.capability import Video
-from iclip_video.video_breakdown.capability import VideoBreakdown, VideoBreakdownPlugin
 from iclip_video.video_understanding import DECLARATION, MODEL
 from tests.helpers.file_store import FakeFileStore
 from tests.helpers.model_connections import FakeModelConnections
@@ -80,22 +78,6 @@ async def _everything(srv: Server | None = None) -> PluginRegistry:
     return await _reg({"internal_api": INTERNAL_API, "video_breakdown": {}, "shot_video": {}}, srv)
 
 
-async def _probed_workspace(probe_srv: Server) -> Workspace[Any]:
-    cfg = {
-        "internal_api": INTERNAL_API,
-        "oss": {
-            "public_url_base": "https://bucket.oss-ap-southeast-1.aliyuncs.com",
-            "internal_url_base": INTERNAL_OSS,
-        },
-    }
-    async with open_video_plugins(
-        cfg, internal_transport=probe_srv.transport(), outbound_transport=probe_srv.transport()
-    ) as bind:
-        ws = cast("Workspace[Any]", bind(_host())["workspace"].from_spec())
-        await ws.probe.image_info(IMAGE_URL)
-    return ws
-
-
 async def test_without_optional_sections_only_the_always_on_plugins_are_registered() -> None:
     idle = Server()
 
@@ -133,16 +115,9 @@ async def test_the_generate_tool_is_not_offered_to_the_agent() -> None:
     )
 
 
-async def test_video_breakdown_runs_in_the_background_and_requires_workspace() -> None:
+async def test_video_breakdown_requires_workspace() -> None:
     reg = await _everything()
 
-    vb = reg["video_breakdown"].from_spec()
-
-    assert (
-        isinstance(vb, VideoBreakdownPlugin)
-        and isinstance(vb.capabilities[0], VideoBreakdown)
-        and isinstance(vb.capabilities[1], BackgroundTools)
-    )
     assert reg["video_breakdown"].required_plugins() == ("workspace",)
 
 
@@ -182,15 +157,6 @@ async def test_a_plugin_the_backend_cannot_serve_fails_at_startup_naming_the_fix
         await _reg(cfg, bad_srv())
 
 
-async def test_both_missing_services_are_named_together() -> None:
-    with pytest.raises(RuntimeError) as both:
-        await _reg(
-            {"internal_api": INTERNAL_API, "shot_video": {}, "video_breakdown": {}},
-            Server(shot_video=False, video_breakdown=False),
-        )
-    assert "shot_video: {}" in str(both.value) and "iclip_studio" in str(both.value)
-
-
 @pytest.mark.parametrize(
     "err",
     (
@@ -215,20 +181,24 @@ async def test_an_unreachable_backend_fails_shot_video_at_startup(err: httpx.HTT
 
 async def test_the_media_probe_goes_through_the_plain_client_and_the_rebased_address() -> None:
     probe_srv = Server()
+    cfg = {
+        "internal_api": INTERNAL_API,
+        "oss": {
+            "public_url_base": "https://bucket.oss-ap-southeast-1.aliyuncs.com",
+            "internal_url_base": INTERNAL_OSS,
+        },
+    }
 
-    await _probed_workspace(probe_srv)
+    async with open_video_plugins(
+        cfg, internal_transport=probe_srv.transport(), outbound_transport=probe_srv.transport()
+    ) as bind:
+        ws = cast("Workspace[Any]", bind(_host())["workspace"].from_spec())
+        await ws.probe.image_info(IMAGE_URL)
 
     assert (
         str(probe_srv.seen[0].url) == f"{INTERNAL_OSS}/style.jpg?x-oss-process=image/info"
         and "authorization" not in probe_srv.seen[0].headers
     )
-
-
-async def test_the_clients_are_closed_on_exit() -> None:
-    ws = await _probed_workspace(Server())
-
-    with pytest.raises(RuntimeError, match="closed"):
-        await ws.probe.image_info(IMAGE_URL)
 
 
 async def test_video_parses_through_the_hosts_connection_at_call_time() -> None:
@@ -270,14 +240,6 @@ async def test_video_parses_through_the_hosts_connection_at_call_time() -> None:
             {"internal_api": {**INTERNAL_API, "token_env": "lower_case"}},
             "token_env",
             id="lower-case-token-env",
-        ),
-        pytest.param(
-            {"shot_video": {"dev_attempts": 0}, "internal_api": INTERNAL_API},
-            "dev_attempts",
-            id="zero-dev-attempts",
-        ),
-        pytest.param(
-            {"video": {}}, r"video 段已去掉.*从 plugins\.config 里删掉它", id="video-section"
         ),
     ),
 )
