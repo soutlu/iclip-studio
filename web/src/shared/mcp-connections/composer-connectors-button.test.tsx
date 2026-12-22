@@ -173,6 +173,8 @@ describe('ComposerConnectorsButton', () => {
     expect(open).toHaveBeenCalledTimes(before + 1)
     await waitFor(() => expect(windows.at(-1)?.close).toHaveBeenCalledTimes(1))
     toast.dismiss()
+    // sonner 退场的 200ms 定时器卸载时不清，留到环境拆掉后才触发会报 window is not defined
+    await waitFor(() => expect(screen.queryAllByText(/^PickFu /)).toEqual([]))
     v1.unmount()
 
     let authCalls = 0

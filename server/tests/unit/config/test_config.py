@@ -13,7 +13,6 @@ from tests.unit.config.fixtures import (
     ENHANCE,
     MEDIA,
     MEDIA_ON,
-    MOVED_TO_CONFIG,
     MUSIC,
     OBJECT_STORE,
     OBJECT_STORE_KEYS,
@@ -498,28 +497,3 @@ def test_subtitles_music_and_speech_each_turn_on_with_their_section(
     assert media is not None
     d = media.default_model_group
     assert (d.subtitle_api_key, d.music_api_key, d.speech_api_key) == exp
-
-
-@pytest.mark.parametrize("blank", [pytest.param("", id="empty"), pytest.param("  ", id="blank")])
-def test_an_empty_moved_variable_is_ignored(
-    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch, blank: str
-) -> None:
-    core_env(monkeypatch)
-    for name in MOVED_TO_CONFIG:
-        monkeypatch.setenv(name, blank)
-    assert resolve_settings(cfg).runtime_service.url == "http://runtime:7790"
-
-
-def test_every_variable_moved_into_the_config_file_is_listed_at_once(
-    cfg: RuntimeConfig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    core_env(monkeypatch)
-    for name in MOVED_TO_CONFIG:
-        monkeypatch.setenv(name, "https://left-over.example.test")
-    with pytest.raises(RuntimeError) as moved:
-        resolve_settings(cfg)
-    lines = str(moved.value).splitlines()
-    assert len(lines) == len(MOVED_TO_CONFIG) and all(
-        name in line and path in line
-        for line, (name, path) in zip(lines, MOVED_TO_CONFIG.items(), strict=True)
-    )

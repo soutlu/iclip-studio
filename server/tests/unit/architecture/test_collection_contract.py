@@ -13,7 +13,6 @@ FAKE_REPO_CLASS = re.compile(r".*Repo(sitory)?$")
 IN_MEMORY_REPOSITORY_HINT = "新的数据读写行为写在 tests/integration_no_llm/、连测试用的 Postgres；不得新增内存版或手写假仓库"
 
 MAX_EFFECTIVE_LINES = 800
-OVERSIZED_FILES: dict[str, int] = {}
 
 
 def _python_files() -> list[Path]:
@@ -122,22 +121,10 @@ def test_no_in_memory_or_fake_repositories() -> None:
 def test_test_files_within_line_limit() -> None:
     over: list[str] = []
     for path in _python_files():
-        limit = OVERSIZED_FILES.get(_rel(path), MAX_EFFECTIVE_LINES)
         count = _effective_lines(path)
-        if count > limit:
-            over.append(f"{_rel(path)}: {count} 行，上限 {limit}")
+        if count > MAX_EFFECTIVE_LINES:
+            over.append(f"{_rel(path)}: {count} 行，上限 {MAX_EFFECTIVE_LINES}")
     assert not over, (
         "测试文件有效行超过上限（空行与 # 注释不计），按行为拆成小文件或清理失效旧测试；"
-        "勿新增白名单或调高数字:\n" + "\n".join(over)
-    )
-
-
-def test_oversized_registry_is_current() -> None:
-    stale = sorted(
-        rel
-        for rel in OVERSIZED_FILES
-        if not (TESTS / rel).exists() or _effective_lines(TESTS / rel) <= MAX_EFFECTIVE_LINES
-    )
-    assert not stale, (
-        f"{stale} 已删除或降到 {MAX_EFFECTIVE_LINES} 行以内，把它们从 OVERSIZED_FILES 删掉"
+        "勿调高上限:\n" + "\n".join(over)
     )

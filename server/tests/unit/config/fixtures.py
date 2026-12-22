@@ -6,27 +6,7 @@ import pytest
 
 DB_URL = "postgresql+asyncpg://x"
 
-MOVED_TO_CONFIG = {
-    "SSO_BASE_URL": "sso.base_url",
-    "SSO_REDIRECT_URL": "sso.redirect_url",
-    "PMS_BASE_URL": "sso.pms_base_url",
-    "ROOT_EMAIL": "sso.root_email",
-    "SSO_OAUTH_NAME": "sso.oauth_name",
-    "OSS_BUCKET": "object_store.bucket",
-    "OSS_ENDPOINT": "object_store.endpoint",
-    "OSS_PUBLIC_URL_BASE": "object_store.public_url_base",
-    "OSS_INTERNAL_ENDPOINT": "object_store.internal_endpoint",
-    "VIDEO_SUBMIT_URL": "media_generation.video.submit_url",
-    "VIDEO_STATUS_BASE_URL": "media_generation.video.status_base_url",
-    "VIDEO_ENHANCE_SUBMIT_URL": "media_generation.video.enhance.submit_url",
-    "IMAGE_API_BASE": "media_generation.image.api_base",
-    "FINAL_CUT_RENDER_URL": "final_cut.render_url",
-    "FINAL_CUT_PREVIEW_ORIGIN": "final_cut.preview_origin",
-    "RUNTIME_URL": "runtime.url",
-}
-
 MANIFEST = (
-    *MOVED_TO_CONFIG,
     "DATABASE_URL",
     "AUTH_SECRET",
     "VIDEO_API_KEY",

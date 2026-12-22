@@ -191,9 +191,8 @@ seedDemoTasks([
   wangDone,
 ])
 
-if (window.localStorage.getItem('cue.mock.sidebar-large-collection') === 'true') {
-  seedSidebarHistory()
-}
+const sidebarHistoryCount = Number(window.localStorage.getItem('cue.mock.sidebar-history-count'))
+if (sidebarHistoryCount > 0) seedSidebarHistory(sidebarHistoryCount)
 
 persistMockProjects(window.sessionStorage)
 

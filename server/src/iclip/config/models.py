@@ -38,25 +38,6 @@ _DEFAULT_MODEL_GROUP: Final = "default"
 
 PRODUCT_CATALOG_DATABASE_URL_ENV: Final = "PRODUCT_CATALOG_DATABASE_URL"
 
-_MOVED_TO_CONFIG: Final[Mapping[str, str]] = {
-    "SSO_BASE_URL": "sso.base_url",
-    "SSO_REDIRECT_URL": "sso.redirect_url",
-    "PMS_BASE_URL": "sso.pms_base_url",
-    "ROOT_EMAIL": "sso.root_email",
-    "SSO_OAUTH_NAME": "sso.oauth_name",
-    "OSS_BUCKET": "object_store.bucket",
-    "OSS_ENDPOINT": "object_store.endpoint",
-    "OSS_PUBLIC_URL_BASE": "object_store.public_url_base",
-    "OSS_INTERNAL_ENDPOINT": "object_store.internal_endpoint",
-    "VIDEO_SUBMIT_URL": "media_generation.video.submit_url",
-    "VIDEO_STATUS_BASE_URL": "media_generation.video.status_base_url",
-    "VIDEO_ENHANCE_SUBMIT_URL": "media_generation.video.enhance.submit_url",
-    "IMAGE_API_BASE": "media_generation.image.api_base",
-    "FINAL_CUT_RENDER_URL": "final_cut.render_url",
-    "FINAL_CUT_PREVIEW_ORIGIN": "final_cut.preview_origin",
-    "RUNTIME_URL": "runtime.url",
-}
-
 _MOVED_TO_RUNTIME: Final[Mapping[str, str]] = {
     "agent_runs": "agent_runs",
     "conversations": "compaction（原 conversations.compaction）",
@@ -681,16 +662,6 @@ def _env_has_value(env_name: str) -> bool:
     return bool(os.environ.get(env_name, "").strip())
 
 
-def _reject_moved_env() -> None:
-    left = [
-        f"环境变量 {name} 已迁移至 config.yaml 的 {path}，请将其从 .env 中移除"
-        for name, path in _MOVED_TO_CONFIG.items()
-        if _env_has_value(name)
-    ]
-    if left:
-        raise RuntimeError("\n".join(left))
-
-
 def _resolve_sso(section: SsoSection | None) -> ResolvedSso | None:
     if section is None:
         return None
@@ -904,7 +875,6 @@ def _resolve_feishu_feedback() -> ResolvedFeishuFeedback:
 
 
 def resolve_settings(config: RuntimeConfig) -> ResolvedSettings:
-    _reject_moved_env()
     core = _from_env(CoreEnv)
     object_store = _resolve_object_store(config.object_store)
     model_groups = config.model_groups or {}

@@ -39,8 +39,9 @@ const renderTasks = async () => {
   )
 }
 
+// 每次都渲染整页，CI 上超过默认的 1 秒
 const rowOf = (task: MockTask) =>
-  screen.findByRole('button', { name: new RegExp(`^#${task.number} `) })
+  screen.findByRole('button', { name: new RegExp(`^#${task.number} `) }, { timeout: 5000 })
 
 describe.each(COMPUTER_ZONES)('电脑时区 $zone 看需求单', ({ offsetMinutes, zone }) => {
   simulateComputerZone(zone, offsetMinutes)
