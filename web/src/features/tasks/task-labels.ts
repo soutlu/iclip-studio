@@ -73,7 +73,7 @@ export const TASK_SORT_LABELS = {
   due: '期望交付从近到远',
 } satisfies Record<TaskSort, string>
 
-/** 常用投放平台；不在其中的由下单人自己填。 */
+/** 投放平台，常用的在前；不在其中的由下单人自己填。 */
 export const TASK_PLATFORMS = [
   'TikTok',
   'Amazon',
@@ -84,18 +84,18 @@ export const TASK_PLATFORMS = [
   '抖音',
 ] as const
 
-/** 常用目标国家：两位代码 → 中文名；不在其中的由下单人填代码。 */
+/** 目标国家：两位代码 → 中文名，常用的在前；不在其中的由下单人填代码。 */
 export const TASK_COUNTRIES: Readonly<Record<string, string>> = {
   US: '美国',
-  GB: '英国',
-  DE: '德国',
-  CA: '加拿大',
   FR: '法国',
+  DE: '德国',
+  MX: '墨西哥',
+  GB: '英国',
+  CA: '加拿大',
   JP: '日本',
   AU: '澳大利亚',
   IT: '意大利',
   ES: '西班牙',
-  MX: '墨西哥',
   NL: '荷兰',
   CN: '中国',
   BR: '巴西',

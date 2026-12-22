@@ -63,20 +63,6 @@ export function DeliveryThumb({
   )
 }
 
-/** 压在画面正中的圆形播放钮，所在的格子须是相对定位；`className` 给大小。 */
-export function PlayMark({ className }: { className: string }) {
-  return (
-    <span
-      className={cn(
-        'absolute inset-0 m-auto grid place-items-center rounded-full bg-surface-container-lowest/90 text-on-surface',
-        className,
-      )}
-    >
-      <Icon decorative name="play" size="sm" />
-    </span>
-  )
-}
-
 export type DeliveryVideo = NonNullable<TaskDelivery['video']>
 
 /** 能播放的一个视频：交付视频与已转存的参考视频都给得出这两样。 */

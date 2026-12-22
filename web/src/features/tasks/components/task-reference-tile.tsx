@@ -1,6 +1,6 @@
 import { useState, type HTMLAttributes } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import { Icon, type IconName } from '@/shared/icons'
+import { Icon } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
@@ -8,28 +8,13 @@ import { toast } from '@/shared/ui/toast'
 import { PORTRAIT_RATIO, type MediaRatios } from '../media-ratios'
 import { useRetryTaskReference } from '../tasks.api'
 import { MaterialTile } from './material-tile'
-import { DeliveryPlayer, PlayMark } from './task-delivery-videos'
-import { REVEAL } from './task-product-wall'
+import { REVEAL } from './overlay-button'
+import { PlayMark } from './play-mark'
+import { referenceSiteOf } from './reference-site'
+import { DeliveryPlayer } from './task-delivery-videos'
 import type { ReferenceItem, TaskReference } from './use-task-materials'
 
 const POSTER_WIDTH = 400
-
-type Site = { name: string; icon: IconName }
-
-const SITES: readonly (Site & { hosts: readonly string[] })[] = [
-  { hosts: ['tiktok.com', 'douyin.com'], icon: 'platform-tiktok', name: 'TikTok' },
-  { hosts: ['instagram.com'], icon: 'platform-instagram', name: 'Instagram' },
-  { hosts: ['youtube.com', 'youtu.be'], icon: 'platform-youtube', name: 'YouTube' },
-  { hosts: ['facebook.com', 'fb.watch'], icon: 'platform-facebook', name: 'Facebook' },
-]
-
-const siteOf = (url: string): Site => {
-  const host = URL.parse(url)?.hostname.replace(/^www\./, '') ?? ''
-  const known = SITES.find(({ hosts }) =>
-    hosts.some((each) => host === each || host.endsWith(`.${each}`)),
-  )
-  return known ?? { icon: 'link', name: host }
-}
 
 type ReferenceTileProps = {
   item: ReferenceItem
@@ -126,7 +111,7 @@ function ReadyReference({
 
 /** 左下角的原链接入口，悬停或聚焦时出现。 */
 function SourceLink({ name, url }: { name: string; url: string }) {
-  const site = siteOf(url)
+  const site = referenceSiteOf(url)
   return (
     <a
       aria-label={`打开${name}的原链接`}
@@ -159,7 +144,7 @@ function LinkReference({
   canRetry: boolean
 }) {
   const source = reference?.sourceUrl ?? url
-  const site = siteOf(source)
+  const site = referenceSiteOf(source)
   // 刚加上、还没存好的也按转存中显示
   const status = reference?.status ?? 'pending'
   return (

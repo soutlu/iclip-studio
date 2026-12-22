@@ -2,10 +2,8 @@ import { errorMessageOf } from '@/shared/api/client'
 import { uploadMediaFile } from '@/shared/api/media-upload'
 import { mintUuid } from '@/shared/lib/uuid'
 import type { ReferenceForm } from '../task-form'
+import type { ChangeReferences } from './change-references'
 import { readVideoFacts } from './delivery-uploads'
-
-/** 改弹窗里的参考项；按最新的列表改。 */
-export type ChangeReferences = (update: (items: ReferenceForm[]) => ReferenceForm[]) => void
 
 /**
  * 上传参考视频：选进来的每个视频先占一条（带文件名与进度）并立即直传，传完换成存储里的地址，失败记下原因。
@@ -20,8 +18,10 @@ export function uploadReferences(files: readonly File[], change: ChangeReference
       ...items,
       {
         durationMs: null,
+        failure: null,
         key,
         playable: false,
+        source: '',
         upload: { error: null, name: file.name, progress: 0 },
         url: '',
       },
@@ -32,7 +32,7 @@ export function uploadReferences(files: readonly File[], change: ChangeReference
           item.upload === null ? item : { ...item, upload: { ...item.upload, progress } },
         ),
     }).then(
-      ({ url }) => patch((item) => ({ ...item, playable: true, upload: null, url })),
+      ({ url }) => patch((item) => ({ ...item, playable: true, source: url, upload: null, url })),
       (cause: unknown) =>
         patch((item) =>
           item.upload === null

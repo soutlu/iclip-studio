@@ -6,7 +6,6 @@ import type { Task, TaskDraftIn } from './tasks.api'
 export const MAX_PRODUCTS = maxOf(zTaskCreateIn.shape.products)
 export const MAX_PRODUCT_IMAGES = maxOf(zTaskProductIn.shape.imageUrls)
 export const MAX_REFERENCE_URLS = maxOf(zTaskCreateIn.shape.referenceUrls)
-export const MAX_STYLE_NO_CHARS = maxOf(zTaskProductIn.shape.styleNo)
 export const MAX_DESCRIPTION_CHARS = maxOf(zTaskCreateIn.shape.description)
 export const MAX_PLATFORM_CHARS = maxOf(zTaskCreateIn.shape.platform)
 export const MAX_URL_CHARS = maxOf(zTaskCreateIn.shape.referenceUrls.unwrap().element)
@@ -17,30 +16,36 @@ export const DEFAULT_COUNTRY = 'US'
 /** 「不限颜色」就是把这四个字作为颜色存下去。 */
 export const ANY_COLOR = '不限颜色'
 
-export type ProductForm = {
-  /** 只给列表渲染用的稳定标识，不进请求。 */
-  key: string
+/** 一款商品：款号与选中的颜色，保存时每个颜色一行。 */
+export type StyleForm = {
+  /** 已转大写的款号。 */
   styleNo: string
-  color: string
-  imageUrls: string[]
+  /** 选中的颜色，按商品库的先后；还没选时为空。 */
+  colors: readonly string[]
+  /** 各颜色已有的产品图，没选颜色时记在空串下。编辑时不改，保存时原样带回。 */
+  imageUrls: Readonly<Record<string, readonly string[]>>
 }
 
 /**
- * 一条参考项：链接、已转存好的视频，或弹窗里刚选的本地视频。本地视频上传中、上传失败时 `url` 为空，
+ * 一条参考项：链接、已转存好的视频，或窗口里刚选的本地视频。本地视频上传中、上传失败时 `url` 为空，
  * `upload` 记着文件名、进度与失败原因；传完后 `upload` 清空、`url` 是存储里的地址。
  */
 export type ReferenceForm = {
   key: string
   url: string
+  /** 下单人给的原链接，直接上传的视频同 `url`；认网站、显示网址用它。 */
+  source: string
   /** 能直接播放：刚上传好的视频，或后端已转存好的。 */
   playable: boolean
   durationMs: number | null
+  /** 转存失败的原因。 */
+  failure: string | null
   upload: { name: string; progress: number; error: string | null } | null
 }
 
-/** 弹窗里的内容，按输入框原样存；提交请求时由 `taskBodyOf` 整理。 */
+/** 编辑窗口里的内容，按输入框原样存；提交请求时由 `taskBodyOf` 整理。 */
 export type TaskForm = {
-  products: ProductForm[]
+  products: StyleForm[]
   deliveryType: Task['deliveryType']
   productionMethod: Task['productionMethod']
   businessLine: Task['businessLine']
@@ -50,41 +55,115 @@ export type TaskForm = {
   platform: string
   duration: string
   references: ReferenceForm[]
-  /** 「粘贴视频链接」框里还没按回车加入的字；保存时也算一条参考项。 */
-  referenceDraft: string
 }
 
 export type SaveMode = 'draft' | 'submit'
 
+/** 必填的几项和它们的叫法，按窗口里的先后。 */
+const REQUIRED_FIELDS = {
+  products: '款号',
+  colors: '颜色',
+  businessLine: '业务线',
+  deadline: '交付日',
+  description: '需求描述',
+} as const
+
+export type RequiredField = keyof typeof REQUIRED_FIELDS
+
 export type TaskFormErrors = {
-  products: { styleNo?: string; color?: string }[]
-  businessLine?: string
+  /** 还没填的必填项。 */
+  missing: readonly RequiredField[]
+  /** 填了但不能用的原因。 */
   deadline?: string
-  description?: string
   duration?: string
-  referenceDraft?: string
 }
+
+/** 写在底部的一句话：先说还差哪几项，再说填得不对的。 */
+export const taskFormProblem = ({ deadline, duration, missing }: TaskFormErrors): string =>
+  missing.length > 0
+    ? `还差${missing.map((field) => REQUIRED_FIELDS[field]).join('、')}`
+    : (deadline ?? duration ?? '')
 
 export const normalizeStyleNo = (raw: string): string => raw.trim().toUpperCase()
 
 /** 颜色名只差大小写或首尾空格时算同一个颜色（存的是 Beige，商品图库给的是 BEIGE）。 */
 export const sameColor = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-const sameProduct = (a: ProductForm, b: ProductForm) =>
-  normalizeStyleNo(a.styleNo) === normalizeStyleNo(b.styleNo) && sameColor(a.color, b.color)
+/** 把逐个颜色的商品按款号合成一款一条，保持先后。 */
+export const stylesOf = (
+  products: readonly { styleNo: string; color: string; imageUrls: readonly string[] }[],
+): StyleForm[] => {
+  const styles = new Map<string, StyleForm>()
+  for (const { color, imageUrls, styleNo: raw } of products) {
+    const styleNo = normalizeStyleNo(raw)
+    if (styleNo === '') continue
+    const style = styles.get(styleNo) ?? newStyle(styleNo)
+    const known = color === '' || style.colors.some((each) => sameColor(each, color))
+    styles.set(styleNo, {
+      ...style,
+      colors: known ? style.colors : [...style.colors, color],
+      imageUrls: { ...style.imageUrls, [color]: imageUrls },
+    })
+  }
+  return [...styles.values()]
+}
 
-/** 一条已有地址的参考项（链接或已能播放的视频）。 */
+export const newStyle = (styleNo: string, colors: readonly string[] = []): StyleForm => ({
+  colors,
+  imageUrls: {},
+  styleNo,
+})
+
+/** 保存后占几条商品：每个颜色一条，没选颜色的一款也占一条。 */
+export const productCountOf = (styles: readonly StyleForm[]): number =>
+  styles.reduce((count, { colors }) => count + Math.max(1, colors.length), 0)
+
+/** 选中或取消一个颜色；「不限颜色」与具体颜色只留一边。`order` 是商品库里颜色的先后。 */
+export const toggleColor = (
+  style: StyleForm,
+  color: string,
+  order: readonly string[],
+): StyleForm => {
+  const rest = style.colors.filter((each) => !sameColor(each, color))
+  if (rest.length < style.colors.length) return { ...style, colors: rest }
+  const rankOf = (name: string) => {
+    const at = order.findIndex((each) => sameColor(each, name))
+    return at === -1 ? order.length : at
+  }
+  // 取消后又选回来的，仍用原来存的写法，才对得上它的产品图
+  const name = Object.keys(style.imageUrls).find((each) => sameColor(each, color)) ?? color
+  const colors =
+    name === ANY_COLOR
+      ? [ANY_COLOR]
+      : [...rest.filter((each) => each !== ANY_COLOR), name].sort((a, b) => rankOf(a) - rankOf(b))
+  // 没选颜色时就有的图，归第一个选的颜色
+  const { '': loose, ...owned } = style.imageUrls
+  return loose === undefined || style.colors.length > 0
+    ? { ...style, colors }
+    : { ...style, colors, imageUrls: { [name]: loose, ...owned } }
+}
+
+const productsOf = (styles: readonly StyleForm[]) =>
+  styles.flatMap(({ colors, imageUrls, styleNo }) =>
+    (colors.length === 0 ? [''] : colors).map((color) => ({
+      color,
+      imageUrls: [...(imageUrls[color] ?? [])],
+      styleNo,
+    })),
+  )
+
+/** 一条已有地址的参考项；已存在后端的给出它的转存结果，新加的链接不给。 */
 export const referenceOf = (
   url: string,
-  playable = false,
-  durationMs: number | null = null,
-): ReferenceForm => ({ durationMs, key: mintUuid(), playable, upload: null, url })
-
-export const emptyProduct = (): ProductForm => ({
-  color: '',
-  imageUrls: [],
+  stored?: Pick<Task['references'][number], 'durationMs' | 'error' | 'sourceUrl' | 'status'>,
+): ReferenceForm => ({
+  durationMs: stored?.durationMs ?? null,
+  failure: stored?.status === 'failed' ? (stored.error ?? '转存失败') : null,
   key: mintUuid(),
-  styleNo: '',
+  playable: stored?.status === 'ready',
+  source: stored?.sourceUrl ?? url,
+  upload: null,
+  url,
 })
 
 export const emptyTaskForm = (): TaskForm => ({
@@ -96,9 +175,21 @@ export const emptyTaskForm = (): TaskForm => ({
   duration: '',
   platform: '',
   productionMethod: 'ai',
-  products: [emptyProduct()],
-  referenceDraft: '',
+  products: [],
   references: [],
+})
+
+const durationText = (task: Task) =>
+  task.durationSeconds === null ? '' : String(task.durationSeconds)
+
+/** 新建时沿用上一张单的几项；商品、描述、参考视频和交付日每张都不同，不带。 */
+export const presetOf = (last: Task): Partial<TaskForm> => ({
+  businessLine: last.businessLine,
+  country: last.country,
+  deliveryType: last.deliveryType,
+  duration: durationText(last),
+  platform: last.platform ?? '',
+  productionMethod: last.productionMethod,
 })
 
 /** 继续编辑草稿时的初值。 */
@@ -108,30 +199,16 @@ export const taskFormOf = (task: Task): TaskForm => ({
   deadline: task.deadline,
   deliveryType: task.deliveryType,
   description: task.description,
-  duration: task.durationSeconds === null ? '' : String(task.durationSeconds),
+  duration: durationText(task),
   platform: task.platform ?? '',
   productionMethod: task.productionMethod,
-  products: task.products.map((item) => ({
-    color: item.color,
-    imageUrls: [...item.imageUrls],
-    key: mintUuid(),
-    styleNo: item.styleNo,
-  })),
-  referenceDraft: '',
+  products: stylesOf(task.products),
   // 原样传回参考项对外的地址，后端据此认出是哪一条，不会重新转存
-  references: task.references.map((item) =>
-    referenceOf(item.url, item.status === 'ready', item.durationMs),
-  ),
+  references: task.references.map((item) => referenceOf(item.url, item)),
 })
 
 /** 复制为新单的初值：下单字段照抄，期望交付日由下单人重新选。 */
 export const copiedTaskFormOf = (task: Task): TaskForm => ({ ...taskFormOf(task), deadline: null })
-
-/** 已有地址的参考项加上链接框里没按回车的那条，去重。 */
-const referenceUrlsOf = (form: TaskForm) =>
-  [...new Set([...form.references.map((item) => item.url), form.referenceDraft.trim()])].filter(
-    (url) => url !== '',
-  )
 
 export const taskBodyOf = (form: TaskForm): TaskDraftIn => ({
   businessLine: form.businessLine,
@@ -142,12 +219,8 @@ export const taskBodyOf = (form: TaskForm): TaskDraftIn => ({
   durationSeconds: form.duration.trim() === '' ? null : Number(form.duration),
   platform: form.platform.trim() === '' ? null : form.platform.trim(),
   productionMethod: form.productionMethod,
-  products: form.products.map((item) => ({
-    color: item.color.trim(),
-    imageUrls: item.imageUrls,
-    styleNo: normalizeStyleNo(item.styleNo),
-  })),
-  referenceUrls: referenceUrlsOf(form),
+  products: productsOf(form.products),
+  referenceUrls: form.references.map((item) => item.url).filter((url) => url !== ''),
 })
 
 const HTTP_URL_ERROR = '请填写 http 或 https 开头的链接'
@@ -199,30 +272,20 @@ export const validateTaskForm = (
   today: string,
 ): TaskFormErrors | null => {
   const submit = mode === 'submit'
-  const errors: TaskFormErrors = {
-    products: form.products.map((item, index) => {
-      if (normalizeStyleNo(item.styleNo) === '') return { styleNo: '请填写款号' }
-      if (submit && item.color.trim() === '') return { color: '请选择颜色' }
-      const first = form.products.findIndex((other) => sameProduct(other, item))
-      return first < index ? { color: `与第 ${first + 1} 款商品的款号和颜色重复` } : {}
-    }),
+  const lacks: Record<RequiredField, boolean> = {
+    products: form.products.length === 0,
+    colors: submit && form.products.some(({ colors }) => colors.length === 0),
+    businessLine: submit && form.businessLine === null,
+    deadline: submit && form.deadline === null,
+    description: submit && form.description.trim() === '',
   }
-  const referenceDraft = referenceLinkError(form.referenceDraft, form.references)
-  if (referenceDraft !== undefined) errors.referenceDraft = referenceDraft
+  const errors: TaskFormErrors = {
+    missing: (Object.keys(lacks) as RequiredField[]).filter((field) => lacks[field]),
+  }
+  if (submit && form.deadline !== null && form.deadline < today) {
+    errors.deadline = '期望交付日不能早于今天'
+  }
   const duration = durationError(form.duration)
   if (duration !== undefined) errors.duration = duration
-  if (submit && form.businessLine === null) errors.businessLine = '请选择业务线'
-  if (submit && form.description.trim() === '') errors.description = '请填写需求描述'
-  if (submit && form.deadline === null) errors.deadline = '请选择期望交付日期'
-  else if (submit && form.deadline !== null && form.deadline < today) {
-    errors.deadline = '期望交付日期不能早于今天'
-  }
-  const failed =
-    errors.products.some((item) => item.styleNo !== undefined || item.color !== undefined) ||
-    errors.referenceDraft !== undefined ||
-    errors.duration !== undefined ||
-    errors.businessLine !== undefined ||
-    errors.description !== undefined ||
-    errors.deadline !== undefined
-  return failed ? errors : null
+  return taskFormProblem(errors) === '' ? null : errors
 }

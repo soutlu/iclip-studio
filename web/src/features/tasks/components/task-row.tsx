@@ -1,6 +1,6 @@
 import { Fragment, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
-import { Icon, type IconName } from '@/shared/icons'
+import { Icon } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import { compactCount, type Publication } from '@/shared/publications'
@@ -8,6 +8,7 @@ import { Button } from '@/shared/ui/button'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import { UserAvatar } from '@/shared/ui/user-avatar'
+import { platformIconOf } from '../platform-icons'
 import type { TaskQuickAction } from '../task-actions'
 import { momentShortLabel } from '../task-dates'
 import {
@@ -22,8 +23,9 @@ import { taskNameLinesOf } from '../task-name'
 import { taskNameOf, type Task } from '../tasks.api'
 import { useDeliveryDraft, useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
 import { TaskCover } from './task-cover'
-import { DeliveryPlayer, PlayMark, type DeliveryVideo } from './task-delivery-videos'
-import { FileInput } from './task-product-wall'
+import { PlayMark } from './play-mark'
+import { DeliveryPlayer, type DeliveryVideo } from './task-delivery-videos'
+import { FileInput } from './file-input'
 import { TaskStageMark } from './task-stage-mark'
 import { useEscape } from './use-escape'
 import type { RowPick } from './use-task-selection'
@@ -35,15 +37,6 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const DUE_SOON_DAYS = 3
 // 期望交付日已过而单还没交付，提示逾期
 const OPEN_STATUSES: ReadonlySet<Task['status']> = new Set(['submitted', 'producing'])
-
-const PLATFORM_ICONS: Readonly<Record<string, IconName>> = {
-  Amazon: 'platform-amazon',
-  Facebook: 'platform-facebook',
-  Instagram: 'platform-instagram',
-  TikTok: 'platform-tiktok',
-  YouTube: 'platform-youtube',
-  抖音: 'platform-tiktok',
-}
 
 /** 行的无障碍名称里的单名：有标题时是「#编号 标题」，草稿只有「#编号」。 */
 const rowNameOf = (task: Task) =>
@@ -324,7 +317,7 @@ function PlatformMark({ platform }: { platform: string | null }) {
   if (platform === null) return null
   return (
     <span className="shrink-0" title={platform}>
-      <Icon label={platform} name={PLATFORM_ICONS[platform] ?? 'web'} size="md" />
+      <Icon label={platform} name={platformIconOf(platform)} size="md" />
     </span>
   )
 }

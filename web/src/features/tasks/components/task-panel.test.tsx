@@ -399,8 +399,8 @@ describe('面板里跑动作', () => {
     })
     const { user } = await openPanel(draft)
     await user.click(button('编辑'))
-    const dialog = await screen.findByRole('dialog', { name: '编辑草稿' })
-    expect(within(dialog).getByRole('button', { name: /^SDLS26012W，第 1 款商品/ })).toBeVisible()
+    const dialog = await screen.findByRole('dialog', { name: `编辑草稿 #${draft.number}` })
+    expect(within(dialog).getByRole('button', { name: /^SDLS26012W/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue('还在整理参考')
   })
 
@@ -419,14 +419,12 @@ describe('面板里跑动作', () => {
     const { user } = await openPanel(task)
     await user.click(button('更多操作'))
     await user.click(await screen.findByRole('menuitem', { name: '复制为新单' }))
-    const dialog = await screen.findByRole('dialog', { name: '新建需求单' })
-    expect(within(dialog).getByRole('button', { name: /^SBLS2407M，第 1 款商品/ })).toBeVisible()
+    const dialog = await screen.findByRole('dialog', { name: '新建需求' })
+    expect(within(dialog).getByRole('button', { name: /^SBLS2407M/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue(
       '复刻参考片的运镜',
     )
-    expect(within(dialog).getByRole('combobox', { name: '期望交付日期' })).toHaveTextContent(
-      '选择日期',
-    )
+    expect(within(dialog).getByRole('button', { name: '自选日期' })).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: '保存草稿' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(writesOf(sent)).toEqual(['POST /api/tasks'])

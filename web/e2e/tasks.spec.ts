@@ -51,43 +51,35 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
 
   const number = await test.step('测试用户新建并提交需求', async () => {
     await page.getByRole('button', { name: '新建需求' }).click()
-    const editor = page.getByRole('dialog', { name: '新建需求单' })
-    // 款号在胶囊里输入，回车确认
-    await editor.getByRole('textbox', { name: '第 1 款商品的款号' }).fill(STYLE_NO)
-    await editor.getByRole('textbox', { name: '第 1 款商品的款号' }).press('Enter')
+    const editor = page.getByRole('dialog', { name: '新建需求' })
+    await editor.getByRole('textbox', { name: '款号' }).fill(STYLE_NO)
+    await editor.getByRole('textbox', { name: '款号' }).press('Enter')
+    // 选款的位置换成这款的颜色，可多选
+    const colors = editor.getByRole('group', { name: `${STYLE_NO} 的颜色，可多选` })
+    await colors.getByRole('checkbox', { name: 'BEIGE' }).click()
+    await colors.getByRole('checkbox', { name: 'BLACK' }).click()
     await expect(
-      editor.getByRole('button', { name: new RegExp(`^${STYLE_NO}，第 1 款商品`) }),
-    ).toHaveAttribute('aria-current', 'true')
-    await expect(editor.getByText('DREAM PAIRS · DPC')).toBeVisible()
-    await editor
-      .getByRole('radiogroup', { name: '第 1 款商品的颜色' })
-      .getByRole('radio', { name: 'Beige' })
-      .click()
-
-    const images = editor.getByRole('group', { name: '第 1 款商品的产品图' })
-    await images.getByRole('button', { name: '图库选图' }).click()
-    const picker = page.getByRole('dialog', { name: '从图库选第 1 款商品的产品图' })
-    await expect(picker.getByText(STYLE_NO, { exact: true })).toBeVisible()
-    await picker.getByRole('button', { name: `${STYLE_NO}-1` }).click()
-    await expect(images.getByRole('button', { name: '查看第 1 款商品的产品图 1' })).toBeVisible()
-    // 第一张进来后入口挪到右侧一栏，弹层还开着，可以接着选
-    await picker.getByRole('button', { name: `${STYLE_NO}-2` }).click()
-    await expect(images.getByRole('button', { name: '查看第 1 款商品的产品图 2' })).toBeVisible()
-    await expect(picker.getByRole('button', { name: `${STYLE_NO}-2` })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await page.keyboard.press('Escape')
-    await expect(picker).toBeHidden()
-    await expect(editor).toBeVisible()
+      editor
+        .getByRole('group', { name: '商品' })
+        .getByRole('button', { name: `${STYLE_NO} BEIGE、BLACK` }),
+    ).toBeVisible()
 
     await editor
       .getByRole('radiogroup', { name: '业务线' })
       .getByRole('radio', { name: 'MKT' })
       .click()
+    await editor
+      .getByRole('radiogroup', { name: '平台' })
+      .getByRole('radio', { name: 'Amazon' })
+      .click()
+    await editor.getByRole('button', { name: /^更多国家/ }).click()
+    await page
+      .getByRole('dialog', { name: '更多国家' })
+      .getByRole('button', { name: '日本' })
+      .click()
     await editor.getByRole('textbox', { name: '需求描述' }).fill('展示鞋面质感与上脚效果')
-    await editor.getByRole('combobox', { name: '期望交付日期' }).click()
-    const calendar = page.getByRole('dialog', { name: '选择期望交付日期' })
+    await editor.getByRole('button', { name: '自选日期' }).click()
+    const calendar = page.getByRole('dialog', { name: '自选日期' })
     await calendar.getByRole('button', { name: '下个月' }).click()
     await calendar.getByRole('button', { name: /月15日$/ }).click()
     await expect(calendar).toBeHidden()
@@ -97,9 +89,9 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
     await expect(editor).toBeHidden()
 
     await openScope(page, '我提交的')
-    // 标题：提交日_品牌全名_款号_编号_国家（没填平台）
+    // 标题：提交日_品牌全名_款号_平台_编号_国家
     const row = page.getByRole('list', { name: '需求单' }).getByRole('button', {
-      name: new RegExp(`^#(\\d+) \\d{8}_DREAM PAIRS_${STYLE_NO}_\\1_US 待认领$`),
+      name: new RegExp(`^#(\\d+) \\d{8}_DREAM PAIRS_${STYLE_NO}_Amazon_\\1_JP 待认领$`),
     })
     await expect(row).toBeVisible()
     const found = /^#(\d+) /.exec((await row.getAttribute('aria-label')) ?? '')?.[1]
@@ -141,9 +133,17 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
     await expect(stepsOf(page)).toContainText(/认领.*治理者/)
   })
 
-  await test.step('制作人拖动产品图换顺序、加参考视频，改完即存', async () => {
+  await test.step('制作人从图库加产品图、拖动换顺序、加参考视频，改完即存', async () => {
     const images = panelOf(page).getByRole('button', { name: /^查看第 1 款商品的产品图/ })
+    await panelOf(page).getByRole('button', { name: '添加第 1 款商品的产品图' }).click()
+    const picker = page.getByRole('dialog', { name: '添加第 1 款商品的产品图' })
+    await picker.getByRole('button', { name: `${STYLE_NO}-1` }).click()
+    await expect(images).toHaveCount(1)
+    // 弹层还开着，可以接着选
+    await picker.getByRole('button', { name: `${STYLE_NO}-2` }).click()
     await expect(images).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(picker).toBeHidden()
     const srcOf = (index: number) => images.nth(index).locator('img').getAttribute('src')
     const [first, second] = [await srcOf(0), await srcOf(1)]
     await images.nth(1).dragTo(images.nth(0), { targetPosition: { x: 4, y: 20 } })
@@ -290,7 +290,7 @@ test('撤回已认领的单到草稿箱，重新提交后编号不变；制作�
     await expect(stepsOf(page)).not.toContainText('周宁')
 
     await panelOf(page).getByRole('button', { name: '编辑' }).click()
-    const editor = page.getByRole('dialog', { name: '编辑草稿' })
+    const editor = page.getByRole('dialog', { name: `编辑草稿 #${number}` })
     await editor.getByRole('textbox', { name: '需求描述' }).fill('靴款雪地实拍，补一个脚踝特写')
     await editor.getByRole('button', { name: '提交需求' }).click()
     await expect(editor).toBeHidden()

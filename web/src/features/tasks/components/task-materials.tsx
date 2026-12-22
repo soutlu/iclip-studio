@@ -8,7 +8,6 @@ import type { Task } from '../tasks.api'
 import { ProductImageAdder, ReferenceAdder } from './material-adders'
 import { AddTileFace, BusyTile, MaterialTile } from './material-tile'
 import { FieldError } from './task-field-controls'
-import { FallbackCover } from './task-product-wall'
 import { ReferenceTile } from './task-reference-tile'
 import type { MaterialEditing, ReferenceItem, TaskMaterials } from './use-task-materials'
 import { useTileSorting } from './use-tile-sorting'
@@ -320,5 +319,22 @@ function ReferenceGroup({
         />
       )}
     </Group>
+  )
+}
+
+/** 默认封面：低饱和、半透明，左下角小字「默认」。 */
+function FallbackCover({ url }: { url: string }) {
+  return (
+    <span className="relative block size-full">
+      <img
+        alt=""
+        className="size-full object-cover opacity-60 saturate-50"
+        draggable={false}
+        src={imageThumbnailUrl(url, 'resize,m_fill,w_400,h_400/format,webp')}
+      />
+      <span className="absolute bottom-1.5 left-1.5 rounded-xs bg-surface px-1.5 text-caption text-on-surface-muted">
+        默认
+      </span>
+    </span>
   )
 }

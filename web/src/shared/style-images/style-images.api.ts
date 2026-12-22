@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { queryOptions, skipToken, useQuery } from '@tanstack/react-query'
 import type { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import {
@@ -32,8 +32,8 @@ const SIGNED_URL_FRESH_MS = 10 * 60_000
 const imagesSchema = zCatalogImagesOut.transform((payload) => payload.images)
 
 /** 按款号查商品图（款号原样传，由后端去首尾空格）；`styleNo` 为 `null` 时不查。 */
-export const useCatalogImages = (styleNo: string | null) =>
-  useQuery({
+export const catalogImagesQuery = (styleNo: string | null) =>
+  queryOptions({
     gcTime: SIGNED_URL_FRESH_MS,
     queryKey: ['catalog-images', styleNo],
     queryFn:
@@ -46,6 +46,8 @@ export const useCatalogImages = (styleNo: string | null) =>
             }),
     staleTime: SIGNED_URL_FRESH_MS,
   })
+
+export const useCatalogImages = (styleNo: string | null) => useQuery(catalogImagesQuery(styleNo))
 
 /** 把该款号下这张商品图转存进本系统，兑现为本系统地址。 */
 export const importCatalogImage = async (styleNo: string, path: string): Promise<string> =>

@@ -5,7 +5,8 @@ import type { MediaRatios } from '../media-ratios'
 import { momentShortLabel } from '../task-dates'
 import { versionLabel } from '../task-labels'
 import { useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
-import { DeliveryDownload, DeliveryPlayer, PlayMark } from './task-delivery-videos'
+import { PlayMark } from './play-mark'
+import { DeliveryDownload, DeliveryPlayer } from './task-delivery-videos'
 import type { DeliveryStage, DeliveryView } from './use-delivery-stage'
 
 type TaskDeliveryStageProps = {
