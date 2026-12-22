@@ -1,5 +1,6 @@
+import { maxOf } from '@/shared/api/contract-limits'
 import type { FinalCutTextIn, FinalCutTranslationOut } from '@/shared/api/generated/types.gen'
-import { zFinalCutTextIn } from '@/shared/api/generated/zod.gen'
+import { zFinalCutTextIn, zFinalCutTranslationsIn } from '@/shared/api/generated/zod.gen'
 import type { ComponentCatalog } from './composition/catalog'
 import { itemNamed, type FilmClip } from './composition/film'
 import { fieldText, type LocaleBindings } from './composition/locale-text'
@@ -8,17 +9,15 @@ import { phraseWith, translationOf, type LocaleCode, type LocaleValues } from '.
 /** 一条要翻的原文：`id` 是它的变量（字幕的变量、随语言字段的根变量），`text` 是原文。 */
 export type TranslationEntry = FinalCutTextIn
 
-const textLimit = (): number => {
-  const max = zFinalCutTextIn.shape.text.maxLength
-  if (max === null) throw new Error('合同里一条要翻的原文没有字数上限')
-  return max
-}
-
 /**
- * 翻译接口一次请求的上限：条数和合计字数来自合同里 `FinalCutTranslationsIn.entries` 的约束和说明，单条字数
- * 直接读合同。字数按 `length` 算，只会比服务端算的多。
+ * 翻译接口一次请求的上限：条数和单条字数直接读合同，合计字数来自合同里 `FinalCutTranslationsIn.entries`
+ * 的说明。字数按 `length` 算，只会比服务端算的多。
  */
-export const TRANSLATION_LIMITS = { entries: 200, text: textLimit(), total: 4000 }
+export const TRANSLATION_LIMITS = {
+  entries: maxOf(zFinalCutTranslationsIn.shape.entries),
+  text: maxOf(zFinalCutTextIn.shape.text),
+  total: 4000,
+}
 
 export type TranslationLimits = typeof TRANSLATION_LIMITS
 

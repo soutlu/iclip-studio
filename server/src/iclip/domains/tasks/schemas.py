@@ -39,6 +39,7 @@ MAX_URL_CHARS: Final = 2000
 MIN_DURATION_SECONDS: Final = 3
 MAX_DURATION_SECONDS: Final = 50
 DEFAULT_COUNTRY: Final = "US"
+MAX_FEEDBACK_CHARS: Final = 2000
 MAX_FILE_NAME_CHARS: Final = 255
 # 时长列是 integer
 MAX_DURATION_MS: Final = 2**31 - 1
@@ -72,6 +73,13 @@ class CamelModel(BaseModel):
     )
 
 
+HttpUrls = Annotated[
+    list[Annotated[str, Field(json_schema_extra={"maxLength": MAX_URL_CHARS})]],
+    Field(json_schema_extra={"maxItems": MAX_URLS}),
+]
+"""一组地址。上限按去掉首尾空格、去重之后的算，由 ``_http_urls`` 检查；这里只写进合同，供前端读取。"""
+
+
 def _http_urls(urls: list[str]) -> list[str]:
     """去首尾空格、按首次出现去重；只接受 http / https，去重后最多 ``MAX_URLS`` 条。"""
 
@@ -98,9 +106,9 @@ def normalize_style_no(value: str) -> str:
 class TaskProductIn(CamelModel):
     """一款商品。款号去首尾空格并转大写；颜色提交前可以先空着。"""
 
-    style_no: str
+    style_no: Annotated[str, Field(json_schema_extra={"maxLength": MAX_STYLE_NO_CHARS})]
     color: Annotated[str, Field(max_length=MAX_COLOR_CHARS)] = ""
-    image_urls: list[str] = Field(default_factory=list)
+    image_urls: HttpUrls = Field(default_factory=list)
 
     _check_images = field_validator("image_urls")(_http_urls)
     _check_style_no = field_validator("style_no")(normalize_style_no)
@@ -125,7 +133,7 @@ class TaskDraftIn(CamelModel):
     duration_seconds: Annotated[
         int | None, Field(ge=MIN_DURATION_SECONDS, le=MAX_DURATION_SECONDS)
     ] = None
-    reference_urls: list[str] = Field(default_factory=list)
+    reference_urls: HttpUrls = Field(default_factory=list)
 
     _check_references = field_validator("reference_urls")(_http_urls)
 
@@ -259,13 +267,13 @@ class TaskRequestChangesIn(CamelModel):
     版本号。"""
 
     expected_version: int
-    feedback: str
+    feedback: Annotated[str, Field(json_schema_extra={"maxLength": MAX_FEEDBACK_CHARS})]
 
 
 class TaskImagesIn(CamelModel):
     """一款商品的全部产品图，整组替换；可以为空。"""
 
-    image_urls: list[str]
+    image_urls: HttpUrls
 
     _check_images = field_validator("image_urls")(_http_urls)
 
@@ -559,6 +567,7 @@ __all__ = [
     "MAX_DESCRIPTION_CHARS",
     "MAX_DURATION_MS",
     "MAX_DURATION_SECONDS",
+    "MAX_FEEDBACK_CHARS",
     "MAX_PLATFORM_CHARS",
     "MAX_PRODUCTS",
     "MAX_STYLE_NO_CHARS",

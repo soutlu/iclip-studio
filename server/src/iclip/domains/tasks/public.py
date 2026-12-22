@@ -29,6 +29,7 @@ from iclip.domains.tasks.schemas import (
     MAX_COLOR_CHARS,
     MAX_DESCRIPTION_CHARS,
     MAX_DURATION_SECONDS,
+    MAX_FEEDBACK_CHARS,
     MAX_PLATFORM_CHARS,
     MAX_PRODUCTS,
     MAX_STYLE_NO_CHARS,
@@ -40,7 +41,6 @@ from iclip.domains.tasks.schemas import (
 from iclip.domains.tasks.service import (
     ANY_COLOR,
     MAX_BATCH,
-    MAX_FEEDBACK_CHARS,
     AttachVerdict,
     BatchProblem,
     DeliveryUploads,

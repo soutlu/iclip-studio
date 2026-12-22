@@ -1,10 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { maxOf } from '@/shared/api/contract-limits'
 import type { LibraryTagUpdateIn } from '@/shared/api/generated/types.gen'
+import { zLibraryTagCreateIn } from '@/shared/api/generated/zod.gen'
 import { Button } from '@/shared/ui/button'
 import { DialogBody, DialogHeader } from '@/shared/ui/dialog'
 import { Input, Textarea } from '@/shared/ui/field'
 import { Switch } from '@/shared/ui/switch'
 import { isAiDimension, type LibraryTag } from '../library-tags'
+
+const MAX_NAME_CHARS = maxOf(zLibraryTagCreateIn.shape.name)
+const MAX_GUIDE_CHARS = maxOf(zLibraryTagCreateIn.shape.guide)
 
 export function CreateDimensionForm({
   busy,
@@ -35,7 +40,7 @@ export function CreateDimensionForm({
         className="rounded-sm"
         disabled={busy}
         id={fieldId}
-        maxLength={50}
+        maxLength={MAX_NAME_CHARS}
         onChange={(event) => setName(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault()
@@ -120,7 +125,7 @@ export function NameForm({
         aria-label={label}
         className="tag-admin__name-input"
         disabled={busy && !continuous}
-        maxLength={50}
+        maxLength={MAX_NAME_CHARS}
         onChange={(event) => setValue(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) {
@@ -201,7 +206,7 @@ export function RulesEditor({
             <Input
               disabled={busy}
               id={nameId}
-              maxLength={50}
+              maxLength={MAX_NAME_CHARS}
               onChange={(event) => setName(event.currentTarget.value)}
               value={name}
             />
@@ -225,7 +230,7 @@ export function RulesEditor({
             <Textarea
               disabled={busy}
               id={guideId}
-              maxLength={1000}
+              maxLength={MAX_GUIDE_CHARS}
               onChange={(event) => setGuide(event.currentTarget.value)}
               placeholder="说明如何判断，打标时会一并提供给 AI"
               rows={4}

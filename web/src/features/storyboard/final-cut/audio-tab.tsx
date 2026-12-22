@@ -60,13 +60,12 @@ import { TraitFilters } from './trait-filters'
 import type { NewAudio } from './use-film-session'
 import { useTabAudition } from './use-tab-audition'
 import {
+  MAX_MUSIC_PROMPT_CHARS,
   refreshConversationMusic,
   submitMusic,
   useConversationMusic,
   useConversationTaskId,
 } from './final-cut.api'
-
-const MAX_PROMPT_CHARS = 3000
 
 /** final-cut 里用着的那一行：行尾常驻的徽标，也接在整行按钮的名字后面。 */
 const USED_LABEL = '已用'
@@ -685,8 +684,8 @@ export function GenerateMusic({
         ? '正在读取对话信息，请稍后再试'
         : text === ''
           ? '尚未填写音乐描述，无法生成；请用一句话描述想要的音乐'
-          : text.length > MAX_PROMPT_CHARS
-            ? `描述超过 ${MAX_PROMPT_CHARS} 字，无法生成；请精简至 ${MAX_PROMPT_CHARS} 字以内`
+          : text.length > MAX_MUSIC_PROMPT_CHARS
+            ? `描述超过 ${MAX_MUSIC_PROMPT_CHARS} 字，无法生成；请精简至 ${MAX_MUSIC_PROMPT_CHARS} 字以内`
             : undefined
   const hint =
     reason ??

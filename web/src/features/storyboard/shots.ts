@@ -1,6 +1,7 @@
 import type { z } from 'zod'
+import { maxOf } from '@/shared/api/contract-limits'
 import type { GenerationOut } from '@/shared/api/generated/types.gen'
-import { zGenerationOut } from '@/shared/api/generated/zod.gen'
+import { zGenerationOut, zVideoGenerationIn } from '@/shared/api/generated/zod.gen'
 
 type GenerationStatus = GenerationOut['status']
 
@@ -8,7 +9,7 @@ type GenerationRecord = z.infer<typeof zGenerationOut>
 
 export const SHOTS_PATH = 'video_shot.json'
 
-export const MAX_REFERENCE_IMAGES = 30
+export const MAX_REFERENCE_IMAGES = maxOf(zVideoGenerationIn.shape.reference_image_urls)
 
 export const REFERENCE_LIMIT_TEXT = `每组最多使用 ${MAX_REFERENCE_IMAGES} 张参考图`
 

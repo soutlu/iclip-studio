@@ -56,7 +56,7 @@ from iclip.domains.tasks.repository import (
     TaskRepository,
     TaskSubmission,
 )
-from iclip.domains.tasks.schemas import TaskSort, normalize_style_no
+from iclip.domains.tasks.schemas import MAX_FEEDBACK_CHARS, TaskSort, normalize_style_no
 from iclip.platform.paging import BAD_CURSOR, MAX_LIST_LIMIT, check_limit
 
 _logger = structlog.stdlib.get_logger(__name__)
@@ -197,7 +197,6 @@ class PublishedDeliveries(Protocol):
 VIDEO_PUBLISHED: Final = "视频正在发布、已排期或已发布，无法撤回交付"
 DELIVERED_BEFORE: Final = "已交付过的需求单不能撤回"
 MISSING_FEEDBACK: Final = "请填写修改意见"
-MAX_FEEDBACK_CHARS: Final = 2000
 
 
 class DeliveryUploadsUnconfigured(Conflict):
@@ -1324,7 +1323,6 @@ __all__ = [
     "COLOR_CONCURRENCY",
     "DELIVERED_BEFORE",
     "MAX_BATCH",
-    "MAX_FEEDBACK_CHARS",
     "MISSING_FEEDBACK",
     "MISSING_REFERENCE",
     "MISSING_TASK",

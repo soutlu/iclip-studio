@@ -1671,8 +1671,8 @@ export const zLibraryAuthorsOut = z.object({
  */
 export const zLibraryTagCreateIn = z.object({
   autoFill: z.literal('ai').nullish(),
-  guide: z.string().nullish(),
-  name: z.string(),
+  guide: z.string().max(1000).nullish(),
+  name: z.string().max(50),
   parentId: z.uuid().nullish(),
   position: z.int().nullish(),
 })
@@ -1684,8 +1684,8 @@ export const zLibraryTagCreateIn = z.object({
  */
 export const zLibraryTagUpdateIn = z.object({
   autoFill: z.literal('ai').nullish(),
-  guide: z.string().nullish(),
-  name: z.string().nullish(),
+  guide: z.string().max(1000).nullish(),
+  name: z.string().max(50).nullish(),
   position: z.int().nullish(),
 })
 
@@ -2337,7 +2337,7 @@ export const zPublicationListOut = z.object({
  */
 export const zPublishIn = z.object({
   aiGenerated: z.boolean(),
-  caption: z.string(),
+  caption: z.string().max(2200),
   channelId: z.string(),
   deliveryId: z.uuid(),
   scheduledAt: z.iso.datetime().nullish(),
@@ -3246,7 +3246,7 @@ export const zTaskDeliveryVideoOut = z.object({
  * 一款商品的全部产品图，整组替换；可以为空。
  */
 export const zTaskImagesIn = z.object({
-  imageUrls: z.array(z.string()),
+  imageUrls: z.array(z.string().max(2000)).max(16),
 })
 
 /**
@@ -3256,8 +3256,8 @@ export const zTaskImagesIn = z.object({
  */
 export const zTaskProductIn = z.object({
   color: z.string().max(50).optional().default(''),
-  imageUrls: z.array(z.string()).optional(),
-  styleNo: z.string(),
+  imageUrls: z.array(z.string().max(2000)).max(16).optional(),
+  styleNo: z.string().max(64),
 })
 
 /**
@@ -3279,7 +3279,7 @@ export const zTaskCreateIn = z.object({
   platform: z.string().max(60).nullish(),
   productionMethod: z.enum(['ai', 'live']),
   products: z.array(zTaskProductIn).min(1).max(20),
-  referenceUrls: z.array(z.string()).optional(),
+  referenceUrls: z.array(z.string().max(2000)).max(16).optional(),
   submit: z.boolean().optional().default(false),
   userName: z.string().nullish(),
 })
@@ -3325,7 +3325,7 @@ export const zTaskReferenceOut = z.object({
  */
 export const zTaskRequestChangesIn = z.object({
   expectedVersion: z.int(),
-  feedback: z.string(),
+  feedback: z.string().max(2000),
 })
 
 /**
@@ -3355,7 +3355,7 @@ export const zTaskSaveIn = z.object({
   platform: z.string().max(60).nullish(),
   productionMethod: z.enum(['ai', 'live']),
   products: z.array(zTaskProductIn).min(1).max(20),
-  referenceUrls: z.array(z.string()).optional(),
+  referenceUrls: z.array(z.string().max(2000)).max(16).optional(),
 })
 
 /**

@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { maxOf } from '@/shared/api/contract-limits'
+import { zTaskRequestChangesIn } from '@/shared/api/generated/zod.gen'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/field'
 import { BLOCK_SURFACE } from './card-frame'
 import { ConfirmStep } from './confirm-step'
 
-// 与需求单页「提修改意见」的上限一致
-const MAX_FEEDBACK_CHARS = 2000
+const MAX_FEEDBACK_CHARS = maxOf(zTaskRequestChangesIn.shape.feedback)
 
 /** 对待验收那一版做的处理：验收通过、提修改意见。 */
 export type Resolution = 'accept' | 'changes'
