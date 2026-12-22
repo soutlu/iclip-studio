@@ -1,20 +1,23 @@
+import type { BackgroundTask } from '@soutlu/cue-sdk'
 import { useEffect, useId, useState } from 'react'
-import type { TranscriptTask } from '@/shared/transcript/vendor'
 import { Icon } from '@/shared/icons'
 import { formatElapsed } from '@/shared/lib/duration'
 import { cn } from '@/shared/lib/utils'
 import { DisclosureBody } from './disclosure'
+import type { BackgroundTasks } from './turn-items'
 
 type BackgroundTaskBarProps = {
-  tasks: ReadonlyMap<string, TranscriptTask>
+  tasks: BackgroundTasks
 }
+
+type RunningTask = { callId: string; task: BackgroundTask }
 
 const ROW = 'flex min-w-0 items-center gap-2 px-3.5 py-2 text-body-sm text-chat-secondary-text'
 const FRAME = 'rounded-lg border-[0.5px] border-chat-hairline bg-top-layer'
 
 export function BackgroundTaskBar({ tasks }: BackgroundTaskBarProps) {
-  const running = [...tasks.values()].filter(
-    (task) => task.kind === 'tool' && task.state === 'running',
+  const running = [...tasks].flatMap(([callId, task]) =>
+    task.status === 'running' ? [{ callId, task }] : [],
   )
   if (running.length === 0) return null
   return <RunningTasks tasks={running} />
@@ -29,18 +32,12 @@ function useNow(): number {
   return now
 }
 
-const doingLabel = (task: TranscriptTask): string =>
-  task.description === undefined ? '后台任务进行中' : `正在${task.description}`
-
-const elapsedOf = (task: TranscriptTask, now: number): string | null =>
-  task.startedAt === undefined ? null : formatElapsed(now - Date.parse(task.startedAt))
-
-function TaskRow({ now, task }: { now: number; task: TranscriptTask }) {
-  const elapsed = elapsedOf(task, now)
+function TaskRow({ now, task }: { now: number; task: BackgroundTask }) {
+  const elapsed = formatElapsed(now - Date.parse(task.started_at))
   return (
     <>
       <Icon className="shrink-0 text-chat-muted-text" decorative name="duration" size="sm" />
-      <span className="min-w-0 flex-1 truncate">{doingLabel(task)}</span>
+      <span className="min-w-0 flex-1 truncate">正在{task.title}</span>
       {elapsed === null ? null : (
         <span className="shrink-0 text-chat-muted-text tabular-nums">{elapsed}</span>
       )}
@@ -48,7 +45,7 @@ function TaskRow({ now, task }: { now: number; task: TranscriptTask }) {
   )
 }
 
-function RunningTasks({ tasks }: { tasks: readonly TranscriptTask[] }) {
+function RunningTasks({ tasks }: { tasks: readonly RunningTask[] }) {
   const now = useNow()
   const [open, setOpen] = useState(false)
   const listId = useId()
@@ -57,7 +54,7 @@ function RunningTasks({ tasks }: { tasks: readonly TranscriptTask[] }) {
   if (tasks.length === 1 && only !== undefined) {
     return (
       <p aria-label="后台任务" className={cn('mb-2', ROW, FRAME)} role="note">
-        <TaskRow now={now} task={only} />
+        <TaskRow now={now} task={only.task} />
       </p>
     )
   }
@@ -86,8 +83,8 @@ function RunningTasks({ tasks }: { tasks: readonly TranscriptTask[] }) {
       <div id={listId}>
         <DisclosureBody open={open}>
           <ul className={cn('mb-2 divide-y-[0.5px] divide-chat-hairline', FRAME)}>
-            {tasks.map((task) => (
-              <li className={ROW} key={task.taskId}>
+            {tasks.map(({ callId, task }) => (
+              <li className={ROW} key={callId}>
                 <TaskRow now={now} task={task} />
               </li>
             ))}

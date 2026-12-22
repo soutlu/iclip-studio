@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { use, useEffect } from 'react'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
 import { workspaceQueryKeys } from './workspace.api'
 
 /**
@@ -9,19 +9,19 @@ import { workspaceQueryKeys } from './workspace.api'
  */
 export const useWorkspaceFileWatch = (conversationId: string | null) => {
   const queryClient = useQueryClient()
-  const connection = use(TranscriptConnectionContext)
+  const updates = use(SessionUpdatesContext)
 
   useEffect(() => {
-    if (connection === null || conversationId === null) return undefined
-    return connection.watchSessions((update) => {
+    if (updates === null || conversationId === null) return undefined
+    return updates.watchSessions((update) => {
       if (update.kind !== 'reconnected') return
       void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.all(conversationId) })
     })
-  }, [connection, conversationId, queryClient])
+  }, [conversationId, queryClient, updates])
 
   useEffect(() => {
-    if (connection === null || conversationId === null) return undefined
-    return connection.watchFs(
+    if (updates === null || conversationId === null) return undefined
+    return updates.watchFs(
       conversationId,
       [''],
       (changes) => {
@@ -34,5 +34,5 @@ export const useWorkspaceFileWatch = (conversationId: string | null) => {
       },
       { recursive: true },
     )
-  }, [connection, conversationId, queryClient])
+  }, [conversationId, queryClient, updates])
 }

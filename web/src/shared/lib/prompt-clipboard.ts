@@ -1,13 +1,13 @@
+import type { PromptContent } from '@soutlu/cue-sdk'
 import { z } from 'zod'
 import { zImageContent, zTextContent, zVideoContent } from '@/shared/api/generated/zod.gen'
-import type { PromptContentPart } from '@/shared/transcript/vendor'
 
 const contentPartSchema = z.union([zTextContent, zImageContent, zVideoContent])
 
-export const serializePromptContent = (content: readonly PromptContentPart[]): string =>
+export const serializePromptContent = (content: PromptContent): string =>
   JSON.stringify(content, null, 2)
 
-export const parsePromptContent = (text: string): PromptContentPart[] | null => {
+export const parsePromptContent = (text: string): PromptContent | null => {
   let payload: unknown
   try {
     payload = JSON.parse(text)
@@ -15,7 +15,7 @@ export const parsePromptContent = (text: string): PromptContentPart[] | null => 
     return null
   }
   if (!Array.isArray(payload) || payload.length === 0) return null
-  const parts: PromptContentPart[] = []
+  const parts: PromptContent = []
   for (const item of payload) {
     const part = contentPart(item)
     if (part === null) return null
@@ -24,7 +24,7 @@ export const parsePromptContent = (text: string): PromptContentPart[] | null => 
   return parts
 }
 
-const contentPart = (raw: unknown): PromptContentPart | null => {
+const contentPart = (raw: unknown): PromptContent[number] | null => {
   if (typeof raw !== 'object' || raw === null || !('type' in raw)) return null
   const parsed = contentPartSchema.safeParse(raw)
   if (!parsed.success) return null

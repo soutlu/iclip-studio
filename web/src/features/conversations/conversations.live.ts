@@ -1,8 +1,8 @@
 import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { use, useEffect } from 'react'
 import { useUser } from '@/shared/auth'
-import type { SessionUpdate } from '@/shared/transcript/connection'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
+import type { SessionUpdate } from '@/shared/conversation/session-updates'
 import type { AuditPage } from './audit.api'
 import {
   conversationsQueryKeys,
@@ -55,8 +55,8 @@ interface Refreshes {
 }
 
 export const useLiveConversations = (enabled = true): void => {
-  const connection = use(TranscriptConnectionContext)
-  if (connection === null) throw new Error('useLiveConversations 要在 TranscriptProvider 里用')
+  const updates = use(SessionUpdatesContext)
+  if (updates === null) throw new Error('useLiveConversations 要在 ConversationClientProvider 里用')
   const queryClient = useQueryClient()
   const userId = useUser().data?.id ?? null
 
@@ -78,7 +78,7 @@ export const useLiveConversations = (enabled = true): void => {
       run(queryClient, effects, refreshes)
     }
 
-    const stop = connection.watchSessions((update) => {
+    const stop = updates.watchSessions((update) => {
       if (queued.length === 0) queueMicrotask(flush)
       queued.push(update)
     })
@@ -88,7 +88,7 @@ export const useLiveConversations = (enabled = true): void => {
       videoProgress.cancel()
       stop()
     }
-  }, [connection, enabled, queryClient, userId])
+  }, [enabled, queryClient, updates, userId])
 }
 
 const reduce = (

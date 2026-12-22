@@ -1,19 +1,17 @@
+import type { Approval, ToolCall } from '@soutlu/cue-sdk'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChat } from '@/shared/conversation/use-chat'
 import type { McpConnectionsScope } from '@/shared/mcp-connections'
-import type {
-  InteractionState,
-  ToolCallFrame,
-  TranscriptInteraction,
-  TranscriptTurn,
-} from '@/shared/transcript/vendor'
+import { toolCall, turnOf } from '@/testing/chat-turns'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
 import { setMockMcpConnections } from '@/testing/mocks/mcp-connections'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
-import { approvalBatch, type ApprovalItem } from './approval-batch'
+import { approvalBatch, type ApprovalCall } from './approval-batch'
 import { ApprovalCard } from './approval-card'
 
 const recordDecisions = () => {
@@ -27,51 +25,41 @@ const recordDecisions = () => {
   )
   return list
 }
-const callFrame = (id: string, extra: Partial<ToolCallFrame> = {}): ToolCallFrame => ({
-  frameId: `f_${id}`,
-  kind: 'tool',
-  name: 'mcp_user-insights_publish_report',
-  state: 'running',
-  toolCallId: `c_${id}`,
-  ...extra,
-})
+const approvalCall = (
+  id: string,
+  state: Approval['state'],
+  fields: Partial<ToolCall> = {},
+): ApprovalCall => {
+  const approval = { interaction_id: id, state }
+  const call = toolCall(id, 'mcp_user-insights_publish_report', { status: 'running', ...fields })
+  return { ...call, approval }
+}
 const mcp = (
   id: string,
   title: string,
   input: unknown,
-  state: InteractionState = 'pending',
-): ApprovalItem => ({
-  frame: callFrame(id, {
-    approvalId: id,
+  state: Approval['state'] = 'pending',
+): ApprovalCall =>
+  approvalCall(id, state, {
     display: { detail: 'rpt_7f3c', kind: 'generic', summary: `用户洞察 · ${title}` },
     input,
-  }),
-  interactionId: id,
-  state,
-})
-const file = (id: string, display: Record<string, unknown>): ApprovalItem => ({
-  frame: callFrame(id, {
-    approvalId: id,
+  })
+const file = (id: string, display: Record<string, unknown>): ApprovalCall =>
+  approvalCall(id, 'pending', {
     display: { kind: 'file_io', ...display },
     input: { path: 'a.md' },
     name: 'write_file',
-  }),
-  interactionId: id,
-  state: 'pending',
-})
+  })
+
+function Card(props: Omit<ComponentProps<typeof ApprovalCard>, 'chat'>) {
+  const { chat } = useChat('c1')
+  return <ApprovalCard {...props} chat={chat} />
+}
 const card = (
-  items: readonly ApprovalItem[],
+  calls: readonly ApprovalCall[],
   connections?: McpConnectionsScope,
   readOnly = false,
-) => (
-  <ApprovalCard
-    connections={connections}
-    conversationId="c1"
-    items={items}
-    onRefresh={() => {}}
-    readOnly={readOnly}
-  />
-)
+) => <Card calls={calls} connections={connections} readOnly={readOnly} />
 const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 const qBtn = (name: string | RegExp) => screen.queryByRole('button', { name })
 
@@ -85,56 +73,25 @@ afterEach(() => {
 })
 
 describe('approvalBatch & ApprovalCard', () => {
-  it('approvalBatch 取最新待审步骤内所有审批调用并补孤立项，忽略非审批', () => {
-    const mk = (
-      id: string,
-      state: InteractionState,
-      interactionKind: 'approval' | 'question' = 'approval',
-    ): TranscriptInteraction => ({
-      interactionId: id,
-      interactionKind,
-      state,
-    })
-    const [a0, a1, a2, ghost, q] = [
-      mk('a0', 'approved'),
-      mk('a1', 'approved'),
-      mk('a2', 'pending'),
-      mk('ghost', 'pending'),
-      mk('q1', 'pending', 'question'),
-    ]
-    const known = new Map([a0, a1, a2, ghost, q].map((i) => [i.interactionId, i]))
-    const st = (ordinal: number, frames: ToolCallFrame[]) => ({
-      frames,
-      kind: 'step' as const,
-      ordinal,
-      state: 'running' as const,
-      stepId: `s${ordinal}`,
-      turnId: 't1',
-    })
-    const turns: TranscriptTurn[] = [
-      {
-        content: [],
-        kind: 'turn',
-        ordinal: 1,
-        origin: { kind: 'user' },
-        state: 'running',
-        steps: [
-          st(1, [callFrame('old', { approvalId: 'a0' })]),
-          st(2, [
-            callFrame('1', { approvalId: 'a1' }),
-            callFrame('p'),
-            callFrame('2', { approvalId: 'a2' }),
-          ]),
-        ],
-        turnId: 't1',
-      },
-    ]
-    expect(approvalBatch([], known, [q])).toEqual([])
-    expect(
-      approvalBatch(turns, known, [a2, ghost]).map(
-        (i) => `${i.interactionId}:${i.frame?.frameId ?? '-'}:${i.state}`,
-      ),
-    ).toEqual(['a1:f_1:approved', 'a2:f_2:pending', 'ghost:-:pending'])
+  it('approvalBatch 取正在等审批的那一步里所有要审批的调用', () => {
+    const batchOf = (last: Approval['state']) =>
+      approvalBatch([
+        turnOf({
+          prompt: '发布',
+          status: 'running',
+          steps: [
+            [approvalCall('a0', 'approved')],
+            [
+              approvalCall('a1', 'approved'),
+              toolCall('plain', 'read_file'),
+              approvalCall('a2', last),
+            ],
+          ],
+        }),
+      ]).map(({ approval }) => `${approval.interaction_id}:${approval.state}`)
+    expect(approvalBatch([])).toEqual([])
+    expect(batchOf('pending')).toEqual(['a1:approved', 'a2:pending'])
+    expect(batchOf('rejected')).toEqual([])
   })
 
   it('快捷键受可见性门控，参数展平/缩略图、非法参数隐藏按钮、多页签与 MCP 账号/只读/文件预览', async () => {

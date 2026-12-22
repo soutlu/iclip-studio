@@ -1,6 +1,6 @@
 name: release-images
 
-# GitHub 构建镜像，直接上传到 ACR；GHCR 只保存跨版本共享的 BuildKit 构建缓存，运行时镜像只缓存第三方依赖阶段。
+# GitHub 构建镜像，直接上传到 ACR；GHCR 只保存跨版本共享的 BuildKit 构建缓存，用到运行时私有代码的镜像只缓存第三方依赖阶段。
 # 正式发布只由 vX.Y.Z 标签触发，每次构建全部四个镜像；手动运行只验证分支，不更新 latest。
 permissions:
   contents: read
@@ -96,10 +96,16 @@ jobs:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.prepare.outputs.services) }}
+    env:
+      # 运行时镜像打的是部署包 deploy/runtime-video（运行时 + 视频插件），Dockerfile 放在部署包里。
+      DOCKERFILE: ${{ matrix.service == 'runtime' && 'deploy/runtime-video' || matrix.service }}/Dockerfile
+      # 前端打包运行时里的 SDK，运行时镜像打包运行时本身。
+      USES_RUNTIME: ${{ matrix.service == 'runtime' || matrix.service == 'web' }}
+      CACHE_REF: ghcr.io/${{ needs.prepare.outputs.repository }}/iclip-${{ matrix.service }}${{ (matrix.service == 'runtime' || matrix.service == 'web') && '-deps' || '' }}-buildcache:latest
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3.12.0
-      # 运行时镜像只把第三方依赖阶段写进 GHCR 构建缓存，完整构建的缓存层里有运行时的私有代码，不写缓存。
+      # 用到运行时的镜像只把第三方依赖阶段写进 GHCR 构建缓存，完整构建的缓存层里有运行时的私有代码，不写缓存。
       - name: Log in to GHCR build cache
         uses: docker/login-action@v3.7.0
         with:
@@ -115,34 +121,25 @@ jobs:
       - name: Install Skopeo
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends skopeo
       # 必须排在检出运行时之前：写缓存时磁盘上还没有任何私有文件。
-      - name: Build runtime dependency layers
-        if: matrix.service == 'runtime'
+      - name: Build dependency layers
+        if: env.USES_RUNTIME == 'true'
         timeout-minutes: 10
         uses: docker/build-push-action@v6.18.0
         with:
           context: .
-          file: deploy/runtime-video/Dockerfile
+          file: ${{ env.DOCKERFILE }}
           target: deps
           platforms: linux/amd64
           outputs: type=cacheonly
           provenance: false
           sbom: false
-          cache-from: type=registry,ref=ghcr.io/${{ needs.prepare.outputs.repository }}/iclip-runtime-deps-buildcache:latest
-          cache-to: type=registry,ref=ghcr.io/${{ needs.prepare.outputs.repository }}/iclip-runtime-deps-buildcache:latest,mode=max
-      # 运行时镜像的构建上下文要有 runtime/：按 runtime.ref 检出运行时项目 Cue，检出方式与 setup-server 相同。
-      - name: Read runtime version
-        if: matrix.service == 'runtime'
-        id: runtime-ref
-        run: echo "ref=$(tr -d '[:space:]' < runtime.ref)" >> "$GITHUB_OUTPUT"
+          cache-from: type=registry,ref=${{ env.CACHE_REF }}
+          cache-to: type=registry,ref=${{ env.CACHE_REF }},mode=max
       - name: Check out runtime
-        if: matrix.service == 'runtime'
-        uses: actions/checkout@v7
+        if: env.USES_RUNTIME == 'true'
+        uses: ./.github/actions/checkout-runtime
         with:
-          repository: soutlu/Cue
-          ref: ${{ steps.runtime-ref.outputs.ref }}
-          ssh-key: ${{ secrets.CUE_DEPLOY_KEY }}
-          path: runtime
-          persist-credentials: false
+          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
       - name: Build image with cached layers
         id: image
         # 渲染镜像冷构建要下载组件库、Chrome 与 ffmpeg，比其余几个慢。
@@ -150,8 +147,7 @@ jobs:
         uses: docker/build-push-action@v6.18.0
         with:
           context: .
-          # 运行时镜像打的是部署包 deploy/runtime-video（运行时 + 视频插件），Dockerfile 放在部署包里。
-          file: ${{ matrix.service == 'runtime' && 'deploy/runtime-video' || matrix.service }}/Dockerfile
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64
           # ACR 不接受默认 OCI 溯源与 SBOM 清单，使用 Docker manifest。
           # 保留压缩层摘要，上传时只传 ACR 缺少的层。
@@ -162,9 +158,9 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.commit }}
-          # 运行时镜像只读依赖阶段的缓存，沿用其中的依赖层；完整构建不写缓存。
-          cache-from: ${{ matrix.service == 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-runtime-deps-buildcache:latest', needs.prepare.outputs.repository) || format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest', needs.prepare.outputs.repository, matrix.service) }}
-          cache-to: ${{ matrix.service != 'runtime' && format('type=registry,ref=ghcr.io/{0}/iclip-{1}-buildcache:latest,mode=max', needs.prepare.outputs.repository, matrix.service) || '' }}
+          # 用到运行时的镜像只读依赖阶段的缓存，沿用其中的依赖层；完整构建不写缓存。
+          cache-from: type=registry,ref=${{ env.CACHE_REF }}
+          cache-to: ${{ env.USES_RUNTIME != 'true' && format('type=registry,ref={0},mode=max', env.CACHE_REF) || '' }}
       # 上传走跨境链路，发送端就是这台 runner：换成 BBR，丢包时不像默认算法那样把发送窗口压到很小。
       # 切换不了只告警、照常上传；实际生效的算法写进日志。
       - name: Use BBR for the upload

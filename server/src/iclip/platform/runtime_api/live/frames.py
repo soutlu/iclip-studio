@@ -70,6 +70,13 @@ class Ack(Envelope):
     payload: SubscribeAckPayload | None = None
 
 
+class ResponseFrame(Envelope):
+    type: Literal["response"] = "response"
+    request_id: str
+    code: int = 0
+    msg: str | None = None
+
+
 class PingPayload(Envelope):
     nonce: str
 
@@ -93,6 +100,7 @@ __all__ = [
     "Ping",
     "PingPayload",
     "Pong",
+    "ResponseFrame",
     "SessionWorkChanged",
     "SubscribeAckPayload",
     "TranscriptOpsFrame",

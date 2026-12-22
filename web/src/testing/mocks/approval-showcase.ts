@@ -1,4 +1,5 @@
-import type { MockApprovalCall, MockApprovalScenario } from './transcript'
+import { say } from '../chat-turns'
+import type { MockApprovalCall, MockApprovalScenario } from './chats'
 
 // dev:mock 里等待审批的 MCP 调用，挂在已有的演示对话上：单项一轮，另有几项并进写入文件那一批。
 // 服务是 mcp-servers.ts 里使用自有账户的「用户洞察」，连接账号见 mcp-connections.ts。
@@ -12,9 +13,9 @@ const mcpCall = (
   detail: string,
 ) => ({
   display: { detail, kind: 'generic', summary: `用户洞察 · ${title}` },
+  id: `call_${tool}`,
   input,
   name: `mcp_user-insights_${tool}`,
-  toolCallId: `call_${tool}`,
 })
 
 export const publishApproval: MockApprovalScenario = {
@@ -30,7 +31,7 @@ export const publishApproval: MockApprovalScenario = {
       output: '报告已发布',
     },
   ],
-  lead: [{ kind: 'text', role: 'assistant', text: '访谈报告整理好了，确认后发布给内容团队。' }],
+  lead: [say('ta.1.f1', '访谈报告整理好了，确认后发布给内容团队。')],
   prompt: '把这份访谈报告发给内容团队',
   reply: { approved: '报告已发布给内容团队。', rejected: '好，报告先不发布。' },
 }

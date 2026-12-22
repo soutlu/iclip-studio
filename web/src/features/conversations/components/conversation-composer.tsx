@@ -1,6 +1,6 @@
+import type { PromptContent } from '@soutlu/cue-sdk'
 import { useEffect, useRef, useState } from 'react'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
-import type { PromptContentPart } from '@/shared/transcript/vendor'
 import type { ComposerHandle, ComposerPart, ComposerSubmission } from '@/shared/ui/composer'
 import { ComposerConnectorsButton, type McpConnectionsScope } from '@/shared/mcp-connections'
 import { StyleImagePicker } from '@/shared/style-images'
@@ -8,7 +8,7 @@ import { Composer, composerParts } from '@/shared/ui/composer'
 import { ContextUsageIndicator } from './context-usage-indicator'
 
 type ComposerEditing = {
-  content: readonly PromptContentPart[]
+  content: PromptContent
 }
 
 type ConversationComposerProps = {

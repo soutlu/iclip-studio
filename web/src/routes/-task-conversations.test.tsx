@@ -8,7 +8,7 @@ import { useLiveConversations } from '@/features/conversations'
 import { tasksQueryKeys } from '@/features/tasks'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
-import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
+import { ConversationClientProvider } from '@/shared/conversation/conversation-client-provider'
 import { toast, Toaster } from '@/shared/ui/toast'
 import {
   ArtifactRegistry,
@@ -26,7 +26,7 @@ import {
 import { server } from '@/testing/mocks/server'
 import { mockDelivery, mockTaskProduct, mockTaskUser } from '@/testing/mocks/tasks'
 import { renderWithProviders, renderWithTooltip } from '@/testing/render'
-import { FakeSocket, SERVER_HELLO, sessionEnvelope } from '@/testing/ws'
+import { FakeSocket, sessionEnvelope } from '@/testing/ws'
 import { TaskRelatedConversations } from './-task-related-conversations'
 
 function LiveFrames() {
@@ -149,7 +149,6 @@ describe('需求单关联任务与实时同步', () => {
       vi.advanceTimersByTime(2000)
     })
     vi.useRealTimers()
-    act(() => own.socket.deliver(SERVER_HELLO))
     await waitFor(() => expect(reads.list).toBe(3))
   })
 })
@@ -163,14 +162,14 @@ describe('需求单开始创作：填进输入框，确认后再发送', () => {
     await router.load()
     renderWithTooltip(
       <QueryClientProvider client={queryClient}>
-        <TranscriptProvider createSocket={() => new FakeSocket() as unknown as WebSocket}>
+        <ConversationClientProvider createSocket={() => new FakeSocket() as unknown as WebSocket}>
           <WorkbenchRegistryProvider registry={new ArtifactRegistry()}>
             <WorkbenchOpenRequestProvider>
               <RouterProvider router={router} />
               <Toaster />
             </WorkbenchOpenRequestProvider>
           </WorkbenchRegistryProvider>
-        </TranscriptProvider>
+        </ConversationClientProvider>
       </QueryClientProvider>,
     )
     return { router, user: userEvent.setup({ delay: null }) }

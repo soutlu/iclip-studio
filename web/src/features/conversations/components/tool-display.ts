@@ -1,6 +1,6 @@
+import type { ToolCall } from '@soutlu/cue-sdk'
 import { z } from 'zod'
 import { API_BASE_PATH } from '@/shared/api/client'
-import type { ToolCallFrame, TranscriptInteraction } from '@/shared/transcript/vendor'
 import type { IconName } from '@/shared/icons'
 import { baseName, fileKindOf } from '@/shared/lib/file-kind'
 import { workspacePathOf } from '@/shared/workbench'
@@ -166,14 +166,12 @@ type ToolResult =
   | { kind: 'media_grid'; items: readonly MediaGridItem[] }
   | { kind: 'note'; hideBody: boolean }
 
-const toolResult = (frame: ToolCallFrame): ToolResult | undefined => {
-  switch (frame.view) {
+const toolResult = (call: ToolCall): ToolResult | undefined => {
+  switch (call.view) {
     case 'file_content':
-      return fileContentMeta.safeParse(frame.metadata).success
-        ? { kind: 'file_content' }
-        : undefined
+      return fileContentMeta.safeParse(call.metadata).success ? { kind: 'file_content' } : undefined
     case 'search_results': {
-      const parsed = searchResultsMeta.safeParse(frame.metadata)
+      const parsed = searchResultsMeta.safeParse(call.metadata)
       if (!parsed.success) return undefined
       return {
         kind: 'search_results',
@@ -182,11 +180,11 @@ const toolResult = (frame: ToolCallFrame): ToolResult | undefined => {
       }
     }
     case 'media_grid': {
-      const parsed = mediaGridMeta.safeParse(frame.metadata)
+      const parsed = mediaGridMeta.safeParse(call.metadata)
       return parsed.success ? { items: parsed.data.items, kind: 'media_grid' } : undefined
     }
     case undefined: {
-      const parsed = noteMeta.safeParse(frame.metadata ?? {})
+      const parsed = noteMeta.safeParse(call.metadata ?? {})
       return parsed.success ? { hideBody: parsed.data.body === 'none', kind: 'note' } : undefined
     }
     default:
@@ -194,32 +192,30 @@ const toolResult = (frame: ToolCallFrame): ToolResult | undefined => {
   }
 }
 
-export type ToolOutcome = ToolCallFrame['state'] | 'denied'
+export type ToolOutcome = 'running' | 'done' | 'error' | 'denied'
 
-export const toolOutcome = (
-  frame: ToolCallFrame,
-  interactions: ReadonlyMap<string, TranscriptInteraction>,
-): ToolOutcome => {
-  if (frame.state !== 'error' || frame.approvalId === undefined) return frame.state
-  return interactions.get(frame.approvalId)?.state === 'rejected' ? 'denied' : 'error'
+export const toolOutcome = ({ approval, outcome, status }: ToolCall): ToolOutcome => {
+  if (status === 'running') return 'running'
+  if (outcome === 'completed') return 'done'
+  return approval?.state === 'rejected' ? 'denied' : 'error'
 }
 
-export const toolSearchCount = (frame: ToolCallFrame): string | undefined => {
-  const result = toolResult(frame)
+export const toolSearchCount = (call: ToolCall): string | undefined => {
+  const result = toolResult(call)
   if (result?.kind !== 'search_results') return undefined
   return result.matches.length === 0 ? '无命中' : `${result.matches.length} 处命中`
 }
 
-export const toolMedia = (frame: ToolCallFrame): readonly MediaGridItem[] => {
-  if (frame.state !== 'done') return []
-  const result = toolResult(frame)
+export const toolMedia = (call: ToolCall): readonly MediaGridItem[] => {
+  if (call.outcome !== 'completed') return []
+  const result = toolResult(call)
   return result?.kind === 'media_grid' ? result.items : []
 }
 
-export const toolBodyText = (frame: ToolCallFrame): string | undefined => {
-  if (typeof frame.output !== 'string' || !frame.output.includes('\n')) return undefined
-  const result = toolResult(frame)
-  return result?.kind === 'note' && result.hideBody ? undefined : frame.output
+export const toolBodyText = (call: ToolCall): string | undefined => {
+  if (typeof call.output !== 'string' || !call.output.includes('\n')) return undefined
+  const result = toolResult(call)
+  return result?.kind === 'note' && result.hideBody ? undefined : call.output
 }
 
 const NUMBERED_LINE = /^\s*\d+\t(.*)$/
@@ -264,20 +260,20 @@ export type ToolPanel =
   | { kind: 'text'; text: string }
   | { kind: 'error'; text: string }
 
-export const toolPanel = (frame: ToolCallFrame, outcome: ToolOutcome): ToolPanel | undefined => {
+export const toolPanel = (call: ToolCall, outcome: ToolOutcome): ToolPanel | undefined => {
   if (outcome === 'error') {
-    return frame.error === undefined || frame.error === ''
+    return call.error === undefined || call.error === ''
       ? undefined
-      : { kind: 'error', text: frame.error }
+      : { kind: 'error', text: call.error }
   }
   if (outcome !== 'done') return undefined
-  const parsed = displaySchema.safeParse(frame.display)
+  const parsed = displaySchema.safeParse(call.display)
   const display = parsed.success ? parsed.data : undefined
   if (display?.kind === 'file_io') {
     const markdown = fileKindOf(display.path) === 'markdown'
-    if (display.operation === 'read' && toolResult(frame)?.kind === 'file_content') {
-      return typeof frame.output === 'string'
-        ? { kind: 'file', markdown, text: fileTextOf(frame.output) }
+    if (display.operation === 'read' && toolResult(call)?.kind === 'file_content') {
+      return typeof call.output === 'string'
+        ? { kind: 'file', markdown, text: fileTextOf(call.output) }
         : undefined
     }
     if (display.operation === 'write' && typeof display.content === 'string') {
@@ -291,12 +287,12 @@ export const toolPanel = (frame: ToolCallFrame, outcome: ToolOutcome): ToolPanel
       return { after: display.after, before: display.before, kind: 'diff' }
     }
   }
-  const result = toolResult(frame)
+  const result = toolResult(call)
   if (result?.kind === 'search_results') {
     return result.matches.length === 0
       ? undefined
       : { kind: 'matches', matches: result.matches, truncated: result.truncated }
   }
-  const text = toolBodyText(frame)
+  const text = toolBodyText(call)
   return text === undefined ? undefined : { kind: 'text', text }
 }

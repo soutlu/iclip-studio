@@ -1,23 +1,23 @@
-import type { TranscriptTask } from '@/shared/transcript/vendor'
+import type { BackgroundTask } from '@soutlu/cue-sdk'
 import { Icon } from '@/shared/icons'
 import { formatElapsed } from '@/shared/lib/duration'
 
 type TaskNoticeBubbleProps = {
   text: string
-  task: TranscriptTask | undefined
+  task: BackgroundTask | undefined
 }
 
-const durationOf = (task: TranscriptTask | undefined): string | null =>
-  task?.startedAt === undefined || task.endedAt === undefined
+const durationOf = (task: BackgroundTask | undefined): string | null =>
+  task?.ended_at === undefined
     ? null
-    : formatElapsed(Date.parse(task.endedAt) - Date.parse(task.startedAt))
+    : formatElapsed(Date.parse(task.ended_at) - Date.parse(task.started_at))
 
 export function TaskNoticeBubble({ task, text }: TaskNoticeBubbleProps) {
   const duration = durationOf(task)
   const icon =
-    task?.state === 'failed' ? (
+    task?.outcome === 'failed' ? (
       <Icon className="text-chat-status-error" label="失败" name="failed" size="md" />
-    ) : task?.state === 'completed' ? (
+    ) : task?.outcome === 'completed' ? (
       <Icon className="text-chat-secondary-text" label="已完成" name="check" size="md" />
     ) : null
   return (

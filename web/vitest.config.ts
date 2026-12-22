@@ -17,8 +17,6 @@ const nodeTests = [
   'src/features/tasks/task-*.test.ts',
   'src/mcp-apps/**/*.test.ts',
   'src/shared/lib/date-range.test.ts',
-  'src/shared/transcript/!(main-pool|sub-agent-pool).test.ts',
-  'src/shared/transcript/vendor/**/*.test.ts',
   'src/shared/ui/source-editor/lint.test.ts',
   'src/shared/workbench/*.test.ts',
 ]

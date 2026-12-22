@@ -11413,6 +11413,48 @@ export type CatchupConversationsConversationIdTranscriptOpsGetResponses = {
 export type CatchupConversationsConversationIdTranscriptOpsGetResponse =
   CatchupConversationsConversationIdTranscriptOpsGetResponses[keyof CatchupConversationsConversationIdTranscriptOpsGetResponses]
 
+export type TurnsConversationsConversationIdTurnsGetData = {
+  body?: never
+  path: {
+    /**
+     * Conversation Id
+     */
+    conversation_id: string
+  }
+  query?: {
+    /**
+     * Agent
+     */
+    agent?: string
+    /**
+     * Before Ordinal
+     */
+    before_ordinal?: number | null
+    /**
+     * Page Size
+     */
+    page_size?: number
+  }
+  url: '/conversations/{conversation_id}/turns'
+}
+
+export type TurnsConversationsConversationIdTurnsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type TurnsConversationsConversationIdTurnsGetError =
+  TurnsConversationsConversationIdTurnsGetErrors[keyof TurnsConversationsConversationIdTurnsGetErrors]
+
+export type TurnsConversationsConversationIdTurnsGetResponses = {
+  /**
+   * 一页轮次
+   */
+  200: unknown
+}
+
 export type RegenerateConversationsConversationIdTurnsTurnIdRegeneratePostData = {
   /**
    * Body

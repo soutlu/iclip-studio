@@ -1,15 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { use, useEffect } from 'react'
-import { TranscriptConnectionContext } from '@/shared/transcript/transcript-context'
+import { SessionUpdatesContext } from '@/shared/conversation/conversation-client-context'
 import { storyboardQueryKeys } from './storyboard.api'
 
 export const useLiveGenerations = (conversationId: string): void => {
-  const connection = use(TranscriptConnectionContext)
+  const updates = use(SessionUpdatesContext)
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    if (connection === null) return undefined
-    return connection.watchSessions((update) => {
+    if (updates === null) return undefined
+    return updates.watchSessions((update) => {
       const relevant =
         update.kind === 'reconnected' ||
         (update.kind === 'generation' && update.conversationId === conversationId)
@@ -18,5 +18,5 @@ export const useLiveGenerations = (conversationId: string): void => {
         queryKey: storyboardQueryKeys.conversation(conversationId),
       })
     })
-  }, [connection, conversationId, queryClient])
+  }, [conversationId, queryClient, updates])
 }

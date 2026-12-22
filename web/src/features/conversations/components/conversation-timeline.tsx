@@ -1,14 +1,8 @@
+import type { Chat, PromptContent, Turn } from '@soutlu/cue-sdk'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import {
-  hasLivePrompts as hasLivePromptsIn,
-  inFlightSettled,
-  type LocalTimeline,
-  unclaimed,
-} from '@/shared/transcript/local-prompts'
-import { useLocalPrompts } from '@/shared/transcript/use-local-prompts'
-import { useTranscript } from '@/shared/transcript/use-transcript'
-import type { PromptContentPart, TranscriptTurn } from '@/shared/transcript/vendor'
+import { useConversationClient } from '@/shared/conversation/conversation-client-context'
+import { useChat } from '@/shared/conversation/use-chat'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
@@ -16,16 +10,14 @@ import type { ComposerPart } from '@/shared/ui/composer'
 import type { McpConnectionsScope } from '@/shared/mcp-connections'
 import { conversationStatusLabel } from '@/shared/ui/status-badge'
 import { toast } from '@/shared/ui/toast'
-import { sameContent } from '@/shared/transcript/claims'
 import {
   abortPrompt,
-  mintPromptId,
   partsContent,
   promptMedia,
   promptText,
-  regeneratePrompt,
+  regenerateTurn,
+  sendPrompt,
   steerPrompt,
-  submitPrompt,
   useForkConversation,
 } from '../conversations.api'
 import { submitFeedback, type FeedbackIn } from '../feedback.api'
@@ -35,9 +27,10 @@ import { BackgroundTaskBar } from './background-task-bar'
 import { ConversationComposer } from './conversation-composer'
 import { ConversationTurn } from './conversation-turn'
 import { LoadOlder } from './load-older'
-import { useKeepPlaceOnPrepend } from './use-keep-place-on-prepend'
-import { useToolTasks } from './use-tool-tasks'
 import { PromptQueue } from './prompt-queue'
+import { openerOf, repliesOf, sameContent } from './turn-items'
+import { useBackgroundTasks } from './use-background-tasks'
+import { useKeepPlaceOnPrepend } from './use-keep-place-on-prepend'
 import { UserBubble } from './user-bubble'
 import { OpenFileContext } from './workbench-links'
 import { WorkingIndicator } from './working-indicator'
@@ -46,23 +39,20 @@ const STICK_THRESHOLD_PX = 80
 
 const SCROLL_IDLE_MS = 600
 
-const ownsAny = (turn: TranscriptTurn, frameIds: ReadonlySet<string>): boolean =>
-  turn.steps.some((step) => step.frames.some((frame) => frameIds.has(frame.frameId)))
-
 const act = (work: Promise<void>) => {
   void work.catch((error: unknown) => {
     toast.error(errorMessageOf(error, '操作失败'))
   })
 }
 
-const hasAssistantOutput = (turn: TranscriptTurn | undefined): boolean =>
-  turn?.steps.some((step) =>
-    step.frames.some((frame) => {
-      if (frame.kind === 'tool') return true
-      if (frame.kind === 'thinking') return frame.text.trim().length > 0
-      return frame.kind === 'text' && frame.role === 'assistant' && frame.text.trim().length > 0
-    }),
-  ) ?? false
+const hasAssistantOutput = (turn: Turn): boolean =>
+  repliesOf(turn).some((item) => {
+    if (item.type === 'tool_call') return true
+    return (
+      (item.type === 'reasoning' || item.type === 'assistant_message') &&
+      item.text.trim().length > 0
+    )
+  })
 
 export type ConversationTimelineProps = {
   conversationId: string | null
@@ -71,7 +61,8 @@ export type ConversationTimelineProps = {
   beforeSend?: (() => Promise<void>) | undefined
   readOnly?: { note: string; backLink?: ReactNode } | undefined
   onForked?: ((conversationId: string) => void) | undefined
-  sourceLink?: ((conversationId: string) => ReactNode) | undefined
+  /** 给了就在输入框上方说明这段对话是从哪里另开的。 */
+  forkedFrom?: { turn: number; link: ReactNode } | undefined
   placeholder?: string | undefined
   overlay?: ReactNode
   inlineSendError?: boolean | undefined
@@ -86,7 +77,7 @@ export type ConversationTimelineProps = {
 
 type EditingTurn = {
   turnId: string
-  content: readonly PromptContentPart[]
+  content: PromptContent
 }
 
 export function ConversationTimeline({
@@ -94,6 +85,7 @@ export function ConversationTimeline({
   connections,
   conversationId,
   feedback = false,
+  forkedFrom,
   inlineSendError = false,
   onForked,
   openConversation,
@@ -102,11 +94,10 @@ export function ConversationTimeline({
   placeholder,
   prefill,
   readOnly,
-  sourceLink,
 }: ConversationTimelineProps) {
-  const { loadOlder, refresh, view } = useTranscript(conversationId)
-  const { state: local, store: localPrompts } = useLocalPrompts(conversationId)
-  const { pending, inFlightPromptId } = local
+  const client = useConversationClient()
+  const { chat, state } = useChat(conversationId)
+  const { context, pending, prompts, turns } = state
   const [editingTurn, setEditingTurn] = useState<EditingTurn | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
 
@@ -119,7 +110,7 @@ export function ConversationTimeline({
     const scroller = scrollerRef.current
     if (scroller === null || !stickingRef.current) return
     scroller.scrollTop = scroller.scrollHeight
-  }, [view.items, pending])
+  }, [turns, pending])
 
   useEffect(
     () => () => {
@@ -128,93 +119,54 @@ export function ConversationTimeline({
     [],
   )
 
-  const turns = view.items.filter((item) => item.kind === 'turn')
-  const toolTasks = useToolTasks(view.tasks)
-  const keepPlace = useKeepPlaceOnPrepend(scrollerRef, turns[0]?.turnId, view.loadingOlder)
-  const loadEarlier = () => {
-    keepPlace()
-    void loadOlder().catch(() => {})
-  }
-  const approvals = approvalBatch(turns, view.interactions, view.pendingInteractions)
-  const showApprovals = approvals.length > 0 && conversationId !== null
-  const hiddenKey = showApprovals
-    ? approvals.flatMap((item) => (item.frame === undefined ? [] : [item.frame.frameId])).join('\n')
-    : ''
-  const hiddenFrameIds = new Set(hiddenKey === '' ? [] : hiddenKey.split('\n'))
+  const backgroundTasks = useBackgroundTasks(turns)
+  const keepPlace = useKeepPlaceOnPrepend(scrollerRef, turns[0]?.turn_id, state.loadingOlder)
+  const approvals = approvalBatch(turns)
+  const awaitingApproval = approvals.length > 0
+  const hiddenItemIds = new Set(approvals.map((call) => call.item_id))
 
-  const queued = view.prompts.filter((prompt) => prompt.status === 'queued')
-  const running = view.prompts.find((prompt) => prompt.status === 'running')
+  const queued = prompts.filter((prompt) => prompt.status === 'queued')
+  const running = prompts.find((prompt) => prompt.status === 'running')
   const latestTurn = turns.at(-1)
-  const turnActive = view.activity === 'turn'
-  const timeline: LocalTimeline = { prompts: view.prompts, turnActive, turns }
-  const bubbles = unclaimed(local, timeline)
-  const hasLivePrompts = hasLivePromptsIn(view.prompts)
-  const settled = inFlightSettled(local, timeline)
-  const inFlight = inFlightPromptId !== null && !settled
-
-  useEffect(() => {
-    if (conversationId !== null && settled && inFlightPromptId !== null)
-      localPrompts.settle(conversationId, inFlightPromptId)
-  }, [conversationId, inFlightPromptId, localPrompts, settled])
-  const working = inFlight || turnActive
-  const conversationBusy = working || hasLivePrompts
+  const turnActive = latestTurn?.status === 'running'
+  const working = pending.length > 0 || turnActive
+  const conversationBusy = working || queued.length > 0 || running !== undefined
+  const latestContent = latestTurn === undefined ? undefined : openerOf(latestTurn)?.content
   const editing =
     editingTurn !== null &&
-    latestTurn?.turnId === editingTurn.turnId &&
-    sameContent(latestTurn.content, editingTurn.content)
+    latestTurn?.turn_id === editingTurn.turnId &&
+    latestContent !== undefined &&
+    sameContent(latestContent, editingTurn.content)
       ? editingTurn
       : null
-  const retry = turnActive ? latestTurn?.steps.at(-1)?.retry : undefined
-  const currentTurn =
-    inFlight && !turns.some((turn) => turn.triggerPromptId === inFlightPromptId)
-      ? undefined
-      : latestTurn
-  const awaitingApproval = approvals.length > 0
   const workingLabel = awaitingApproval
     ? conversationStatusLabel('approval')
-    : retry !== undefined
-      ? `连接失败，正在重试（第 ${retry.nextAttempt} 次）…`
-      : hasAssistantOutput(currentTurn)
-        ? '工作中…'
-        : '正在思考…'
-  const showEmptyState = view.status === 'ready' && turns.length === 0 && bubbles.length === 0
+    : turnActive && hasAssistantOutput(latestTurn)
+      ? '工作中…'
+      : '正在思考…'
+  const showEmptyState = state.status === 'ready' && turns.length === 0 && pending.length === 0
 
   const dispatch = async (
     parts: readonly ComposerPart[],
-    request: (
-      target: string,
-      promptId: string,
-      content: readonly PromptContentPart[],
-    ) => Promise<void>,
+    request: (target: Chat, content: PromptContent) => Promise<void>,
   ) => {
-    const promptId = mintPromptId()
-    const content = partsContent(parts)
     setSendError(null)
     await beforeSend?.()
-    let target = conversationId
+    let target = chat
     if (target === null) {
       if (openConversation === undefined) throw new Error('会话还没开，无法发送')
-      target = await openConversation()
+      target = client.open(await openConversation())
     }
-    let startsFlight = false
-    try {
-      startsFlight = localPrompts.begin(target, { content, promptId }, timeline)
-      await request(target, promptId, content)
-    } catch (error) {
-      localPrompts.rollback(target, promptId, startsFlight)
-      throw error
-    }
-    localPrompts.accepted(target, promptId)
+    await request(target, partsContent(parts))
   }
 
-  const submit = (parts: readonly ComposerPart[]) =>
-    dispatch(parts, (target, promptId, content) => submitPrompt(target, { content, promptId }))
+  const submit = (parts: readonly ComposerPart[]) => dispatch(parts, sendPrompt)
 
   const send = (parts: readonly ComposerPart[]) =>
     editing === null
       ? submit(parts)
-      : dispatch(parts, async (target, promptId, content) => {
-          await regeneratePrompt(target, editing.turnId, { content, promptId })
+      : dispatch(parts, async (target, content) => {
+          await regenerateTurn(target, editing.turnId, content)
           setEditingTurn(null)
         })
 
@@ -234,26 +186,27 @@ export function ConversationTimeline({
   })
   const { start: startFork } = fork
   const editTurn = useCallback(
-    (turn: TranscriptTurn) => setEditingTurn({ content: turn.content, turnId: turn.turnId }),
+    (turn: Turn) =>
+      setEditingTurn({ content: openerOf(turn)?.content ?? [], turnId: turn.turn_id }),
     [],
   )
   const forkTurn = useCallback(
-    (turn: TranscriptTurn) => {
+    (turn: Turn) => {
       if (conversationId !== null) act(startFork({ conversationId, turn: turn.ordinal }))
     },
     [conversationId, startFork],
   )
-  const regenerateTurn = useCallback(
-    (turn: TranscriptTurn) => {
-      if (conversationId === null) return
+  const regenerate = useCallback(
+    (turn: Turn) => {
+      if (chat === null) return
       act(
         (async () => {
           await beforeSend?.()
-          await regeneratePrompt(conversationId, turn.turnId)
+          await regenerateTurn(chat, turn.turn_id)
         })(),
       )
     },
-    [beforeSend, conversationId],
+    [beforeSend, chat],
   )
   const sendFeedback = useMemo(
     () =>
@@ -262,8 +215,8 @@ export function ConversationTimeline({
         : (promptId: string, body: FeedbackIn) => submitFeedback(conversationId, promptId, body),
     [conversationId],
   )
-  const onSession = (work: (id: string) => Promise<void>) => {
-    if (conversationId !== null) act(work(conversationId))
+  const onChat = (work: (target: Chat) => Promise<void>) => {
+    if (chat !== null) act(work(chat))
   }
 
   const scrollToBottom = () => {
@@ -277,13 +230,12 @@ export function ConversationTimeline({
   const canWrite = readOnly === undefined
   const overlaid = overlay !== undefined && overlay !== null
   const approvalCard =
-    conversationId === null || !showApprovals ? null : (
+    chat === null || !awaitingApproval ? null : (
       <ApprovalCard
+        calls={approvals}
+        chat={chat}
         connections={connections}
-        conversationId={conversationId}
-        items={approvals}
-        key={approvals[0]?.interactionId}
-        onRefresh={refresh}
+        key={approvals[0]?.approval.interaction_id}
         readOnly={!canWrite}
       />
     )
@@ -314,47 +266,48 @@ export function ConversationTimeline({
               showEmptyState ? 'pb-4' : 'pb-8',
             )}
           >
-            {view.status === 'loading' ? (
+            {state.status === 'loading' ? (
               <p className="flex items-center gap-2 py-12 text-body-sm text-on-surface-variant">
                 <Icon className="animate-spin" decorative name="loading" size="sm" />
                 正在读取任务
               </p>
             ) : null}
-            {view.status === 'ready' ? (
+            {chat === null ? null : (
               <LoadOlder
-                hasMoreOlder={view.hasMoreOlder}
-                loadOlderError={view.loadOlderError}
-                loadingOlder={view.loadingOlder}
-                onLoad={loadEarlier}
+                hasMore={state.hasMore}
+                loading={state.loadingOlder}
+                onLoad={() => {
+                  keepPlace()
+                  return chat.loadOlder()
+                }}
               />
-            ) : null}
+            )}
             {turns.map((turn) => {
-              const latest = turn.turnId === latestTurn?.turnId
+              const latest = turn.turn_id === latestTurn?.turn_id
               return (
                 <ConversationTurn
+                  backgroundTasks={backgroundTasks}
                   continueDisabled={conversationBusy}
                   editDisabled={conversationBusy}
-                  interactions={view.interactions}
-                  key={turn.turnId}
+                  key={turn.turn_id}
                   latest={latest}
                   onEdit={canWrite && latest ? editTurn : undefined}
                   onFeedback={feedback && canWrite && latest ? sendFeedback : undefined}
                   forkDisabled={conversationBusy || fork.isPending}
-                  hiddenFrameIds={ownsAny(turn, hiddenFrameIds) ? hiddenFrameIds : undefined}
+                  hiddenItemIds={latest && awaitingApproval ? hiddenItemIds : undefined}
                   // continueTurn 每次渲染都会新建，只交给失败的最后一轮，其余轮次的 memo 不受影响。
                   onContinue={
                     canWrite && latest && turn.error !== undefined ? continueTurn : undefined
                   }
                   onFork={onForked === undefined ? undefined : forkTurn}
-                  onRegenerate={canWrite && latest ? regenerateTurn : undefined}
+                  onRegenerate={canWrite && latest ? regenerate : undefined}
                   regenerateDisabled={conversationBusy}
-                  toolTasks={toolTasks}
                   turn={turn}
                 />
               )
             })}
             {overlaid ? null : approvalCard}
-            {bubbles.map((item) => (
+            {pending.map((item) => (
               <UserBubble content={item.content} key={item.promptId} />
             ))}
             {working ? (
@@ -364,11 +317,11 @@ export function ConversationTimeline({
             ) : null}
             <PromptQueue
               canSteer={running !== undefined && !awaitingApproval}
-              onDiscard={(promptId) => onSession((id) => abortPrompt(id, promptId))}
-              onSteer={(promptId) => onSession((id) => steerPrompt(id, promptId))}
+              onDiscard={(promptId) => onChat((target) => abortPrompt(target, promptId))}
+              onSteer={(promptId) => onChat((target) => steerPrompt(target, promptId))}
               prompts={queued.map((prompt) => ({
                 media: promptMedia(prompt.content),
-                promptId: prompt.promptId,
+                promptId: prompt.prompt_id,
                 text: promptText(prompt.content),
               }))}
               readOnly={!canWrite}
@@ -383,10 +336,17 @@ export function ConversationTimeline({
                 </p>
               </div>
             ) : null}
-            {view.status === 'error' ? (
+            {state.status === 'missing' ? (
               <div className="flex flex-col items-start gap-3 py-12">
-                <p className="text-body-sm text-on-surface-variant">{view.error}</p>
-                <Button leadingIcon="refresh" onClick={refresh} size="md" variant="outlined">
+                <p className="text-body-sm text-on-surface-variant">
+                  该对话不存在或不属于当前账号，无法查看
+                </p>
+                <Button
+                  leadingIcon="refresh"
+                  onClick={() => chat?.reload()}
+                  size="md"
+                  variant="outlined"
+                >
                   重新加载
                 </Button>
               </div>
@@ -414,7 +374,7 @@ export function ConversationTimeline({
         />
         <div className="mx-auto w-full max-w-(--layout-home-read-max)">
           {overlaid && approvalCard !== null ? <div className="mb-2">{approvalCard}</div> : null}
-          {view.forkedFrom === null || sourceLink === undefined ? null : (
+          {forkedFrom === undefined ? null : (
             <p
               aria-label="分叉来源"
               className="flex items-start justify-between gap-3 rounded-lg border-[0.5px] border-chat-hairline bg-top-layer px-4 py-3 text-body-sm text-chat-secondary-text"
@@ -425,13 +385,13 @@ export function ConversationTimeline({
                   <Icon decorative name="fork" size="sm" />
                 </span>
                 <span className="line-clamp-2">
-                  本任务从源任务第 {view.forkTurn} 轮另开。工作区与出片记录保持另开时的状态。
+                  本任务从源任务第 {forkedFrom.turn} 轮另开。工作区与出片记录保持另开时的状态。
                 </span>
               </span>
-              {sourceLink(view.forkedFrom)}
+              {forkedFrom.link}
             </p>
           )}
-          <BackgroundTaskBar tasks={toolTasks} />
+          <BackgroundTaskBar tasks={backgroundTasks} />
           {readOnly === undefined ? (
             <>
               {sendError === null ? null : (
@@ -443,16 +403,16 @@ export function ConversationTimeline({
                 awaitingApproval={awaitingApproval}
                 busy={running !== undefined}
                 connections={connections}
-                contextTokens={view.contextTokens}
+                contextTokens={context?.context_tokens}
                 editing={editing ?? undefined}
-                maxContextTokens={view.maxContextTokens}
+                maxContextTokens={context?.max_context_tokens}
                 onCancelEdit={() => setEditingTurn(null)}
                 onSend={send}
                 onSendError={showSendError}
                 onStop={
                   running === undefined
                     ? undefined
-                    : () => onSession((id) => abortPrompt(id, running.promptId))
+                    : () => onChat((target) => abortPrompt(target, running.prompt_id))
                 }
                 placeholder={placeholder}
                 prefill={prefill}

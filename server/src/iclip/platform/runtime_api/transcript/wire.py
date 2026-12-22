@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from iclip.platform.runtime_api.transcript.ops import (
+    MAIN_AGENT_ID,
     AgentDescriptor,
     EmittableOperation,
     Interaction,
@@ -71,6 +72,20 @@ class Unsubscribe(Envelope):
     type: Literal["unsubscribe_v2"] = "unsubscribe_v2"
     id: str
     payload: UnsubscribePayload
+
+
+class TurnsSubscribe(Envelope):
+    type: Literal["subscribe"] = "subscribe"
+    request_id: str
+    session_id: str
+    agent_ids: tuple[str, ...] = (MAIN_AGENT_ID,)
+
+
+class TurnsUnsubscribe(Envelope):
+    type: Literal["unsubscribe"] = "unsubscribe"
+    request_id: str
+    session_id: str
+    agent_ids: tuple[str, ...] = ()
 
 
 class TranscriptPage(Envelope):
@@ -191,6 +206,8 @@ __all__ = [
     "Subscribe",
     "SubscribePayload",
     "TranscriptPage",
+    "TurnsSubscribe",
+    "TurnsUnsubscribe",
     "Unsubscribe",
     "UnsubscribePayload",
 ]

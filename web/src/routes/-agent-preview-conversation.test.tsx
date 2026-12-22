@@ -1,3 +1,4 @@
+import type { PromptContent } from '@soutlu/cue-sdk'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -5,16 +6,17 @@ import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { AgentConfigPage } from '@/features/agent-config'
 import { Toaster } from '@/shared/ui/toast'
+import { ChatServer } from '@/testing/chat-server'
+import { fileCall, say, turnOf } from '@/testing/chat-turns'
 import { pasteTextIntoComposer } from '@/testing/editor'
 import { loginAs, mockGovernor } from '@/testing/mocks/handlers'
 import { mockMcpConnectionQueries, setMockMcpConnections } from '@/testing/mocks/mcp-connections'
 import { server } from '@/testing/mocks/server'
 import { putMockWorkspaceFile } from '@/testing/mocks/workspace'
 import { renderWithProviders } from '@/testing/render'
-import { FakeTranscriptServer } from '@/testing/transcript-server'
 import { AgentPreviewConversation } from './-agent-preview-conversation'
 
-type PromptBody = { prompt_id: string; content: { type: string; text?: string }[] }
+type PromptBody = { prompt_id: string; content: PromptContent }
 type User = ReturnType<typeof userEvent.setup>
 
 const T0 = '2026-11-01T08:00:00.000Z'
@@ -22,7 +24,7 @@ const T1 = '2026-11-01T08:00:05.000Z'
 const REPLY = '可以，先拍网面细节。'
 
 const setup = () => {
-  const fake = new FakeTranscriptServer()
+  const chats = new ChatServer()
   const opened: { agentId: string; body: unknown; id: string }[] = []
   const prompts: { conversationId: string; body: PromptBody }[] = []
   const aborts: string[] = []
@@ -32,66 +34,51 @@ const setup = () => {
   } = { reply: 'finish' }
 
   const pushTurn = (id: string, body: PromptBody, finish: boolean) => {
-    const turn = {
-      content: body.content,
-      kind: 'turn',
-      ordinal: 1,
-      origin: { kind: 'user' },
-      startedAt: T0,
-      state: 'running',
-      triggerPromptId: body.prompt_id,
-      turnId: 't1',
+    const running = {
+      prompt: body.content,
+      promptId: body.prompt_id,
+      started_at: T0,
+      status: 'running',
+    } as const
+    if (!finish) {
+      chats.set(id, {
+        prompts: [
+          { content: body.content, created_at: T0, prompt_id: body.prompt_id, status: 'running' },
+        ],
+        turns: [turnOf({ ...running, steps: [] })],
+      })
+      return
     }
-    const prompt = { createdAt: T0, promptId: body.prompt_id, status: 'running' }
-    const step = {
-      endedAt: T1,
-      kind: 'step',
-      ordinal: 1,
-      startedAt: T0,
-      state: 'completed',
-      stepId: 't1.1',
-      turnId: 't1',
-    }
-    const frame = { frameId: 't1.1.f1', kind: 'text', role: 'assistant', text: REPLY }
-    const ops: unknown[] = [
-      { op: 'prompt.upsert', prompt },
-      { op: 'turn.upsert', turn },
-      { meta: { activity: 'turn' }, op: 'meta.merge' },
-    ]
-    if (finish) {
-      ops.push({ op: 'step.upsert', step, turnId: 't1' })
-      if (state.write !== undefined) {
-        const { content, path } = state.write
-        putMockWorkspaceFile(id, path, content)
-        const write = {
-          display: { content, kind: 'file_io', operation: 'write', path },
-          frameId: 't1.1.f0',
-          kind: 'tool',
-          name: 'write_file',
-          state: 'done',
-          toolCallId: 'call_write',
-        }
-        ops.push({ frame: write, op: 'frame.upsert', stepId: 't1.1', turnId: 't1' })
-      }
-      ops.push(
-        { frame, op: 'frame.upsert', stepId: 't1.1', turnId: 't1' },
-        { op: 'turn.upsert', turn: { ...turn, endedAt: T1, state: 'completed' } },
-        { op: 'prompt.upsert', prompt: { ...prompt, finishedAt: T1, status: 'completed' } },
-        { meta: { activity: 'idle' }, op: 'meta.merge' },
-      )
-    }
-    fake.push(id, 'main', ops as never)
+    if (state.write !== undefined) putMockWorkspaceFile(id, state.write.path, state.write.content)
+    const written =
+      state.write === undefined
+        ? []
+        : [
+            fileCall('call_write', 'write', state.write.path, {
+              display: { kind: 'file_io', operation: 'write', ...state.write },
+            }),
+          ]
+    chats.set(id, {
+      turns: [
+        turnOf({
+          ...running,
+          ended_at: T1,
+          status: 'ended',
+          steps: [[...written, say('t1.1.f1', REPLY)]],
+        }),
+      ],
+    })
   }
 
   server.use(
-    ...fake.handlers(),
+    ...chats.handlers(),
     http.post('*/api/agents/:agentId/previews', async ({ params, request }) => {
       const raw = await request.text()
       const id = `0199bbbb-0000-7000-8000-00000000000${opened.length + 1}`
       const agentId = String(params['agentId'])
       const body: unknown = raw === '' ? null : JSON.parse(raw)
       opened.push({ agentId, body, id })
-      fake.seed(id, 'main', { items: [], title: '测试预览' })
+      chats.set(id, {})
       const versionId = (body as { versionId?: string } | null)?.versionId ?? null
       return HttpResponse.json({ agentId, createdAt: T0, id, versionId }, { status: 201 })
     }),
@@ -112,10 +99,10 @@ const setup = () => {
       return new HttpResponse(null, { status: 204 })
     }),
   )
-  return { aborts, fake, opened, prompts, state }
+  return { aborts, chats, opened, prompts, state }
 }
 
-const renderPage = async (fake: FakeTranscriptServer) => {
+const renderPage = async (chats: ChatServer) => {
   loginAs(mockGovernor)
   function Harness() {
     const [agentId, setAgentId] = useState<string | undefined>('director')
@@ -130,7 +117,7 @@ const renderPage = async (fake: FakeTranscriptServer) => {
       </>
     )
   }
-  await renderWithProviders(<Harness />, { createSocket: fake.createSocket })
+  await renderWithProviders(<Harness />, { chats })
   await screen.findByRole('button', { name: /^切换 Agent，当前：/ })
   return userEvent.setup({ delay: null })
 }
@@ -160,7 +147,7 @@ describe('Agent 配置页的测试预览', () => {
   it('懒创建、连接器上下文、多 Agent 隔离、版本切换与重置对话', async () => {
     setMockMcpConnections({ drafts: { director: ['pickfu'] }, users: {} })
     const b = setup()
-    const user = await renderPage(b.fake)
+    const user = await renderPage(b.chats)
     const verRes = (await (
       await fetch('http://localhost/api/agents/director/versions')
     ).json()) as { items: { id: string; version: number }[] }
@@ -211,7 +198,7 @@ describe('Agent 配置页的测试预览', () => {
     })
     const err500 = () => HttpResponse.json({ detail: '出错' }, { status: 500 })
     server.use(http.put('*/api/agents/director/draft', err500, { once: true }))
-    const user = await renderPage(b.fake)
+    const user = await renderPage(b.chats)
     await user.click(btn(ed(), '管理插件'))
     const side = screen.getByRole('region', { name: '配置调整' })
     await user.click(within(side).getByRole('switch', { name: '镜头组表' }))
@@ -246,7 +233,7 @@ describe('测试预览的「文件」页签', () => {
   it('还没有测试对话时是空态，有了对话后列出这段对话写的文件，点开能看到内容，文件变化时跟着刷新', async () => {
     const b = setup()
     b.state.write = report
-    const user = await renderPage(b.fake)
+    const user = await renderPage(b.chats)
 
     await user.click(tab('文件'))
     expect(tab('文件')).toHaveAttribute('aria-selected', 'true')
@@ -264,7 +251,7 @@ describe('测试预览的「文件」页签', () => {
     const added = `${DIR}/差评汇总.md`
     putMockWorkspaceFile(id, report.path, '## 竞品概览\n\n补充了价格带')
     putMockWorkspaceFile(id, added, '尺码偏小')
-    b.fake.broadcast({
+    b.chats.broadcast({
       payload: {
         changes: [
           { change: 'modified', path: report.path },
@@ -283,7 +270,7 @@ describe('测试预览的「文件」页签', () => {
   it('点对话里工具行的文件名，切到「文件」并打开那份文件', async () => {
     const b = setup()
     b.state.write = report
-    const user = await renderPage(b.fake)
+    const user = await renderPage(b.chats)
 
     await send(user, '整理竞品调研')
     await waitFor(() => expect(shown(REPLY)).toHaveLength(1))

@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { workbenchRegistry } from '@/app/workbench-registry'
 import { routeTree } from '@/routeTree.gen'
 import { queryClient } from '@/shared/api/query-client'
-import { TranscriptProvider } from '@/shared/transcript/transcript-provider'
+import { ConversationClientProvider } from '@/shared/conversation/conversation-client-provider'
 import { WorkbenchOpenRequestProvider, WorkbenchRegistryProvider } from '@/shared/workbench'
 import { addMockCollection, addMockConversation, mockAuthUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { renderWithTooltip } from '@/testing/render'
 import { stubSidebarViewport } from '@/testing/scroll-viewport'
-import { FakeSocket, SERVER_HELLO } from '@/testing/ws'
+import { FakeSocket } from '@/testing/ws'
 import { refreshSessionUser } from './session'
 
 const accA = { ...mockAuthUser, displayName: '账号甲', username: 'account-a' }
@@ -88,17 +88,16 @@ describe('session 身份切换缓存隔离', () => {
     await router.load()
     renderWithTooltip(
       <QueryClientProvider client={queryClient}>
-        <TranscriptProvider createSocket={() => socket as unknown as WebSocket}>
+        <ConversationClientProvider createSocket={() => socket as unknown as WebSocket}>
           <WorkbenchRegistryProvider registry={workbenchRegistry}>
             <WorkbenchOpenRequestProvider>
               <RouterProvider router={router} />
             </WorkbenchOpenRequestProvider>
           </WorkbenchRegistryProvider>
-        </TranscriptProvider>
+        </ConversationClientProvider>
       </QueryClientProvider>,
     )
     await act(async () => {})
-    act(() => socket.deliver(SERVER_HELLO))
     await screen.findByRole('button', { name: '用户菜单' })
     const user = userEvent.setup()
     await screen.findByText('正在加载任务…')

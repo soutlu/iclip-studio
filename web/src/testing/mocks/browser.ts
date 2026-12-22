@@ -3,6 +3,8 @@ import { setupWorker } from 'msw/browser'
 import sampleWideUrl from '../fixtures/sample-video-wide.mp4?no-inline'
 import sampleVideoUrl from '../fixtures/sample-video.mp4?no-inline'
 import { mcpApprovalCalls, publishApproval } from './approval-showcase'
+import { markMockJustFinished } from './chat-handlers'
+import { COVER_APPROVAL, markMockAwaitingApproval, markMockShowcase } from './chats'
 import { mockLatestMasterUrls, mockVideoProgress } from './conversations'
 import {
   addMockCollection,
@@ -18,12 +20,6 @@ import { seedDemoTasks } from './demo-tasks'
 import { seedMockFilm } from './film'
 import { backgroundShowcase, multipleBackgroundShowcase } from './background-showcase'
 import { toolShowcase } from './tool-showcase'
-import {
-  COVER_APPROVAL,
-  markMockAwaitingApproval,
-  markMockJustFinished,
-  markMockShowcase,
-} from './transcript'
 import {
   persistMockProjects,
   seedMockMusic,

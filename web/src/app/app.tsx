@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { EnhanceNotices } from '@/app/enhance-notices'
-import { IdentityTranscriptProvider } from '@/app/identity-transcript'
+import { IdentityConversationClientProvider } from '@/app/identity-conversation-client'
 import { router } from '@/app/router'
 import { workbenchRegistry } from '@/app/workbench-registry'
 import { queryClient } from '@/shared/api/query-client'
@@ -12,7 +12,7 @@ import { WorkbenchOpenRequestProvider, WorkbenchRegistryProvider } from '@/share
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <IdentityTranscriptProvider>
+      <IdentityConversationClientProvider>
         <EnhanceNotices />
         <WorkbenchRegistryProvider registry={workbenchRegistry}>
           <WorkbenchOpenRequestProvider>
@@ -21,7 +21,7 @@ export function App() {
             </TooltipProvider>
           </WorkbenchOpenRequestProvider>
         </WorkbenchRegistryProvider>
-      </IdentityTranscriptProvider>
+      </IdentityConversationClientProvider>
       <Toaster />
     </QueryClientProvider>
   )

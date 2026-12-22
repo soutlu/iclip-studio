@@ -9,7 +9,6 @@ import { makeGenerationJob } from '@/testing/generation-job'
 import { loginAs, mockAuthUser } from '@/testing/mocks/handlers'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
-import { SERVER_HELLO } from '@/testing/ws'
 import { EnhanceNotices } from './enhance-notices'
 
 const SRC = '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'
@@ -179,8 +178,6 @@ describe('EnhanceNotices', () => {
     act(() => {
       vi.advanceTimersByTime(3_000)
     })
-    await waitFor(() => expect(socket.onmessage).not.toBeNull())
-    act(() => socket.deliver(SERVER_HELLO))
     await waitFor(() => expect(getEnhReads()).toBe(4))
 
     act(() => socket.deliver(frame('completed', id2)))
