@@ -77,10 +77,10 @@ export const TASK_SORT_LABELS = {
 export const TASK_PLATFORMS = [
   'TikTok',
   'Amazon',
+  'DTC',
   'Instagram',
   'Facebook',
   'YouTube',
-  '官网',
   '抖音',
 ] as const
 

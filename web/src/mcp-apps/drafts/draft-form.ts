@@ -9,6 +9,7 @@ import {
   DELIVERY_TYPE_LABELS,
   PRODUCTION_METHOD_LABELS,
 } from '@/features/tasks/task-labels'
+import { mintUuid } from '@/shared/lib/uuid'
 import type { DraftChanges } from '../shared/model-context'
 import type { DraftView } from '../shared/views'
 
@@ -33,7 +34,7 @@ export const formOfDraft = (draft: DraftView): TaskForm => ({
   products: draft.products.map((product) => ({
     color: product.color,
     imageUrls: [],
-    key: product.style_no,
+    key: mintUuid(),
     styleNo: product.style_no,
   })),
   referenceDraft: '',

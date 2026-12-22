@@ -201,7 +201,7 @@ describe('新建需求单弹窗', () => {
     ])
   })
 
-  it('两层校验：缺颜色、业务线、描述、交付日时只能存草稿，焦点落到第一处错误；款号重复两样都不发', async () => {
+  it('两层校验：缺颜色、业务线、描述、交付日时只能存草稿，焦点落到第一处错误；款号和颜色都重复两样都不发', async () => {
     const sent = recordWrites()
     const user = await setup()
     await user.type(textbox('第 1 款商品的款号'), 'SBLS2407M{Enter}')
@@ -222,21 +222,35 @@ describe('新建需求单弹窗', () => {
     await user.click(screen.getByRole('button', { name: '添加款号' }))
     await user.type(textbox('第 2 款商品的款号'), ' sbls2407m{Enter}')
     await saveDraft(user)
-    // 出错的款切成当前款、回到输入款号，错误写在胶囊下面
-    expect(within(dialog()).getByText('第 2 款商品：与第 1 款商品的款号重复')).toBeVisible()
-    await waitFor(() => expect(textbox('第 2 款商品的款号')).toHaveFocus())
-    expect(textbox('第 2 款商品的款号')).toHaveAttribute('aria-invalid', 'true')
+    // 出错的款切成当前款，错误写在颜色下面
+    expect(
+      within(dialog()).getByText('与第 1 款商品的款号和颜色重复', { selector: 'p' }),
+    ).toBeVisible()
+    const secondColors = within(dialog()).getByRole('radiogroup', { name: '第 2 款商品的颜色' })
+    await waitFor(() =>
+      expect(secondColors).toContainElement(document.activeElement as HTMLElement),
+    )
     expect(within(dialog()).queryByText('请选择业务线')).toBeNull()
     expect(within(dialog()).queryByText('请填写需求描述')).toBeNull()
     await submit(user)
     expect(sent).toEqual([])
 
-    // 提交时第 1 款缺颜色，切回了第 1 款；回到第 2 款再移除
+    // 提交时第 1 款缺颜色，切回了第 1 款；同一款换一个颜色就能存
     await user.click(screen.getByRole('button', { name: /^SBLS2407M，第 2 款商品/ }))
-    await user.click(screen.getByRole('button', { name: '移除第 2 款商品' }))
+    await user.click(
+      within(screen.getByRole('radiogroup', { name: '第 2 款商品的颜色' })).getByRole('radio', {
+        name: '不限颜色',
+      }),
+    )
     await saveDraft(user)
     await closed()
     expect(callsOf(sent)).toEqual(['POST /api/tasks'])
+    expect(await bodyOf(sent, 0)).toMatchObject({
+      products: [
+        { color: '', styleNo: 'SBLS2407M' },
+        { color: '不限颜色', styleNo: 'SBLS2407M' },
+      ],
+    })
   })
 
   it('款号查到品牌与 CT：图区上方显示「品牌 · CT」，品牌全名进入自动标题', async () => {

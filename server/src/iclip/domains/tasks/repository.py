@@ -286,6 +286,22 @@ class TaskRepository(Protocol):
         """
         ...
 
+    async def replace_references(
+        self,
+        task_id: uuid.UUID,
+        *,
+        producer: uuid.UUID,
+        urls: Sequence[str],
+        now: datetime,
+        fresh: NewReference,
+    ) -> tuple[Task | None, frozenset[uuid.UUID] | None]:
+        """锁住需求单行，仅当它在进行中且 ``producer`` 是制作人时按 ``arrange_references`` 整组替换参考项。
+
+        返回 ``(需求单, 新建的参考项 id)``：写入后是更新后的需求单；没写入时后者为 ``None``，前者是锁住时
+        读到的需求单，不存在为 ``None``。
+        """
+        ...
+
     async def requeue_reference(
         self, task_id: uuid.UUID, reference_id: uuid.UUID, *, now: datetime
     ) -> bool:

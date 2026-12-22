@@ -29,6 +29,7 @@ from tests.helpers.tasks import (
     People,
     act,
     create,
+    deliver_video,
     drafted,
     people_of,
     producing,
@@ -163,12 +164,6 @@ async def app(
     )
 
 
-@pytest.fixture
-async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
-    async with people_of(app, pg_url) as found:
-        yield found
-
-
 def _business_day(stamp: str) -> date:
     return business_date(datetime.fromisoformat(stamp))
 
@@ -212,6 +207,30 @@ async def test_products_with_their_own_images_skip_the_catalog_image_lookup(
         if request.url.params.get("original") == "true"
     ]
     assert covers == ["B2002"]
+
+
+async def test_one_style_can_be_ordered_in_several_colors_each_with_its_own_cover(
+    people: People, images: FakeCatalog
+) -> None:
+    task = await submitted(
+        people.creator,
+        products=[
+            {"styleNo": "C3003", "color": color} for color in ("dark brown", "BLACK", "不限颜色")
+        ],
+    )
+    assert [(product["color"], product["coverUrl"]) for product in task["products"]] == [
+        ("dark brown", stored(BOOT_SIDE)),
+        ("BLACK", stored(LOAFER)),
+        ("不限颜色", stored(LOAFER)),
+    ]
+    assert [request.url.params["code"] for request in images.requests] == ["C3003", "C3003"]
+
+    repeated = await create(
+        people.creator,
+        products=[{"styleNo": "C3003", "color": "BLACK"}, {"styleNo": "c3003", "color": " black"}],
+    )
+    assert repeated.status_code == 422
+    assert "款号和颜色都相同的商品不能重复" in repeated.json()["detail"]
 
 
 async def test_a_style_without_facts_leaves_fields_empty_and_title_skips_brand(
@@ -490,7 +509,7 @@ async def test_cover_falls_back_to_the_stored_catalog_cover(people: People) -> N
     assert without.json()["task"]["products"][0]["coverUrl"] == stored(BOOT)
 
 
-async def test_image_replacement_refusals(people: People) -> None:
+async def test_image_replacement_refusals(people: People, store: _Store) -> None:
     task = await producing(people.creator, people.producer, products=_products("A1001"))
     path = f"{URL}/{task['id']}/products/0/images"
     body = {"imageUrls": [MINE]}
@@ -506,11 +525,9 @@ async def test_image_replacement_refusals(people: People) -> None:
     sixteen = too_many[:16]
     assert (await people.producer.put(path, json={"imageUrls": sixteen})).status_code == 200
 
-    delivered = await act(
-        people.producer, task["id"], "deliver", deliveryUrl="https://example.com/v"
-    )
+    await deliver_video(people.producer, store, task["id"])
     assert (await people.producer.put(path, json=body)).status_code == 409
-    await act(people.producer, delivered["id"], "withdraw-delivery")
+    await act(people.producer, task["id"], "withdraw-delivery")
     assert (await people.producer.put(path, json=body)).status_code == 200
 
     others_draft = await drafted(people.stranger)

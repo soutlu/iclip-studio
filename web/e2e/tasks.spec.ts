@@ -1,10 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './login'
-import { expectStage, openScope, panelOf, rowOf, versionsOf } from './tasks'
+import {
+  deliverVideo,
+  expectStage,
+  openScope,
+  panelOf,
+  playButtonOf,
+  rowOf,
+  versionsOf,
+} from './tasks'
 
 const STYLE_NO = 'SDLS26012W'
-const DELIVERY_URL = 'https://drive.example.com/e2e-delivery'
-const REVISED_URL = 'https://drive.example.com/e2e-delivery-v2'
 const FEEDBACK = '片头 3 秒节奏偏慢，鞋的特写再靠前一点；字幕换成品牌字体。'
 // 演示数据里的 #10004：测试用户下单、治理者制作，已交付一版只有链接的 V1
 const DEMO_NUMBER = '10004'
@@ -154,16 +160,11 @@ test('需求单主流程：提交、认领、放弃认领、再认领、改产�
   })
 
   await test.step('治理者提交交付物', async () => {
-    await panelOf(page).getByRole('button', { name: '提交交付物' }).click()
-    const deliver = page.getByRole('dialog', { name: '提交交付物' })
-    await expect(deliver.getByText('本次交付为第 1 版')).toBeVisible()
-    await deliver.getByRole('textbox', { name: '交付链接' }).fill(DELIVERY_URL)
-    await deliver.getByRole('button', { name: '确认交付' }).click()
-    await expect(deliver).toBeHidden()
+    await deliverVideo(page, 1)
     await expectStage(page, number, '待验收')
     // 有了交付，右栏从处理记录换成交付时间线
     await expect(versionsOf(page)).toHaveCount(1)
-    await expect(versionsOf(page).first().getByRole('link', { name: DELIVERY_URL })).toBeVisible()
+    await expect(playButtonOf(page, 1)).toBeVisible()
     await expectRecords(page, [/测试用户提交需求/, /治理者认领需求/, /治理者完成交付 · 第 1 版/])
   })
 })
@@ -211,18 +212,13 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     await expect(versions.first()).toContainText('第 1 版有修改意见')
     await expect(versions.first()).toContainText(FEEDBACK)
 
-    await panelOf(page).getByRole('button', { name: '提交交付物' }).click()
-    const deliver = page.getByRole('dialog', { name: '提交交付物' })
-    await expect(deliver.getByText('本次交付为第 2 版')).toBeVisible()
-    await deliver.getByRole('textbox', { name: '交付链接' }).fill(REVISED_URL)
-    await deliver.getByRole('button', { name: '确认交付' }).click()
-    await expect(deliver).toBeHidden()
+    await deliverVideo(page, 2)
     await expectStage(page, number, '待验收')
     // 时间线从旧到新，新的一版排在最后，旧版本和意见都留着
     await expect(versions).toHaveCount(2)
     await expect(versions.first()).toContainText('第 1 版有修改意见')
     await expect(versions.last()).toContainText('第 2 版待验收')
-    await expect(versions.last().getByRole('link', { name: REVISED_URL })).toBeVisible()
+    await expect(playButtonOf(page, 2)).toBeVisible()
   })
 
   await test.step('下单人验收第二版，需求单为已验收', async () => {

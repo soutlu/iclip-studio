@@ -12,6 +12,7 @@ import {
   type TaskFormErrors,
 } from '@/features/tasks/task-form'
 import { businessToday } from '@/shared/lib/date-time'
+import { mintUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/field'
 import { InlineAlert } from '@/shared/ui/inline-alert'
@@ -138,13 +139,12 @@ export function DraftEditor({ blocked, draft, onBusyChange, onCancel, onSaved }:
         errors={errors?.products}
         facts={facts}
         onAdd={async (styleNo) => {
-          const found = await lookup(styleNo)
-          if (!found.ok) return found.message
+          if (choices[styleNo]?.status !== 'ready') {
+            const found = await lookup(styleNo)
+            if (!found.ok) return found.message
+          }
           change({
-            products: [
-              ...form.products,
-              { color: '', imageUrls: [], key: found.data.style_no, styleNo: found.data.style_no },
-            ],
+            products: [...form.products, { color: '', imageUrls: [], key: mintUuid(), styleNo }],
           })
           return null
         }}

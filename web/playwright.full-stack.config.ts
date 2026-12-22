@@ -24,7 +24,7 @@ export default defineConfig({
   use: { baseURL: BASE_URL, trace: 'retain-on-failure' },
   webServer: [
     {
-      command: `uv run python -m tests.helpers.full_stack --port ${BACKEND_PORT}`,
+      command: `uv run python -m tests.helpers.full_stack --port ${BACKEND_PORT} --site ${BASE_URL}`,
       cwd: '../server',
       // 正常退出才会收掉临时的 Postgres 容器
       gracefulShutdown: { signal: 'SIGINT', timeout: 10_000 },

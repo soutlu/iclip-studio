@@ -20,6 +20,7 @@ from tests.helpers.catalog import FakeCatalog, FakeCatalogStyle
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import BOOT, BUCKET_BASE, Tools, grant, site, stored_cover
 from tests.helpers.pg import connected
+from tests.helpers.task_deliveries import replace_video_with_link
 
 VIDEO: Final = "https://vm.tiktok.com/ZMfake01/"
 BRIEF: Final = "https://example.com/brief.pdf"
@@ -384,7 +385,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
             ],
         }
 
-        # 内容本身不合格（同一张里款号重复）同样按第几张草稿指出
+        # 内容本身不合格（同一张里有重复的商品）同样按第几张草稿指出
         duplicated = [
             {"style_no": "a1001", "color": "BLACK"},
             {"style_no": " A1001 ", "color": "BLACK"},
@@ -394,7 +395,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
         )
         assert sentence == (
             "本批需求单未创建，请处理提示的问题后重试\n"
-            "第 2 张草稿：products: 同一张需求单里的商品款号不能重复"
+            "第 2 张草稿：products: 同一张需求单里，款号和颜色都相同的商品不能重复"
         )
 
         # 商品里多传的字段（如产品图）要报错，不能丢掉后照常建单
@@ -442,7 +443,7 @@ async def test_web_drafts_missing_a_business_line_or_a_catalog_style_are_not_sub
 
 
 async def test_arguments_outside_the_declared_limits_are_refused_without_writing(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -455,7 +456,7 @@ async def test_arguments_outside_the_declared_limits_are_refused_without_writing
         tools = await _tools(client, alice)
         (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
         number = draft["number"]
-        delivered = (await task_api.delivered(alice, bob))["number"]
+        delivered = (await task_api.delivered(alice, bob, bucket))["number"]
 
         # 布尔值不当作编号 1，起草缺业务线、时长不足下限、意见全是空白都在工具运行前被入参校验拒绝：业务报错
         # 都带错误码，入参校验的报错没有
@@ -483,7 +484,7 @@ async def test_arguments_outside_the_declared_limits_are_refused_without_writing
 
 
 async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -493,9 +494,9 @@ async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
-        task = await task_api.delivered(alice, bob)
+        task = await task_api.delivered(alice, bob, bucket)
         await task_api.act(alice, task["id"], "request-changes", feedback="换个背景")
-        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v2.mp4")
+        await task_api.deliver_video(bob, bucket, task["id"])
         tools = await _tools(client, alice)
         number = task["number"]
 
@@ -523,7 +524,7 @@ async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
             "outcome": "changes_requested",
         }
 
-        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://example.com/v3.mp4")
+        await task_api.deliver_video(bob, bucket, task["id"])
         assert await tools.ok("accept_video_task", number=number, expected_version=3) == {
             "number": number,
             "status": "accepted",
@@ -535,7 +536,7 @@ async def test_accepting_or_sending_back_needs_the_version_the_user_saw(
 
 
 async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -549,7 +550,7 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         viewer_id = await register_and_login(viewer, username="vera", email="vera@example.com")
         await set_roles_in_db(migrated_pg, "vera@example.com", ["viewer"])
         foreign_draft = await task_api.drafted(bob)
-        foreign_delivered = await task_api.delivered(bob, alice)
+        foreign_delivered = await task_api.delivered(bob, alice, bucket)
         tools = await _tools(client, alice)
 
         for number in (foreign_draft["number"], foreign_delivered["number"], 2**63):
@@ -803,24 +804,12 @@ async def test_get_video_task_lists_each_delivered_version(
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
         task = await task_api.producing(alice, bob)
-        signed = await bob.post(
-            "/uploads/sign", json={"contentType": "video/mp4", "width": 1080, "height": 1920}
-        )
-        upload_id = signed.json()["uploadId"]
-        await bucket.put_public_object(
-            object_key=f"iclip/agent/uploads/{upload_id}.mp4",
-            content=b"final-cut",
-            content_type="video/mp4",
-        )
-        upload = (await bob.post(f"/uploads/{upload_id}/confirm")).json()
-        await task_api.act(
-            bob,
-            task["id"],
-            "deliver",
-            video={"uploadId": upload_id, "fileName": "成片-A.mp4", "durationMs": 15000},
-        )
+        done = await task_api.deliver_video(bob, bucket, task["id"], durationMs=15000)
+        video = done["deliveries"][0]["video"]
         await task_api.act(alice, task["id"], "request-changes", feedback="背景换成白色")
-        await task_api.act(bob, task["id"], "deliver", deliveryUrl="https://drive.example.com/v2")
+        done = await task_api.deliver_video(bob, bucket, task["id"])
+        link = "https://drive.example.com/v2"
+        await replace_video_with_link(migrated_pg, done["deliveries"][1]["id"], link)
         tools = await _tools(client, alice)
 
         async def deliveries() -> tuple[str, int | None, list[dict[str, Any]]]:
@@ -834,8 +823,8 @@ async def test_get_video_task_lists_each_delivered_version(
             "delivery_url": None,
             "video": {
                 "file_name": f"{task['title']}_V1.mp4",
-                "url": upload["url"],
-                "size_bytes": 9,
+                "url": video["url"],
+                "size_bytes": video["sizeBytes"],
                 "duration_ms": 15000,
             },
             "outcome": "changes_requested",
@@ -844,7 +833,7 @@ async def test_get_video_task_lists_each_delivered_version(
         }
         second = {
             "version": 2,
-            "delivery_url": "https://drive.example.com/v2",
+            "delivery_url": link,
             "video": None,
             "feedback": None,
         }
@@ -857,7 +846,7 @@ async def test_get_video_task_lists_each_delivered_version(
 
 
 async def test_producing_filter_includes_tasks_sent_back_for_changes(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -868,7 +857,7 @@ async def test_producing_filter_includes_tasks_sent_back_for_changes(
         await login_as_editor(alice, migrated_pg, username="alice")
         await login_as_editor(bob, migrated_pg, username="bob")
         await set_display_name_in_db(migrated_pg, "bob@example.com", "李四")
-        sent_back = await task_api.delivered(alice, bob)
+        sent_back = await task_api.delivered(alice, bob, bucket)
         await task_api.act(alice, sent_back["id"], "request-changes", feedback="换个背景")
         await task_api.submitted(alice)
         tools = await _tools(client, alice)
@@ -888,7 +877,7 @@ def _styles(*style_nos: str) -> list[dict[str, str]]:
 
 
 async def test_list_video_tasks_searches_own_tasks_by_number_style_no_or_ct_code(
-    mcp_app: FastAPI, migrated_pg: str
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
     async with (
         mcp_app.router.lifespan_context(mcp_app),
@@ -901,7 +890,7 @@ async def test_list_video_tasks_searches_own_tasks_by_number_style_no_or_ct_code
         north = (await task_api.submitted(alice, products=_styles("WAVE-NORTH")))["number"]
         # A1001 在款号资料里的 CT 是 EXC
         coded_and_south = [{"styleNo": "A1001", "color": "BLACK"}, *_styles("WAVE-SOUTH")]
-        south = (await task_api.delivered(alice, bob, products=coded_and_south))["number"]
+        south = (await task_api.delivered(alice, bob, bucket, products=coded_and_south))["number"]
         coded = (await task_api.submitted(alice, products=_styles("A1001")))["number"]
         plain = (await task_api.submitted(alice, products=_styles("PLAIN-ONE")))["number"]
         foreign = (await task_api.submitted(bob, products=_styles("WAVE-NORTH")))["number"]

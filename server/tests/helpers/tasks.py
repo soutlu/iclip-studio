@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from iclip.common.time import business_today
 from tests.helpers.app import make_client
 from tests.helpers.auth import login_as_editor
+from tests.helpers.generation import MemoryObjectStore
+from tests.helpers.task_deliveries import upload_file
 
 STYLE_NO = "DEMO24001W"
 
@@ -94,17 +96,35 @@ async def producing(
     return await act(producer, task["id"], "claim")
 
 
+async def deliver_video(
+    producer: httpx.AsyncClient,
+    bucket: MemoryObjectStore,
+    task_id: str,
+    name: str = "cut.mp4",
+    **extra: Any,
+) -> dict[str, Any]:
+    upload = await upload_file(producer, bucket, f"cut-{uuid.uuid4()}".encode())
+    return await act(
+        producer, task_id, "deliver", video={"uploadId": upload["id"], "fileName": name, **extra}
+    )
+
+
 async def delivered(
-    creator: httpx.AsyncClient, producer: httpx.AsyncClient, **body: Any
+    creator: httpx.AsyncClient,
+    producer: httpx.AsyncClient,
+    bucket: MemoryObjectStore,
+    **body: Any,
 ) -> dict[str, Any]:
     task = await producing(creator, producer, **body)
-    return await act(producer, task["id"], "deliver", deliveryUrl="https://example.com/final.mp4")
+    return await deliver_video(producer, bucket, task["id"])
 
 
-async def started(creator: httpx.AsyncClient, producer: httpx.AsyncClient) -> dict[str, Any]:
+async def started(
+    creator: httpx.AsyncClient, producer: httpx.AsyncClient, bucket: MemoryObjectStore
+) -> dict[str, Any]:
     """进行中且已开始制作的单：交付过一版又撤回了交付。"""
 
-    task = await delivered(creator, producer)
+    task = await delivered(creator, producer, bucket)
     return await act(producer, task["id"], "withdraw-delivery")
 
 
@@ -178,6 +198,7 @@ __all__ = [
     "People",
     "act",
     "create",
+    "deliver_video",
     "delivered",
     "draft_body",
     "drafted",

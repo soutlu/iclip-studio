@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.publishing.infra_sql import published_delivery_ids
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from tests.helpers.fork_lineage import make_user
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.tasks import (
     URL,
     People,
@@ -21,18 +21,11 @@ from tests.helpers.tasks import (
     draft_body,
     drafted,
     insert_task,
-    people_of,
     producing,
     started,
     submitted,
     withdraw,
 )
-
-
-@pytest.fixture
-async def people(app: FastAPI, pg_url: str) -> AsyncGenerator[People]:
-    async with people_of(app, pg_url) as found:
-        yield found
 
 
 async def test_withdrawing_returns_a_claimed_task_to_a_draft_that_can_be_resubmitted(
@@ -65,12 +58,14 @@ async def test_withdrawing_returns_a_claimed_task_to_a_draft_that_can_be_resubmi
     assert (await act(people.stranger, task_id, "claim"))["stage"] == "claimed"
 
 
-async def test_a_batch_is_withdrawn_or_deleted_as_a_whole(people: People) -> None:
+async def test_a_batch_is_withdrawn_or_deleted_as_a_whole(
+    people: People, bucket: MemoryObjectStore
+) -> None:
     carol, peter = people.creator, people.producer
     queued = await submitted(carol)
     claimed = await producing(carol, peter)
     draft = await drafted(carol)
-    in_production = await started(carol, peter)
+    in_production = await started(carol, peter, bucket)
     others_draft = await drafted(people.stranger)
 
     async def statuses() -> list[str]:
@@ -118,17 +113,17 @@ async def test_a_batch_is_withdrawn_or_deleted_as_a_whole(people: People) -> Non
     assert (await carol.get(f"{URL}/{claimed['id']}")).status_code == 200
 
 
-async def _changes_requested(people: People) -> dict[str, Any]:
-    task = await delivered(people.creator, people.producer)
+async def _changes_requested(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
+    task = await delivered(people.creator, people.producer, bucket)
     return await act(people.creator, task["id"], "request-changes", feedback="换个背景")
 
 
-async def _delivery_withdrawn(people: People) -> dict[str, Any]:
-    return await started(people.creator, people.producer)
+async def _delivery_withdrawn(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
+    return await started(people.creator, people.producer, bucket)
 
 
-async def _unclaimed_after_changes(people: People) -> dict[str, Any]:
-    task = await _changes_requested(people)
+async def _unclaimed_after_changes(people: People, bucket: MemoryObjectStore) -> dict[str, Any]:
+    task = await _changes_requested(people, bucket)
     return await act(people.producer, task["id"], "unclaim")
 
 
@@ -143,12 +138,13 @@ async def _unclaimed_after_changes(people: People) -> dict[str, Any]:
 )
 async def test_a_task_that_was_ever_delivered_cannot_be_withdrawn_or_deleted(
     people: People,
+    bucket: MemoryObjectStore,
     engine: AsyncEngine,
-    make: Callable[[People], Awaitable[dict[str, Any]]],
+    make: Callable[[People, MemoryObjectStore], Awaitable[dict[str, Any]]],
     status: str,
     stage: str,
 ) -> None:
-    task = await make(people)
+    task = await make(people, bucket)
     assert (task["status"], task["stage"]) == (status, stage)
     body = {"ids": [task["id"]]}
 

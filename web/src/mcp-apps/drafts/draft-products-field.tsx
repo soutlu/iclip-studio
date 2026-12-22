@@ -57,10 +57,6 @@ export function DraftProductsField({
   const add = async () => {
     const normalized = normalizeStyleNo(styleNo)
     if (normalized === '') return
-    if (products.some((product) => normalizeStyleNo(product.styleNo) === normalized)) {
-      setAddError('这个款号已添加')
-      return
-    }
     setAdding(true)
     setAddError(null)
     const failure = await onAdd(normalized)

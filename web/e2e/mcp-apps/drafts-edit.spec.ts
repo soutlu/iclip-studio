@@ -88,7 +88,7 @@ test('列表入口编辑中：翻页、查看已选、全选本页与提交都�
   await expect(pager(card)).toContainText('1–20')
 })
 
-test('编辑时补查没读到的颜色，颜色名照网页端写法；添加款号后从它的颜色里选，保存带上新商品', async ({
+test('编辑时补查没读到的颜色，颜色名照网页端写法；同一款可以加两个颜色，保存带上新商品', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'drafts' })
@@ -100,6 +100,10 @@ test('编辑时补查没读到的颜色，颜色名照网页端写法；添加�
   await item.getByRole('button', { name: '添加款号' }).click()
   const colors = item.getByRole('radiogroup', { name: 'D4004 的颜色' })
   await colors.getByRole('radio', { exact: true, name: 'White' }).click()
+  // 已经查过颜色的款号再加一次不重新查
+  await item.getByLabel('款号').fill('D4004')
+  await item.getByRole('button', { name: '添加款号' }).click()
+  await colors.last().getByRole('radio', { exact: true, name: '不限颜色' }).click()
   await item.getByRole('button', { name: '保存修改' }).click()
   await expect(item.getByRole('button', { name: '编辑' })).toBeVisible()
 
@@ -116,6 +120,7 @@ test('编辑时补查没读到的颜色，颜色名照网页端写法；添加�
       products: [
         { color: 'RED', style_no: 'C3003' },
         { color: 'WHITE', style_no: 'D4004' },
+        { color: '不限颜色', style_no: 'D4004' },
       ],
     },
     number: 1204,

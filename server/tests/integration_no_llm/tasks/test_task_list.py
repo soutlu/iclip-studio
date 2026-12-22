@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,23 +14,32 @@ from iclip.domains.publishing.infra_sql import published_delivery_ids
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
 from iclip.domains.tasks.repository import TaskCursor, TaskFilter
 from iclip.domains.tasks.schemas import TaskScope, TaskSort
-from tests.helpers.app import make_runtime_config
+from tests.helpers.app import OBJECT_STORE_KEYS, TEST_OBJECT_STORE, make_runtime_config
 from tests.helpers.catalog import CATALOG_STYLE_URL, FakeCatalogStyle, style_found
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.runtime_backed import build_backed_app
 from tests.helpers.tasks import (
     STYLE_NO,
     URL,
     People,
     act,
+    deliver_video,
+    delivered,
     drafted,
     future,
-    people_of,
     submitted,
 )
 
 
 @pytest.fixture
-async def app(base_env: None, engine: AsyncEngine) -> AsyncGenerator[FastAPI]:
+async def app(
+    base_env: None,
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    bucket: MemoryObjectStore,
+) -> FastAPI:
+    for name, value in OBJECT_STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
     catalog = FakeCatalogStyle(
         styles={
             "A1001": style_found(
@@ -47,11 +55,14 @@ async def app(base_env: None, engine: AsyncEngine) -> AsyncGenerator[FastAPI]:
             },
         }
     )
-    config = make_runtime_config().model_copy(
+    config = make_runtime_config(object_store=TEST_OBJECT_STORE).model_copy(
         update={"catalog_style": CatalogStyleSection(url=CATALOG_STYLE_URL)}
     )
-    yield build_backed_app(
-        config, engine=engine, catalog_style_transport=httpx.MockTransport(catalog)
+    return build_backed_app(
+        config,
+        engine=engine,
+        object_store=bucket,
+        catalog_style_transport=httpx.MockTransport(catalog),
     )
 
 
@@ -66,7 +77,7 @@ class Board:
     numbers: dict[str, int]
 
 
-async def _board(people: People) -> Board:
+async def _board(people: People, bucket: MemoryObjectStore) -> Board:
     """carol 视角下的一组单：
 
     - ``boots``：carol 待认领，两款（A1001 品牌 2 / CT EXC，C3003 没有品牌与 CT），5 天后
@@ -98,9 +109,7 @@ async def _board(people: People) -> Board:
         people.creator, products=_products("C3003"), deadline=future(3).isoformat()
     )
     await act(people.producer, carol_delivered["id"], "claim")
-    tasks["carol_delivered"] = await act(
-        people.producer, carol_delivered["id"], "deliver", deliveryUrl="https://example.com/v"
-    )
+    tasks["carol_delivered"] = await deliver_video(people.producer, bucket, carol_delivered["id"])
     tasks["sam_draft"] = await drafted(people.stranger, products=_products("ZZ9"))
     return Board(
         people=people,
@@ -110,9 +119,8 @@ async def _board(people: People) -> Board:
 
 
 @pytest.fixture
-async def board(app: FastAPI, pg_url: str) -> AsyncGenerator[Board]:
-    async with people_of(app, pg_url) as people:
-        yield await _board(people)
+async def board(people: People, bucket: MemoryObjectStore) -> Board:
+    return await _board(people, bucket)
 
 
 async def _names(board: Board, client: httpx.AsyncClient, **params: Any) -> list[str]:
@@ -162,29 +170,27 @@ async def test_scopes_and_counts(board: Board) -> None:
     }
 
 
-async def test_my_deliveries_hold_delivered_and_accepted_tasks(app: FastAPI, pg_url: str) -> None:
-    async with people_of(app, pg_url) as people:
-        carol, peter = people.creator, people.producer
-        names: dict[str, str] = {}
-        for name in ("waiting", "accepted", "sent_back"):
-            task = await submitted(carol)
-            await act(peter, task["id"], "claim")
-            await act(peter, task["id"], "deliver", deliveryUrl="https://example.com/v")
-            names[task["id"]] = name
-        by_name = {name: task_id for task_id, name in names.items()}
-        await act(carol, by_name["accepted"], "accept")
-        await act(carol, by_name["sent_back"], "request-changes", feedback="换个背景")
+async def test_my_deliveries_hold_delivered_and_accepted_tasks(
+    people: People, bucket: MemoryObjectStore
+) -> None:
+    carol = people.creator
+    names: dict[str, str] = {}
+    for name in ("waiting", "accepted", "sent_back"):
+        names[(await delivered(carol, people.producer, bucket))["id"]] = name
+    by_name = {name: task_id for task_id, name in names.items()}
+    await act(carol, by_name["accepted"], "accept")
+    await act(carol, by_name["sent_back"], "request-changes", feedback="换个背景")
 
-        async def listed(**params: Any) -> list[str]:
-            response = await carol.get(URL, params=params)
-            assert response.status_code == 200, response.text
-            return [names[item["id"]] for item in response.json()["items"]]
+    async def listed(**params: Any) -> list[str]:
+        response = await carol.get(URL, params=params)
+        assert response.status_code == 200, response.text
+        return [names[item["id"]] for item in response.json()["items"]]
 
-        assert await listed(status="accepted") == ["accepted"]
-        assert await listed(scope="deliveries") == ["accepted", "waiting"]
-        assert await listed(scope="deliveries", status="delivered") == ["waiting"]
-        assert (await carol.get(f"{URL}/counts")).json()["deliveries"] == 2
-        assert await listed(scope="mine", status="producing") == ["sent_back"]
+    assert await listed(status="accepted") == ["accepted"]
+    assert await listed(scope="deliveries") == ["accepted", "waiting"]
+    assert await listed(scope="deliveries", status="delivered") == ["waiting"]
+    assert (await carol.get(f"{URL}/counts")).json()["deliveries"] == 2
+    assert await listed(scope="mine", status="producing") == ["sent_back"]
 
 
 async def test_filters_and_search(board: Board) -> None:

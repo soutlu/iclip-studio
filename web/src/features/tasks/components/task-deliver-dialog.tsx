@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import { MEDIA_VIDEO_ACCEPT, UPLOAD_MAX_MIB } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
@@ -12,12 +12,10 @@ import {
   DialogRoot,
   DialogSurface,
 } from '@/shared/ui/dialog'
-import { Input } from '@/shared/ui/field'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { InlineAlert } from '@/shared/ui/inline-alert'
 import { videoMetaText } from '@/shared/ui/media-preview'
 import { toast } from '@/shared/ui/toast'
-import { HTTP_URL_ERROR, isHttpUrl } from '../task-form'
 import { versionLabel } from '../task-labels'
 import { useDeliverTask, type Task } from '../tasks.api'
 import { DeliveryThumb } from './task-delivery-videos'
@@ -43,7 +41,7 @@ type TaskDeliverDialogProps = {
   onOpenChange: (open: boolean) => void
 }
 
-/** 制作人提交交付物：一个视频、交付链接，至少一项，记为新的一版；进行中 → 待验收。 */
+/** 制作人提交交付物：一个视频，记为新的一版；进行中 → 待验收。 */
 export function TaskDeliverDialog({ onOpenChange, open, task }: TaskDeliverDialogProps) {
   const deliver = useDeliverTask()
   return (
@@ -70,21 +68,14 @@ type DeliverFormProps = {
 }
 
 function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
-  const linkId = useId()
-  const hintId = useId()
   const fileRef = useRef<HTMLInputElement>(null)
   const tiktok = targetsTikTok(task.platform)
   const upload = useDeliveryUpload(tiktok ? TIKTOK_LIMIT : null)
-  const [url, setUrl] = useState('')
-  const [checked, setChecked] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const trimmed = url.trim()
-  const invalid = checked && trimmed !== '' && !isHttpUrl(trimmed)
   const { item } = upload
   const uploading = item?.state === 'uploading'
   const failed = item?.state === 'failed'
   const ready = item?.state === 'done' ? item : null
-  const blocked = uploading || failed || (ready === null && trimmed === '')
   const version = (task.deliveries.at(-1)?.version ?? 0) + 1
   const choose = () => fileRef.current?.click()
   const drop = useFileDropTarget({
@@ -99,22 +90,16 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        setChecked(true)
-        if (blocked || deliver.isPending) return
-        if (trimmed !== '' && !isHttpUrl(trimmed)) return
+        if (ready === null || deliver.isPending) return
         setFailure(null)
         deliver.mutate(
           {
             body: {
-              deliveryUrl: trimmed === '' ? null : trimmed,
-              video:
-                ready === null
-                  ? null
-                  : {
-                      ...(ready.durationMs === null ? {} : { durationMs: ready.durationMs }),
-                      fileName: ready.name,
-                      uploadId: ready.uploadId,
-                    },
+              video: {
+                ...(ready.durationMs === null ? {} : { durationMs: ready.durationMs }),
+                fileName: ready.name,
+                uploadId: ready.uploadId,
+              },
             },
             taskId: task.id,
           },
@@ -177,23 +162,6 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
           )}
           {upload.tooMany ? <FieldError message="一次只能交付一个视频，请只选一个" /> : null}
         </div>
-        <div className="flex flex-col gap-2">
-          <FieldLabel htmlFor={linkId}>交付链接</FieldLabel>
-          <Input
-            aria-describedby={hintId}
-            aria-invalid={invalid}
-            autoComplete="off"
-            id={linkId}
-            inputMode="url"
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://"
-            value={url}
-          />
-          <FieldError message={invalid ? HTTP_URL_ERROR : undefined} />
-        </div>
-        <p className="text-caption text-on-surface-muted" id={hintId}>
-          视频和交付链接至少填一项
-        </p>
         {failure === null ? null : <InlineAlert message={failure} />}
       </DialogBody>
       <DialogFooter>
@@ -208,7 +176,12 @@ function DeliverForm({ deliver, onDone, task }: DeliverFormProps) {
               请移除上传失败的视频
             </span>
           ) : null}
-          <Button disabled={blocked} loading={deliver.isPending} type="submit" variant="inverted">
+          <Button
+            disabled={ready === null}
+            loading={deliver.isPending}
+            type="submit"
+            variant="inverted"
+          >
             确认交付
           </Button>
         </span>

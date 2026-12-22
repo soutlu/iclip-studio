@@ -69,7 +69,7 @@ export function TaskPanelProducts({
               active={at === position}
               count={imagesOf(at).length}
               index={at}
-              key={each.styleNo}
+              key={`${each.styleNo}:${each.color}`}
               onSelect={() => onPositionChange(at)}
               styleNo={each.styleNo}
               thumbUrl={imagesOf(at)[0] ?? fallbackOf(each)}

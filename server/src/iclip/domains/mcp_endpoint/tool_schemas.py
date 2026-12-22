@@ -110,7 +110,7 @@ class ProductIn(BaseModel):
         _StyleNo,
         Field(
             description="商品款号，须是商品库里已有的款号，去掉首尾空格并转为大写，"
-            f"最长 {MAX_STYLE_NO_CHARS} 个字符；同一张草稿里不能重复。"
+            f"最长 {MAX_STYLE_NO_CHARS} 个字符；同一款要多个颜色时每个颜色写一项。"
         ),
     ]
     color: Annotated[
@@ -191,7 +191,7 @@ class DraftChanges(BaseModel):
     products: Annotated[
         _Products,
         Field(
-            description="整体替换商品列表，只传 style_no 和 color；款号相同的商品保留已上传的产品图。"
+            description="整体替换商品列表，只传 style_no 和 color；款号和颜色都相同的商品保留已上传的产品图。"
         ),
     ] = _NOT_GIVEN
     delivery_type: _DeliveryTypeIn = _NOT_GIVEN

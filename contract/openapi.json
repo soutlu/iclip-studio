@@ -13060,30 +13060,15 @@
       },
       "TaskDeliverIn": {
         "additionalProperties": false,
-        "description": "一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。\n``deliveryUrl`` 为空串按没填处理。",
+        "description": "一版交付，即一个视频。",
         "properties": {
-          "deliveryUrl": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deliveryurl"
-          },
           "video": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TaskDeliveryVideoIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/TaskDeliveryVideoIn"
           }
         },
+        "required": [
+          "video"
+        ],
         "title": "TaskDeliverIn",
         "type": "object"
       },
@@ -13869,6 +13854,26 @@
           "error"
         ],
         "title": "TaskReferenceOut",
+        "type": "object"
+      },
+      "TaskReferencesIn": {
+        "additionalProperties": false,
+        "description": "一张单的全部参考视频，整组替换；可以为空。",
+        "properties": {
+          "referenceUrls": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Referenceurls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "referenceUrls"
+        ],
+        "title": "TaskReferencesIn",
         "type": "object"
       },
       "TaskRequestChangesIn": {
@@ -30343,7 +30348,7 @@
     },
     "/tasks/{task_id}/deliver": {
       "post": {
-        "description": "制作人交付进行中的需求单，需求单变为待验收，这次交付记为新的一版。\n\n一次交付至多一个视频，别的文件放交付链接；两项至少给一项，都没有答 422。版本号是该单已有的最大\n版本号加 1，已撤回的版本也占号；视频文件名为 ``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是\n调用者本人上传的视频（先经 ``/uploads`` 直传并确认），否则答 422；地址与大小取上传台账里的。没有\n配置对象存储时带视频的交付答 409。已验收的需求单不能再交付。",
+        "description": "制作人交付进行中的需求单，需求单变为待验收，这次交付记为新的一版。\n\n一次交付一个视频。版本号是该单已有的最大版本号加 1，已撤回的版本也占号；视频文件名为\n``{需求单标题}_V{版本号}`` 加原文件的扩展名。视频须是调用者本人上传的视频（先经 ``/uploads`` 直传并\n确认），否则答 422；地址与大小取上传台账里的。没有配置对象存储时答 409。已验收的需求单不能再交付。",
         "operationId": "deliver_task_tasks__task_id__deliver_post",
         "parameters": [
           {
@@ -30477,6 +30482,72 @@
           }
         ],
         "summary": "Replace Task Product Images",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/tasks/{task_id}/references": {
+      "put": {
+        "description": "制作人在进行中整组替换参考视频，可以加、删、换顺序或清空，规则同保存草稿：给出的地址是某一条的\n原链接或转存后的地址时保留那一条，不重新转存；新的 TikTok / Instagram 视频链接排队转存。",
+        "operationId": "replace_task_references_tasks__task_id__references_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [
+              "tasks:write"
+            ]
+          },
+          {
+            "BearerToken": [
+              "tasks:write"
+            ]
+          }
+        ],
+        "summary": "Replace Task References",
         "tags": [
           "tasks"
         ]

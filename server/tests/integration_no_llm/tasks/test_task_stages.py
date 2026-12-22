@@ -1,26 +1,25 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.domains.publishing.infra_sql import published_delivery_ids
 from iclip.domains.tasks.infra_sql import SqlTaskRepository
+from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.tasks import (
     URL,
     People,
     act,
+    deliver_video,
     delivered,
     drafted,
-    people_of,
     producing,
     submitted,
 )
@@ -66,7 +65,7 @@ class Ledger:
     """各单最后一次状态流转的返回值。"""
 
 
-async def _ledger(people: People, engine: AsyncEngine) -> Ledger:
+async def _ledger(people: People, bucket: MemoryObjectStore, engine: AsyncEngine) -> Ledger:
     """carol 下单、peter 制作，每种细分状态一张单，键即细分状态；另有 carol 与 sam 各一张草稿。
 
     ``delivery_withdrawn`` 的 V1 被提了修改意见、V2 被撤回，按最新一版算；``accepted`` 那一版只排了期，
@@ -84,17 +83,17 @@ async def _ledger(people: People, engine: AsyncEngine) -> Ledger:
         uuid.UUID(started["id"]), producer=uuid.UUID(people.producer_id), now=datetime.now(UTC)
     )
     tasks["producing"] = (await peter.get(f"{URL}/{started['id']}")).json()["task"]
-    sent_back = await delivered(carol, peter)
+    sent_back = await delivered(carol, peter, bucket)
     tasks["changes_requested"] = await act(
         carol, sent_back["id"], "request-changes", feedback="换个背景"
     )
-    pulled = await delivered(carol, peter)
+    pulled = await delivered(carol, peter, bucket)
     await act(carol, pulled["id"], "request-changes", feedback="片头太慢")
-    await act(peter, pulled["id"], "deliver", deliveryUrl="https://example.com/v2.mp4")
+    await deliver_video(peter, bucket, pulled["id"])
     tasks["delivery_withdrawn"] = await act(peter, pulled["id"], "withdraw-delivery")
-    tasks["delivered"] = await delivered(carol, peter)
+    tasks["delivered"] = await delivered(carol, peter, bucket)
     for name, publication in (("accepted", "scheduled"), ("published", "published")):
-        task = await delivered(carol, peter)
+        task = await delivered(carol, peter, bucket)
         tasks[name] = await act(carol, task["id"], "accept")
         await _record_publication(engine, tasks[name], publication)
     tasks["sam_draft"] = await drafted(people.stranger)
@@ -104,9 +103,8 @@ async def _ledger(people: People, engine: AsyncEngine) -> Ledger:
 
 
 @pytest.fixture
-async def ledger(app: FastAPI, pg_url: str, engine: AsyncEngine) -> AsyncGenerator[Ledger]:
-    async with people_of(app, pg_url) as people:
-        yield await _ledger(people, engine)
+async def ledger(people: People, bucket: MemoryObjectStore, engine: AsyncEngine) -> Ledger:
+    return await _ledger(people, bucket, engine)
 
 
 async def _names(ledger: Ledger, client: httpx.AsyncClient, **params: Any) -> list[str]:

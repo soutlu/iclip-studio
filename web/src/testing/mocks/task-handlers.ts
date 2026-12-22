@@ -347,7 +347,12 @@ type DraftBody = Omit<z.output<typeof zTaskSaveIn>, 'expectedUpdatedAt'>
 const contentError = (draft: DraftBody) => {
   const styles = draft.products.map((item) => item.styleNo.trim().toUpperCase())
   if (styles.some((styleNo) => styleNo === '')) return '商品款号不能为空'
-  if (new Set(styles).size !== styles.length) return '同一张需求单里的商品款号不能重复'
+  const chosen = draft.products.map((item, at) =>
+    JSON.stringify([styles[at], item.color.trim().toLowerCase()]),
+  )
+  if (new Set(chosen).size !== chosen.length) {
+    return '同一张需求单里，款号和颜色都相同的商品不能重复'
+  }
   return (
     urlListError(draft.referenceUrls ?? []) ??
     draft.products.map((item) => urlListError(item.imageUrls ?? [])).find((e) => e !== null) ??
@@ -637,28 +642,14 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
       if (error) return error
       const parsed = zTaskDeliverIn.safeParse(await request.json())
       if (!parsed.success) return fail('交付物不合格', 422)
-      const url = parsed.data.deliveryUrl?.trim() || null
-      const chosen = parsed.data.video ?? null
-      if (url === null && chosen === null) return fail('请上传视频或填写交付链接', 422)
-      if (url !== null && urlListError([url]) !== null) {
-        return fail('交付链接必须是 http:// 或 https:// 地址', 422)
-      }
+      const chosen = parsed.data.video
       // 照后端：版本号接着已有的最大版本号往后排；地址与大小取上传台账里的，只认视频；
       // 文件名由标题与版本号生成，原名只取扩展名
       const version = (task.deliveries.at(-1)?.version ?? 0) + 1
-      let video: MockTask['deliveries'][number]['video'] = null
-      if (chosen !== null) {
-        const upload = mockUploadOf(chosen.uploadId)
-        if (upload?.kind !== 'video') return fail('视频须为本人上传的视频', 422)
-        if (targetsTikTok(task.platform) && (upload.sizeBytes ?? 0) > TIKTOK_MAX_VIDEO_BYTES) {
-          return fail(`投放平台为 TikTok 的需求单，交付视频不能超过 ${TIKTOK_MAX_VIDEO_SIZE}`, 422)
-        }
-        video = {
-          durationMs: chosen.durationMs ?? null,
-          fileName: mockDeliveryFileName(task.title ?? '', version, chosen.fileName.trim()),
-          sizeBytes: upload.sizeBytes ?? 0,
-          url: upload.url,
-        }
+      const upload = mockUploadOf(chosen.uploadId)
+      if (upload?.kind !== 'video') return fail('视频须为本人上传的视频', 422)
+      if (targetsTikTok(task.platform) && (upload.sizeBytes ?? 0) > TIKTOK_MAX_VIDEO_BYTES) {
+        return fail(`投放平台为 TikTok 的需求单，交付视频不能超过 ${TIKTOK_MAX_VIDEO_SIZE}`, 422)
       }
       const at = new Date().toISOString()
       task.deliveries = [
@@ -671,9 +662,14 @@ export const taskHandlers = (activeUser: () => MockAccount) => {
           producer: me(),
           resolvedAt: null,
           resolvedBy: null,
-          url,
+          url: null,
           version,
-          video,
+          video: {
+            durationMs: chosen.durationMs ?? null,
+            fileName: mockDeliveryFileName(task.title ?? '', version, chosen.fileName.trim()),
+            sizeBytes: upload.sizeBytes ?? 0,
+            url: upload.url,
+          },
         },
       ]
       Object.assign(task, {

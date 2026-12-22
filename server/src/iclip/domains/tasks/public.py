@@ -53,7 +53,6 @@ from iclip.domains.tasks.service import (
     TaskBatchRefused,
     TaskService,
     can_resolve,
-    same_color,
 )
 
 __all__ = [
@@ -106,5 +105,4 @@ __all__ = [
     "TaskStatus",
     "UploadedVideo",
     "can_resolve",
-    "same_color",
 ]

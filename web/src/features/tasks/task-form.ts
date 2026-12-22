@@ -70,6 +70,9 @@ export const normalizeStyleNo = (raw: string): string => raw.trim().toUpperCase(
 /** 颜色名只差大小写或首尾空格时算同一个颜色（存的是 Beige，商品图库给的是 BEIGE）。 */
 export const sameColor = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+const sameProduct = (a: ProductForm, b: ProductForm) =>
+  normalizeStyleNo(a.styleNo) === normalizeStyleNo(b.styleNo) && sameColor(a.color, b.color)
+
 /** 一条已有地址的参考项（链接或已能播放的视频）。 */
 export const referenceOf = (
   url: string,
@@ -147,7 +150,7 @@ export const taskBodyOf = (form: TaskForm): TaskDraftIn => ({
   referenceUrls: referenceUrlsOf(form),
 })
 
-export const HTTP_URL_ERROR = '请填写 http 或 https 开头的链接'
+const HTTP_URL_ERROR = '请填写 http 或 https 开头的链接'
 
 // 同后端 is_http_url：不含空白、http 或 https、有主机名
 export const isHttpUrl = (value: string) => {
@@ -196,19 +199,12 @@ export const validateTaskForm = (
   today: string,
 ): TaskFormErrors | null => {
   const submit = mode === 'submit'
-  const styleNos = form.products.map((item) => normalizeStyleNo(item.styleNo))
   const errors: TaskFormErrors = {
     products: form.products.map((item, index) => {
-      const styleNo = styleNos[index] ?? ''
-      const first = styleNos.indexOf(styleNo)
-      return {
-        ...(styleNo === ''
-          ? { styleNo: '请填写款号' }
-          : first < index
-            ? { styleNo: `与第 ${first + 1} 款商品的款号重复` }
-            : {}),
-        ...(submit && item.color.trim() === '' ? { color: '请选择颜色' } : {}),
-      }
+      if (normalizeStyleNo(item.styleNo) === '') return { styleNo: '请填写款号' }
+      if (submit && item.color.trim() === '') return { color: '请选择颜色' }
+      const first = form.products.findIndex((other) => sameProduct(other, item))
+      return first < index ? { color: `与第 ${first + 1} 款商品的款号和颜色重复` } : {}
     }),
   }
   const referenceDraft = referenceLinkError(form.referenceDraft, form.references)

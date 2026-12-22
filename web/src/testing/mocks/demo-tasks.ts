@@ -253,7 +253,7 @@ const DEMO_TASKS: readonly DemoTask[] = [
     products: [{ styleNo: 'SDPU26016W', color: 'White', image: loafersImage }],
     due: 6,
     description: '大促预热素材。',
-    fields: { businessLine: 'jf', deliveryType: 'raw_footage', platform: '官网' },
+    fields: { businessLine: 'jf', deliveryType: 'raw_footage', platform: 'DTC' },
   },
   {
     status: 'delivered',

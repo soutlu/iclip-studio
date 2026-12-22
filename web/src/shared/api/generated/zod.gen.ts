@@ -3250,12 +3250,10 @@ export const zTaskDeliveryVideoIn = z.object({
 /**
  * TaskDeliverIn
  *
- * 一版交付：至多一个视频，加可选的交付链接（放视频之外的文件）；两项至少给一项，也可以都给。
- * ``deliveryUrl`` 为空串按没填处理。
+ * 一版交付，即一个视频。
  */
 export const zTaskDeliverIn = z.object({
-  deliveryUrl: z.string().nullish(),
-  video: zTaskDeliveryVideoIn.nullish(),
+  video: zTaskDeliveryVideoIn,
 })
 
 /**
@@ -3346,6 +3344,15 @@ export const zTaskReferenceOut = z.object({
   sourceUrl: z.string().nullable(),
   status: z.enum(['link', 'pending', 'ready', 'failed']),
   url: z.string(),
+})
+
+/**
+ * TaskReferencesIn
+ *
+ * 一张单的全部参考视频，整组替换；可以为空。
+ */
+export const zTaskReferencesIn = z.object({
+  referenceUrls: z.array(z.string().max(2000)).max(16),
 })
 
 /**
@@ -6714,6 +6721,17 @@ export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutPath =
  * Successful Response
  */
 export const zReplaceTaskProductImagesTasksTaskIdProductsPositionImagesPutResponse = zTaskEnvelope
+
+export const zReplaceTaskReferencesTasksTaskIdReferencesPutBody = zTaskReferencesIn
+
+export const zReplaceTaskReferencesTasksTaskIdReferencesPutPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Successful Response
+ */
+export const zReplaceTaskReferencesTasksTaskIdReferencesPutResponse = zTaskEnvelope
 
 export const zRetryTaskReferenceTasksTaskIdReferencesReferenceIdRetryPostPath = z.object({
   task_id: z.uuid(),

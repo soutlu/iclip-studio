@@ -1736,7 +1736,7 @@
               "type": "string"
             },
             "products": {
-              "description": "整体替换商品列表，只传 style_no 和 color；款号相同的商品保留已上传的产品图。",
+              "description": "整体替换商品列表，只传 style_no 和 color；款号和颜色都相同的商品保留已上传的产品图。",
               "items": {
                 "$ref": "#/$defs/ProductIn"
               },
@@ -1769,7 +1769,7 @@
               "type": "string"
             },
             "style_no": {
-              "description": "商品款号，须是商品库里已有的款号，去掉首尾空格并转为大写，最长 64 个字符；同一张草稿里不能重复。",
+              "description": "商品款号，须是商品库里已有的款号，去掉首尾空格并转为大写，最长 64 个字符；同一款要多个颜色时每个颜色写一项。",
               "maxLength": 64,
               "minLength": 1,
               "title": "Style No",
