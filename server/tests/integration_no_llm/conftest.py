@@ -54,7 +54,7 @@ MAX_LOCAL_FILES = 3
 def pytest_collection_finish(session: pytest.Session) -> None:
     """本地限流锁：筛选后选中的本目录测试文件超过上限时，在任何夹具执行前中止。
 
-    CI 上（``CI`` 有值）、开发者本人解锁、或只收集不运行时不拦。上限与规则见根 AGENTS.md。
+    CI 上（``CI`` 有值）、开发者本人解锁、或只收集不运行时不拦。
     """
     if os.environ.get("CI") or os.environ.get("ALLOW_FULL_TEST") == "1":
         return
