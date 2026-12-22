@@ -1,6 +1,4 @@
 import { errorMessageOf } from '@/shared/api/client'
-import { Button } from '@/shared/ui/button'
-import { DialogTitle } from '@/shared/ui/dialog'
 import { ListEmpty, ListError, ListPending } from '@/shared/ui/list-state'
 import type { PickerSource } from '@/shared/ui/search-picker'
 import { isDefaultScope } from '../library.api'
@@ -14,7 +12,7 @@ import { LibraryNoMatch } from './library-no-match'
 import { LibraryPageHeader } from './library-page-header'
 import { useLibraryPageScroll } from './library-page-scroll'
 import { LibraryPageShell } from './library-page-shell'
-import { LibraryViewerFrame } from './library-viewer-frame'
+import { LibraryWindow, WindowNotice } from './library-window'
 import { WholeFilmViewer } from './whole-film-viewer'
 
 /** 成片与爆款素材两页由路由给的参数。 */
@@ -65,8 +63,8 @@ export function FilmsPage({
   const index = films.findIndex((film) => film.taskId === filmId)
   const selected = films[index]
   const errorMessage = `读取${noun}失败`
+  const filterByAuthor = (userName: string) => onScopeChange({ ...scope, userName })
 
-  const close = () => onFilmChange(null, true)
   return (
     <LibraryPageShell
       label="资料库"
@@ -100,13 +98,16 @@ export function FilmsPage({
       }
       attachments={
         filmId === null ? null : (
-          <LibraryViewerFrame
-            onClose={close}
+          <LibraryWindow
+            cardId={filmId}
+            nextId={(selected === undefined ? undefined : films[index + 1]?.taskId) ?? null}
+            onClose={() => onFilmChange(null, true)}
+            onNavigate={(id) => onFilmChange(id, true)}
             onRestoreFocus={() => focusCardOpener(mainRef.current, filmId)}
+            previousId={films[index - 1]?.taskId ?? null}
           >
             {selected === undefined ? (
-              <div className="flex flex-1 flex-col items-center justify-center p-6">
-                <DialogTitle className="sr-only">成片详情</DialogTitle>
+              <WindowNotice title="成片详情">
                 {query.isError ? (
                   <ListError
                     message={errorMessageOf(query.error, errorMessage)}
@@ -117,21 +118,11 @@ export function FilmsPage({
                 ) : (
                   <ListEmpty>该成片不在当前筛选范围内，无法显示；请关闭详情后清除筛选</ListEmpty>
                 )}
-                <Button onClick={close} variant="ghost">
-                  关闭
-                </Button>
-              </div>
+              </WindowNotice>
             ) : (
-              <WholeFilmViewer
-                key={selected.taskId}
-                film={selected}
-                onClose={close}
-                previous={films[index - 1]?.taskId}
-                next={films[index + 1]?.taskId}
-                onNavigate={(id) => onFilmChange(id, true)}
-              />
+              <WholeFilmViewer film={selected} key={selected.taskId} onAuthor={filterByAuthor} />
             )}
-          </LibraryViewerFrame>
+          </LibraryWindow>
         )
       }
     >
@@ -158,7 +149,7 @@ export function FilmsPage({
             showMultiple={showMultiple}
             width={width}
             onOpen={() => onFilmChange(film.taskId, false)}
-            onAuthor={(userName) => onScopeChange({ ...scope, userName })}
+            onAuthor={filterByAuthor}
           />
         )}
         shown={films.length}

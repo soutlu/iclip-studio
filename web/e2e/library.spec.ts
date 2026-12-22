@@ -19,7 +19,7 @@ const switchTab = async (page: Page, tab: LibraryTab) => {
 }
 
 const referenceDetail = (page: Page, main: Locator) => ({
-  detail: page.getByRole('dialog').filter({ has: page.getByRole('region', { name: '标签' }) }),
+  detail: page.getByRole('dialog').filter({ has: page.getByRole('region', { name: '播放' }) }),
   open: (name: string) =>
     main
       .getByRole('article', { name })
@@ -74,7 +74,7 @@ test('点卡片看详情，详情在地址里；双击视频接着放大看，Es
 
   await open.click()
   await expect(
-    viewer.getByRole('group', { name: '该镜头组的版本' }).getByRole('button'),
+    viewer.getByRole('radiogroup', { name: '该镜头组的版本' }).getByRole('radio'),
   ).toHaveCount(6)
   await expect(page).toHaveURL(/video=/)
 
@@ -91,6 +91,11 @@ test('点卡片看详情，详情在地址里；双击视频接着放大看，Es
   expect(await paused(video)).toBe(true)
   await page.keyboard.press('Escape')
   await expect(large).toHaveCount(0)
+  await expect(viewer).toBeVisible()
+
+  await viewer.getByRole('button', { name: '下一条' }).click()
+  await expect(page.getByRole('dialog', { name: '童鞋海边亲子' })).toBeVisible()
+  await page.keyboard.press('ArrowLeft')
   await expect(viewer).toBeVisible()
 
   await page.keyboard.press('Escape')
@@ -258,6 +263,14 @@ test('灵感库详情：改标签、改拆解都存得住，重新打标只重�
   await page.keyboard.press('Escape')
   await expect(tagsOf('平台&渠道')).toContainText('DTC')
 
+  await expect(detail.getByText('一首中速的电子流行乐')).toHaveCount(0)
+  await detail.getByRole('button', { name: /^镜头 2，/ }).click()
+  await expect(detail.getByRole('button', { name: /^镜头 2，/ })).toHaveAttribute(
+    'aria-current',
+    'step',
+  )
+  await expect(detail.getByText('镜头语言')).toBeVisible()
+
   await detail.getByRole('button', { name: '编辑', exact: true }).click()
   await detail.getByRole('textbox', { name: '拆解' }).fill('# 改过的拆解\n\n先拍鞋底，再拍上脚')
   await detail.getByRole('button', { name: '保存', exact: true }).click()
@@ -369,7 +382,9 @@ test('爆款素材库：达标的成片按倍数排好，新账号的片子没�
     .getByRole('button', { name: /查看成片/ })
     .click()
   await expect(page).toHaveURL(/film=/)
-  await expect(page.getByRole('dialog').getByRole('group', { name: '发布情况' })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('group', { name: '发布情况' })).toContainText(
+    /播放是账号平时的 \d+ 倍/,
+  )
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/tab=hit-cases$/)
 

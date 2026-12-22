@@ -85,7 +85,8 @@ describe('HitCasesRoute', () => {
     const viewer = screen.getByRole('dialog', { name: '芭蕾鞋' })
     await user.click(within(viewer).getByRole('button', { name: '下一条' }))
     const last = screen.getByRole('dialog', { name: '新账号首发' })
-    expect(within(last).getByRole('button', { name: '下一条' })).toBeDisabled()
+    expect(within(last).queryByRole('button', { name: '下一条' })).toBeNull()
+    expect(within(last).getByRole('button', { name: '上一条' })).toBeVisible()
   })
 
   it('没有素材时说明暂无；按我的、时间与关键词筛选，筛空时提示更换或清除', async () => {

@@ -1,0 +1,428 @@
+/* 详情窗口：一块浮在墙上的面板，画面贴边，大小由 use-window-fit 按内容算。 */
+
+.library-window-scrim {
+  position: absolute;
+  inset: 0;
+  background-color: color-mix(in srgb, var(--color-scrim) 42%, transparent);
+}
+
+.dark .library-window-scrim {
+  background-color: color-mix(in srgb, var(--color-scrim) 62%, transparent);
+}
+
+.library-window-scroll {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  padding: 48px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.library-window-stage {
+  --library-window-side: clamp(396px, calc(min(78vw, 1240px) * 0.36), 440px);
+  display: grid;
+  align-items: safe center;
+  justify-items: center;
+  width: min(78vw, 1240px);
+  height: min(100dvh - 96px, 780px);
+  margin: auto;
+}
+
+.library-window {
+  --library-window-radius: var(--radius-xl);
+  position: relative;
+  display: grid;
+  grid-template:
+    'screens' auto
+    'head' auto
+    'actions' auto / var(--window-screen-width);
+}
+
+.library-window[data-beside]:not([data-wide]) {
+  grid-template:
+    'screens head' auto
+    'screens body' minmax(0, 1fr)
+    'screens actions' auto / auto var(--library-window-side);
+}
+
+.library-window[data-wide] {
+  width: var(--window-screen-width);
+  grid-template:
+    'screens screens' auto
+    'head actions' auto
+    'body body' auto / minmax(0, 1fr) auto;
+}
+
+.library-window[data-wide][data-actions-row] {
+  grid-template:
+    'screens' auto
+    'head' auto
+    'actions' auto
+    'body' auto / minmax(0, 1fr);
+}
+
+.library-window[data-wide][data-beside] {
+  width: calc(var(--window-screen-width) + var(--library-window-side));
+  grid-template:
+    'screens screens body' auto
+    'head actions body' auto / minmax(0, 1fr) auto var(--library-window-side);
+}
+
+.library-window[data-wide][data-beside][data-actions-row] {
+  grid-template:
+    'screens body' auto
+    'head body' auto
+    'actions body' auto / minmax(0, 1fr) var(--library-window-side);
+}
+
+.library-window-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--library-window-radius);
+  background-color: var(--color-top-layer);
+  box-shadow: var(--shadow-float);
+}
+
+.library-window-screens {
+  position: relative;
+  display: flex;
+  grid-area: screens;
+  gap: 2px;
+}
+
+.library-window[data-wide] .library-window-screens {
+  flex-direction: column;
+}
+
+.library-window-screen {
+  position: relative;
+  flex: none;
+  width: var(--window-screen-width);
+  height: var(--window-screen-height);
+  overflow: hidden;
+  background-color: var(--color-scrim);
+}
+
+@media (width >= 56.25rem) {
+  .library-window-screen:first-child {
+    border-top-left-radius: var(--library-window-radius);
+  }
+
+  .library-window:not([data-beside]) .library-window-screen:first-child {
+    border-top-right-radius: var(--library-window-radius);
+  }
+
+  .library-window[data-beside]:not([data-wide]) .library-window-screen:first-child {
+    border-bottom-left-radius: var(--library-window-radius);
+  }
+}
+
+.library-window-head {
+  position: relative;
+  grid-area: head;
+  min-width: 0;
+  padding: 20px 24px 0;
+}
+
+/* 正文不参与撑高窗口，超出的部分自己滚。 */
+.library-window-body {
+  position: relative;
+  grid-area: body;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.library-window[data-beside] .library-window-body {
+  height: 0;
+  min-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(180deg, var(--color-scrim) calc(100% - 28px), transparent);
+  scrollbar-width: none;
+}
+
+.library-window-read {
+  padding: 20px 24px 28px;
+}
+
+.library-window[data-body-fill] .library-window-read {
+  display: grid;
+  min-height: 100%;
+}
+
+.library-window-actions {
+  position: relative;
+  display: flex;
+  grid-area: actions;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 24px 20px;
+}
+
+.library-window[data-wide] :is(.library-window-head, .library-window-actions) {
+  align-self: start;
+  padding-top: 16px;
+}
+
+.library-window[data-wide] .library-window-head {
+  padding-bottom: 20px;
+}
+
+.library-window[data-wide][data-actions-row] .library-window-head {
+  padding-bottom: 0;
+}
+
+.library-window[data-wide]:not([data-beside]) .library-window-read {
+  padding-top: 0;
+}
+
+.library-window-close {
+  top: 0;
+  left: calc(100% + 16px);
+}
+
+.library-window-nav {
+  top: calc(50% - 20px);
+}
+
+.library-window-previous {
+  left: max(12px, calc((100vw - min(78vw, 1240px)) / 2 - 56px));
+}
+
+.library-window-next {
+  right: max(12px, calc((100vw - min(78vw, 1240px)) / 2 - 56px));
+}
+
+.library-window-notice {
+  display: block;
+  width: 420px;
+  max-width: 100%;
+  padding: 56px 32px;
+}
+
+/* 横版在这个宽度下画面不宽，标题和操作不再同行。 */
+@media (width < 72rem) {
+  .library-window[data-wide][data-beside] {
+    grid-template:
+      'screens body' auto
+      'head body' auto
+      'actions body' auto / minmax(0, 1fr) var(--library-window-side);
+  }
+
+  .library-window[data-wide][data-beside] .library-window-head {
+    padding-bottom: 0;
+  }
+}
+
+/* 只有画面和标题的竖窗口窄，标题小一号。 */
+.library-window:not([data-beside], [data-wide]) .library-window-title {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+}
+
+/* 窄屏：从上到下一列，整页滚，操作区吸在底部；翻页与关闭留在顶上。 */
+@media (width < 56.25rem) {
+  .library-window-scroll {
+    padding: 64px 16px 0;
+    scroll-padding-bottom: 88px;
+  }
+
+  .library-window-stage {
+    display: block;
+    width: 100%;
+    max-width: 640px;
+    height: auto;
+    min-height: 100%;
+    margin: 0 auto;
+  }
+
+  .library-window:not(.library-window-notice),
+  .library-window[data-beside]:not([data-wide]),
+  .library-window[data-wide],
+  .library-window[data-wide][data-beside],
+  .library-window[data-wide][data-actions-row],
+  .library-window[data-wide][data-beside][data-actions-row] {
+    width: 100%;
+    min-height: calc(100dvh - 64px);
+    grid-template:
+      'screens' auto
+      'head' auto
+      'body' 1fr
+      'actions' auto / minmax(0, 1fr);
+  }
+
+  .library-window-sheet {
+    border-radius: var(--library-window-radius) var(--library-window-radius) 0 0;
+  }
+
+  .library-window-notice .library-window-sheet {
+    border-radius: var(--library-window-radius);
+  }
+
+  .library-window .library-window-screens {
+    justify-content: center;
+    overflow: hidden;
+    border-radius: var(--library-window-radius) var(--library-window-radius) 0 0;
+    background-color: var(--color-scrim);
+  }
+
+  .library-window[data-wide] .library-window-screens {
+    align-items: center;
+  }
+
+  .library-window .library-window-screen {
+    width: min(100% / var(--window-screens), 56dvh * var(--window-ratio));
+    height: auto;
+    aspect-ratio: var(--window-ratio);
+  }
+
+  .library-window[data-wide] .library-window-screen {
+    width: min(100%, 56dvh * var(--window-ratio));
+  }
+
+  .library-window[data-beside] .library-window-body {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .library-window .library-window-actions {
+    position: sticky;
+    bottom: 0;
+    align-self: end;
+    padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--color-hairline);
+    background-color: var(--color-top-layer);
+  }
+
+  .library-window-close {
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    left: auto;
+  }
+
+  .library-window-nav {
+    top: 12px;
+    right: auto;
+  }
+
+  .library-window-previous {
+    left: 16px;
+  }
+
+  .library-window-next {
+    left: 64px;
+  }
+}
+
+/* 镜头列表：左边一条竖线按播放进度走满，正在放的那一镜文字加深。 */
+.library-shot-row {
+  position: relative;
+}
+
+.library-shot-row::before,
+.library-shot-row::after {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 3px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-surface-container-high);
+  content: '';
+}
+
+.library-shot-row::after {
+  background-color: var(--color-on-surface);
+  transform: scaleY(var(--shot-passed, 0));
+  transform-origin: 50% 0;
+}
+
+.library-shot-thumb {
+  flex: none;
+  width: 36px;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-surface-container);
+  overflow: hidden;
+}
+
+.library-window[data-wide] .library-shot-thumb {
+  width: 88px;
+  aspect-ratio: 16 / 9;
+}
+
+/* 试生成与原片并排：叠在画面上的标签与操作用深色玻璃，不随主题换。 */
+.library-window-screen {
+  --color-focus-ring: var(--color-on-scrim);
+  --color-focus-halo: color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
+}
+
+.library-window-glass {
+  border: 1px solid color-mix(in srgb, var(--color-on-scrim) 14%, transparent);
+  background-color: color-mix(in srgb, var(--color-scrim) 64%, transparent);
+  color: var(--color-on-scrim);
+  backdrop-filter: blur(12px);
+  transition: background-color var(--dur-s) var(--ease);
+}
+
+button.library-window-glass:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--color-scrim) 78%, transparent);
+}
+
+button.library-window-glass:disabled {
+  color: color-mix(in srgb, var(--color-on-scrim) 60%, transparent);
+  cursor: not-allowed;
+}
+
+/* 试生成还没有画面时，用原片首帧模糊压暗铺底，上面的白字才读得清。 */
+.library-window-backdrop {
+  position: absolute;
+  top: -32px;
+  left: -32px;
+  width: calc(100% + 64px);
+  max-width: none;
+  height: calc(100% + 64px);
+  object-fit: cover;
+  filter: blur(28px) saturate(1.1) brightness(0.42);
+  pointer-events: none;
+}
+
+/* 拆解里的表：只留行线。表头与第一列是两三个字，不逐字折行；放不下时在表里横向滚。 */
+.reference-breakdown h3 {
+  border-bottom-width: 0;
+}
+
+.reference-breakdown th,
+.reference-breakdown td {
+  border-width: 0 0 1px;
+  border-color: var(--color-hairline);
+  background-color: transparent;
+}
+
+.reference-breakdown th:first-child,
+.reference-breakdown td:first-child {
+  padding-left: 0;
+}
+
+.reference-breakdown th {
+  color: var(--color-on-surface-faint);
+  font-weight: 500;
+}
+
+.reference-breakdown tr:last-child td {
+  border-bottom-width: 0;
+}
+
+.reference-breakdown th,
+.reference-breakdown td:first-child {
+  white-space: nowrap;
+}
+
+.reference-breakdown td:nth-child(2) {
+  min-width: 6em;
+}

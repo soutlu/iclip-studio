@@ -179,7 +179,8 @@ describe('WholeFilmsRoute', () => {
       'src',
       film.url,
     )
-    expect(within(dlg).getByText(`V3 · ${film.fileName} · 0:15 · 38.6 MB`)).toBeVisible()
+    expect(within(dlg).getByText(/^0:15 · 38\.6 MB · V3/)).toBeVisible()
+    expect(within(dlg).getByText(film.fileName)).toBeVisible()
     expect(within(dlg).getByText('producer')).toBeVisible()
     expect(within(dlg).getByRole('link', { name: '需求单 #10001' })).toHaveAttribute(
       'href',
@@ -188,10 +189,11 @@ describe('WholeFilmsRoute', () => {
     const panel = await within(dlg).findByRole('group', { name: '发布情况' })
     expect(within(panel).getByText(publication.account)).toBeVisible()
     expect(within(panel).getByText(/^已发布 · /)).toBeVisible()
+    expect(within(panel).getByText('播放是账号平时的 12 倍')).toBeVisible()
     expect(within(panel).getByText(publication.caption)).toBeVisible()
     const data = within(panel).getByRole('group', { name: '发布数据' })
     expect(Array.from(data.children, (cell) => cell.textContent)).toEqual([
-      '播放12,480',
+      '播放1.2万',
       '点赞1,032',
       '评论86',
       '分享暂无',
@@ -207,10 +209,11 @@ describe('WholeFilmsRoute', () => {
       'noopener,noreferrer',
     )
 
-    expect(btn('上一条', dlg)).toBeDisabled()
+    expect(within(dlg).queryByRole('button', { name: '上一条' })).toBeNull()
     await user.click(btn('下一条', dlg))
     const next = screen.getByRole('dialog', { name: '第二条成片' })
-    expect(within(next).getByText('V1 · 第二条_V1.mov · 2 KB')).toBeVisible()
+    expect(within(next).getByText(/^2 KB · V1/)).toBeVisible()
+    expect(within(next).getByText('第二条_V1.mov')).toBeVisible()
     expect(within(next).queryByRole('group', { name: '发布情况' })).toBeNull()
     expect(within(next).queryByRole('button', { name: '在 TikTok 打开' })).toBeNull()
     expect(opened).toEqual([film.taskId, second.taskId])

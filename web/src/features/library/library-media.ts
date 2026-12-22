@@ -1,10 +1,4 @@
-import type {
-  LibraryScript,
-  LibraryShotGroup,
-  LibraryTake,
-  LibraryVersionOut,
-  LibraryVideo,
-} from './library.api'
+import type { LibraryShotGroup, LibraryTake, LibraryVersionOut, LibraryVideo } from './library.api'
 
 export const durationSecondsOf = (durationMs: number | null, take: LibraryTake): number | null => {
   if (durationMs !== null) return durationMs / 1000
@@ -40,9 +34,6 @@ export const promptSegmentsOf = (
   }
   return segments
 }
-
-export const cutIndexAt = (script: LibraryScript, seconds: number): number =>
-  script.timeline.findIndex((cut) => seconds >= cut.start && seconds < cut.end)
 
 export type LibraryVersion = LibraryVersionOut & { label: string }
 

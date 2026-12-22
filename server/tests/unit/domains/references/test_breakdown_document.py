@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from iclip.domains.references.breakdown_document import PICTURE, shots_of
+from iclip.domains.references.breakdown_document import PICTURE, prose_of, shots_of
 
 
 def timeline(keyframe: str) -> str:
@@ -31,6 +31,23 @@ def test_each_shot_carries_its_span_picture_and_frame(keyframe: str, frame_at: f
         (0.0, 2.0, "站在墙前。", 0.4),
         (2.0, 6.0, "低头看鞋。；抬头微笑。", frame_at),
     ]
+
+
+def test_shots_carry_their_scene_and_notes_and_other_sections_stay_as_prose() -> None:
+    document = (
+        "# 出场元素\n\n一双拖鞋。\n\n# 时间线\n\n## 0.0-2.0 · 场景引入\n\n### 镜 01 · 0.0-1.0\n"
+        "**镜头语言**：全景\n**画面**：站在墙前。\n**包装**：无\n**关键帧**：0.4\n\n"
+        "## 收尾\n\n### 镜 02 · 1.0-2.0\n**音效**：`1.2 咔哒声`\n\n# 整片分析\n\n## 节奏\n\n先慢后快。\n\n# 备注\n"
+    )
+
+    assert [(shot.scene, dict(shot.notes)) for shot in shots_of(document)] == [
+        ("场景引入", {"镜头语言": "全景"}),
+        (None, {"音效": "1.2 咔哒声"}),
+    ]
+    assert dict(prose_of(document)) == {
+        "出场元素": "一双拖鞋。",
+        "整片分析": "## 节奏\n\n先慢后快。",
+    }
 
 
 def test_a_document_without_shot_headings_has_no_shots() -> None:

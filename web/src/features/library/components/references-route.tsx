@@ -27,6 +27,7 @@ import { focusCardOpener } from './card-focus'
 import { CategoryTiles } from './category-tiles'
 import { LibraryFilters } from './library-filters'
 import { LibraryList } from './library-list'
+import { useLoadNextPageWhen } from './library-next-page'
 import { LibraryNoMatch } from './library-no-match'
 import { LibraryPageHeader } from './library-page-header'
 import { useLibraryPageScroll } from './library-page-scroll'
@@ -103,7 +104,9 @@ export function ReferencesRoute({
   const category = dimensions.find((dimension) => dimension.name === CATEGORY_DIMENSION)
   const changeTags = (next: string[]) => onScopeChange({ ...scope, tags: next })
   const pickFiles = () => fileInputRef.current?.click()
-  const listed = referenceId === null ? undefined : loaded.find((item) => item.id === referenceId)
+  const index = referenceId === null ? -1 : loaded.findIndex((item) => item.id === referenceId)
+  const listed = loaded[index]
+  useLoadNextPageWhen(references, index >= 0 && index === loaded.length - 1)
 
   const entries: GridEntry[] = [
     ...upload.pending.map((item) => ({ kind: 'upload' as const, upload: item })),
@@ -163,11 +166,16 @@ export function ReferencesRoute({
 
           {referenceId === null || tags === undefined ? null : (
             <ReferenceViewer
-              key={referenceId}
               listed={listed}
+              nextId={(listed === undefined ? undefined : loaded[index + 1]?.id) ?? null}
               onAuthor={filterByAuthor}
               onClose={() => onReferenceChange(null, true)}
+              onNavigate={(id) => {
+                setStartAt(null)
+                onReferenceChange(id, true)
+              }}
               onRestoreFocus={() => focusCardOpener(mainRef.current, referenceId)}
+              previousId={loaded[index - 1]?.id ?? null}
               referenceId={referenceId}
               startAt={startAt?.id === referenceId ? startAt.at : null}
               tags={tags}

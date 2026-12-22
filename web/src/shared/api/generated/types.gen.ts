@@ -5534,6 +5534,86 @@ export type ReferenceAudiosOut = {
 }
 
 /**
+ * ReferenceBreakdownOut
+ *
+ * 按镜头读出来的拆解：各镜，与时间线以外的各节。
+ */
+export type ReferenceBreakdownOut = {
+  /**
+   * Sections
+   */
+  sections: Array<ReferenceSectionOut>
+  /**
+   * Shots
+   */
+  shots: Array<ReferenceBreakdownShotOut>
+}
+
+/**
+ * ReferenceBreakdownShotOut
+ *
+ * ``scene`` 是这一镜所在段落的名字。
+ */
+export type ReferenceBreakdownShotOut = {
+  /**
+   * End
+   */
+  end: number
+  /**
+   * Frameat
+   */
+  frameAt: number
+  /**
+   * Notes
+   */
+  notes: Array<ReferenceShotNoteOut>
+  /**
+   * Picture
+   */
+  picture: string
+  /**
+   * Scene
+   */
+  scene: string | null
+  /**
+   * Start
+   */
+  start: number
+}
+
+/**
+ * ReferenceSectionOut
+ *
+ * 拆解里时间线以外的一节，``text`` 是 Markdown。
+ */
+export type ReferenceSectionOut = {
+  /**
+   * Text
+   */
+  text: string
+  /**
+   * Title
+   */
+  title: string
+}
+
+/**
+ * ReferenceShotNoteOut
+ *
+ * 一镜在画面以外的一栏，如镜头语言、音效。
+ */
+export type ReferenceShotNoteOut = {
+  /**
+   * Label
+   */
+  label: string
+  /**
+   * Text
+   */
+  text: string
+}
+
+/**
  * ReferenceShotOut
  *
  * 拆解里的一镜：起止秒、最能代表它的时刻与画面描述。
@@ -5669,8 +5749,11 @@ export type ReferenceVideoItemOut = {
  * ReferenceVideoOut
  *
  * 一条参考视频，连同当前拆解与最新的一次试生成。
+ *
+ * ``breakdown`` 从 ``document`` 读出；还没拆解，或正文改过、认不出镜头时为空。
  */
 export type ReferenceVideoOut = {
+  breakdown: ReferenceBreakdownOut | null
   /**
    * Breakdownstatus
    */

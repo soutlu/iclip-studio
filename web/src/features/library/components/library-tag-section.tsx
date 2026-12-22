@@ -37,7 +37,7 @@ type TagSectionProps = {
   highlightAi: boolean
 }
 
-/** 标签区：卡片头「标签」与右侧的状态 / 操作，加维度行；不带卡片外壳。 */
+/** 标签区：标题行「标签」与右侧的状态 / 操作，加维度行。 */
 export function TagSection({
   index,
   value,

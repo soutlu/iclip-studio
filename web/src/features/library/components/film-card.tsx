@@ -2,15 +2,9 @@ import { useMediaDownload } from '@/shared/api/media-download'
 import { Icon } from '@/shared/icons'
 import { formatDuration } from '@/shared/lib/duration'
 import { compactCount, countText } from '@/shared/publications'
-import { filmTitleOf, type WholeFilm } from '../whole-films.api'
+import { filmTitleOf, multipleText, type WholeFilm } from '../whole-films.api'
 import { WallAction, WallCard } from './wall-card'
 import { WallByline, WallTitle } from './wall-caption'
-
-/** 10 倍及以上取整，以下保留一位小数。 */
-const multipleText = (multiple: number) => {
-  const rounded = multiple.toFixed(1)
-  return `${Number(rounded) >= 10 ? Math.round(multiple) : rounded} 倍`
-}
 
 type FilmCardProps = {
   film: WholeFilm

@@ -1,35 +1,31 @@
-import { useNavigate } from '@tanstack/react-router'
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
-import { aspectOf } from '@/shared/lib/aspect-ratio'
+import { aspectValueOf } from '@/shared/lib/aspect-ratio'
 import { copyText } from '@/shared/lib/clipboard'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { Button, IconButton } from '@/shared/ui/button'
 import { useCopyFeedback } from '@/shared/ui/copy-feedback'
-import { DialogTitle } from '@/shared/ui/dialog'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/shared/ui/tabs'
-import { Tag } from '@/shared/ui/tag'
 import { toast } from '@/shared/ui/toast'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import { VideoDownload } from '@/shared/ui/video-download'
-import { VIDEO_PLAYER_SELECTOR } from '@/shared/ui/video-player'
 import { useLibraryVideo, type LibraryVideo, type LibraryVideoDetail } from '../library.api'
 import { cardTitleOf, durationSecondsOf, formatSecond, versionsOf } from '../library-media'
-import { AuthorLine } from './author-avatar'
-import { LibraryParamsPanel, LibraryScriptPanel } from './library-script'
-import { LibraryVersionBar, LibraryVersionBarSkeleton } from './library-version-bar'
-import { LibraryViewerFrame } from './library-viewer-frame'
-import { ViewerCloseButton, ViewerPending, ViewerStage, ViewerVideo } from './library-viewer-stage'
+import { LibraryScript } from './library-script'
+import { LibraryVersionSwitch, LibraryVersionSwitchSkeleton } from './library-version-switch'
+import {
+  LibraryWindow,
+  WINDOW_LINK_CLASS,
+  WindowHead,
+  WindowPanes,
+  WindowPending,
+  WindowVideo,
+} from './library-window'
+import { useVideoMeasure } from './use-video-measure'
 
 const SEEK_NUDGE_S = 0.05
-
-/** 页签内容区：浮起卡片竖排，md 及以上在右栏里自己滚动。 */
-const PANEL_CLASS =
-  'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-4 max-md:overflow-visible'
-
-type DetailPanel = 'script' | 'params'
 
 type LibraryViewerProps = {
   videoId: string
@@ -44,6 +40,7 @@ type LibraryViewerProps = {
   onRestoreFocus: () => boolean
 }
 
+/** 成片素材的详情。 */
 export function LibraryViewer({
   videoId,
   listed,
@@ -58,41 +55,21 @@ export function LibraryViewer({
 }: LibraryViewerProps) {
   const detail = useLibraryVideo(videoId)
   const video = detail.data?.video ?? listed
-  const [panel, setPanel] = useState<DetailPanel>('script')
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    const target = event.target
-    if (
-      !(target instanceof Element) ||
-      target.closest('[role="dialog"]') !== event.currentTarget ||
-      target.closest(`${VIDEO_PLAYER_SELECTOR}, [role="tablist"]`) !== null
-    )
-      return
-    const id = event.key === 'ArrowLeft' ? prevId : nextId
-    if (id === null) return
-    event.preventDefault()
-    onNavigate(id)
-  }
 
   return (
-    <LibraryViewerFrame
+    <LibraryWindow
+      cardId={videoId}
+      nextId={nextId}
       onClose={onClose}
-      onKeyDown={onKeyDown}
+      onNavigate={onNavigate}
       onRestoreFocus={onRestoreFocus}
-      outside={
-        <>
-          <NavButton direction="prev" id={prevId} onNavigate={onNavigate} />
-          <NavButton direction="next" id={nextId} onNavigate={onNavigate} />
-        </>
-      }
+      previousId={prevId}
     >
       {video === undefined ? (
-        <ViewerPending
-          title="资料库详情"
+        <WindowPending
           error={detail.isError ? errorMessageOf(detail.error, '读取该视频失败') : null}
-          onClose={onClose}
           onRetry={() => void detail.refetch()}
+          title="资料库详情"
         />
       ) : (
         <ViewerBody
@@ -102,38 +79,13 @@ export function LibraryViewer({
           }
           key={videoId}
           onAuthor={onAuthor}
-          onClose={onClose}
-          onPanelChange={setPanel}
           onRetry={() => void detail.refetch()}
-          panel={panel}
           shareLink={shareLink}
           startAt={startAt}
           video={video}
         />
       )}
-    </LibraryViewerFrame>
-  )
-}
-
-function NavButton({
-  direction,
-  id,
-  onNavigate,
-}: {
-  direction: 'prev' | 'next'
-  id: string | null
-  onNavigate: (id: string) => void
-}) {
-  return (
-    <IconButton
-      className={`library-viewer-glass absolute top-1/2 hidden size-12 -translate-y-1/2 rounded-full aria-disabled:cursor-default aria-disabled:opacity-30 lg:inline-grid ${direction === 'prev' ? 'left-5' : 'right-5'}`}
-      disabled={id === null}
-      label={direction === 'prev' ? '上一条' : '下一条'}
-      name={direction === 'prev' ? 'back' : 'next'}
-      onClick={() => {
-        if (id !== null) onNavigate(id)
-      }}
-    />
+    </LibraryWindow>
   )
 }
 
@@ -143,15 +95,9 @@ type ViewerBodyProps = {
   detailError: string | null
   startAt: number | null
   shareLink: string
-  panel: DetailPanel
-  onPanelChange: (panel: DetailPanel) => void
-  onClose: () => void
   onAuthor: (userName: string) => void
   onRetry: () => void
 }
-
-const isDetailPanel = (value: string): value is DetailPanel =>
-  value === 'script' || value === 'params'
 
 function ViewerBody({
   video,
@@ -159,16 +105,11 @@ function ViewerBody({
   detailError,
   startAt,
   shareLink,
-  panel,
-  onPanelChange,
-  onClose,
   onAuthor,
   onRetry,
 }: ViewerBodyProps) {
   const playerRef = useRef<HTMLVideoElement>(null)
-  const pendingStartRef = useRef(startAt)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [currentTime, setCurrentTime] = useState(0)
   const [preview, setPreview] = useState<LightboxMedia | null>(null)
   const { copied, copy } = useCopyFeedback()
 
@@ -178,171 +119,133 @@ function ViewerBody({
   const wanted = selectedId ?? video.face.jobId
   const group =
     groups.find((item) => item.versions.some((entry) => entry.jobId === wanted)) ?? groups[0]
-  if (group === undefined) return null
-  const versions = versionsOf(group)
+  const versions = group === undefined ? [] : versionsOf(group)
   const version = versions.find((item) => item.jobId === wanted) ?? versions.at(-1)
-  if (version === undefined) return null
+  const { onMeasured, ratio } = useVideoMeasure(
+    version?.outputUrl ?? '',
+    aspectValueOf(version?.take.aspectRatio ?? null),
+  )
+  if (group === undefined || version === undefined) return null
 
-  const { w, h } = aspectOf(version.take.aspectRatio)
+  const { take } = version
   const title = cardTitleOf(video)
-  const author = version.userName
-  const seconds = durationSecondsOf(version.durationMs, version.take)
-  const tags = [
-    version.take.model,
-    version.take.aspectRatio,
-    seconds === null ? null : `${formatSecond(seconds)} 秒`,
-  ].filter((tag) => tag !== null)
-
+  const seconds = durationSecondsOf(version.durationMs, take)
+  const poster = videoSnapshotUrl(version.outputUrl, 720)
   const seek = (at: number) => {
     const player = playerRef.current
     if (player === null) return
     player.currentTime = at + SEEK_NUDGE_S
     void player.play().catch(() => undefined)
   }
-  const poster = videoSnapshotUrl(version.outputUrl, 720)
 
   return (
     <>
-      <ViewerStage label="播放" onClose={onClose}>
-        <ViewerVideo
-          fallbackRatio={w / h}
-          key={version.jobId}
-          label={title}
-          onExpand={(at) =>
-            setPreview({
-              kind: 'video',
-              name: title,
-              poster,
-              startAt: at,
-              url: version.outputUrl,
-            })
-          }
-          onLoadedMetadata={(event) => {
-            const at = pendingStartRef.current
-            pendingStartRef.current = null
-            if (at !== null) event.currentTarget.currentTime = at + SEEK_NUDGE_S
-          }}
-          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
-          playerRef={playerRef}
-          poster={poster}
-          src={version.outputUrl}
-        />
-        {detail !== undefined ? (
-          <LibraryVersionBar
-            group={group}
-            groups={detail.groups}
-            onSelect={setSelectedId}
-            version={version}
-            versions={versions}
+      <WindowPanes
+        actions={
+          <>
+            <MakeSameButton canMakeSame={detail?.canMakeSame ?? null} cardId={video.id} />
+            <IconButton
+              label={copied ? '已复制' : '复制提示词'}
+              name={copied ? 'check' : 'copy'}
+              onClick={() => void copy(take.prompt)}
+              size="md"
+            />
+            <VideoDownload
+              durationMs={seconds === null ? null : seconds * 1000}
+              enhanceSourceId={version.jobId}
+              iconSize="md"
+              iconVariant="standard"
+              jobId={version.jobId}
+              url={version.outputUrl}
+              watermarkUrl={version.watermarkOutputUrl}
+            />
+            <MoreMenu
+              conversationId={video.canOpenConversation ? video.conversationId : null}
+              shareLink={shareLink}
+            />
+          </>
+        }
+        body={
+          <LibraryScript
+            key={version.jobId}
+            onPreviewImage={setPreview}
+            onSeek={seek}
+            playerRef={playerRef}
+            seconds={seconds}
+            take={take}
+            videoUrl={version.outputUrl}
           />
-        ) : detailError === null ? (
-          <LibraryVersionBarSkeleton
-            groupCount={video.groupCount}
-            versionCount={video.versionCount}
-          />
-        ) : null}
-      </ViewerStage>
-
-      <section
-        aria-label="脚本与参数"
-        className="flex min-h-0 w-full flex-col bg-surface max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-105"
-      >
-        <header className="px-4 pt-4">
-          <div className="flex min-w-0 items-center gap-2">
-            {author === null ? null : (
-              <button
-                className="-ml-1 inline-flex max-w-full ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
-                onClick={() => onAuthor(author)}
-                title={`仅显示 ${author} 的视频`}
-                type="button"
-              >
-                <AuthorLine at={version.finishedAt} author={author} />
-              </button>
+        }
+        contentKey={`${version.jobId}:${detail === undefined}:${detailError === null}`}
+        head={
+          <WindowHead
+            at={version.finishedAt}
+            author={version.userName}
+            facts={[
+              take.model,
+              take.aspectRatio,
+              take.resolution,
+              seconds === null ? null : `${formatSecond(seconds)} 秒`,
+              take.generateAudio === null ? null : take.generateAudio ? '生成音频' : '不生成音频',
+            ]}
+            itemNoun="视频"
+            onAuthor={onAuthor}
+            source={
+              video.canOpenConversation && video.conversationId !== null ? (
+                <Link
+                  className={WINDOW_LINK_CLASS}
+                  params={{ conversationId: video.conversationId }}
+                  to="/c/$conversationId"
+                >
+                  来源任务
+                </Link>
+              ) : undefined
+            }
+            title={title}
+          >
+            {detail !== undefined ? (
+              <LibraryVersionSwitch
+                group={group}
+                groups={detail.groups}
+                onSelect={setSelectedId}
+                version={version}
+                versions={versions}
+              />
+            ) : detailError === null ? (
+              <LibraryVersionSwitchSkeleton versionCount={video.versionCount} />
+            ) : (
+              <p className="mt-3 flex items-center gap-2 text-body-sm text-error" role="alert">
+                {detailError}
+                <Button onClick={onRetry} size="compact" variant="ghost">
+                  重试
+                </Button>
+              </p>
             )}
-            <ViewerCloseButton onClose={onClose} />
-          </div>
-          <DialogTitle className="mt-3 text-title-lg font-semibold">{title}</DialogTitle>
-          {tags.length === 0 ? null : (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
-                <Tag key={tag} variant="solid">
-                  {tag}
-                </Tag>
-              ))}
-            </div>
-          )}
-          {detailError === null ? null : (
-            <p className="mt-3 flex items-center gap-2 text-body-sm text-error" role="alert">
-              {detailError}
-              <Button onClick={onRetry} size="md" variant="ghost">
-                重试
-              </Button>
-            </p>
-          )}
-        </header>
-
-        <TabsRoot
-          className="flex min-h-0 flex-1 flex-col max-md:flex-none"
-          onValueChange={(value) => {
-            if (isDetailPanel(value)) onPanelChange(value)
-          }}
-          value={panel}
-        >
-          <TabsList
-            aria-label="详情内容"
-            className="mx-4 mt-3 h-10 shrink-0 gap-4 border-b border-hairline"
-          >
-            <TabsTrigger className="px-0 after:inset-x-0" value="script">
-              脚本
-            </TabsTrigger>
-            <TabsTrigger className="px-0 after:inset-x-0" value="params">
-              参数与来源
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent className={PANEL_CLASS} value="script">
-            <LibraryScriptPanel
-              currentTime={currentTime}
-              onPreviewImage={setPreview}
-              onSeek={seek}
-              take={version.take}
-            />
-          </TabsContent>
-          <TabsContent className={PANEL_CLASS} value="params">
-            <LibraryParamsPanel
-              showVersion={detail !== undefined}
-              version={version}
-              video={video}
-            />
-          </TabsContent>
-        </TabsRoot>
-
-        <footer className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface px-4 py-3 max-md:sticky max-md:bottom-0 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]">
-          <MakeSameButton canMakeSame={detail?.canMakeSame ?? null} cardId={video.id} />
-          <Button
-            aria-label={copied ? '已复制' : '复制提示词'}
-            className="shrink-0 max-sm:w-(--control-height-lg) max-sm:px-0"
-            leadingIcon={copied ? 'check' : 'copy'}
-            onClick={() => void copy(version.take.prompt)}
-            variant="outlined"
-          >
-            <span className="max-sm:hidden">{copied ? '已复制' : '复制提示词'}</span>
-          </Button>
-          <VideoDownload
-            durationMs={seconds === null ? null : seconds * 1000}
-            enhanceSourceId={version.jobId}
-            iconSize="lg"
-            iconVariant="outlined"
-            jobId={version.jobId}
-            url={version.outputUrl}
-            watermarkUrl={version.watermarkOutputUrl}
+          </WindowHead>
+        }
+        ratio={ratio}
+        screens={
+          <WindowVideo
+            autoPlay
+            key={version.jobId}
+            label={title}
+            onExpand={(at) =>
+              setPreview({
+                kind: 'video',
+                name: title,
+                poster,
+                startAt: at,
+                url: version.outputUrl,
+              })
+            }
+            onMeasured={onMeasured}
+            playerRef={playerRef}
+            poster={poster}
+            src={version.outputUrl}
+            startAt={selectedId === null && startAt !== null ? startAt + SEEK_NUDGE_S : undefined}
           />
-          <MoreMenu
-            conversationId={video.canOpenConversation ? video.conversationId : null}
-            shareLink={shareLink}
-          />
-        </footer>
-      </section>
-
+        }
+      />
       <MediaLightbox
         media={preview}
         onClose={(at) => {
@@ -354,17 +257,15 @@ function ViewerBody({
   )
 }
 
-const MAKE_SAME_CLASS = 'flex-1'
-
 function MakeSameButton({ cardId, canMakeSame }: { cardId: string; canMakeSame: boolean | null }) {
   const navigate = useNavigate()
   const [hint, setHint] = useState(false)
   if (canMakeSame === true) {
     return (
       <Button
-        className={MAKE_SAME_CLASS}
         leadingIcon="edit-image"
         onClick={() => void navigate({ search: { same: cardId }, to: '/' })}
+        size="md"
         variant="inverted"
       >
         做同款
@@ -372,12 +273,7 @@ function MakeSameButton({ cardId, canMakeSame }: { cardId: string; canMakeSame: 
     )
   }
   const button = (
-    <Button
-      aria-disabled="true"
-      className={MAKE_SAME_CLASS}
-      leadingIcon="edit-image"
-      variant="inverted"
-    >
+    <Button aria-disabled="true" leadingIcon="edit-image" size="md" variant="inverted">
       做同款
     </Button>
   )
@@ -417,7 +313,7 @@ function MoreMenu({
   return (
     <MenuRoot>
       <MenuTrigger asChild>
-        <IconButton label="更多操作" name="more" variant="outlined" />
+        <IconButton label="更多操作" name="more" size="md" />
       </MenuTrigger>
       <MenuSurface align="end" side="top">
         <MenuItem icon="copy" onSelect={() => void copyLink()}>
