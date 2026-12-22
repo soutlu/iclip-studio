@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import type { z } from 'zod'
 import { zVideoEnhanceIn, type zGenerationOut } from '@/shared/api/generated/zod.gen'
-import { findMockLibraryVersion, mockLibraryWholeFilms } from './library'
+import { findMockLibraryVersion } from './library'
 import { findMockWholeFilmExport } from './whole-film'
 import { announceMockGeneration, findMockTake } from './workspace'
 
@@ -54,23 +54,12 @@ const videoSource = (id: string): MockSource | undefined => {
   }
 }
 
-const filmSource = (id: string, url: string): MockSource => ({
-  durationMs: null,
-  id,
-  resolution: null,
-  shotIndex: null,
-  url,
-})
-
 const sourceOf = (id: string): MockSource | undefined => {
   const video = videoSource(id)
   if (video !== undefined) return video
-  const film = mockLibraryWholeFilms()
-    .flatMap((card) => card.versions)
-    .find((version) => version.jobId === id)
-  if (film !== undefined) return filmSource(id, film.outputUrl)
   const exported = findMockWholeFilmExport(id)
-  return exported === undefined ? undefined : filmSource(id, exported.downloadUrl)
+  if (exported === undefined) return undefined
+  return { durationMs: null, id, resolution: null, shotIndex: null, url: exported.downloadUrl }
 }
 
 const offeredTiers = (source: MockSource): Resolution[] => {

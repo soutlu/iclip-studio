@@ -62,15 +62,6 @@ const TAG_FAILURE_REASONS: Record<TagError, string> = {
   timeout: '超时',
 }
 
-export type TagLibrary = 'references' | 'hit-cases'
-
-/** 打标失败的短原因；爆款素材按所在对话的新片执行方案打标，没有原文时说法不同。 */
-export const tagFailureReasonOf = (
-  tagError: TagError | null,
-  library: TagLibrary,
-): string | null =>
-  tagError === null
-    ? null
-    : tagError === 'no_source_text' && library === 'hit-cases'
-      ? '对话里没有新片执行方案'
-      : TAG_FAILURE_REASONS[tagError]
+/** 打标失败的短原因；没有错误码时不给原因。 */
+export const tagFailureReasonOf = (tagError: TagError | null): string | null =>
+  tagError === null ? null : TAG_FAILURE_REASONS[tagError]

@@ -45,11 +45,7 @@ export const isDefaultScope = (scope: FilterScope): boolean =>
   scope.q.trim() === '' &&
   scope.range === 'all'
 
-export const librarySearchParams = (
-  scope: FilterScope,
-  cursor: string | null,
-  now: Date = new Date(),
-): URLSearchParams => {
+export const filterSearchParams = (scope: FilterScope, now: Date = new Date()): URLSearchParams => {
   const params = new URLSearchParams()
   const { since, until } = dateRangeBounds(scope, now)
   if (since !== null) params.set('since', since.toISOString())
@@ -58,6 +54,15 @@ export const librarySearchParams = (
   if (scope.orientation != null) params.set('orientation', scope.orientation)
   const keyword = scope.q.trim()
   if (keyword !== '') params.set('q', keyword)
+  return params
+}
+
+export const librarySearchParams = (
+  scope: FilterScope,
+  cursor: string | null,
+  now?: Date,
+): URLSearchParams => {
+  const params = filterSearchParams(scope, now)
   params.set('limit', String(LIBRARY_PAGE_SIZE))
   if (cursor !== null) params.set('cursor', cursor)
   return params

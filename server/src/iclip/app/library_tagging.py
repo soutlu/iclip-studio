@@ -6,21 +6,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from iclip.app.conversation_same_style import TREATMENT_PATH
-from iclip.app.runtime_workspace import WorkspaceFiles
-from iclip.domains.library.repository import LibraryReports
 from iclip.domains.references.repository import ReferenceStore
 from iclip.domains.tagging.models import (
     ERROR_MODEL_CALL_FAILED,
     ERROR_MODEL_FAILED,
     ERROR_MODEL_UNAVAILABLE,
-    KIND_REFERENCE,
-    EntryKey,
     TaggingFailed,
     TagNode,
 )
 from iclip.platform.runtime_api.client import RuntimeClient
-from iclip.platform.runtime_api.file_store.namespace import namespace_for
 from iclip.platform.video_breakdown.ports import BreakdownError, BreakdownModelUnavailable
 from iclip.platform.video_breakdown.text_model import ArkTextModel
 
@@ -205,43 +199,13 @@ class ArkTagger:
         return parse_tag_answer(raw, request)
 
 
-class HitCaseTreatments:
-    def __init__(self, store: WorkspaceFiles) -> None:
-        self._store = store
-
-    async def exists(self, owner: uuid.UUID, conversation_id: uuid.UUID) -> bool:
-        entries = await self._store.entries(
-            namespace_for(owner, str(conversation_id)), prefix=TREATMENT_PATH
-        )
-        return any(entry.path == TREATMENT_PATH for entry in entries)
-
-    async def text(self, owner: uuid.UUID, conversation_id: uuid.UUID) -> str | None:
-        stored = await self._store.read(namespace_for(owner, str(conversation_id)), TREATMENT_PATH)
-        if stored is None or not stored.content.strip():
-            return None
-        return stored.content
-
-
 class LibrarySourceText:
-    def __init__(
-        self,
-        references: ReferenceStore,
-        *,
-        library: LibraryReports,
-        treatments: HitCaseTreatments,
-    ) -> None:
+    def __init__(self, references: ReferenceStore) -> None:
         self._references = references
-        self._library = library
-        self._treatments = treatments
 
-    async def text(self, key: EntryKey) -> str | None:
-        if key.kind == KIND_REFERENCE:
-            row = await self._references.get(key.subject_id)
-            return None if row is None else row.document
-        source = await self._library.material_of(key.subject_id)
-        if source is None or source.conversation_owner is None or source.conversation_id is None:
-            return None
-        return await self._treatments.text(source.conversation_owner, source.conversation_id)
+    async def text(self, reference_id: uuid.UUID) -> str | None:
+        row = await self._references.get(reference_id)
+        return None if row is None else row.document
 
 
 def build_library_tagger(runtime: RuntimeClient) -> ArkTagger:
@@ -250,7 +214,6 @@ def build_library_tagger(runtime: RuntimeClient) -> ArkTagger:
 
 __all__ = [
     "ArkTagger",
-    "HitCaseTreatments",
     "LibrarySourceText",
     "TagRequest",
     "build_library_tagger",

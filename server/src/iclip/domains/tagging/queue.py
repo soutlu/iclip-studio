@@ -58,7 +58,7 @@ class TaggingQueue:
         if claim is None:
             _logger.info("条目不在排队中，不再打标", entry_id=entry_id)
             return
-        text = await self._source_text.text(claim.key)
+        text = await self._source_text.text(claim.reference_id)
         if text is None:
             written = await self._store.fail(claim, error_code=ERROR_NO_SOURCE_TEXT)
             _logger.warning("取不到打标用的文字", entry_id=claim.entry_id, written=written)

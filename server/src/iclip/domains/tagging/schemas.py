@@ -15,22 +15,15 @@ class CamelModel(BaseModel):
     )
 
 
-class TagCountsOut(CamelModel):
-    """带这个标签或它任一下级的条目数。"""
-
-    references: int
-    hit_cases: int
-
-
 class LibraryTagOut(CamelModel):
-    """标签树的一个节点：顶层是维度，维度下最多三级取值。"""
+    """标签树的一个节点：顶层是维度，维度下最多三级取值；``count`` 是灵感库里带它或它任一下级的条数。"""
 
     id: uuid.UUID
     name: str
     auto_fill: AutoFill | None
     guide: str | None
     position: int
-    counts: TagCountsOut
+    count: int
     children: list[LibraryTagOut]
 
 
@@ -67,5 +60,4 @@ __all__ = [
     "LibraryTagOut",
     "LibraryTagUpdateIn",
     "LibraryTagsOut",
-    "TagCountsOut",
 ]

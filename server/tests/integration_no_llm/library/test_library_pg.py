@@ -25,7 +25,7 @@ from iclip.domains.generation.schemas import (
     VideoEnhanceRequest,
     request_to_payload,
 )
-from iclip.domains.library.models import Scope, VideoCursor, WholeFilmScope
+from iclip.domains.library.models import Scope, VideoCursor
 from iclip.domains.library.reports_pg import PgLibraryReports
 from iclip.platform.db.engine import build_engine
 from tests.helpers.fork_lineage import three_level_fork
@@ -35,11 +35,8 @@ from tests.helpers.library import (
     NORA,
     SARA,
     SHOT_ONE_CUTS,
-    Films,
     Seed,
     at,
-    export_films,
-    film_cards,
     ids,
     plant_composite,
     plant_conversation,
@@ -59,25 +56,17 @@ async def seed(engine: AsyncEngine) -> Seed:
 
 
 @pytest.fixture
-async def films(engine: AsyncEngine, seed: Seed) -> Films:
-    planted = Films()
-    await planted.plant(engine, seed)
-    return planted
-
-
-@pytest.fixture
 def reports(engine: AsyncEngine) -> PgLibraryReports:
     return PgLibraryReports(engine)
 
 
 class TestReadOnlyLibrary:
-    """只读卡片与成片查询共用一份类级 Seed + Films，避免重复清空重灌。"""
+    """只读查询共用一份类级 Seed，避免重复清空重灌。"""
 
     @pytest.fixture(scope="class")
     @classmethod
-    def shared(cls, migrated_pg: str) -> tuple[Seed, Films]:
+    def seed(cls, migrated_pg: str) -> Seed:
         planted = Seed()
-        planted_films = Films()
 
         async def _setup() -> None:
             eng = build_engine(migrated_pg)
@@ -85,17 +74,14 @@ class TestReadOnlyLibrary:
                 async with eng.begin() as conn:
                     await reset_database(conn)
                 await planted.plant(eng)
-                await planted_films.plant(eng, planted)
             finally:
                 await eng.dispose()
 
         asyncio.run(_setup())
-        return planted, planted_films
+        return planted
 
     @pytest.fixture
-    async def ro_reports(
-        self, migrated_pg: str, shared: tuple[Seed, Films]
-    ) -> AsyncGenerator[PgLibraryReports]:
+    async def ro_reports(self, migrated_pg: str, seed: Seed) -> AsyncGenerator[PgLibraryReports]:
         eng = build_engine(migrated_pg)
         try:
             yield PgLibraryReports(eng)
@@ -103,9 +89,8 @@ class TestReadOnlyLibrary:
             await eng.dispose()
 
     async def test_video_cards_ordering_inheritance_loose_takes_and_filters(
-        self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
+        self, ro_reports: PgLibraryReports, seed: Seed
     ) -> None:
-        seed, _ = shared
         rows = await ro_reports.videos(Scope(), limit=20, after=None)
         assert [
             (
@@ -253,50 +238,6 @@ class TestReadOnlyLibrary:
         assert [row.video.id for row in first] == [seed.c2, seed.c4]
         assert [row.video.id for row in second] == [seed.c1, seed.h, seed.k]
 
-    async def test_whole_film_cards_filters_and_pages_follow_the_face(
-        self, ro_reports: PgLibraryReports, shared: tuple[Seed, Films]
-    ) -> None:
-        seed, films = shared
-        rows = await export_films(ro_reports, WholeFilmScope())
-        assert [
-            (row.card.conversation_id, [version.job_id for version in row.card.versions])
-            for row in rows
-        ] == [
-            (seed.c1, [films.w0, films.w1, films.w2]),
-            (seed.c4, [films.w4]),
-            (seed.c2, [films.w5]),
-        ]
-        assert await ro_reports.count_whole_films(WholeFilmScope()) == 3
-        c1 = rows[0]
-        assert c1.card.face == c1.card.versions[-1]
-        assert (c1.card.title, c1.card.user_name) == ("春夏凉鞋合集", NORA)
-        assert [v.user_name for v in c1.card.versions] == [NORA, NORA, LENA]
-        assert [v.finished_at for v in c1.card.versions] == [at(45), at(200), at(300)]
-        assert c1.card.face.output_url == url(f"film-{films.w2}")
-        assert (c1.conversation_owner, c1.conversation_deleted) == (seed.nora, False)
-
-        assert await film_cards(ro_reports, WholeFilmScope(user_name=LENA)) == [seed.c4, seed.c2]
-        assert await film_cards(ro_reports, WholeFilmScope(user_name=NORA)) == [seed.c1]
-        assert await film_cards(ro_reports, WholeFilmScope(since=at(100), until=at(210))) == [
-            seed.c2
-        ]
-        assert await film_cards(ro_reports, WholeFilmScope(since=at(250))) == [seed.c1, seed.c4]
-        assert await film_cards(ro_reports, WholeFilmScope(until=at(250))) == [seed.c2]
-        assert await film_cards(ro_reports, WholeFilmScope(q="凉鞋合集")) == [seed.c1, seed.c4]
-        assert await film_cards(ro_reports, WholeFilmScope(q="滑板")) == [seed.c2]
-        assert await ro_reports.count_whole_films(WholeFilmScope(user_name=LENA)) == 2
-
-        first = await export_films(ro_reports, WholeFilmScope(), limit=2)
-        last = first[-1].card
-        second = await export_films(
-            ro_reports,
-            WholeFilmScope(),
-            limit=10,
-            after=VideoCursor(at=last.face.finished_at, video_id=last.id),
-        )
-        assert [row.card.conversation_id for row in first] == [seed.c1, seed.c4]
-        assert [row.card.conversation_id for row in second] == [seed.c2]
-
 
 async def test_library_sees_what_the_generation_repository_sees(
     engine: AsyncEngine, reports: PgLibraryReports
@@ -330,15 +271,11 @@ async def test_library_sees_what_the_generation_repository_sees(
 
 
 async def test_non_card_exclusions_and_deleted_conversation_retention(
-    engine: AsyncEngine, reports: PgLibraryReports, seed: Seed, films: Films
+    engine: AsyncEngine, reports: PgLibraryReports, seed: Seed
 ) -> None:
     before = await ids(reports, Scope())
     before_c1 = shape(await reports.groups_of(seed.c1))
     before_c4 = shape(await reports.groups_of(seed.c4))
-    before_films = [
-        (row.card.conversation_id, [version.job_id for version in row.card.versions])
-        for row in await export_films(reports, WholeFilmScope())
-    ]
     trial_loose, only_trials = uuid.uuid4(), uuid.uuid4()
     subtitles = [uuid.uuid4(), uuid.uuid4()]
     audio_id, film_in_c5 = uuid.uuid4(), uuid.uuid4()
@@ -412,7 +349,7 @@ async def test_non_card_exclusions_and_deleted_conversation_retention(
         await plant_whole_film(
             conn, film_in_c5, seed.c5, owner=seed.nora, finished=500, sources=[seed.a]
         )
-        for source in (seed.a, seed.m, films.w2):
+        for source in (seed.a, seed.m, film_in_c5):
             request = VideoEnhanceRequest(
                 model="video-enhance",
                 resolution="1080p",
@@ -451,12 +388,8 @@ async def test_non_card_exclusions_and_deleted_conversation_retention(
         assert await reports.card_of(hidden) is None
     c2_card = await reports.card_of(seed.c2)
     assert c2_card is not None and c2_card.video.face.job_id == seed.e
-    assert [
-        (row.card.conversation_id, [v.job_id for v in row.card.versions])
-        for row in await export_films(reports, WholeFilmScope())
-    ] == [(seed.c5, [film_in_c5]), *before_films]
 
-    # Deleting source conversation retains video and whole-film cards & fork groups
+    # Deleting source conversation retains video cards & fork groups
     async with engine.begin() as conn:
         await conn.execute(
             text("UPDATE iclip.conversations SET deleted_at = :at WHERE id = :id"),
@@ -470,9 +403,6 @@ async def test_non_card_exclusions_and_deleted_conversation_retention(
         source is not None and source.conversation_deleted and source.video.title == "春夏凉鞋合集"
     )
     assert fork is not None and not fork.conversation_deleted
-    film_rows = await export_films(reports, WholeFilmScope())
-    c1_film = next(row for row in film_rows if row.card.conversation_id == seed.c1)
-    assert c1_film.conversation_deleted and len(c1_film.card.versions) == 3
 
 
 async def test_unattached_and_dangling_masters_make_one_card_per_take(

@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PERMISSION } from '@/shared/auth'
 import { toast, Toaster } from '@/shared/ui/toast'
 import { loginAs, mockAuthUser, mockGovernor } from '@/testing/mocks/handlers'
-import { resetMockHitCases } from '@/testing/mocks/hit-cases'
-import { mockLibraryVideos } from '@/testing/mocks/library'
 import { mockTagId } from '@/testing/mocks/library-tags'
 import { resetMockReferences } from '@/testing/mocks/references'
 import { server } from '@/testing/mocks/server'
@@ -61,7 +59,6 @@ const valNames = (dim: string) =>
 beforeEach(() => {
   stubScrollViewport({ role: 'main', name: '资料库' }, { width: 1200, height: 900 })
   resetMockReferences([])
-  resetMockHitCases([])
 })
 afterEach(() => toast.dismiss())
 
@@ -97,15 +94,12 @@ describe('管理标签', () => {
     expect(await screen.findByRole('article')).toBeVisible()
   })
 
-  it('新建维度（含失败 Esc），以及维度设置与两库影响删除/409 重试', async () => {
+  it('新建维度（含失败 Esc），以及维度设置与影响条数、删除 409 重试', async () => {
     loginAs(mockGovernor)
     resetMockReferences([
       { tagIds: [mockTagId('AMZ')] },
       { tagIds: [mockTagId('AMZ'), mockTagId('短靴')] },
     ])
-    const [video] = mockLibraryVideos()
-    if (!video) throw new Error('成片素材为空')
-    resetMockHitCases([{ jobId: video.face.jobId, tagIds: [mockTagId('AMZ')] }])
     let patched: unknown = null
     server.events.on('request:start', ({ request: req }) => {
       if (req.method === 'PATCH' && new URL(req.url).pathname.includes('/api/library-tags')) {
@@ -152,7 +146,7 @@ describe('管理标签', () => {
     )
     await selectAction(user, 'AMZ', '删除')
     const del = screen.getByRole('dialog', { name: '删除「AMZ」' })
-    expect(del).toHaveTextContent('灵感库 2 条、爆款素材库 1 条')
+    expect(del).toHaveTextContent('灵感库 2 条中的该标签将一并移除')
     await user.click(btn('删除', del))
     expect(await screen.findByText('删除失败：无法删除')).toBeVisible()
     await user.click(btn('删除', del))

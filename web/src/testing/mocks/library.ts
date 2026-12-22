@@ -1,23 +1,24 @@
 import { http, HttpResponse } from 'msw'
 import type { z } from 'zod'
 import type {
-  zDeliveryFilmCardOut,
-  zExportFilmCardOut,
   zLibraryVideoDetailOut,
   zLibraryVideoOut,
   zScriptOut,
+  zWholeFilmOut,
 } from '@/shared/api/generated/zod.gen'
 // ?no-inline 阻止 Vite 将小体积媒体资源内联为 data URI。
 import sampleWideUrl from '../fixtures/sample-video-wide.mp4?no-inline'
 import sampleVideoUrl from '../fixtures/sample-video.mp4?no-inline'
 import { mockAuthUser } from './auth-user'
 import { pageBy } from './paging'
+import { mockFilmPerformance } from './publications'
 import { mockTasks } from './tasks'
 
 type LibraryVideo = z.output<typeof zLibraryVideoOut>
 type LibraryCard = z.output<typeof zLibraryVideoDetailOut>
 type Version = LibraryCard['groups'][number]['versions'][number]
 type Script = z.output<typeof zScriptOut>
+type WholeFilm = z.output<typeof zWholeFilmOut>
 
 const HOUR_MS = 60 * 60_000
 
@@ -264,23 +265,6 @@ const mockLibraryCards = (now: number): LibraryCard[] =>
 export const mockLibraryVideos = (now: number = Date.now()): LibraryVideo[] =>
   mockLibraryCards(now).map((card) => card.video)
 
-export const mockLibraryVersionIds = (title: string): string[] => {
-  const card = mockLibraryCards(Date.now()).find(({ video }) => video.title === title)
-  if (card === undefined) throw new Error(`成片素材 mock 里没有「${title}」`)
-  return card.groups.flatMap((group) => group.versions.map((version) => version.jobId))
-}
-
-export const findMockLibraryCardOf = (
-  jobId: string,
-): { video: LibraryVideo; version: Version } | undefined => {
-  for (const card of mockLibraryCards(Date.now()))
-    for (const group of card.groups) {
-      const version = group.versions.find((candidate) => candidate.jobId === jobId)
-      if (version !== undefined) return { version, video: card.video }
-    }
-  return undefined
-}
-
 export const findMockLibraryVersion = (
   jobId: string,
 ): { version: Version; shotIndex: number | null } | undefined =>
@@ -315,36 +299,31 @@ const matches = (video: LibraryVideo, query: URLSearchParams): boolean => {
   )
 }
 
-/** `usernameOf` 按用户 id 查用户名，交付卡的作者是需求单制作人。 */
+/** `usernameOf` 按用户 id 查用户名，成片的作者是交付人。 */
 export const libraryHandlers = (usernameOf: (userId: string) => string | null) => [
   http.get('*/api/library/whole-films', ({ request }) => {
     const query = new URL(request.url).searchParams
     const cursor = query.get('cursor')
-    const rows = mockWholeFilmCards(usernameOf).filter((film) => {
-      const at = Date.parse(filmAt(film))
-      const user = query.get('userName')
-      const since = query.get('since')
-      const until = query.get('until')
-      const q = query.get('q')?.toLowerCase()
-      return (
-        (user === null || film.userName === user) &&
-        (since === null || at >= Date.parse(since)) &&
-        (until === null || at < Date.parse(until)) &&
-        (q === undefined ||
-          (film.title ?? '').toLowerCase().includes(q) ||
-          (film.source === 'delivery' && film.face.fileName.toLowerCase().includes(q)))
-      )
-    })
+    const rows = mockWholeFilms(usernameOf).filter((film) => filmMatches(film, query))
     const page = pageBy(
       rows,
-      (film) => [filmAt(film), film.id],
+      (film) => [film.deliveredAt, film.taskId],
       cursor,
       Number(query.get('limit') ?? 24),
     )
     return HttpResponse.json({ ...page, total: cursor === null ? rows.length : null })
   }),
   http.get('*/api/library/whole-films/authors', () =>
-    HttpResponse.json({ items: authorsOf(mockWholeFilmCards(usernameOf)) }),
+    HttpResponse.json({ items: authorsOf(mockWholeFilms(usernameOf)) }),
+  ),
+  http.get('*/api/library/hit-cases', ({ request }) => {
+    const query = new URL(request.url).searchParams
+    return HttpResponse.json({
+      items: mockHitCases(usernameOf).filter((film) => filmMatches(film, query)),
+    })
+  }),
+  http.get('*/api/library/hit-cases/authors', () =>
+    HttpResponse.json({ items: authorsOf(mockHitCases(usernameOf)) }),
   ),
   http.get('*/api/library/videos', ({ request }) => {
     const query = new URL(request.url).searchParams
@@ -371,7 +350,7 @@ export const libraryHandlers = (usernameOf: (userId: string) => string | null) =
   ),
 ]
 
-export function authorsOf(cards: readonly { userName: string | null }[]) {
+function authorsOf(cards: readonly { userName: string | null }[]) {
   const counts = new Map<string, number>()
   for (const { userName } of cards) {
     if (userName !== null) counts.set(userName, (counts.get(userName) ?? 0) + 1)
@@ -381,79 +360,60 @@ export function authorsOf(cards: readonly { userName: string | null }[]) {
     .sort((a, b) => b.count - a.count || a.userName.localeCompare(b.userName))
 }
 
-type ExportFilmCard = z.output<typeof zExportFilmCardOut>
-type DeliveryFilmCard = z.output<typeof zDeliveryFilmCardOut>
-type WholeFilmCard = ExportFilmCard | DeliveryFilmCard
+const filmMatches = (film: WholeFilm, query: URLSearchParams): boolean => {
+  const at = Date.parse(film.deliveredAt)
+  const user = query.get('userName')
+  const since = query.get('since')
+  const until = query.get('until')
+  const q = query.get('q')?.toLowerCase()
+  return (
+    (user === null || film.userName === user) &&
+    (since === null || at >= Date.parse(since)) &&
+    (until === null || at < Date.parse(until)) &&
+    (q === undefined ||
+      (film.title ?? '').toLowerCase().includes(q) ||
+      film.fileName.toLowerCase().includes(q))
+  )
+}
 
-const filmAt = (film: WholeFilmCard) =>
-  film.source === 'export' ? film.face.finishedAt : film.face.deliveredAt
-
-/**
- * 照后端：一张需求单一张卡，不论需求单状态；`versions` 是带视频且没被撤回的各版，旧的在前，`face` 是最后
- * 一版，卡的作者与时刻都取它。没有这样的版本（只交了链接、交了又撤回）就没有卡。
- */
-const mockDeliveryFilms = (usernameOf: (userId: string) => string | null): DeliveryFilmCard[] =>
+/** 照后端：一张需求单一条，取最后验收通过且带视频的那一版，没有这样的版本就不出现。 */
+const mockWholeFilms = (usernameOf: (userId: string) => string | null): WholeFilm[] =>
   mockTasks.flatMap((task) => {
-    const versions = task.deliveries.flatMap(
-      ({ id, outcome, producer, version, video, ...rest }) =>
-        video === null || outcome === 'withdrawn'
-          ? []
-          : [
-              {
-                deliveredAt: rest.deliveredAt,
-                deliveryId: id,
-                durationMs: video.durationMs,
-                fileName: video.fileName,
-                outcome,
-                sizeBytes: video.sizeBytes,
-                url: video.url,
-                userName: usernameOf(producer.id),
-                version,
-              },
-            ],
+    const delivery = task.deliveries.findLast(
+      ({ outcome, video }) => outcome === 'accepted' && video !== null,
     )
-    const face = versions.at(-1)
-    if (face === undefined) return []
+    if (delivery === undefined || delivery.video === null) return []
+    const { deliveredAt, id, producer, version, video } = delivery
     return [
       {
-        face,
-        id: task.id,
-        source: 'delivery' as const,
+        deliveredAt,
+        deliveryId: id,
+        durationMs: video.durationMs,
+        fileName: video.fileName,
+        performance: mockFilmPerformance(id),
+        sizeBytes: video.sizeBytes,
         taskId: task.id,
         taskNumber: task.number,
         title: task.title,
-        userName: face.userName,
-        versions,
+        url: video.url,
+        userName: usernameOf(producer.id),
+        version,
       },
     ]
   })
 
-const mockWholeFilmCards = (usernameOf: (userId: string) => string | null): WholeFilmCard[] => [
-  ...mockLibraryWholeFilms(),
-  ...mockDeliveryFilms(usernameOf),
-]
-
-/** 导出的成片夹具，两张卡。 */
-export const mockLibraryWholeFilms = (now: number = Date.now()): ExportFilmCard[] => {
-  return ['春夏品牌成片', '城市漫步成片'].map((title, index) => {
-    const versions = Array.from({ length: index === 0 ? 2 : 1 }, (_, version) => ({
-      jobId: `fa000001-0000-4000-8000-${String(index * 10 + version + 1).padStart(12, '0')}`,
-      outputUrl: version === 0 ? sampleVideoUrl : sampleWideUrl,
-      finishedAt: new Date(now - (index * 12 + 3 - version) * HOUR_MS).toISOString(),
-      userName: index === 0 ? 'tester' : 'Nora.Ho',
-    }))
-    const face = versions.at(-1)
-    if (face === undefined) throw new Error('成片夹具必须有版本')
-    const conversationId = `fa000002-0000-4000-8000-${String(index + 1).padStart(12, '0')}`
-    return {
-      conversationId,
-      id: conversationId,
-      source: 'export' as const,
-      title,
-      canOpenConversation: index === 0,
-      userName: face.userName,
-      face,
-      versions,
-    }
-  })
-}
+/** 照后端：达标的成片，倍数高的在前，没有倍数的排在后面，再按播放从多到少。 */
+const mockHitCases = (usernameOf: (userId: string) => string | null): WholeFilm[] =>
+  mockWholeFilms(usernameOf)
+    .flatMap((film) => {
+      const { performance } = film
+      if (performance === null) return []
+      const { multiple, views } = performance
+      const hit = multiple === null ? views >= 100_000 : multiple >= 5 && views >= 10_000
+      return hit ? [{ film, multiple: multiple ?? 0, views }] : []
+    })
+    .sort(
+      (a, b) =>
+        b.multiple - a.multiple || b.views - a.views || b.film.taskId.localeCompare(a.film.taskId),
+    )
+    .map(({ film }) => film)

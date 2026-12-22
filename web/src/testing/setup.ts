@@ -12,7 +12,6 @@ import { resetMockAgentConfig } from './mocks/agent-config'
 import { resetMockAgentPreviews } from './mocks/agent-previews'
 import { resetMockEnhancements } from './mocks/enhancements'
 import { resetMockFilm } from './mocks/film'
-import { resetMockHitCases } from './mocks/hit-cases'
 import { resetMockLibraryTags } from './mocks/library-tags'
 import { resetMockMcpConnections } from './mocks/mcp-connections'
 import { resetMockMcpServers } from './mocks/mcp-servers'
@@ -143,7 +142,6 @@ afterEach(() => {
   resetMockEnhancements()
   resetMockFilm()
   resetMockLibraryTags()
-  resetMockHitCases()
   resetMockModelProviders()
   resetMockReferenceAudios()
   resetMockReferences()

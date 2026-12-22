@@ -9,12 +9,6 @@ AutoFill = Literal["ai"]
 
 AUTO_FILL_AI: Final = "ai"
 
-EntryKind = Literal["reference", "hit_case"]
-
-KIND_REFERENCE: Final = "reference"
-KIND_HIT_CASE: Final = "hit_case"
-ENTRY_KINDS: Final[tuple[EntryKind, ...]] = (KIND_REFERENCE, KIND_HIT_CASE)
-
 TagStatus = Literal["pending", "running", "completed", "failed"]
 
 STATUS_PENDING: Final = "pending"
@@ -60,23 +54,11 @@ class TagNode:
 
 
 @dataclass(frozen=True, slots=True)
-class TagCounts:
-    references: int = 0
-    hit_cases: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class EntryKey:
-    kind: EntryKind
-    subject_id: uuid.UUID
-
-
-@dataclass(frozen=True, slots=True)
 class Claim:
     """认领下来要打标的一条；``created_by`` 是条目的创建人，打标按他的配置组调模型，为空即默认组。"""
 
     entry_id: uuid.UUID
-    key: EntryKey
+    reference_id: uuid.UUID
     created_by: uuid.UUID | None
     started_at: datetime
 
@@ -91,14 +73,11 @@ __all__ = [
     "AI_VALUE_LIMIT",
     "AUTO_FILL_AI",
     "BUSY_STATUSES",
-    "ENTRY_KINDS",
     "ERROR_MODEL_CALL_FAILED",
     "ERROR_MODEL_FAILED",
     "ERROR_MODEL_UNAVAILABLE",
     "ERROR_NO_SOURCE_TEXT",
     "ERROR_TIMEOUT",
-    "KIND_HIT_CASE",
-    "KIND_REFERENCE",
     "MAX_TAG_GUIDE_CHARS",
     "MAX_TAG_NAME_CHARS",
     "STATUS_COMPLETED",
@@ -108,9 +87,6 @@ __all__ = [
     "TAGGING_TIMEOUT_SECONDS",
     "AutoFill",
     "Claim",
-    "EntryKey",
-    "EntryKind",
-    "TagCounts",
     "TagErrorCode",
     "TagNode",
     "TagStatus",

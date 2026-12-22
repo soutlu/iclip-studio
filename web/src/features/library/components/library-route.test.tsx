@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubIntersectionObserver } from '@/testing/intersection-observer'
-import { mockLibraryVersionIds, mockLibraryVideos } from '@/testing/mocks/library'
+import { mockLibraryVideos } from '@/testing/mocks/library'
 import { server } from '@/testing/mocks/server'
 import { renderWithProviders } from '@/testing/render'
 import { stubScrollViewport } from '@/testing/scroll-viewport'
@@ -33,11 +33,9 @@ const stubMedia = () => {
 function Harness({
   onScope,
   initialVideo = null,
-  version = null,
 }: {
   onScope?: (s: LibraryScope) => void
   initialVideo?: string | null
-  version?: string | null
 }) {
   const [scope, setScope] = useState(DEFAULT_LIBRARY_SCOPE)
   const [videoId, setVideoId] = useState(initialVideo)
@@ -53,7 +51,6 @@ function Harness({
       scope={scope}
       shareLinkOf={(id) => `https://iclip.test/library?video=${id}`}
       tabs={null}
-      versionId={version}
       videoId={videoId}
     />
   )
@@ -123,25 +120,16 @@ describe('LibraryRoute', () => {
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(3))
   })
 
-  it('版本深链、镜头定位与镜头组切换、来源权限与外链缺失处理', async () => {
+  it('视频深链、切换版本、镜头定位与镜头组切换、来源权限与外链缺失处理', async () => {
     stubMedia()
     const skate = mockLibraryVideos().find((v) => v.title === SKATE)
-    const second = mockLibraryVersionIds(SKATE)[1]
-    if (!skate || !second) throw new Error('至少两版')
-    const hitReads: string[] = []
-    server.events.on('request:start', ({ request }) => {
-      const p = new URL(request.url).pathname
-      if (p.includes('/library/hit-cases/')) hitReads.push(p.split('/').at(-1) ?? '')
-    })
+    if (!skate) throw new Error(SKATE)
     const user = userEvent.setup()
-    const v1 = await renderWithProviders(<Harness initialVideo={skate.id} version={second} />)
+    const v1 = await renderWithProviders(<Harness initialVideo={skate.id} />)
     const viewer = await dlg(SKATE)
     const versions = await within(viewer).findByRole('group', { name: '该镜头组的版本' })
+    await user.click(btn('2', versions))
     expect(within(versions).getByRole('button', { pressed: true })).toHaveAccessibleName('2')
-    await user.click(tab('爆款素材', viewer))
-    expect(await within(viewer).findByRole('button', { name: '加入爆款素材库' })).toBeVisible()
-    expect(new Set(hitReads)).toEqual(new Set([second]))
-    await user.click(tab('脚本', viewer))
     await user.click(btn('镜头 3，1.9 秒起', viewer))
     expect(playerIn(viewer, SKATE).currentTime).toBeCloseTo(1.95)
     v1.unmount()

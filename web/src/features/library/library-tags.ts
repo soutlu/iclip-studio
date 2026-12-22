@@ -2,7 +2,6 @@ import type { LibraryTagOut, LibraryTagsOut } from '@/shared/api/generated/types
 
 export type LibraryTag = LibraryTagOut
 export type LibraryTagTree = LibraryTagsOut
-export type TagCountKey = keyof LibraryTag['counts']
 
 export type TagEntry = {
   id: string
@@ -82,7 +81,7 @@ export type TagOption = {
   description: string | undefined
   depth: number
   group: boolean
-  counts: LibraryTag['counts']
+  count: number
 }
 
 export const tagOptionsOf = (dimension: LibraryTag): TagOption[] => {
@@ -90,7 +89,7 @@ export const tagOptionsOf = (dimension: LibraryTag): TagOption[] => {
   const visit = (tags: readonly LibraryTag[], depth: number) => {
     for (const tag of tags) {
       options.push({
-        counts: tag.counts,
+        count: tag.count,
         depth,
         description: depth === 0 ? (tag.guide ?? undefined) : undefined,
         group: tag.children.length > 0,

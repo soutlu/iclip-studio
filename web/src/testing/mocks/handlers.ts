@@ -10,7 +10,6 @@ import { catalogImageHandlers } from './catalog-images'
 import { catalogStyleHandlers } from './catalog-styles'
 import { enhancementHandlers } from './enhancements'
 import { filmHandlers } from './film'
-import { forgetMockHitCaseTags, hitCaseHandlers, mockHitCaseTagSets } from './hit-cases'
 import { libraryHandlers } from './library'
 import {
   endMockMcpConnections,
@@ -447,14 +446,7 @@ export const handlers = [
 
   ...referenceHandlers(() => (currentUser ?? mockAuthUser).username),
   ...referenceAudioHandlers(() => (currentUser ?? mockAuthUser).username),
-  ...hitCaseHandlers(() => (currentUser ?? mockAuthUser).username),
-  ...libraryTagHandlers(
-    () => ({ hitCases: mockHitCaseTagSets(), references: mockReferenceTagSets() }),
-    (ids) => {
-      forgetMockReferenceTags(ids)
-      forgetMockHitCaseTags(ids)
-    },
-  ),
+  ...libraryTagHandlers(mockReferenceTagSets, forgetMockReferenceTags),
 
   ...agentConfigHandlers(() => {
     const user = currentUser ?? mockAuthUser

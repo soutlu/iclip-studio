@@ -6,29 +6,17 @@ from collections.abc import Sequence
 
 import httpx
 import pytest
-from agent_runtime.file_store.pg import PgFileStore
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.app.library_tagging import HitCaseTreatments, LibrarySourceText
-from iclip.domains.library.reports_pg import PgLibraryReports
+from iclip.app.library_tagging import LibrarySourceText
 from iclip.domains.references.infra_sql import SqlReferenceStore
 from iclip.domains.tagging.infra_sql import SqlTagStore
-from iclip.domains.tagging.models import TAGGING_TIMEOUT_SECONDS, EntryKey, TagNode
+from iclip.domains.tagging.models import TAGGING_TIMEOUT_SECONDS, TagNode
 from iclip.domains.tagging.queue import TaggingQueue
 from iclip.domains.tagging.repository import Tagger
 from iclip.domains.tagging.service import TaggingService
-from tests.helpers.file_store import WorkspaceOver
-from tests.helpers.hit_cases import (
-    TREATMENT,
-    hit_case_rows,
-    plant_conversation,
-    plant_hit_case,
-    plant_job,
-    plant_material,
-    plant_treatment,
-)
 from tests.helpers.model_groups import MKT, GroupBook
 from tests.helpers.references import (
     DOCUMENT,
@@ -47,11 +35,7 @@ def make_queue(
 ) -> TaggingQueue:
     return TaggingQueue(
         SqlTagStore(engine),
-        source_text=LibrarySourceText(
-            SqlReferenceStore(engine),
-            library=PgLibraryReports(engine),
-            treatments=HitCaseTreatments(WorkspaceOver(PgFileStore(engine))),
-        ),
+        source_text=LibrarySourceText(SqlReferenceStore(engine)),
         tagger=tagger,
         model_group_of=groups or GroupBook(),
         connector=InMemoryConnector(),
@@ -219,53 +203,13 @@ async def test_tagging_failures_missing_text_and_broken_queue_preserve_manual_ta
     )
     tagging = TaggingService(SqlTagStore(engine), queue=BrokenTaggingQueue())
     with pytest.raises(ConnectionError):
-        await tagging.enqueue(EntryKey(kind="reference", subject_id=r_q), created_by=None)
+        await tagging.enqueue(r_q, created_by=None)
     q_entry = await entry_of(engine, r_q)
     assert (q_entry["tag_status"], q_entry["tag_error"], q_entry["tags"]) == (
         "failed",
         "model_call_failed",
         {t_q["amz"]},
     )
-
-
-async def test_hit_case_tagging_uses_treatment_and_handles_missing_treatment(
-    engine: AsyncEngine,
-) -> None:
-    owner = await plant_user(engine, "nora")
-    _, job_id = await plant_material(engine, owner)
-    amz = await tag_id(engine, "平台&渠道", "AMZ")
-    entry_id = await plant_hit_case(engine, job_id, tags=[amz], status="pending")
-    ark = FakeModelCalls()
-    await make_queue(engine, ark_tagger(ark)).run_tagging(str(entry_id))
-    (sent,) = ark.tag_requests
-    assert sent["input"][1]["content"] == [{"type": "input_text", "text": TREATMENT}]
-    assert await hit_case_rows(engine, job_id) == (1, 3)
-
-    # Blank, missing, detached, or unknown hit-cases have no source text
-    blank_conv = await plant_conversation(engine, owner)
-    await plant_treatment(engine, owner, blank_conv, " \n")
-    blank = await plant_job(engine, owner, blank_conv)
-    missing = await plant_job(engine, owner, await plant_conversation(engine, owner))
-    detached = await plant_job(engine, owner, None)
-    source = LibrarySourceText(
-        SqlReferenceStore(engine),
-        library=PgLibraryReports(engine),
-        treatments=HitCaseTreatments(WorkspaceOver(PgFileStore(engine))),
-    )
-    for jid in (blank, missing, detached, uuid.uuid4()):
-        assert await source.text(EntryKey(kind="hit_case", subject_id=jid)) is None
-
-    no_call_ark = FakeModelCalls()
-    missing_entry = await plant_hit_case(engine, missing, status="pending")
-    await make_queue(engine, ark_tagger(no_call_ark)).run_tagging(str(missing_entry))
-    async with engine.connect() as conn:
-        row = (
-            await conn.execute(
-                text("SELECT tag_status, tag_error FROM iclip.library_entries WHERE id = :id"),
-                {"id": missing_entry},
-            )
-        ).one()
-    assert tuple(row) == ("failed", "no_source_text") and no_call_ark.requests == []
 
 
 class DeletingTagger:
@@ -352,7 +296,7 @@ async def test_non_pending_skip_deleted_tag_timeout_and_late_result_guard(
             ),
             {"id": race_entry},
         )
-    assert await store.request(EntryKey(kind="reference", subject_id=race_ref)) == race_entry
+    assert await store.request(race_ref) == race_entry
     assert await store.claim(race_entry) is not None
     assert not await store.finish(first, [runner])
     assert not await store.fail(first, error_code="model_failed")

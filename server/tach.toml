@@ -124,7 +124,7 @@ depends_on = [
     "iclip.domains.identity",
 ]
 
-# 资料库同样是跨模块的只读读模型，按表名直接查；爆款素材库的条目与标签经 tagging 写。
+# 资料库同样是跨模块的只读读模型，按表名直接查，不依赖各业务模块。
 [[modules]]
 path = "iclip.domains.library"
 depends_on = [
@@ -132,7 +132,6 @@ depends_on = [
     "iclip.platform.db",
     "iclip.platform.paging",
     "iclip.domains.identity",
-    "iclip.domains.tagging",
 ]
 
 # 埋点核对主语资格时按表名读生成记录，不依赖生成域。
@@ -176,7 +175,7 @@ depends_on = [
     "iclip.domains.identity",
 ]
 
-# 资料库标签：取打标文字与打标都是端口，由组合根接到各库与视频拆解的模型适配器上；条数按表名读参考视频的移除标记。
+# 资料库标签：取打标文字与打标都是端口，由组合根接到参考视频与视频拆解的模型适配器上；条数按表名读参考视频的移除标记。
 [[modules]]
 path = "iclip.domains.tagging"
 depends_on = [

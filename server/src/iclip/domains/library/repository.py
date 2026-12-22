@@ -5,21 +5,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from iclip.domains.library.models import (
-    HitCaseScope,
-    MaterialSource,
-    Scope,
-    VideoCursor,
-    WholeFilmScope,
-)
+from iclip.domains.library.models import Scope, VideoCursor, WholeFilmScope
 from iclip.domains.library.schemas import (
-    DeliveryFilmCardOut,
-    ExportFilmCardOut,
-    HitCaseEntryOut,
-    HitCaseOut,
     LibraryAuthorOut,
     LibraryVideoOut,
     ShotGroupOut,
+    WholeFilmOut,
 )
 
 
@@ -28,17 +19,6 @@ class CardRow:
     video: LibraryVideoOut
     conversation_owner: uuid.UUID | None
     conversation_deleted: bool
-
-
-@dataclass(frozen=True, slots=True)
-class ExportFilmCardRow:
-    card: ExportFilmCardOut
-    conversation_owner: uuid.UUID
-    conversation_deleted: bool
-
-
-# 交付卡不挂对话，没有按读者改的字段，原样就是接口里的卡
-WholeFilmCardRow = ExportFilmCardRow | DeliveryFilmCardOut
 
 
 class LibraryReports(Protocol):
@@ -56,27 +36,15 @@ class LibraryReports(Protocol):
 
     async def whole_films(
         self, scope: WholeFilmScope, *, limit: int, after: VideoCursor | None
-    ) -> Sequence[WholeFilmCardRow]: ...
+    ) -> Sequence[WholeFilmOut]: ...
 
     async def count_whole_films(self, scope: WholeFilmScope) -> int: ...
 
     async def whole_film_authors(self) -> Sequence[LibraryAuthorOut]: ...
 
-    async def material_of(self, job_id: uuid.UUID) -> MaterialSource | None: ...
-
-    async def hit_case_entry(self, job_id: uuid.UUID) -> HitCaseEntryOut | None: ...
-
-    async def hit_cases(
-        self,
-        scope: HitCaseScope,
-        *,
-        limit: int,
-        after: VideoCursor | None,
-    ) -> Sequence[HitCaseOut]: ...
-
-    async def count_hit_cases(self, scope: HitCaseScope) -> int: ...
-
-    async def hit_case_authors(self) -> Sequence[LibraryAuthorOut]: ...
+    async def measured_films(self, scope: WholeFilmScope) -> Sequence[WholeFilmOut]:
+        """有播放数据的全部成片，不排序。"""
+        ...
 
 
-__all__ = ["CardRow", "ExportFilmCardRow", "LibraryReports", "WholeFilmCardRow"]
+__all__ = ["CardRow", "LibraryReports"]

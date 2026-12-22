@@ -28,19 +28,13 @@ from iclip.common.errors import ValidationFailed
 from iclip.domains.tagging.models import (
     AUTO_FILL_AI,
     BUSY_STATUSES,
-    ENTRY_KINDS,
     ERROR_MODEL_CALL_FAILED,
-    KIND_HIT_CASE,
-    KIND_REFERENCE,
     STATUS_COMPLETED,
     STATUS_FAILED,
     STATUS_PENDING,
     STATUS_RUNNING,
     AutoFill,
     Claim,
-    EntryKey,
-    EntryKind,
-    TagCounts,
     TagErrorCode,
     TagNode,
 )
@@ -77,34 +71,14 @@ library_entries_table = Table(
     "library_entries",
     metadata_obj,
     Column("id", Uuid, primary_key=True),
-    Column("kind", Text, nullable=False),
     # 参考资产主表 references.id，不设外键：参考资产只软删除。
-    Column("reference_id", Uuid, nullable=True),
-    Column(
-        "job_id",
-        Uuid,
-        ForeignKey(f"{DB_SCHEMA}.generation_jobs.id", ondelete="CASCADE"),
-        nullable=True,
-    ),
+    Column("reference_id", Uuid, nullable=False),
     Column("tag_status", Text, nullable=True),
     Column("tag_error", Text, nullable=True),
     Column("tag_started_at", DateTime(timezone=True), nullable=True),
     Column("created_by", Uuid, ForeignKey(f"{DB_SCHEMA}.users.id"), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
-    Index(
-        "uq_library_entries_reference",
-        "kind",
-        "reference_id",
-        unique=True,
-        postgresql_where=text("reference_id IS NOT NULL"),
-    ),
-    Index(
-        "uq_library_entries_job",
-        "kind",
-        "job_id",
-        unique=True,
-        postgresql_where=text("job_id IS NOT NULL"),
-    ),
+    Index("uq_library_entries_reference", "reference_id", unique=True),
 )
 
 library_entry_tags_table = Table(
@@ -125,19 +99,6 @@ library_entry_tags_table = Table(
     PrimaryKeyConstraint("entry_id", "tag_id"),
     Index("ix_library_entry_tags_tag", "tag_id"),
 )
-
-_SUBJECT_COLUMN: Final[Mapping[EntryKind, str]] = {
-    KIND_REFERENCE: "reference_id",
-    KIND_HIT_CASE: "job_id",
-}
-
-if set(_SUBJECT_COLUMN) != set(ENTRY_KINDS):
-    raise RuntimeError("_SUBJECT_COLUMN 与 ENTRY_KINDS 对不上")
-
-
-def _subject_column(kind: EntryKind) -> str:
-    return _SUBJECT_COLUMN[kind]
-
 
 _DIMENSION_OF: Final = """
 WITH RECURSIVE dim(id, dimension_id) AS (
@@ -183,15 +144,12 @@ WITH RECURSIVE closure(ancestor, tag_id) AS (
     UNION ALL
     SELECT c.ancestor, t.id FROM iclip.library_tags t JOIN closure c ON t.parent_id = c.tag_id
 )
-SELECT c.ancestor AS tag_id,
-       count(DISTINCT e.id) FILTER (
-           WHERE e.kind = :reference AND r.id IS NOT NULL AND r.deleted_at IS NULL
-       ) AS n_references,
-       count(DISTINCT e.id) FILTER (WHERE e.kind = :hit_case) AS n_hit_cases
+SELECT c.ancestor AS tag_id, count(DISTINCT e.id) AS n
 FROM closure c
 JOIN iclip.library_entry_tags et ON et.tag_id = c.tag_id
 JOIN iclip.library_entries e ON e.id = et.entry_id
-LEFT JOIN iclip.references r ON r.id = e.reference_id AND r.kind = 'video'
+JOIN iclip.references r ON r.id = e.reference_id
+WHERE r.kind = 'video' AND r.deleted_at IS NULL
 GROUP BY c.ancestor""")
 
 _CLEAR_AI: Final = text(f"""{_DIMENSION_OF}
@@ -220,7 +178,7 @@ RETURNING id""")
 _CLAIM: Final = text("""
 UPDATE iclip.library_entries SET tag_status = :running, tag_started_at = now()
 WHERE id = :id AND tag_status = :pending
-RETURNING id, kind, reference_id, job_id, created_by, tag_started_at""")
+RETURNING id, reference_id, created_by, tag_started_at""")
 
 _FINISH: Final = text("""
 UPDATE iclip.library_entries SET tag_status = :completed, tag_error = NULL
@@ -238,43 +196,27 @@ WHERE tag_status = :running AND tag_started_at < now() - make_interval(secs => :
 RETURNING id""")
 
 
-def _by_kind(statement: str) -> Mapping[EntryKind, Any]:
-    return {kind: text(statement.format(col=column)) for kind, column in _SUBJECT_COLUMN.items()}
+_ENSURE: Final = text("""
+INSERT INTO iclip.library_entries (id, reference_id, created_by)
+VALUES (:id, :reference_id, :created_by)
+ON CONFLICT (reference_id) DO NOTHING""")
 
-
-_ENSURE: Final = _by_kind("""
-INSERT INTO iclip.library_entries (id, kind, {col}, created_by)
-VALUES (:id, :kind, :subject_id, :created_by)
-ON CONFLICT (kind, {col}) WHERE {col} IS NOT NULL DO NOTHING""")
-
-_MARK_PENDING: Final = _by_kind("""
-INSERT INTO iclip.library_entries (id, kind, {col}, created_by, tag_status)
-VALUES (:id, :kind, :subject_id, :created_by, :pending)
-ON CONFLICT (kind, {col}) WHERE {col} IS NOT NULL DO UPDATE SET tag_status = :pending
+_MARK_PENDING: Final = text("""
+INSERT INTO iclip.library_entries (id, reference_id, created_by, tag_status)
+VALUES (:id, :reference_id, :created_by, :pending)
+ON CONFLICT (reference_id) DO UPDATE SET tag_status = :pending
 RETURNING id""")
 
-_REQUEST: Final = _by_kind("""
+_REQUEST: Final = text("""
 UPDATE iclip.library_entries SET tag_status = :pending
-WHERE kind = :kind AND {col} = :subject_id
+WHERE reference_id = :reference_id
   AND (tag_status IS NULL OR tag_status NOT IN (:pending, :running))
 RETURNING id""")
 
-_LOCK_ENTRY: Final = _by_kind("""
+_LOCK_ENTRY: Final = text("""
 SELECT id, tag_status FROM iclip.library_entries
-WHERE kind = :kind AND {col} = :subject_id
+WHERE reference_id = :reference_id
 FOR UPDATE""")
-
-_REMOVE: Final = _by_kind("""
-DELETE FROM iclip.library_entries WHERE kind = :kind AND {col} = :subject_id""")
-
-
-def _key_of(row: RowMapping) -> EntryKey:
-    kind: EntryKind = row["kind"]
-    return EntryKey(kind=kind, subject_id=row[_subject_column(kind)])
-
-
-def _key_params(key: EntryKey) -> dict[str, Any]:
-    return {"kind": key.kind, "subject_id": key.subject_id}
 
 
 def _build_tree(rows: Sequence[RowMapping]) -> tuple[TagNode, ...]:
@@ -373,35 +315,28 @@ class SqlTagStore:
                 raise ValidationFailed("同一上级下已有同名标签") from exc
             raise
 
-    async def counts(self) -> Mapping[uuid.UUID, TagCounts]:
+    async def counts(self) -> Mapping[uuid.UUID, int]:
         async with self._engine.connect() as conn:
-            rows = (
-                await conn.execute(
-                    _COUNTS, {"reference": KIND_REFERENCE, "hit_case": KIND_HIT_CASE}
-                )
-            ).mappings()
-            return {
-                row["tag_id"]: TagCounts(
-                    references=int(row["n_references"]), hit_cases=int(row["n_hit_cases"])
-                )
-                for row in rows
-            }
+            rows = (await conn.execute(_COUNTS)).mappings()
+            return {row["tag_id"]: int(row["n"]) for row in rows}
 
-    async def ensure(self, key: EntryKey, *, created_by: uuid.UUID | None) -> None:
+    async def ensure(self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None) -> None:
         async with self._engine.begin() as conn:
             await conn.execute(
-                _ENSURE[key.kind],
-                {**_key_params(key), "id": uuid.uuid4(), "created_by": created_by},
+                _ENSURE,
+                {"id": uuid.uuid4(), "reference_id": reference_id, "created_by": created_by},
             )
 
-    async def mark_pending(self, key: EntryKey, *, created_by: uuid.UUID | None) -> uuid.UUID:
+    async def mark_pending(
+        self, reference_id: uuid.UUID, *, created_by: uuid.UUID | None
+    ) -> uuid.UUID:
         async with self._engine.begin() as conn:
             entry_id = (
                 await conn.execute(
-                    _MARK_PENDING[key.kind],
+                    _MARK_PENDING,
                     {
-                        **_key_params(key),
                         "id": uuid.uuid4(),
+                        "reference_id": reference_id,
                         "created_by": created_by,
                         "pending": STATUS_PENDING,
                     },
@@ -409,12 +344,16 @@ class SqlTagStore:
             ).scalar_one()
         return uuid.UUID(str(entry_id))
 
-    async def request(self, key: EntryKey) -> uuid.UUID | None:
+    async def request(self, reference_id: uuid.UUID) -> uuid.UUID | None:
         async with self._engine.begin() as conn:
             entry_id = (
                 await conn.execute(
-                    _REQUEST[key.kind],
-                    {**_key_params(key), "pending": STATUS_PENDING, "running": STATUS_RUNNING},
+                    _REQUEST,
+                    {
+                        "reference_id": reference_id,
+                        "pending": STATUS_PENDING,
+                        "running": STATUS_RUNNING,
+                    },
                 )
             ).scalar_one_or_none()
         return entry_id
@@ -435,11 +374,13 @@ class SqlTagStore:
             if abandoned is not None:
                 await _clear_ai(conn, [entry_id])
 
-    async def replace(self, key: EntryKey, tag_ids: Collection[uuid.UUID]) -> bool:
+    async def replace(self, reference_id: uuid.UUID, tag_ids: Collection[uuid.UUID]) -> bool:
         async with self._engine.begin() as conn:
-            row = (await conn.execute(_LOCK_ENTRY[key.kind], _key_params(key))).mappings().first()
+            row = (
+                (await conn.execute(_LOCK_ENTRY, {"reference_id": reference_id})).mappings().first()
+            )
             if row is None:
-                raise RuntimeError(f"条目 {key} 不存在；改标签前应已建好")
+                raise RuntimeError(f"参考视频 {reference_id} 的条目不存在；改标签前应已建好")
             if row["tag_status"] in BUSY_STATUSES:
                 return False
             await conn.execute(_CLEAR_ALL, {"entry_id": row["id"]})
@@ -462,7 +403,7 @@ class SqlTagStore:
             return None
         return Claim(
             entry_id=row["id"],
-            key=_key_of(row),
+            reference_id=row["reference_id"],
             created_by=row["created_by"],
             started_at=row["tag_started_at"],
         )
@@ -525,44 +466,32 @@ class SqlTagStore:
             await _clear_ai(conn, ids)
         return len(ids)
 
-    async def remove(self, key: EntryKey) -> None:
-        async with self._engine.begin() as conn:
-            await conn.execute(_REMOVE[key.kind], _key_params(key))
+
+def entry_join_sql(reference_expr: str) -> str:
+    return f"LEFT JOIN iclip.library_entries le ON le.reference_id = {reference_expr}"
 
 
-def entry_join_sql(*, kind: EntryKind, subject_expr: str, alias: str = "le") -> str:
+def entry_columns_sql() -> str:
     return (
-        f"LEFT JOIN iclip.library_entries {alias}"
-        f" ON {alias}.kind = '{kind}' AND {alias}.{_subject_column(kind)} = {subject_expr}"
-    )
-
-
-def entry_columns_sql(alias: str = "le") -> str:
-    return (
-        f"{alias}.tag_status, {alias}.tag_error,"
+        "le.tag_status, le.tag_error,"
         " ARRAY(SELECT let.tag_id FROM iclip.library_entry_tags let"
         " JOIN iclip.library_tags lt ON lt.id = let.tag_id"
-        f" WHERE let.entry_id = {alias}.id ORDER BY lt.position, lt.id) AS tag_ids"
+        " WHERE let.entry_id = le.id ORDER BY lt.position, lt.id) AS tag_ids"
     )
 
 
 def entry_filter_sql(
-    groups: Sequence[Sequence[uuid.UUID]],
-    *,
-    kind: EntryKind,
-    subject_expr: str,
-    param_prefix: str = "tag_group",
+    groups: Sequence[Sequence[uuid.UUID]], *, reference_expr: str
 ) -> tuple[str, dict[str, Any]]:
     clauses: list[str] = []
     params: dict[str, Any] = {}
-    column = _subject_column(kind)
     for index, group in enumerate(groups):
-        name = f"{param_prefix}_{index}"
+        name = f"tag_group_{index}"
         params[name] = list(group)
         clauses.append(
             "\n  AND EXISTS (SELECT 1 FROM iclip.library_entries fe"
             " JOIN iclip.library_entry_tags fet ON fet.entry_id = fe.id"
-            f" WHERE fe.kind = '{kind}' AND fe.{column} = {subject_expr}"
+            f" WHERE fe.reference_id = {reference_expr}"
             f" AND fet.tag_id = ANY(CAST(:{name} AS uuid[])))"
         )
     return "".join(clauses), params
