@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.config import CatalogStyleSection
@@ -145,6 +147,7 @@ async def test_scopes_and_counts(board: Board) -> None:
         "drafts": ["carol_draft"],
         "deliveries": ["carol_delivered"],
         "todo": ["carol_delivered"],
+        "accepted": [],
         "published": [],
     }
     for scope, names in expected.items():
@@ -165,11 +168,12 @@ async def test_scopes_and_counts(board: Board) -> None:
         "drafts": 0,
         "deliveries": 0,
         "todo": 1,
+        "accepted": 0,
         "published": 0,
     }
 
 
-async def test_my_deliveries_hold_delivered_and_accepted_tasks(
+async def test_my_deliveries_hold_only_tasks_awaiting_acceptance(
     people: People, bucket: MemoryObjectStore
 ) -> None:
     carol = people.creator
@@ -185,11 +189,55 @@ async def test_my_deliveries_hold_delivered_and_accepted_tasks(
         assert response.status_code == 200, response.text
         return [names[item["id"]] for item in response.json()["items"]]
 
-    assert await listed(status="accepted") == ["accepted"]
-    assert await listed(scope="deliveries") == ["accepted", "waiting"]
-    assert await listed(scope="deliveries", status="delivered") == ["waiting"]
-    assert (await carol.get(f"{URL}/counts")).json()["deliveries"] == 2
+    assert await listed(scope="deliveries") == ["waiting"]
+    assert await listed(scope="accepted") == ["accepted"]
+    counts = (await carol.get(f"{URL}/counts")).json()
+    assert (counts["deliveries"], counts["accepted"]) == (1, 1)
     assert await listed(scope="mine", status="producing") == ["sent_back"]
+
+
+async def test_accepted_dates_follow_the_business_day(
+    people: People, bucket: MemoryObjectStore, engine: AsyncEngine
+) -> None:
+    carol = people.creator
+    # UTC+8 的 12/09 是 UTC 12/08 16:00 到 12/09 16:00
+    resolved = {
+        "day_before": ("accept", datetime(2026, 12, 8, 15, 59, 59, tzinfo=UTC)),
+        "first_second": ("accept", datetime(2026, 12, 8, 16, tzinfo=UTC)),
+        "last_second": ("accept", datetime(2026, 12, 9, 15, 59, 59, tzinfo=UTC)),
+        "sent_back": ("request-changes", datetime(2026, 12, 9, tzinfo=UTC)),
+    }
+    names: dict[str, str] = {}
+    for name, (action, moment) in resolved.items():
+        task = await delivered(carol, people.producer, bucket)
+        names[task["id"]] = name
+        body = {"feedback": "换个背景"} if action == "request-changes" else {}
+        await act(carol, task["id"], action, **body)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE iclip.task_deliveries SET resolved_at = :at WHERE task_id = :task"),
+                {"at": moment, "task": task["id"]},
+            )
+    names[(await delivered(carol, people.producer, bucket))["id"]] = "waiting"
+
+    async def listed(**params: Any) -> list[str]:
+        response = await carol.get(URL, params=params)
+        assert response.status_code == 200, response.text
+        options = (await carol.get(f"{URL}/filter-options", params=params)).json()
+        items = response.json()["items"]
+        assert options["total"] == len(items)
+        return [names[item["id"]] for item in items]
+
+    day = "2026-12-09"
+    assert await listed(acceptedFrom=day, acceptedTo=day) == ["last_second", "first_second"]
+    assert await listed(acceptedTo="2026-12-08") == ["day_before"]
+    assert await listed(acceptedFrom="2026-12-08") == ["last_second", "first_second", "day_before"]
+    assert await listed(acceptedFrom="2026-12-10") == []
+
+    for refused in ({"acceptedFrom": "12/09"}, {"acceptedTo": "9999-12-31"}):
+        assert (await carol.get(URL, params=refused)).status_code == 422, refused
+    alone = await carol.get(URL, params={"ids": [str(uuid.uuid4())], "acceptedFrom": day})
+    assert alone.status_code == 422
 
 
 async def test_filters_and_search(board: Board) -> None:

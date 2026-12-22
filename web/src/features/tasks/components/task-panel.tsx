@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
 import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { useTaskPublications } from '@/shared/publications'
@@ -40,24 +40,13 @@ type TaskPanelProps = {
   uploads: DeliveryUploads
   /** 草稿或需求单删掉之后。 */
   onDeleted: () => void
-  /** 从行上「去验收」「去发布」展开：把底部栏带进视野并聚焦主按钮，做完调 `onRevealed`。 */
-  revealActions: boolean
-  onRevealed: () => void
 }
 
 /**
  * 列表里展开的需求单面板。还没有交付时左边是素材（各款产品图与参考视频），右边是需求描述和时间轴；有了交付视频后
  * 左边换成视频，素材移到描述下面。底部栏是入口与动作。窄时叠成一栏。制作人可以在这里整理素材、上传交付视频。
  */
-export function TaskPanel({
-  creation,
-  onDeleted,
-  onRevealed,
-  relatedContent,
-  revealActions,
-  task,
-  uploads,
-}: TaskPanelProps) {
+export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }: TaskPanelProps) {
   const user = useUser().data
   const userId = user?.id ?? null
   const canWrite = hasPermission(user, PERMISSION.tasksWrite)
@@ -118,17 +107,6 @@ export function TaskPanel({
     }
     wasStagedRef.current = staged
   }, [staged])
-  const hasActions = actions.primary.length > 0
-  const revealed = useEffectEvent(onRevealed)
-  useEffect(() => {
-    if (!revealActions || !hasActions) return
-    const footer = actionsRef.current
-    footer?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    // 主按钮是右侧最后一个
-    const buttons = footer?.querySelectorAll<HTMLButtonElement>('button')
-    buttons?.[buttons.length - 1]?.focus({ preventScroll: true })
-    revealed()
-  }, [hasActions, revealActions])
 
   return (
     <section

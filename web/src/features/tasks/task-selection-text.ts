@@ -22,6 +22,14 @@ export const claimedNoteOf = (tasks: readonly PickedTask[]): string => {
   return names.size === 0 ? '' : `${[...names].join('、')}已认领`
 }
 
+const MB = 1024 * 1024
+
+/** 几个视频一共多大，如「208 MB」「1.2 GB」。 */
+export const totalSizeOf = (videos: readonly { sizeBytes: number }[]): string => {
+  const total = videos.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0) / MB
+  return total < 1024 ? `${Math.max(1, Math.round(total))} MB` : `${(total / 1024).toFixed(1)} GB`
+}
+
 /** 等确认时的标题与说明；`refused` 不为空时写处理不了的那几张。 */
 export const askTextOf = ({
   action,

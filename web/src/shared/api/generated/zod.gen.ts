@@ -3193,10 +3193,11 @@ export const zTaskBrandOut = z.object({
 /**
  * TaskCountsOut
  *
- * 各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），
- * ``published`` 是已发布的单。
+ * 各范围的需求单数，不受筛选与搜索影响。``deliveries`` 是调用者提交的待验收的单，``todo`` 是当前处理人为
+ * 调用者的单（不含草稿），``accepted`` 是已验收、还没发布的单，``published`` 是已发布的单。
  */
 export const zTaskCountsOut = z.object({
+  accepted: z.int(),
   all: z.int(),
   claimed: z.int(),
   deliveries: z.int(),
@@ -6574,7 +6575,17 @@ export const zRestoreSkillVersionSkillsSkillIdVersionsVersionIdRestorePostRespon
 
 export const zListTasksTasksGetQuery = z.object({
   scope: z
-    .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
+    .enum([
+      'all',
+      'mine',
+      'claimed',
+      'queue',
+      'drafts',
+      'deliveries',
+      'todo',
+      'accepted',
+      'published',
+    ])
     .nullish(),
   businessLine: z.array(z.enum(['mkt', 'amz', 'jf'])).nullish(),
   brandId: z.array(z.int().gte(1).lte(9223372036854776000)).nullish(),
@@ -6595,6 +6606,8 @@ export const zListTasksTasksGetQuery = z.object({
     )
     .nullish(),
   status: z.enum(['submitted', 'producing', 'delivered', 'accepted']).nullish(),
+  acceptedFrom: z.iso.date().nullish(),
+  acceptedTo: z.iso.date().nullish(),
   q: z.string().nullish(),
   sort: z.enum(['new', 'old', 'due']).nullish(),
   ids: z.array(z.uuid()).nullish(),
@@ -6628,7 +6641,17 @@ export const zDeleteTasksTasksDeletePostResponse = z.void()
 
 export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
   scope: z
-    .enum(['all', 'mine', 'claimed', 'queue', 'drafts', 'deliveries', 'todo', 'published'])
+    .enum([
+      'all',
+      'mine',
+      'claimed',
+      'queue',
+      'drafts',
+      'deliveries',
+      'todo',
+      'accepted',
+      'published',
+    ])
     .optional()
     .default('all'),
   businessLine: z.array(z.enum(['mkt', 'amz', 'jf'])).nullish(),
@@ -6649,6 +6672,8 @@ export const zTaskFilterOptionsTasksFilterOptionsGetQuery = z.object({
       ]),
     )
     .nullish(),
+  acceptedFrom: z.iso.date().nullish(),
+  acceptedTo: z.iso.date().nullish(),
   q: z.string().nullish(),
 })
 

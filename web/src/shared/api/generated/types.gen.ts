@@ -6905,10 +6905,14 @@ export type TaskBrandOut = {
 /**
  * TaskCountsOut
  *
- * 各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），
- * ``published`` 是已发布的单。
+ * 各范围的需求单数，不受筛选与搜索影响。``deliveries`` 是调用者提交的待验收的单，``todo`` 是当前处理人为
+ * 调用者的单（不含草稿），``accepted`` 是已验收、还没发布的单，``published`` 是已发布的单。
  */
 export type TaskCountsOut = {
+  /**
+   * Accepted
+   */
+  accepted: number
   /**
    * All
    */
@@ -15355,7 +15359,16 @@ export type ListTasksTasksGetData = {
      * Scope
      */
     scope?:
-      'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries' | 'todo' | 'published' | null
+      | 'all'
+      | 'mine'
+      | 'claimed'
+      | 'queue'
+      | 'drafts'
+      | 'deliveries'
+      | 'todo'
+      | 'accepted'
+      | 'published'
+      | null
     /**
      * Businessline
      */
@@ -15389,6 +15402,14 @@ export type ListTasksTasksGetData = {
      * Status
      */
     status?: 'submitted' | 'producing' | 'delivered' | 'accepted' | null
+    /**
+     * Acceptedfrom
+     */
+    acceptedFrom?: string | null
+    /**
+     * Acceptedto
+     */
+    acceptedTo?: string | null
     /**
      * Q
      */
@@ -15512,7 +15533,16 @@ export type TaskFilterOptionsTasksFilterOptionsGetData = {
     /**
      * Scope
      */
-    scope?: 'all' | 'mine' | 'claimed' | 'queue' | 'drafts' | 'deliveries' | 'todo' | 'published'
+    scope?:
+      | 'all'
+      | 'mine'
+      | 'claimed'
+      | 'queue'
+      | 'drafts'
+      | 'deliveries'
+      | 'todo'
+      | 'accepted'
+      | 'published'
     /**
      * Businessline
      */
@@ -15542,6 +15572,14 @@ export type TaskFilterOptionsTasksFilterOptionsGetData = {
       | 'accepted'
       | 'published'
     > | null
+    /**
+     * Acceptedfrom
+     */
+    acceptedFrom?: string | null
+    /**
+     * Acceptedto
+     */
+    acceptedTo?: string | null
     /**
      * Q
      */

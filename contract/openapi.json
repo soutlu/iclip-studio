@@ -12841,8 +12841,12 @@
       },
       "TaskCountsOut": {
         "additionalProperties": false,
-        "description": "各范围的需求单数，不受筛选与搜索影响。``todo`` 是当前处理人为调用者的单（不含草稿），\n``published`` 是已发布的单。",
+        "description": "各范围的需求单数，不受筛选与搜索影响。``deliveries`` 是调用者提交的待验收的单，``todo`` 是当前处理人为\n调用者的单（不含草稿），``accepted`` 是已验收、还没发布的单，``published`` 是已发布的单。",
         "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
           "all": {
             "title": "All",
             "type": "integer"
@@ -12884,6 +12888,7 @@
           "drafts",
           "deliveries",
           "todo",
+          "accepted",
           "published"
         ],
         "title": "TaskCountsOut",
@@ -29492,7 +29497,7 @@
     },
     "/tasks": {
       "get": {
-        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收或已验收的单；``todo`` 是当前处理人为\n调用者的单：调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``published`` 是\n已发布的单。``businessLine``、``brandId``、``ctCode``、``userId``、``stage`` 都可重复给：同一项内任一\n命中即可，不同项之间须同时满足；``userId`` 命中的是由他下单、制作或交付过的单；``status`` 按粗分状态筛，\n可与 ``stage`` 同时给。``sort`` 默认 ``new``（编号从大到小），``old`` 编号从小到大，``due`` 期望交付日\n从早到晚、没填的在后、同日编号从大到小。``q`` 精确匹配编号，或不分大小写地包含于任一款的款号或 CT 代码，\n或包含于下单人、制作人、交付人的名字。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与\n其他参数同时用。",
+        "description": "按范围、筛选与搜索翻页。\n\n``scope`` 默认 ``all``；``deliveries`` 是调用者提交的、待验收的单；``todo`` 是当前处理人为调用者的单：\n调用者是制作人的进行中（含已认领、待修改、待重交）与调用者是下单人的待验收；``accepted`` 是已验收、还没\n发布的单；``published`` 是已发布的单。\n\n``businessLine``、``brandId``、``ctCode``、``userId``、``stage`` 都可重复给：同一项内任一命中即可，\n不同项之间须同时满足；``userId`` 命中的是由他下单、制作或交付过的单；``status`` 按粗分状态筛，可与\n``stage`` 同时给。``acceptedFrom`` 与 ``acceptedTo`` 按验收日（UTC+8）筛，都含当天，可只给一个；已发布的单\n也按它的验收日算。``q`` 精确匹配编号，或不分大小写地包含于任一款的款号或 CT 代码，或包含于下单人、制作人、\n交付人的名字。\n\n``sort`` 默认 ``new``（编号从大到小），``old`` 编号从小到大，``due`` 期望交付日从早到晚、没填的在后、同日\n编号从大到小。``ids`` 可重复给，最多 100 个，只返回看得到的单，不分页，不能与其他参数同时用。",
         "operationId": "list_tasks_tasks_get",
         "parameters": [
           {
@@ -29510,6 +29515,7 @@
                     "drafts",
                     "deliveries",
                     "todo",
+                    "accepted",
                     "published"
                   ],
                   "type": "string"
@@ -29654,6 +29660,40 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acceptedFrom",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acceptedfrom"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acceptedTo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acceptedto"
             }
           },
           {
@@ -29926,7 +29966,7 @@
     },
     "/tasks/filter-options": {
       "get": {
-        "description": "该范围内的品牌（按名称）、CT（按编码）、用户（下单人、制作人与交付人，调用者在最前，其余按单数从多到少）\n与八种细分状态，各带单数。\n\n``q``、``stage``、``businessLine``、``brandId``、``ctCode``、``userId`` 的含义与列表相同。每一项的\n``count`` 不套用本类自己的已选条件，其余条件都生效；``total`` 是全部条件都生效时的单数。",
+        "description": "该范围内的品牌（按名称）、CT（按编码）、用户（下单人、制作人与交付人，调用者在最前，其余按单数从多到少）\n与八种细分状态，各带单数。\n\n``q``、``stage``、``businessLine``、``brandId``、``ctCode``、``userId``、``acceptedFrom``、\n``acceptedTo`` 的含义与列表相同。每一项的 ``count`` 不套用本类自己的已选条件，其余条件都生效；``total`` 是\n全部条件都生效时的单数。",
         "operationId": "task_filter_options_tasks_filter_options_get",
         "parameters": [
           {
@@ -29943,6 +29983,7 @@
                 "drafts",
                 "deliveries",
                 "todo",
+                "accepted",
                 "published"
               ],
               "title": "Scope",
@@ -30060,6 +30101,40 @@
                 }
               ],
               "title": "Stage"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acceptedFrom",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acceptedfrom"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acceptedTo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acceptedto"
             }
           },
           {

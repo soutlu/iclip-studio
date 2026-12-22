@@ -39,7 +39,8 @@ class TaskPosition:
 @dataclass(frozen=True, slots=True)
 class TaskFilter:
     """列表与筛选项共用的条件。业务线、品牌、CT、用户、细分状态各自为多选：同一项内任一命中即可，不同项之间须
-    同时满足；为空即不按该项筛。``user_ids`` 命中的是由这些人下单、制作或交付过的单。"""
+    同时满足；为空即不按该项筛。``user_ids`` 命中的是由这些人下单、制作或交付过的单。``accepted_from`` 与
+    ``accepted_to`` 是验收日（UTC+8）的起止，都含当天，给了任一项就只剩验收过的单。"""
 
     scope: TaskScope = "all"
     business_lines: tuple[BusinessLine, ...] = ()
@@ -48,6 +49,8 @@ class TaskFilter:
     user_ids: tuple[uuid.UUID, ...] = ()
     stages: tuple[ListedStage, ...] = ()
     status: TaskStatus | None = None
+    accepted_from: date | None = None
+    accepted_to: date | None = None
     q: str | None = None
 
 
@@ -60,6 +63,7 @@ class TaskCounts:
     drafts: int
     deliveries: int
     todo: int
+    accepted: int
     published: int
 
 

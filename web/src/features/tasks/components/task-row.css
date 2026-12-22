@@ -36,16 +36,17 @@
   background: var(--color-state-hover);
 }
 
-.task-item[data-picked] > .task-line {
+/* 勾着的行展开后只留圆点，底色让给浮起的白卡 */
+.task-item[data-picked]:not([data-open]) > .task-line {
   background: var(--color-state-active);
 }
 
-.task-item[data-picked]:has(+ [data-picked]) > .task-line {
+.task-item[data-picked]:has(+ [data-picked]:not([data-open])) > .task-line {
   border-end-end-radius: 0;
   border-end-start-radius: 0;
 }
 
-.task-item[data-picked] + [data-picked] > .task-line {
+.task-item[data-picked]:not([data-open]) + [data-picked] > .task-line {
   border-start-end-radius: 0;
   border-start-start-radius: 0;
 }
@@ -64,10 +65,6 @@
 .task-item[data-open] {
   margin-block: 10px;
   z-index: var(--z-local-1);
-}
-
-.task-item[data-open]:first-child {
-  margin-top: 0;
 }
 
 .task-ground {

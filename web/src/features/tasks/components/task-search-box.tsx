@@ -7,7 +7,7 @@ import { Input } from '@/shared/ui/field'
 import { PopupAnchor, PopupRoot, PopupSurface } from '@/shared/ui/popup'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import {
-  filtersByStageAndUser,
+  filtersByUser,
   useTaskFilterOptions,
   type TaskFilterOptions,
   type TaskListQuery,
@@ -31,7 +31,7 @@ export function TaskSearchBox({ list, onChange }: TaskSearchBoxProps) {
   const [draft, setDraft] = useSearchDraft(list.q, (q) => onChange({ ...list, q }))
   const [open, setOpen] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
-  const byUser = filtersByStageAndUser(list.scope)
+  const byUser = filtersByUser(list.scope)
   // 数量按其余条件算，不跟着正在输入的字变
   const { data } = useTaskFilterOptions(
     { ...list, q: '' },

@@ -7,13 +7,23 @@ import { TaskCover } from './task-cover'
 // 最多叠这么多张封面，其余写「+n」
 const PILE_MAX = 6
 
-/** 操作条左侧的两行字。 */
-export function BarText({ note, title }: { title: ReactNode; note: string }) {
+/** 操作条左侧的两行字；`noteClassName` 给第二行。 */
+export function BarText({
+  note,
+  noteClassName,
+  title,
+}: {
+  title: ReactNode
+  note: string
+  noteClassName?: string
+}) {
   return (
-    <p className="flex min-w-0 flex-col pr-3">
+    <p className="flex min-w-0 flex-col pr-3 tabular-nums">
       <span className="truncate text-body font-semibold">{title}</span>
       {note === '' ? null : (
-        <span className="truncate text-label text-on-surface-muted">{note}</span>
+        <span className={cn('truncate text-label text-on-surface-muted', noteClassName)}>
+          {note}
+        </span>
       )}
     </p>
   )

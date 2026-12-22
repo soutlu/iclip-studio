@@ -79,7 +79,7 @@ type Flight = {
   fade?: boolean
 }
 
-/** 一张封面从一处飞到另一处；放完时完成，自己清掉。 */
+/** 一张封面从一处飞到另一处；放完时完成，自己清掉。有一头没显示（窄屏的操作条不放封面）就不飞。 */
 export const flyCover = async ({
   delay = 0,
   duration,
@@ -89,7 +89,7 @@ export const flyCover = async ({
   src,
   to,
 }: Flight): Promise<void> => {
-  if (!canAnimate()) return
+  if (!canAnimate() || from.width === 0 || to.width === 0) return
   const cover = document.createElement('img')
   cover.alt = ''
   cover.src = src

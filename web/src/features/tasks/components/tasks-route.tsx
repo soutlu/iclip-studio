@@ -11,6 +11,7 @@ import {
   DEFAULT_TASK_LIST,
   isTaskListFiltered,
   isTaskMissing,
+  mayHoldAccepted,
   useTask,
   useTaskCounts,
   useTaskList,
@@ -18,6 +19,7 @@ import {
   type TaskCounts,
   type TaskListQuery,
   type TaskScope,
+  type TaskSort,
 } from '../tasks.api'
 import { createDeliveryUploads } from './delivery-uploads'
 import { TaskEditorDialog } from './task-editor-dialog'
@@ -27,6 +29,7 @@ import { TaskPanel } from './task-panel'
 import { collapseRows, flyToDrafts, rowElementOf } from './task-row-motion'
 import { TaskSearchBox } from './task-search-box'
 import { TaskSelectionBar } from './task-selection-bar'
+import { NarrowNumberSort } from './task-sort'
 import { useTaskSelection } from './use-task-selection'
 
 const TABS = [
@@ -35,6 +38,7 @@ const TABS = [
   'mine',
   'claimed',
   'queue',
+  'accepted',
   'published',
 ] as const satisfies readonly TaskScope[]
 
@@ -43,6 +47,9 @@ const VIEWS = [
   { scope: 'drafts', icon: 'edit' },
   { scope: 'deliveries', icon: 'download' },
 ] as const satisfies readonly { scope: TaskScope; icon: IconName }[]
+
+const rowsOf = (data: ReturnType<typeof useTaskList>['data']): Task[] =>
+  data?.pages.flatMap((page) => page.items) ?? []
 
 type TasksRouteProps = {
   list: TaskListQuery
@@ -68,7 +75,7 @@ export function TasksRoute({
   const getScrollElement = useCallback(() => scrollRef.current, [])
   const counts = useTaskCounts()
   const query = useTaskList(list)
-  const loaded = query.data?.pages.flatMap((page) => page.items) ?? []
+  const loaded = rowsOf(query.data)
   const listed = expanded === null ? undefined : loaded.find((task) => task.id === expanded)
   // 删掉的单不再读：收起前的重渲染会把已移除的缓存重新读一遍，拿到 404
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set())
@@ -82,7 +89,6 @@ export function TasksRoute({
     toast.error('需求单不存在或无权查看')
     collapse()
   }, [missing])
-  const [reveal, setReveal] = useState<string | null>(null)
   const [uploads] = useState(createDeliveryUploads)
   // 查看者只读：不建单，也没有草稿和收到的交付
   const user = useUser().data
@@ -95,25 +101,36 @@ export function TasksRoute({
   const draftsRef = useRef<HTMLButtonElement>(null)
   const selection = useTaskSelection({
     canWrite,
+    hasMore: query.hasNextPage,
+    loadMore: async () => {
+      const next = await query.fetchNextPage()
+      return { hasMore: next.hasNextPage && !next.isFetchNextPageError, rows: rowsOf(next.data) }
+    },
+    // 要离开列表的行先收起，免得它换到最上面单独显示
+    onConfirm: (tasks) => {
+      if (tasks.some((task) => task.id === expanded)) onExpandedChange(null, { replace: true })
+    },
     onLeave: async (action, tasks) => {
       const taskIds = tasks.map((task) => task.id)
       if (action === 'withdraw') void flyToDrafts(barRef.current, draftsRef.current, taskIds)
       await collapseRows(listRef.current, taskIds)
     },
-    onStart: () => {
-      if (expanded !== null) onExpandedChange(null, { replace: true })
-    },
     rows: loaded,
     userId: user?.id ?? null,
   })
   const changeList = (next: TaskListQuery) => {
-    selection.reset()
+    selection.clearPicked()
     onListChange(next)
+  }
+  const changeSort = (sort: TaskSort) => {
+    if (scrollRef.current !== null) scrollRef.current.scrollTop = 0
+    changeList({ ...list, sort })
   }
   // 换页签或视图时筛选、搜索与排序都回到默认，上一个范围的筛选值在新范围里可能不存在
   const goTo = (scope: TaskScope) => {
     if (scrollRef.current !== null) scrollRef.current.scrollTop = 0
     selection.dismissDone()
+    selection.reset()
     changeList({ ...DEFAULT_TASK_LIST, scope })
   }
 
@@ -191,21 +208,23 @@ export function TasksRoute({
         </div>
 
         <TaskFilters list={list} onChange={changeList}>
-          {canWrite ? (
-            <Button
-              aria-pressed={selection.selecting}
-              className={cn(
-                '-mr-2.5 h-(--control-height-sm) px-2.5 text-ui',
-                selection.selecting && 'bg-state-active',
-              )}
-              disabled={selection.available === 0}
-              onClick={selection.selecting ? selection.reset : selection.enter}
-              size="md"
-              variant="ghost"
-            >
-              选择
-            </Button>
-          ) : null}
+          <NarrowNumberSort onChange={changeSort} sort={list.sort} />
+          <Button
+            aria-pressed={selection.videoOnly}
+            className={cn(
+              '-mr-2.5 h-(--control-height-sm) px-2.5 text-ui',
+              selection.videoOnly && 'bg-state-active',
+            )}
+            disabled={
+              !selection.videoOnly &&
+              !(mayHoldAccepted(list.scope) && (query.hasNextPage || selection.hasVideos))
+            }
+            onClick={selection.toggleVideoOnly}
+            size="md"
+            variant="ghost"
+          >
+            批量下载
+          </Button>
         </TaskFilters>
 
         <section
@@ -226,10 +245,7 @@ export function TasksRoute({
                 ? () => changeList({ ...DEFAULT_TASK_LIST, scope: list.scope, sort: list.sort })
                 : null
             }
-            onReveal={(taskId) => {
-              setReveal(taskId)
-              if (taskId !== expanded) onExpandedChange(taskId)
-            }}
+            onSortChange={changeSort}
             onToggle={(taskId) => onExpandedChange(taskId === expanded ? null : taskId)}
             query={query}
             renderPanel={(task) => (
@@ -239,15 +255,14 @@ export function TasksRoute({
                   setDeleted((prev) => new Set(prev).add(task.id))
                   onExpandedChange(null, { replace: true })
                 }}
-                onRevealed={() => setReveal(null)}
                 relatedContent={relatedContent}
-                revealActions={reveal === task.id}
                 task={task}
                 uploads={uploads}
               />
             )}
             scope={list.scope}
             selection={selection}
+            sort={list.sort}
             uploads={uploads}
           />
         </section>
