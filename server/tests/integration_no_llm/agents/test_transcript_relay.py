@@ -338,7 +338,7 @@ def test_turn_subscriptions_follow_visible_conversations_and_match_the_turns_pag
         assert (turn["turn_id"], turn["outcome"]) == (ended["turn"]["turn_id"], "completed")
         assert turn["items"][0]["prompt_ids"] == ["prm_first"]
 
-        older = tc.get(f"/conversations/{mine}/turns", params={"before_ordinal": 1}, headers=me)
+        older = tc.get(f"/conversations/{mine}/turns", params={"before": 1}, headers=me)
         assert older.json() == {"turns": [], "has_more": False}
         for path, params in (
             (f"/conversations/{theirs}/turns", {}),

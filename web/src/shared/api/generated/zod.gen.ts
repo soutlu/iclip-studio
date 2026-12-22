@@ -5338,8 +5338,8 @@ export const zTurnsConversationsConversationIdTurnsGetQuery = z.object({
     .regex(/^[A-Za-z0-9._-]{1,128}$/)
     .optional()
     .default('main'),
-  before_ordinal: z.int().gte(1).nullish(),
-  page_size: z.int().gte(1).lte(100).optional().default(20),
+  before: z.int().gte(1).nullish(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
 })
 
 /**

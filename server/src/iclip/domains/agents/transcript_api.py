@@ -458,19 +458,16 @@ def create_transcript_router(
         conversation_id: ConversationId,
         principal: Annotated[Principal, require_permission("agent:read")],
         agent: AgentId = MAIN_AGENT_ID,
-        before_ordinal: Annotated[int | None, Query(ge=1)] = None,
-        page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+        before: Annotated[int | None, Query(ge=1)] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
     ) -> Response:
-        """一页轮次，按先后排列。不给位置就是最新那几轮，往上翻给手上最早那一轮的 ``before_ordinal``。
+        """一页轮次，按先后排列。不给 ``before`` 就是最新那几轮，往上翻时给手上最早那一轮的序号。
 
         ``agent`` 默认主 agent，不属于这段对话的 id 是 404。答复原样转自运行时。"""
 
         await _readable(principal, conversation_id)
         content = await runtime.turns_page(
-            uuid.UUID(conversation_id),
-            agent=agent,
-            before_ordinal=before_ordinal,
-            page_size=page_size,
+            uuid.UUID(conversation_id), agent=agent, before=before, limit=limit
         )
         return Response(content=content, media_type="application/json")
 

@@ -246,12 +246,12 @@ class RuntimeClient:
         session_id: uuid.UUID,
         *,
         agent: str,
-        before_ordinal: int | None,
-        page_size: int,
+        before: int | None,
+        limit: int,
     ) -> bytes:
-        params: dict[str, str | int] = {"agent": agent, "page_size": page_size}
-        if before_ordinal is not None:
-            params["before_ordinal"] = before_ordinal
+        params: dict[str, str | int] = {"agent": agent, "limit": limit}
+        if before is not None:
+            params["before"] = before
         response = await self._call("GET", f"/v1/sessions/{session_id}/turns", params=params)
         return response.content
 

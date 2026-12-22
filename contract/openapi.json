@@ -21674,7 +21674,7 @@
     },
     "/conversations/{conversation_id}/turns": {
       "get": {
-        "description": "一页轮次，按先后排列。不给位置就是最新那几轮，往上翻给手上最早那一轮的 ``before_ordinal``。\n\n``agent`` 默认主 agent，不属于这段对话的 id 是 404。答复原样转自运行时。",
+        "description": "一页轮次，按先后排列。不给 ``before`` 就是最新那几轮，往上翻时给手上最早那一轮的序号。\n\n``agent`` 默认主 agent，不属于这段对话的 id 是 404。答复原样转自运行时。",
         "operationId": "turns_conversations__conversation_id__turns_get",
         "parameters": [
           {
@@ -21700,7 +21700,7 @@
           },
           {
             "in": "query",
-            "name": "before_ordinal",
+            "name": "before",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21712,18 +21712,18 @@
                   "type": "null"
                 }
               ],
-              "title": "Before Ordinal"
+              "title": "Before"
             }
           },
           {
             "in": "query",
-            "name": "page_size",
+            "name": "limit",
             "required": false,
             "schema": {
               "default": 20,
               "maximum": 100,
               "minimum": 1,
-              "title": "Page Size",
+              "title": "Limit",
               "type": "integer"
             }
           }

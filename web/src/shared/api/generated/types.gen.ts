@@ -11427,13 +11427,13 @@ export type TurnsConversationsConversationIdTurnsGetData = {
      */
     agent?: string
     /**
-     * Before Ordinal
+     * Before
      */
-    before_ordinal?: number | null
+    before?: number | null
     /**
-     * Page Size
+     * Limit
      */
-    page_size?: number
+    limit?: number
   }
   url: '/conversations/{conversation_id}/turns'
 }

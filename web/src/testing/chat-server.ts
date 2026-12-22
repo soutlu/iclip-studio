@@ -134,7 +134,7 @@ export class ChatServer {
         if (chat === undefined)
           return HttpResponse.json({ detail: '这段对话不存在' }, { status: 404 })
         return HttpResponse.json(
-          pageOf(chat.turns, Number(query.get('before_ordinal') ?? Number.POSITIVE_INFINITY)),
+          pageOf(chat.turns, Number(query.get('before') ?? Number.POSITIVE_INFINITY)),
         )
       }),
     ]
