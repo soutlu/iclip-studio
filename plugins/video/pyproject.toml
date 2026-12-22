@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "视频业务 Agent 插件（导演工程、视频理解、镜头组表、视频拆解、取帧与出图）及共用视频格式模块；运行插件需安装可选依赖 runtime，后端仅复用视频格式模块，不依赖运行时"
 requires-python = ">=3.13"
 dependencies = [
-    "pydantic>=2.13.5",
+    "pydantic>=2.14.4",
     "httpx>=0.28.1",  # 视频理解的方舟适配器
     "structlog>=26.1.0",
 ]
@@ -25,7 +25,7 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "pytest-timeout>=2.4.0",
     "ruff>=0.16.6",
-    "pyright>=1.1.411",
+    "pyright>=1.1.414",
     "tach>=0.35.0",
 ]
 
