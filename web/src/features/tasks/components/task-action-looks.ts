@@ -10,6 +10,7 @@ export const ACTION_LOOKS = {
   withdrawDelivery: { icon: 'undo', label: '撤回交付' },
   cancelSchedule: { icon: 'calendar', label: '取消排期' },
   edit: { icon: 'edit', label: '编辑' },
+  duplicate: { icon: 'add-file', label: '复制为新单' },
   claim: { icon: 'user', label: '认领需求' },
   startCreation: { icon: 'sparkles', label: '开始创作' },
   deliver: { icon: 'upload', label: '上传交付视频' },

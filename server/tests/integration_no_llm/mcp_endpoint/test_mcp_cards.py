@@ -178,7 +178,6 @@ async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
 
         ui = {
             "csp": {"resourceDomains": [BUCKET_BASE, CATALOG_IMAGES]},
-            "permissions": {"clipboardWrite": {}},
             "prefersBorder": False,
         }
         resources = (await tools.rpc("resources/list"))["result"]["resources"]

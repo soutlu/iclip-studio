@@ -18,19 +18,19 @@ afterEach(() => toast.dismiss())
 type User = ReturnType<typeof userEvent.setup>
 type Sent = { method: string; path: string; body: Promise<unknown> }
 
-function Harness({ draft }: { draft: Task | undefined }) {
+function Harness({ draft, source }: { draft: Task | undefined; source?: Task | undefined }) {
   const [open, setOpen] = useState(true)
   return (
     <>
-      <TaskEditorDialog draft={draft} onOpenChange={setOpen} open={open} />
+      <TaskEditorDialog draft={draft} onOpenChange={setOpen} open={open} source={source} />
       <Toaster />
     </>
   )
 }
 
-const setup = async (draft?: Task) => {
+const setup = async (draft?: Task, source?: Task) => {
   loginAs(mockAuthUser)
-  await renderWithProviders(<Harness draft={draft} />)
+  await renderWithProviders(<Harness draft={draft} source={source} />)
   return userEvent.setup({ applyAccept: false, delay: null })
 }
 
@@ -438,12 +438,9 @@ describe('参考视频', () => {
   })
 })
 
-describe('撤回的草稿', () => {
-  it('参考项照带：已转存的能播放并传回存储地址，链接照旧，转存失败的写出原因', async () => {
-    const original = addMockTask('', {
-      creator: mockTaskUser(mockAuthUser),
-      producer: null,
-      status: 'draft',
+describe('复制为新单', () => {
+  it('参考项照带：已转存的能播放并传回存储地址，链接照旧，转存失败的写出原因；交付日要重选', async () => {
+    const original = addMockTask('原单', {
       referenceUrls: [
         'https://www.tiktok.com/@a/video/1',
         'https://example.com/ref',
@@ -465,7 +462,7 @@ describe('撤回的草稿', () => {
       storedUrl: '',
     })
     const sent = recordWrites()
-    const user = await setup(mockTaskOutput(original))
+    const user = await setup(undefined, mockTaskOutput(original))
 
     expect(within(references()).getByRole('button', { name: '播放参考视频 1' })).toBeVisible()
     expect(
@@ -477,8 +474,9 @@ describe('撤回的草稿', () => {
     await saveDraft(user)
 
     await closed()
-    expect(callsOf(sent)).toEqual([`PUT /api/tasks/${original.id}`])
+    expect(callsOf(sent)).toEqual(['POST /api/tasks'])
     expect(await bodyOf(sent, 0)).toMatchObject({
+      deadline: null,
       referenceUrls: [
         'https://oss.test/ref-1.mp4',
         'https://example.com/ref',

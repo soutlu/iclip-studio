@@ -10,7 +10,6 @@ import { Button } from '@/shared/ui/button'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import { PanelMaterials } from './panel-materials'
 import { InlineViewer } from './panel-viewer'
-import { useCopyState } from './use-copy-state'
 import type { PanelViewer } from './use-panel-viewer'
 import type { TaskDetailView } from './views'
 import '@/features/tasks/components/task-panel.css'
@@ -36,7 +35,6 @@ export type PanelTask = Pick<
   | 'started_at'
   | 'status'
   | 'submitted_at'
-  | 'title'
 >
 
 type TaskPanelProps = {
@@ -132,7 +130,6 @@ export function TaskPanel({
                 label="处理记录"
                 onClick={() => setRecordsShown((shown) => !shown)}
               />
-              {task.title === null ? null : <CopyName title={task.title} />}
             </div>
             <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
               {actions}
@@ -183,17 +180,6 @@ function Facts({ task }: { task: PanelTask }) {
       )}
     </ul>
   )
-}
-
-const COPY_LOOKS = {
-  copied: { icon: 'check', label: '已复制' },
-  failed: { icon: 'warning', label: '复制失败' },
-  idle: { icon: 'copy', label: '复制名称' },
-} as const satisfies Record<string, { icon: IconName; label: string }>
-
-function CopyName({ title }: { title: string }) {
-  const { copy, state } = useCopyState()
-  return <PanelLink {...COPY_LOOKS[state ?? 'idle']} onClick={() => void copy(title)} />
 }
 
 /** 底部栏左侧的一个入口，窄时只留图标。 */

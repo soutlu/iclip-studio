@@ -70,8 +70,6 @@ paintPage(scenario.theme)
 const frame = document.createElement('iframe')
 frame.title = `卡片 ${scenario.card}`
 frame.sandbox.add('allow-scripts')
-// 后端给卡片页面声明了写剪贴板的权限
-frame.allow = 'clipboard-write'
 frame.style.cssText = `display:block;width:${scenario.width}px;max-width:100%;height:0;border:0;margin:0 auto;background:transparent`
 frame.src = `/cards/${scenario.card}.html`
 document.body.append(frame)
