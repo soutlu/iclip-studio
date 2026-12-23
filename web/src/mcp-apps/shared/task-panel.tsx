@@ -53,10 +53,6 @@ type TaskPanelProps = {
   children?: ReactNode
 }
 
-/**
- * 一张单展开的内容，与网页列表里展开的面板同一套排布：左边是交付视频，没有时右边占满；右边从上到下是提交人、
- * 需求描述、规格、修改意见、各款产品图、参考视频与时间轴；底部是处理记录、复制名称和当前能做的动作。
- */
 export function TaskPanel({
   actions,
   children,

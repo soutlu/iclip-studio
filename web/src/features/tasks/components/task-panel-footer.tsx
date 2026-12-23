@@ -34,10 +34,6 @@ type TaskPanelFooterProps = {
   actionsRef: RefObject<HTMLDivElement | null>
 }
 
-/**
- * 面板的底部栏：左侧是关联对话、处理记录、复制名称和「⋯」（菜单里有动作时才有），右侧是当前能做的动作；选好交付视频后右侧换成
- * 取消、换一个和提交。撤回、删除在这里原地确认。
- */
 export function TaskPanelFooter(props: TaskPanelFooterProps) {
   const { actions, actionsRef, delivery, onChooseDelivery, onOpenData, runner, task, uploads } =
     props
