@@ -7,12 +7,12 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Final
+from typing import Final, Literal
 
 from iclip.common.errors import ValidationFailed
 from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.mcp_endpoint.calls import TaskIsDraft
-from iclip.domains.mcp_endpoint.tool_schemas import StatusFilter
+from iclip.domains.mcp_endpoint.tool_schemas import StatusFilter, TaskRole
 from iclip.domains.mcp_endpoint.tool_views import draft_style_nos
 from iclip.domains.mcp_endpoint.views import (
     DraftsView,
@@ -35,6 +35,11 @@ from iclip.domains.tasks.public import (
 
 Profiles = Callable[[Collection[uuid.UUID]], Awaitable[Mapping[uuid.UUID, UserProfile]]]
 
+_SCOPES: Final[Mapping[TaskRole, Literal["mine", "claimed"]]] = {
+    "creator": "mine",
+    "producer": "claimed",
+}
+
 _NUMBERS_WITH_CURSOR: Final = (
     "numbers 与 cursor 不能同时传：按编号查询时不传 cursor，继续翻页时不传 numbers"
 )
@@ -54,7 +59,7 @@ class FoundDrafts:
 @dataclass(frozen=True, slots=True)
 class TaskListing:
     """``caller`` 的一页已提交的单及其分页位置（口径同 ``TaskPagePosition``）；``people`` 含调用者与各单的
-    制作人。"""
+    下单人、制作人。"""
 
     caller: Principal
     tasks: tuple[Task, ...]
@@ -150,19 +155,21 @@ class TaskReads:
     async def listing(
         self,
         principal: Principal,
+        role: TaskRole,
         status: StatusFilter,
         query: str | None,
         cursor: str | None,
         limit: int,
     ) -> TaskListing:
-        """调用者的一页已提交的单，``query`` 为空不搜索。分页位置只给卡片的视图用，这里与这一页同时查。"""
+        """调用者提交的或正由调用者制作的一页单，``query`` 为空不搜索。分页位置只给卡片的视图用，这里与这一页
+        同时查。"""
 
-        where = TaskFilter(scope="mine", status=None if status == "all" else status, q=query)
+        where = TaskFilter(scope=_SCOPES[role], status=None if status == "all" else status, q=query)
         page, position = await asyncio.gather(
             self._tasks.list(principal, where, cursor=cursor, limit=limit),
             self._tasks.position(principal, where, cursor=cursor, limit=limit),
         )
-        shown = {principal.user_id}
+        shown = {principal.user_id, *(task.creator_user_id for task in page.items)}
         shown.update(
             task.producer_user_id for task in page.items if task.producer_user_id is not None
         )
@@ -187,9 +194,9 @@ class TaskReads:
         )
 
     async def submitted(self, principal: Principal, number: int) -> SubmittedTask:
-        """调用者的一张已提交的单；不存在或属于他人 ``NotFound``，是草稿 ``TaskIsDraft``。"""
+        """调用者提交的或正由调用者制作的一张单；其余与不存在一样 ``NotFound``，是草稿 ``TaskIsDraft``。"""
 
-        task = await self._tasks.own_by_number(principal, number)
+        task = await self._tasks.involved_by_number(principal, number)
         if task.status == "draft":
             raise TaskIsDraft(f"#{number} 是尚未提交的草稿，请使用 get_video_task_drafts 查看")
         can_write = principal.has("tasks:write")

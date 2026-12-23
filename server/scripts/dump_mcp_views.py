@@ -446,6 +446,7 @@ async def card_tools() -> list[dict[str, Any]]:
         tasks=cast(TaskService, object()),
         principal_of=_unused_principal_of,
         profiles=_unused_profiles,
+        uploads=None,
         ui_dir=UI_DIR,
         media_origins=(),
     )

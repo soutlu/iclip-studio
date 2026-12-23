@@ -41,6 +41,10 @@ _NORMAL_OBJECT: Final = "Normal"
 _MD5_HEX: Final = re.compile(r"[0-9a-fA-F]{32}")
 
 
+class UploadUnfinished(Conflict):
+    """要确认的文件还没有传到对象存储。"""
+
+
 class ConversationWritable(Protocol):
     async def __call__(self, principal: Principal, conversation_id: uuid.UUID, /) -> object: ...
 
@@ -113,7 +117,7 @@ class UploadService:
             prefix=MEDIA_PATHS.upload_prefix(upload_id=upload_id)
         )
         if found is None:
-            raise Conflict("文件尚未上传完成，请上传完成后再确认")
+            raise UploadUnfinished("文件尚未上传完成，请上传完成后再确认")
         kind = _checked_kind(found)
         if kind == "image" and width is not None and height is not None:
             _check_dimensions(width, height)
@@ -317,4 +321,5 @@ __all__ = [
     "FetchBytes",
     "UploadLineage",
     "UploadService",
+    "UploadUnfinished",
 ]

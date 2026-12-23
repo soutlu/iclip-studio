@@ -6,6 +6,7 @@ from iclip.domains.tasks.models import (
     DeliveryOutcome,
     DeliveryType,
     DeliveryVideo,
+    DeliveryVideoChoice,
     FetchedVideo,
     ProductFacts,
     ProductionMethod,
@@ -46,6 +47,7 @@ from iclip.domains.tasks.service import (
     AttachVerdict,
     BatchProblem,
     DeliveryUploads,
+    DeliveryUploadsUnconfigured,
     PublishedDeliveries,
     StyleColor,
     StyleColors,
@@ -56,6 +58,7 @@ from iclip.domains.tasks.service import (
     TaskService,
     can_resolve,
     can_take_back,
+    require_deliverable,
 )
 
 __all__ = [
@@ -79,7 +82,9 @@ __all__ = [
     "DeliveryOutcome",
     "DeliveryType",
     "DeliveryUploads",
+    "DeliveryUploadsUnconfigured",
     "DeliveryVideo",
+    "DeliveryVideoChoice",
     "FetchedVideo",
     "ProductFacts",
     "ProductionMethod",
@@ -110,5 +115,6 @@ __all__ = [
     "UploadedVideo",
     "can_resolve",
     "can_take_back",
+    "require_deliverable",
     "task_events",
 ]

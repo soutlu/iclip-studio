@@ -107,6 +107,7 @@ export const taskListViewSchema = z.object({
       ...taskHead,
       title: z.string().nullable(),
       style_nos: z.array(z.string()),
+      creator: z.string(),
       producer: z.string().nullable(),
       delivery_type: z.enum(DELIVERY_TYPE_LABELS),
       deadline: isoDate.nullable(),

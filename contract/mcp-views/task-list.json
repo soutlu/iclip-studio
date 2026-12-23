@@ -7,6 +7,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": null,
       "delivery_type": "成片",
       "status": "submitted",
@@ -28,6 +29,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "producing",
@@ -49,6 +51,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "producing",
@@ -70,6 +73,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "producing",
@@ -91,6 +95,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "delivered",
@@ -112,6 +117,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "accepted",
@@ -133,6 +139,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "accepted",
@@ -154,6 +161,7 @@
       "style_nos": [
         "A1001"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "producing",
@@ -179,6 +187,7 @@
         "D4004",
         "E5005"
       ],
+      "creator": "张三",
       "producer": "李四",
       "delivery_type": "成片",
       "status": "producing",

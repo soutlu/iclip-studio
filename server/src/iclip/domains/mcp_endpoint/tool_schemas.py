@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal
 
@@ -21,6 +22,7 @@ from iclip.domains.tasks.public import (
     MAX_URL_CHARS,
     MAX_URLS,
     MIN_DURATION_SECONDS,
+    TIKTOK_MAX_VIDEO_BYTES,
     DeliveryOutcome,
     TaskStage,
     TaskStatus,
@@ -30,6 +32,8 @@ DeliveryLabel = Literal["成片", "素材", "混剪", "二次剪辑"]
 MethodLabel = Literal["AI", "实拍"]
 BusinessLineLabel = Literal["MKT", "AMZ", "JF"]
 StatusFilter = Literal["all", "submitted", "producing", "delivered", "accepted"]
+TaskRole = Literal["creator", "producer"]
+VideoContentType = Literal["video/mp4", "video/quicktime"]
 DEFAULT_LIMIT: Final = 20
 
 _PositiveInt = Annotated[int, Field(strict=True, ge=1)]
@@ -66,10 +70,31 @@ DeleteNumbers = Annotated[
     _NumberList,
     Field(description=f"要删除的需求单或草稿编号，1～{MAX_BATCH} 个不重复的正整数。"),
 ]
+UploadContentType = Annotated[
+    VideoContentType,
+    Field(description="视频文件的类型：.mp4 文件为 video/mp4，.mov 文件为 video/quicktime。"),
+]
+UploadSize = Annotated[
+    _PositiveInt,
+    Field(
+        description="视频文件的实际大小（字节），从文件读取，不估算。投放平台为 TikTok 的需求单最大 "
+        f"{TIKTOK_MAX_VIDEO_BYTES // (1024 * 1024)} MB。"
+    ),
+]
+UploadId = Annotated[
+    uuid.UUID, Field(description="create_video_task_upload 返回的 upload_id，视频须已上传完成。")
+]
 Cursor = Annotated[
     str | None,
     Field(
         description="翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。"
+    ),
+]
+RoleParam = Annotated[
+    TaskRole,
+    Field(
+        description="当前账号在需求单中的身份：creator 查询提交的需求单，producer 查询认领制作的需求单。"
+        "待认领的需求单没有制作人，查询 producer 时不会包含。"
     ),
 ]
 StatusParam = Annotated[
@@ -346,6 +371,7 @@ class TaskItem(BaseModel):
     # 标题与提交时间由提交时写入，库里没有非空约束，照实给出
     title: str | None
     style_nos: _StyleNos
+    creator: Annotated[str, Field(description="下单人的显示名。")]
     producer: _Producer
     delivery_type: DeliveryLabel
     status: Annotated[TaskStatus, Field(description=_STATUS)]
@@ -426,6 +452,22 @@ class TaskDetail(TaskHead):
     claimed_at: Annotated[datetime | None, Field(description="认领时间；未认领为空。")]
 
 
+class UploadOpened(BaseModel):
+    upload_id: Annotated[
+        uuid.UUID, Field(description="这次上传的编号，上传完成后传给 deliver_video_task。")
+    ]
+    method: Literal["PUT"]
+    url: Annotated[str, Field(description="上传地址，须完整使用，不改动其中的任何字符。")]
+    headers: Annotated[
+        dict[str, str], Field(description="上传请求须原样带上的全部请求头，缺少或改动会被拒绝。")
+    ]
+    expires_at: Annotated[datetime, Field(description="上传地址的失效时间，过期后须重新申请。")]
+
+
+class TaskDelivered(TaskHead):
+    version: Annotated[int, Field(description="这个视频所在的交付版本号。")]
+
+
 class DeliveryAccepted(BaseModel):
     number: _Number
     status: Annotated[Literal["accepted"], Field(description=_STATUS)]
@@ -472,19 +514,26 @@ __all__ = [
     "ProductIn",
     "ProductOut",
     "QueryNumbers",
+    "RoleParam",
     "SearchTerm",
     "StatusFilter",
     "StatusParam",
     "StyleOut",
     "SubmitNumbers",
+    "TaskDelivered",
     "TaskDetail",
     "TaskHead",
     "TaskItem",
     "TaskList",
     "TaskNumber",
+    "TaskRole",
     "TaskSubmitted",
     "TasksDeleted",
     "TasksSubmitted",
     "TasksWithdrawn",
+    "UploadContentType",
+    "UploadId",
+    "UploadOpened",
+    "UploadSize",
     "WithdrawNumbers",
 ]
