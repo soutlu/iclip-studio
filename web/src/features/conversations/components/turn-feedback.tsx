@@ -30,8 +30,6 @@ const ERROR_MAX = maxOf(zFeedbackIn.shape.error)
 
 type Draft = { tags: ProblemTag[]; comment: string; good: boolean }
 
-type Expanded = 'closed' | 'open' | 'comment'
-
 type TurnFeedbackProps = {
   turn: Turn
   onSubmit: (body: FeedbackIn) => Promise<void>
@@ -45,7 +43,7 @@ type TurnFeedbackProps = {
  */
 export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
   const failed = turn.error !== undefined
-  const [expanded, setExpanded] = useState<Expanded>('closed')
+  const [open, setOpen] = useState(false)
   const [sent, setSent] = useState(false)
   const [pending, setPending] = useState(false)
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -55,10 +53,9 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
   }))
   const images = useFeedbackImages()
   const entryRef = useRef<HTMLButtonElement>(null)
-  const open = expanded !== 'closed'
 
   const collapse = () => {
-    setExpanded('closed')
+    setOpen(false)
     entryRef.current?.focus()
   }
 
@@ -89,7 +86,7 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
     if (!(await send(['good']))) return
     setDraft((current) => ({ ...current, good: true, tags: [] }))
     toast.success('已收到好评，感谢反馈', {
-      action: { label: '补充一句', onClick: () => setExpanded('comment') },
+      action: { label: '补充一句', onClick: () => setOpen(true) },
     })
   }
 
@@ -105,7 +102,7 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
       {children(
         <FeedbackEntry
           onClose={collapse}
-          onToggle={() => setExpanded(open ? 'closed' : 'open')}
+          onToggle={() => setOpen(!open)}
           open={open}
           ref={entryRef}
           sent={sent}
@@ -115,7 +112,6 @@ export function TurnFeedback({ children, onSubmit, turn }: TurnFeedbackProps) {
         <FeedbackTray
           draft={draft}
           failed={failed}
-          focusComment={expanded === 'comment'}
           images={images}
           onClose={collapse}
           onDraft={(patch) => setDraft((current) => ({ ...current, ...patch }))}
@@ -171,7 +167,6 @@ function FeedbackEntry({ onClose, onToggle, open, ref, sent }: FeedbackEntryProp
 type FeedbackTrayProps = {
   draft: Draft
   failed: boolean
-  focusComment: boolean
   images: FeedbackImages
   pending: boolean
   onDraft: (patch: Partial<Draft>) => void
@@ -183,7 +178,6 @@ type FeedbackTrayProps = {
 function FeedbackTray({
   draft,
   failed,
-  focusComment,
   images,
   onClose,
   onDraft,
@@ -206,8 +200,8 @@ function FeedbackTray({
   }, [images.images.length, images.error])
 
   useEffect(() => {
-    if (focusComment) inputRef.current?.focus()
-  }, [focusComment])
+    inputRef.current?.focus({ preventScroll: true })
+  }, [])
 
   useEffect(() => {
     const tray = trayRef.current
@@ -228,9 +222,10 @@ function FeedbackTray({
     if (!inTray && isEditableTarget(event.target)) return
     event.preventDefault()
     images.add(files)
+    inputRef.current?.focus({ preventScroll: true })
   })
 
-  // 点「反馈」展开后焦点还在入口按钮上，这时粘贴也要收下
+  // 点过标签或页面空白处后焦点不在输入框里，这时粘贴也要收下
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => paste(event)
     window.addEventListener('paste', onPaste)
@@ -284,62 +279,70 @@ function FeedbackTray({
           size="xs"
         />
       </div>
-      <div className="flex items-center gap-2">
-        <Input
-          aria-label="补充说明"
-          className="min-w-0 flex-1"
-          maxLength={COMMENT_MAX}
-          onChange={(event) => onDraft({ comment: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            if (canSubmit) onSubmit()
-          }}
-          placeholder={
-            failed ? '补充操作步骤（选填），已自动附带错误信息' : '补充说明（选填），按 Enter 提交'
-          }
-          ref={inputRef}
-          size="compact"
-          value={draft.comment}
-        />
-        <IconButton
-          className="shrink-0"
-          disabled={images.full}
-          label="添加图片"
-          name="image"
-          onClick={() => fileRef.current?.click()}
-          size="sm"
-        />
-        <input
-          accept={MEDIA_IMAGE_ACCEPT}
-          aria-label="上传图片"
-          className="hidden"
-          multiple
-          onChange={(event) => {
-            const files = [...(event.target.files ?? [])]
-            event.target.value = ''
-            images.add(files)
-          }}
-          ref={fileRef}
-          type="file"
-        />
-        <Button disabled={!canSubmit} onClick={onSubmit} size="compact" variant="inverted">
-          一键提交
-        </Button>
+      <div className="rounded-md border-[0.5px] border-chat-hairline bg-top-layer transition-[border-color] ui-motion-m focus-within:border-border-hover">
+        {images.images.length === 0 ? null : (
+          <div className="px-2.5 pt-2.5 pb-1">
+            <FeedbackImageList images={images.images} onRemove={images.remove} />
+          </div>
+        )}
+        <div className="flex items-center gap-2 p-1 pl-0">
+          <Input
+            aria-label="补充说明"
+            bare
+            maxLength={COMMENT_MAX}
+            onChange={(event) => onDraft({ comment: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              if (canSubmit) onSubmit()
+            }}
+            placeholder={
+              failed
+                ? '补充操作步骤（选填），已自动附带错误信息'
+                : '补充说明（选填），按 Enter 提交'
+            }
+            ref={inputRef}
+            size="compact"
+            value={draft.comment}
+          />
+          {/* 触屏上不方便粘贴图片，保留选文件的按钮 */}
+          <IconButton
+            className="hidden shrink-0 touch:inline-grid"
+            disabled={images.full}
+            label="添加图片"
+            name="image"
+            onClick={() => fileRef.current?.click()}
+            size="sm"
+          />
+          <input
+            accept={MEDIA_IMAGE_ACCEPT}
+            aria-label="上传图片"
+            className="hidden"
+            multiple
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])]
+              event.target.value = ''
+              images.add(files)
+            }}
+            ref={fileRef}
+            type="file"
+          />
+          <Button
+            className="shrink-0"
+            disabled={!canSubmit}
+            onClick={onSubmit}
+            size="compact"
+            variant="inverted"
+          >
+            一键提交
+          </Button>
+        </div>
       </div>
-      {images.images.length === 0 ? null : (
-        <FeedbackImageList images={images.images} onRemove={images.remove} />
-      )}
       {images.error === null ? null : (
         <p className="text-caption break-all text-error" role="alert">
           {images.error}
         </p>
       )}
-      <p className="text-caption text-chat-muted-text">
-        {failed
-          ? '可直接粘贴截图 · 自动关联当前完整对话与错误信息'
-          : '可直接粘贴截图 · 自动关联当前完整对话 · 点「效果很好」直接送出'}
-      </p>
     </div>
   )
 }
