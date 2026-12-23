@@ -25,6 +25,9 @@ export type HeaderRow = {
 
 export type ScopeRow = { name: string; on: boolean }
 
+/** 值由系统填的请求头：各来源填在哪个请求头里，空着就是不发送。 */
+export type ContextHeaders = { conversation_id: string; idempotency_key: string }
+
 export type Values = {
   id: string
   name: string
@@ -33,6 +36,7 @@ export type Values = {
   transport: McpTransport
   timeout: number
   authMode: McpAuthMode
+  contextHeaders: ContextHeaders
   headers: HeaderRow[]
   /** `null`：管理员还没动过权限，按服务上保存的现状显示。 */
   scopes: ScopeRow[] | null
@@ -66,6 +70,7 @@ export const valuesOf = (server: McpServer | undefined): Values => ({
   authMode: server?.authMode ?? 'shared',
   clientId: server?.oauth.presetClient?.clientId ?? '',
   clientSecret: '',
+  contextHeaders: { conversation_id: '', idempotency_key: '', ...server?.contextHeaders },
   description: server?.description ?? '',
   headers: (server?.headers ?? []).map((header, index) => ({
     editing: false,
@@ -119,6 +124,19 @@ const headersOf = (rows: readonly HeaderRow[]): McpHeaderIn[] =>
     keepsSavedValue(row) ? { name: row.name.trim() } : { name: row.name.trim(), value: row.value },
   )
 
+const contextHeadersOf = (values: Values): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(values.contextHeaders)
+      .map(([source, name]) => [source, name.trim()] as const)
+      .filter(([, name]) => name !== ''),
+  )
+
+const headerNameProblem = (name: string, seen: ReadonlySet<string>): string | null => {
+  if (!HEADER_NAME_PATTERN.test(name))
+    return "请求头名称仅支持英文字母、数字及 ! # $ % & ' * + - . ^ _ ` | ~"
+  return seen.has(name.toLowerCase()) ? '请求头名称不可重复' : null
+}
+
 const isHttpUrl = (text: string): boolean => {
   try {
     const url = new URL(text)
@@ -141,14 +159,16 @@ export const validate = (values: Values, creating: boolean): Errors => {
   const seen = new Set<string>()
   for (const row of values.headers) {
     const name = row.name.trim()
-    if (name === '') errors[`header-name-${row.key}`] = '请填写请求头名称'
-    else if (!HEADER_NAME_PATTERN.test(name))
-      errors[`header-name-${row.key}`] =
-        "请求头名称仅支持英文字母、数字及 ! # $ % & ' * + - . ^ _ ` | ~"
-    else if (seen.has(name.toLowerCase())) errors[`header-name-${row.key}`] = '请求头名称不可重复'
+    const problem = name === '' ? '请填写请求头名称' : headerNameProblem(name, seen)
+    if (problem !== null) errors[`header-name-${row.key}`] = problem
     seen.add(name.toLowerCase())
     if (row.value === '' && !keepsSavedValue(row))
       errors[`header-value-${row.key}`] = '请填写请求头的值'
+  }
+  for (const [source, name] of Object.entries(contextHeadersOf(values))) {
+    const problem = headerNameProblem(name, seen)
+    if (problem !== null) errors[`context-header-${source}`] = problem
+    seen.add(name.toLowerCase())
   }
   return errors
 }
@@ -168,6 +188,7 @@ const comparable = (values: Values, server: McpServer | undefined) => ({
   authMode: values.authMode,
   clientId: values.clientId.trim(),
   clientSecret: values.clientSecret,
+  contextHeaders: contextHeadersOf(values),
   description: values.description.trim(),
   headers: values.headers.map((row) => [row.name.trim(), row.value, row.savedName]),
   name: values.name.trim(),
@@ -184,6 +205,7 @@ export const isDirty = (values: Values, server: McpServer | undefined): boolean 
 /** 保存前试连一份配置（只用于共用请求头的服务）。 */
 export const checkBody = (values: Values, serverId: string | null): McpCheckIn => ({
   authMode: values.authMode,
+  contextHeaders: contextHeadersOf(values),
   headers: headersOf(values.headers),
   serverId,
   timeoutSeconds: values.timeout,
@@ -193,6 +215,7 @@ export const checkBody = (values: Values, serverId: string | null): McpCheckIn =
 
 export const createBody = (values: Values): McpServerCreateIn => ({
   authMode: values.authMode,
+  contextHeaders: contextHeadersOf(values),
   description: values.description.trim(),
   headers: headersOf(values.headers),
   id: values.id.trim(),
@@ -207,6 +230,7 @@ export const updateBody = (values: Values, server: McpServer): McpServerUpdateIn
   const url = values.url.trim()
   const body: McpServerUpdateIn = {
     authMode: values.authMode,
+    contextHeaders: contextHeadersOf(values),
     description: values.description.trim(),
     headers: headersOf(values.headers),
     name: values.name.trim(),

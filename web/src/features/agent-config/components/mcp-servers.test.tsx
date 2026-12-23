@@ -152,19 +152,27 @@ describe('MCP 服务 添加与配置', () => {
     await user.click(btn(p, '添加请求头'))
     fill(box(p, '请求头名称 1'), 'X-Api-Key')
     fill(within(p).getByLabelText('请求头的值 1'), 'secret-1234')
+    fill(box(p, '对话 ID'), 'x-api-key')
+    await user.click(btn(p, '测试连接'))
+    expect(box(p, '对话 ID')).toHaveAccessibleDescription('请求头名称不可重复')
+    fill(box(p, '对话 ID'), 'Conversation-Id')
+    fill(box(p, '幂等键'), 'Idempotency-Key')
     await testAndSave(user, p)
 
     expect(await within(side()).findByRole('heading', { name: '配置 MCP' })).toBeVisible()
     expect(checks.at(-1)).toMatchObject({
       authMode: 'shared',
+      contextHeaders: { conversation_id: 'Conversation-Id', idempotency_key: 'Idempotency-Key' },
       headers: [{ name: 'X-Api-Key', value: 'secret-1234' }],
       transport: 'sse',
     })
     expect(creates.at(-1)).toMatchObject({ id: 'asset-search', name: '素材检索', transport: 'sse' })
     expect(st(side())).toHaveTextContent('运行时不可用')
     expect(within(side()).getByText('••••1234')).toBeVisible()
+    fill(box(side(), '幂等键'), '')
     await testAndSave(user, side())
     await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]?.['contextHeaders']).toEqual({ conversation_id: 'Conversation-Id' })
   })
 
   it('编辑失败服务、名称地址、自定义超时与请求头：未改不带值，改名须填值，编辑与移除按约定提交', async () => {

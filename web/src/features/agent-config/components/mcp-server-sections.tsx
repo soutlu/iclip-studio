@@ -1,16 +1,14 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import { Button, IconButton } from '@/shared/ui/button'
+import { IconButton } from '@/shared/ui/button'
 import { useCopyFeedback } from '@/shared/ui/copy-feedback'
 import { Input } from '@/shared/ui/field'
 import { Switch } from '@/shared/ui/switch'
 import {
   MAX_HEADERS,
-  scopeNameProblem,
   timeoutOptions,
   type HeaderRow,
-  type ScopeRow,
   type TestState,
   type Values,
 } from '../mcp-server-form'
@@ -21,8 +19,8 @@ import { SectionHeading } from './section-heading'
 import { Segmented } from './segmented'
 
 const LABEL_CLASS = 'text-label font-medium text-on-surface-variant'
-const INPUT_CLASS = 'h-(--control-height-lg) rounded-sm px-3'
-const ROW_CLASS =
+export const INPUT_CLASS = 'h-(--control-height-lg) rounded-sm px-3'
+export const ROW_CLASS =
   'flex min-h-13 min-w-0 items-center gap-3 border-t border-hairline first:border-t-0'
 const MASK_TAG =
   'inline-flex h-4.5 shrink-0 items-center rounded-xs bg-state-active px-1.5 text-caption text-on-surface-variant tabular-nums'
@@ -257,21 +255,42 @@ export function ConnectionSection({
   )
 }
 
-/** 请求头：每行名称与打码值；编辑或新加的行换成名称与值两个输入框（留空的值沿用原值）。 */
+const CONTEXT_HEADERS = [
+  {
+    example: 'Conversation-Id',
+    label: '对话 ID',
+    source: 'conversation_id',
+    title: '填写请求头名称后，每次请求都会带上当前对话的 ID',
+  },
+  {
+    example: 'Idempotency-Key',
+    label: '幂等键',
+    source: 'idempotency_key',
+    title: '填写请求头名称后，每次请求都会带上一个新生成的 UUID',
+  },
+] as const
+
+/**
+ * 请求头：每行名称与打码值；编辑或新加的行换成名称与值两个输入框（留空的值沿用原值）。
+ * 最后两行填收对话 ID、幂等键的请求头名称，值由系统生成。
+ */
 export function HeadersSection({
   errors,
   onAdd,
+  onChange,
   onChangeRow,
   onRemove,
-  rows,
+  values,
 }: {
-  rows: readonly HeaderRow[]
+  values: Values
   errors: FieldErrors
   onAdd: () => void
+  onChange: (changes: Partial<Values>, connection: boolean) => void
   onChangeRow: (key: string, changes: Partial<HeaderRow>) => void
   onRemove: (key: string) => void
 }) {
   const titleId = useId()
+  const rows = values.headers
   const full = rows.length >= MAX_HEADERS
   return (
     <section aria-labelledby={titleId} className="mt-7">
@@ -362,6 +381,34 @@ export function HeadersSection({
             </li>
           )
         })}
+        {CONTEXT_HEADERS.map(({ example, label, source, title }) => (
+          <SettingRow key={source} label={label}>
+            <div className="flex w-69 max-w-full flex-col gap-1">
+              <Input
+                aria-label={label}
+                autoComplete="off"
+                className={cn(INPUT_CLASS, 'tabular-nums')}
+                onChange={(event) =>
+                  onChange(
+                    {
+                      contextHeaders: {
+                        ...values.contextHeaders,
+                        [source]: event.currentTarget.value,
+                      },
+                    },
+                    true,
+                  )
+                }
+                placeholder={`例如：${example}`}
+                spellCheck={false}
+                title={title}
+                value={values.contextHeaders[source]}
+                {...errors.props(`context-header-${source}`)}
+              />
+              {errors.error(`context-header-${source}`)}
+            </div>
+          </SettingRow>
+        ))}
       </ul>
     </section>
   )
@@ -461,108 +508,5 @@ export function ClientCard({
         </Field>
       </div>
     </div>
-  )
-}
-
-/** 权限：服务公布的每项一个开关（开 = 用户连接时申请）；「+」加一项服务没公布的。 */
-export function ScopesSection({
-  onChange,
-  rows,
-}: {
-  rows: readonly ScopeRow[]
-  onChange: (rows: ScopeRow[]) => void
-}) {
-  const titleId = useId()
-  const inputId = useId()
-  const [adding, setAdding] = useState<{ name: string; error: string | null } | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const open = adding !== null
-  useEffect(() => {
-    if (open) inputRef.current?.focus()
-  }, [open])
-  const commit = () => {
-    if (adding === null) return
-    const name = adding.name.trim()
-    const problem = scopeNameProblem(name, rows)
-    if (problem !== null) {
-      setAdding({ ...adding, error: problem })
-      return
-    }
-    onChange([...rows, { name, on: true }])
-    setAdding(null)
-  }
-  return (
-    <section aria-labelledby={titleId} className="mt-7">
-      <SectionHeading
-        action={
-          <IconButton
-            label="添加权限"
-            name="add"
-            onClick={() => setAdding({ error: null, name: '' })}
-            size="xs"
-          />
-        }
-        id={titleId}
-        note="关闭的权限，用户连接时不再申请"
-        title="权限"
-      />
-      <ul className="flex flex-col">
-        {rows.map((row) => (
-          <li className={ROW_CLASS} key={row.name}>
-            <span className="min-w-0 flex-1 truncate text-body text-on-surface tabular-nums">
-              {row.name}
-            </span>
-            <Switch
-              aria-label={row.name}
-              checked={row.on}
-              onCheckedChange={(on) =>
-                onChange(rows.map((item) => (item.name === row.name ? { ...item, on } : item)))
-              }
-            />
-          </li>
-        ))}
-        {adding === null ? null : (
-          <li className="flex min-w-0 flex-col gap-1 border-t border-hairline py-2 first:border-t-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <Input
-                aria-describedby={adding.error === null ? undefined : `${inputId}-error`}
-                aria-invalid={adding.error === null ? undefined : true}
-                aria-label="新权限名称"
-                autoComplete="off"
-                className={cn(INPUT_CLASS, 'tabular-nums')}
-                onChange={(event) => setAdding({ error: null, name: event.currentTarget.value })}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    commit()
-                  }
-                  if (event.key === 'Escape') {
-                    event.preventDefault()
-                    setAdding(null)
-                  }
-                }}
-                ref={inputRef}
-                spellCheck={false}
-                value={adding.name}
-              />
-              <Button onClick={commit} size="md" variant="ghost">
-                添加
-              </Button>
-              <IconButton
-                label="取消添加权限"
-                name="close"
-                onClick={() => setAdding(null)}
-                size="sm"
-              />
-            </div>
-            {adding.error === null ? null : (
-              <span className="text-label text-error" id={`${inputId}-error`}>
-                {adding.error}
-              </span>
-            )}
-          </li>
-        )}
-      </ul>
-    </section>
   )
 }

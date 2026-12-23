@@ -38,6 +38,7 @@ import {
   type McpServer,
 } from '../mcp-servers.api'
 import { AccountCard } from './mcp-account-card'
+import { ScopesSection } from './mcp-scopes-section'
 import {
   ClientCard,
   ConnectionSection,
@@ -46,7 +47,6 @@ import {
   IdentityHeader,
   McpTestStatus,
   PerUserCard,
-  ScopesSection,
   type FieldErrors,
 } from './mcp-server-sections'
 import { McpToolsSection } from './mcp-tool-states'
@@ -504,11 +504,12 @@ function McpServerForm({
               true,
             )
           }}
+          onChange={change}
           onChangeRow={changeHeader}
           onRemove={(key) =>
             change({ headers: values.headers.filter((row) => row.key !== key) }, true)
           }
-          rows={values.headers}
+          values={values}
         />
 
         <section className="mt-7">
