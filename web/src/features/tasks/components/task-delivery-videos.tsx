@@ -7,6 +7,7 @@ import { IconButton } from '@/shared/ui/button'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { videoClock } from '@/shared/ui/media-preview'
 import type { TaskDelivery } from '../tasks.api'
+import { PlayMark } from './play-mark'
 
 // 16:9 框最宽 192px，按两倍屏取够横屏截帧的宽度
 const SNAPSHOT_WIDTH = 400
@@ -21,15 +22,18 @@ type DeliveryThumbProps = {
   busy?: boolean
   /** 没有截帧时的图标，缺省是视频。 */
   placeholder?: IconName
+  /** 框随画面的比例走，不留底色边；`className` 改给高度和最小、最大宽度。 */
+  natural?: boolean
 }
 
 /**
  * 16:9 的视频封面：对象存储里的视频取截帧，其余显示占位图标，上传中转圈。交付视频横竖屏都有且拿不到宽高，
- * 框的比例固定、画面整幅放进去不裁切，竖屏两侧露出底色。
+ * 框的比例固定、画面整幅放进去不裁切，竖屏两侧露出底色；单独一张、不用对齐时给 `natural`。
  */
 export function DeliveryThumb({
   busy = false,
   className,
+  natural = false,
   placeholder = 'video',
   url,
 }: DeliveryThumbProps) {
@@ -37,7 +41,8 @@ export function DeliveryThumb({
   return (
     <span
       className={cn(
-        'relative grid aspect-video shrink-0 place-items-center overflow-hidden rounded-md bg-surface-container-high text-on-surface-muted',
+        'relative grid shrink-0 place-items-center overflow-hidden bg-surface-container-high text-on-surface-muted',
+        natural ? 'rounded-sm' : 'aspect-video rounded-md',
         className,
       )}
     >
@@ -53,7 +58,11 @@ export function DeliveryThumb({
       ) : (
         <img
           alt=""
-          className="absolute inset-0 size-full object-contain"
+          className={
+            natural
+              ? 'h-[inherit] w-auto max-w-full object-cover'
+              : 'absolute inset-0 size-full object-contain'
+          }
           decoding="async"
           loading="lazy"
           src={poster}
@@ -85,14 +94,19 @@ export function DeliveryPlayer({
   return <MediaLightbox media={media} onClose={onClose} />
 }
 
-/** 能点开播放的视频封面（交付视频、参考视频），左下角写时长，不知道时长时只有播放图标；点了在大图层里播放。 */
+/**
+ * 能点开播放的视频封面（交付视频、参考视频），左下角写时长，不知道时长时只有播放图标；点了在大图层里播放。`natural`
+ * 时封面随画面比例走、多半很窄，只在正中放播放钮，时长由调用方写在旁边。
+ */
 export function PlayableDeliveryThumb({
   className,
   name,
+  natural = false,
   video,
 }: {
-  /** 宽度类。 */
+  /** 尺寸类，同 {@link DeliveryThumb}。 */
   className: string
+  natural?: boolean
   /** 播放按钮与大图层上的名字。 */
   name: string
   video: PlayableVideo
@@ -102,15 +116,27 @@ export function PlayableDeliveryThumb({
     <>
       <button
         aria-label={`播放 ${name}`}
-        className={cn('relative block shrink-0 cursor-pointer rounded-md ui-focus', className)}
+        className={cn(
+          'relative block shrink-0 cursor-pointer ui-focus',
+          natural ? 'rounded-sm' : ['rounded-md', className],
+        )}
         onClick={() => setPlaying(true)}
         type="button"
       >
-        <DeliveryThumb className="w-full" url={video.url} />
-        <span className="library-card-badge pointer-events-none absolute bottom-1 left-1">
-          <Icon decorative name="play" size="xs" />
-          {videoClock(video.durationMs)}
-        </span>
+        {natural ? (
+          <>
+            <DeliveryThumb className={className} natural url={video.url} />
+            <PlayMark className="size-6" />
+          </>
+        ) : (
+          <>
+            <DeliveryThumb className="w-full" url={video.url} />
+            <span className="library-card-badge pointer-events-none absolute bottom-1 left-1">
+              <Icon decorative name="play" size="xs" />
+              {videoClock(video.durationMs)}
+            </span>
+          </>
+        )}
       </button>
       <DeliveryPlayer
         name={name}

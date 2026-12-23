@@ -1,23 +1,20 @@
-import { useState, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
-import { TrendChart } from '@/shared/ui/chart'
-import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import {
   ALL_METRICS,
   METRICS,
+  NO_DATA,
   ROW_METRICS,
   compactCount,
-  countText,
+  compactText,
+  exactText,
   momentLabel,
   platformLabel,
 } from './publication-format'
-import { trendModel, type TrendMode } from './publication-trend'
-import type { MetricKey, Publication, PublicationDaily } from './publications.api'
-
-const NO_DATA = '暂无平台数据'
-const TREND_HEIGHT = 140
+import { PublicationTrend } from './publication-trend-view'
+import type { MetricKey, Publication } from './publications.api'
+import { useTrendMetric } from './use-trend-metric'
 
 type PublicationPanelProps = {
   publication: Publication
@@ -61,7 +58,10 @@ export function PublicationPanel({ publication, note }: PublicationPanelProps) {
   return (
     <div aria-label="发布情况" className="min-w-0" role="group">
       {publication.status === 'published' ? (
-        <PublicationDataFull lead={lead} publication={publication} />
+        <div className="flex min-w-0 flex-col gap-4">
+          {lead}
+          <PublicationData publication={publication} />
+        </div>
       ) : (
         lead
       )}
@@ -167,151 +167,54 @@ export function PublicationDataLine({ publication }: { publication: Publication 
   )
 }
 
-const RANGE_DAYS = [7, 14] as const
-type RangeDays = (typeof RANGE_DAYS)[number]
-
-/**
- * 八项数据和趋势，趋势可切换看最近 7 天或 14 天，默认 14 天。给了 `lead` 就把它排在数据前面，数字写成紧凑的一排
- * 四个。
- */
-export function PublicationDataFull({
-  publication,
-  lead,
-}: {
-  publication: Publication
-  lead?: ReactNode
-}) {
-  const [days, setDays] = useState<RangeDays>(14)
-  return (
-    <PublicationData
-      days={days}
-      lead={lead}
-      metrics={ALL_METRICS}
-      publication={publication}
-      range={
-        <ChipGroup
-          aria-label="趋势天数"
-          onValueChange={(value) => {
-            const next = RANGE_DAYS.find((each) => String(each) === value)
-            if (next !== undefined) setDays(next)
-          }}
-          size="compact"
-          type="single"
-          value={String(days)}
-          variant="segmented"
-        >
-          {RANGE_DAYS.map((each) => (
-            <FilterChip key={each} value={String(each)} variant="segmented">
-              {each} 天
-            </FilterChip>
-          ))}
-        </ChipGroup>
-      }
-    />
-  )
-}
-
-/**
- * 发布数据：一组数据格，下面是选中那一项的趋势和更新时间；平台还没给数据时只写一句。
- * 能累加的、有值的格子可以点，选中的在趋势图里看。格子按所在容器的宽度排两列或四列。
- */
-function PublicationData({
-  days,
-  lead,
-  metrics,
-  publication,
-  range,
-}: {
-  publication: Publication
-  metrics: readonly MetricKey[]
-  days: number | undefined
-  lead: ReactNode
-  /** 趋势图标题行最右边的天数切换。 */
-  range?: ReactNode
-}) {
-  const compact = lead !== undefined
-  const [picked, setPicked] = useState<MetricKey>('views')
-  const [mode, setMode] = useState<TrendMode>('added')
+/** 八项数据一排四个，下面是选中那一项的趋势和更新时间；平台还没给数据时只写一句。能累加、有值的格子可以点，在趋势图里看。 */
+function PublicationData({ publication }: { publication: Publication }) {
+  const { charted, select, selected } = useTrendMetric(ALL_METRICS, publication.metrics?.values)
   if (publication.metrics === null) {
     return (
-      <div className="flex flex-col gap-4">
-        {lead}
-        <p className="flex items-center gap-1.5 text-body-sm text-on-surface-muted">
-          <Icon className="shrink-0" decorative name="chart" size="sm" />
-          {NO_DATA}
-        </p>
-      </div>
+      <p className="flex items-center gap-1.5 text-body-sm text-on-surface-muted">
+        <Icon className="shrink-0" decorative name="chart" size="sm" />
+        {NO_DATA}
+      </p>
     )
   }
   const { capturedAt, values } = publication.metrics
-  const charted = metrics.filter((key) => METRICS[key].additive && values[key] !== undefined)
-  const selected = charted.includes(picked) ? picked : charted[0]
-  const cells = (
-    <div
-      aria-label="发布数据"
-      className={cn(
-        'grid gap-1',
-        compact
-          ? '-mx-2 grid-cols-4'
-          : 'grid-cols-2 rounded-lg bg-surface-container-low p-1 @sm:grid-cols-4',
-      )}
-      role="group"
-    >
-      {metrics.map((key) => (
-        <MetricCell
-          compact={compact}
-          key={key}
-          metric={key}
-          onSelect={charted.includes(key) ? () => setPicked(key) : undefined}
-          selected={selected === key}
-          value={values[key]}
-        />
-      ))}
-    </div>
-  )
-  const trend = (
-    <>
-      {selected === undefined ? null : (
-        <PublicationTrend
-          daily={publication.daily}
-          days={days}
-          metric={selected}
-          mode={mode}
-          onModeChange={setMode}
-          range={range}
-        />
-      )}
-      <p className="text-right text-label text-on-surface-muted tabular-nums">
-        更新于 {momentLabel(capturedAt)}
-      </p>
-    </>
-  )
-  if (!compact)
-    return (
-      <div className="@container flex min-w-0 flex-col gap-3">
-        {cells}
-        {trend}
-      </div>
-    )
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {lead}
-      {cells}
-      <div className="flex min-w-0 flex-col gap-3">{trend}</div>
-    </div>
+    <>
+      <div aria-label="发布数据" className="-mx-2 grid grid-cols-4 gap-1" role="group">
+        {ALL_METRICS.map((key) => (
+          <MetricCell
+            key={key}
+            metric={key}
+            onSelect={charted.includes(key) ? () => select(key) : undefined}
+            selected={selected === key}
+            value={values[key]}
+          />
+        ))}
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        {selected === undefined ? null : (
+          <PublicationTrend
+            daily={publication.daily}
+            metric={selected}
+            title={`${METRICS[selected].label}趋势`}
+          />
+        )}
+        <p className="text-right text-label text-on-surface-muted tabular-nums">
+          更新于 {momentLabel(capturedAt)}
+        </p>
+      </div>
+    </>
   )
 }
 
-/** 一项数据：名称和累计值，缺的写「暂无」；能在趋势图里看的可以点。 */
+/** 一项数据：名称和累计值，上万的数写成「1.2万」，悬停看全数，缺的写「暂无」；能在趋势图里看的可以点。 */
 function MetricCell({
-  compact,
   metric,
   onSelect,
   selected,
   value,
 }: {
-  /** 上万的数写成「1.2万」，悬停看全数。 */
-  compact: boolean
   metric: MetricKey
   onSelect: (() => void) | undefined
   selected: boolean
@@ -323,22 +226,17 @@ function MetricCell({
       <span className="text-label text-on-surface-muted">{look.label}</span>
       <span
         className="text-title font-semibold whitespace-nowrap text-on-surface tabular-nums"
-        title={compact && value !== undefined ? look.format(value) : undefined}
+        title={value === undefined ? undefined : exactText(metric, value)}
       >
         {value === undefined ? (
           <span className="text-body font-normal text-on-surface-muted">暂无</span>
-        ) : compact && look.format === countText ? (
-          compactCount(value)
         ) : (
-          look.format(value)
+          compactText(metric, value)
         )}
       </span>
     </>
   )
-  const cell = cn(
-    'flex min-w-0 flex-col items-start gap-0.5 text-left',
-    compact ? 'rounded-sm px-2 py-1.5' : 'rounded-md px-3 py-2',
-  )
+  const cell = 'flex min-w-0 flex-col items-start gap-0.5 rounded-sm px-2 py-1.5 text-left'
   if (onSelect === undefined) return <div className={cell}>{body}</div>
   return (
     <button
@@ -350,56 +248,5 @@ function MetricCell({
     >
       {body}
     </button>
-  )
-}
-
-const MODES = { added: '新增', total: '累计' } satisfies Record<TrendMode, string>
-const isMode = (value: string): value is TrendMode => value in MODES
-
-/** 趋势图：标题行左边写看的是哪一项，右边切换新增或累计（和天数）。 */
-function PublicationTrend({
-  daily,
-  days,
-  metric,
-  mode,
-  onModeChange,
-  range,
-}: {
-  daily: readonly PublicationDaily[]
-  days: number | undefined
-  metric: MetricKey
-  mode: TrendMode
-  onModeChange: (mode: TrendMode) => void
-  range: ReactNode
-}) {
-  const name = METRICS[metric].label
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <p className="mr-auto text-body-sm font-medium text-on-surface">{name}趋势</p>
-        <ChipGroup
-          aria-label="新增或累计"
-          onValueChange={(value) => {
-            if (isMode(value)) onModeChange(value)
-          }}
-          size="compact"
-          type="single"
-          value={mode}
-          variant="segmented"
-        >
-          {Object.entries(MODES).map(([value, label]) => (
-            <FilterChip key={value} value={value} variant="segmented">
-              {label}
-            </FilterChip>
-          ))}
-        </ChipGroup>
-        {range}
-      </div>
-      <TrendChart
-        height={TREND_HEIGHT}
-        label={mode === 'added' ? `每日新增${name}` : `累计${name}`}
-        model={trendModel(daily, metric, { days, mode })}
-      />
-    </div>
   )
 }

@@ -227,7 +227,7 @@ describe('已发布的单', () => {
     return task
   }
 
-  it('描述旁写四项数据里已有的几项；「数据详情」里有帖子链接、下载和更新时间', async () => {
+  it('描述旁写四项数据里已有的几项；「数据详情」里有帖子链接、下载、更新时间和可换指标的趋势', async () => {
     const task = publishedTask([
       {
         capturedAt: '2026-12-16T23:00:00Z',
@@ -255,6 +255,14 @@ describe('已发布的单', () => {
     expect(link).toHaveAttribute('target', '_blank')
     expect(within(post).getByRole('button', { name: `下载 ${FILE_NAME}` })).toBeVisible()
     expect(within(dialog).getByText(`更新于 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
+
+    // 有值的指标可以点，点了换成那一项的趋势；没有值的只写「暂无」
+    expect(within(dialog).getByRole('img', { name: '每日新增播放趋势' })).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: /^点赞/ }))
+    expect(within(dialog).getByRole('img', { name: '每日新增点赞趋势' })).toBeVisible()
+    expect(within(dialog).queryByRole('button', { name: /^分享/ })).toBeNull()
+    // 只有两天数据，切 7 天或 14 天是同一张图，不给切换
+    expect(within(dialog).queryByRole('radio', { name: '7 天' })).toBeNull()
   })
 })
 
