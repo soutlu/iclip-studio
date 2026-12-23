@@ -198,10 +198,9 @@ describe('WholeFilmsRoute', () => {
       '评论86',
       '分享暂无',
       '触达暂无',
-      '互动率10.1%',
-      '总观看时长30.5 小时',
-      '平均观看时长8.8 秒',
+      '总观看时长30.5小时',
     ])
+    expect(panel).toHaveTextContent('互动率10.1%平均观看时长8.8 秒')
     await user.click(btn('在 TikTok 打开', dlg))
     expect(windowOpen).toHaveBeenCalledWith(
       'https://social.example.test/p/1',

@@ -257,12 +257,16 @@ describe('已发布的单', () => {
     expect(within(dialog).getByText(`更新于 ${momentLabel(CAPTURED_AT)}`)).toBeVisible()
 
     // 有值的指标可以点，点了换成那一项的趋势；没有值的只写「暂无」
-    expect(within(dialog).getByRole('img', { name: '每日新增播放趋势' })).toBeVisible()
+    expect(within(dialog).getByRole('img', { name: '累计播放趋势' })).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: /^点赞/ }))
-    expect(within(dialog).getByRole('img', { name: '每日新增点赞趋势' })).toBeVisible()
+    expect(within(dialog).getByRole('img', { name: '累计点赞趋势' })).toBeVisible()
+    expect(within(dialog).getByRole('group', { name: '发布数据' })).toHaveTextContent('分享暂无')
     expect(within(dialog).queryByRole('button', { name: /^分享/ })).toBeNull()
-    // 只有两天数据，切 7 天或 14 天是同一张图，不给切换
-    expect(within(dialog).queryByRole('radio', { name: '7 天' })).toBeNull()
+    // 切到每日新增，大数字换成最新一天的新增
+    expect(within(dialog).getByText('+2')).toBeVisible()
+    await user.click(within(dialog).getByRole('radio', { name: '每日新增' }))
+    expect(within(dialog).getByRole('img', { name: '每日新增点赞趋势' })).toBeVisible()
+    expect(dialog).toHaveTextContent('点赞+212 月 18 日累计 12')
   })
 })
 

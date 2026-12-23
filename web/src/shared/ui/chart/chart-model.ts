@@ -18,11 +18,6 @@ export type ChartPoint = {
   line: number | null
   slow: number | null
   parts: (number | null)[] | null
-  /** 写在柱顶或点上的数值，图的 `labelled` 为真时才画。 */
-  label?: string
-  /** 悬停卡片的标题；不给就只有各行。 */
-  title?: string
-  /** 悬停卡片的各行；为空表示这一格只占位，不画也不能悬停。 */
   rows: TipRow[]
 }
 
@@ -31,8 +26,6 @@ export type ChartModel = {
   /** 按小时分格：刻度间隔取能整除一天的小时数。 */
   hourly: boolean
   points: ChartPoint[]
-  /** 数值直接写在图上，省去纵轴和网格线，只留零线；格子少时用。 */
-  labelled?: boolean
   partColors: string[]
   yTicks: number[]
   axis: (value: number) => string

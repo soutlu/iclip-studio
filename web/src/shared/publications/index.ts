@@ -1,11 +1,11 @@
-export { PublicationCard } from './publication-card'
+export { PublicationData } from './publication-data'
 export {
   PublicationDataLine,
   PublicationLink,
   PublicationPanel,
   PublicationStatusLine,
 } from './publication-details'
-export { compactCount, countText, momentLabel, platformLabel } from './publication-format'
+export { NO_DATA, compactCount, countText, momentLabel, platformLabel } from './publication-format'
 export {
   WITHDRAW_BLOCKED,
   blocksWithdrawal,
