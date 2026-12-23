@@ -13,22 +13,11 @@ const artifact = {
   title: '文件',
   type: 'workspace',
 } as const
-const RECT = {
-  bottom: 700,
-  height: 700,
-  left: 0,
-  right: 900,
-  top: 0,
-  width: 900,
-  x: 0,
-  y: 0,
-} as DOMRect
 const widePanel = () => {
-  const measure = HTMLElement.prototype.getBoundingClientRect
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.querySelector(':scope > section') === null ? measure.call(this) : RECT
+    return this.querySelector(':scope > section') === null ? 0 : 900
   })
 }
 

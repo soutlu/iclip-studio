@@ -385,13 +385,40 @@ test('发布到 TikTok：治理者立即发布已验收的交付视频，行里�
   const data = page.getByRole('dialog', { name: '发布数据' })
   const post = data.getByRole('group', { name: '已发布的帖子' })
   await expect(post).toContainText('iris_1017_')
-  await expect(post).toContainText('已发布')
+  await expect(post).toContainText(/\d{2}\/\d{2} \d{2}:\d{2} 发布/)
   await data.getByRole('button', { name: '关闭' }).click()
   await expect(data).toBeHidden()
   // 收起后，平台还没给播放数时行上照实写明
   await rowOf(page, number).click()
   await expect(panelOf(page)).toBeHidden()
   await expect(cellsOf(page, number)).toContainText('暂无数据')
+})
+
+test('发布数据：点指标换趋势图，图占满卡片宽度', async ({ page }) => {
+  await page.goto('/')
+  await login(page, 'tester')
+  await page.getByRole('button', { name: '需求单', exact: true }).click()
+  await page.getByRole('button', { name: '查看 #10006 的发布数据' }).click()
+  const data = page.getByRole('dialog', { name: '发布数据' })
+  const metrics = data.getByRole('group', { name: '发布数据' })
+  await expect(metrics.getByRole('button', { name: /^播放/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await metrics.getByRole('button', { name: /^点赞/ }).click()
+  const chart = data.getByRole('img', { name: '每日新增点赞趋势' })
+  // 弹窗带缩放动画打开，图不能按动画途中的宽度画
+  await expect
+    .poll(async () => {
+      const [frame, drawn] = await Promise.all([
+        chart.boundingBox(),
+        chart.locator('svg').first().boundingBox(),
+      ])
+      return Math.abs((frame?.width ?? 0) - (drawn?.width ?? -99))
+    })
+    .toBeLessThanOrEqual(1)
+  await data.getByRole('radio', { name: '累计' }).click()
+  await expect(data.getByRole('img', { name: '累计点赞趋势' })).toBeVisible()
 })
 
 test.describe('电脑在洛杉矶', () => {

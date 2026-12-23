@@ -1,5 +1,5 @@
+export { PublicationCard } from './publication-card'
 export {
-  PublicationDataFull,
   PublicationDataLine,
   PublicationLink,
   PublicationPanel,
