@@ -71,7 +71,9 @@ test('长对话首屏只铺最近 20 轮，点「加载更早」接上前面几�
   expect(Math.abs((after?.y ?? 0) - before.y)).toBeLessThan(60)
 })
 
-test('反馈贴图：展开后直接粘贴截图，可放大、移除，只有图片也能提交', async ({ page }) => {
+test('反馈贴图：展开后光标在输入框里，直接粘贴截图，可放大、移除，只有图片也能提交', async ({
+  page,
+}) => {
   await page.goto('/')
   await login(page)
   await page.evaluate((path) => {
@@ -79,20 +81,23 @@ test('反馈贴图：展开后直接粘贴截图，可放大、移除，只有�
     window.dispatchEvent(new PopStateEvent('popstate'))
   }, LONG_CONVERSATION)
 
-  const entry = page.getByRole('button', { name: '反馈', exact: true })
-  await entry.click()
+  await page.getByRole('button', { name: '反馈', exact: true }).click()
   const tray = page.getByRole('group', { name: '反馈' })
+  const comment = tray.getByRole('textbox', { name: '补充说明' })
   const submit = tray.getByRole('button', { name: '一键提交' })
+  await expect(comment).toBeFocused()
   await expect(submit).toBeDisabled()
+  await expect(tray.getByRole('button', { name: '添加图片' })).toBeHidden()
 
-  await pasteInto(entry, await pngTransfer(page, '一行报错.png', { height: 60, width: 800 }))
-  await pasteInto(
-    tray.getByRole('textbox', { name: '补充说明' }),
-    await pngTransfer(page, '整页.png'),
-  )
+  await pasteInto(comment, await pngTransfer(page, '一行报错.png', { height: 60, width: 800 }))
+  const tag = tray.getByRole('button', { name: '提建议' })
+  await tag.click()
+  await tag.click()
+  await pasteInto(tag, await pngTransfer(page, '整页.png'))
+  await expect(comment).toBeFocused()
   await expect(tray.getByRole('listitem')).toHaveCount(2)
   await expect(submit).toBeEnabled()
-  await expect(tray.getByText(/可直接粘贴截图/)).toBeInViewport({ ratio: 1 })
+  await expect(submit).toBeInViewport({ ratio: 1 })
 
   await tray
     .getByLabel('上传图片')

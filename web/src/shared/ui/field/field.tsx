@@ -11,6 +11,8 @@ const FIELD_TEXT = `text-body ${FIELD_COLOR}`
 const NESTED_INPUT_CLASS =
   'h-full min-w-0 flex-1 bg-transparent disabled:cursor-not-allowed disabled:text-disabled-text'
 
+const BARE_INPUT_CLASS = `${NESTED_INPUT_CLASS} ui-focus-no-halo focus-visible:outline-0`
+
 /** `regular` 高 44px；`compact` 高 28px，圆角、内边距、字号与 `Button` 的 `compact` 一致。 */
 type InputSize = 'regular' | 'compact'
 
@@ -41,11 +43,14 @@ type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
   /** 图标与文字之间的内容，如已选中的几个小标签。 */
   leading?: ReactNode
   size?: InputSize
+  /** 去掉自带的底色和聚焦样式，由外面的容器承担；用在输入框和图片、按钮共处一个框的地方。 */
+  bare?: boolean
   trailingAction?: ReactNode
   wrapperClassName?: string
 }
 
 export function Input({
+  bare = false,
   className,
   leading,
   leadingIcon,
@@ -62,7 +67,7 @@ export function Input({
       className={cn(
         text,
         FIELD_COLOR,
-        wrapped ? NESTED_INPUT_CLASS : cn(FIELD_WELL, box),
+        wrapped ? NESTED_INPUT_CLASS : cn(bare ? BARE_INPUT_CLASS : FIELD_WELL, box),
         className,
       )}
       {...props}
