@@ -77,7 +77,7 @@ UploadContentType = Annotated[
 UploadSize = Annotated[
     _PositiveInt,
     Field(
-        description="视频文件的实际大小（字节），从文件读取，不估算。投放平台为 TikTok 的需求单最大 "
+        description="视频文件的实际大小（字节），从文件读取，不估算。最大 512 MB，投放平台为 TikTok 的需求单最大 "
         f"{TIKTOK_MAX_VIDEO_BYTES // (1024 * 1024)} MB。"
     ),
 ]

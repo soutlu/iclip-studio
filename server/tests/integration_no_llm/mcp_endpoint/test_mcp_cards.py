@@ -101,7 +101,7 @@ ANNOTATIONS: Final = {
         "destructiveHint": False,
         "openWorldHint": False,
     },
-    "deliver_video_task": DESTRUCTIVE,
+    "deliver_video_task": {**DESTRUCTIVE, "idempotentHint": True},
     "app_get_video_task_drafts_view": READ_ONLY,
     "app_list_video_tasks_view": READ_ONLY,
     "app_get_video_task_view": READ_ONLY,
