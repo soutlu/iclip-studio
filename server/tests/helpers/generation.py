@@ -628,6 +628,11 @@ class MemoryObjectStore:
             size_bytes=len(content),
             etag=hashlib.md5(content).hexdigest().upper(),
             object_type="Normal",
+            metadata={
+                name: value
+                for name, value in self.metadata.get(found[0], {}).items()
+                if name.startswith("x-oss-meta-")
+            },
         )
 
     async def delete_object(self, object_key: str) -> None:

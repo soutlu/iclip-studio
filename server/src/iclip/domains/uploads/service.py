@@ -23,6 +23,8 @@ from iclip.domains.uploads.repository import UploadRepository
 from iclip.domains.uploads.schemas import UploadSignIn
 from iclip.platform.media.image import read_image_header
 from iclip.platform.object_store.direct_upload import (
+    TASK_HEADER,
+    UPLOADER_HEADER,
     UploadTicket,
     audit_metadata,
     signed_upload_ticket,
@@ -75,7 +77,11 @@ class UploadService:
         self._conversation_writable = conversation_writable
         self._lineage = lineage
 
-    def sign_upload(self, principal: Principal, body: UploadSignIn) -> UploadTicket:
+    def sign_upload(
+        self, principal: Principal, body: UploadSignIn, *, task_id: uuid.UUID | None = None
+    ) -> UploadTicket:
+        """``task_id`` 指定这次上传用于哪张需求单，与上传者一起签进请求头，随对象存进桶。"""
+
         kind, ext, normalized = _accepted_type(body.content_type)
         if kind == "image":
             if body.width is None or body.height is None:
@@ -93,6 +99,7 @@ class UploadService:
             content_type=normalized,
             user_id=principal.user_id,
             api_key_id=principal.api_key_id,
+            task_id=task_id,
         )
 
     async def confirm(
@@ -103,8 +110,11 @@ class UploadService:
         conversation_id: uuid.UUID | None = None,
         width: int | None = None,
         height: int | None = None,
+        task_id: uuid.UUID | None = None,
     ) -> MediaUpload:
         """核对桶里的对象后记进台账；记过的原样交回，不再改它。
+
+        给了 ``task_id`` 时，只接受调用者本人为这张需求单申请的上传，否则 ``ValidationFailed`` 且不记台账。
 
         大小、内容类型与 MD5 取对象存储报的；图片的宽高取调用方报的（签名时报过的那两个数，
         越界 ``ValidationFailed``），别的种类不记宽高。时长不量。
@@ -112,12 +122,21 @@ class UploadService:
 
         recorded = await self._repo.get(upload_id)
         if recorded is not None:
+            if task_id is not None:
+                _require_opened_for(
+                    task_id, principal, by=recorded.owner_user_id, opened_for=recorded.task_id
+                )
             return recorded
         found = await self._objects.find_object(
             prefix=MEDIA_PATHS.upload_prefix(upload_id=upload_id)
         )
         if found is None:
             raise UploadUnfinished("文件尚未上传完成，请上传完成后再确认")
+        opened_for = _metadata_id(found, TASK_HEADER)
+        if task_id is not None:
+            _require_opened_for(
+                task_id, principal, by=_metadata_id(found, UPLOADER_HEADER), opened_for=opened_for
+            )
         kind = _checked_kind(found)
         if kind == "image" and width is not None and height is not None:
             _check_dimensions(width, height)
@@ -147,6 +166,7 @@ class UploadService:
                 height=height,
                 content_md5=content_md5,
                 created_at=datetime.now(UTC),
+                task_id=opened_for,
             )
         )
         # 同一个 uploadId 并发确认时，后到的那次按 MD5 会找到先到那次刚记下的自己，那不是重复的另一份
@@ -272,6 +292,24 @@ class UploadService:
 
 def _owned(upload: MediaUpload, principal: Principal, kind: MediaKind) -> bool:
     return upload.kind == kind and upload.owner_user_id == principal.user_id
+
+
+def _metadata_id(found: StoredObject, header: str) -> uuid.UUID | None:
+    value = found.metadata.get(header)
+    return None if value is None else uuid.UUID(value)
+
+
+def _require_opened_for(
+    task_id: uuid.UUID,
+    principal: Principal,
+    *,
+    by: uuid.UUID | None,
+    opened_for: uuid.UUID | None,
+) -> None:
+    if by != principal.user_id:
+        raise ValidationFailed("这个视频不是当前账号上传的，请用当前账号重新申请上传地址并上传")
+    if opened_for != task_id:
+        raise ValidationFailed("这个视频不是为该需求单上传的，请为该需求单重新申请上传地址并上传")
 
 
 def _checked_kind(found: StoredObject) -> MediaKind:

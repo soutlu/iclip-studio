@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     BigInteger,
@@ -72,6 +72,8 @@ media_uploads_table = Table(
 
 _UPLOADS = media_uploads_table.c
 
+_META_TASK: Final = "task_id"
+
 
 class SqlUploadRepository:
     def __init__(self, engine: AsyncEngine) -> None:
@@ -93,6 +95,7 @@ class SqlUploadRepository:
                 width=upload.width,
                 height=upload.height,
                 content_md5=upload.content_md5,
+                meta={} if upload.task_id is None else {_META_TASK: str(upload.task_id)},
                 created_at=func.now(),
             )
             .on_conflict_do_nothing(index_elements=[_UPLOADS.id])
@@ -179,6 +182,7 @@ def _in_conversation(conversation_id: uuid.UUID, inherited: Inheritance) -> Colu
 
 
 def _upload_from_row(row: RowMapping) -> MediaUpload:
+    task_id = row["meta"].get(_META_TASK)
     return MediaUpload(
         id=row["id"],
         owner_user_id=row["owner_user_id"],
@@ -193,6 +197,7 @@ def _upload_from_row(row: RowMapping) -> MediaUpload:
         height=row["height"],
         content_md5=row["content_md5"],
         created_at=row["created_at"],
+        task_id=None if task_id is None else uuid.UUID(task_id),
     )
 
 

@@ -382,7 +382,7 @@ def build_mcp_server(
     async def create_video_task_upload(
         number: TaskNumber, content_type: UploadContentType, size_bytes: UploadSize
     ) -> Annotated[CallToolResult, UploadOpened]:
-        """制作人交付视频的第一步：为一个本地视频文件申请上传地址。当前账号不是制作人、需求单不在进行中、格式或大小不符合要求时直接报错。取得地址后，用命令行或脚本以 PUT 方法把文件原始内容发送到 url，并带上全部 headers，返回 2xx 后调用 deliver_video_task 完成交付。地址 1 小时内有效且只用于这一个文件，交付多个视频时逐个申请、逐个上传。只上传文件不会改变需求单状态。当前环境读不到本地文件或无法访问该地址时，请用户在网页上交付，不要以 base64 或外部链接代替。"""
+        """制作人交付视频的第一步：为一个本地视频文件申请上传地址。当前账号不是制作人、需求单不在进行中、格式或大小不符合要求时直接报错。取得地址后，用命令行或脚本以 PUT 方法把文件原始内容发送到 url，并带上全部 headers，返回 2xx 后调用 deliver_video_task 完成交付。地址 1 小时内有效，只用于这张需求单的这一个文件，交付多个视频时逐个申请、逐个上传，同一个视频交付到多张需求单时也逐张申请并上传。只上传文件不会改变需求单状态。当前环境读不到本地文件或无法访问该地址时，请用户在网页上交付，不要以 base64 或外部链接代替。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -397,7 +397,7 @@ def build_mcp_server(
     async def deliver_video_task(
         number: TaskNumber, upload_id: UploadId
     ) -> Annotated[CallToolResult, TaskDelivered]:
-        """制作人把已上传的视频交付到需求单，生成新的交付版本，需求单变为待验收，由下单人验收。仅在用户明确要求交付，且需求单编号与视频文件都已确定时调用。每次交付一个视频，待验收期间不能再次交付。同一个 upload_id 重复调用时返回已生成的版本，不会重复交付，结果不明时可直接重试；撤回交付或被退回修改后再次交付，须重新申请地址并上传。"""
+        """制作人把已上传的视频交付到需求单，生成新的交付版本，需求单变为待验收，由下单人验收。仅在用户明确要求交付，且需求单编号与视频文件都已确定时调用。upload_id 须是当前账号为这张需求单申请的。每次交付一个视频，待验收期间不能再次交付。同一个 upload_id 重复调用时返回已生成的版本，不会重复交付，结果不明时可直接重试；撤回交付或被退回修改后再次交付，须重新申请地址并上传。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")

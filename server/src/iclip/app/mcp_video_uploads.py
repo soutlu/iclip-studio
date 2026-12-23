@@ -24,13 +24,15 @@ class McpVideoUploads:
         self._uploads = uploads
 
     def sign(
-        self, principal: Principal, *, content_type: str, size_bytes: int
+        self, principal: Principal, task_id: uuid.UUID, *, content_type: str, size_bytes: int
     ) -> SignedVideoUpload:
         limit = MAX_BYTES["video"]
         if size_bytes > limit:
             raise ValidationFailed(f"交付视频不能超过 {limit // _MIB} MB")
         try:
-            ticket = self._uploads.sign_upload(principal, UploadSignIn(content_type=content_type))
+            ticket = self._uploads.sign_upload(
+                principal, UploadSignIn(content_type=content_type), task_id=task_id
+            )
         except ObjectStoreUnavailable as exc:
             raise Conflict(_UNREACHABLE) from exc
         return SignedVideoUpload(
@@ -40,9 +42,9 @@ class McpVideoUploads:
             expires_at=ticket.expires_at,
         )
 
-    async def confirm(self, principal: Principal, upload_id: uuid.UUID) -> str:
+    async def confirm(self, principal: Principal, task_id: uuid.UUID, upload_id: uuid.UUID) -> str:
         try:
-            upload = await self._uploads.confirm(principal, upload_id)
+            upload = await self._uploads.confirm(principal, upload_id, task_id=task_id)
         except UploadUnfinished as exc:
             raise Conflict("视频还没有上传完成，请先上传到申请的地址再交付") from exc
         except ObjectStoreUnavailable as exc:

@@ -31,13 +31,16 @@ class SignedVideoUpload:
 
 class VideoUploads(Protocol):
     def sign(
-        self, principal: Principal, *, content_type: str, size_bytes: int
+        self, principal: Principal, task_id: uuid.UUID, *, content_type: str, size_bytes: int
     ) -> SignedVideoUpload:
-        """签一个视频直传地址；``size_bytes`` 超出视频上限时 ``ValidationFailed``。"""
+        """为需求单 ``task_id`` 签一个视频直传地址；``size_bytes`` 超出视频上限时 ``ValidationFailed``。"""
         ...
 
-    async def confirm(self, principal: Principal, upload_id: uuid.UUID) -> str:
-        """确认视频已传到对象存储并记进上传台账，返回存下的文件名；可重复调用，还没传完时 ``Conflict``。"""
+    async def confirm(self, principal: Principal, task_id: uuid.UUID, upload_id: uuid.UUID) -> str:
+        """确认视频已传到对象存储并记进上传台账，返回存下的文件名；可重复调用，还没传完时 ``Conflict``。
+
+        不是 ``principal`` 本人为需求单 ``task_id`` 申请的上传时 ``ValidationFailed``，不记台账。
+        """
         ...
 
 
@@ -55,7 +58,7 @@ class TaskVideoDeliveries:
         task = await self._tasks.visible_by_number(principal, number)
         _require_claimed(task)
         require_deliverable(task, principal.user_id, size_bytes=size_bytes)
-        return uploads.sign(principal, content_type=content_type, size_bytes=size_bytes)
+        return uploads.sign(principal, task.id, content_type=content_type, size_bytes=size_bytes)
 
     async def deliver(
         self, principal: Principal, number: int, upload_id: uuid.UUID
@@ -69,7 +72,7 @@ class TaskVideoDeliveries:
                 return task, delivery.version
         _require_claimed(task)
         require_deliverable(task, principal.user_id)
-        file_name = await uploads.confirm(principal, upload_id)
+        file_name = await uploads.confirm(principal, task.id, upload_id)
         delivered = await self._tasks.deliver(
             principal,
             task.id,

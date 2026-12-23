@@ -38,7 +38,7 @@ class MediaUpload:
 
     ``url`` 是这次上传交回的地址；视频按 MD5 去重时是最早那份的地址。``content_type`` 与
     ``size_bytes`` 只有台账建立以前的旧上传为空；``width`` / ``height`` 只有图片记（确认时报的）；
-    ``duration_ms`` 确认上传时不量，为空。
+    ``duration_ms`` 确认上传时不量，为空。``task_id`` 是申请上传地址时指定的需求单，没有指定的为空。
     """
 
     id: uuid.UUID
@@ -54,6 +54,7 @@ class MediaUpload:
     height: int | None
     content_md5: str | None
     created_at: datetime
+    task_id: uuid.UUID | None = None
 
 
 __all__ = [
