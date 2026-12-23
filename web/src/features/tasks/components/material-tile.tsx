@@ -31,7 +31,7 @@ export function MaterialTile({
     >
       {children}
       {remove === undefined ? null : (
-        <div className={cn('absolute top-1.5 right-1.5', REVEAL)}>
+        <div className={cn('task-tile-remove', REVEAL)}>
           <OverlayButton
             icon="close"
             label={remove.label}

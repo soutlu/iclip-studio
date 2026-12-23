@@ -93,7 +93,7 @@
 }
 
 .task-tile {
-  container: task-tile / inline-size;
+  container: task-tile / size;
   flex-shrink: 0;
   height: var(--tile, 120px);
   position: relative;
@@ -132,8 +132,36 @@
   position: absolute;
 }
 
-button.task-tile-face:hover::after {
+button.task-tile-face:hover::after,
+.task-tile-face:has(> .task-tile-open:hover)::after {
   box-shadow: inset 0 0 0 1px var(--color-border-hover);
+}
+
+.task-tile-remove {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+}
+
+/* 矮的格子里骑在角上，不盖住正中的播放和重试 */
+@container task-tile (height < 100px) {
+  .task-tile-remove {
+    right: -6px;
+    top: -6px;
+  }
+}
+
+/* 正中的播放、重试等圆形标记 */
+.task-tile-mark {
+  height: 32px;
+  width: 32px;
+}
+
+@container task-tile (width < 40px) {
+  .task-tile-mark {
+    height: 24px;
+    width: 24px;
+  }
 }
 
 /* 加素材的虚线格；拖着文件指到这一组时变实 */
@@ -177,59 +205,28 @@ button.task-tile-face:hover::after {
   color: var(--color-on-surface);
 }
 
-/* 没有画面的参考视频：格子高时写得下原因和网址，矮时只写状态 */
-.task-tile-link {
-  container: task-tile-link / size;
+/* 没有画面的参考视频：铺满整格的原链接入口，标记与格子下边正中间的平台图标 */
+.task-tile-open {
+  border-radius: inherit;
+  inset: 0;
+  position: absolute;
 }
 
-.task-tile-link-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  height: 100%;
-  padding: 10px;
-  pointer-events: none;
+.task-tile-site {
+  inset: calc(50% + 16px) 0 0;
+  margin: auto;
+  position: absolute;
 }
 
-.task-tile-link-short {
-  display: none;
-}
-
-@container task-tile-link (height < 132px) {
-  .task-tile-link-body {
-    align-items: center;
-    gap: 4px;
-    justify-content: center;
-    padding: 4px;
-    text-align: center;
-  }
-
-  .task-tile-link-body > * {
-    margin: 0;
-  }
-
-  .task-tile-link-long {
-    display: none;
-  }
-
-  .task-tile-link-short {
-    display: block;
+@container task-tile (height < 92px) {
+  .task-tile-site {
+    height: 12px;
+    width: 12px;
   }
 }
 
-/* 再矮时给右上角的移除按钮让位，字小一号、不画转圈；要放重试按钮的不画平台图标 */
-@container task-tile-link (height < 110px) {
-  .task-tile-link-body {
-    font-size: var(--text-caption);
-    justify-content: flex-end;
-    padding: 0 0 10px;
-  }
-
-  .task-tile-link-body > span > svg {
-    display: none;
-  }
-
-  .task-tile-link-body:has(button) > svg {
+@container task-tile (height < 68px) {
+  .task-tile-site {
     display: none;
   }
 }

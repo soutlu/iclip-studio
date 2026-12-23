@@ -90,7 +90,7 @@ test('360 宽时卡片没有横向溢出，名称完整显示', async ({ page })
   expect(await horizontalOverflow(page)).toBe(0)
 })
 
-test('参考视频：已转存的可以播放，正在转存、转存失败与普通链接照实写明，点了由宿主打开原链接', async ({
+test('参考视频：已转存的可以播放，正在转存有标记，转存失败悬停写明原因，点了由宿主打开原链接', async ({
   page,
 }) => {
   const reference = { duration_ms: null, error: null }
@@ -117,11 +117,13 @@ test('参考视频：已转存的可以播放，正在转存、转存失败与�
   )
   const references = card.getByRole('group', { name: '参考视频' })
   await expect(references.getByRole('button', { name: /^播放/ })).toHaveCount(1)
-  await expect(references.getByText('转存中')).toBeVisible()
-  await expect(references.getByText(/^(?:转存失败|视频已删除或设为私密，无法转存)$/)).toHaveCount(2)
+  await expect(references.getByRole('img', { name: '转存中' })).toBeVisible()
 
   await references.getByRole('button', { name: '打开参考视频 2的原链接' }).click()
-  await references.getByRole('button', { name: '打开参考视频 4的原链接' }).click()
+  const failed = references.getByRole('button', { name: '打开参考视频 4的原链接' })
+  await failed.hover()
+  await expect(card.getByRole('tooltip')).toHaveText('视频已删除或设为私密，无法转存')
+  await failed.click()
   await expect
     .poll(async () => (await hostLog(page)).links)
     .toEqual(['https://brief.example.test/brief.pdf', 'https://video.example.test/@shop/video/4'])

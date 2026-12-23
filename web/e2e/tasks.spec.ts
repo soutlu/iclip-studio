@@ -148,7 +148,7 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
     await link.press('Enter')
     await expect(link).toBeHidden()
     const references = panelOf(page).getByRole('group', { name: '参考视频' })
-    await expect(references).toContainText('转存中')
+    await expect(references.getByRole('img', { name: '转存中' })).toBeVisible()
     // 转存几秒后完成，界面按轮询跟上
     await expect(references.getByRole('button', { name: '播放参考视频 1' })).toBeVisible({
       timeout: 15_000,
