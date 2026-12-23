@@ -9,6 +9,7 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from iclip.common.errors import ValidationFailed, validation_error_detail
+from iclip.domains.mcp_endpoint.deliveries import SignedVideoUpload
 from iclip.domains.mcp_endpoint.tool_schemas import (
     BusinessLineLabel,
     ChangesRequested,
@@ -21,10 +22,12 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     DraftUpdated,
     MethodLabel,
     ProductOut,
+    TaskDelivered,
     TaskDetail,
     TaskItem,
     TaskSubmitted,
     TasksWithdrawn,
+    UploadOpened,
 )
 from iclip.domains.tasks.public import (
     BusinessLine,
@@ -209,12 +212,13 @@ def task_submitted(task: Task) -> TaskSubmitted:
 
 
 def task_item(task: Task, names: Mapping[uuid.UUID, str]) -> TaskItem:
-    """一张已提交的单；``names`` 须含它制作人的显示名。"""
+    """一张已提交的单；``names`` 须含下单人与制作人的显示名。"""
 
     return TaskItem(
         **head(task),
         title=task.title,
         style_nos=_style_nos(task),
+        creator=names[task.creator_user_id],
         producer=_producer(task, names),
         delivery_type=delivery_type_label(task),
         deadline=task.deadline,
@@ -274,6 +278,20 @@ def task_detail(task: Task, names: Mapping[uuid.UUID, str]) -> TaskDetail:
         submitted_at=task.submitted_at,
         claimed_at=task.claimed_at,
     )
+
+
+def upload_opened(upload: SignedVideoUpload) -> UploadOpened:
+    return UploadOpened(
+        upload_id=upload.upload_id,
+        method="PUT",
+        url=upload.url,
+        headers=dict(upload.headers),
+        expires_at=upload.expires_at,
+    )
+
+
+def task_delivered(task: Task, version: int) -> TaskDelivered:
+    return TaskDelivered(**head(task), version=version)
 
 
 def delivery_accepted(task: Task) -> DeliveryAccepted:

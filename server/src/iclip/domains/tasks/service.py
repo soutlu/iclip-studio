@@ -352,6 +352,15 @@ def can_resolve(task: Task, user_id: uuid.UUID) -> bool:
     return _plays(task, user_id, "accept") and _plays(task, user_id, "request_changes")
 
 
+def require_deliverable(task: Task, user_id: uuid.UUID, *, size_bytes: int | None = None) -> None:
+    """``user_id`` 此刻不能交付 ``task`` 时抛出原因，判定同 ``TaskService.deliver``；给了视频大小时一并按投放
+    平台的上限核对。"""
+
+    _guard(task, user_id, "deliver")
+    if size_bytes is not None:
+        _require_platform_size(task, size_bytes)
+
+
 def can_take_back(task: Task, user_id: uuid.UUID) -> bool:
     """已提交的 ``task`` 此刻能否由 ``user_id`` 撤回或删除，判定同 ``TaskService.withdraw`` 与 ``delete``。"""
 
@@ -379,6 +388,13 @@ def _guard(
     if rule.statuses is not None and task.status not in rule.statuses:
         raise Conflict(rule.wrong_status)
     return task
+
+
+def _require_platform_size(task: Task, size_bytes: int) -> None:
+    if task.targets_tiktok and size_bytes > TIKTOK_MAX_VIDEO_BYTES:
+        raise ValidationFailed(
+            f"投放平台为 TikTok 的需求单，交付视频不能超过 {TIKTOK_MAX_VIDEO_BYTES // _MIB} MB"
+        )
 
 
 def _pending(task: Task, expected_version: int) -> TaskDelivery:
@@ -707,12 +723,28 @@ class TaskService:
     async def get(self, principal: Principal, task_id: uuid.UUID) -> Task:
         return _guard(await self._repo.get(task_id), principal.user_id, "read")
 
+    async def _by_number(self, number: int) -> Task | None:
+        # 编号存为 bigint，超出范围的值送进查询会让数据库报错。
+        return await self._repo.get_by_number(number) if 0 < number <= _MAX_NUMBER else None
+
+    async def visible_by_number(self, principal: Principal, number: int) -> Task:
+        """按编号取调用者看得到的单；编号不存在或是他人的草稿时 ``NotFound``。"""
+
+        return _guard(await self._by_number(number), principal.user_id, "read")
+
     async def own_by_number(self, principal: Principal, number: int) -> Task:
         """按编号取调用者自己创建的单（含草稿）；编号不存在或单属于他人都抛 ``NotFound``。"""
 
-        # 编号存为 bigint，超出范围的值送进查询会让数据库报错。
-        task = await self._repo.get_by_number(number) if 0 < number <= _MAX_NUMBER else None
+        task = await self._by_number(number)
         if task is None or task.creator_user_id != principal.user_id:
+            raise NotFound(MISSING_TASK)
+        return task
+
+    async def involved_by_number(self, principal: Principal, number: int) -> Task:
+        """按编号取调用者创建（含草稿）或正由调用者制作的单；其余与编号不存在一样抛 ``NotFound``。"""
+
+        task = await self._by_number(number)
+        if task is None or principal.user_id not in (task.creator_user_id, task.producer_user_id):
             raise NotFound(MISSING_TASK)
         return task
 
@@ -1134,10 +1166,7 @@ class TaskService:
         uploaded = (await self._uploads(principal, [video.upload_id])).get(video.upload_id)
         if uploaded is None:
             raise ValidationFailed("视频须为本人上传的视频")
-        if task.targets_tiktok and uploaded.size_bytes > TIKTOK_MAX_VIDEO_BYTES:
-            raise ValidationFailed(
-                f"投放平台为 TikTok 的需求单，交付视频不能超过 {TIKTOK_MAX_VIDEO_BYTES // _MIB} MB"
-            )
+        _require_platform_size(task, uploaded.size_bytes)
         return DeliveryVideo(
             upload_id=video.upload_id,
             url=uploaded.url,

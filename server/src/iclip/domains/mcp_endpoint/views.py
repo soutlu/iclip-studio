@@ -132,7 +132,7 @@ class TaskRowView(TaskItem):
     platform: str | None
     # 最近一次交付的版本号，撤回的也算；没有交付过为 None
     latest_version: int | None
-    # free 此刻能撤回、删除，locked 已经开始制作、不能再撤回；已交付的，或当前账号不能写时为 None
+    # free 此刻能撤回、删除，locked 已经开始制作、不能再撤回；已交付的，或当前账号不是下单人、不能写时为 None
     take_back: Literal["free", "locked"] | None
 
 
@@ -308,7 +308,9 @@ def drafts_view(
 
 
 def _take_back(task: Task, caller: Principal) -> Literal["free", "locked"] | None:
-    if not caller.has("tasks:write") or task.status not in ("submitted", "producing"):
+    if task.creator_user_id != caller.user_id or not caller.has("tasks:write"):
+        return None
+    if task.status not in ("submitted", "producing"):
         return None
     return "free" if can_take_back(task, caller.user_id) else "locked"
 
@@ -323,7 +325,7 @@ def task_list_view(
     next_cursor: str | None,
     generated_at: datetime,
 ) -> TaskListView:
-    """``caller`` 的一页已提交的单；``people`` 须含调用者与各单的制作人。"""
+    """``caller`` 的一页已提交的单；``people`` 须含调用者与各单的下单人、制作人。"""
 
     names = shown_names(people)
     return TaskListView(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime
 from typing import Any, Final
 
@@ -550,7 +551,7 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         viewer_id = await register_and_login(viewer, username="vera", email="vera@example.com")
         await set_roles_in_db(migrated_pg, "vera@example.com", ["viewer"])
         foreign_draft = await task_api.drafted(bob)
-        foreign_delivered = await task_api.delivered(bob, alice, bucket)
+        foreign_delivered = await task_api.delivered(bob, bob, bucket)
         tools = await _tools(client, alice)
 
         for number in (foreign_draft["number"], foreign_delivered["number"], 2**63):
@@ -590,6 +591,11 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
             ("submit_video_task_drafts", {"numbers": [1]}),
             ("accept_video_task", {"number": 1, "expected_version": 1}),
             ("request_video_task_changes", {"number": 1, "expected_version": 1, "feedback": "改"}),
+            (
+                "create_video_task_upload",
+                {"number": 1, "content_type": "video/mp4", "size_bytes": 1},
+            ),
+            ("deliver_video_task", {"number": 1, "upload_id": str(uuid.uuid4())}),
         ):
             assert await reader.error(name, **arguments) == (
                 VIEWER_REFUSED,

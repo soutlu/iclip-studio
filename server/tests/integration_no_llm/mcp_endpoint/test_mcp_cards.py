@@ -53,6 +53,7 @@ SHARED_TOOLS: Final = {
     "accept_video_task",
     "request_video_task_changes",
 }
+MODEL_TOOLS: Final = {"create_video_task_upload", "deliver_video_task"}
 VIEW_TOOLS: Final = {
     "app_get_video_task_drafts_view",
     "app_list_video_tasks_view",
@@ -70,6 +71,8 @@ TITLES: Final = {
     "get_video_task": "查看视频需求单详情与交付视频",
     "accept_video_task": "验收通过视频需求单",
     "request_video_task_changes": "提交视频需求单修改意见",
+    "create_video_task_upload": "申请视频需求单交付视频的上传地址",
+    "deliver_video_task": "交付视频需求单的视频",
 }
 READ_ONLY: Final = {"readOnlyHint": True, "openWorldHint": False}
 DESTRUCTIVE: Final = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False}
@@ -93,6 +96,12 @@ ANNOTATIONS: Final = {
     "get_video_task": READ_ONLY,
     "accept_video_task": DESTRUCTIVE,
     "request_video_task_changes": DESTRUCTIVE,
+    "create_video_task_upload": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "openWorldHint": False,
+    },
+    "deliver_video_task": DESTRUCTIVE,
     "app_get_video_task_drafts_view": READ_ONLY,
     "app_list_video_tasks_view": READ_ONLY,
     "app_get_video_task_view": READ_ONLY,
@@ -163,14 +172,16 @@ async def test_tools_and_card_pages_are_declared_for_the_model_and_the_cards(
         tools = await _tools(client, alice)
 
         listed = {tool["name"]: tool for tool in (await tools.rpc("tools/list"))["result"]["tools"]}
-        assert listed.keys() == CARD_TOOLS.keys() | SHARED_TOOLS | VIEW_TOOLS
-        assert TITLES.keys() == CARD_TOOLS.keys() | SHARED_TOOLS
+        assert listed.keys() == CARD_TOOLS.keys() | SHARED_TOOLS | MODEL_TOOLS | VIEW_TOOLS
+        assert TITLES.keys() == CARD_TOOLS.keys() | SHARED_TOOLS | MODEL_TOOLS
         assert {name: listed[name]["title"] for name in TITLES} == TITLES
         assert {name: tool["annotations"] for name, tool in listed.items()} == ANNOTATIONS
         for name, uri in CARD_TOOLS.items():
             assert listed[name]["_meta"] == {"ui": {"resourceUri": uri, "visibility": ["model"]}}
         for name in SHARED_TOOLS:
             assert listed[name]["_meta"] == {"ui": {"visibility": ["model", "app"]}}, name
+        for name in MODEL_TOOLS:
+            assert listed[name]["_meta"] == {"ui": {"visibility": ["model"]}}, name
         for name in VIEW_TOOLS:
             assert listed[name]["_meta"] == {"ui": {"visibility": ["app"]}}, name
             assert "title" not in listed[name], name
@@ -373,7 +384,8 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
         (draft,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
         delivered = (await task_api.delivered(alice, bob, bucket))["number"]
         foreign_draft = (await task_api.drafted(bob))["number"]
-        foreign_delivered = (await task_api.delivered(bob, alice, bucket))["number"]
+        foreign_delivered = (await task_api.delivered(bob, bob, bucket))["number"]
+        await task_api.producing(bob, alice)
 
         for card, view_tool, arguments in (
             ("get_video_task_drafts", "app_get_video_task_drafts_view", {}),
@@ -383,6 +395,7 @@ async def test_view_tools_give_the_same_views_under_the_same_access_rules(
                 {"numbers": [delivered, draft["number"]]},
             ),
             ("list_video_tasks", "app_list_video_tasks_view", {"status": "delivered", "limit": 5}),
+            ("list_video_tasks", "app_list_video_tasks_view", {"role": "producer"}),
             ("get_video_task", "app_get_video_task_view", {"number": delivered}),
         ):
             _, shown = await tools.card(card, **arguments)

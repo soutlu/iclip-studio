@@ -14,6 +14,7 @@ from iclip.common.colors import color_key
 from iclip.common.errors import ValidationFailed
 from iclip.domains.mcp_endpoint.app_tools import register_app_tools
 from iclip.domains.mcp_endpoint.calls import Caller, answer, success
+from iclip.domains.mcp_endpoint.deliveries import TaskVideoDeliveries, VideoUploads
 from iclip.domains.mcp_endpoint.reads import FoundDrafts, Profiles, TaskReads
 from iclip.domains.mcp_endpoint.resources import (
     DRAFTS_CARD,
@@ -39,16 +40,22 @@ from iclip.domains.mcp_endpoint.tool_schemas import (
     ListLimit,
     LookupStyleNo,
     QueryNumbers,
+    RoleParam,
     SearchTerm,
     StatusParam,
     StyleOut,
     SubmitNumbers,
+    TaskDelivered,
     TaskDetail,
     TaskList,
     TaskNumber,
     TasksDeleted,
     TasksSubmitted,
     TasksWithdrawn,
+    UploadContentType,
+    UploadId,
+    UploadOpened,
+    UploadSize,
     WithdrawNumbers,
 )
 from iclip.domains.mcp_endpoint.tool_views import (
@@ -61,11 +68,13 @@ from iclip.domains.mcp_endpoint.tool_views import (
     draft_fields,
     draft_out,
     draft_updated,
+    task_delivered,
     task_detail,
     task_item,
     task_submitted,
     tasks_withdrawn,
     to_draft,
+    upload_opened,
 )
 from iclip.domains.mcp_endpoint.views import style_view
 from iclip.domains.tasks.public import (
@@ -77,21 +86,26 @@ from iclip.domains.tasks.public import (
 
 _NAME: Final = "video-tasks"
 _TITLE: Final = "视频需求单"
-_DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。用于视频提需、商品款号及颜色查询、需求草稿管理、正式提交、制作进度查询、交付视频查看、验收通过及反馈修改意见。"
-_INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求。不直接生成视频，也不处理飞书待办。
+_DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。用于视频提需、商品款号及颜色查询、需求草稿管理、正式提交、制作进度查询、制作人交付视频、交付视频查看、验收通过及反馈修改意见。"
+_INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求；制作人也可用它查看认领的需求单并交付做好的视频。不直接生成视频，也不处理飞书待办。
 2. 颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
 3. 收齐商品款号与颜色、业务线、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
 4. 用户核对草稿并明确确认后才能正式提交。撤回或删除需求单须有用户明确的意图，已开始制作的不能撤回或删除。创建或提交结果不明时先查询，不重复操作。
 5. 验收和反馈修改意见须针对用户实际查看并确认的交付版本。版本更新时重新展示并等待确认。
-6. 默认简要说明操作结果、需求单编号、商品款号、当前状态及待确认事项。用户主动要求时再展示完整详情。"""
+6. 交付视频须由用户明确要求，且需求单编号与视频文件都已确定。批量交付时先列出每个视频对应的需求单编号，用户核对后逐张上传并交付，某一张失败不影响其余，最后汇总结果。认领需求单与撤回交付在网页上操作。
+7. 默认简要说明操作结果、需求单编号、商品款号、当前状态及待确认事项。用户主动要求时再展示完整详情。"""
 
 # 出卡工具只给模型调用，卡片刷新走对应的视图工具；Agent 与卡片共用的工具两边都可调用。
 _CARD_VISIBILITY: Final = ("model",)
 _SHARED: Final[dict[str, Any]] = {"ui": {"visibility": ["model", "app"]}}
+_MODEL_ONLY: Final[dict[str, Any]] = {"ui": {"visibility": ["model"]}}
 
 _READ_ONLY: Final = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 _DESTRUCTIVE: Final = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
+_OPEN_UPLOAD: Final = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
 )
 # 起草与改草稿收参考链接，其中平台视频会经外部服务转存，所以声明会与外部交互
 _CREATE_DRAFT: Final = ToolAnnotations(
@@ -109,13 +123,16 @@ def build_mcp_server(
     tasks: TaskService,
     principal_of: PrincipalOf,
     profiles: Profiles,
+    uploads: VideoUploads | None,
     ui_dir: Path,
     media_origins: Sequence[str],
 ) -> MCPServer:
-    """``ui_dir`` 是卡片页面所在的绝对路径；``media_origins`` 是卡片可加载图片与视频的源。"""
+    """``uploads`` 为空表示不能交付视频；``ui_dir`` 是卡片页面所在的绝对路径；``media_origins`` 是卡片可加载
+    图片与视频的源。"""
 
     caller = Caller(principal_of)
     reads = TaskReads(tasks, profiles)
+    deliveries = TaskVideoDeliveries(tasks, uploads)
     # 库在构造 MCPServer 时收下扩展里的工具与资源，所以出卡工具与卡片页面要先登记到 apps 上
     apps = Apps()
     add_card_pages(apps, ui_dir, media_origins)
@@ -183,16 +200,17 @@ def build_mcp_server(
         annotations=_READ_ONLY,
     )
     async def list_video_tasks(
+        role: RoleParam = "creator",
         status: StatusParam = "all",
         query: SearchTerm = None,
         cursor: Cursor = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskList]:
-        """查询当前账号已提交的视频需求单、制作进度、交付状态及待验收任务。返回需求单编号、标题、全部商品款号、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态（status）、款号/CT/人名/编号（query）筛选和分页查询；交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
+        """查询当前账号提交的或认领制作的视频需求单、制作进度、交付状态及待验收任务。默认查询提交的需求单，查询认领制作的需求单时 role 传 producer。返回需求单编号、标题、全部商品款号、下单人、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态（status）、款号/CT/人名/编号（query）筛选和分页查询；交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
-            listing = await reads.listing(principal, status, query, cursor, limit)
+            listing = await reads.listing(principal, role, status, query, cursor, limit)
             return success(
                 TaskList(
                     account=listing.names[principal.user_id],
@@ -211,7 +229,7 @@ def build_mcp_server(
         annotations=_READ_ONLY,
     )
     async def get_video_task(number: TaskNumber) -> Annotated[CallToolResult, TaskDetail]:
-        """按编号查看当前账号已提交的视频需求单详情，包括商品信息、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付可能包含上传的视频、外部交付链接或两者兼有。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
+        """按编号查看当前账号提交的或认领制作的视频需求单详情，包括商品信息、下单人、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付可能包含上传的视频、外部交付链接或两者兼有。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -355,6 +373,36 @@ def build_mcp_server(
                 principal, task.id, feedback, expected_version=expected_version
             )
             return success(changes_requested(reopened))
+
+        return await answer(run())
+
+    @server.tool(
+        title="申请视频需求单交付视频的上传地址", meta=_MODEL_ONLY, annotations=_OPEN_UPLOAD
+    )
+    async def create_video_task_upload(
+        number: TaskNumber, content_type: UploadContentType, size_bytes: UploadSize
+    ) -> Annotated[CallToolResult, UploadOpened]:
+        """制作人交付视频的第一步：为一个本地视频文件申请上传地址。当前账号不是制作人、需求单不在进行中、格式或大小不符合要求时直接报错。取得地址后，用命令行或脚本以 PUT 方法把文件原始内容发送到 url，并带上全部 headers，返回 2xx 后调用 deliver_video_task 完成交付。地址 1 小时内有效且只用于这一个文件，交付多个视频时逐个申请、逐个上传。只上传文件不会改变需求单状态。当前环境读不到本地文件或无法访问该地址时，请用户在网页上交付，不要以 base64 或外部链接代替。"""
+
+        async def run() -> CallToolResult:
+            principal = await caller("tasks:write")
+            opened = await deliveries.open_upload(
+                principal, number, content_type=content_type, size_bytes=size_bytes
+            )
+            return success(upload_opened(opened))
+
+        return await answer(run())
+
+    @server.tool(title="交付视频需求单的视频", meta=_MODEL_ONLY, annotations=_DESTRUCTIVE)
+    async def deliver_video_task(
+        number: TaskNumber, upload_id: UploadId
+    ) -> Annotated[CallToolResult, TaskDelivered]:
+        """制作人把已上传的视频交付到需求单，生成新的交付版本，需求单变为待验收，由下单人验收。仅在用户明确要求交付，且需求单编号与视频文件都已确定时调用。每次交付一个视频，待验收期间不能再次交付。同一个 upload_id 重复调用时返回已生成的版本，不会重复交付，结果不明时可直接重试；撤回交付或被退回修改后再次交付，须重新申请地址并上传。"""
+
+        async def run() -> CallToolResult:
+            principal = await caller("tasks:write")
+            task, version = await deliveries.deliver(principal, number, upload_id)
+            return success(task_delivered(task, version))
 
         return await answer(run())
 

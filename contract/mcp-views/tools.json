@@ -1186,6 +1186,16 @@
           "description": "按商品款号、CT 编码、人名或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号、CT 编码与人名为不区分大小写的包含匹配，人名匹配下单人、制作人与交付人；需求单编号为不带 # 的精确匹配。勿传入交付类型、状态或需求描述。",
           "title": "Query"
         },
+        "role": {
+          "default": "creator",
+          "description": "当前账号在需求单中的身份：creator 查询提交的需求单，producer 查询认领制作的需求单。待认领的需求单没有制作人，查询 producer 时不会包含。",
+          "enum": [
+            "creator",
+            "producer"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
         "status": {
           "default": "all",
           "description": "按主状态筛选：all 全部，submitted 待认领，producing 进行中（含已认领、制作中、待修改、待重交），delivered 待验收，accepted 已验收（含已发布）。",
@@ -1238,6 +1248,11 @@
                 }
               ],
               "title": "Cover Url"
+            },
+            "creator": {
+              "description": "下单人的显示名。",
+              "title": "Creator",
+              "type": "string"
             },
             "deadline": {
               "anyOf": [
@@ -1396,6 +1411,7 @@
             "number",
             "title",
             "style_nos",
+            "creator",
             "producer",
             "delivery_type",
             "status",

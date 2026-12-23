@@ -123,6 +123,25 @@ test('带搜索词出卡：标题里写出完整的搜索词；翻页、换筛�
   ])
 })
 
+test('按制作人身份出卡：标题写「我认领的需求」，翻页、换筛选都带着同一个身份', async ({ page }) => {
+  const card = await openList(page, {
+    input: { limit: 3, role: 'producer', status: 'all' },
+    respond: pagedRespond,
+    tasks: PAGES[0] ?? [],
+    ...positionOf(0),
+  })
+  await expect(card.getByRole('heading', { level: 1 })).toHaveText('我认领的需求')
+
+  await card.getByRole('button', { name: '下一页' }).click()
+  await expect(pager(card)).toContainText('4–6')
+  await filterOf(card, '进行中').click()
+  await expect(filterOf(card, '进行中')).toBeChecked()
+  expect((await callsOf(page)).map((call) => call.arguments)).toEqual([
+    { cursor: 'c2', limit: 3, role: 'producer', status: 'all' },
+    { limit: 3, role: 'producer', status: 'producing' },
+  ])
+})
+
 test('点「清空搜索」按当前筛选、从第一页重新读取，不带搜索词；读取失败时搜索词保留，成功后标题回到「我的需求」', async ({
   page,
 }) => {

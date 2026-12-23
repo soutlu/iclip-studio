@@ -13,6 +13,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp
 
 from iclip.domains.mcp_endpoint.api import CONSENT_REQUESTS_PREFIX, create_consent_router
+from iclip.domains.mcp_endpoint.deliveries import VideoUploads
 from iclip.domains.mcp_endpoint.reads import Profiles
 from iclip.domains.mcp_endpoint.repository import McpOAuthStore
 from iclip.domains.mcp_endpoint.resources import UI_DIR, missing_card_pages
@@ -48,9 +49,11 @@ def build_mcp_endpoint_module(
     profiles: Profiles,
     site_origin: str,
     media_origins: Sequence[str],
+    uploads: VideoUploads | None,
     ui_dir: Path = UI_DIR,
 ) -> McpEndpointModule:
-    """``media_origins`` 是卡片里图片与视频所在的源；``ui_dir`` 是卡片页面所在的绝对路径。
+    """``media_origins`` 是卡片里图片与视频所在的源；``uploads`` 为空表示没有配置对象存储，不能交付视频；
+    ``ui_dir`` 是卡片页面所在的绝对路径。
 
     卡片页面缺失时只记告警，服务照常启动，这时对应的卡片无法显示。
     """
@@ -83,6 +86,7 @@ def build_mcp_endpoint_module(
         tasks=tasks,
         principal_of=principal_of,
         profiles=profiles,
+        uploads=uploads,
         ui_dir=ui_dir,
         media_origins=media_origins,
     )

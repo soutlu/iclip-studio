@@ -40,6 +40,7 @@ const FILTER_LABELS = {
 } satisfies Record<StatusFilter, string>
 
 const listInput = z.object({
+  role: z.enum(['creator', 'producer']).optional(),
   status: z.enum(STATUS_FILTERS).optional(),
   query: z.string().nullable().optional(),
   cursor: z.string().nullable().optional(),
@@ -49,23 +50,27 @@ const listInput = z.object({
 /** 查询条件：筛选与搜索词；搜索词去掉首尾空白，为 null 不搜索。 */
 type Conditions = { status: StatusFilter; query: string | null }
 
-/** 出卡调用的查询条件、游标与每页条数；没有或对不上时按全部、不搜索、第一页。 */
+/** 出卡那次调用定下、卡片上不能改的两项：当前账号的身份与每页条数；没给就用视图工具的默认值。 */
+type Fixed = Pick<z.infer<typeof listInput>, 'limit' | 'role'>
+
+/** 出卡调用的查询条件、游标与固定的两项；没有或对不上时按全部、不搜索、第一页。 */
 const inputOf = (input: ToolArgs | undefined) => {
   const parsed = listInput.safeParse(input ?? {})
-  const { cursor = null, limit, query, status = 'all' } = parsed.success ? parsed.data : {}
+  const { cursor = null, limit, query, role, status = 'all' } = parsed.success ? parsed.data : {}
   // 同后端：全是空白等于不搜索
   const term = query?.trim() ?? ''
   const conditions: Conditions = { query: term === '' ? null : term, status }
-  return { conditions, cursor, limit }
+  const fixed: Fixed = { limit, role }
+  return { conditions, cursor, fixed }
 }
 
-/** 查一页的参数：每页条数沿用出卡那次调用的，没给就用视图工具的默认值。 */
 const listArgs = (
   { query, status }: Conditions,
   cursor: string | null,
-  limit: number | undefined,
+  { limit, role }: Fixed,
 ) => ({
   status,
+  ...(role === undefined ? {} : { role }),
   ...(query === null ? {} : { query }),
   ...(cursor === null ? {} : { cursor }),
   ...(limit === undefined ? {} : { limit }),
@@ -75,8 +80,8 @@ const SOURCE: CardSource<TaskListView> = {
   name: 'video-tasks-task-list',
   schema: taskListViewSchema,
   viewArgs: (_structured, input) => {
-    const { conditions, cursor, limit } = inputOf(input)
-    return listArgs(conditions, cursor, limit)
+    const { conditions, cursor, fixed } = inputOf(input)
+    return listArgs(conditions, cursor, fixed)
   },
   viewTool: 'app_list_video_tasks_view',
 }
@@ -90,24 +95,27 @@ type Page = ShownPage<Conditions, TaskListView>
  */
 export function TaskListCard() {
   const card = useCard(SOURCE)
-  const { conditions, cursor, limit } = inputOf(card.input)
+  const { conditions, cursor, fixed } = inputOf(card.input)
+  const title = fixed.role === 'producer' ? '我认领的需求' : '我的需求'
   return (
-    <CardShell card={card} title="我的需求">
-      {(view) => <TaskListBoard initial={{ cursor, query: conditions, view }} limit={limit} />}
+    <CardShell card={card} title={title}>
+      {(view) => (
+        <TaskListBoard fixed={fixed} initial={{ cursor, query: conditions, view }} title={title} />
+      )}
     </CardShell>
   )
 }
 
 type Expanded = { number: number; detail: RowDetail }
 
-function TaskListBoard({ initial, limit }: { initial: Page; limit: number | undefined }) {
+function TaskListBoard({ fixed, initial, title }: { fixed: Fixed; initial: Page; title: string }) {
   const { app } = useCardRuntime()
   const { load, loading, page, reload } = usePagedView({
     fetchPage: (conditions: Conditions, cursor: string | null) =>
       callCardTool(
         app,
         'app_list_video_tasks_view',
-        listArgs(conditions, cursor, limit),
+        listArgs(conditions, cursor, fixed),
         taskListViewSchema,
       ),
     initial,
@@ -221,7 +229,7 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
 
   const only = offset === 0 && next === null
   return (
-    <CardSurface label="我的需求">
+    <CardSurface label={title}>
       <CardHeader
         count={only && tasks.length > 0 ? `${tasks.length} 条` : undefined}
         meta={
@@ -240,10 +248,10 @@ function TaskListBoard({ initial, limit }: { initial: Page; limit: number | unde
         }
         title={
           query === null ? (
-            '我的需求'
+            title
           ) : (
             <>
-              <span className="shrink-0 whitespace-nowrap">我的需求</span>
+              <span className="shrink-0 whitespace-nowrap">{title}</span>
               <span aria-hidden className="font-normal text-on-surface-faint">
                 /
               </span>

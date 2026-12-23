@@ -37,6 +37,7 @@ from iclip.app.image_generations import GenerationsAdapter
 from iclip.app.library_tagging import LibrarySourceText, build_library_tagger
 from iclip.app.logging import configure_logging
 from iclip.app.mcp_dispatch import McpEndpointDispatch
+from iclip.app.mcp_video_uploads import McpVideoUploads
 from iclip.app.preview_host import PreviewHostSplit
 from iclip.app.prompt_attachments import PromptAttachmentImporter
 from iclip.app.publication_videos import PublicationVideoFiles
@@ -871,6 +872,7 @@ def build_app(
             profiles=identity.users.profiles,
             site_origin=_origin(settings.sso.redirect_url),
             media_origins=tuple(dict.fromkeys(media_origins)),
+            uploads=None if uploads is None else McpVideoUploads(uploads.service),
             ui_dir=mcp_ui_dir,
         )
     else:
