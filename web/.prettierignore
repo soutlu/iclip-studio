@@ -6,8 +6,6 @@ pnpm-lock.yaml
 eslint-suppressions.json
 src/routeTree.gen.ts
 docs/
-# 设计导出的 Lottie 动画数据，保持导出原样。
-src/shared/ui/clapper-mascot/clapper-thinking.json
 # pnpm hf:registry 组装的 HyperFrames 组件库，不入库。
 public/hyperframes/
 # 外部合同与照抄的上游源码保持原文，见目录内文件头说明。

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Icon } from '@/shared/icons'
+import { PlayMark } from '@/shared/ui/play-mark'
 import type { MediaRatios } from '../media-ratios'
 import { momentShortLabel } from '../task-dates'
 import { useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
 import { DeliveryHeading, DeliveryVersions } from './delivery-versions'
 import { AddTileFace } from './material-tile'
-import { PlayMark } from './play-mark'
 import { DeliveryDownload, DeliveryPlayer } from './task-delivery-videos'
 import type { DeliveryStage, DeliveryView } from './use-delivery-stage'
 

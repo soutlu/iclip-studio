@@ -1,0 +1,26 @@
+/* 场记板的上板，绕左端的铰链转：多数时间张开停着，合上、停一下，再慢慢张开。 */
+.working-clapper-arm {
+  transform: rotate(-14deg);
+  transform-origin: 3px 10.6px;
+  animation: working-clapper 2.8s infinite;
+}
+
+.working-clapper-arm[data-still] {
+  animation: none;
+}
+
+@keyframes working-clapper {
+  0%,
+  44% {
+    transform: rotate(-14deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.4);
+  }
+  55%,
+  72% {
+    transform: rotate(0deg);
+    animation-timing-function: cubic-bezier(0.35, 0, 0.2, 1);
+  }
+  100% {
+    transform: rotate(-14deg);
+  }
+}

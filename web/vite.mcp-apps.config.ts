@@ -17,35 +17,26 @@ const WEB_ROOT = import.meta.dirname
 const SRC_ROOT = path.resolve(WEB_ROOT, 'src')
 const CARD_ROOT = path.resolve(WEB_ROOT, 'mcp-apps')
 
-const CARD_SUBSTITUTES = new Map([
-  [
-    path.resolve(SRC_ROOT, 'shared/ui/media-buffering/media-buffering.tsx'),
-    path.resolve(SRC_ROOT, 'mcp-apps/shared/media-buffering.tsx'),
-  ],
-])
 const CARD_EMPTY_TABLES = new Map([
   [path.resolve(SRC_ROOT, 'shared/icons/final-cut-glyphs.tsx'), 'FINAL_CUT_GLYPHS'],
   [path.resolve(SRC_ROOT, 'shared/icons/resource-glyphs.tsx'), 'RESOURCE_GLYPHS'],
 ])
 const EMPTY_TABLE_PREFIX = '\0mcp-card-empty-table:'
 
-// 卡片不用的模块换成替身：单文件构建会把按需加载的模块一并内联，只要在依赖图里就会进包
-const cardSubstitutes: Plugin = {
+// 卡片不用的图标表换成空表：只要在依赖图里就会整张进包
+const cardEmptyTables: Plugin = {
   enforce: 'pre',
   load(id) {
     if (!id.startsWith(EMPTY_TABLE_PREFIX)) return null
     return `export const ${id.slice(EMPTY_TABLE_PREFIX.length)} = {}`
   },
-  name: 'mcp-card-substitutes',
+  name: 'mcp-card-empty-tables',
   async resolveId(source, importer, options) {
     if (importer === undefined || source.startsWith('\0')) return null
     const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
     if (resolved === null) return null
-    const substitute = CARD_SUBSTITUTES.get(resolved.id)
-    if (substitute !== undefined) return substitute
     const table = CARD_EMPTY_TABLES.get(resolved.id)
-    if (table !== undefined) return EMPTY_TABLE_PREFIX + table
-    return resolved
+    return table === undefined ? resolved : EMPTY_TABLE_PREFIX + table
   },
 }
 
@@ -96,7 +87,7 @@ export default defineConfig(({ command, mode }) => {
     },
     cacheDir: path.resolve(WEB_ROOT, 'node_modules/.vite/mcp-apps'),
     css: { postcss: { plugins: [dropFontFaces] } },
-    plugins: [checkCard, cardSubstitutes, react(), tailwindcss(), viteSingleFile()],
+    plugins: [checkCard, cardEmptyTables, react(), tailwindcss(), viteSingleFile()],
     publicDir: false,
     resolve: { alias: { '@': SRC_ROOT } },
     // 根目录只含卡片入口页，Tailwind 的自动扫描不会扫到整个应用；要扫的目录由卡片样式里的 @source 指定

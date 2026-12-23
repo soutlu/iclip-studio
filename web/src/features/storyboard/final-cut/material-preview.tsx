@@ -170,6 +170,7 @@ export function MaterialPreview({
             } as CSSProperties
           }
         />
+        {waiting ? <MediaBuffering /> : null}
       </div>
       <div className="wf-source-pill">
         <i aria-hidden="true" className="wf-source-pill-dot" />
@@ -190,7 +191,6 @@ export function MaterialPreview({
           </TooltipContent>
         </TooltipRoot>
       </div>
-      {waiting ? <MediaBuffering /> : null}
     </div>
   )
 }

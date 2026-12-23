@@ -5,7 +5,6 @@
     "src/testing/design-gallery/entry.tsx",
     "src/features/storyboard/final-cut/preview-page-entry.ts",
     "src/mcp-apps/*/main.tsx",
-    "src/mcp-apps/shared/media-buffering.tsx",
     "src/testing/mcp-host/host.ts",
     "scripts/*.mjs"
   ],
