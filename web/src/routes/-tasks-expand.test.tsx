@@ -192,6 +192,17 @@ describe('需求单在列表里展开', () => {
   it('Esc 先关弹窗与菜单，都没开着时收起这一行，焦点回到行上', async () => {
     const { b } = seed()
     b.products = [mockTaskProduct('SBLS2407M', 'Tan', ['https://example.com/a.jpg'])]
+    // 待修改且有本人的对话时，「开始创作」先开菜单
+    b.startedAt = at(5)
+    b.deliveries = [
+      mockDelivery({
+        feedback: '换背景',
+        outcome: 'changes_requested',
+        resolvedAt: at(6),
+        resolvedBy: mockTaskUser(mockGovernor),
+      }),
+    ]
+    addMockConversation('乐福鞋创作', undefined, mockAuthUser.id).taskId = b.id
     const { router, user } = await renderAt(`/tasks?task=${b.id}`)
     const opened = await findPanel()
     await user.click(within(opened).getByRole('button', { name: '查看第 1 款商品的产品图 1' }))
@@ -200,14 +211,13 @@ describe('需求单在列表里展开', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(router.state.location.search).toEqual({ task: b.id })
 
-    await user.click(within(opened).getByRole('button', { name: '更多操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '放弃认领' }))
+    await user.click(within(opened).getByRole('button', { name: '放弃认领' }))
     await screen.findByRole('dialog', { name: '放弃认领？' })
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(router.state.location.search).toEqual({ task: b.id })
 
-    await user.click(within(opened).getByRole('button', { name: '更多操作' }))
+    await user.click(within(opened).getByRole('button', { name: '开始创作' }))
     await screen.findByRole('menu')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
@@ -233,6 +243,5 @@ describe('需求单在列表里展开', () => {
     await router.navigate({ search: { task: a.id }, to: '/tasks' })
     await waitFor(() => expect(panel()).toHaveTextContent(/提交.*小王/))
     expect(within(panel()).queryByRole('button', { name: '关联对话' })).toBeNull()
-    expect(within(panel()).getByRole('button', { name: '处理记录' })).toBeVisible()
   })
 })

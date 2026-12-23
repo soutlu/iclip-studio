@@ -20,7 +20,6 @@ import { DEFAULT_TASK_LIST } from '../tasks.api'
 import { TasksRoute } from './tasks-route'
 
 type Sent = { method: string; path: string; body: Promise<unknown> }
-type User = ReturnType<typeof userEvent.setup>
 
 const me = () => mockTaskUser(mockAuthUser)
 const governor = () => mockTaskUser(mockGovernor)
@@ -106,26 +105,15 @@ const steps = () => within(panel()).getByRole('list', { name: '进度' })
 const button = (name: string) => within(panel()).getByRole('button', { name })
 const picker = () => within(panel()).getByLabelText('上传交付视频', { selector: 'input' })
 
-// 底部栏左侧的入口，不算动作
-const LINKS = ['', '关联对话', '处理记录']
-
-/** 面板里能做的动作：底部栏右侧的按钮加「⋯」菜单里的动作；菜单里没有动作时没有「⋯」。 */
-const panelActions = async (user: User) => {
-  const footer = within(panel()).getByRole('group', { name: '需求单操作' })
-  const buttons = within(footer)
+/** 底部栏里能做的动作，不算「关联对话」这个入口；一样都没有时没有底部栏。 */
+const panelActions = () => {
+  const footer = within(panel()).queryByRole('group', { name: '需求单操作' })
+  if (footer === null) return []
+  return within(footer)
     .getAllByRole('button')
     .map((each) => each.textContent)
-    .filter((name) => !LINKS.includes(name))
-  const more = within(footer).queryByRole('button', { name: '更多操作' })
-  if (more === null) return buttons.sort()
-  await user.click(more)
-  const menu = await screen.findByRole('menu')
-  const items = within(menu)
-    .getAllByRole('menuitem')
-    .map((each) => each.textContent)
-  await user.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-  return [...buttons, ...items].sort()
+    .filter((name) => name !== '关联对话')
+    .sort()
 }
 
 /** 待验收：V1 有修改意见，V2 还没有结论。 */
@@ -227,8 +215,8 @@ const MATRIX: Row[] = [
 describe('面板的动作', () => {
   // 测试用户默认是制作人、治理者是下单人，各行只改不同的地方
   it.each(MATRIX)('%s', async (_, overrides, shown) => {
-    const { user } = await openPanel(addMockTask('动作需求单', overrides()))
-    expect(await panelActions(user)).toEqual([...shown].sort())
+    await openPanel(addMockTask('动作需求单', overrides()))
+    expect(panelActions()).toEqual([...shown].sort())
   })
 
   it.each([
@@ -240,10 +228,10 @@ describe('面板的动作', () => {
       ...overrides,
       products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
     })
-    const { user } = await openPanel(task, {
+    await openPanel(task, {
       permissions: [PERMISSION.agentRead, PERMISSION.agentRun, PERMISSION.tasksRead],
     })
-    expect(await panelActions(user)).toEqual(shown)
+    expect(panelActions()).toEqual(shown)
     expectMaterialEditing(false)
   })
 
@@ -362,7 +350,7 @@ describe('面板里跑动作', () => {
     await waitFor(() => expect(row(task)).toHaveAccessibleName(/草稿$/))
     expect(writesOf(sent)).toEqual(['POST /api/tasks/withdraw'])
     expect(steps()).not.toHaveTextContent(governor().name)
-    expect(await panelActions(user)).toEqual(['删除', '编辑'].sort())
+    expect(panelActions()).toEqual(['删除', '编辑'].sort())
   })
 
   it('撤回交付：经确认弹窗后发出请求，这一版留着', async () => {
@@ -386,7 +374,7 @@ describe('面板里跑动作', () => {
     await user.click(within(again).getByRole('button', { name: '确认撤回' }))
     await waitFor(() => expect(row(task)).toHaveAccessibleName(/待重交$/))
     expect(writesOf(sent)).toEqual([`POST /api/tasks/${task.id}/withdraw-delivery`])
-    expect(await panelActions(user)).toEqual(['放弃认领', '开始创作', '上传第 3 版'].sort())
+    expect(panelActions()).toEqual(['放弃认领', '开始创作', '上传第 3 版'].sort())
     expect(within(panel()).getByRole('radio', { name: '第 2 版' })).toBeChecked()
   })
 
@@ -418,8 +406,7 @@ describe('面板里跑动作', () => {
     })
     const sent = recordWrites()
     const { user } = await openPanel(task)
-    await user.click(button('更多操作'))
-    await user.click(await screen.findByRole('menuitem', { name: '复制为新单' }))
+    await user.click(button('复制为新单'))
     const dialog = await screen.findByRole('dialog', { name: '新建需求' })
     expect(within(dialog).getByRole('button', { name: /^SBLS2407M/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue(

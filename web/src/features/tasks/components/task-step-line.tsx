@@ -2,7 +2,7 @@ import { cn } from '@/shared/lib/utils'
 import { momentShortLabel } from '../task-dates'
 import type { TaskStep } from '../task-steps'
 
-/** 横着的时间轴：每一步写名称、日期与时刻、是谁；窄时只写到日期。 */
+/** 横着的时间轴：每一步写名称、日期与时刻、是谁；窄时时刻换到日期下面。 */
 export function TaskStepLine({ steps }: { steps: readonly TaskStep[] }) {
   return (
     <ol

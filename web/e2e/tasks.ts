@@ -34,6 +34,10 @@ export const deliveryOf = (page: Page) => panelOf(page).getByRole('region', { na
 export const feedbackOf = (page: Page, version: number) =>
   panelOf(page).getByRole('note', { name: `第 ${version} 版的修改意见` })
 
+/** 返工过的单列出的各版，新的在前；没返工过时没有。 */
+export const historyOf = (page: Page) =>
+  panelOf(page).getByRole('list', { name: '各版交付' }).getByRole('listitem')
+
 /** 制作人在展开的面板里上传一个视频，交付为第 `version` 版。 */
 export const deliverVideo = async (page: Page, version: number) => {
   const chooser = page.waitForEvent('filechooser')

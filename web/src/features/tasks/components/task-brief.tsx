@@ -1,7 +1,8 @@
 import { PublicationDataLine, PublicationStatusLine, type Publication } from '@/shared/publications'
 import { DELIVERY_TYPE_LABELS, PRODUCTION_METHOD_LABELS, TASK_COUNTRIES } from '../task-labels'
 import type { Task } from '../tasks.api'
-import { TaskDescription, TaskFeedbacks } from './task-brief-parts'
+import { TaskDescription } from './task-brief-parts'
+import { TaskVersionHistory } from './task-version-history'
 
 type TaskBriefProps = {
   task: Task
@@ -11,7 +12,7 @@ type TaskBriefProps = {
   compact: boolean
 }
 
-/** 面板里的需求描述，下面依次是列表上收起的几列、发布状态、各版的修改意见。 */
+/** 面板里的需求描述，下面依次是列表上收起的几列、发布状态、返工过的各版。 */
 export function TaskBrief({ compact, publication, task }: TaskBriefProps) {
   const published = publication?.status === 'published' ? publication : undefined
   return (
@@ -24,7 +25,10 @@ export function TaskBrief({ compact, publication, task }: TaskBriefProps) {
       {publication === undefined || published !== undefined ? null : (
         <PublicationStatusLine publication={publication} withAccount />
       )}
-      <TaskFeedbacks deliveries={task.deliveries} />
+      <TaskVersionHistory
+        deliveries={task.deliveries.map((each) => ({ ...each, producer: each.producer.name }))}
+        producer={task.producer?.name ?? null}
+      />
     </div>
   )
 }

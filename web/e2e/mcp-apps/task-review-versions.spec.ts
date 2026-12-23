@@ -50,8 +50,19 @@ test('V2 又被提意见：各版的意见新的在前，状态下写要再交�
   await expect(card.getByRole('button', { name: '验收通过' })).toHaveCount(0)
 })
 
-test('中间有撤回的版本：默认看 V3 可以验收，已撤回的 V2 只能看', async ({ page }) => {
+test('中间有撤回的版本：各版连着列出，默认看 V3 可以验收，已撤回的 V2 只能看', async ({ page }) => {
   const card = await openDetail(page, redeliveredView())
+  const history = card.getByRole('list', { name: '各版交付' }).getByRole('listitem')
+  await expect(history).toHaveText([
+    '第 3 版待验收12/19 17:00 交付',
+    '第 2 版李四撤回了这次交付12/18 17:00 交付18:20 撤回',
+    `第 1 版${V1_FEEDBACK}12/17 17:00 交付20:00 提出意见`,
+  ])
+  // 版本号在内容左边：组件没列进 card.css 的 @source 时样式缺失，会各占一行
+  const label = await history.last().getByText('第 1 版', { exact: true }).boundingBox()
+  const feedback = await history.last().getByRole('note').boundingBox()
+  if (label === null || feedback === null) throw new Error('拿不到版本号或意见的位置')
+  expect(label.x + label.width).toBeLessThan(feedback.x)
   await expect(versionOf(card, 3)).toBeChecked()
   await expect(card.getByRole('button', { name: '验收通过' })).toBeVisible()
   await versionOf(card, 2).click()

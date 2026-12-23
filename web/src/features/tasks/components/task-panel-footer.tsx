@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
-import { Button, IconButton } from '@/shared/ui/button'
-import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
+import { Button } from '@/shared/ui/button'
 import { toast } from '@/shared/ui/toast'
 import type { TaskPanelActions } from '../task-actions'
 import type { TaskCreationStarter } from '../task-creation'
@@ -27,7 +26,6 @@ type TaskPanelFooterProps = {
   onChooseDelivery: () => void
   /** 已发布时开「发布数据」弹窗，没有发布时为 null。 */
   onOpenData: (() => void) | null
-  onOpenRecords: () => void
   onOpenRelated: () => void
   /** 右侧那组按钮，最后一个是主按钮。 */
   actionsRef: RefObject<HTMLDivElement | null>
@@ -47,6 +45,14 @@ export function TaskPanelFooter(props: TaskPanelFooterProps) {
     if (asking !== null || asked === null) return
     footerRef.current?.querySelector<HTMLElement>(`[data-action="${asked}"]`)?.focus()
   }, [asking])
+
+  // 没有写权限的人看待认领的单，一个动作和入口都没有
+  if (
+    task.producer === null &&
+    [...actions.links, ...actions.secondary, ...actions.primary].length === 0
+  ) {
+    return null
+  }
 
   return (
     <div
@@ -99,38 +105,24 @@ const visibleActionsOf = (actions: TaskPanelActions, task: Task): TaskPanelActio
 
 function FooterLinks({
   actions,
-  onOpenRecords,
   onOpenRelated,
   runner,
   task,
-}: Pick<TaskPanelFooterProps, 'actions' | 'onOpenRecords' | 'onOpenRelated' | 'runner' | 'task'>) {
+}: Pick<TaskPanelFooterProps, 'actions' | 'onOpenRelated' | 'runner' | 'task'>) {
   return (
     <div className="flex shrink-0 items-center gap-0.5">
       {/* 关联对话挂在制作人名下，没有制作人就没有 */}
       {task.producer === null ? null : (
         <FooterLink icon="message" label="关联对话" onClick={onOpenRelated} />
       )}
-      {task.events.length === 0 ? null : (
-        <FooterLink icon="history" label="处理记录" onClick={onOpenRecords} />
-      )}
-      {actions.menu.length === 0 ? null : (
-        <MenuRoot>
-          <MenuTrigger asChild>
-            <IconButton label="更多操作" name="more" size="md" />
-          </MenuTrigger>
-          <MenuSurface align="start" side="top">
-            {actions.menu.map((action) => (
-              <MenuItem
-                icon={ACTION_LOOKS[action].icon}
-                key={action}
-                onSelect={() => runner.trigger(action)}
-              >
-                {ACTION_LOOKS[action].label}
-              </MenuItem>
-            ))}
-          </MenuSurface>
-        </MenuRoot>
-      )}
+      {actions.links.map((action) => (
+        <FooterLink
+          icon={ACTION_LOOKS[action].icon}
+          key={action}
+          label={ACTION_LOOKS[action].label}
+          onClick={() => runner.trigger(action)}
+        />
+      ))}
     </div>
   )
 }

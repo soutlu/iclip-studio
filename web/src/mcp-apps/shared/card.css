@@ -16,7 +16,6 @@
 @source '../../features/tasks/components/task-brief-parts.tsx';
 @source '../../features/tasks/components/task-cover.tsx';
 @source '../../features/tasks/components/task-line-parts.tsx';
-@source '../../features/tasks/components/task-record-list.tsx';
 @source '../../features/tasks/components/task-row-motion.ts';
 @source '../../features/tasks/components/task-selection-parts.tsx';
 @source '../../features/tasks/components/task-stage-mark.tsx';
@@ -30,6 +29,7 @@
 @source '../../features/tasks/components/task-style-picker.tsx';
 @source '../../features/tasks/components/task-style-tabs.tsx';
 @source '../../features/tasks/components/task-style-tile.tsx';
+@source '../../features/tasks/components/task-version-history.tsx';
 
 /* 展开的行在样式文件里直接用 --radius-xl；主题变量要有工具类用到才会输出 */
 @source inline('rounded-xl');
