@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
 import { Button, IconButton } from '@/shared/ui/button'
-import { useCopyFeedback } from '@/shared/ui/copy-feedback'
 import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 import type { TaskPanelActions } from '../task-actions'
@@ -105,8 +104,6 @@ function FooterLinks({
   runner,
   task,
 }: Pick<TaskPanelFooterProps, 'actions' | 'onOpenRecords' | 'onOpenRelated' | 'runner' | 'task'>) {
-  const { copied, copy } = useCopyFeedback()
-  const { title } = task
   return (
     <div className="flex shrink-0 items-center gap-0.5">
       {/* 关联对话挂在制作人名下，没有制作人就没有 */}
@@ -115,13 +112,6 @@ function FooterLinks({
       )}
       {task.events.length === 0 ? null : (
         <FooterLink icon="history" label="处理记录" onClick={onOpenRecords} />
-      )}
-      {title === null ? null : (
-        <FooterLink
-          icon={copied ? 'check' : 'copy'}
-          label={copied ? '已复制' : '复制名称'}
-          onClick={() => void copy(title)}
-        />
       )}
       {actions.menu.length === 0 ? null : (
         <MenuRoot>

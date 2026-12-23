@@ -16,7 +16,7 @@ import {
 } from '../tasks.api'
 import { CONFIRMS, isConfirmKind, type ConfirmKind } from './task-action-looks'
 
-type EditorState = { open: boolean }
+type EditorState = { mode: 'edit' | 'duplicate'; open: boolean }
 // 打开时记下当时的发布记录：提交后记录会变，弹窗要留到自己关掉
 type PublishState = { open: boolean; failed?: Publication }
 type CancelState = { open: boolean; scheduled: Publication }
@@ -91,7 +91,7 @@ export function useTaskActionRunner({ onDeleted, onDeliver, record, task }: Runn
     if (action === 'accept' || action === 'withdrawDelivery') {
       if (pending !== null) setConfirm({ delivery: pending, kind: action })
     } else if (isConfirmKind(action)) setConfirm({ delivery: null, kind: action })
-    else if (action === 'edit') setEditor({ open: true })
+    else if (action === 'edit' || action === 'duplicate') setEditor({ mode: action, open: true })
     else if (action === 'deliver') onDeliver()
     else if (action === 'requestChanges') {
       if (pending !== null) setRequestingChanges({ delivery: pending, open: true })
@@ -149,7 +149,7 @@ export function useTaskActionRunner({ onDeleted, onDeliver, record, task }: Runn
     },
     editor: {
       state: editor,
-      setOpen: (open: boolean) => setEditor((prev) => (prev === null ? prev : { open })),
+      setOpen: (open: boolean) => setEditor((prev) => (prev === null ? prev : { ...prev, open })),
     },
     requestingChanges: {
       state: requestingChanges,
