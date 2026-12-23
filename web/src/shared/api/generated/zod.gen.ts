@@ -2221,17 +2221,11 @@ export const zPublicationMetricValues = z.object({
 /**
  * PublicationDailyOut
  *
- * 一天的累计值，与较上一份快照（``since`` 那天）的新增；第一份的新增就是它的累计值。
- *
- * ``added`` 只含播放、点赞、评论、分享、触达与观看总时长，任一边缺失的指标不出现。
- *
- * ``day`` 与 ``since`` 是按 UTC+8 归日的日期，一天一份。
+ * 一天的累计值，一天一份，按日期升序；``day`` 是按 UTC+8 归日的日期，没有取到的日子不出现。
  */
 export const zPublicationDailyOut = z.object({
-  added: zPublicationMetricValues,
   capturedAt: z.iso.datetime(),
   day: z.iso.date(),
-  since: z.iso.date().nullable(),
   values: zPublicationMetricValues,
 })
 

@@ -16,11 +16,10 @@ import type { mockAuthUser } from './auth-user'
 import { mockTasks } from './tasks'
 
 export type MockPublication = z.output<typeof zPublicationOut>
-type Values = MockPublication['daily'][number]['values']
 type Performance = NonNullable<z.output<typeof zWholeFilmOut>['performance']>
-type Snapshot = { day: string; capturedAt: string; values: Values }
+type Snapshot = MockPublication['daily'][number]
 
-/** 发布记录的桩，读接口的规则照后端；`daily` 由造数据时给的快照算好存着。 */
+/** 发布记录的桩，读接口的规则照后端；`daily` 就是造数据时给的快照。 */
 export const mockPublications: MockPublication[] = []
 
 /**
@@ -63,35 +62,15 @@ const settle = (now: number) => {
   }
 }
 
-const ADDITIVE = ['views', 'reactions', 'comments', 'shares', 'reach', 'totalTimeWatched'] as const
-
-/** 造数据用：按后端的规则把累计值快照排成 `daily`，最新一份作为 `metrics`。 */
+/** 造数据用：快照照原样作为 `daily`，最新一份作为 `metrics`。 */
 const withSnapshots = (
   publication: Omit<MockPublication, 'daily' | 'metrics'>,
   snapshots: readonly Snapshot[],
 ): MockPublication => {
-  const daily = snapshots.map((snapshot, index) => {
-    const previous = snapshots[index - 1]
-    const added: Values = {}
-    for (const key of ADDITIVE) {
-      const now = snapshot.values[key]
-      const before = previous === undefined ? 0 : previous.values[key]
-      if (now !== undefined && before !== undefined) {
-        added[key] = Number((now - before).toFixed(4))
-      }
-    }
-    return {
-      added,
-      capturedAt: snapshot.capturedAt,
-      day: snapshot.day,
-      since: previous?.day ?? null,
-      values: snapshot.values,
-    }
-  })
   const last = snapshots.at(-1)
   return {
     ...publication,
-    daily,
+    daily: [...snapshots],
     metrics: last === undefined ? null : { capturedAt: last.capturedAt, values: last.values },
   }
 }
