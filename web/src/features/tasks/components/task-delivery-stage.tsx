@@ -3,7 +3,8 @@ import { Icon } from '@/shared/icons'
 import type { MediaRatios } from '../media-ratios'
 import { momentShortLabel } from '../task-dates'
 import { useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
-import { DeliveryVersions } from './delivery-versions'
+import { DeliveryHeading, DeliveryVersions } from './delivery-versions'
+import { AddTileFace } from './material-tile'
 import { PlayMark } from './play-mark'
 import { DeliveryDownload, DeliveryPlayer } from './task-delivery-videos'
 import type { DeliveryStage, DeliveryView } from './use-delivery-stage'
@@ -13,14 +14,24 @@ type TaskDeliveryStageProps = {
   stage: DeliveryStage
   uploads: DeliveryUploads
   ratios: MediaRatios
+  /** 一版都没有时这里是「上传交付视频」；不能上传时为 null，左边不留位置。 */
+  onChoose: (() => void) | null
 }
 
 const PLAYER_CLASS = 'task-tile-face ui-focus'
 
-/** 面板左边的交付视频：多版时在标题旁切换；点画面放大播放，右上角下载。上传中显示本地画面和进度。 */
-export function TaskDeliveryStage({ ratios, stage, taskId, uploads }: TaskDeliveryStageProps) {
+/** 面板左边的交付视频：多版时在标题旁切换；点画面放大播放，右上角下载。上传中显示本地画面和进度，还没有时是上传入口。 */
+export function TaskDeliveryStage({
+  onChoose,
+  ratios,
+  stage,
+  taskId,
+  uploads,
+}: TaskDeliveryStageProps) {
   const { current, pick, ratio, views } = stage
-  if (current === null || ratio === null) return null
+  if (current === null || ratio === null) {
+    return onChoose === null ? null : <UploadSlot onChoose={onChoose} />
+  }
   const video = current.upload === null ? current.delivery.video : null
   return (
     <section aria-label="交付视频" className="task-panel-video" data-part="video">
@@ -53,6 +64,24 @@ export function TaskDeliveryStage({ ratios, stage, taskId, uploads }: TaskDelive
       {current.upload === null && current.delivery.url !== null && video !== null ? (
         <LinkLine url={current.delivery.url} />
       ) : null}
+    </section>
+  )
+}
+
+function UploadSlot({ onChoose }: { onChoose: () => void }) {
+  return (
+    <section aria-label="交付视频" className="task-panel-video" data-part="video">
+      <DeliveryHeading />
+      <div className="task-delivery-slot">
+        <button
+          className="task-tile-add task-tile-deliver ui-focus"
+          onClick={onChoose}
+          title="点击或拖入视频"
+          type="button"
+        >
+          <AddTileFace icon="upload" text="上传交付视频" />
+        </button>
+      </div>
     </section>
   )
 }

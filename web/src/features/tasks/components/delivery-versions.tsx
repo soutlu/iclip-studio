@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ChipGroup, FilterChip } from '@/shared/ui/chip'
 import { versionLabel } from '../task-labels'
 
@@ -9,6 +10,16 @@ type DeliveryVersionsProps = {
   disabled?: boolean
 }
 
+/** 交付视频上方的一行标题，后面可以接版本。 */
+export function DeliveryHeading({ children }: { children?: ReactNode }) {
+  return (
+    <div className="mb-1.5 flex min-h-(--control-height-xs) flex-wrap items-center gap-x-2 gap-y-1 text-label text-on-surface-muted">
+      <h3 className="font-semibold text-on-surface">交付视频</h3>
+      {children}
+    </div>
+  )
+}
+
 /** 交付视频上方的一行：标题与版本，有多版时在这里切换。 */
 export function DeliveryVersions({
   disabled = false,
@@ -18,8 +29,7 @@ export function DeliveryVersions({
 }: DeliveryVersionsProps) {
   const [only] = versions
   return (
-    <div className="mb-1.5 flex min-h-(--control-height-xs) flex-wrap items-center gap-x-2 gap-y-1 text-label text-on-surface-muted">
-      <h3 className="font-semibold text-on-surface">交付视频</h3>
+    <DeliveryHeading>
       {versions.length === 1 && only !== undefined ? (
         <span className="tabular-nums">{versionLabel(only.version)}</span>
       ) : (
@@ -48,6 +58,6 @@ export function DeliveryVersions({
           ))}
         </ChipGroup>
       )}
-    </div>
+    </DeliveryHeading>
   )
 }

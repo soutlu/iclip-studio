@@ -1,11 +1,15 @@
-/** 展开面板里的一组素材：一款产品的图，或全部参考视频。 */
+/** 一组素材：一款里一个颜色的图，或全部参考视频。 */
 export type MaterialGroup = {
   /** 各格的宽高比（宽 / 高）。 */
   ratios: readonly number[]
-  /** 图下面那两行字占的宽。 */
+  /** 图下面那行字占的宽，没有时为 0。 */
   labelWidth: number
-  /** 与前一组是同一款的另一个颜色，挨得近一些。 */
-  joined: boolean
+}
+
+/** 展开面板里的一块素材：上面一行标题（款号、参考视频），下面是各组。换行时整块一起换。 */
+export type MaterialSection = {
+  headingWidth: number
+  groups: readonly MaterialGroup[]
 }
 
 export type MaterialLayout = {
@@ -14,18 +18,25 @@ export type MaterialLayout = {
   /** 整块实际占的宽与高。 */
   width: number
   height: number
-  /** 各组里格子折行的宽，以及这一组是不是紧挨着同款的前一组（换到新一行的不算）。 */
-  groups: readonly { width: number; beside: boolean }[]
+  /** 各块的宽，以及块里各组格子折行的宽。 */
+  sections: readonly { width: number; groups: readonly number[] }[]
 }
 
-export const TILE_GAP = 8
-export const GROUP_GAP = 28
-export const JOINED_GAP = 16
-export const LINE_GAP = 16
-/** 格子下面的款号与颜色两行，含与图的间距。 */
-export const LABEL_HEIGHT = 40
+const TILE_GAP = 8
+const SECTION_GAP = 28
+const GROUP_GAP = 16
+const LINE_GAP = 16
+/** 图上面的标题、图下面的颜色各一行，含与图的间距。 */
+const TEXT_HEIGHT = 22
 
+const MAX_TILE = 160
 const MIN_TILE = 56
+// 图到这么高就算够大，不再为了放大而多占一行
+const ENOUGH_TILE = 72
+// 为了一款不拆到两行，图可以缩到这么高
+const WHOLE_TILE = 64
+// 给的高放不下时依次多占这么多
+const EXTRA_HEIGHTS = [0, 24, 48, 72, 96, 128, 160, 240, 320, 480, 640]
 const STEP = 2
 // 一组最多折成几行；组数多时不折，各占一行里的一段
 const MAX_FOLDS = 3
@@ -62,110 +73,106 @@ const foldGroup = (widths: readonly number[], folds: number): Lines => {
   return lines
 }
 
-type Placed = MaterialLayout & { extraLines: number }
+type Placed = MaterialLayout & {
+  /** 没有哪一组比可用的宽还宽。 */
+  fits: boolean
+  /** 每一块都没有拆到两行。 */
+  whole: boolean
+}
 
-/** 格子高 `tile` 时把各组排进 `limit` 宽；有一组单独就放不下时为 null。`folds` 为 null 时放不下就在组里折行。 */
-const place = (
-  groups: readonly MaterialGroup[],
-  limit: number,
-  tile: number,
-  folds: number | null,
-): Placed | null => {
-  const placed: { width: number; beside: boolean }[] = []
+type Box = { width: number; height: number }
+
+/** 依次排开，放不下就换行；每一项的宽都不超过 `limit`。 */
+const flow = (boxes: readonly Box[], gap: number, limit: number): Box & { wrapped: boolean } => {
   let x = 0
   let top = 0
   let lineHeight = 0
   let width = 0
-  let extraLines = 0
-  for (const { joined, labelWidth, ratios } of groups) {
-    const widths = ratios.map((ratio) => ratio * tile)
-    const lines = folds === null ? foldInto(widths, limit) : foldGroup(widths, folds)
-    if (folds !== null && lines.widest > limit + 0.5) return null
-    const own = Math.max(lines.widest, labelWidth)
-    const gap = joined ? JOINED_GAP : GROUP_GAP
-    const wraps = x > 0 && x + gap + own > limit + 0.5
-    if (wraps) {
+  for (const box of boxes) {
+    if (x > 0 && x + gap + box.width > limit + 0.5) {
       top += lineHeight + LINE_GAP
       x = 0
       lineHeight = 0
     }
-    placed.push({ beside: joined && x > 0, width: lines.widest })
-    x += (x > 0 ? gap : 0) + own
-    lineHeight = Math.max(
-      lineHeight,
-      LABEL_HEIGHT + lines.count * tile + TILE_GAP * (lines.count - 1),
-    )
+    x += (x > 0 ? gap : 0) + box.width
+    lineHeight = Math.max(lineHeight, box.height)
     width = Math.max(width, x)
-    extraLines += lines.count - 1
   }
-  return { extraLines, groups: placed, height: top + lineHeight, tile, width }
+  return { height: top + lineHeight, width, wrapped: top > 0 }
 }
 
-const foldChoices = (groups: readonly MaterialGroup[]) =>
-  Array.from({ length: groups.length > MANY_GROUPS ? 1 : MAX_FOLDS }, (_, index) => index + 1)
-
-type FitOptions = {
-  /** 依次放宽的总高上限，前一个放得下够大的图就不用后一个。 */
-  heights: readonly number[]
-  /** 格子最高多少。 */
-  max: number
-  /** 格子到这么高就算够大。 */
-  enough: number
+/** 格子高 `tile` 时把各块排进 `limit` 宽。`folds` 是一组最多折成几行，为 null 时放不下就折、不限行数。 */
+const place = (
+  sections: readonly MaterialSection[],
+  limit: number,
+  tile: number,
+  folds: number | null,
+): Placed => {
+  const placed: { width: number; groups: number[] }[] = []
+  const blocks: Box[] = []
+  let fits = true
+  let whole = true
+  for (const { groups, headingWidth } of sections) {
+    const tilesWidths: number[] = []
+    const boxes: Box[] = []
+    for (const { labelWidth, ratios } of groups) {
+      const widths = ratios.map((ratio) => ratio * tile)
+      const lines = folds === null ? foldInto(widths, limit) : foldGroup(widths, folds)
+      if (lines.widest > limit + 0.5) fits = false
+      if (lines.count > 1) whole = false
+      tilesWidths.push(lines.widest)
+      boxes.push({
+        height:
+          lines.count * tile + TILE_GAP * (lines.count - 1) + (labelWidth > 0 ? TEXT_HEIGHT : 0),
+        width: Math.max(lines.widest, labelWidth),
+      })
+    }
+    const inner = flow(boxes, GROUP_GAP, limit)
+    if (inner.wrapped) whole = false
+    // 自己折了行的块占满整行，后面的块不插到它旁边
+    const width = inner.wrapped ? limit : Math.max(inner.width, headingWidth)
+    placed.push({ groups: tilesWidths, width })
+    blocks.push({ height: TEXT_HEIGHT + inner.height, width })
+  }
+  const { height, width } = flow(blocks, SECTION_GAP, limit)
+  return { fits, height, sections: placed, tile, whole, width }
 }
 
-/** 在给定的宽和总高里，把格子放到能放的最大。 */
+const foldChoices = (sections: readonly MaterialSection[]) => {
+  const count = sections.reduce((sum, { groups }) => sum + groups.length, 0)
+  return Array.from({ length: count > MANY_GROUPS ? 1 : MAX_FOLDS }, (_, index) => index + 1)
+}
+
+/**
+ * 在给定的宽里从上到下排开，格子放到能放的最大。先排进 `height`，放不下够大的图就往下多占一些；一款尽量不拆到两行，
+ * 为此可以缩小一点。
+ */
 export const fitMaterials = (
-  groups: readonly MaterialGroup[],
+  sections: readonly MaterialSection[],
   width: number,
-  { enough, heights, max }: FitOptions,
+  height: number,
 ): MaterialLayout => {
-  const wanted = Math.min(max, enough)
+  const heights = EXTRA_HEIGHTS.map((extra) => height + extra)
+  for (const least of [ENOUGH_TILE, WHOLE_TILE]) {
+    for (const allowed of heights) {
+      for (let tile = MAX_TILE; tile >= least; tile -= STEP) {
+        const found = place(sections, width, tile, 1)
+        if (found.fits && found.whole && found.height <= allowed) return found
+      }
+    }
+  }
   let best: Placed | null = null
-  for (const height of heights) {
+  for (const allowed of heights) {
     best = null
-    for (const folds of foldChoices(groups)) {
-      for (let tile = max; tile >= MIN_TILE && tile > (best?.tile ?? 0); tile -= STEP) {
-        const found = place(groups, width, tile, folds)
-        if (found === null || found.height > height) continue
+    for (const folds of foldChoices(sections)) {
+      for (let tile = MAX_TILE; tile >= MIN_TILE && tile > (best?.tile ?? 0); tile -= STEP) {
+        const found = place(sections, width, tile, folds)
+        if (!found.fits || found.height > allowed) continue
         best = found
         break
       }
-      if (best !== null && best.tile >= wanted) return best
+      if (best !== null && best.tile >= ENOUGH_TILE) return best
     }
   }
-  const fallback = Math.min(max, 96)
-  return (
-    best ??
-    place(groups, width, fallback, null) ?? { groups: [], height: 0, tile: fallback, width: 0 }
-  )
-}
-
-type BalanceOptions = {
-  /** 旁边那一栏的高。 */
-  beside: number
-  max: number
-  min: number
-}
-
-/** 与旁边一栏并排：单行时图尽量大，多行时缩小图，让两栏的高接近。 */
-export const balanceMaterials = (
-  groups: readonly MaterialGroup[],
-  width: number,
-  { beside, max, min }: BalanceOptions,
-): MaterialLayout => {
-  let best: { cost: number; layout: Placed } | null = null
-  for (let tile = max; tile >= min; tile -= STEP) {
-    for (const folds of foldChoices(groups)) {
-      const layout = place(groups, width, tile, folds)
-      if (layout === null) continue
-      // 比旁边高出一截最难看，留白次之；同样接近时取图大、折行少的
-      const cost =
-        Math.max(0, layout.height - beside - 32) +
-        Math.max(0, beside - layout.height) * 0.4 +
-        (max - tile) * 1.5 +
-        layout.extraLines * 48
-      if (best === null || cost < best.cost) best = { cost, layout }
-    }
-  }
-  return best?.layout ?? fitMaterials(groups, width, { enough: 72, heights: [340, 500], max })
+  return best ?? place(sections, width, ENOUGH_TILE, null)
 }

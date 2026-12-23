@@ -6,8 +6,8 @@ import { MediaLightbox } from '@/shared/ui/media-lightbox'
 import type { MediaRatios } from '../media-ratios'
 import type { Task } from '../tasks.api'
 import { ProductImageAdder, ReferenceAdder } from './material-adders'
-import { MaterialGroup } from './material-group'
-import { AddTileFace, BusyTile, MaterialTile } from './material-tile'
+import { MaterialGroup, MaterialSection, StyleSections } from './material-group'
+import { BusyTile, MaterialTile } from './material-tile'
 import { FieldError } from './task-field-controls'
 import { ReferenceTile } from './task-reference-tile'
 import type { MaterialEditing, ReferenceItem, TaskMaterials } from './use-task-materials'
@@ -25,18 +25,15 @@ type TaskMaterialsSectionProps = {
   /** 下单人或制作人：转存失败的参考视频可以重试。 */
   canRetry: boolean
   onFiles: (files: readonly File[], group: DropGroup) => void
-  /** 还没有交付视频时最后一格是「上传交付视频」；不该出现时为 null。 */
-  onChooseDelivery: (() => void) | null
 }
 
 /**
- * 面板里的素材：每款一组产品图，接着是参考视频，全部等高、按原比例摆开，点开放大看。制作人能加图、加视频、移除、
+ * 面板里的素材：一款一块，款号在上、各颜色的图并排在下；接着是参考视频。全部等高、按原比例摆开，点开放大看。制作人能加图、加视频、移除、
  * 拖动排序，也能把文件直接拖到某一组上。
  */
 export function TaskMaterialsSection({
   canRetry,
   materials,
-  onChooseDelivery,
   onFiles,
   ratios,
   task,
@@ -52,43 +49,30 @@ export function TaskMaterialsSection({
   return (
     <div className="task-panel-materials flex flex-col gap-2">
       <div className="task-materials" data-part="materials">
-        {task.products.map((product, position) => (
-          <ProductGroup
-            editing={editing}
-            joined={position > 0 && task.products[position - 1]?.styleNo === product.styleNo}
-            key={`${product.styleNo}:${product.color}`}
-            onFiles={(files) => onFiles(files, position)}
-            position={position}
-            product={product}
-            ratios={ratios}
-            urls={materials.imagesOf(position)}
-          />
-        ))}
+        <StyleSections products={task.products} styleNoOf={({ styleNo }) => styleNo}>
+          {(product, position) => (
+            <ProductGroup
+              editing={editing}
+              key={product.color}
+              onFiles={(files) => onFiles(files, position)}
+              position={position}
+              product={product}
+              ratios={ratios}
+              urls={materials.imagesOf(position)}
+            />
+          )}
+        </StyleSections>
         {references.length === 0 && editing === null ? null : (
-          <ReferenceGroup
-            canRetry={canRetry}
-            editing={editing}
-            onFiles={(files) => onFiles(files, 'references')}
-            ratios={ratios}
-            references={references}
-            taskId={task.id}
-          />
-        )}
-        {onChooseDelivery === null ? null : (
-          <div data-part="group">
-            <ul data-part="tiles">
-              <MaterialTile ratio={1.24}>
-                <button
-                  className="task-tile-add task-tile-deliver ui-focus"
-                  onClick={onChooseDelivery}
-                  title="点击或拖入视频"
-                  type="button"
-                >
-                  <AddTileFace icon="upload" text="上传交付视频" />
-                </button>
-              </MaterialTile>
-            </ul>
-          </div>
+          <MaterialSection name="参考视频">
+            <ReferenceGroup
+              canRetry={canRetry}
+              editing={editing}
+              onFiles={(files) => onFiles(files, 'references')}
+              ratios={ratios}
+              references={references}
+              taskId={task.id}
+            />
+          </MaterialSection>
         )}
       </div>
       {errors.map((error) => (
@@ -104,7 +88,7 @@ export function TaskMaterialsSection({
 function Group({
   onFiles,
   ...group
-}: Pick<ComponentProps<typeof MaterialGroup>, 'children' | 'joined' | 'name' | 'note'> & {
+}: Pick<ComponentProps<typeof MaterialGroup>, 'children' | 'label' | 'note'> & {
   onFiles: ((files: readonly File[]) => void) | null
 }) {
   const receive = (files: File[]) => onFiles?.(files)
@@ -120,7 +104,6 @@ function Group({
 
 function ProductGroup({
   editing,
-  joined,
   onFiles,
   position,
   product,
@@ -129,12 +112,12 @@ function ProductGroup({
 }: {
   product: TaskProduct
   position: number
-  joined: boolean
   urls: readonly string[]
   editing: MaterialEditing | null
   ratios: MediaRatios
   onFiles: (files: readonly File[]) => void
 }) {
+  const color = product.color === '' ? '未选颜色' : product.color
   const label = `第 ${position + 1} 款商品的产品图`
   const slot = editing?.slot(position)
   const { lifted, order, tileProps } = useTileSorting(
@@ -144,9 +127,8 @@ function ProductGroup({
   const [viewing, setViewing] = useState<number | null>(null)
   return (
     <Group
-      joined={joined}
-      name={product.styleNo}
-      note={product.color === '' ? '未选颜色' : product.color}
+      label={`${product.styleNo} ${color}`}
+      note={color}
       onFiles={editing === null ? null : onFiles}
     >
       {order.map((url, index) => {
@@ -265,7 +247,7 @@ function ReferenceGroup({
     editing === null ? null : editing.changeReferences,
   )
   return (
-    <Group name="参考视频" onFiles={editing === null ? null : onFiles}>
+    <Group label="参考视频" onFiles={editing === null ? null : onFiles}>
       {order.map((url, index) => {
         const item = references.find((each) => each.url === url)
         return item === undefined ? null : (
