@@ -7,7 +7,8 @@ const NARROW_WIDTH = 596
 const PORTRAIT_HEIGHT = 312
 const LANDSCAPE_WIDTH = 480
 const BLOCK_GAP = 16
-// 左边没有视频可以对齐时，素材先按一行大图的高来排
+// 左边放素材时，右边那一栏至少留这么宽；素材先按一行大图的高来排
+const DETAIL_MIN = 420
 const FREE_HEIGHT = 204
 const LEAST_HEIGHT = 108
 
@@ -38,28 +39,37 @@ const arrange = (section: HTMLElement, videoRatio: number | null) => {
   const width = body.clientWidth
   const size = sizeOf(width)
   section.dataset['size'] = size
-  const beside = videoRatio !== null && size !== 'narrow'
+  const stacked = size === 'narrow'
+  const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0
+  const setMediaWidth = (value: number) =>
+    body.style.setProperty('--media-width', `${Math.ceil(value)}px`)
+  const heightOf = (name: string) => part(body, name)?.offsetHeight ?? 0
+  const detailHeight = () => heightOf('brief') + heightOf('steps') + BLOCK_GAP
+
   let room = width
+  let height = FREE_HEIGHT
   if (videoRatio !== null) {
     const video = Math.min(
       videoRatio < 1 ? PORTRAIT_HEIGHT * videoRatio : LANDSCAPE_WIDTH,
-      beside ? width * 0.48 : width,
+      stacked ? width : width * 0.48,
     )
-    body.style.setProperty('--media-width', `${Math.ceil(video)}px`)
-    if (beside) room = width - video - (Number.parseFloat(getComputedStyle(body).columnGap) || 0)
+    setMediaWidth(video)
+    if (!stacked) {
+      room = width - video - gap
+      height = Math.max(LEAST_HEIGHT, heightOf('video') - detailHeight() - BLOCK_GAP)
+    }
+  } else if (!stacked) {
+    // 先按素材能占的最宽摆好再量右边，右边最窄时的高才是要对齐的高
+    room = size === 'slim' ? (width - gap) / 2 : Math.min(width * 0.66, width - gap - DETAIL_MIN)
+    setMediaWidth(room)
+    height = Math.max(FREE_HEIGHT, detailHeight())
   }
-  const heightOf = (name: string) => part(body, name)?.offsetHeight ?? 0
-  const height = beside
-    ? Math.max(
-        LEAST_HEIGHT,
-        heightOf('video') - heightOf('brief') - heightOf('steps') - 2 * BLOCK_GAP,
-      )
-    : FREE_HEIGHT
 
   const elements = partsOf(materials, 'section')
   // 各组、各块的宽取整后会多出不到 2px，先从可用宽里扣掉
   const slack = 2 * partsOf(materials, 'group').length + elements.length + 1
   const layout = fitMaterials(elements.map(sectionOf), room - slack, height)
+  if (videoRatio === null && !stacked) setMediaWidth(layout.width + slack)
   materials.style.setProperty('--tile', `${layout.tile}px`)
   elements.forEach((element, index) => {
     const placed = layout.sections[index]
@@ -75,7 +85,7 @@ const arrange = (section: HTMLElement, videoRatio: number | null) => {
 
 /**
  * 展开面板的排布：素材每一格等高、按原比例、不裁切，先排到和左边的视频一样高，放不下就往下排，一次摆开不用滚动。
- * `videoRatio` 是左边交付视频（或上传入口）的宽高比，左边没有内容时为 null。面板每次重画、宽度变了时重排。
+ * `videoRatio` 是左边交付视频（或上传入口）的宽高比，没有时为 null、左边放素材。面板每次重画、宽度变了时重排。
  */
 export function usePanelLayout(
   sectionRef: RefObject<HTMLElement | null>,

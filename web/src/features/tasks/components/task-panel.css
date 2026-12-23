@@ -3,10 +3,10 @@
   column-gap: 48px;
   display: grid;
   grid-template-areas:
-    'brief'
-    'materials'
-    'steps';
-  grid-template-columns: minmax(0, 1fr);
+    'materials brief'
+    'materials steps';
+  grid-template-columns: var(--media-width, minmax(0, 1fr)) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   row-gap: 16px;
 }
 
@@ -15,7 +15,6 @@
     'video brief'
     'video materials'
     'video steps';
-  grid-template-columns: var(--media-width, minmax(0, 1fr)) minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
 }
 
@@ -61,14 +60,21 @@
   column-gap: 28px;
 }
 
+[data-size='narrow'] > .task-panel-body {
+  grid-template-areas:
+    'brief'
+    'materials'
+    'steps';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+
 [data-size='narrow'] > .task-panel-body[data-video] {
   grid-template-areas:
     'video'
     'brief'
     'materials'
     'steps';
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: none;
 }
 
 /* 素材：一款一块，同款的颜色挨得近一些 */
