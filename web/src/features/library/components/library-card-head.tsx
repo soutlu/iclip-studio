@@ -3,9 +3,6 @@ import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 
-/** 详情右栏的浮起卡片外壳。 */
-export const DETAIL_CARD_CLASS = 'rounded-md border border-card-edge bg-card shadow-card'
-
 type CardHeadProps = {
   title: string
   titleId?: string | undefined

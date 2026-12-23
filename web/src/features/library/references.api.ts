@@ -36,6 +36,7 @@ export type BreakdownStatus = ReferenceItem['breakdownStatus']
 export type BreakdownError = NonNullable<ReferenceItem['errorCode']>
 export type TagStatus = ReferenceItem['tagStatus']
 export type TagError = NonNullable<ReferenceItem['tagError']>
+export type Breakdown = NonNullable<ReferenceDetail['breakdown']>
 export type TestVideo = NonNullable<ReferenceDetail['testVideo']>
 export type TestAspectRatio = z.input<typeof zTestVideoIn>['aspectRatio']
 

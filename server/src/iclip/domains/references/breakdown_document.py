@@ -12,21 +12,37 @@ _KEYFRAME: Final = "关键帧"
 
 _SECTION: Final = re.compile(r"^#\s+(.+?)\s*$")
 _HEADING: Final = re.compile(r"^#{1,6}\s")
+_SCENE: Final = re.compile(r"^##\s+[\d.\s–-]+·\s*(.+?)\s*$")
 _SHOT: Final = re.compile(r"^###\s*镜\s*\d+\s*·\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*$")
 _BLOCK: Final = re.compile(r"^\*\*(.+?)\*\*\s*[：:]\s*(.*)$")
 _SECONDS: Final = re.compile(r"\d+(?:\.\d+)?")
 
+_NOTHING: Final = frozenset({"", "无"})
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentShot:
-    """拆解「时间线」里的一镜：起止秒，与各栏（镜头语言、画面、音效……）的正文，一条一行。"""
+    """拆解「时间线」里的一镜：起止秒、所在段落的名字，与各栏（镜头语言、画面、音效……）的正文，一条
+    一行。"""
 
     start: float
     end: float
+    scene: str | None
     blocks: Mapping[str, Sequence[str]]
 
     def text(self, block: str) -> str:
         return "；".join(self.blocks.get(block, ()))
+
+    @property
+    def notes(self) -> Mapping[str, str]:
+        """画面与关键帧以外各栏的正文，去掉行内代码的反引号；写着「无」的不算。"""
+
+        texts = {block: self.text(block).replace("`", "") for block in self.blocks}
+        return {
+            block: text
+            for block, text in texts.items()
+            if block not in (PICTURE, _KEYFRAME) and text not in _NOTHING
+        }
 
     @property
     def frame_at(self) -> float:
@@ -57,28 +73,44 @@ def sections_of(document: str) -> Mapping[str, Sequence[str]]:
 def shots_of(document: str) -> tuple[DocumentShot, ...]:
     """拆解「时间线」里的各镜；正文改过、认不出镜头标题时为空。"""
 
-    shots: list[tuple[float, float, dict[str, list[str]]]] = []
+    shots: list[DocumentShot] = []
+    blocks: dict[str, list[str]] = {}
     block: list[str] | None = None
+    scene: str | None = None
     for line in sections_of(document).get(_TIMELINE, ()):
         stripped = line.strip()
         shot = _SHOT.match(stripped)
         if shot is not None:
-            shots.append((float(shot.group(1)), float(shot.group(2)), {}))
+            blocks = {}
+            shots.append(
+                DocumentShot(
+                    start=float(shot.group(1)), end=float(shot.group(2)), scene=scene, blocks=blocks
+                )
+            )
             block = None
             continue
         if _HEADING.match(stripped):
+            titled = _SCENE.match(stripped)
+            scene = None if titled is None else titled.group(1)
             block = None
             continue
         if not shots:
             continue
         labelled = _BLOCK.match(stripped)
         if labelled is not None:
-            block = shots[-1][2].setdefault(labelled.group(1).strip(), [])
+            block = blocks.setdefault(labelled.group(1).strip(), [])
             stripped = labelled.group(2).strip()
         if block is None or not stripped:
             continue
         block.append(stripped.removeprefix("- ").strip())
-    return tuple(DocumentShot(start=start, end=end, blocks=blocks) for start, end, blocks in shots)
+    return tuple(shots)
 
 
-__all__ = ["PICTURE", "DocumentShot", "sections_of", "shots_of"]
+def prose_of(document: str) -> Mapping[str, str]:
+    """「时间线」以外各个一级标题下的正文；空的不算。"""
+
+    bodies = {name: "\n".join(lines).strip() for name, lines in sections_of(document).items()}
+    return {name: body for name, body in bodies.items() if name != _TIMELINE and body}
+
+
+__all__ = ["PICTURE", "DocumentShot", "prose_of", "sections_of", "shots_of"]

@@ -11,7 +11,7 @@ import structlog
 from iclip.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from iclip.common.final_cut import TargetLocale
 from iclip.domains.identity.public import Principal, visible_owner_incl_act_as
-from iclip.domains.references.breakdown_document import PICTURE, shots_of
+from iclip.domains.references.breakdown_document import PICTURE, prose_of, shots_of
 from iclip.domains.references.models import (
     AUDIO_VOICE,
     BREAKDOWN_TIMEOUT_SECONDS,
@@ -59,6 +59,10 @@ from iclip.domains.references.schemas import (
     ReferenceAudioOut,
     ReferenceAudiosOut,
     ReferenceAudioUpdateIn,
+    ReferenceBreakdownOut,
+    ReferenceBreakdownShotOut,
+    ReferenceSectionOut,
+    ReferenceShotNoteOut,
     ReferenceShotOut,
     ReferenceTagsIn,
     ReferenceVideoCreateIn,
@@ -106,6 +110,32 @@ def _shots(document: str | None) -> list[ReferenceShotOut]:
         )
         for shot in shots_of(document)
     ]
+
+
+def _breakdown(document: str | None) -> ReferenceBreakdownOut | None:
+    shots = () if document is None else shots_of(document)
+    if document is None or not shots:
+        return None
+    return ReferenceBreakdownOut(
+        shots=[
+            ReferenceBreakdownShotOut(
+                start=shot.start,
+                end=shot.end,
+                frame_at=shot.frame_at,
+                picture=shot.text(PICTURE),
+                scene=shot.scene,
+                notes=[
+                    ReferenceShotNoteOut(label=label, text=text)
+                    for label, text in shot.notes.items()
+                ],
+            )
+            for shot in shots
+        ],
+        sections=[
+            ReferenceSectionOut(title=title, text=text)
+            for title, text in prose_of(document).items()
+        ],
+    )
 
 
 def _item_fields(principal: Principal, row: ReferenceVideo) -> dict[str, object]:
@@ -395,6 +425,7 @@ class ReferenceService:
             {
                 **_item_fields(principal, row),
                 "document": row.document,
+                "breakdown": _breakdown(row.document),
                 "test_video": _test_video(row, job),
             }
         )

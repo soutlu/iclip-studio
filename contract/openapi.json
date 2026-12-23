@@ -10283,6 +10283,122 @@
         "title": "ReferenceAudiosOut",
         "type": "object"
       },
+      "ReferenceBreakdownOut": {
+        "additionalProperties": false,
+        "description": "按镜头读出来的拆解：各镜，与时间线以外的各节。",
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceSectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceBreakdownShotOut"
+            },
+            "title": "Shots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shots",
+          "sections"
+        ],
+        "title": "ReferenceBreakdownOut",
+        "type": "object"
+      },
+      "ReferenceBreakdownShotOut": {
+        "additionalProperties": false,
+        "description": "``scene`` 是这一镜所在段落的名字。",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "frameAt": {
+            "title": "Frameat",
+            "type": "number"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceShotNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "picture": {
+            "title": "Picture",
+            "type": "string"
+          },
+          "scene": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "frameAt",
+          "picture",
+          "scene",
+          "notes"
+        ],
+        "title": "ReferenceBreakdownShotOut",
+        "type": "object"
+      },
+      "ReferenceSectionOut": {
+        "additionalProperties": false,
+        "description": "拆解里时间线以外的一节，``text`` 是 Markdown。",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "ReferenceSectionOut",
+        "type": "object"
+      },
+      "ReferenceShotNoteOut": {
+        "additionalProperties": false,
+        "description": "一镜在画面以外的一栏，如镜头语言、音效。",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "ReferenceShotNoteOut",
+        "type": "object"
+      },
       "ReferenceShotOut": {
         "additionalProperties": false,
         "description": "拆解里的一镜：起止秒、最能代表它的时刻与画面描述。",
@@ -10522,8 +10638,18 @@
       },
       "ReferenceVideoOut": {
         "additionalProperties": false,
-        "description": "一条参考视频，连同当前拆解与最新的一次试生成。",
+        "description": "一条参考视频，连同当前拆解与最新的一次试生成。\n\n``breakdown`` 从 ``document`` 读出；还没拆解，或正文改过、认不出镜头时为空。",
         "properties": {
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenceBreakdownOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "breakdownStatus": {
             "enum": [
               "pending",
@@ -10677,6 +10803,7 @@
           "createdAt",
           "updatedAt",
           "document",
+          "breakdown",
           "testVideo"
         ],
         "title": "ReferenceVideoOut",

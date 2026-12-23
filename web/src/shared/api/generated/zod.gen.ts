@@ -2446,6 +2446,50 @@ export const zReferenceAudiosOut = z.object({
 })
 
 /**
+ * ReferenceSectionOut
+ *
+ * 拆解里时间线以外的一节，``text`` 是 Markdown。
+ */
+export const zReferenceSectionOut = z.object({
+  text: z.string(),
+  title: z.string(),
+})
+
+/**
+ * ReferenceShotNoteOut
+ *
+ * 一镜在画面以外的一栏，如镜头语言、音效。
+ */
+export const zReferenceShotNoteOut = z.object({
+  label: z.string(),
+  text: z.string(),
+})
+
+/**
+ * ReferenceBreakdownShotOut
+ *
+ * ``scene`` 是这一镜所在段落的名字。
+ */
+export const zReferenceBreakdownShotOut = z.object({
+  end: z.number(),
+  frameAt: z.number(),
+  notes: z.array(zReferenceShotNoteOut),
+  picture: z.string(),
+  scene: z.string().nullable(),
+  start: z.number(),
+})
+
+/**
+ * ReferenceBreakdownOut
+ *
+ * 按镜头读出来的拆解：各镜，与时间线以外的各节。
+ */
+export const zReferenceBreakdownOut = z.object({
+  sections: z.array(zReferenceSectionOut),
+  shots: z.array(zReferenceBreakdownShotOut),
+})
+
+/**
  * ReferenceShotOut
  *
  * 拆解里的一镜：起止秒、最能代表它的时刻与画面描述。
@@ -3503,8 +3547,11 @@ export const zTestVideoOut = z.object({
  * ReferenceVideoOut
  *
  * 一条参考视频，连同当前拆解与最新的一次试生成。
+ *
+ * ``breakdown`` 从 ``document`` 读出；还没拆解，或正文改过、认不出镜头时为空。
  */
 export const zReferenceVideoOut = z.object({
+  breakdown: zReferenceBreakdownOut.nullable(),
   breakdownStatus: z.enum(['pending', 'running', 'completed', 'failed']),
   canEdit: z.boolean(),
   createdAt: z.iso.datetime(),

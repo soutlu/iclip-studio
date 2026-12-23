@@ -1,15 +1,15 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { errorMessageOf, isConflict } from '@/shared/api/client'
 import { useMediaDownload } from '@/shared/api/media-download'
+import { formatDuration } from '@/shared/lib/duration'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { Button, IconButton } from '@/shared/ui/button'
-import { DialogTitle } from '@/shared/ui/dialog'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { toast } from '@/shared/ui/toast'
-import { VideoPlayer } from '@/shared/ui/video-player'
 import { PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
-import { aiDimensionNamesOf, hasAiTags, tagNamesOf, type TagIndex } from '../library-tags'
+import { aiDimensionNamesOf, hasAiTags, type TagIndex } from '../library-tags'
+import { referenceTitleOf } from '../reference-labels'
 import {
   isBreakdownBusy,
   isTaggingBusy,
@@ -24,77 +24,92 @@ import {
   type ReferenceDetail,
   type ReferenceItem,
 } from '../references.api'
-import { AuthorLine } from './author-avatar'
 import { InlineConfirm } from './inline-confirm'
 import { useCloseConfirms, useInlineConfirm } from './inline-confirm-scope'
-import { DETAIL_CARD_CLASS } from './library-card-head'
 import { TagSection } from './library-tag-section'
-import { LibraryViewerFrame } from './library-viewer-frame'
-import { ViewerCloseButton, ViewerPending, ViewerStage } from './library-viewer-stage'
-import { BreakdownCard } from './reference-breakdown-card'
-import { CompareOverlay, TestVideoCell } from './test-video-slot'
+import {
+  LibraryWindow,
+  WindowHead,
+  WindowPanes,
+  WindowPending,
+  WindowVideo,
+} from './library-window'
+import { useCloseWindow } from './library-window-context'
+import { ReferenceBreakdown } from './reference-breakdown'
+import { ScreenLabel, StartTestButton, TestVideoScreen } from './test-video-screen'
+import { useVideoMeasure } from './use-video-measure'
 
 const CONFLICT_MESSAGE = '该拆解已被修改，刷新将丢弃本次修改'
 
 const REMOVE_MESSAGE = '移除后该视频不再出现在资料库中，AI 导演仍可使用它的拆解'
-
-type Mode = 'view' | 'edit'
 
 type ReferenceViewerProps = {
   referenceId: string
   listed: ReferenceItem | undefined
   /** 原片从哪一秒播起；不指定时是 null。 */
   startAt: number | null
+  previousId: string | null
+  nextId: string | null
   tags: TagIndex
+  onNavigate: (id: string) => void
   onClose: () => void
   onAuthor: (userName: string) => void
   onRestoreFocus: () => boolean
 }
 
+/** 灵感库参考视频的详情。 */
 export function ReferenceViewer({
   referenceId,
   listed,
   startAt,
+  previousId,
+  nextId,
   tags,
+  onNavigate,
   onClose,
   onAuthor,
   onRestoreFocus,
 }: ReferenceViewerProps) {
   const detail = useReference(referenceId)
-  const [mode, setMode] = useState<Mode>('view')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editing = editingId === referenceId
   const reference: ReferenceItem | undefined = detail.data ?? listed
 
   return (
-    <LibraryViewerFrame
+    <LibraryWindow
+      cardId={referenceId}
+      locked={editing}
+      nextId={nextId}
       onClose={onClose}
       onEscapeKeyDown={(event) => {
-        if (mode === 'view') return
+        if (!editing) return
         event.preventDefault()
-        setMode('view')
+        setEditingId(null)
       }}
+      onNavigate={onNavigate}
       onRestoreFocus={onRestoreFocus}
+      previousId={previousId}
     >
       {reference === undefined ? (
-        <ViewerPending
-          title="参考视频详情"
+        <WindowPending
           error={detail.isError ? errorMessageOf(detail.error, '读取该参考视频失败') : null}
-          onClose={onClose}
           onRetry={() => void detail.refetch()}
+          title="参考视频详情"
         />
       ) : (
         <ViewerBody
           detail={detail.data}
-          mode={mode}
+          editing={editing}
+          key={referenceId}
           onAuthor={onAuthor}
-          onClose={onClose}
-          onModeChange={setMode}
+          onEditingChange={(next) => setEditingId(next ? referenceId : null)}
           onRefresh={() => void detail.refetch()}
           reference={reference}
           startAt={startAt}
           tags={tags}
         />
       )}
-    </LibraryViewerFrame>
+    </LibraryWindow>
   )
 }
 
@@ -103,10 +118,9 @@ type ViewerBodyProps = {
   detail: ReferenceDetail | undefined
   startAt: number | null
   tags: TagIndex
-  mode: Mode
-  onModeChange: (mode: Mode) => void
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
   onRefresh: () => void
-  onClose: () => void
   onAuthor: (userName: string) => void
 }
 
@@ -117,36 +131,36 @@ function ViewerBody({
   detail,
   startAt,
   tags,
-  mode,
-  onModeChange,
+  editing,
+  onEditingChange,
   onRefresh,
-  onClose,
   onAuthor,
 }: ViewerBodyProps) {
   const navigate = useNavigate()
+  const close = useCloseWindow()
   const playerRef = useRef<HTMLVideoElement>(null)
-  const pendingStartRef = useRef(startAt)
   const testPlayerRef = useRef<HTMLVideoElement>(null)
-  const [measuredRatio, setMeasuredRatio] = useState<number | null>(null)
-  const ratio = measuredRatio ?? PLACEHOLDER_VIDEO_RATIO
+  const { measured, onMeasured, ratio, seconds } = useVideoMeasure(
+    reference.videoUrl,
+    PLACEHOLDER_VIDEO_RATIO,
+  )
   const [preview, setPreview] = useState<Preview | null>(null)
   const [draft, setDraft] = useState('')
   const [conflict, setConflict] = useState(false)
   const [rerunHover, setRerunHover] = useState(false)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const editTriggerRef = useRef<HTMLButtonElement>(null)
-  const footerRef = useRef<HTMLElement>(null)
-  const previousModeRef = useRef(mode)
+  const refreshRef = useRef<HTMLButtonElement>(null)
+  const wasEditingRef = useRef(editing)
   useEffect(() => {
-    if (previousModeRef.current === mode) return
-    previousModeRef.current = mode
-    if (mode === 'edit') editorRef.current?.focus()
+    if (wasEditingRef.current === editing) return
+    wasEditingRef.current = editing
+    if (editing) editorRef.current?.focus()
     else editTriggerRef.current?.focus()
-  }, [mode])
+  }, [editing])
   useEffect(() => {
-    if (conflict)
-      footerRef.current?.querySelector<HTMLButtonElement>('button:last-of-type')?.focus()
-    else if (previousModeRef.current === 'edit') editorRef.current?.focus()
+    if (conflict) refreshRef.current?.focus()
+    else if (wasEditingRef.current) editorRef.current?.focus()
   }, [conflict])
   const closeConfirms = useCloseConfirms()
   const rerunTriggerRef = useRef<HTMLButtonElement>(null)
@@ -161,13 +175,10 @@ function ViewerBody({
   const startTest = useStartTestVideo(reference.id)
   const { downloading, download } = useMediaDownload()
 
-  const editing = mode === 'edit'
   const busy = isBreakdownBusy(reference.breakdownStatus)
   const tagging = isTaggingBusy(reference.tagStatus)
   const document = detail?.document ?? null
-  const tagNames = tagNamesOf(tags, reference.tagIds)
-  const title = tagNames.length === 0 ? '参考视频' : tagNames.join(' · ')
-  const author = reference.userName
+  const title = referenceTitleOf(reference, tags).text
   const canRetag =
     reference.canEdit && detail !== undefined && document !== null && !busy && !tagging && !editing
 
@@ -176,7 +187,7 @@ function ViewerBody({
     closeConfirms()
     setDraft(document)
     setConflict(false)
-    onModeChange('edit')
+    onEditingChange(true)
   }
 
   const saveDocument = () => {
@@ -190,7 +201,7 @@ function ViewerBody({
         },
         onSuccess: () => {
           toast.success('已保存')
-          onModeChange('view')
+          onEditingChange(false)
         },
       },
     )
@@ -216,15 +227,15 @@ function ViewerBody({
     remove.mutateAsync().then(
       () => {
         toast.success('已从资料库移除')
-        onClose()
+        close()
       },
       (error: unknown) => toast.error(errorMessageOf(error, '移除失败')),
     )
 
   const testReady = detail !== undefined && document !== null && !busy
   const submitTest = () => {
-    if (measuredRatio === null || !testReady) return
-    startTest.mutate(nearestTestAspectRatio(measuredRatio), {
+    if (!measured || !testReady) return
+    startTest.mutate(nearestTestAspectRatio(ratio), {
       onError: (error) => {
         toast.error(errorMessageOf(error, '试生成失败'))
         if (isConflict(error)) onRefresh()
@@ -232,135 +243,24 @@ function ViewerBody({
     })
   }
 
+  const testVideo = detail?.testVideo ?? null
+  const seek = (at: number) => {
+    const player = playerRef.current
+    if (player === null) return
+    player.currentTime = at
+    void player.play().catch(() => undefined)
+  }
+
   const poster = videoSnapshotUrl(reference.videoUrl, 720)
   const downloadVideo = () => void download(reference.videoUrl, '参考视频')
   const highlightRerun = rerunConfirm.open || rerunHover
+  const shotCount = reference.shots.length
 
   return (
     <>
-      <ViewerStage label="播放" onClose={onClose}>
-        <div className="relative min-h-0 flex-1 max-md:flex-none">
-          <div className="[container-type:size] absolute inset-3 grid place-items-center max-md:[container-type:inline-size] max-md:static max-md:px-3 max-md:pt-16 max-md:pb-2 md:inset-6">
-            <div
-              className="reference-compare"
-              data-orient={ratio > 1 ? 'landscape' : 'portrait'}
-              style={{ '--reference-ratio': ratio } as CSSProperties}
-            >
-              <div className="reference-compare-cell">
-                <VideoPlayer
-                  autoPlay
-                  className="absolute inset-0 bg-surface-container-low"
-                  label="原片"
-                  loop
-                  onExpand={(at) =>
-                    setPreview({
-                      media: {
-                        kind: 'video',
-                        name: title,
-                        poster,
-                        startAt: at,
-                        url: reference.videoUrl,
-                      },
-                      player: 'original',
-                    })
-                  }
-                  onLoadedMetadata={(event) => {
-                    const { videoWidth, videoHeight } = event.currentTarget
-                    if (videoWidth > 0 && videoHeight > 0)
-                      setMeasuredRatio(videoWidth / videoHeight)
-                    const at = pendingStartRef.current
-                    pendingStartRef.current = null
-                    if (at !== null) event.currentTarget.currentTime = at
-                  }}
-                  poster={poster}
-                  ref={playerRef}
-                  src={reference.videoUrl}
-                />
-                <CompareOverlay label="原片" />
-              </div>
-              <TestVideoCell
-                canEdit={reference.canEdit}
-                measured={measuredRatio !== null}
-                onExpand={(url, at) =>
-                  setPreview({
-                    media: { kind: 'video', name: '试生成', startAt: at, url },
-                    player: 'test',
-                  })
-                }
-                onStart={submitTest}
-                playerRef={testPlayerRef}
-                poster={poster}
-                ready={testReady}
-                starting={startTest.isPending}
-                testVideo={detail?.testVideo}
-              />
-            </div>
-          </div>
-        </div>
-      </ViewerStage>
-
-      <section
-        aria-label="参考视频信息"
-        className="flex min-h-0 w-full flex-col bg-surface max-md:flex-none md:w-95 md:shrink-0 md:border-l md:border-hairline lg:w-130"
-      >
-        <header className="flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
-          <DialogTitle className="sr-only">{title}</DialogTitle>
-          {author === null ? null : (
-            <button
-              className="-ml-1 inline-flex min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-full py-1 pr-3 pl-1 text-left ui-focus"
-              onClick={() => onAuthor(author)}
-              title={`仅显示 ${author} 的参考视频`}
-              type="button"
-            >
-              <AuthorLine at={reference.createdAt} author={author} />
-            </button>
-          )}
-          <ViewerCloseButton onClose={onClose} />
-        </header>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 md:overflow-y-auto">
-          <section aria-label="标签" className={`${DETAIL_CARD_CLASS} shrink-0 p-4`}>
-            <TagSection
-              breakdownPending={busy}
-              canRetag={canRetag}
-              editable={reference.canEdit && !editing}
-              highlightAi={highlightRerun}
-              index={tags}
-              onRetag={submitRetag}
-              onSaveConflict={onRefresh}
-              retagPending={retag.isPending}
-              save={(tagIds) => replaceTags.mutateAsync(tagIds)}
-              tagError={reference.tagError}
-              tagStatus={reference.tagStatus}
-              value={reference.tagIds}
-            />
-          </section>
-          <BreakdownCard
-            aiNames={aiDimensionNamesOf(tags)}
-            confirm={rerunConfirm}
-            detail={detail}
-            draft={draft}
-            editTriggerRef={editTriggerRef}
-            editing={editing}
-            editorRef={editorRef}
-            highlighted={highlightRerun}
-            onDraftChange={setDraft}
-            onEdit={startEdit}
-            onRerun={submitRerun}
-            onRerunHover={setRerunHover}
-            reference={reference}
-            rerunTriggerRef={rerunTriggerRef}
-            rerunPending={rerun.isPending}
-            retryOverwrites={document !== null || hasAiTags(tags, reference.tagIds)}
-            saving={update.isPending}
-          />
-        </div>
-
-        <footer
-          className="flex shrink-0 items-center gap-2 border-t border-hairline bg-surface px-4 py-3 max-md:sticky max-md:bottom-0 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]"
-          ref={footerRef}
-        >
-          {editing && conflict ? (
+      <WindowPanes
+        actions={
+          editing && conflict ? (
             <>
               <span
                 className="min-w-0 flex-1 text-body-sm text-balance text-on-surface"
@@ -368,16 +268,17 @@ function ViewerBody({
               >
                 {CONFLICT_MESSAGE}
               </span>
-              <Button className="shrink-0" onClick={() => setConflict(false)} variant="outlined">
+              <Button onClick={() => setConflict(false)} size="md" variant="ghost">
                 取消
               </Button>
               <Button
-                className="shrink-0"
                 onClick={() => {
                   setConflict(false)
                   onRefresh()
-                  onModeChange('view')
+                  onEditingChange(false)
                 }}
+                ref={refreshRef}
+                size="md"
                 variant="inverted"
               >
                 刷新
@@ -388,14 +289,14 @@ function ViewerBody({
               <span className="min-w-0 flex-1 text-body-sm text-balance text-on-surface-faint">
                 只改文字，不会重新拆解
               </span>
-              <Button className="shrink-0" onClick={() => onModeChange('view')} variant="outlined">
+              <Button onClick={() => onEditingChange(false)} size="md" variant="ghost">
                 取消
               </Button>
               <Button
-                className="shrink-0"
                 disabled={draft.trim() === '' || draft === document}
                 loading={update.isPending}
                 onClick={saveDocument}
+                size="md"
                 variant="inverted"
               >
                 保存
@@ -415,19 +316,27 @@ function ViewerBody({
           ) : (
             <>
               <Button
-                className="min-w-0 flex-1"
                 leadingIcon="edit-image"
                 onClick={() => void navigate({ search: { reference: reference.id }, to: '/' })}
+                size="md"
                 variant="inverted"
               >
                 做同款
               </Button>
+              {reference.canEdit && detail !== undefined && testVideo === null ? (
+                <StartTestButton
+                  measured={measured}
+                  onStart={submitTest}
+                  ready={testReady}
+                  starting={startTest.isPending}
+                />
+              ) : null}
               <IconButton
                 disabled={downloading}
                 label={downloading ? '正在准备下载…' : '下载视频'}
                 name={downloading ? 'loading' : 'download'}
                 onClick={downloadVideo}
-                variant="outlined"
+                size="md"
               />
               {reference.canEdit ? (
                 <IconButton
@@ -435,14 +344,116 @@ function ViewerBody({
                   name="delete"
                   onClick={removeConfirm.ask}
                   ref={removeTriggerRef}
-                  variant="outlined"
+                  size="md"
                 />
               ) : null}
             </>
-          )}
-        </footer>
-      </section>
-
+          )
+        }
+        actionsRow={editing || removeConfirm.open}
+        body={
+          <div className={editing ? 'grid' : 'grid gap-6'}>
+            <section aria-label="标签" hidden={editing}>
+              <TagSection
+                breakdownPending={busy}
+                canRetag={canRetag}
+                editable={reference.canEdit && !editing}
+                highlightAi={highlightRerun}
+                index={tags}
+                onRetag={submitRetag}
+                onSaveConflict={onRefresh}
+                retagPending={retag.isPending}
+                save={(tagIds) => replaceTags.mutateAsync(tagIds)}
+                tagError={reference.tagError}
+                tagStatus={reference.tagStatus}
+                value={reference.tagIds}
+              />
+            </section>
+            <ReferenceBreakdown
+              aiNames={aiDimensionNamesOf(tags)}
+              confirm={rerunConfirm}
+              detail={detail}
+              draft={draft}
+              editTriggerRef={editTriggerRef}
+              editing={editing}
+              editorRef={editorRef}
+              highlighted={highlightRerun}
+              onDraftChange={setDraft}
+              onEdit={startEdit}
+              onRerun={submitRerun}
+              onRerunHover={setRerunHover}
+              onSeek={seek}
+              playerRef={playerRef}
+              reference={reference}
+              rerunPending={rerun.isPending}
+              rerunTriggerRef={rerunTriggerRef}
+              retryOverwrites={document !== null || hasAiTags(tags, reference.tagIds)}
+              saving={update.isPending}
+            />
+          </div>
+        }
+        bodyFill={editing}
+        contentKey={String(document === null)}
+        head={
+          <WindowHead
+            at={reference.createdAt}
+            author={reference.userName}
+            facts={[
+              seconds === null ? null : formatDuration(seconds),
+              shotCount === 0 ? null : `${shotCount} 个镜头`,
+            ]}
+            itemNoun="参考视频"
+            onAuthor={onAuthor}
+            title={title}
+          />
+        }
+        ratio={ratio}
+        screenCount={testVideo === null ? 1 : 2}
+        screens={
+          <>
+            <WindowVideo
+              autoPlay
+              label="原片"
+              onExpand={(at) =>
+                setPreview({
+                  media: {
+                    kind: 'video',
+                    name: title,
+                    poster,
+                    startAt: at,
+                    url: reference.videoUrl,
+                  },
+                  player: 'original',
+                })
+              }
+              onMeasured={onMeasured}
+              playerRef={playerRef}
+              poster={poster}
+              src={reference.videoUrl}
+              startAt={startAt ?? undefined}
+            >
+              {testVideo === null ? null : <ScreenLabel label="原片" />}
+            </WindowVideo>
+            {testVideo === null ? null : (
+              <TestVideoScreen
+                canEdit={reference.canEdit}
+                onExpand={(url, at) =>
+                  setPreview({
+                    media: { kind: 'video', name: '试生成', startAt: at, url },
+                    player: 'test',
+                  })
+                }
+                onStart={submitTest}
+                playerRef={testPlayerRef}
+                poster={poster}
+                ready={testReady && measured}
+                starting={startTest.isPending}
+                testVideo={testVideo}
+              />
+            )}
+          </>
+        }
+      />
       <MediaLightbox
         media={preview?.media ?? null}
         onClose={(at) => {

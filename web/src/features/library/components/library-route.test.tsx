@@ -16,7 +16,7 @@ const SKATE = '滑板女孩 · 厚底靴街拍'
 const SANDALS = '春夏凉鞋合集'
 const btn = (name: string | RegExp, s?: HTMLElement) =>
   (s ? within(s) : screen).getByRole('button', { name })
-const tab = (name: string, s: HTMLElement) => within(s).getByRole('tab', { name })
+const radio = (name: string, s: HTMLElement) => within(s).getByRole('radio', { name })
 const dlg = (name: string) => screen.findByRole('dialog', { name })
 const card = (name: string) => screen.findByRole('article', { name })
 const playerIn = (v: HTMLElement, t: string) =>
@@ -111,7 +111,7 @@ describe('LibraryRoute', () => {
     void queryClient.invalidateQueries({ queryKey: libraryQueryKeys.videos(DEFAULT_LIBRARY_SCOPE) })
     await waitFor(() => expect(page1Reads).toBe(2))
     const viewer = await openCard(user, '跑鞋手持展示')
-    expect(btn('下一条', viewer)).toHaveAttribute('aria-disabled', 'true')
+    expect(within(viewer).queryByRole('button', { name: '下一条' })).toBeNull()
     releaseRefresh()
     await user.keyboard('{Escape}')
 
@@ -129,9 +129,9 @@ describe('LibraryRoute', () => {
     const user = userEvent.setup()
     const v1 = await renderWithProviders(<Harness initialVideo={skate.id} />)
     const viewer = await dlg(SKATE)
-    const versions = await within(viewer).findByRole('group', { name: '该镜头组的版本' })
-    await user.click(btn('2', versions))
-    expect(within(versions).getByRole('button', { pressed: true })).toHaveAccessibleName('2')
+    const versions = await within(viewer).findByRole('radiogroup', { name: '该镜头组的版本' })
+    await user.click(radio('2', versions))
+    expect(within(versions).getByRole('radio', { checked: true })).toHaveAccessibleName('2')
     await user.click(btn('镜头 3，1.9 秒起', viewer))
     expect(playerIn(viewer, SKATE).currentTime).toBeCloseTo(1.95)
     v1.unmount()
@@ -145,13 +145,14 @@ describe('LibraryRoute', () => {
     await user.keyboard('{Escape}')
 
     const sandals = await openCard(user, SANDALS)
-    await user.click(btn('2', await within(sandals).findByRole('group', { name: '镜头组' })))
+    await user.click(radio('2', await within(sandals).findByRole('radiogroup', { name: '镜头组' })))
     await user.click(
-      btn('1', await within(sandals).findByRole('group', { name: '该镜头组的版本' })),
+      radio('1', await within(sandals).findByRole('radiogroup', { name: '该镜头组的版本' })),
     )
-    await user.click(tab('参数与来源', sandals))
-    expect(within(sandals).getByText('第 1 版', { selector: 'dd' })).toBeVisible()
-    expect(within(sandals).queryByText('来源对话')).toBeNull()
+    expect(
+      radio('1', within(sandals).getByRole('radiogroup', { name: '该镜头组的版本' })),
+    ).toBeChecked()
+    expect(within(sandals).queryByRole('link', { name: '来源任务' })).toBeNull()
     unmount()
 
     server.use(
@@ -210,10 +211,11 @@ describe('LibraryRoute', () => {
     await user.keyboard('{Escape}')
 
     const apiCard = await openCard(user, '接口提交')
-    await user.click(tab('参数与来源', apiCard))
-    await within(apiCard).findByText('第 1 版', { selector: 'dd' })
-    await user.click(btn('做同款', apiCard))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('没有可用的制作文件')
+    // 能不能做同款要等详情读回来
+    await waitFor(() => {
+      fireEvent.click(btn('做同款', apiCard))
+      expect(screen.getByRole('tooltip')).toHaveTextContent('没有可用的制作文件')
+    })
     await user.keyboard('{Escape}{Escape}')
     await waitFor(() => expect(apiCard).not.toBeInTheDocument())
 

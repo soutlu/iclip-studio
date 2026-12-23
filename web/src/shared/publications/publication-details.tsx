@@ -9,6 +9,7 @@ import {
   METRICS,
   ROW_METRICS,
   compactCount,
+  countText,
   momentLabel,
   platformLabel,
 } from './publication-format'
@@ -18,13 +19,23 @@ import type { MetricKey, Publication, PublicationDaily } from './publications.ap
 const NO_DATA = '暂无平台数据'
 const TREND_HEIGHT = 140
 
-/** 成片查看层里的发布情况：账号、状态、文案，已发布的再接八项数据和趋势。 */
-export function PublicationPanel({ publication }: { publication: Publication }) {
-  return (
-    <div aria-label="发布情况" className="flex min-w-0 flex-col gap-4" role="group">
+type PublicationPanelProps = {
+  publication: Publication
+  /** 跟在状态后面的一句，如播放是账号平时的多少倍。 */
+  note?: string | undefined
+}
+
+/** 成片详情里的发布情况：账号、状态、文案，已发布的再接八项数据和趋势。 */
+export function PublicationPanel({ publication, note }: PublicationPanelProps) {
+  const lead = (
+    <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-2">
         <p className="flex min-w-0 items-center gap-2">
-          <UserAvatar avatarUrl="" className="size-6 text-caption" name={publication.account} />
+          <UserAvatar
+            avatarUrl=""
+            className="size-6 bg-surface-container-highest text-caption"
+            name={publication.account}
+          />
           <span className="truncate text-body font-medium text-on-surface">
             {publication.account}
           </span>
@@ -33,15 +44,27 @@ export function PublicationPanel({ publication }: { publication: Publication }) 
           </span>
         </p>
         <PublicationStatusLine publication={publication} />
+        {note === undefined ? null : (
+          <p className="flex items-center gap-1.5 text-body-sm font-medium text-on-surface">
+            <Icon className="shrink-0" decorative name="chart" size="sm" />
+            {note}
+          </p>
+        )}
       </div>
       {publication.caption.trim() === '' ? null : (
         <p className="text-body-sm break-words whitespace-pre-line text-on-surface-variant">
           {publication.caption}
         </p>
       )}
+    </div>
+  )
+  return (
+    <div aria-label="发布情况" className="min-w-0" role="group">
       {publication.status === 'published' ? (
-        <PublicationDataFull publication={publication} />
-      ) : null}
+        <PublicationDataFull lead={lead} publication={publication} />
+      ) : (
+        lead
+      )}
     </div>
   )
 }
@@ -147,12 +170,22 @@ export function PublicationDataLine({ publication }: { publication: Publication 
 const RANGE_DAYS = [7, 14] as const
 type RangeDays = (typeof RANGE_DAYS)[number]
 
-/** 八项数据和趋势，趋势可切换看最近 7 天或 14 天，默认 14 天。 */
-export function PublicationDataFull({ publication }: { publication: Publication }) {
+/**
+ * 八项数据和趋势，趋势可切换看最近 7 天或 14 天，默认 14 天。给了 `lead` 就把它排在数据前面，数字写成紧凑的一排
+ * 四个。
+ */
+export function PublicationDataFull({
+  publication,
+  lead,
+}: {
+  publication: Publication
+  lead?: ReactNode
+}) {
   const [days, setDays] = useState<RangeDays>(14)
   return (
     <PublicationData
       days={days}
+      lead={lead}
       metrics={ALL_METRICS}
       publication={publication}
       range={
@@ -184,6 +217,7 @@ export function PublicationDataFull({ publication }: { publication: Publication 
  */
 function PublicationData({
   days,
+  lead,
   metrics,
   publication,
   range,
@@ -191,39 +225,52 @@ function PublicationData({
   publication: Publication
   metrics: readonly MetricKey[]
   days: number | undefined
+  lead: ReactNode
   /** 趋势图标题行最右边的天数切换。 */
   range?: ReactNode
 }) {
+  const compact = lead !== undefined
   const [picked, setPicked] = useState<MetricKey>('views')
   const [mode, setMode] = useState<TrendMode>('added')
   if (publication.metrics === null) {
     return (
-      <p className="flex items-center gap-1.5 text-body-sm text-on-surface-muted">
-        <Icon className="shrink-0" decorative name="chart" size="sm" />
-        {NO_DATA}
-      </p>
+      <div className="flex flex-col gap-4">
+        {lead}
+        <p className="flex items-center gap-1.5 text-body-sm text-on-surface-muted">
+          <Icon className="shrink-0" decorative name="chart" size="sm" />
+          {NO_DATA}
+        </p>
+      </div>
     )
   }
   const { capturedAt, values } = publication.metrics
   const charted = metrics.filter((key) => METRICS[key].additive && values[key] !== undefined)
   const selected = charted.includes(picked) ? picked : charted[0]
-  return (
-    <div className="@container flex min-w-0 flex-col gap-3">
-      <div
-        aria-label="发布数据"
-        className="grid grid-cols-2 gap-1 rounded-lg bg-surface-container-low p-1 @sm:grid-cols-4"
-        role="group"
-      >
-        {metrics.map((key) => (
-          <MetricCell
-            key={key}
-            metric={key}
-            onSelect={charted.includes(key) ? () => setPicked(key) : undefined}
-            selected={selected === key}
-            value={values[key]}
-          />
-        ))}
-      </div>
+  const cells = (
+    <div
+      aria-label="发布数据"
+      className={cn(
+        'grid gap-1',
+        compact
+          ? '-mx-2 grid-cols-4'
+          : 'grid-cols-2 rounded-lg bg-surface-container-low p-1 @sm:grid-cols-4',
+      )}
+      role="group"
+    >
+      {metrics.map((key) => (
+        <MetricCell
+          compact={compact}
+          key={key}
+          metric={key}
+          onSelect={charted.includes(key) ? () => setPicked(key) : undefined}
+          selected={selected === key}
+          value={values[key]}
+        />
+      ))}
+    </div>
+  )
+  const trend = (
+    <>
       {selected === undefined ? null : (
         <PublicationTrend
           daily={publication.daily}
@@ -237,17 +284,34 @@ function PublicationData({
       <p className="text-right text-label text-on-surface-muted tabular-nums">
         更新于 {momentLabel(capturedAt)}
       </p>
+    </>
+  )
+  if (!compact)
+    return (
+      <div className="@container flex min-w-0 flex-col gap-3">
+        {cells}
+        {trend}
+      </div>
+    )
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {lead}
+      {cells}
+      <div className="flex min-w-0 flex-col gap-3">{trend}</div>
     </div>
   )
 }
 
 /** 一项数据：名称和累计值，缺的写「暂无」；能在趋势图里看的可以点。 */
 function MetricCell({
+  compact,
   metric,
   onSelect,
   selected,
   value,
 }: {
+  /** 上万的数写成「1.2万」，悬停看全数。 */
+  compact: boolean
   metric: MetricKey
   onSelect: (() => void) | undefined
   selected: boolean
@@ -257,16 +321,24 @@ function MetricCell({
   const body = (
     <>
       <span className="text-label text-on-surface-muted">{look.label}</span>
-      <span className="text-title font-semibold text-on-surface tabular-nums">
+      <span
+        className="text-title font-semibold whitespace-nowrap text-on-surface tabular-nums"
+        title={compact && value !== undefined ? look.format(value) : undefined}
+      >
         {value === undefined ? (
           <span className="text-body font-normal text-on-surface-muted">暂无</span>
+        ) : compact && look.format === countText ? (
+          compactCount(value)
         ) : (
           look.format(value)
         )}
       </span>
     </>
   )
-  const cell = 'flex min-w-0 flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left'
+  const cell = cn(
+    'flex min-w-0 flex-col items-start gap-0.5 text-left',
+    compact ? 'rounded-sm px-2 py-1.5' : 'rounded-md px-3 py-2',
+  )
   if (onSelect === undefined) return <div className={cell}>{body}</div>
   return (
     <button

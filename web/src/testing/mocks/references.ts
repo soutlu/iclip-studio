@@ -106,7 +106,37 @@ const TAG_SETTLE_MS = 2500
 
 const TEST_SETTLE_MS = 5000
 
-type Row = Omit<Reference, 'shots'> & {
+// 与 DEMO_DOCUMENT 对应，按后端读正文的结果写
+const demoBreakdownOf = (document: string): Reference['breakdown'] => {
+  if (!document.startsWith(DEMO_DOCUMENT)) return null
+  const sectionOf = (title: string) =>
+    (document.split(`# ${title}\n`)[1]?.split(/\n# /)[0] ?? '').trim()
+  const notes = [
+    [
+      { label: '镜头语言', text: '开场，手持，平视全景，缓慢推近' },
+      { label: 'BGM', text: '一首中速的电子流行乐，女声用英文演唱' },
+      { label: '音效', text: '1.2 滑板轮子落地的咔哒声' },
+    ],
+    [
+      { label: '镜头语言', text: '硬切，低机位，固定，脚部特写' },
+      { label: 'BGM', text: '同上' },
+      {
+        label: '包装',
+        text: '3.0-5.5 画面右下角的白色小字：「Cozy all day」，淡入淡出',
+      },
+    ],
+  ]
+  return {
+    sections: ['出场元素', '整片分析'].map((title) => ({ text: sectionOf(title), title })),
+    shots: DEMO_SHOTS.map((shot, order) => ({
+      ...shot,
+      notes: notes[order] ?? [],
+      scene: '场景引入',
+    })),
+  }
+}
+
+type Row = Omit<Reference, 'breakdown' | 'shots'> & {
   removed: boolean
   contentKey: string | null
   queuedAt: number | null
@@ -324,6 +354,7 @@ const publicOf = (row: Row, viewer: string): Reference => {
   } = row
   return {
     ...reference,
+    breakdown: row.document === null ? null : demoBreakdownOf(row.document),
     canEdit: row.userName === viewer,
     shots: row.document?.startsWith(DEMO_DOCUMENT) ? DEMO_SHOTS : [],
     tagIds: [...row.tagIds],
@@ -402,7 +433,12 @@ export const referenceHandlers = (viewer: () => string) => [
     return HttpResponse.json({
       canUpload: true,
       items: page.items.map((row) => {
-        const { document: _document, testVideo: _testVideo, ...item } = publicOf(row, viewer())
+        const {
+          breakdown: _breakdown,
+          document: _document,
+          testVideo: _testVideo,
+          ...item
+        } = publicOf(row, viewer())
         return item
       }),
       nextCursor: page.nextCursor,

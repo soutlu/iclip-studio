@@ -12,6 +12,13 @@ export type WholeFilmsPage = z.output<typeof zWholeFilmsOut>
 export type WholeFilm = WholeFilmsPage['items'][number]
 
 export const filmTitleOf = (film: WholeFilm) => film.title?.trim() || '未命名成片'
+
+/** 播放是账号平时的多少倍：10 倍及以上取整，以下保留一位小数。 */
+export const multipleText = (multiple: number) => {
+  const rounded = multiple.toFixed(1)
+  return `${Number(rounded) >= 10 ? Math.round(multiple) : rounded} 倍`
+}
+
 export const DEFAULT_WHOLE_FILM_SCOPE: WholeFilmScope = {
   ...UNBOUNDED_RANGE,
   q: '',

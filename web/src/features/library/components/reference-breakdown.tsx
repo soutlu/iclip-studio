@@ -1,4 +1,4 @@
-import { useId, type Ref } from 'react'
+import { useId, type Ref, type RefObject } from 'react'
 import { copyText } from '@/shared/lib/clipboard'
 import { formatRelativeTime } from '@/shared/lib/relative-time'
 import { cn } from '@/shared/lib/utils'
@@ -7,13 +7,19 @@ import { Textarea } from '@/shared/ui/field'
 import { Markdown } from '@/shared/ui/markdown'
 import { toast } from '@/shared/ui/toast'
 import { breakdownFailureReasonOf } from '../reference-labels'
-import { isBreakdownBusy, type ReferenceDetail, type ReferenceItem } from '../references.api'
+import {
+  isBreakdownBusy,
+  type Breakdown,
+  type ReferenceDetail,
+  type ReferenceItem,
+} from '../references.api'
 import { InlineConfirm } from './inline-confirm'
 import type { InlineConfirmControl } from './inline-confirm-scope'
-import { CardAction, CardHead, CardStatus, DETAIL_CARD_CLASS } from './library-card-head'
+import { CardAction, CardHead, CardStatus } from './library-card-head'
+import { ShotList, type ShotEntry } from './library-shot-list'
 import { AiMark } from './library-tag-section'
 
-type BreakdownCardProps = {
+type ReferenceBreakdownProps = {
   reference: ReferenceItem
   detail: ReferenceDetail | undefined
   editing: boolean
@@ -37,10 +43,13 @@ type BreakdownCardProps = {
   rerunPending: boolean
   /** 提交重新拆解；自己处理失败提示，不抛错。 */
   onRerun: () => Promise<unknown>
+  playerRef: RefObject<HTMLVideoElement | null>
+  /** 从这一秒开始放。 */
+  onSeek: (seconds: number) => void
 }
 
-/** 参考视频详情的「拆解」卡片：卡片头放状态与操作（md 及以上随右栏滚动吸顶），正文按状态显示。 */
-export function BreakdownCard({
+/** 参考视频详情的「拆解」：标题行放状态与操作，下面是逐镜的列表和其余各节。 */
+export function ReferenceBreakdown({
   reference,
   detail,
   editing,
@@ -58,7 +67,9 @@ export function BreakdownCard({
   retryOverwrites,
   rerunPending,
   onRerun,
-}: BreakdownCardProps) {
+  playerRef,
+  onSeek,
+}: ReferenceBreakdownProps) {
   const titleId = useId()
   const document = detail?.document ?? null
   const { breakdownStatus, errorCode, canEdit } = reference
@@ -168,23 +179,15 @@ export function BreakdownCard({
       : null
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className={cn(DETAIL_CARD_CLASS, editing && 'flex min-h-80 flex-col md:flex-1')}
-    >
-      <CardHead
-        className="layer-local-1 rounded-t-md bg-card px-4 pt-4 pb-3 md:sticky md:top-0"
-        meta={meta}
-        title="拆解"
-        titleId={titleId}
-      >
+    <section aria-labelledby={titleId} className={cn(editing && 'flex flex-col')}>
+      <CardHead className="mb-2" meta={meta} title="拆解" titleId={titleId}>
         {aside}
       </CardHead>
-      <div className={cn('px-4 pb-4', editing && 'flex min-h-0 flex-1 flex-col')}>
+      <div className={cn(editing && 'flex flex-1 flex-col')}>
         {editing ? (
           <Textarea
             aria-labelledby={titleId}
-            className="min-h-0 flex-1 resize-none font-mono text-body-sm leading-relaxed whitespace-pre-wrap max-md:min-h-[60vh]"
+            className="min-h-[40vh] flex-1 resize-none font-mono text-body-sm leading-relaxed whitespace-pre-wrap"
             disabled={saving}
             onChange={(event) => onDraftChange(event.target.value)}
             ref={editorRef}
@@ -193,17 +196,21 @@ export function BreakdownCard({
         ) : hasDocument ? (
           <div
             className={cn(
-              '-mx-2 rounded-sm px-2 py-1 transition-colors',
+              '-mx-2 rounded-sm px-2 py-1 transition-[background-color,opacity]',
               highlighted && 'bg-state-active',
+              busy && 'opacity-50',
             )}
           >
-            <Markdown
-              className={cn(
-                'reference-breakdown text-body break-words transition-opacity',
-                busy && 'opacity-50',
-              )}
-              text={document}
-            />
+            {detail?.breakdown === null || detail?.breakdown === undefined ? (
+              <Markdown className={PROSE_CLASS} text={document} />
+            ) : (
+              <BreakdownContent
+                breakdown={detail.breakdown}
+                onSeek={onSeek}
+                playerRef={playerRef}
+                videoUrl={reference.videoUrl}
+              />
+            )}
           </div>
         ) : detail === undefined ? (
           <DocumentSkeleton />
@@ -224,6 +231,47 @@ export function BreakdownCard({
         )}
       </div>
     </section>
+  )
+}
+
+const PROSE_CLASS = 'reference-breakdown text-body-sm break-words'
+
+const entriesOf = ({ shots }: Breakdown): ShotEntry[] =>
+  shots.map((shot, order) => ({
+    end: shot.end,
+    frameAt: shot.frameAt,
+    heading: shot.scene === shots[order - 1]?.scene ? null : shot.scene,
+    notes: shot.notes,
+    start: shot.start,
+    text: shot.picture,
+  }))
+
+function BreakdownContent({
+  breakdown,
+  videoUrl,
+  playerRef,
+  onSeek,
+}: {
+  breakdown: Breakdown
+  videoUrl: string
+  playerRef: RefObject<HTMLVideoElement | null>
+  onSeek: (seconds: number) => void
+}) {
+  return (
+    <>
+      <ShotList
+        onSeek={onSeek}
+        playerRef={playerRef}
+        shots={entriesOf(breakdown)}
+        videoUrl={videoUrl}
+      />
+      {breakdown.sections.map(({ title, text }) => (
+        <section aria-label={title} className="mt-6" key={title}>
+          <h4 className="mb-2 text-label font-semibold text-on-surface">{title}</h4>
+          <Markdown className={PROSE_CLASS} text={text} />
+        </section>
+      ))}
+    </>
   )
 }
 

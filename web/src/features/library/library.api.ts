@@ -13,7 +13,6 @@ import type { PickerSource } from '@/shared/ui/search-picker'
 export type LibraryVideosPage = z.output<typeof zLibraryVideosOut>
 export type LibraryVideo = LibraryVideosPage['items'][number]
 export type LibraryTake = LibraryVideo['take']
-export type LibraryScript = NonNullable<LibraryTake['script']>
 export type LibraryVideoDetail = z.output<typeof zLibraryVideoDetailOut>
 export type LibraryShotGroup = LibraryVideoDetail['groups'][number]
 export type LibraryVersionOut = LibraryShotGroup['versions'][number]

@@ -172,10 +172,41 @@ class TestVideoOut(CamelModel):
     created_at: datetime
 
 
+class ReferenceShotNoteOut(CamelModel):
+    """一镜在画面以外的一栏，如镜头语言、音效。"""
+
+    label: str
+    text: str
+
+
+class ReferenceBreakdownShotOut(ReferenceShotOut):
+    """``scene`` 是这一镜所在段落的名字。"""
+
+    scene: str | None
+    notes: list[ReferenceShotNoteOut]
+
+
+class ReferenceSectionOut(CamelModel):
+    """拆解里时间线以外的一节，``text`` 是 Markdown。"""
+
+    title: str
+    text: str
+
+
+class ReferenceBreakdownOut(CamelModel):
+    """按镜头读出来的拆解：各镜，与时间线以外的各节。"""
+
+    shots: list[ReferenceBreakdownShotOut]
+    sections: list[ReferenceSectionOut]
+
+
 class ReferenceVideoOut(ReferenceVideoItemOut):
-    """一条参考视频，连同当前拆解与最新的一次试生成。"""
+    """一条参考视频，连同当前拆解与最新的一次试生成。
+
+    ``breakdown`` 从 ``document`` 读出；还没拆解，或正文改过、认不出镜头时为空。"""
 
     document: str | None
+    breakdown: ReferenceBreakdownOut | None
     test_video: TestVideoOut | None
 
 

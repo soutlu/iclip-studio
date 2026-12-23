@@ -71,7 +71,11 @@ export const trendModel = (
   const yTicks = niceTicks(low, Math.max(high * 1.08, low + (integer ? 4 : 1)), 4, integer)
   return {
     area: false,
-    axis: (value) => (metric === 'totalTimeWatched' ? look.format(value) : countText(value)),
+    // 刻度栏只放得下五位数，上万的写成「15万」
+    axis: (value) => {
+      if (metric === 'totalTimeWatched') return look.format(value)
+      return Math.abs(value) >= 1e4 ? `${value / 1e4}万` : countText(value)
+    },
     baseline: null,
     dayMarks: false,
     hasLine: false,

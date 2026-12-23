@@ -230,6 +230,8 @@ async def test_video_reference_permissions_tags_retagging_and_viewer(
     assert [(item["id"], item["shots"]) for item in filtered.json()["items"]] == [
         (str(planted), [{"start": 0.0, "end": 2.4, "frameAt": 0.4, "picture": "她扶着滑板。"}])
     ]
+    breakdown = replaced.json()["breakdown"]
+    assert [shot["picture"] for shot in breakdown["shots"]] == ["她扶着滑板。"]
     for bad in (
         {"tags": [str(uuid.uuid4())]},
         {"since": "2026-01-10T00:00:00"},
