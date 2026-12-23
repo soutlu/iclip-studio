@@ -173,10 +173,11 @@ def _unused_problems(film: Film, videos: list[Node]) -> list[str]:
             )
         elif node in pictures:
             reference = image_reference(project, name)
+            chosen = f"、{RUN_PATH} 里对应的 use " if name in film.selected else ""
             message = (
                 f"{name} 没有用进任何视频；是机位图就在对应镜头写 view={{{reference}}}，"
                 f"是设定图就在用到它的文字里写 @{{{reference}}}，"
-                "不需要就连同只给它用的提示词和文字一起删掉"
+                f"不需要就连同只给它用的提示词和文字{chosen}一起删掉"
             )
         else:
             continue

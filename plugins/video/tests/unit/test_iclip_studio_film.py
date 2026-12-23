@@ -481,19 +481,26 @@ async def test_a_photo_cited_nowhere_passes_and_is_named_in_the_result(
     ]
 
 
+@pytest.mark.parametrize(
+    ("run", "removed"),
+    (
+        pytest.param(None, "提示词和文字", id="not-chosen"),
+        pytest.param(RUN, "提示词和文字、film.icrun 里对应的 use ", id="chosen"),
+    ),
+)
 async def test_views_on_no_shot_are_all_reported_even_when_one_is_cited_by_the_others(
-    files: FakeFileStore, ctx: RunContext[object]
+    files: FakeFileStore, ctx: RunContext[object], run: str | None, removed: str
 ) -> None:
     project = _without_views(FILM)
 
-    res = await (await _ws(files, project=project, run=None)).check_film(ctx)
+    res = await (await _ws(files, project=project, run=run)).check_film(ctx)
 
     _, *listed = _text(res).splitlines()
     assert "@{view01.image}" in project
     assert listed == [
         f"film.icml 第 {line_of(project, f'<gpt:Image id="{view}"')} 行：{view} 没有用进任何视频；"
         f"是机位图就在对应镜头写 view={{{view}.image}}，是设定图就在用到它的文字里写 @{{{view}.image}}，"
-        "不需要就连同只给它用的提示词和文字一起删掉"
+        f"不需要就连同只给它用的{removed}一起删掉"
         for view in VIEWS
     ]
 
