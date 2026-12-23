@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
+from starlette.types import Message
 from structlog.contextvars import merge_contextvars
 from structlog.testing import capture_logs
 
@@ -43,6 +44,23 @@ async def _deactivate(pg_url: str, user_id: str) -> None:
             text("UPDATE iclip.users SET is_active = false WHERE id = CAST(:id AS uuid)"),
             {"id": user_id},
         )
+
+
+async def test_the_app_starts_and_stops_when_the_server_sends_lifespan_events(
+    mcp_app: FastAPI,
+) -> None:
+    events = iter(("lifespan.startup", "lifespan.shutdown"))
+    sent: list[str] = []
+
+    async def receive() -> Message:
+        return {"type": next(events)}
+
+    async def send(message: Message) -> None:
+        sent.append(message["type"])
+
+    await mcp_app({"type": "lifespan", "asgi": {"version": "3.0"}, "state": {}}, receive, send)
+
+    assert sent == ["lifespan.startup.complete", "lifespan.shutdown.complete"]
 
 
 async def test_mcp_without_credentials_answers_401_pointing_at_resource_metadata(
