@@ -1,380 +1,391 @@
+.tag-admin-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--control-height-sm);
+}
+
+.tag-admin-note {
+  overflow: hidden;
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tag-admin {
-  container-type: inline-size;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-items: start;
+  gap: 56px;
+  padding-top: 8px;
+}
+
+/* 页头收起和露出时，左栏都停在它下面。 */
+.tag-nav {
+  --tag-nav-top: 68px;
+  position: sticky;
+  top: var(--tag-nav-top);
+  transition: top var(--dur-m) var(--ease);
+}
+
+.library-head[data-revealed] + .library-body .tag-nav {
+  top: calc(var(--tag-nav-top) + var(--library-head-tuck));
+}
+
+.tag-nav ul {
+  display: grid;
+  gap: 2px;
+}
+
+.tag-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: var(--control-height-md);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--color-on-surface-variant);
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+
+.tag-nav-item[aria-current] {
+  background-color: var(--color-state-active);
+  color: var(--color-on-surface);
+  font-weight: 500;
+}
+
+.tag-nav-item > svg {
+  flex: none;
+  color: var(--color-on-surface-faint);
+}
+
+.tag-nav-count {
+  margin-left: auto;
+  padding-left: 4px;
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-label);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-nav .inline-text {
+  padding: 8px 10px;
+}
+
+.tag-nav-add {
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-ui);
+}
+
+/* 就地编辑：显示和输入同一套内边距和字号，换过去文字不动。 */
+.inline-text {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  line-height: 20px;
+  text-align: left;
+}
+
+button.inline-text {
+  width: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+textarea.inline-text {
+  field-sizing: content;
+  resize: none;
+}
+
+/* 编辑框紧贴着表格里的字，用页面底色加描边，不铺输入槽的灰底。 */
+:is(input, textarea).inline-text.field-well {
+  background: var(--color-background);
+  box-shadow: inset 0 0 0 1px var(--color-focus-ring);
+}
+
+.inline-text.field-well[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1px var(--color-error);
+}
+
+.tag-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-height-md);
+  margin-left: -8px;
+}
+
+.tag-panel-head .inline-text {
+  line-height: 28px;
+  padding-block: 4px;
+}
+
+.tag-panel-head input.inline-text {
+  width: 280px;
+}
+
+.tag-panel-guide {
+  max-width: 760px;
+  margin-left: -8px;
+  color: var(--color-on-surface-variant);
+  font-size: var(--text-ui);
+}
+
+.tag-panel-guide button.inline-text {
+  white-space: pre-line;
+}
+
+.tag-panel-guide [data-empty] {
+  color: var(--color-on-surface-faint);
+}
+
+.tag-tree-row {
+  --tag-tree-toggle: 24px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 48px 60px;
+  gap: 0 8px;
+  align-items: start;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--color-hairline);
+  font-size: var(--text-body);
+}
+
+.tag-tree-head {
+  margin-top: 20px;
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-label);
+  line-height: 20px;
+}
+
+.tag-tree-head > :first-child {
+  padding-left: calc(var(--tag-tree-toggle) + 8px);
+}
+
+.tag-tree-head > .tag-tree-guide {
+  padding-left: 8px;
+  font-size: inherit;
+}
+
+.tag-tree-head > :last-child {
+  text-align: right;
+}
+
+.tag-tree-name {
+  display: flex;
+  min-width: 0;
+}
+
+.tag-tree-row[data-depth='1'] .tag-tree-name {
+  padding-left: 24px;
+}
+
+.tag-tree-row[data-depth='2'] .tag-tree-name {
+  padding-left: 48px;
+}
+
+.tag-tree-row:not([data-depth='0'], .tag-tree-head) {
+  color: var(--color-on-surface-variant);
+  font-size: var(--text-ui);
+}
+
+.tag-tree-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tag-tree-toggle);
+  height: 32px;
+  border-radius: var(--radius-xs);
+  color: var(--color-on-surface-faint);
+}
+
+.tag-tree-toggle > svg {
+  transition: rotate var(--dur-s) var(--ease);
+}
+
+.tag-tree-toggle[aria-expanded] {
+  cursor: pointer;
+}
+
+.tag-tree-toggle[aria-expanded='true'] > svg {
+  rotate: 90deg;
+}
+
+.tag-tree-guide {
+  min-width: 0;
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-ui);
+}
+
+.tag-tree-guide textarea {
   color: var(--color-on-surface);
 }
 
-.tag-admin__create-form {
+/* 手柄挂在表格左边的空白里，不占列。 */
+.tag-tree-grip {
+  position: absolute;
+  top: 6px;
+  left: -20px;
   display: grid;
-  gap: 8px;
-}
-
-.tag-admin__create-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.tag-admin__create-actions > button {
-  min-width: 64px;
-}
-
-.tag-admin__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.tag-admin__toolbar h2 {
-  margin-right: 4px;
-  font-size: var(--text-title);
-  font-weight: 600;
-  line-height: var(--text-title--line-height);
-}
-
-.tag-admin__search {
-  width: 244px;
-  height: var(--control-height-md);
-  border-radius: var(--radius-sm);
-  padding-inline: 12px;
-}
-
-.tag-admin__search > svg {
-  width: var(--icon-md);
-  height: var(--icon-md);
-}
-
-.tag-admin__done {
-  margin-left: auto;
-}
-
-.tag-admin__hint {
-  margin-top: 12px;
+  place-items: center;
+  width: 20px;
+  height: 32px;
   color: var(--color-on-surface-faint);
-  font-size: var(--text-body-sm);
-  line-height: var(--text-body-sm--line-height);
+  cursor: grab;
+  touch-action: none;
 }
 
-.tag-admin__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
-  margin-top: 24px;
-}
-
-.tag-admin__column {
-  display: grid;
-  min-width: 0;
-  align-content: start;
-  gap: 16px;
-}
-
-.tag-admin__column:empty {
-  display: none;
-}
-
-.tag-admin__card {
-  min-width: 0;
-  padding: 20px 16px 16px;
-  border-radius: var(--radius-md);
-  background: var(--color-surface-container-low);
-}
-
-.tag-admin__card-heading {
-  display: flex;
-  min-height: var(--control-height-xs);
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding-left: 4px;
-}
-
-.tag-admin__card-heading h3 {
-  overflow-wrap: anywhere;
-  font-size: var(--text-title);
-  font-weight: 600;
-  line-height: var(--text-title--line-height);
-}
-
-.tag-admin__mode {
-  flex-shrink: 0;
-  color: var(--color-on-surface-faint);
-  font-size: var(--text-label);
-}
-
-.tag-admin__card-tools {
-  display: flex;
-  flex-shrink: 0;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.tag-admin__count-head,
-.tag-admin__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px 56px;
-  align-items: center;
-  column-gap: 8px;
-  padding-inline: 4px 0;
-}
-
-.tag-admin__count-head {
-  min-height: var(--control-height-xs);
-  margin-bottom: 4px;
-  color: var(--color-on-surface-faint);
-  font-size: var(--text-label);
-  line-height: var(--text-label--line-height);
-  text-align: right;
-}
-
-.tag-admin__list,
-.tag-admin__children {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tag-admin__row {
-  min-height: var(--control-height-sm);
+.tag-tree-count {
+  justify-self: end;
   border-radius: var(--radius-xs);
-  transition: background-color var(--dur-s) var(--ease);
-}
-
-.tag-admin__row:focus-within {
-  background: var(--color-state-hover);
-}
-
-.tag-admin__row--active {
-  background: var(--color-state-active);
-}
-
-.tag-admin__row-tools {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.tag-admin__name,
-.tag-admin__branch-label {
-  min-width: 0;
-  padding-block: 6px;
-  overflow-wrap: anywhere;
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
-}
-
-.tag-admin__branch-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius-xs);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  padding-left: calc(var(--tag-depth, 0) * 20px);
-}
-
-.tag-admin__branch-label svg {
-  flex-shrink: 0;
   color: var(--color-on-surface-variant);
-}
-
-.tag-admin__branch + .tag-admin__branch {
-  margin-top: 8px;
-}
-
-.tag-admin__name {
-  padding-left: calc(var(--tag-depth, 0) * 20px + 24px);
-}
-
-.tag-admin__count {
-  color: var(--color-on-surface-variant);
-  font-size: var(--text-label);
-  line-height: var(--text-label--line-height);
+  font-size: var(--text-ui);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  line-height: 32px;
 }
 
-.tag-admin__count.is-zero {
-  color: var(--color-on-surface-faint);
-}
-
-.tag-admin__more {
-  opacity: 1;
-  transition: opacity var(--dur-s) var(--ease);
-}
-
-.tag-admin__show-all {
-  display: flex;
-  min-height: var(--control-height-sm);
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  padding-inline: 4px;
-  border-radius: var(--radius-xs);
-  color: var(--color-on-surface-variant);
-  font-size: var(--text-body-sm);
+button.tag-tree-count {
   cursor: pointer;
+  text-underline-offset: 3px;
 }
 
-.tag-admin__card-empty {
-  padding: 12px 4px 16px;
-  color: var(--color-on-surface-faint);
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
+button.tag-tree-count:hover {
+  color: var(--color-on-surface);
+  text-decoration: underline;
 }
 
-.tag-admin__name-form {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  padding-block: 4px;
-  flex-wrap: wrap;
+.tag-tree-count[data-zero] {
+  color: var(--color-disabled-text);
 }
 
-.tag-admin__name-input {
-  min-width: 0;
-  height: var(--control-height-md);
-  flex: 1;
-  padding-inline: 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-body-sm);
-}
-
-.tag-admin__name-form > button {
-  flex-shrink: 0;
-  padding-inline: 10px;
-}
-
-.tag-admin__child-form {
-  margin: 8px 0 16px calc(var(--tag-depth, 0) * 20px + 24px);
-  padding-right: 4px;
-}
-
-.tag-admin__new-row {
-  padding: 8px 4px 16px;
-}
-
-.tag-admin__input-error {
-  width: 100%;
-  overflow-wrap: anywhere;
-  font-size: var(--text-label);
-  line-height: var(--text-label--line-height);
-  margin-top: 4px;
-  color: var(--color-error);
-}
-
-.tag-admin__empty {
-  display: flex;
-  min-height: 240px;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 12px;
-  color: var(--color-on-surface-variant);
-  font-size: var(--text-body);
-}
-
-.tag-admin__rules {
-  display: grid;
-  gap: 24px;
-}
-
-.tag-admin__field {
-  display: grid;
-  gap: 8px;
-  font-size: var(--text-body);
-}
-
-.tag-admin__rule-mode {
+.tag-tree-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  font-size: var(--text-body);
-}
-
-.tag-admin__rule-mode p {
-  margin-bottom: 4px;
-}
-
-.tag-admin__rule-mode div > span {
-  color: var(--color-on-surface-variant);
-  font-size: var(--text-body-sm);
-}
-
-.tag-admin__dialog-actions {
-  display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 24px;
+  gap: 4px;
+  height: 32px;
 }
 
-.tag-admin__rules .tag-admin__hint,
-.tag-admin__rules .tag-admin__dialog-actions {
-  margin-top: 0;
+/* 添加框没有槽，聚焦时由行的下边线表示。 */
+.tag-tree-row.tag-tree-add .field-well {
+  height: 32px;
+  padding: 0 8px;
+  background: none;
+  box-shadow: none;
 }
 
-@container (min-width: 840px) {
-  .tag-admin__grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
+.tag-tree-add:focus-within {
+  border-color: var(--color-on-surface);
+}
+
+.tag-tree-add:not(:has(.tag-tree-error)) .tag-tree-name {
+  grid-column: 1 / -1;
+}
+
+.tag-tree-error {
+  grid-column: 2 / -1;
+  padding: 6px 8px;
+  color: var(--color-error);
+  font-size: var(--text-ui);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.tag-tree-item[data-dragging] {
+  position: relative;
+  z-index: var(--z-local-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-top-layer);
+  box-shadow: var(--shadow-float);
+}
+
+.tag-tree-item[data-dragging] .tag-tree-grip {
+  cursor: grabbing;
+}
+
+/* 平时只留内容，悬停或键盘进到这一行才露出操作；触屏常驻。 */
+@media (hover: hover) {
+  .tag-tree-grip,
+  .tag-tree-tools,
+  .tag-tree-guide [data-empty] {
+    opacity: 0;
+    transition: opacity var(--dur-s) var(--ease);
+  }
+
+  .tag-tree-row:hover :is(.tag-tree-grip, .tag-tree-tools, .tag-tree-guide [data-empty]),
+  .tag-tree-row:has(:focus-visible) :is(.tag-tree-tools, .tag-tree-guide [data-empty]),
+  .tag-tree-item[data-dragging] .tag-tree-grip,
+  .tag-tree-tools:has([data-state='open'], [data-confirming]) {
+    opacity: 1;
   }
 }
 
-@container (max-width: 599px) {
-  .tag-admin__card {
-    padding: 16px 12px;
+/* 左栏放不下时横过来排在上面。 */
+@container library (width < 900px) {
+  .tag-admin {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 
-  .tag-admin__row {
-    grid-template-columns: minmax(0, 1fr) 56px;
+  .tag-nav {
+    position: static;
+    margin-inline: -10px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .tag-admin__count,
-  .tag-admin__count-head {
+  .tag-nav ul {
+    display: flex;
+  }
+
+  .tag-nav li {
+    flex: none;
+  }
+
+  .tag-nav form {
+    width: 200px;
+  }
+
+  .tag-tree-row {
+    grid-template-columns: 200px minmax(0, 1fr) 48px 60px;
+  }
+}
+
+/* 说明放不下一列，有内容或正在写时排到名字下面。 */
+@container library (width < 640px) {
+  .tag-admin-note,
+  .tag-tree-head > .tag-tree-guide,
+  .tag-tree-guide:has([data-empty]),
+  .tag-tree-grip {
     display: none;
   }
 
-  .tag-admin__child-form {
-    margin-left: calc(var(--tag-depth, 0) * 12px + 12px);
+  .tag-tree-row {
+    grid-template-columns: minmax(0, 1fr) 48px 60px;
   }
 
-  .tag-admin__branch-label {
-    padding-left: calc(var(--tag-depth, 0) * 12px);
+  .tag-tree-guide {
+    grid-area: 2 / 1 / auto / -1;
+    padding-left: var(--tag-tree-toggle);
   }
 
-  .tag-admin__name {
-    padding-left: calc(var(--tag-depth, 0) * 12px + 24px);
-  }
-  .tag-admin__toolbar {
-    gap: 12px 8px;
+  .tag-tree-row[data-depth='1'] .tag-tree-guide {
+    padding-left: calc(var(--tag-tree-toggle) + 24px);
   }
 
-  .tag-admin__search {
-    order: 4;
-    width: 100%;
+  .tag-tree-row[data-depth='2'] .tag-tree-guide {
+    padding-left: calc(var(--tag-tree-toggle) + 48px);
   }
 
-  .tag-admin__toolbar h2 {
-    margin-right: auto;
-  }
-}
-
-@media (hover: hover) {
-  .tag-admin__row:hover {
-    background: var(--color-state-hover);
-  }
-
-  .tag-admin__more:not(.is-dimension) {
-    opacity: 0;
-  }
-
-  .tag-admin__row:hover .tag-admin__more,
-  .tag-admin__row:focus-within .tag-admin__more,
-  .tag-admin__more[data-state='open'] {
-    opacity: 1;
+  .tag-tree-error {
+    grid-column: 1 / -1;
   }
 }

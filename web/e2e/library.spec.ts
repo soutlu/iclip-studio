@@ -313,57 +313,89 @@ test('灵感库详情：用拆解试生成出片，再从资料库移除', async
   await expect(main.getByText('共 12 条')).toBeVisible()
 })
 
-test('管理标签：加标签和小类、改名、排序、删除，完成后筛选栏跟着变', async ({ page }) => {
+test('管理标签：加标签和小类、写说明、改名、拖动排序、删除，灵感库的筛选跟着变', async ({
+  page,
+}) => {
   const main = await openLibrary(page, '灵感库', 'governor')
   await main.getByRole('button', { name: '管理标签' }).click()
   const admin = page.getByRole('region', { name: '管理标签' })
+  const dimensions = admin.getByRole('navigation', { name: '维度' }).getByRole('button')
+  const openDimension = (name: string) => dimensions.filter({ hasText: name }).click()
   const action = async (tag: string, name: string) => {
     await admin.getByRole('button', { name: `管理${tag}`, exact: true }).click()
     await page.getByRole('menuitem', { name }).click()
   }
 
-  await admin.getByRole('button', { name: '给场景添加标签' }).click()
-  await admin.getByRole('textbox', { name: '场景的标签名称' }).fill('海边度假')
+  await openDimension('场景')
+  await admin.getByRole('textbox', { name: '场景的新标签' }).fill('海边度假')
   await page.keyboard.press('Enter')
-  await admin.getByRole('button', { name: '给海边度假添加下级' }).click()
-  const child = admin.getByRole('textbox', { name: '海边度假的小类名称' })
+  await admin.getByRole('button', { name: '给海边度假添加小类' }).click()
+  const child = admin.getByRole('textbox', { name: '海边度假的新小类' })
+  await expect(child).toBeFocused()
   await child.fill('沙滩')
   await child.press('Enter')
   await expect(child).toHaveValue('')
-  await expect(child).toBeFocused()
   await child.fill('步道')
   await child.press('Enter')
   await expect(admin.getByRole('button', { name: '管理步道' })).toBeVisible()
   await child.press('Escape')
+  await expect(child).toHaveCount(0)
 
-  await action('内容结构', '重命名')
-  await admin.getByRole('textbox', { name: '内容结构的新名称' }).fill('视频结构')
+  await admin.getByRole('button', { name: '给海边度假添加说明' }).click()
+  await page.keyboard.type('画面里能看到海或沙滩')
   await page.keyboard.press('Enter')
-  await expect(admin.getByRole('heading', { level: 3 }).last()).toHaveText('视频结构')
-  await action('品类', '同级上移')
-  await expect(admin.getByRole('heading', { level: 3 })).toHaveText([
-    '品牌',
-    '品类',
-    '平台&渠道',
-    '场景',
-    '视频结构',
-  ])
+  await expect(admin.getByRole('button', { name: '编辑说明：画面里能看到海或沙滩' })).toBeVisible()
 
+  const siblings = admin
+    .getByRole('list', { name: '海边度假的小类' })
+    .getByRole('button', { name: /^重命名/ })
+  await expect(siblings).toHaveText(['沙滩', '步道'])
+  const grip = admin.getByTestId('grip-步道')
+  await grip.hover()
+  await page.mouse.down()
+  const target = await admin.getByTestId('grip-沙滩').boundingBox()
+  if (target === null) throw new Error('「沙滩」没有拖动手柄')
+  await page.mouse.move(target.x + 10, target.y + 4, { steps: 8 })
+  await page.mouse.up()
+  await expect(siblings).toHaveText(['步道', '沙滩'])
+
+  await main.getByRole('textbox', { name: '搜索标签名称' }).fill('tiktok')
+  await expect(dimensions).toHaveText([/^平台&渠道/])
   await action('TikTok', '删除')
   const remove = page.getByRole('dialog', { name: '删除「TikTok」' })
   await expect(remove).toContainText('灵感库 1 条')
   await remove.getByRole('button', { name: '删除', exact: true }).click()
-  await expect(admin.getByRole('button', { name: '管理TikTok' })).toHaveCount(0)
+  await expect(main.getByText('未找到「tiktok」相关的标签')).toBeVisible()
+  await main.getByRole('button', { name: '清除搜索' }).click()
 
-  await admin.getByRole('button', { name: '完成' }).click()
+  await openDimension('内容结构')
+  await admin.getByRole('button', { name: '重命名内容结构' }).click()
+  await admin.getByRole('textbox', { name: '内容结构的新名称' }).fill('视频结构')
+  await page.keyboard.press('Enter')
+  await openDimension('品类')
+  await action('品类', '上移')
+  await expect(dimensions).toHaveText([
+    /^品牌/,
+    /^品类/,
+    /^平台&渠道/,
+    /^场景/,
+    /^视频结构/,
+    '添加维度',
+  ])
+
+  await openDimension('平台&渠道')
+  await admin.getByRole('button', { name: '在灵感库中查看带「INS」的 1 条视频' }).click()
+  await expect(admin).toHaveCount(0)
+  await expect(main.getByRole('article')).toHaveCount(1)
+  await main.getByRole('button', { name: '清除', exact: true }).click()
   await expect(main.getByRole('button', { name: '视频结构：视频结构' })).toBeVisible()
   await expect(
     main.getByRole('article', { name: '短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示' }),
   ).toBeVisible()
   await main.getByRole('button', { name: '场景：场景' }).click()
-  await expect(
-    page.getByRole('dialog', { name: '选择场景' }).getByRole('checkbox', { name: /沙滩/ }),
-  ).toBeVisible()
+  const scenes = page.getByRole('dialog', { name: '选择场景' })
+  await expect(scenes.getByRole('checkbox', { name: /沙滩/ }).last()).toBeVisible()
+  await expect(scenes).toContainText('画面里能看到海或沙滩')
 })
 
 test('爆款素材库：达标的成片按倍数排好，新账号的片子没有倍数；换到成片页签能看到全部验收过的片子', async ({
