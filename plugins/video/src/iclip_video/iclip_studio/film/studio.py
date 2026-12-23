@@ -874,6 +874,7 @@ def _required(node: Node, name: str) -> str:
 __all__ = [
     "CDATA_MARK",
     "COMMENT_MARK",
+    "MUSIC_VALUE",
     "FilmEditRejected",
     "TextEdited",
     "choose_image",
