@@ -16,7 +16,6 @@ export type TaskAction =
   | 'withdrawDelivery'
   | 'cancelSchedule'
   | 'edit'
-  | 'duplicate'
   | 'claim'
   | 'startCreation'
   | 'deliver'
@@ -75,8 +74,7 @@ const publishActionOf = (
  * 待认领的单谁都可以认领，下单人自己也可以。待认领、进行中的单还没开始制作时下单人可以撤回或删除，关联过对话
  * 或交付过（也包括放弃认领后回到待认领的）就不能。待验收时制作人可以撤回交付（待验收的那一版正在发布、
  * 已排期或已发布时不能），下单人可以提修改意见或验收通过。进行中与待验收时下单人也是制作人的，两组动作都给。
- * 已验收是终态，下单人只能复制为新单；有发布权限的人另有发布动作（见 `publishActionOf`），与是不是下单人、
- * 制作人无关。
+ * 已验收是终态，只有发布动作（见 `publishActionOf`），看发布权限，与是不是下单人、制作人无关。
  */
 export function taskActionsOf(
   task: Pick<Task, 'status' | 'creator' | 'producer' | 'deliveries' | 'platform' | 'startedAt'>,
@@ -94,7 +92,7 @@ export function taskActionsOf(
       return creator ? { ...none, secondary: ['deleteDraft'], primary: ['edit'] } : none
     case 'submitted':
       return creator
-        ? { ...none, secondary: takeBack, primary: ['duplicate', 'claim'] }
+        ? { ...none, secondary: takeBack, primary: ['claim'] }
         : { ...none, primary: ['claim'] }
     case 'producing': {
       const asProducer: TaskActions = producer
@@ -104,13 +102,9 @@ export function taskActionsOf(
             primary: ['startCreation', 'deliver'],
           }
         : none
-      const asCreator: TaskActions = creator
-        ? { ...none, secondary: takeBack, primary: ['duplicate'] }
-        : none
       return {
-        ...none,
-        secondary: [...asProducer.secondary, ...asCreator.secondary],
-        primary: [...asCreator.primary, ...asProducer.primary],
+        ...asProducer,
+        secondary: [...asProducer.secondary, ...(creator ? takeBack : [])],
       }
     }
     case 'delivered': {
@@ -118,20 +112,19 @@ export function taskActionsOf(
       const published = pending !== null && blocksWithdrawal(publish.publications ?? [], pending.id)
       return {
         secondary: producer ? ['withdrawDelivery'] : [],
-        primary: creator ? ['duplicate', 'requestChanges', 'accept'] : [],
+        primary: creator ? ['requestChanges', 'accept'] : [],
         blocked: producer && published ? { withdrawDelivery: WITHDRAW_BLOCKED } : {},
       }
     }
     case 'accepted': {
       const publishing = publishActionOf(task, publish)
-      const duplicate: TaskAction[] = creator ? ['duplicate'] : []
-      if (publishing === null) return { ...none, primary: duplicate }
+      if (publishing === null) return none
       if (publishing.action === 'cancelSchedule') {
-        return { ...none, secondary: ['cancelSchedule'], primary: duplicate }
+        return { ...none, secondary: ['cancelSchedule'] }
       }
       return {
         secondary: [],
-        primary: [...duplicate, publishing.action],
+        primary: [publishing.action],
         blocked:
           publishing.blocked === undefined ? {} : { [publishing.action]: publishing.blocked },
       }
@@ -139,25 +132,15 @@ export function taskActionsOf(
   }
 }
 
-// 放弃认领和复制为新单收在底部栏左侧的「⋯」菜单里，其余动作在底部栏右侧
-const MENU_ACTIONS: ReadonlySet<TaskAction> = new Set(['unclaim', 'duplicate'])
-
 /** 面板里的动作按位置分好：`menu` 进「⋯」菜单，`secondary` 与 `primary` 在底部栏右侧，规则同 `TaskActions`。 */
 export type TaskPanelActions = TaskActions & { menu: readonly TaskAction[] }
 
-/** 把 `taskActionsOf` 的结果分到菜单和按钮；别无按钮时，复制为新单改放成按钮，菜单里不再重复。 */
-export function panelActionsOf(actions: TaskActions): TaskPanelActions {
-  const all = [...actions.secondary, ...actions.primary]
-  const secondary = actions.secondary.filter((action) => !MENU_ACTIONS.has(action))
-  const primary = actions.primary.filter((action) => !MENU_ACTIONS.has(action))
-  const alone = secondary.length === 0 && primary.length === 0 && all.includes('duplicate')
-  return {
-    blocked: actions.blocked,
-    menu: all.filter((action) => MENU_ACTIONS.has(action) && !(alone && action === 'duplicate')),
-    primary: alone ? ['duplicate'] : primary,
-    secondary,
-  }
-}
+/** 把 `taskActionsOf` 的结果分到菜单和按钮：放弃认领收在菜单里，其余是按钮。 */
+export const panelActionsOf = (actions: TaskActions): TaskPanelActions => ({
+  ...actions,
+  menu: actions.secondary.filter((action) => action === 'unclaim'),
+  secondary: actions.secondary.filter((action) => action !== 'unclaim'),
+})
 
 /** 列表一行「操作」列给的快捷操作；null 时那一列只有展开箭头。 */
 export type TaskQuickAction = 'deliver' | 'accept' | 'publish' | 'published' | null

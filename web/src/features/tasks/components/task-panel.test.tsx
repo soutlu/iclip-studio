@@ -109,19 +109,20 @@ const picker = () => within(panel()).getByLabelText('上传交付视频', { sele
 // 底部栏左侧的入口，不算动作
 const LINKS = ['', '关联对话', '处理记录', '复制名称']
 
-/** 面板里能做的动作：底部栏右侧的按钮加「⋯」菜单里的动作（复制编号不算）。 */
+/** 面板里能做的动作：底部栏右侧的按钮加「⋯」菜单里的动作；菜单里没有动作时没有「⋯」。 */
 const panelActions = async (user: User) => {
   const footer = within(panel()).getByRole('group', { name: '需求单操作' })
   const buttons = within(footer)
     .getAllByRole('button')
     .map((each) => each.textContent)
     .filter((name) => !LINKS.includes(name))
-  await user.click(button('更多操作'))
+  const more = within(footer).queryByRole('button', { name: '更多操作' })
+  if (more === null) return buttons.sort()
+  await user.click(more)
   const menu = await screen.findByRole('menu')
   const items = within(menu)
     .getAllByRole('menuitem')
     .map((each) => each.textContent)
-    .filter((name) => name !== '复制编号')
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   return [...buttons, ...items].sort()
@@ -177,48 +178,40 @@ const MATRIX: Row[] = [
   [
     '待认领 · 下单人 · 交付过后被放弃认领',
     () => ({ creator: me(), deliveries: [sentBackV1()], producer: null, status: 'submitted' }),
-    ['复制为新单', '认领需求'],
+    ['认领需求'],
   ],
   ['待认领 · 旁人', () => ({ producer: null, status: 'submitted' }), ['认领需求']],
   [
     '待认领 · 下单人',
     () => ({ creator: me(), producer: null, status: 'submitted' }),
-    ['删除', '撤回', '复制为新单', '认领需求'],
+    ['删除', '撤回', '认领需求'],
   ],
-  [
-    '已认领 · 下单人',
-    () => ({ creator: me(), producer: governor() }),
-    ['删除', '撤回', '复制为新单'],
-  ],
+  ['已认领 · 下单人', () => ({ creator: me(), producer: governor() }), ['删除', '撤回']],
   [
     '制作中 · 下单人',
     () => ({ creator: me(), producer: governor(), startedAt: new Date().toISOString() }),
-    ['复制为新单'],
+    [],
   ],
   [
     '待修改 · 下单人兼制作人',
     () => ({ creator: me(), deliveries: [sentBackV1()], producer: me() }),
-    ['放弃认领', '复制为新单', '开始创作', '上传第 2 版'],
+    ['放弃认领', '开始创作', '上传第 2 版'],
   ],
   ['进行中 · 旁人', () => ({ producer: wang() }), []],
   ['待验收 · 制作人', () => delivered(), ['撤回交付']],
   [
     '待验收 · 下单人',
     () => ({ ...delivered(), creator: me(), producer: governor() }),
-    ['复制为新单', '提修改意见', '验收通过'],
+    ['提修改意见', '验收通过'],
   ],
   // 下单人也是制作人时两组动作都给
   [
     '待验收 · 下单人兼制作人',
     () => ({ ...delivered(), creator: me(), producer: me() }),
-    ['撤回交付', '复制为新单', '提修改意见', '验收通过'],
+    ['撤回交付', '提修改意见', '验收通过'],
   ],
   ['待验收 · 旁人', () => ({ ...delivered(), producer: wang() }), []],
-  [
-    '已验收 · 下单人',
-    () => ({ ...accepted(), creator: me(), producer: governor() }),
-    ['复制为新单'],
-  ],
+  ['已验收 · 下单人', () => ({ ...accepted(), creator: me(), producer: governor() }), []],
   ['已验收 · 制作人', () => accepted(), []],
   ['已验收 · 旁人', () => ({ ...accepted(), producer: wang() }), []],
 ]
@@ -402,44 +395,6 @@ describe('面板里跑动作', () => {
     const dialog = await screen.findByRole('dialog', { name: `编辑草稿 #${draft.number}` })
     expect(within(dialog).getByRole('button', { name: /^SDLS26012W/ })).toBeVisible()
     expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue('还在整理参考')
-  })
-
-  it('复制为新单：下单字段预填、期望交付日空着，保存用新 id 走 POST', async () => {
-    const task = addMockTask('原单', {
-      country: 'GB',
-      creator: me(),
-      deadline: '2099-03-01',
-      description: '复刻参考片的运镜',
-      platform: 'TikTok',
-      producer: governor(),
-      products: [mockTaskProduct('SBLS2407M', 'Black', ['https://example.com/a.jpg'])],
-      referenceUrls: ['https://example.com/ref'],
-    })
-    const sent = recordWrites()
-    const { user } = await openPanel(task)
-    await user.click(button('更多操作'))
-    await user.click(await screen.findByRole('menuitem', { name: '复制为新单' }))
-    const dialog = await screen.findByRole('dialog', { name: '新建需求' })
-    expect(within(dialog).getByRole('button', { name: /^SBLS2407M/ })).toBeVisible()
-    expect(within(dialog).getByRole('textbox', { name: '需求描述' })).toHaveValue(
-      '复刻参考片的运镜',
-    )
-    expect(within(dialog).getByRole('button', { name: '自选日期' })).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: '保存草稿' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(writesOf(sent)).toEqual(['POST /api/tasks'])
-    const body = (await lastWrite(sent)) as Record<string, unknown>
-    expect(body['id']).not.toBe(task.id)
-    expect(body).toMatchObject({
-      country: 'GB',
-      deadline: null,
-      description: '复刻参考片的运镜',
-      platform: 'TikTok',
-      products: [
-        { color: 'Black', imageUrls: ['https://example.com/a.jpg'], styleNo: 'SBLS2407M' },
-      ],
-      referenceUrls: ['https://example.com/ref'],
-    })
   })
 })
 

@@ -68,12 +68,7 @@ export function TaskActionDialogs({ runner, task }: { task: Task; runner: TaskAc
         />
       )}
       {editor.state === null ? null : (
-        <TaskEditorDialog
-          draft={editor.state.mode === 'edit' ? task : undefined}
-          onOpenChange={editor.setOpen}
-          open={editor.state.open}
-          source={editor.state.mode === 'duplicate' ? task : undefined}
-        />
+        <TaskEditorDialog draft={task} onOpenChange={editor.setOpen} open={editor.state.open} />
       )}
     </>
   )

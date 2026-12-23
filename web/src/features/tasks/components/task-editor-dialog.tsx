@@ -10,7 +10,6 @@ import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { toast } from '@/shared/ui/toast'
 import {
-  copiedTaskFormOf,
   emptyTaskForm,
   MAX_REFERENCE_URLS,
   presetOf,
@@ -48,16 +47,13 @@ type TaskEditorDialogProps = {
   onOpenChange: (open: boolean) => void
   /** 继续编辑的草稿；不给就是新建。 */
   draft?: Task | undefined
-  /** 复制为新单：以这张单的下单字段为底新建，期望交付日不带；与 `draft` 不同时给。 */
-  source?: Task | undefined
 }
 
 /**
  * 新建需求或继续编辑草稿：存草稿，或存好后提交。关闭时改过的内容自动存成草稿；存不成的（如还没选款号）先问一句。
  */
-export function TaskEditorDialog({ draft, onOpenChange, open, source }: TaskEditorDialogProps) {
+export function TaskEditorDialog({ draft, onOpenChange, open }: TaskEditorDialogProps) {
   const formRef = useRef<FormHandle>(null)
-  const blank = draft === undefined && source === undefined
   return (
     <DialogRoot
       onOpenChange={(next) => {
@@ -87,10 +83,9 @@ export function TaskEditorDialog({ draft, onOpenChange, open, source }: TaskEdit
         {open ? (
           <TaskEditorForm
             draft={draft}
-            onAgain={blank ? () => onOpenChange(true) : undefined}
+            onAgain={draft === undefined ? () => onOpenChange(true) : undefined}
             onDone={() => onOpenChange(false)}
             ref={formRef}
-            source={source}
           />
         ) : null}
       </DialogSurface>
@@ -105,31 +100,24 @@ type FormHandle = {
 
 type TaskEditorFormProps = {
   draft: Task | undefined
-  source: Task | undefined
   onDone: () => void
   /** 提交后接着再提一单；只在新建时给。 */
   onAgain: (() => void) | undefined
   ref: Ref<FormHandle>
 }
 
-function TaskEditorForm({ draft, onAgain, onDone, ref, source }: TaskEditorFormProps) {
+function TaskEditorForm({ draft, onAgain, onDone, ref }: TaskEditorFormProps) {
   const user = useUser().data
   const today = useBusinessToday()
   const mine = useTaskList(MY_TASKS).data?.pages.flatMap((page) => page.items) ?? []
   const [last] = mine
 
   const [base] = useState<TaskForm>(() =>
-    draft !== undefined
-      ? taskFormOf(draft)
-      : source !== undefined
-        ? copiedTaskFormOf(source)
-        : emptyTaskForm(),
+    draft !== undefined ? taskFormOf(draft) : emptyTaskForm(),
   )
   const [changes, setChanges] = useState<Partial<TaskForm>>({})
   const start: TaskForm =
-    draft === undefined && source === undefined && last !== undefined
-      ? { ...base, ...presetOf(last) }
-      : base
+    draft === undefined && last !== undefined ? { ...base, ...presetOf(last) } : base
   const form: TaskForm = { ...start, ...changes }
   const change = (update: (form: TaskForm) => Partial<TaskForm>) =>
     setChanges((prev) => ({ ...prev, ...update({ ...start, ...prev }) }))

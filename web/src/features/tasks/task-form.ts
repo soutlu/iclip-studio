@@ -207,9 +207,6 @@ export const taskFormOf = (task: Task): TaskForm => ({
   references: task.references.map((item) => referenceOf(item.url, item)),
 })
 
-/** 复制为新单的初值：下单字段照抄，期望交付日由下单人重新选。 */
-export const copiedTaskFormOf = (task: Task): TaskForm => ({ ...taskFormOf(task), deadline: null })
-
 export const taskBodyOf = (form: TaskForm): TaskDraftIn => ({
   businessLine: form.businessLine,
   country: form.country,
