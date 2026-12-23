@@ -14,7 +14,7 @@ from iclip_video.iclip_studio.film.prompts import (
     view_cite,
     written_texts,
 )
-from iclip_video.iclip_studio.film.studio import CDATA_MARK, COMMENT_MARK
+from iclip_video.iclip_studio.film.studio import CDATA_MARK, COMMENT_MARK, MUSIC_VALUE
 
 _LATIN: Final = r"0-9A-Za-z\u00c0-\u024f\u1e00-\u1eff"
 _LATIN_WORD: Final = re.compile(rf"[{_LATIN}]+(?:['\u2019][{_LATIN}]+)?")
@@ -71,6 +71,7 @@ def handoff_problems(film: Film, project_source: str) -> list[str]:
         return [_at(FILM_PATH, project.root.line, "工程里还没有视频节点，至少写一个")]
     return [
         *_view_problems(film),
+        *_unused_problems(film),
         *_markup_problems(film, project_source, videos),
         *_pace_problems(film, videos),
         *_split_sentence_problems(film, videos),
@@ -109,6 +110,32 @@ def _view_problems(film: Film) -> list[str]:
                     f"没有引用它；在该镜开头补上「{cite}」",
                 )
             )
+    return problems
+
+
+def _unused_problems(film: Film) -> list[str]:
+    # 没人引用的图片不报：用户在制作页删掉引用后，图片节点会留在文件里
+    project = film.project
+    used = {
+        reference.partition(".")[0]
+        for node in project.root.walk()
+        for attr in node.attrs
+        if (reference := node.reference(attr)) is not None
+    }
+    problems: list[str] = []
+    for name, node in project.nodes.items():
+        if name in used or name == MUSIC_VALUE:
+            continue
+        if project.is_a(node, "Value"):
+            message = f"{name} 没有被任何提示词用到；需要就填进对应的槽，不需要就删掉"
+        elif project.is_a(node, "Render"):
+            message = (
+                f"{name} 没有被任何图片或视频用到；需要就写进对应节点的 prompt，"
+                "不需要就连同只给它用的文字一起删掉"
+            )
+        else:
+            continue
+        problems.append(_at(FILM_PATH, node.line, message))
     return problems
 
 

@@ -58,6 +58,14 @@ NO_VIDEO = """<?icml using="@iclip/markup@1"?>
 CITED_VIEW04 = "参考@{view04.image}，"
 VIEW04_USE = '<use output="view04.image" image={view04-v1}/>'
 
+SHOE_SLOT = '    <text:Set name="product" text={video01Shoe}/>\n'
+SPARE_PROMPT = """  <text:Value id="spareFraming">全身入画，平视。</text:Value>
+  <text:Render id="sparePrompt" template={kit.picture-v1}>
+    <text:Set name="capture" text={capture}/>
+    <text:Set name="framing" text={spareFraming}/>
+  </text:Render>
+"""
+
 
 class FakeNodeImages:
     def __init__(self) -> None:
@@ -283,6 +291,7 @@ async def test_addresses_that_do_not_open_are_reported_at_their_nodes_without_ec
             RUN,
             id="cross-group-mid-sentence",
         ),
+        pytest.param(changed(FILM, SHOE_SLOT, ""), RUN, id="text-in-no-prompt"),
     ),
 )
 def test_the_page_opens_states_that_only_the_handoff_check_rejects(
@@ -400,6 +409,37 @@ async def test_markup_outside_the_video_texts_is_not_reported(
     res = await (await _ws(files, project=changed(FILM, old, new))).check_film(ctx)
 
     assert _text(res).startswith("工程规范检查通过")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "anchor", "message"),
+    (
+        pytest.param(
+            SHOE_SLOT,
+            "",
+            '<text:Value id="video01Shoe">',
+            "video01Shoe 没有被任何提示词用到；需要就填进对应的槽，不需要就删掉",
+            id="text-in-no-slot",
+        ),
+        pytest.param(
+            '  <text:Value id="video02ModelA">',
+            f'{SPARE_PROMPT}  <text:Value id="video02ModelA">',
+            '<text:Render id="sparePrompt"',
+            "sparePrompt 没有被任何图片或视频用到；需要就写进对应节点的 prompt，"
+            "不需要就连同只给它用的文字一起删掉",
+            id="prompt-of-no-node",
+        ),
+    ),
+)
+async def test_text_that_reaches_no_generation_node_is_reported_once_at_its_node(
+    files: FakeFileStore, ctx: RunContext[object], old: str, new: str, anchor: str, message: str
+) -> None:
+    project = changed(FILM, old, new)
+
+    res = await (await _ws(files, project=project)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert listed == [f"film.icml 第 {line_of(project, anchor)} 行：{message}"]
 
 
 def test_the_generate_tool_is_offered_only_when_its_model_is_connected(
