@@ -54,6 +54,7 @@ class FakeHead:
     content_length: int
     etag: str | None = None
     object_type: str | None = None
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -186,16 +187,22 @@ async def test_client_side_rejections_are_not_retried() -> None:
 
 
 async def test_find_object_survives_a_network_blip_and_reports_what_the_bucket_says() -> None:
-    found = await _store(
-        FakeBucket(
-            failures=[_timeout()], listed=[KEY], head=FakeHead("image/png", 7, "0" * 32, "Normal")
-        )
-    ).find_object(prefix=f"{OSS_ROOT}/generated-images/a.")
+    head = FakeHead(
+        "image/png",
+        7,
+        "0" * 32,
+        "Normal",
+        headers={"Content-Type": "image/png", "X-Oss-Meta-Task": "t-1"},
+    )
+    found = await _store(FakeBucket(failures=[_timeout()], listed=[KEY], head=head)).find_object(
+        prefix=f"{OSS_ROOT}/generated-images/a."
+    )
     assert found is not None and (found.object_key, found.size_bytes, found.object_type) == (
         KEY,
         7,
         "Normal",
     )
+    assert found.metadata == {"x-oss-meta-task": "t-1"}
 
 
 async def test_find_object_returns_none_when_nothing_was_uploaded() -> None:

@@ -130,6 +130,11 @@ class OssObjectStore:
             size_bytes=int(head.content_length),
             etag=head.etag,
             object_type=head.object_type,
+            metadata={
+                name.lower(): value
+                for name, value in head.headers.items()
+                if name.lower().startswith("x-oss-meta-")
+            },
         )
 
     def _put(self, object_key: str, content: bytes, headers: Mapping[str, str]) -> None:

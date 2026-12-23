@@ -82,7 +82,10 @@ UploadSize = Annotated[
     ),
 ]
 UploadId = Annotated[
-    uuid.UUID, Field(description="create_video_task_upload 返回的 upload_id，视频须已上传完成。")
+    uuid.UUID,
+    Field(
+        description="为这张需求单调用 create_video_task_upload 时返回的 upload_id，视频须已上传完成。"
+    ),
 ]
 Cursor = Annotated[
     str | None,

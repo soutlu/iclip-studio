@@ -26,13 +26,15 @@ async def _open(tools: Tools, number: int, content_type: str = "video/mp4") -> d
     )
 
 
-async def _put(bucket: MemoryObjectStore, opened: dict[str, Any]) -> str:
-    """照申请到的地址与请求头把一个视频传进桶，返回 ``upload_id``。"""
+async def _put(
+    bucket: MemoryObjectStore, opened: dict[str, Any], content: bytes | None = None
+) -> str:
+    """照申请到的地址与请求头把一个视频传进桶，返回 ``upload_id``；不给 ``content`` 时内容各不相同。"""
 
     assert opened["method"] == "PUT"
     await bucket.put_public_object(
         object_key=urlsplit(opened["url"]).path.lstrip("/"),
-        content=f"cut-{uuid.uuid4()}".encode(),
+        content=content or f"cut-{uuid.uuid4()}".encode(),
         content_type=opened["headers"]["Content-Type"],
         metadata=opened["headers"],
     )
@@ -164,6 +166,72 @@ async def test_an_upload_is_refused_before_it_starts_when_it_could_not_be_delive
             assert refused == sentence
 
 
+async def test_an_upload_is_delivered_only_to_the_task_it_was_opened_for(
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        first = (await task_api.producing(alice, bob))["number"]
+        second = (await task_api.producing(alice, bob))["number"]
+        tools = await _tools(client, bob)
+        for_first = await _put(bucket, await _open(tools, first), b"same cut")
+        for_second = await _put(bucket, await _open(tools, second), b"same cut")
+        refusal = (
+            "这个视频不是为该需求单上传的，请为该需求单重新申请上传地址并上传",
+            {"code": "invalid"},
+        )
+
+        assert await tools.error("deliver_video_task", number=second, upload_id=for_first) == (
+            refusal
+        )
+        delivered = await tools.ok("deliver_video_task", number=first, upload_id=for_first)
+        assert delivered["version"] == 1
+        assert await tools.error("deliver_video_task", number=second, upload_id=for_first) == (
+            refusal
+        )
+        assert (await tools.ok("get_video_task", number=second))["deliveries"] == []
+
+        # 台账已记、交付没有落库时重试：重复的视频此时已从桶里删掉，只能按台账核对
+        confirmed = await bob.post(f"/uploads/{for_second}/confirm")
+        assert confirmed.status_code == 200, confirmed.text
+        delivered = await tools.ok("deliver_video_task", number=second, upload_id=for_second)
+        assert delivered["version"] == 1
+
+
+async def test_a_new_producer_cannot_deliver_what_the_previous_one_uploaded(
+    mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as alice,
+        site(mcp_app) as bob,
+    ):
+        await login_as_editor(alice, migrated_pg, username="alice")
+        await login_as_editor(bob, migrated_pg, username="bob")
+        task = await task_api.producing(alice, bob)
+        number = task["number"]
+        previous, current = await _tools(client, bob), await _tools(client, alice)
+        upload_id = await _put(bucket, await _open(previous, number))
+        await task_api.act(bob, task["id"], "unclaim")
+        await task_api.act(alice, task["id"], "claim")
+
+        assert await current.error("deliver_video_task", number=number, upload_id=upload_id) == (
+            "这个视频不是当前账号上传的，请用当前账号重新申请上传地址并上传",
+            {"code": "invalid"},
+        )
+        await task_api.act(alice, task["id"], "unclaim")
+        await task_api.act(bob, task["id"], "claim")
+        delivered = await previous.ok("deliver_video_task", number=number, upload_id=upload_id)
+        assert delivered["version"] == 1
+
+
 async def test_only_a_video_the_producer_uploaded_can_be_delivered(
     mcp_app: FastAPI, migrated_pg: str, bucket: MemoryObjectStore
 ) -> None:
@@ -180,7 +248,7 @@ async def test_only_a_video_the_producer_uploaded_can_be_delivered(
         tools = await _tools(client, bob)
 
         assert await tools.error("deliver_video_task", number=number, upload_id=foreign["id"]) == (
-            "视频须为本人上传的视频",
+            "这个视频不是当前账号上传的，请用当前账号重新申请上传地址并上传",
             {"code": "invalid"},
         )
         assert (await tools.ok("get_video_task", number=number))["deliveries"] == []

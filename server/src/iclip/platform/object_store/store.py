@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 SIGNED_PUT_EXPIRES_SECONDS = 3600
@@ -9,11 +9,14 @@ SIGNED_PUT_EXPIRES_SECONDS = 3600
 
 @dataclass(frozen=True, slots=True)
 class StoredObject:
+    """``metadata`` 是写入时带的 ``x-oss-meta-*`` 头，头名一律小写。"""
+
     object_key: str
     content_type: str
     size_bytes: int
     etag: str | None = None
     object_type: str | None = None
+    metadata: Mapping[str, str] = field(default_factory=dict)
 
 
 class ObjectStoreUnavailable(Exception):

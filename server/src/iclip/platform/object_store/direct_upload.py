@@ -13,6 +13,7 @@ from iclip.platform.object_store.store import SIGNED_PUT_EXPIRES_SECONDS, Signed
 
 UPLOADER_HEADER: Final = "x-oss-meta-uploader"
 API_KEY_HEADER: Final = "x-oss-meta-api-key"
+TASK_HEADER: Final = "x-oss-meta-task"
 
 
 def audit_metadata(*, user_id: uuid.UUID, api_key_id: uuid.UUID | None) -> dict[str, str]:
@@ -38,11 +39,14 @@ def signed_upload_ticket(
     content_type: str,
     user_id: uuid.UUID,
     api_key_id: uuid.UUID | None,
+    task_id: uuid.UUID | None = None,
 ) -> UploadTicket:
     headers = {
         "Content-Type": content_type,
         **audit_metadata(user_id=user_id, api_key_id=api_key_id),
     }
+    if task_id is not None:
+        headers[TASK_HEADER] = str(task_id)
     return UploadTicket(
         upload_id=upload_id,
         upload_url=objects.sign_put(object_key=object_key, headers=headers),
@@ -92,6 +96,7 @@ class UploadTicketOut(_CamelModel):
 
 __all__ = [
     "API_KEY_HEADER",
+    "TASK_HEADER",
     "UPLOADER_HEADER",
     "UploadInstruction",
     "UploadTicket",
