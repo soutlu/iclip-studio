@@ -27,7 +27,11 @@ from pydantic_ai.tools import AgentDepsT, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
-from iclip_video.iclip_studio.film.handoff import handoff_problems, placed_views
+from iclip_video.iclip_studio.film.handoff import (
+    handoff_problems,
+    placed_views,
+    uncited_photos,
+)
 from iclip_video.iclip_studio.film.load import image_problems, load_film
 from iclip_video.iclip_studio.film.markup import Node
 from iclip_video.iclip_studio.film.packages import IMAGE
@@ -134,6 +138,12 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         lines = [
             f"工程规范检查通过：{len(film.image_nodes())} 个图片生成节点，{len(videos)} 个视频生成节点。"
         ]
+        uncited = uncited_photos(film)
+        if uncited:
+            lines.append(
+                f"以下照片已登记但没有被引用，不会发给模型：{'、'.join(uncited)}。"
+                "漏写的补上引用，其余可以保留。"
+            )
         for node in shown:
             lines += ["", *_assembled(film, node)]
         return ToolReturn(return_value="\n".join(lines), metadata=tool_note(chip="通过"))
