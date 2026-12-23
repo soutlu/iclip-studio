@@ -122,13 +122,24 @@ export function PlayableDeliveryThumb({
 }
 
 /** 下载一版交付视频，存成交付时的文件名。 */
-export function DeliveryDownload({ video }: { video: DeliveryVideo }) {
+export function DeliveryDownload({
+  onPicture = false,
+  video,
+}: {
+  video: DeliveryVideo
+  /** 压在画面上：垫深色底、图标用白色，画面深浅都看得清。 */
+  onPicture?: boolean
+}) {
   // 共用的 VideoDownload 绑着生成记录（下载埋点、超分菜单），交付视频不是生成记录，这里只直接下载
   const { download, downloading } = useMediaDownload()
   return (
     <IconButton
       aria-busy={downloading}
-      className={cn('shrink-0', downloading && '[&>svg]:animate-spin')}
+      className={cn(
+        'shrink-0',
+        onPicture && 'bg-scrim/60 text-on-scrim hover:bg-scrim/80 aria-disabled:text-on-scrim',
+        downloading && '[&>svg]:animate-spin',
+      )}
       disabled={downloading}
       label={downloading ? '正在准备下载…' : `下载 ${video.fileName}`}
       name={downloading ? 'loading' : 'download'}

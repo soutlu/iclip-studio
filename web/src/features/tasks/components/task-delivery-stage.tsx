@@ -57,7 +57,7 @@ export function TaskDeliveryStage({
         />
         {video === null ? null : (
           <span className="absolute top-1.5 right-1.5">
-            <DeliveryDownload video={video} />
+            <DeliveryDownload onPicture video={video} />
           </span>
         )}
       </div>
