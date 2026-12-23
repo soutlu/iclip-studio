@@ -3,14 +3,14 @@ import { errorMessageOf } from '@/shared/api/client'
 import { Icon } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
-import { Button } from '@/shared/ui/button'
+import { BusyRing } from '@/shared/ui/busy-ring'
 import { toast } from '@/shared/ui/toast'
 import { PORTRAIT_RATIO, type MediaRatios } from '../media-ratios'
 import { useRetryTaskReference } from '../tasks.api'
 import { MaterialTile } from './material-tile'
 import { REVEAL } from './overlay-button'
-import { PlayMark } from './play-mark'
-import { ReferenceLinkBody } from './reference-link-body'
+import { CENTER_MARK, PlayMark } from './play-mark'
+import { ReferenceLinkFace } from './reference-link-face'
 import { referenceSiteOf } from './reference-site'
 import { DeliveryPlayer } from './task-delivery-videos'
 import type { ReferenceItem, TaskReference } from './use-task-materials'
@@ -31,7 +31,7 @@ type ReferenceTileProps = {
 }
 
 /**
- * 一条参考视频：已转存的是封面，点了放大播放；正在转存、转存失败的写明状态，失败的可以重试；普通链接写出网址。
+ * 一条参考视频：已转存的是封面，点了放大播放；正在转存、转存失败、普通链接各有标记，失败的可以重试。
  * 后三种点格子在新标签页打开原链接。
  */
 export function ReferenceTile({
@@ -98,7 +98,7 @@ function ReadyReference({
             src={poster}
           />
         )}
-        <PlayMark className="size-8" />
+        <PlayMark className="task-tile-mark" />
       </button>
       {sourceUrl === null ? null : <SourceLink name={name} url={sourceUrl} />}
       <DeliveryPlayer
@@ -146,31 +146,31 @@ function LinkReference({
 }) {
   const source = reference?.sourceUrl ?? url
   return (
-    <span className="task-tile-face task-tile-link ui-state">
-      <a
-        aria-label={`打开${name}的原链接`}
-        className="absolute inset-0 ui-state rounded-[inherit] ui-focus ui-focus-inline"
-        draggable={false}
-        href={source}
-        rel="noreferrer"
-        target="_blank"
-        title={source}
-      />
-      <ReferenceLinkBody
-        action={
-          canRetry && reference !== null ? (
-            <RetryButton name={name} referenceId={reference.id} taskId={taskId} />
-          ) : null
-        }
-        error={reference?.error ?? null}
-        source={source}
-        // 刚加上、还没存好的也按转存中显示
-        status={reference?.status ?? 'pending'}
-      />
-    </span>
+    <ReferenceLinkFace
+      error={reference?.error ?? null}
+      opener={
+        <a
+          aria-label={`打开${name}的原链接`}
+          className="task-tile-open ui-focus ui-focus-inline"
+          draggable={false}
+          href={source}
+          rel="noreferrer"
+          target="_blank"
+        />
+      }
+      retry={
+        canRetry && reference !== null ? (
+          <RetryButton name={name} referenceId={reference.id} taskId={taskId} />
+        ) : null
+      }
+      source={source}
+      // 刚加上、还没存好的也按转存中显示
+      status={reference?.status ?? 'pending'}
+    />
   )
 }
 
+/** 失败那一格正中的圆形重试按钮；等答复时和转存中一样转圈。 */
 function RetryButton({
   name,
   referenceId,
@@ -182,21 +182,28 @@ function RetryButton({
 }) {
   const retry = useRetryTaskReference()
   return (
-    <Button
+    <button
       aria-label={`重试转存${name}`}
-      className="pointer-events-auto h-(--control-height-xs) gap-1 px-1.5 text-label"
-      leadingIcon="refresh"
-      loading={retry.isPending}
+      className={cn(
+        CENTER_MARK,
+        'task-tile-mark pointer-events-auto cursor-pointer text-error ui-focus ring-border-hover ui-motion-s ring-inset enabled:hover:ring-1 disabled:cursor-default disabled:text-on-surface',
+      )}
+      disabled={retry.isPending}
       onClick={() =>
         retry.mutate(
           { referenceId, taskId },
           { onError: (cause) => toast.error(errorMessageOf(cause, '重试转存失败')) },
         )
       }
-      size="compact"
-      variant="outlined"
+      type="button"
     >
-      重试
-    </Button>
+      {retry.isPending ? <BusyRing /> : null}
+      <Icon
+        className={cn(retry.isPending && 'text-disabled-text')}
+        decorative
+        name="refresh"
+        size="sm"
+      />
+    </button>
   )
 }

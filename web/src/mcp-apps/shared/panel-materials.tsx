@@ -7,7 +7,7 @@ import {
 import { MaterialTile } from '@/features/tasks/components/material-tile'
 import { OverlayButton, REVEAL } from '@/features/tasks/components/overlay-button'
 import { PlayMark } from '@/features/tasks/components/play-mark'
-import { ReferenceLinkBody } from '@/features/tasks/components/reference-link-body'
+import { ReferenceLinkFace } from '@/features/tasks/components/reference-link-face'
 import { referenceSiteOf } from '@/features/tasks/components/reference-site'
 import { PORTRAIT_RATIO, type MediaRatios } from '@/features/tasks/media-ratios'
 import { Icon } from '@/shared/icons'
@@ -163,7 +163,7 @@ function ReferenceTile({
           type="button"
         >
           {poster === undefined ? null : <TileImage ratios={ratios} src={poster} />}
-          <PlayMark className="size-8" />
+          <PlayMark className="task-tile-mark" />
         </button>
         {sourceUrl === null || !canOpenLinks ? null : (
           <span className={cn('absolute bottom-1.5 left-1.5', REVEAL)}>
@@ -179,18 +179,21 @@ function ReferenceTile({
   }
   return (
     <MaterialTile ratio={PORTRAIT_RATIO}>
-      <span className="task-tile-face task-tile-link">
-        {canOpenLinks ? (
-          <button
-            aria-label={`打开${name}的原链接`}
-            className="absolute inset-0 ui-state cursor-pointer rounded-[inherit] ui-focus ui-focus-inline"
-            onClick={() => openLink(source)}
-            title={source}
-            type="button"
-          />
-        ) : null}
-        <ReferenceLinkBody error={error} source={source} status={status} />
-      </span>
+      <ReferenceLinkFace
+        error={error}
+        opener={
+          canOpenLinks ? (
+            <button
+              aria-label={`打开${name}的原链接`}
+              className="task-tile-open cursor-pointer ui-focus ui-focus-inline"
+              onClick={() => openLink(source)}
+              type="button"
+            />
+          ) : null
+        }
+        source={source}
+        status={status}
+      />
     </MaterialTile>
   )
 }

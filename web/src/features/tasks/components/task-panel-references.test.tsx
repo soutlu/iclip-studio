@@ -92,7 +92,7 @@ afterEach(() => {
 })
 
 describe('面板里的参考视频', () => {
-  it('四种情况：已转存的能播放、能打开原帖，转存中和转存失败写明，普通链接写出网址', async () => {
+  it('四种情况：已转存的能播放、能打开原帖，转存中有标记，转存失败悬停写明原因，普通链接标出网站', async () => {
     const user = await openPanel(withReferences({ producer: null, status: 'submitted' }))
     expect(items()).toHaveLength(4)
 
@@ -104,11 +104,13 @@ describe('面板里的参考视频', () => {
     expect(await screen.findByRole('dialog', { name: '参考视频 1' })).toBeVisible()
     await user.keyboard('{Escape}')
 
-    expect(item(1).getByText('转存中')).toBeVisible()
+    expect(item(1).getByRole('img', { name: '转存中' })).toBeVisible()
     expect(item(1).queryByRole('button', { name: /^播放/ })).toBeNull()
     expect(item(1).getByRole('link')).toHaveAttribute('href', PENDING)
-    expect(item(2).getByText('链接已失效或不是视频')).toBeVisible()
-    expect(item(3).getByText('drive.example.com/share/ref')).toBeVisible()
+    await user.hover(item(2).getByRole('link'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('链接已失效或不是视频')
+    expect(item(3).getByRole('img', { name: 'drive.example.com' })).toBeVisible()
+    expect(item(3).getByRole('link')).toHaveAttribute('href', LINK)
     expect(item(3).getByRole('link')).toHaveAttribute('target', '_blank')
     // 我不是下单人也不是制作人，不能重试
     expect(item(2).queryByRole('button', { name: /^重试/ })).toBeNull()
@@ -122,7 +124,7 @@ describe('面板里的参考视频', () => {
     expect(retries()).toEqual([])
 
     await user.click(item(2).getByRole('button', { name: '重试转存参考视频 3' }))
-    await waitFor(() => expect(item(2).getByText('转存中')).toBeVisible())
+    await waitFor(() => expect(item(2).getByRole('img', { name: '转存中' })).toBeVisible())
     expect(retries()).toEqual([
       `POST /api/tasks/${task.id}/references/${task.id.slice(0, -4)}0002/retry`,
     ])
@@ -154,7 +156,7 @@ describe('面板里的参考视频', () => {
     const pending = transfer('pending')
     setMockTransfer(task, PENDING, pending)
     await openPanel(task)
-    expect(item(0).getByText('转存中')).toBeVisible()
+    expect(item(0).getByRole('img', { name: '转存中' })).toBeVisible()
     const detailReads = () => calls.filter((call) => call === `GET /api/tasks/${task.id}`).length
 
     pending.status = 'ready'

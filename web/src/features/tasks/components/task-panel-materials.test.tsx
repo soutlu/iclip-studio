@@ -182,7 +182,7 @@ describe('制作人整理素材', () => {
     await user.click(link)
     await user.paste('https://www.tiktok.com/@a/video/9')
     await waitFor(() => expect(screen.queryByRole('textbox', { name: '参考视频链接' })).toBeNull())
-    expect(await within(references()).findByText('转存中')).toBeVisible()
+    expect(await within(references()).findByRole('img', { name: '转存中' })).toBeVisible()
     await waitFor(() =>
       expect(task.referenceUrls).toEqual([
         'https://drive.example.com/a',
