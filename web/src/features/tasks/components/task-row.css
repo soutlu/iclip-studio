@@ -14,7 +14,7 @@
   position: relative;
 }
 
-/* 行间线从名称处起，挨着悬停、选中或展开的行时隐去 */
+/* 行间线从 --task-rule-start 起，挨着悬停、选中或展开的行时隐去 */
 .task-item::after {
   background: var(--color-hairline);
   bottom: 0;

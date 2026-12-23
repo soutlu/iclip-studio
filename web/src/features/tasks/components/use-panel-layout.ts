@@ -11,6 +11,8 @@ const BLOCK_GAP = 16
 const DETAIL_MIN = 420
 const FREE_HEIGHT = 204
 const LEAST_HEIGHT = 108
+// 底部栏里需求单名称与右侧按钮至少隔这么宽
+const NAME_GAP = 16
 
 const sizeOf = (width: number) =>
   width <= NARROW_WIDTH ? 'narrow' : width <= SLIM_WIDTH ? 'slim' : 'wide'
@@ -42,7 +44,7 @@ const arrange = (section: HTMLElement, videoRatio: number | null) => {
   const stacked = size === 'narrow'
   const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0
   const setMediaWidth = (value: number) =>
-    body.style.setProperty('--media-width', `${Math.ceil(value)}px`)
+    section.style.setProperty('--media-width', `${Math.ceil(value)}px`)
   const heightOf = (name: string) => part(body, name)?.offsetHeight ?? 0
   const detailHeight = () => heightOf('brief') + heightOf('steps') + BLOCK_GAP
 
@@ -83,6 +85,21 @@ const arrange = (section: HTMLElement, videoRatio: number | null) => {
   })
 }
 
+/** 底部栏里的需求单名称与右边那一栏对齐；左侧按钮越过那条线、或和右侧按钮一起放不下时，改为跟在左侧按钮后面。 */
+const placeName = (section: HTMLElement) => {
+  const links = part(section, 'links')
+  const name = part(section, 'name')
+  const actions = part(section, 'actions')
+  const brief = part(section, 'brief')
+  if (links === null || name === null || actions === null || brief === null) return
+  const start = brief.getBoundingClientRect().left
+  const room = actions.getBoundingClientRect().right - start - NAME_GAP
+  const fits =
+    links.getBoundingClientRect().right <= start && name.scrollWidth + actions.offsetWidth <= room
+  // 面板不宽时名称单独一行，由样式排
+  section.toggleAttribute('data-name-beside', section.dataset['size'] === 'wide' && !fits)
+}
+
 /**
  * 展开面板的排布：素材每一格等高、按原比例、不裁切，先排到和左边的视频一样高，放不下就往下排，一次摆开不用滚动。
  * `videoRatio` 是左边交付视频（或上传入口）的宽高比，没有时为 null、左边放素材。面板每次重画、宽度变了时重排。
@@ -92,7 +109,9 @@ export function usePanelLayout(
   videoRatio: number | null,
 ) {
   const relayout = useEffectEvent(() => {
-    if (sectionRef.current !== null) arrange(sectionRef.current, videoRatio)
+    if (sectionRef.current === null) return
+    arrange(sectionRef.current, videoRatio)
+    placeName(sectionRef.current)
   })
   useLayoutEffect(() => relayout())
   useEffect(() => {

@@ -134,6 +134,10 @@ export const tasksQueryKeys = {
 export const taskNameOf = (task: Pick<Task, 'number' | 'title'>): string =>
   task.title ?? `#${task.number}`
 
+/** 各款的 CT 去重，保持出现的先后；都没有时是空串。 */
+export const taskCtTextOf = (task: Pick<Task, 'products'>): string =>
+  [...new Set(task.products.flatMap(({ ct }) => (ct === null ? [] : [ct.code])))].join('、')
+
 /** 下一次交付是第几版。 */
 export const nextVersionOf = (task: Pick<Task, 'deliveries'>): number =>
   (task.deliveries.at(-1)?.version ?? 0) + 1

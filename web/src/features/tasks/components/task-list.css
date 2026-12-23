@@ -2,7 +2,7 @@
 .task-page {
   --task-gutter: 16px;
   --task-row-pad: clamp(8px, calc(var(--task-gutter) - 28px), 16px);
-  --task-rule-start: calc(var(--task-row-pad) + 70px);
+  --task-rule-start: var(--task-row-pad);
 }
 
 @media (width >= 600px) {
@@ -20,10 +20,15 @@
   padding-inline: calc(var(--task-gutter) - var(--task-row-pad));
 }
 
-/* 有表头时点表头排序；表头在这个宽度以下隐去（见 task-table），按编号排序改放在筛选行 */
+/* 有表头时点表头排序；表头在这个宽度以下隐去（见 task-table），按编号排序改放在筛选行。业务线的文字与标题、
+   表格同一条左边线 */
 @container page (width >= 640px) {
   .task-sort-narrow {
     display: none;
+  }
+
+  .task-filter-lines {
+    margin-inline-start: -10px;
   }
 }
 
@@ -87,11 +92,11 @@
   z-index: var(--z-local-3);
 }
 
-/* 底色铺满左侧放圆点的空档，行滚上去时圆点一起盖住 */
+/* 底色铺满左侧放圆点的空档，行滚上去时圆点一起盖住；上边多盖 2px，不漏出滚过去的行 */
 .task-head::before {
   background: var(--color-surface-container-lowest);
   content: '';
-  inset: 0 0 0 calc(var(--task-row-pad) - var(--task-gutter));
+  inset: -2px 0 0 calc(var(--task-row-pad) - var(--task-gutter));
   position: absolute;
   z-index: -1;
 }
@@ -109,11 +114,11 @@
 }
 
 .task-line {
-  min-height: 76px;
+  min-height: 64px;
   padding-block: 10px;
 }
 
-/* 勾选圆点与锁：圆点一直在，锁移到行上才出现 */
+/* 勾选圆点与锁：移到行上才出现，正在多选时圆点一直在 */
 .task-lead {
   display: grid;
   height: 20px;
@@ -131,6 +136,19 @@
 
 .task-item:hover .task-lead > :not(button) {
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .task-lead > button {
+    opacity: 0;
+    transition: opacity var(--dur-s) var(--ease);
+  }
+
+  .task-lead > button:focus-visible,
+  :is(.task-item, .task-head):hover .task-lead > button,
+  [data-selecting] .task-lead > button {
+    opacity: 1;
+  }
 }
 
 /* 轮到我验收或发布的行：鼠标移到行上或键盘走到时，箭头前写出要做的事 */
@@ -159,12 +177,12 @@
 
 /* 拖着视频经过页面时能交付的几行按钮先亮起，拖到哪一行哪一行变实心 */
 .task-deliver {
-  border: 1px dashed var(--color-outline);
+  border: 1px solid transparent;
 }
 
 [data-dragging] .task-deliver {
   background: var(--color-surface-container-lowest);
-  border: 1px solid var(--color-on-surface);
+  border-color: var(--color-on-surface);
 }
 
 .task-item[data-drop]:not([data-open]) > .task-line {
@@ -177,21 +195,33 @@
   color: var(--color-on-action-neutral);
 }
 
-/* 交付视频的缩略图按原比例，不超过这么宽 */
-.task-video {
-  --task-video-width: 56px;
+/* 编号位数相同，款号从同一条线起；列窄时「等 N 款」换到款号下面 */
+.task-name-text {
+  align-items: baseline;
+  column-gap: 12px;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
-/* 列宽跟着表格容器变，不跟窗口。最窄时没有表头：状态与期望交付在右侧上下叠放，业务线写在名称下面 */
+.task-name-styles {
+  column-gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* 列宽跟着表格容器变，不跟窗口。最窄时没有表头：状态与期望交付在右侧上下叠放，名称格第一行是款号，第二行是
+   业务线、制作方式与编号 */
 @container task-table (width < 672px) {
   .task-head,
   :is(
     .task-cell-business,
-    .task-cell-requester,
     .task-cell-ct,
+    .task-cell-method,
     .task-cell-platform,
-    .task-cell-delivery,
-    .task-cell-handler
+    .task-cell-handler,
+    .task-cell-requester
   ),
   .task-quick {
     display: none;
@@ -199,6 +229,23 @@
 
   .task-cell-name {
     grid-row: 1 / span 2;
+  }
+
+  .task-name-text {
+    column-gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .task-name-styles {
+    flex: 0 0 100%;
+    flex-wrap: nowrap;
+    order: -1;
+    white-space: nowrap;
+  }
+
+  .task-name-number {
+    font-size: var(--text-label);
+    order: 1;
   }
 
   .task-cell-stage,
@@ -221,14 +268,16 @@
   }
 }
 
+/* 从左到右四组：哪一单、怎么做投到哪、到哪一步何时交、谁负责。宽时多出来的宽度只加在每组最后一列，组内挨近、
+   组间拉开。窄时依次收起提交人、CT、当前处理人、平台，这几项展开后在面板里写 */
 @container task-table (width >= 672px) {
   .task-head,
   .task-line {
-    column-gap: 14px;
-    grid-template-columns: minmax(0, 1fr) 42px 84px 80px 60px 76px;
+    column-gap: 12px;
+    grid-template-columns: minmax(0, 1fr) 44px 60px 72px 84px 72px;
   }
 
-  .task-name-business {
+  .task-name-minor {
     display: none;
   }
 
@@ -249,9 +298,14 @@
   }
 }
 
+@container task-table (672px <= width < 1000px) {
+  .task-cell-ct {
+    display: none;
+  }
+}
+
 @container task-table (672px <= width < 1110px) {
-  .task-cell-ct,
-  .task-cell-delivery {
+  .task-cell-requester {
     display: none;
   }
 }
@@ -259,30 +313,41 @@
 @container task-table (width >= 800px) {
   .task-head,
   .task-line {
-    grid-template-columns: minmax(0, 1fr) 42px 84px 64px 80px 60px 76px;
+    column-gap: 14px;
+    grid-template-columns: minmax(0, 1fr) 44px 60px 76px 72px 88px 72px;
   }
 }
 
 @container task-table (width >= 896px) {
   .task-head,
   .task-line {
-    grid-template-columns: minmax(0, 1fr) 42px 84px 64px 80px 88px 60px 76px;
+    grid-template-columns: minmax(278px, 1fr) 44px 60px 76px 72px 92px 72px 72px;
+  }
+}
+
+@container task-table (width >= 1000px) {
+  .task-head,
+  .task-line {
+    column-gap: 12px;
+    grid-template-columns:
+      minmax(278px, 3fr) 44px minmax(84px, 1.55fr) 52px minmax(72px, 1.3fr) 72px minmax(88px, 1.6fr)
+      72px 72px;
   }
 }
 
 @container task-table (width >= 1110px) {
   .task-head,
   .task-line {
-    column-gap: 12px;
-    grid-template-columns: minmax(0, 1fr) 42px 82px 52px 64px 130px 78px 88px 58px 72px;
+    grid-template-columns:
+      minmax(278px, 3fr) 44px minmax(84px, 1.55fr) 52px minmax(72px, 1.3fr) 72px minmax(88px, 1.6fr)
+      72px minmax(64px, 1.2fr) 76px;
   }
 }
 
 @container task-table (width >= 1180px) {
   .task-head,
   .task-line {
-    column-gap: 14px;
-    grid-template-columns: minmax(0, 1fr) 42px 88px 48px 68px 130px 80px 90px 60px 76px;
+    column-gap: 16px;
   }
 }
 
@@ -290,30 +355,23 @@
   .task-head,
   .task-line {
     column-gap: 20px;
-    grid-template-columns: minmax(0, 1fr) 52px 104px 60px 88px 152px 96px 92px 76px 96px;
-  }
-
-  .task-video {
-    --task-video-width: 68px;
+    grid-template-columns:
+      minmax(290px, 3fr) 48px minmax(88px, 1.55fr) 56px minmax(80px, 1.3fr) 80px minmax(96px, 1.6fr)
+      80px minmax(72px, 1.2fr) 80px;
   }
 }
 
-/* 够宽时名称定宽，旁边写两行需求描述 */
 @container task-table (width >= 1500px) {
   .task-head,
   .task-line {
-    grid-template-columns: minmax(0, 1fr) 52px 104px 56px 84px 148px 92px 92px 72px 92px;
-  }
-
-  .task-name-text {
-    flex: 0 0 262px;
+    column-gap: 32px;
   }
 }
 
 @container task-table (width >= 1900px) {
   .task-head,
   .task-line {
-    grid-template-columns: minmax(0, 1fr) 72px 124px 80px 108px 184px 116px 116px 92px 108px;
+    column-gap: 44px;
   }
 }
 
@@ -323,8 +381,35 @@
   }
 }
 
-@container task-table (width < 1500px) {
-  .task-name-brief {
-    display: none;
+/* 「上传交付」与展开箭头占同一格：平时是箭头，鼠标移到行上、键盘走到或拖着视频经过时换成按钮；触屏上一直是按钮 */
+@media (hover: hover) {
+  @container task-table (width >= 672px) {
+    .task-cell-action:has(.task-deliver) {
+      display: grid;
+      justify-content: end;
+    }
+
+    .task-cell-action:has(.task-deliver) > * {
+      grid-area: 1 / 1;
+      justify-self: end;
+    }
+
+    .task-quick:has(.task-deliver) {
+      opacity: 0;
+    }
+
+    .task-quick:has(.task-deliver) + .task-chevron {
+      display: block;
+    }
+
+    .task-item:is(:hover, :has(:focus-visible)) .task-quick:has(.task-deliver),
+    [data-dragging] .task-quick:has(.task-deliver) {
+      opacity: 1;
+    }
+
+    .task-item:is(:hover, :has(:focus-visible)) .task-quick:has(.task-deliver) + .task-chevron,
+    [data-dragging] .task-quick:has(.task-deliver) + .task-chevron {
+      opacity: 0;
+    }
   }
 }
