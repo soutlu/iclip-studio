@@ -66,14 +66,17 @@
     display: none;
   }
 
-  .card-rows .task-line,
-  .card-table[data-lead='none'] .card-rows .task-line {
+  .card-rows .task-line {
     column-gap: 10px;
     grid-template-columns: 20px minmax(0, 1fr) auto 18px;
     grid-template-rows: repeat(3, auto);
     align-content: center;
     min-height: 84px;
     row-gap: 2px;
+  }
+
+  .card-table[data-lead='none'] .card-rows .task-line {
+    grid-template-columns: minmax(0, 1fr) auto 18px;
   }
 
   .card-rows .task-line > :is(.card-lead, .task-cell-name, .task-chevron) {
