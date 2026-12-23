@@ -6,10 +6,8 @@ import type { MetricKey, PublicationDaily } from './publications.api'
 
 /** 接口按 UTC+8 归日；读取时刻取在 UTC+8 凌晨 1 点，洛杉矶那时还是前一天。 */
 const snapshot = (day: string, values: PublicationDaily['values']): PublicationDaily => ({
-  added: {},
   capturedAt: new Date(`${day}T01:00:00+08:00`).toISOString(),
   day,
-  since: null,
   values,
 })
 

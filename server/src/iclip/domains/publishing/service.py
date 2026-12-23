@@ -13,11 +13,9 @@ from iclip.domains.publishing.models import (
     COUNT_METRICS,
     METRIC_KEYS,
     PUBLICATION_STATUSES,
-    DailyMetrics,
     MetricSnapshot,
     Publication,
     PublicationStatus,
-    daily_series,
 )
 from iclip.domains.publishing.repository import PublicationRepository
 from iclip.domains.tasks.public import Task
@@ -30,11 +28,11 @@ DeliveryTaskOf = Callable[[uuid.UUID], Awaitable[Task | None]]
 
 @dataclass(frozen=True, slots=True)
 class PublicationView:
-    """读接口的一条：发布记录、最新一份快照与按日序列。"""
+    """读接口的一条：发布记录、最新一份快照与每天的快照（按日期升序）。"""
 
     publication: Publication
     latest: MetricSnapshot | None
-    daily: tuple[DailyMetrics, ...]
+    daily: tuple[MetricSnapshot, ...]
 
 
 def _checked_metrics(values: Mapping[str, object]) -> dict[str, int | float]:
@@ -164,7 +162,7 @@ class PublicationService:
                 PublicationView(
                     publication=publication,
                     latest=found[-1] if found else None,
-                    daily=daily_series(found),
+                    daily=found,
                 )
             )
         return tuple(views)

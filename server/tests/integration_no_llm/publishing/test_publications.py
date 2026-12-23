@@ -86,7 +86,7 @@ async def listed(client: httpx.AsyncClient, **params: Any) -> list[dict[str, Any
     return response.json()["items"]
 
 
-async def test_published_video_reads_back_with_latest_metrics_and_daily_increments(
+async def test_published_video_reads_back_with_latest_metrics_and_daily_values(
     people: People, bucket: MemoryObjectStore, publishing: PublicationService
 ) -> None:
     task = await accepted_with_video(people, bucket)
@@ -109,7 +109,7 @@ async def test_published_video_reads_back_with_latest_metrics_and_daily_incremen
         {"views": 100, "reactions": 10, "engagementRate": 3.5, "totalTimeWatched": 10.1},
         at(17, 1),
     )
-    # UTC 18 日 17 点已是 UTC+8 19 日：隔了一天；评论第一次出现，不算新增
+    # UTC 18 日 17 点已是 UTC+8 19 日：中间隔了一天；评论第一次出现
     await publishing.record_snapshot(
         loafers,
         {"views": 150, "reactions": 11, "comments": 4, "totalTimeWatched": 25.0},
@@ -161,14 +161,10 @@ async def test_published_video_reads_back_with_latest_metrics_and_daily_incremen
                 "engagementRate": 3.5,
                 "totalTimeWatched": 10.1,
             },
-            "added": {"views": 100, "reactions": 10, "totalTimeWatched": 10.1},
-            "since": None,
         },
         {
             "day": "2026-12-19",
             "values": {"views": 160, "reactions": 12, "comments": 4, "totalTimeWatched": 28.3},
-            "added": {"views": 60, "reactions": 2, "totalTimeWatched": 18.2},
-            "since": "2026-12-17",
         },
     ]
     assert (failed["status"], failed["error"], failed["metrics"], failed["daily"]) == (

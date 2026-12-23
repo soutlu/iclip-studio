@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from typing import Final, Literal, get_args
 
 PublicationStatus = Literal["publishing", "scheduled", "published", "failed"]
@@ -80,16 +79,6 @@ COUNT_METRICS: Final[frozenset[str]] = frozenset(
 )
 """取整数的指标；其余是小数（互动率为百分数，观看总时长为分钟，平均观看时长为秒）。"""
 
-ADDITIVE_METRICS: Final[tuple[str, ...]] = (
-    "views",
-    "reactions",
-    "comments",
-    "shares",
-    "reach",
-    "totalTimeWatched",
-)
-"""相邻两份快照相减才有意义的指标；互动率与平均观看时长不算新增。"""
-
 METRICS_REFRESH_DAYS: Final = 30
 """发布后这么多天内的帖子才定时读取数据。"""
 
@@ -127,64 +116,14 @@ class Publication:
 
 @dataclass(frozen=True, slots=True)
 class MetricSnapshot:
-    """某一天的累计值；取不到的指标不在 ``values`` 里。"""
+    """某一天的累计值，``day`` 按 UTC+8 归日；取不到的指标不在 ``values`` 里，``captured_at`` 是读取时刻。"""
 
     day: date
     values: MetricValues
     captured_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class DailyMetrics:
-    """一天的累计值与较上一份快照的新增。``day`` 与 ``since``（上一份快照的日期，第一份为 None）是按 UTC+8
-    归日的日期；``captured_at`` 是这份快照的读取时刻。"""
-
-    day: date
-    values: MetricValues
-    added: MetricValues
-    since: date | None
-    captured_at: datetime
-
-
-def _minus(current: int | float, previous: int | float) -> int | float:
-    if isinstance(current, int) and isinstance(previous, int):
-        return current - previous
-    # 按十进制相减，免得出现 18.200000000000003
-    return float(Decimal(str(current)) - Decimal(str(previous)))
-
-
-def daily_series(snapshots: Sequence[MetricSnapshot]) -> tuple[DailyMetrics, ...]:
-    """按日期升序给出每天的累计值与新增。第一份快照的新增就是它的累计值；某项在两份快照中任一边缺失时不算。"""
-
-    ordered = sorted(snapshots, key=lambda snapshot: snapshot.day)
-    series: list[DailyMetrics] = []
-    previous: MetricSnapshot | None = None
-    for snapshot in ordered:
-        current = snapshot.values
-        if previous is None:
-            added = {key: current[key] for key in ADDITIVE_METRICS if key in current}
-        else:
-            before = previous.values
-            added = {
-                key: _minus(current[key], before[key])
-                for key in ADDITIVE_METRICS
-                if key in current and key in before
-            }
-        series.append(
-            DailyMetrics(
-                day=snapshot.day,
-                values=current,
-                added=added,
-                since=None if previous is None else previous.day,
-                captured_at=snapshot.captured_at,
-            )
-        )
-        previous = snapshot
-    return tuple(series)
 
 
 __all__ = [
-    "ADDITIVE_METRICS",
     "COUNT_METRICS",
     "FAILED_DOWNLOAD",
     "FAILED_INTERRUPTED",
@@ -208,13 +147,11 @@ __all__ = [
     "STATUS_PUBLISHING",
     "STATUS_SCHEDULED",
     "STRANDED_AFTER",
-    "DailyMetrics",
     "MetricKey",
     "MetricSnapshot",
     "MetricValues",
     "Publication",
     "PublicationStatus",
-    "daily_series",
     "failed_post_error",
     "failed_rejected",
 ]
