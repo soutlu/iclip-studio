@@ -1,0 +1,120 @@
+/* 行比正文宽出一圈内边距，封面和时长才与页面两边对齐。 */
+.audio-rows {
+  margin-inline: -12px;
+}
+
+.audio-row {
+  --waveform-rest: color-mix(in srgb, var(--color-on-surface) 22%, transparent);
+
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-s) var(--ease);
+}
+
+.audio-row:hover {
+  --waveform-rest: color-mix(in srgb, var(--color-on-surface) 34%, transparent);
+
+  background-color: var(--color-state-hover);
+}
+
+.audio-row[data-current] {
+  background-color: var(--color-state-active);
+}
+
+.audio-row-main {
+  display: grid;
+  grid-template-columns:
+    44px minmax(180px, 1.2fr) minmax(120px, 1.4fr)
+    64px 84px 124px 96px 40px;
+  align-items: center;
+  gap: 16px;
+  height: 72px;
+  padding-inline: 12px;
+}
+
+/* 音效只有分类一项：波形铺过前两列属性，分类仍落在最后一列。 */
+.audio-row-main[data-kind='sfx'] .audio-row-wave {
+  grid-column: span 3;
+}
+
+.audio-row-trait {
+  overflow: hidden;
+  color: var(--color-on-surface-variant);
+  font-size: var(--text-body-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.audio-row-time {
+  color: var(--color-on-surface-faint);
+  font-size: var(--text-body-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.audio-row[data-current] .audio-row-time {
+  color: var(--color-on-surface);
+}
+
+@media (pointer: fine) {
+  .audio-row:not(:hover, :focus-within)
+    .audio-row-actions:not([data-shown], :has([data-state='open'])) {
+    opacity: 0;
+  }
+}
+
+.audio-row-transcript {
+  max-width: 720px;
+  padding: 0 12px 16px 72px;
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+}
+
+@container library (width < 1000px) {
+  .audio-row-main {
+    grid-template-columns: 44px minmax(140px, 1.2fr) minmax(96px, 1fr) 112px 96px 40px;
+    gap: 12px;
+  }
+
+  .audio-row-main[data-kind='sfx'] .audio-row-wave {
+    grid-column: auto;
+  }
+
+  .audio-row-trait[data-minor] {
+    display: none;
+  }
+}
+
+@container library (width < 680px) {
+  .audio-row-main {
+    grid-template-columns: 44px minmax(0, 1fr) auto 40px;
+  }
+
+  .audio-row-wave,
+  .audio-row-trait {
+    display: none;
+  }
+
+  .audio-row-transcript {
+    padding-left: 68px;
+  }
+}
+
+/* 窄处筛选排成一行横着滑，不把列表挤下去。 */
+@container library (width < 820px) {
+  .audio-filters {
+    flex-wrap: nowrap;
+    overflow: auto hidden;
+    margin-inline: calc(-1 * var(--library-gutter));
+    padding-inline: var(--library-gutter);
+    scrollbar-width: none;
+  }
+
+  .audio-filters > * {
+    flex: none;
+  }
+}

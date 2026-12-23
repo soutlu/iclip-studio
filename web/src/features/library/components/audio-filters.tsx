@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import {
   AUDIO_FILTER_VALUES,
   AUDIO_KIND_FILTERS,
@@ -6,8 +5,8 @@ import {
   type AudioFilterKey,
 } from '@/shared/api/reference-audios'
 import { AUDIO_FILTER_LABELS, AUDIO_KIND_LABELS, audioFilterOptions } from '@/shared/ui/audition'
-import { ChipGroup, FilterChip } from '@/shared/ui/chip'
-import { FilterBarRoot, SelectFilter } from '@/shared/ui/filter-bar'
+import { ChipGroup, FILTER_BUTTON_CLASS, FilterChip } from '@/shared/ui/chip'
+import { FilterBarRoot, MultiPickerFilter } from '@/shared/ui/filter-bar'
 import {
   useReferenceAudioFilters,
   type ReferenceAudioScope,
@@ -21,15 +20,15 @@ const TAB_LABELS: Readonly<Record<ReferenceAudioTab, string>> = {
   all: '全部',
 }
 
-type AudioToolbarProps = {
+type AudioFiltersProps = {
   scope: ReferenceAudioScope
   onScopeChange: (next: ReferenceAudioScope) => void
-  /** 右边的条数说明。 */
-  summary: ReactNode
+  /** 清掉关键词和属性筛选；没有筛选时不给，按钮随之不显示。 */
+  onClear: (() => void) | undefined
 }
 
-/** 音频库的工具行：子类切换（带条数）、当前子类的属性筛选（每项选一个）和右边的条数。 */
-export function AudioToolbar({ scope, onScopeChange, summary }: AudioToolbarProps) {
+/** 音频库的筛选行：子类切换（带条数）和当前子类的属性，每项可多选；第一项直接铺开，其余收进下拉。 */
+export function AudioFilters({ scope, onScopeChange, onClear }: AudioFiltersProps) {
   const filters = useReferenceAudioFilters()
   const countOf = (tab: ReferenceAudioTab) => {
     const kinds = filters.data?.audioKinds
@@ -38,12 +37,22 @@ export function AudioToolbar({ scope, onScopeChange, summary }: AudioToolbarProp
       .filter((each) => tab === 'all' || each.audioKind === tab)
       .reduce((sum, each) => sum + each.count, 0)
   }
-  const traitKeys: readonly AudioFilterKey[] =
-    scope.kind === 'all' ? [] : AUDIO_KIND_FILTERS[scope.kind]
+  const keys: readonly AudioFilterKey[] = scope.kind === 'all' ? [] : AUDIO_KIND_FILTERS[scope.kind]
+  const [first, ...rest] = keys
+  const pick = (key: AudioFilterKey, picked: readonly string[]) =>
+    onScopeChange({
+      ...scope,
+      traits: {
+        ...scope.traits,
+        [key]: AUDIO_FILTER_VALUES[key].filter((value) => picked.includes(value)),
+      },
+    })
+
   return (
-    <FilterBarRoot className="gap-x-1 gap-y-2">
+    <FilterBarRoot className="audio-filters gap-1">
       <ChipGroup
         aria-label="音频类型"
+        className="mr-2"
         onValueChange={(value) => {
           const kind = TABS.find((each) => each === value)
           // 切换子类时清掉属性筛选，关键词留着
@@ -65,27 +74,37 @@ export function AudioToolbar({ scope, onScopeChange, summary }: AudioToolbarProp
           )
         })}
       </ChipGroup>
-      {traitKeys.length === 0 ? null : <span aria-hidden className="mx-2 h-4 w-px bg-hairline" />}
-      {traitKeys.map((key) => (
-        <SelectFilter
+      {first === undefined ? null : (
+        <ChipGroup
+          aria-label={AUDIO_FILTER_LABELS[first].name}
+          className="mr-2"
+          onValueChange={(picked) => pick(first, picked)}
+          type="multiple"
+          value={[...(scope.traits[first] ?? [])]}
+        >
+          {audioFilterOptions(first).map((option) => (
+            <FilterChip key={option.id} value={option.id}>
+              {option.label}
+            </FilterChip>
+          ))}
+        </ChipGroup>
+      )}
+      {rest.map((key) => (
+        <MultiPickerFilter
           id={key}
           key={key}
           noun={AUDIO_FILTER_LABELS[key].name}
-          onChange={(picked) =>
-            onScopeChange({
-              ...scope,
-              traits: {
-                ...scope.traits,
-                [key]: AUDIO_FILTER_VALUES[key].find((value) => value === picked),
-              },
-            })
-          }
+          onChange={(picked) => pick(key, picked)}
           options={audioFilterOptions(key)}
-          value={scope.traits[key]}
+          value={scope.traits[key] ?? []}
           width="w-48"
         />
       ))}
-      <span className="ml-auto pl-2 text-body-sm text-on-surface-faint">{summary}</span>
+      {onClear === undefined ? null : (
+        <button className={FILTER_BUTTON_CLASS} onClick={onClear} type="button">
+          清除
+        </button>
+      )}
     </FilterBarRoot>
   )
 }

@@ -1,5 +1,4 @@
 import { formatClock, formatDuration } from '@/shared/lib/duration'
-import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaBuffering } from '@/shared/ui/media-buffering'
 import { MediaFallback } from '@/shared/ui/media-fallback'
@@ -18,27 +17,6 @@ export function useAuditionRatio(audition: Audition, durationMs: number) {
   const { timeMs, durationMs: measured } = useAuditionProgress(audition)
   const total = measured ?? durationMs
   return { ratio: total > 0 ? Math.min(1, timeMs / total) : 0, timeMs, totalMs: total }
-}
-
-/** 名称下面那条细进度线：只挂在当前这条（在放或暂停着）上，它订阅每帧的进度。 */
-export function AuditionProgressLine({
-  audition,
-  durationMs,
-  className,
-}: {
-  audition: Audition
-  durationMs: number
-  className?: string | undefined
-}) {
-  const { ratio } = useAuditionRatio(audition, durationMs)
-  return (
-    <span aria-hidden className={cn('block h-0.5 w-full rounded-full bg-hairline', className)}>
-      <span
-        className="block h-full rounded-full bg-on-surface"
-        style={{ width: `${String(ratio * 100)}%` }}
-      />
-    </span>
-  )
 }
 
 type AuditionBarProps = {

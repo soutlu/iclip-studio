@@ -1,35 +1,28 @@
 import { errorMessageOf } from '@/shared/api/client'
-import type { AudioKind, AudioTraitFilter } from '@/shared/api/reference-audios'
+import type { AudioKind, AudioTraitQuery } from '@/shared/api/reference-audios'
 import { AUDIO_KIND_LABELS } from '@/shared/ui/audition'
 import { Button } from '@/shared/ui/button'
 import { ListEmpty, ListError, ListPending, NextPageFooter } from '@/shared/ui/list-state'
-import {
-  useLatestReferenceAudios,
-  useReferenceAudios,
-  type ReferenceAudioTab,
-} from '../reference-audios.api'
-import { AudioTable, type AudioRowActions } from './audio-table'
+import { useLatestReferenceAudios, useReferenceAudios } from '../reference-audios.api'
+import { AudioRows, type AudioRowActions } from './audio-rows'
+import { LibraryNoMatch } from './library-no-match'
 
-const TOTAL_UNITS: Readonly<Record<ReferenceAudioTab, string>> = {
-  voice: '个音色',
-  bgm: '首配乐',
-  sfx: '条音效',
-  all: '条音频',
-}
-
-/** 工具行右边的条数：「共 9 个音色」，有筛选或关键词时「找到 N 个音色」。 */
-const totalText = (kind: ReferenceAudioTab, total: number, filtered: boolean) =>
-  `${filtered ? '找到' : '共'} ${String(total)} ${TOTAL_UNITS[kind]}`
-
-const filteredOf = (q: string, traits: AudioTraitFilter) =>
-  q.trim() !== '' || Object.values(traits).some((value) => value !== undefined)
-
-type KindAudiosProps = {
-  kind: AudioKind
-  q: string
-  traits: AudioTraitFilter
+type ListProps = {
   actions: AudioRowActions
   canAdd: boolean
+  /** 清掉关键词和属性筛选；没有筛选时不给。 */
+  onClear: (() => void) | undefined
+}
+
+function NoAudios({ noun, canAdd, onClear }: { noun: string } & Omit<ListProps, 'actions'>) {
+  if (onClear !== undefined) return <LibraryNoMatch noun={noun} onClear={onClear} />
+  return <ListEmpty>{canAdd ? `暂无${noun}，请点击「添加音频」` : `暂无${noun}`}</ListEmpty>
+}
+
+type KindAudiosProps = ListProps & {
+  kind: AudioKind
+  q: string
+  traits: AudioTraitQuery
   getScrollElement: () => HTMLElement | null
 }
 
@@ -40,11 +33,11 @@ export function KindAudios({
   traits,
   actions,
   canAdd,
+  onClear,
   getScrollElement,
 }: KindAudiosProps) {
   const audios = useReferenceAudios(kind, q, traits)
   const items = audios.data?.pages.flatMap((page) => page.items) ?? []
-  const total = audios.data?.pages[0]?.total ?? undefined
   const label = AUDIO_KIND_LABELS[kind]
   if (audios.isPending) return <ListPending label={`正在读取${label}`} />
   if (audios.isError && !audios.isFetchNextPageError)
@@ -54,19 +47,10 @@ export function KindAudios({
         onRetry={() => void audios.refetch()}
       />
     )
-  if (items.length === 0)
-    return (
-      <ListEmpty icon="waveform">
-        {filteredOf(q, traits)
-          ? `暂无匹配的${label}，请更换关键词或清除筛选`
-          : canAdd
-            ? `暂无${label}，请点击「添加音频」`
-            : `暂无${label}`}
-      </ListEmpty>
-    )
+  if (items.length === 0) return <NoAudios canAdd={canAdd} noun={label} onClear={onClear} />
   return (
     <>
-      <AudioTable actions={actions} items={items} kind={kind} label={label} />
+      <AudioRows actions={actions} items={items} label={label} />
       {audios.hasNextPage ? (
         audios.isFetchNextPageError && !audios.isFetchingNextPage ? (
           <ListError
@@ -74,51 +58,20 @@ export function KindAudios({
             onRetry={() => void audios.fetchNextPage()}
           />
         ) : (
-          <NextPageFooter
-            getScrollElement={getScrollElement}
-            query={audios}
-            shown={items.length}
-            total={total}
-          />
+          <NextPageFooter getScrollElement={getScrollElement} query={audios} />
         )
       ) : null}
     </>
   )
 }
 
-/** 工具行右边的条数：和列表读同一份数据。 */
-export function KindTotal({
-  kind,
-  q,
-  traits,
-}: {
-  kind: AudioKind
+type AllAudiosProps = ListProps & {
   q: string
-  traits: AudioTraitFilter
-}) {
-  const total = useReferenceAudios(kind, q, traits).data?.pages[0]?.total
-  return total === undefined || total === null
-    ? null
-    : totalText(kind, total, filteredOf(q, traits))
+  onOpenKind: (kind: AudioKind) => void
 }
 
-/** 「全部」的条数：三段各自的条数加起来（有关键词时是匹配的条数）。 */
-export function AllTotal({ q }: { q: string }) {
-  const totals = useLatestReferenceAudios(q).map(({ query }) => query.data?.total ?? null)
-  if (totals.some((total) => total === null)) return null
-  const total = totals.reduce<number>((sum, each) => sum + (each ?? 0), 0)
-  return totalText('all', total, q.trim() !== '')
-}
-
-type AllAudiosProps = {
-  q: string
-  actions: AudioRowActions
-  canAdd: boolean
-  onOpenKind: (kind: ReferenceAudioTab) => void
-}
-
-/** 「全部」：音色、配乐、音效三段，每段列最新几条，「查看全部」切到那个子类；没有的段不显示。 */
-export function AllAudios({ q, actions, canAdd, onOpenKind }: AllAudiosProps) {
+/** 「全部」：音色、配乐、音效三段，每段列最新几条，还有更多时可以切到那个子类；没有的段不显示。 */
+export function AllAudios({ q, actions, canAdd, onClear, onOpenKind }: AllAudiosProps) {
   const sections = useLatestReferenceAudios(q)
   if (sections.some(({ query }) => query.isPending)) return <ListPending label="正在读取音频" />
   const failed = sections.find(({ query }) => query.isError)
@@ -129,44 +82,30 @@ export function AllAudios({ q, actions, canAdd, onOpenKind }: AllAudiosProps) {
         onRetry={() => void failed.query.refetch()}
       />
     )
-  const shown = sections.filter(({ query }) => (query.data?.items.length ?? 0) > 0)
-  if (shown.length === 0)
-    return (
-      <ListEmpty icon="waveform">
-        {q.trim() !== ''
-          ? '暂无匹配的音频，请更换关键词'
-          : canAdd
-            ? '暂无音频，请点击「添加音频」'
-            : '暂无音频'}
-      </ListEmpty>
-    )
+  const shown = sections.flatMap(({ kind, query }) => {
+    const items = query.data?.items ?? []
+    return items.length === 0 ? [] : [{ items, kind, total: query.data?.total ?? items.length }]
+  })
+  if (shown.length === 0) return <NoAudios canAdd={canAdd} noun="音频" onClear={onClear} />
   return (
-    <div className="flex flex-col gap-8">
-      {shown.map(({ kind, query }) => (
+    <div className="flex flex-col gap-6">
+      {shown.map(({ kind, items, total }) => (
         <section aria-label={AUDIO_KIND_LABELS[kind]} key={kind}>
-          <header className="mb-1 flex items-center justify-between px-3">
-            <h2 className="text-body font-medium text-on-surface">
-              {AUDIO_KIND_LABELS[kind]}
-              <span className="ml-2 font-normal text-on-surface-faint tabular-nums">
-                {query.data?.total}
-              </span>
-            </h2>
-            <Button
-              aria-label={`查看全部${AUDIO_KIND_LABELS[kind]}`}
-              onClick={() => onOpenKind(kind)}
-              size="md"
-              trailingIcon="disclosure"
-              variant="ghost"
-            >
-              查看全部
-            </Button>
+          <header className="flex min-h-(--control-height-sm) items-center justify-between">
+            <h2 className="text-title font-semibold text-on-surface">{AUDIO_KIND_LABELS[kind]}</h2>
+            {total > items.length ? (
+              <Button
+                aria-label={`查看全部${AUDIO_KIND_LABELS[kind]}`}
+                className="-mr-3"
+                onClick={() => onOpenKind(kind)}
+                size="md"
+                variant="ghost"
+              >
+                查看全部 {total}
+              </Button>
+            ) : null}
           </header>
-          <AudioTable
-            actions={actions}
-            items={query.data?.items ?? []}
-            kind={kind}
-            label={AUDIO_KIND_LABELS[kind]}
-          />
+          <AudioRows actions={actions} items={items} label={AUDIO_KIND_LABELS[kind]} />
         </section>
       ))}
     </div>

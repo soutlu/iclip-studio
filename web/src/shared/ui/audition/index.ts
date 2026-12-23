@@ -3,7 +3,6 @@ export {
   AUDIO_KIND_LABELS,
   audioFilterOptions,
   audioTraitsText,
-  bgmStyleText,
   bpmText,
   localeLabel,
   scenariosText,
@@ -11,11 +10,6 @@ export {
   voiceToneText,
 } from './audio-labels'
 export { AudioCover, AuditionButton, type AudioCoverTraits } from './audio-cover'
-export {
-  AuditionBar,
-  AuditionBuffering,
-  AuditionProgressLine,
-  useAuditionRatio,
-} from './audition-bar'
+export { AuditionBar, AuditionBuffering, useAuditionRatio } from './audition-bar'
 export { useAudition, useAuditionProgress, type Audition } from './use-audition'
 export { Waveform } from './waveform'

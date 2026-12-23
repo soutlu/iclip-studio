@@ -14,7 +14,7 @@ import { FilterOptionContent, type FilterOption } from './filter-option'
 
 type MultiPickerFilterProps = {
   id: string
-  icon: IconName
+  icon?: IconName | undefined
   noun: string
   options: readonly FilterOption[]
   value: readonly string[]

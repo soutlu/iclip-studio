@@ -79,7 +79,8 @@ export function DialogHeader({
   return (
     <header
       className={cn(
-        'flex shrink-0 items-start justify-between gap-4 border-b border-border px-6 py-4',
+        'flex shrink-0 justify-between gap-4 border-b border-border px-6 py-4',
+        children === undefined ? 'items-center' : 'items-start',
         className,
       )}
     >

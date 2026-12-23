@@ -22,34 +22,51 @@ type WaveformSeek = {
 }
 
 type WaveformProps = {
-  /** 归一到 0～1 的峰值；null 时不画（能拖时退成一条细进度线）。 */
+  /** 归一到 0～1 的峰值；null 时不画（能拖、能点时退成一条细进度线）。 */
   peaks: readonly number[] | null
-  /** 已放过的比例（0～1），这部分用正文色（`--waveform-played` 可换），其余淡色。 */
+  /** 已放过的比例（0～1），这部分用正文色（`--waveform-played` 可换），其余淡色（`--waveform-rest` 可换）。 */
   progress?: number
   /** 给了就能点、拖着跳，方向键前后跳几秒。 */
   seek?: WaveformSeek | undefined
+  /** 点一下报点在哪个比例处；读屏和键盘用不到它，旁边要另有播放键。 */
+  onPick?: ((ratio: number) => void) | undefined
   className?: string | undefined
 }
 
 /** 一段音频的波形：上下对称的细竖条，随宽度伸缩。 */
-export function Waveform({ peaks, progress = 0, seek, className }: WaveformProps) {
-  if (seek === undefined)
+export function Waveform({ peaks, progress = 0, seek, onPick, className }: WaveformProps) {
+  if (seek === undefined && onPick === undefined)
     return peaks === null ? null : (
       <WaveBars className={className} peaks={peaks} progress={progress} />
     )
+  const track =
+    peaks === null ? (
+      <span className="relative h-0.5 w-full overflow-hidden rounded-full bg-[var(--waveform-rest,var(--color-outline-variant))]">
+        <span
+          className="absolute inset-y-0 left-0 rounded-full bg-[var(--waveform-played,var(--color-on-surface))]"
+          style={{ width: `${String(progress * 100)}%` }}
+        />
+      </span>
+    ) : (
+      <WaveBars className="size-full" peaks={peaks} progress={progress} />
+    )
+  if (seek !== undefined)
+    return (
+      <SeekArea className={className} progress={progress} seek={seek}>
+        {track}
+      </SeekArea>
+    )
   return (
-    <SeekArea className={className} progress={progress} seek={seek}>
-      {peaks === null ? (
-        <span className="relative h-0.5 w-full overflow-hidden rounded-full bg-outline-variant">
-          <span
-            className="absolute inset-y-0 left-0 rounded-full bg-[var(--waveform-played,var(--color-on-surface))]"
-            style={{ width: `${String(progress * 100)}%` }}
-          />
-        </span>
-      ) : (
-        <WaveBars className="size-full" peaks={peaks} progress={progress} />
-      )}
-    </SeekArea>
+    <div
+      aria-hidden
+      className={cn('flex h-6 min-w-0 cursor-pointer items-center', className)}
+      onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect()
+        if (box.width > 0) onPick?.((event.clientX - box.left) / box.width)
+      }}
+    >
+      {track}
+    </div>
   )
 }
 
@@ -95,7 +112,7 @@ function WaveBars({
         preserveAspectRatio="none"
         viewBox={`0 0 ${String(bars.length)} 2`}
       >
-        {/* 线宽不随拉伸变，窄的宽的都是细竖条；已放过的颜色默认正文色，所在页面可用 --waveform-played 换 */}
+        {/* 线宽不随拉伸变，窄的宽的都是细竖条；两段颜色所在页面可用 --waveform-played、--waveform-rest 换 */}
         <path
           className="stroke-[var(--waveform-played,var(--color-on-surface))]"
           d={path(0, played)}
@@ -103,7 +120,7 @@ function WaveBars({
           vectorEffect="non-scaling-stroke"
         />
         <path
-          className="stroke-outline-variant"
+          className="stroke-[var(--waveform-rest,var(--color-outline-variant))]"
           d={path(played, bars.length)}
           strokeWidth={BAR_WIDTH}
           vectorEffect="non-scaling-stroke"

@@ -32,12 +32,14 @@ const FORMAT_NAMES = MEDIA_AUDIO_ACCEPT.split(',')
 const BODY_CLASS = 'flex flex-col gap-4 px-6 pt-2.5 pb-6'
 
 function DialogActions({
+  destructive = false,
   submitLabel,
   disabled,
   loading,
   onCancel,
   onSubmit,
 }: {
+  destructive?: boolean
   submitLabel: string
   disabled: boolean
   loading: boolean
@@ -51,7 +53,13 @@ function DialogActions({
         <Button className="min-w-[74px]" onClick={onCancel} variant="outlined">
           取消
         </Button>
-        <Button className="min-w-[74px]" disabled={disabled} loading={loading} onClick={onSubmit}>
+        <Button
+          className="min-w-[74px]"
+          disabled={disabled}
+          loading={loading}
+          onClick={onSubmit}
+          variant={destructive ? 'danger' : 'primary'}
+        >
           {submitLabel}
         </Button>
       </div>
@@ -125,7 +133,7 @@ export function AddAudioDialog({
     )
   }
   return (
-    <DialogSurface aria-describedby={undefined} aria-label="添加音频">
+    <DialogSurface aria-describedby={undefined} aria-label="添加音频" returnFocus>
       <DialogHeader closeLabel="关闭" title="添加音频" />
       <DialogBody className={BODY_CLASS}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -186,7 +194,7 @@ export function EditAudioDialog({ audio, onDone }: { audio: ReferenceAudio; onDo
     )
   }
   return (
-    <DialogSurface aria-describedby={undefined} aria-label={`修改「${audio.title}」`}>
+    <DialogSurface aria-describedby={undefined} aria-label={`修改「${audio.title}」`} returnFocus>
       <DialogHeader closeLabel="关闭" title={`修改「${audio.title}」`} />
       <DialogBody className={BODY_CLASS}>
         <AudioDetailsFields
@@ -215,7 +223,7 @@ export function RemoveAudioDialog({
 }) {
   const remove = useRemoveReferenceAudio()
   return (
-    <DialogSurface aria-describedby={undefined} aria-label={`移除「${audio.title}」`}>
+    <DialogSurface aria-describedby={undefined} aria-label={`移除「${audio.title}」`} returnFocus>
       <DialogHeader closeLabel="关闭移除确认" title={`移除「${audio.title}」`} />
       <DialogBody className={BODY_CLASS}>
         <p className="text-body leading-relaxed text-on-surface-variant">
@@ -223,6 +231,7 @@ export function RemoveAudioDialog({
         </p>
       </DialogBody>
       <DialogActions
+        destructive
         disabled={false}
         loading={remove.isPending}
         onCancel={onDone}

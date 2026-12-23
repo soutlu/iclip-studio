@@ -106,7 +106,7 @@ export const scenariosText = ({ scenarios }: Pick<ReferenceAudio, 'scenarios'>) 
   joinOrNull(scenarios.map((each) => AUDIO_FILTER_LABELS.scenario.values[each]))
 
 /** 配乐的风格与情绪：「原声吉他 · 温暖」；没填是 null。 */
-export const bgmStyleText = ({ genre, mood }: Pick<ReferenceAudio, 'genre' | 'mood'>) =>
+const bgmStyleText = ({ genre, mood }: Pick<ReferenceAudio, 'genre' | 'mood'>) =>
   joinOrNull([
     genre === null ? null : AUDIO_FILTER_LABELS.genre.values[genre],
     mood === null ? null : AUDIO_FILTER_LABELS.mood.values[mood],
