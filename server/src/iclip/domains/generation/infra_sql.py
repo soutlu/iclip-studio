@@ -333,6 +333,14 @@ class SqlGenerationRepository:
             raise NotFound(f"未找到该生成记录：{job_id}")
         return _job_from_row(row)
 
+    async def get_many(self, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, GenerationJob]:
+        if not ids:
+            return {}
+        stmt = select(generation_jobs_table).where(_JOBS.id.in_(list(ids)))
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).mappings().all()
+        return {row["id"]: _job_from_row(row) for row in rows}
+
     async def list_for_owner(
         self,
         *,

@@ -57,6 +57,9 @@ class AnnouncingGenerationRepository:
     ) -> GenerationJob:
         return await self._inner.get(job_id, owner=owner, inherited=inherited)
 
+    async def get_many(self, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, GenerationJob]:
+        return await self._inner.get_many(ids)
+
     async def list_for_owner(
         self,
         *,

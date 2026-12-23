@@ -45,9 +45,19 @@ const TEST_VIDEO = {
   createdAt: '2026-09-23T11:30:00Z',
   errorMessage: null,
   jobId: '5ef00000-0000-4000-8000-000000009001',
+  model: 'wan3.0-video-prime',
+  resolution: '480p',
   stale: true,
   status: 'completed',
   url: 'https://assets.example.com/test.mp4',
+} as const
+const FAILED_TEST_VIDEO = {
+  ...TEST_VIDEO,
+  errorMessage: '上游生成超时',
+  jobId: '5ef00000-0000-4000-8000-000000009002',
+  model: 'happywan',
+  status: 'failed',
+  url: null,
 } as const
 const btn = (name: string | RegExp, s: HTMLElement) => within(s).getByRole('button', { name })
 const qBtn = (name: string | RegExp, s: HTMLElement) => within(s).queryByRole('button', { name })
@@ -282,11 +292,11 @@ describe('参考视频详情', () => {
     expect(within(failed.dialog).getByText('这条视频读不出来')).toBeVisible()
     expect(qBtn('重试', failed.dialog)).toBeNull()
     loadOriginal(failed.dialog)
-    expect(btn('试生成', failed.dialog)).toHaveAttribute('aria-disabled', 'true')
+    expect(btn('生成', failed.dialog)).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('试生成按原片画幅提交与 409 重试；非属主只读与 stale 提示，canEdit 开放编辑', async () => {
-    let sent: unknown = null
+  it('试生成按选的模型与原片画幅提交、409 重试；失败后用原模型重试；非属主只读，canEdit 开放编辑', async () => {
+    const sent: unknown[] = []
     let conflict = true
     server.use(
       http.post('*/api/references/videos/:id/test-generations', async ({ request }) => {
@@ -294,21 +304,34 @@ describe('参考视频详情', () => {
           conflict = false
           return HttpResponse.json({ detail: '尚未结束' }, { status: 409 })
         }
-        sent = await request.clone().json()
+        sent.push(await request.clone().json())
         return undefined
       }),
     )
     const user = userEvent.setup()
     const v1 = await openDetail()
     await within(v1.dialog).findByText('第一版拆解')
-    expect(btn('试生成', v1.dialog)).toHaveAttribute('aria-disabled', 'true')
+    expect(btn('生成', v1.dialog)).toHaveAttribute('aria-disabled', 'true')
     loadOriginal(v1.dialog)
-    await user.click(btn('试生成', v1.dialog))
+    await user.click(await within(v1.dialog).findByRole('button', { name: '视频模型：SD2.5' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: /^Wan3/ }))
+    await user.click(btn('生成', v1.dialog))
     expect(await screen.findByText('试生成失败：尚未结束')).toBeVisible()
-    await user.click(btn('试生成', v1.dialog))
+    await user.click(btn('生成', v1.dialog))
     expect(await within(v1.dialog).findByRole('status')).toHaveTextContent(/试生成中 · \d+:\d{2}/)
-    expect(sent).toEqual({ aspectRatio: '9:16' })
+    expect(sent).toEqual([{ aspectRatio: '9:16', model: 'wan3.0-video-prime', resolution: '480p' }])
+    expect(btn('生成', v1.dialog)).toHaveAttribute('aria-disabled', 'true')
     v1.unmount()
+
+    const tried = await openDetail({ testVideo: FAILED_TEST_VIDEO })
+    expect(await within(tried.dialog).findByRole('alert')).toHaveTextContent(
+      /试生成失败.*上游生成超时/,
+    )
+    loadOriginal(tried.dialog)
+    await user.click(btn('重新试生成', tried.dialog))
+    expect(await within(tried.dialog).findByRole('status')).toHaveTextContent(/试生成中/)
+    expect(sent.at(-1)).toEqual({ aspectRatio: '9:16', model: 'happywan', resolution: '480p' })
+    tried.unmount()
 
     const other = await openDetail({
       tagError: 'timeout',
@@ -327,6 +350,8 @@ describe('参考视频详情', () => {
       '重试',
       '从资料库移除',
       '添加平台&渠道',
+      '生成',
+      /^视频模型/,
       '重新试生成',
     ])
       expect(qBtn(label, other.dialog)).toBeNull()
@@ -340,6 +365,6 @@ describe('参考视频详情', () => {
     const govDialog = await screen.findByRole('dialog')
     await within(govDialog).findByText('第一版拆解')
     loadOriginal(govDialog)
-    expect(btn('试生成', govDialog)).not.toHaveAttribute('aria-disabled')
+    await waitFor(() => expect(btn('生成', govDialog)).not.toHaveAttribute('aria-disabled'))
   })
 })

@@ -196,7 +196,8 @@ def create_reference_videos_router(
             ``operation=trial`` 的生成记录，不算素材片），答复带上这次试生成。
 
             ``userName`` 同媒体生成。别人的是 ``403``；拆解还没完成、上一次试生成（不论谁发起）
-            还没结束是 ``409``；拆解格式不全拼不出提示词、或拼出来超过字数上限是 ``422``。"""
+            还没结束是 ``409``；发起人所在组不能用这个模型、拆解格式不全拼不出提示词、或拼出来超过
+            字数上限是 ``422``。"""
 
             user_name = resolve_user_name(principal, body.user_name)
             principal = await act_as(principal, user_name)

@@ -41,6 +41,8 @@ MAX_USER_NAME_CHARS: Final = 200
 MAX_TITLE_CHARS: Final = 200
 MAX_DESCRIPTION_CHARS: Final = 2000
 MAX_TRANSCRIPT_CHARS: Final = 2000
+MAX_MODEL_CHARS: Final = 200
+MAX_RESOLUTION_CHARS: Final = 50
 
 UserName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_USER_NAME_CHARS)
@@ -137,7 +139,8 @@ class ReferenceShotOut(CamelModel):
 class ReferenceVideoItemOut(CamelModel):
     """列表里的一条参考视频；不带拆解正文，正文在详情里。
 
-    ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。"""
+    ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。``testVideoStatus`` 是最新一次
+    试生成的状态，没有试生成过是 ``null``。"""
 
     id: uuid.UUID
     video_url: str
@@ -148,6 +151,7 @@ class ReferenceVideoItemOut(CamelModel):
     breakdown_status: BreakdownStatus
     error_code: BreakdownErrorCode | None
     shots: list[ReferenceShotOut]
+    test_video_status: TestVideoStatus | None
     version: int
     can_edit: bool
     created_at: datetime
@@ -155,8 +159,18 @@ class ReferenceVideoItemOut(CamelModel):
 
 
 class TestVideoIn(CamelModel):
-    """试生成的请求：画幅与归属标签由调用方定，其余参数服务端定。"""
+    """试生成的请求：模型、清晰度、画幅与归属标签由调用方定，提示词与时长取自当前拆解。"""
 
+    model: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_MODEL_CHARS),
+        Field(description="发起人所在组能用的视频模型，见 ``GET /generations/video-models``"),
+    ]
+    resolution: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_RESOLUTION_CHARS),
+        Field(description="清晰度，如 ``480p``；模型出不了的由上游报错"),
+    ]
     aspect_ratio: Literal["9:16", "16:9", "1:1", "3:4", "4:3"]
     user_name: UserName | None = None
 
@@ -165,6 +179,8 @@ class TestVideoOut(CamelModel):
     """这条参考视频最新的一次试生成，不论谁发起；所有读者看到的是同一条。"""
 
     job_id: uuid.UUID
+    model: str
+    resolution: str | None
     status: TestVideoStatus
     url: str | None
     error_message: str | None

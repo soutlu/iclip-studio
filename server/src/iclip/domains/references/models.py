@@ -208,6 +208,8 @@ TEST_VIDEO_FAILED: Final = "failed"
 @dataclass(frozen=True, slots=True)
 class TestVideoJob:
     job_id: uuid.UUID
+    model: str
+    resolution: str | None
     status: TestVideoStatus
     url: str | None
     error_message: str | None

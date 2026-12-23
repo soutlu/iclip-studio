@@ -2533,7 +2533,8 @@ export const zReferenceVideoFiltersOut = z.object({
  *
  * 列表里的一条参考视频；不带拆解正文，正文在详情里。
  *
- * ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。
+ * ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。``testVideoStatus`` 是最新一次
+ * 试生成的状态，没有试生成过是 ``null``。
  */
 export const zReferenceVideoItemOut = z.object({
   breakdownStatus: z.enum(['pending', 'running', 'completed', 'failed']),
@@ -2549,6 +2550,7 @@ export const zReferenceVideoItemOut = z.object({
     .nullable(),
   tagIds: z.array(z.uuid()),
   tagStatus: z.enum(['pending', 'running', 'completed', 'failed']).nullable(),
+  testVideoStatus: z.enum(['running', 'completed', 'failed']).nullable(),
   updatedAt: z.iso.datetime(),
   userName: z.string().nullable(),
   version: z.int(),
@@ -3522,10 +3524,12 @@ export const zTaskListOut = z.object({
 /**
  * TestVideoIn
  *
- * 试生成的请求：画幅与归属标签由调用方定，其余参数服务端定。
+ * 试生成的请求：模型、清晰度、画幅与归属标签由调用方定，提示词与时长取自当前拆解。
  */
 export const zTestVideoIn = z.object({
   aspectRatio: z.enum(['9:16', '16:9', '1:1', '3:4', '4:3']),
+  model: z.string().min(1).max(200),
+  resolution: z.string().min(1).max(50),
   userName: z.string().min(1).max(200).nullish(),
 })
 
@@ -3538,6 +3542,8 @@ export const zTestVideoOut = z.object({
   createdAt: z.iso.datetime(),
   errorMessage: z.string().nullable(),
   jobId: z.uuid(),
+  model: z.string(),
+  resolution: z.string().nullable(),
   stale: z.boolean(),
   status: z.enum(['running', 'completed', 'failed']),
   url: z.string().nullable(),
@@ -3567,6 +3573,7 @@ export const zReferenceVideoOut = z.object({
   tagIds: z.array(z.uuid()),
   tagStatus: z.enum(['pending', 'running', 'completed', 'failed']).nullable(),
   testVideo: zTestVideoOut.nullable(),
+  testVideoStatus: z.enum(['running', 'completed', 'failed']).nullable(),
   updatedAt: z.iso.datetime(),
   userName: z.string().nullable(),
   version: z.int(),

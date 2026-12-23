@@ -10499,7 +10499,7 @@
       },
       "ReferenceVideoItemOut": {
         "additionalProperties": false,
-        "description": "列表里的一条参考视频；不带拆解正文，正文在详情里。\n\n``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。",
+        "description": "列表里的一条参考视频；不带拆解正文，正文在详情里。\n\n``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。``testVideoStatus`` 是最新一次\n试生成的状态，没有试生成过是 ``null``。",
         "properties": {
           "breakdownStatus": {
             "enum": [
@@ -10593,6 +10593,22 @@
             ],
             "title": "Tagstatus"
           },
+          "testVideoStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "completed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Testvideostatus"
+          },
           "updatedAt": {
             "format": "date-time",
             "title": "Updatedat",
@@ -10628,6 +10644,7 @@
           "breakdownStatus",
           "errorCode",
           "shots",
+          "testVideoStatus",
           "version",
           "canEdit",
           "createdAt",
@@ -10763,6 +10780,22 @@
               }
             ]
           },
+          "testVideoStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "completed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Testvideostatus"
+          },
           "updatedAt": {
             "format": "date-time",
             "title": "Updatedat",
@@ -10798,6 +10831,7 @@
           "breakdownStatus",
           "errorCode",
           "shots",
+          "testVideoStatus",
           "version",
           "canEdit",
           "createdAt",
@@ -13862,7 +13896,7 @@
       },
       "TestVideoIn": {
         "additionalProperties": false,
-        "description": "试生成的请求：画幅与归属标签由调用方定，其余参数服务端定。",
+        "description": "试生成的请求：模型、清晰度、画幅与归属标签由调用方定，提示词与时长取自当前拆解。",
         "properties": {
           "aspectRatio": {
             "enum": [
@@ -13873,6 +13907,20 @@
               "4:3"
             ],
             "title": "Aspectratio",
+            "type": "string"
+          },
+          "model": {
+            "description": "发起人所在组能用的视频模型，见 ``GET /generations/video-models``",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "清晰度，如 ``480p``；模型出不了的由上游报错",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Resolution",
             "type": "string"
           },
           "userName": {
@@ -13890,6 +13938,8 @@
           }
         },
         "required": [
+          "model",
+          "resolution",
           "aspectRatio"
         ],
         "title": "TestVideoIn",
@@ -13920,6 +13970,21 @@
             "title": "Jobid",
             "type": "string"
           },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
           "stale": {
             "title": "Stale",
             "type": "boolean"
@@ -13947,6 +14012,8 @@
         },
         "required": [
           "jobId",
+          "model",
+          "resolution",
           "status",
           "url",
           "errorMessage",
@@ -27899,7 +27966,7 @@
     },
     "/references/videos/{reference_id}/test-generations": {
       "post": {
-        "description": "属主或治理者按当前拆解拼一段提示词，生成一条视频与原片对照，记在发起人名下（一条\n``operation=trial`` 的生成记录，不算素材片），答复带上这次试生成。\n\n``userName`` 同媒体生成。别人的是 ``403``；拆解还没完成、上一次试生成（不论谁发起）\n还没结束是 ``409``；拆解格式不全拼不出提示词、或拼出来超过字数上限是 ``422``。",
+        "description": "属主或治理者按当前拆解拼一段提示词，生成一条视频与原片对照，记在发起人名下（一条\n``operation=trial`` 的生成记录，不算素材片），答复带上这次试生成。\n\n``userName`` 同媒体生成。别人的是 ``403``；拆解还没完成、上一次试生成（不论谁发起）\n还没结束是 ``409``；发起人所在组不能用这个模型、拆解格式不全拼不出提示词、或拼出来超过\n字数上限是 ``422``。",
         "operationId": "start_reference_test_video_references_videos__reference_id__test_generations_post",
         "parameters": [
           {

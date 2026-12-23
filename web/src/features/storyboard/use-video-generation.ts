@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
+import { useVideoModels, videoModelsStatusOf } from '@/shared/api/video-models'
 import {
   DRAFT_COMPLETION_FAILED,
   storyboardQueryKeys,
   submitVideoDraftCompletion,
-  useVideoModels,
 } from './storyboard.api'
 import {
   choiceOf,
@@ -16,7 +16,6 @@ import {
   type VideoChoice,
   type VideoGenerationOptions,
   type VideoModels,
-  videoModelsStatusOf,
 } from './video-generation-options'
 
 export const useVideoGeneration = (conversationId: string, fileModel?: string) => {

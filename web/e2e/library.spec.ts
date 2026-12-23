@@ -295,17 +295,36 @@ test('灵感库详情：改标签、改拆解都存得住，重新打标只重�
   await expect(tagsOf('平台&渠道')).toContainText('DTC')
 })
 
-test('灵感库详情：用拆解试生成出片，再从资料库移除', async ({ page }) => {
+test('灵感库详情：选模型试生成，换模型再生成一次替换掉，墙上显示角标，再从资料库移除', async ({
+  page,
+}) => {
   test.slow()
   const main = await openLibrary(page, '灵感库')
   const { detail, open } = referenceDetail(page, main)
-  await open('TikTok · 短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示')
+  const title = 'TikTok · 短靴 · 卫衣 · 裤子 · 户外/公园散步 · 动态上身展示'
+  const card = main.getByRole('article', { name: title })
+  await expect(card.getByRole('img', { name: '试生成' })).toHaveCount(0)
+  await open(title)
 
-  await detail.getByRole('button', { name: '试生成', exact: true }).click()
-  await expect(detail.getByText(/^试生成中/)).toBeVisible()
-  await expect(detail.getByRole('group', { name: '播放器：试生成' })).toBeVisible({
-    timeout: 15_000,
-  })
+  const section = detail.getByRole('region', { name: '试生成' })
+  const player = detail.getByRole('group', { name: '播放器：试生成' })
+  const generateWith = async (model: string) => {
+    await detail.getByRole('button', { name: /^视频模型：/ }).click()
+    await page.getByRole('menuitemradio', { name: model }).click()
+    await detail.getByRole('button', { name: '生成', exact: true }).click()
+    await expect(detail.getByText(/^试生成中/)).toBeVisible()
+    await expect(player).toBeVisible({ timeout: 15_000 })
+    await expect(detail.getByText(`· ${model} 480p`)).toBeVisible()
+    await expect(section.getByRole('paragraph').filter({ hasText: model })).toBeVisible()
+  }
+  await generateWith('Wan3')
+  await generateWith('HappyWan')
+  await expect(section.getByRole('paragraph').filter({ hasText: 'Wan3' })).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await expect(detail).toBeHidden()
+  await expect(card.getByRole('img', { name: '试生成', exact: true })).toBeVisible()
+  await open(title)
 
   await detail.getByRole('button', { name: '从资料库移除' }).click()
   await detail.getByRole('button', { name: '移除', exact: true }).click()

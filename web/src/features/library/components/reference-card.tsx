@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { Icon } from '@/shared/icons'
+import { Icon, type IconName } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { formatDuration } from '@/shared/lib/duration'
 import { PLACEHOLDER_VIDEO_RATIO } from '../library-layout'
@@ -7,7 +7,7 @@ import { hitShotOf, referenceShotsOf } from '../library-shots'
 import type { TagIndex } from '../library-tags'
 import { referenceProgressOf, referenceTitleOf, type ReferenceProgress } from '../reference-labels'
 import type { PendingUpload } from '../reference-upload'
-import type { ReferenceItem } from '../references.api'
+import type { ReferenceItem, TestVideoStatus } from '../references.api'
 import { WallAction, WallCard } from './wall-card'
 import { WallByline, WallHitLine, WallTitle } from './wall-caption'
 
@@ -43,6 +43,9 @@ export function ReferenceCard({ item, tags, q, width, onOpen, onAuthor }: Refere
             text="做同款"
           />
         ) : undefined
+      }
+      badges={
+        item.testVideoStatus === null ? undefined : <TestBadge status={item.testVideoStatus} />
       }
       cardId={item.id}
       coverAt={shots[0]?.frameAt ?? 0}
@@ -80,6 +83,27 @@ export function ReferenceCard({ item, tags, q, width, onOpen, onAuthor }: Refere
         <WallHitLine q={q} shot={hitShot} />
       )}
     </WallCard>
+  )
+}
+
+const TEST_BADGES: Record<TestVideoStatus, { icon: IconName; text: string }> = {
+  completed: { icon: 'video', text: '试生成' },
+  failed: { icon: 'alert', text: '试生成失败' },
+  running: { icon: 'spinner', text: '试生成中' },
+}
+
+function TestBadge({ status }: { status: TestVideoStatus }) {
+  const { icon, text } = TEST_BADGES[status]
+  return (
+    <span aria-label={text} className="library-card-badge" role="img">
+      <Icon
+        className={cn(status === 'running' && 'animate-spin')}
+        decorative
+        name={icon}
+        size="xs"
+      />
+      <span className="library-card-badge-text">{text}</span>
+    </span>
   )
 }
 
