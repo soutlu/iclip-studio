@@ -68,10 +68,10 @@ class McpEndpointDispatch:
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        path = str(scope["path"])
-        if scope["type"] != "http" or not self._owns(path):
+        if scope["type"] != "http" or not self._owns(str(scope["path"])):
             await self._app(scope, receive, send)
             return
+        path = str(scope["path"])
         structlog.contextvars.clear_contextvars()
         status: int | None = None
         location: str | None = None

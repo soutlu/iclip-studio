@@ -32,6 +32,8 @@ def main() -> None:
         reload=args.reload,
         reload_dirs=args.reload_dirs,
         workers=args.workers if not args.reload else 1,
+        # 缺省的 auto 会把中间件在启动时抛出的异常当成应用不支持 lifespan，跳过初始化照常对外服务。
+        lifespan="on",
         log_config=None,
     )
 
