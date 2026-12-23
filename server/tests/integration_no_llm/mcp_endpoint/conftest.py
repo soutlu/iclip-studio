@@ -99,7 +99,7 @@ def mcp_app(
     catalog_style: FakeCatalogStyle,
     card_pages: Path,
 ) -> FastAPI:
-    """款号资料取自 ``catalog_style``；起草、改草稿商品、提交与查颜色都按 ``catalog`` 的颜色；卡片页面取自
+    """款号资料取自 ``catalog_style``；查颜色、草稿视图的配图与提交时的封面取自 ``catalog``；卡片页面取自
     ``card_pages``。"""
 
     for name, value in OBJECT_STORE_KEYS.items():
@@ -125,6 +125,5 @@ def mcp_app(
         image_fetcher=RecordingFetch(),
         catalog_images_transport=httpx.MockTransport(catalog),
         catalog_style_transport=httpx.MockTransport(catalog_style),
-        task_style_colors=None,
         mcp_ui_dir=card_pages,
     )

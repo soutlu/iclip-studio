@@ -146,7 +146,7 @@ class ProductIn(BaseModel):
         str,
         Field(
             max_length=MAX_COLOR_CHARS,
-            description="颜色，须是商品库里这款的颜色之一，不分大小写；"
+            description="颜色，每项只写一个。商品库里有这个颜色时用商品库的名称，没有时按用户说的填写；"
             "用户明确表示不限颜色时填「不限颜色」。",
         ),
     ]
@@ -290,8 +290,11 @@ class StyleOut(BaseModel):
         Field(description="CT 编码；为空表示商品库里这款没有这项资料。"),
     ]
     colors: Annotated[
-        list[str],
-        Field(description="可选颜色名称列表，空数组表示没有可供选择的具体颜色。"),
+        list[str] | None,
+        Field(
+            description="商品库里这款已有的颜色名称，供填写时参考；"
+            "空数组表示商品库里还没有颜色，null 表示颜色读取失败，这两种情况按用户说的填写。"
+        ),
     ]
 
 

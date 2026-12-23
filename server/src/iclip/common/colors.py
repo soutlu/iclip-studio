@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from typing import Final
+
+ANY_COLOR: Final = "不限颜色"
+"""用户明确不限颜色时，作为颜色存下的写法。"""
+
 
 def color_key(name: str) -> str:
     """颜色名用于比较的写法：去首尾空格、不分大小写。"""
@@ -13,4 +18,4 @@ def same_color(a: str, b: str) -> bool:
     return color_key(a) == color_key(b)
 
 
-__all__ = ["color_key", "same_color"]
+__all__ = ["ANY_COLOR", "color_key", "same_color"]

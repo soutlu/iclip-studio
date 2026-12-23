@@ -22,6 +22,13 @@ export const LoadingGlyph = ({ strokeWidth: _strokeWidth, ...props }: LucideProp
   </svg>
 )
 
+export const ShoeGlyph = ({ strokeWidth: _strokeWidth, ...props }: LucideProps) => (
+  <svg fill="currentColor" viewBox="2 0 66 66" {...props}>
+    <path d="M7.2 17.4c.7-2.2 3-3 5-2 2.7 1.3 4.2 4.5 8 5 4 .5 6.7-1.5 9.2-4.4 1-1.2 2.7-1.3 3.9-.3l11.5 10.3c3.2 2.9 7 4.2 11.4 5 4.2.8 6.9 3.1 7.6 7.1.2.9-.5 1.7-1.4 1.7H7.5c-.8 0-1.4-.6-1.5-1.4-.8-7.1-.7-14.2 1.2-21Z" />
+    <path d="M6.9 42.4h55.5c.9 0 1.6.8 1.4 1.7-.8 3.7-3.5 5.8-7.2 5.8H13c-4 0-6.8-2.3-7.5-5.9-.2-.8.5-1.6 1.4-1.6Z" />
+  </svg>
+)
+
 export const CopyGlyph = ({ strokeWidth: _strokeWidth, ...props }: LucideProps) => (
   <svg fill="none" viewBox="0 0 16 16" {...props}>
     <path

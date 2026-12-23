@@ -711,7 +711,6 @@ async def test_draft_view_shows_no_catalog_colors_while_the_catalog_is_unreadabl
             "image_urls": [],
             "colors": None,
         }
-        assert await tools.error("lookup_video_task_style", style_no="A1001") == (
-            "商品资料读取失败，请稍后重试",
-            {"code": "style_lookup_unavailable"},
-        )
+        style, style_view = await tools.card("lookup_video_task_style", style_no="A1001")
+        unread = {"style_no": "A1001", "brand": "DREAM PAIRS", "ct": "EXC", "colors": None}
+        assert (style, style_view) == (unread, unread)

@@ -43,7 +43,6 @@ from iclip.domains.tasks.schemas import (
     TaskDraftIn,
 )
 from iclip.domains.tasks.service import (
-    ANY_COLOR,
     AttachVerdict,
     BatchProblem,
     DeliveryUploads,
@@ -62,7 +61,6 @@ from iclip.domains.tasks.service import (
 )
 
 __all__ = [
-    "ANY_COLOR",
     "DEFAULT_COUNTRY",
     "MAX_BATCH",
     "MAX_COLOR_CHARS",

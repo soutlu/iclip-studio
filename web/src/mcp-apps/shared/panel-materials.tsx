@@ -6,10 +6,10 @@ import {
 } from '@/features/tasks/components/material-group'
 import { MaterialTile } from '@/features/tasks/components/material-tile'
 import { OverlayButton, REVEAL } from '@/features/tasks/components/overlay-button'
+import { ProductImage } from '@/features/tasks/components/product-image'
 import { ReferenceLinkFace } from '@/features/tasks/components/reference-link-face'
 import { referenceSiteOf } from '@/features/tasks/components/reference-site'
 import { PORTRAIT_RATIO, type MediaRatios } from '@/features/tasks/media-ratios'
-import { Icon } from '@/shared/icons'
 import { imageThumbnailUrl, videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import { MediaFallback } from '@/shared/ui/media-fallback'
@@ -103,17 +103,19 @@ function ProductGroup({
               onClick={() => viewer.open({ images, kind: 'gallery', name: styleNo, start: index })}
               type="button"
             >
-              <TileImage ratios={ratios} src={src} />
+              <ProductImage
+                draggable={false}
+                onLoad={(event) => ratios.measure(src, event.currentTarget)}
+                src={src}
+              />
             </button>
           </MaterialTile>
         )
       })}
       {urls.length > 0 ? null : (
         <MaterialTile ratio={1}>
-          <span className="task-tile-face text-on-surface-muted">
-            <span className="grid size-full place-items-center">
-              <Icon label="暂无产品图" name="image" size="lg" />
-            </span>
+          <span className="task-tile-face">
+            <ProductImage emptyLabel="暂无产品图" src={null} />
           </span>
         </MaterialTile>
       )}
@@ -121,7 +123,7 @@ function ProductGroup({
   )
 }
 
-/** 铺满一格的图；读不到时（限时地址过期等）显示失败占位。 */
+/** 铺满一格的视频封面；读不到时（限时地址过期等）显示失败占位。 */
 export function TileImage({ ratios, src }: { src: string; ratios: MediaRatios }) {
   const [failed, setFailed] = useState<string | null>(null)
   if (failed === src) return <MediaFallback compact kind="image" />

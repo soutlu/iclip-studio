@@ -118,7 +118,7 @@ import {
   Scan,
 } from 'lucide-react'
 import { ARTIFACT_GLYPHS } from './artifact-glyphs'
-import { CopyGlyph, LoadingGlyph } from './custom-glyphs'
+import { CopyGlyph, LoadingGlyph, ShoeGlyph } from './custom-glyphs'
 import { FILE_GLYPHS } from './file-glyphs'
 import { FINAL_CUT_GLYPHS } from './final-cut-glyphs'
 import { PLATFORM_GLYPHS } from './platform-glyphs'
@@ -206,6 +206,7 @@ export const ICONS = {
   send: Send,
   'send-up': ArrowUp,
   settings: Settings,
+  shoe: ShoeGlyph,
   spinner: LoaderCircle,
   stop: Square,
   success: CircleCheck,

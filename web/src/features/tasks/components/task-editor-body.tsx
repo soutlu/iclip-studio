@@ -25,12 +25,17 @@ import './task-editor.css'
 // 快写满时才显示字数
 const COUNT_FROM = MAX_DESCRIPTION_CHARS * 0.9
 
-/** 保存前调用方要它做的两件事。 */
+/** 保存与关闭前调用方要问它、要它做的事。 */
 export type TaskEditorHandle = {
-  /** 款号输入框里还有没加入的字时去查并加入，返回 true；这一次先不保存。 */
-  takeTyped: () => boolean
-  /** 把焦点移到第一处没填或不对的地方。 */
-  reveal: (errors: TaskFormErrors) => void
+  /** 颜色输入框里有没有还没加入的字。 */
+  hasTypedColor: () => boolean
+  /**
+   * 先把输入框里还没加入的字加上，返回加上后的表单。款号要查过才能加入，颜色也可能加不进去，这时返回 null，
+   * 这一次先不保存。
+   */
+  takeTyped: () => TaskForm | null
+  /** 把焦点移到 `form` 里第一处没填或不对的地方。 */
+  reveal: (errors: TaskFormErrors, form: TaskForm) => void
 }
 
 type TaskEditorBodyProps = {
@@ -78,7 +83,7 @@ export function TaskEditorBody({
         const colors = root.querySelector('[data-field="colors"]')
         const chosen = colors?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null
         const description = root.querySelector('textarea')
-        if (chosen === null) return colors?.querySelector<HTMLElement>('button') ?? null
+        if (chosen === null) return colors?.querySelector<HTMLElement>('button, input') ?? null
         return description?.value === '' ? description : chosen
       }),
     styles: form.products,
@@ -91,10 +96,11 @@ export function TaskEditorBody({
     onChange(({ references }) => ({ references: update(references) }))
 
   useImperativeHandle(ref, () => ({
-    reveal: ({ deadline, missing }) => {
+    hasTypedColor: () => selection.colorText.trim() !== '',
+    reveal: ({ deadline, missing }, { products }) => {
       const [field = deadline === undefined ? 'duration' : 'deadline'] = missing
       if (field === 'colors') {
-        const style = form.products.find(({ colors }) => colors.length === 0)
+        const style = products.find(({ colors }) => colors.length === 0)
         if (style !== undefined) selection.show(style.styleNo)
       }
       focusSoon((root) =>
@@ -106,9 +112,12 @@ export function TaskEditorBody({
       )
     },
     takeTyped: () => {
-      if (!picking || selection.text.trim() === '') return false
-      void selection.take(selection.text)
-      return true
+      if (picking && selection.text.trim() !== '') {
+        void selection.take(selection.text)
+        return null
+      }
+      const products = selection.takeColors()
+      return products === null ? null : { ...form, products: [...products] }
     },
   }))
 
@@ -138,6 +147,7 @@ export function TaskEditorBody({
                 }))
               }
               onRetry={() => catalog.retry(current.styleNo)}
+              selection={selection}
               style={current}
             />
           )}

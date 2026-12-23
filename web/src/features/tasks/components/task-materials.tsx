@@ -1,5 +1,4 @@
 import { useState, type ComponentProps } from 'react'
-import { Icon } from '@/shared/icons'
 import { imageThumbnailUrl } from '@/shared/lib/media-url'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { MediaLightbox } from '@/shared/ui/media-lightbox'
@@ -8,6 +7,7 @@ import type { Task } from '../tasks.api'
 import { ProductImageAdder, ReferenceAdder } from './material-adders'
 import { MaterialGroup, MaterialSection, StyleSections } from './material-group'
 import { BusyTile, MaterialTile } from './material-tile'
+import { ProductImage } from './product-image'
 import { FieldError } from './task-field-controls'
 import { ReferenceTile } from './task-reference-tile'
 import type { MaterialEditing, ReferenceItem, TaskMaterials } from './use-task-materials'
@@ -158,9 +158,7 @@ function ProductGroup({
               onClick={() => setViewing(index)}
               type="button"
             >
-              <img
-                alt=""
-                className="size-full object-cover"
+              <ProductImage
                 draggable={false}
                 onLoad={(event) => ratios.measure(src, event.currentTarget)}
                 src={src}
@@ -193,17 +191,15 @@ function ProductGroup({
   )
 }
 
-/** 这一款还没有产品图：显示系统取的默认封面，没有封面时是占位图标。 */
+/** 这一款还没有产品图：显示系统取的默认封面，没有封面时是占位图。 */
 function EmptyProduct({ product }: { product: TaskProduct }) {
   const [viewing, setViewing] = useState(false)
   const { coverUrl, styleNo } = product
   if (coverUrl === null) {
     return (
       <MaterialTile ratio={1}>
-        <span className="task-tile-face text-on-surface-muted">
-          <span className="grid size-full place-items-center">
-            <Icon label="暂无产品图" name="image" size="lg" />
-          </span>
+        <span className="task-tile-face">
+          <ProductImage emptyLabel="暂无产品图" src={null} />
         </span>
       </MaterialTile>
     )
@@ -291,9 +287,8 @@ function ReferenceGroup({
 function FallbackCover({ url }: { url: string }) {
   return (
     <span className="relative block size-full">
-      <img
-        alt=""
-        className="size-full object-cover opacity-60 saturate-50"
+      <ProductImage
+        className="opacity-60 saturate-50"
         draggable={false}
         src={imageThumbnailUrl(url, 'resize,m_fill,w_400,h_400/format,webp')}
       />

@@ -7,7 +7,7 @@ from typing import Final, Literal, Protocol
 
 import structlog
 
-from iclip.common.colors import same_color
+from iclip.common.colors import ANY_COLOR, same_color
 from iclip.common.errors import Conflict, NotFound, ValidationFailed
 from iclip.domains.identity.public import Principal
 from iclip.domains.products.catalog_images import CatalogImage, CatalogImagesUnavailable
@@ -24,8 +24,9 @@ SNAPSHOT_CONCURRENCY: Final = 4
 SNAPSHOT_DEADLINE_SECONDS: Final = 15.0
 COVER_CONCURRENCY: Final = 4
 
-# 让一款在快照里记为读不到的上游故障；其余异常由 ``snapshot`` 原样抛出。
-_UNREADABLE: Final = (CatalogStyleUnavailable, CatalogImagesUnavailable)
+# 不中断快照的上游故障：款号资料读不到的这款记为读不到，商品图读不到的这款没有封面；其余异常由
+# ``snapshot`` 原样抛出。
+_UPSTREAM_FAILURES: Final = (CatalogStyleUnavailable, CatalogImagesUnavailable)
 
 SnapshotGap = Literal["unreadable", "missing"]
 """一款没有快照的原因：``unreadable`` 是读不到，``missing`` 是款号资料接口答商品库里没有这个款号。"""
@@ -83,16 +84,14 @@ class CatalogImageService:
     ) -> dict[str, str]:
         """按款号原样查一次原图，为每个颜色把它的第一张图转存进本系统，返回颜色到本系统地址。
 
-        没有这个颜色的图时（如「不限颜色」）用这款的第一张；这款没有图时返回空。下载的文件不是受支持的图片时
-        这个颜色不在返回里，并记 warning。商品图接口读不到抛 ``CatalogImagesUnavailable``，其他故障原样抛出。
+        「不限颜色」用这款的第一张；没有这个颜色的图时这个颜色不在返回里，不拿别的颜色代替。下载的文件不是
+        受支持的图片时同样不在返回里，并记 warning。商品图接口读不到抛 ``CatalogImagesUnavailable``，其他故障
+        原样抛出。
         """
 
         found = await self._source.images(style_no, original=True)
-        if not found:
-            return {}
         chosen = {
-            color: next((image for image in found if same_color(image.color_name, color)), found[0])
-            for color in colors
+            color: image for color in colors if (image := _image_of(found, color)) is not None
         }
         gate = asyncio.Semaphore(COVER_CONCURRENCY)
 
@@ -182,11 +181,11 @@ class StyleSnapshotService:
         ``principal`` 的名义转存（见 ``CatalogImageService.import_covers``）；其余款号 ``covers`` 为空且不查
         商品图。
 
-        款号资料接口答商品库里没有这个款号时为 ``"missing"``，不论这款的封面查询结果如何。否则款号资料
-        接口或（取封面时）商品图接口读不到，或到整体时限时这款还有没完成的查询，为 ``"unreadable"``；各记
-        一条 warning，不影响其余款号。款号资料查询未配置时不会是 ``"missing"``，品牌与 CT 为空；商品库里
-        这款没有某项资料或没有图时对应字段为空；封面下载失败或不是受支持的图片时 ``covers`` 里没有这个颜色
-        并记 warning。写入本系统对象存储失败等其他故障原样抛出。
+        款号资料接口答商品库里没有这个款号时为 ``"missing"``；读不到，或到整体时限还没答复，为
+        ``"unreadable"``。商品图接口读不到或到时限没完成时只是这款的 ``covers`` 为空。以上读不到都记 warning，
+        不影响其余款号。款号资料查询未配置时不会是 ``"missing"``，品牌与 CT 为空；商品库里这款没有某项资料、
+        没有这个颜色的图时对应字段为空；封面下载失败或不是受支持的图片时 ``covers`` 里没有这个颜色并记
+        warning。写入本系统对象存储失败等其他故障原样抛出。
         """
 
         unique = tuple(dict.fromkeys(style_nos))
@@ -222,7 +221,7 @@ class StyleSnapshotService:
             await self._settle(tasks)
         for task in tasks:
             failure = None if task.cancelled() else task.exception()
-            if failure is not None and not isinstance(failure, _UNREADABLE):
+            if failure is not None and not isinstance(failure, _UPSTREAM_FAILURES):
                 raise failure
         return {
             style_no: _snapshot(styles.get(style_no), covers.get(style_no)) for style_no in unique
@@ -236,7 +235,7 @@ class StyleSnapshotService:
             for task in tasks:
                 task.cancel()
         if pending:
-            _logger.warning("款号快照超时，未完成的款号记为读不到", pending=len(pending))
+            _logger.warning("款号快照超时，未完成的查询记为读不到", pending=len(pending))
             await asyncio.wait(pending)
 
 
@@ -250,18 +249,21 @@ def _snapshot(
 ) -> StyleSnapshot | SnapshotGap:
     """一款的快照；``None`` 的任务表示没查这一项，对应字段为空。
 
-    款号资料查询答没有这个款号时为 ``"missing"``；否则任一项超时被取消或读不到时为 ``"unreadable"``。
+    款号资料查询答没有这个款号时为 ``"missing"``，超时被取消或读不到时为 ``"unreadable"``；封面查询超时或
+    读不到时 ``covers`` 为空。
     """
 
-    if style is not None and _done(style) and style.result() is None:
-        return "missing"
-    if not all(_done(task) for task in (style, covers) if task is not None):
-        return "unreadable"
-    found = None if style is None else style.result()
+    found = None
+    if style is not None:
+        if not _done(style):
+            return "unreadable"
+        found = style.result()
+        if found is None:
+            return "missing"
     return StyleSnapshot(
         brand=None if found is None else found.brand,
         ct=None if found is None else found.ct,
-        covers={} if covers is None else covers.result(),
+        covers=covers.result() if covers is not None and _done(covers) else {},
     )
 
 
@@ -287,8 +289,14 @@ async def _covers_of(
         try:
             return await covers.import_covers(principal, style_no, colors)
         except CatalogImagesUnavailable:
-            _logger.warning("商品图读取失败，这款记为读不到", style_no=style_no)
+            _logger.warning("商品图读取失败，快照不含封面", style_no=style_no)
             raise
+
+
+def _image_of(images: Sequence[CatalogImage], color: str) -> CatalogImage | None:
+    if same_color(color, ANY_COLOR):
+        return images[0] if images else None
+    return next((image for image in images if same_color(image.color_name, color)), None)
 
 
 def _style_no(raw: str) -> str:

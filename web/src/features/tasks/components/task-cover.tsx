@@ -1,18 +1,17 @@
-import { useState } from 'react'
-import { Icon } from '@/shared/icons'
 import { imageThumbnailUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
+import { ProductImage } from './product-image'
 
 const FRAME_CLASS =
   'relative grid size-12 shrink-0 overflow-hidden rounded-md after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:inset-ring after:inset-ring-hairline'
 // 多款的封面最多拼这么多款
 const MOSAIC_MAX = 4
 
-/** 需求单的方形封面（第一款的封面图），读不到或没有时是图片图标；`className` 改大小。 */
+/** 需求单的方形封面（第一款的封面图），读不到或没有时是占位图；`className` 改大小。 */
 export function TaskCover({ className, url }: { url: string | null; className?: string }) {
   return (
     <span className={cn(FRAME_CLASS, 'place-items-center bg-surface-container-low', className)}>
-      <CoverImage iconSize="lg" url={url} />
+      <CoverImage url={url} />
     </span>
   )
 }
@@ -42,26 +41,18 @@ export function TaskCoverMosaic({
           )}
           key={styleNo}
         >
-          <CoverImage iconSize="sm" url={coverUrl} />
+          <CoverImage url={coverUrl} />
         </span>
       ))}
     </span>
   )
 }
 
-function CoverImage({ iconSize, url }: { url: string | null; iconSize: 'sm' | 'lg' }) {
-  const [failed, setFailed] = useState<string | null>(null)
-  if (url === null || failed === url) {
-    return <Icon className="text-outline-variant" decorative name="image" size={iconSize} />
-  }
+function CoverImage({ url }: { url: string | null }) {
   return (
-    <img
-      alt=""
-      className="size-full object-cover"
-      decoding="async"
+    <ProductImage
       loading="lazy"
-      onError={() => setFailed(url)}
-      src={imageThumbnailUrl(url, 'resize,s_160/format,webp')}
+      src={url === null ? null : imageThumbnailUrl(url, 'resize,s_160/format,webp')}
     />
   )
 }

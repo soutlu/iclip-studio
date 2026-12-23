@@ -195,17 +195,18 @@ function TaskEditorForm({ draft, onAgain, onDone, ref, source }: TaskEditorFormP
 
   const save = async (mode: SaveMode, leaving = false) => {
     if (pending !== null || waiting !== null) return
-    if (bodyRef.current?.takeTyped() === true) return
+    const filled = bodyRef.current?.takeTyped() ?? null
+    if (filled === null) return
     setAttempt(mode)
-    const invalid = validateTaskForm(form, mode, today)
+    const invalid = validateTaskForm(filled, mode, today)
     if (invalid !== null) {
-      bodyRef.current?.reveal(invalid)
+      bodyRef.current?.reveal(invalid, filled)
       return
     }
     setPending(mode)
     setFailure(null)
     try {
-      const body = taskBodyOf(form)
+      const body = taskBodyOf(filled)
       const kept =
         saved === null
           ? await create.mutateAsync({ ...body, id: taskId })
@@ -252,7 +253,8 @@ function TaskEditorForm({ draft, onAgain, onDone, ref, source }: TaskEditorFormP
   useImperativeHandle(ref, () => ({
     leave: () => {
       if (pending !== null) return
-      if (!changed && waiting === null) onDone()
+      const typed = bodyRef.current?.hasTypedColor() === true
+      if (!changed && !typed && waiting === null) onDone()
       else if (leaveReason === null) void save('draft', true)
       else setAsking(true)
     },

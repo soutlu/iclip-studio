@@ -173,15 +173,15 @@ export const styleViewSchema = z.object({
   style_no: z.string(),
   brand: z.string().nullable(),
   ct: z.string().nullable(),
-  colors: z.array(styleColor),
+  colors: z.array(styleColor).nullable(),
 })
 
-/** `lookup_video_task_style` 给模型的结果：颜色只有名字，带图的在 `_meta.view`（`StyleView`）。 */
+/** `lookup_video_task_style` 给模型的结果：颜色只有名字，带图的在 `_meta.view`（`StyleView`）；读不到时都为 null。 */
 export const styleOutSchema = z.object({
   style_no: z.string(),
   brand: z.string().nullable(),
   ct: z.string().nullable(),
-  colors: z.array(z.string()),
+  colors: z.array(z.string()).nullable(),
 })
 
 export const submittedSchema = z.object({

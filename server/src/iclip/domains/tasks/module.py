@@ -53,10 +53,10 @@ def build_tasks_module(
     reference_store: ReferenceVideoStore | None,
     reference_transfer: ReferenceTransferSetup | None,
 ) -> TasksModule:
-    """``styles`` 在提交时按款号带出品牌、CT 与封面，有一款读不到时提交被拒；``colors`` 在提交时
-    按款号取商品库的颜色来校验各款颜色，未配置商品图查询时为 None，不校验；``profiles`` 按 id 批量
-    取用户简介；``uploads`` 交付时按上传 id 取本人的视频，没有对象存储时为 None，不能交付；
-    ``published`` 判定交付版本有没有正在发布、已排期或已发布的，有就不能撤回交付。
+    """``styles`` 在提交时按款号带出品牌、CT 与封面，有一款的品牌与 CT 读不到时提交被拒；``colors`` 按款号
+    取商品库的颜色供展示和参考，未配置商品图查询时为 None；``profiles`` 按 id 批量取用户简介；``uploads``
+    交付时按上传 id 取本人的视频，没有对象存储时为 None，不能交付；``published`` 判定交付版本有没有正在
+    发布、已排期或已发布的，有就不能撤回交付。
 
     ``reference_store`` 是我们的对象存储，没有时为 None，参考地址一律按普通链接；``reference_transfer`` 给了
     （且有对象存储）才转存短视频平台的参考视频，否则这些链接也按普通链接，重试答 409。

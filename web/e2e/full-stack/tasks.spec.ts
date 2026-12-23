@@ -13,6 +13,7 @@ import {
 } from '../tasks'
 
 const STYLE_NO = 'DEMO24001W'
+const COLOR = 'Wine Red'
 const FEEDBACK = '片头节奏偏慢，鞋的特写再靠前一点。'
 
 /** 用自己的浏览器会话登录一个账号并打开需求单页；账号由 server/tests/helpers/full_stack.py 放好。 */
@@ -37,11 +38,10 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     const editor = requester.getByRole('dialog', { name: '新建需求' })
     await editor.getByRole('textbox', { name: '款号' }).fill(STYLE_NO)
     await editor.getByRole('textbox', { name: '款号' }).press('Enter')
-    // 这套环境没有配置商品图，读不到颜色
-    await editor
-      .getByRole('group', { name: `${STYLE_NO} 的颜色，可多选` })
-      .getByRole('checkbox', { name: '不限颜色' })
-      .click()
+    // 这套环境没有配置商品图，读不到颜色，自己填
+    await editor.getByRole('textbox', { name: '颜色' }).fill(COLOR)
+    await editor.getByRole('textbox', { name: '颜色' }).press('Enter')
+    await expect(editor.getByRole('checkbox', { name: COLOR })).toBeChecked()
     await editor
       .getByRole('radiogroup', { name: '业务线' })
       .getByRole('radio', { name: 'MKT' })
@@ -68,6 +68,7 @@ test('需求单全链路：下单、认领、交付、提修改意见、再交�
     await openScope(producer, '待认领')
     await rowOf(producer, number).click()
     await expect(stepsOf(producer)).toContainText('提交')
+    await expect(panelOf(producer)).toContainText(COLOR)
     await panelOf(producer).getByRole('button', { name: '认领需求' }).click()
     await expectStage(producer, number, '已认领')
     await deliverVideo(producer, 1)

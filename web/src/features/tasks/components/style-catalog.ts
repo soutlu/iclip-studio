@@ -4,7 +4,7 @@ export type StyleColor = { color: string; url: string }
 /** 商品库里一款的资料。 */
 export type StyleInfo = {
   brandName: string | null
-  /** 可选的颜色；还没读到、读不到时为 null。 */
+  /** 商品库里已有的颜色；还没读到、读不到时为 null。 */
   colors: readonly StyleColor[] | null
   /** 款号用不了的原因：商品库里没有，或资料读不到。 */
   error: string | null

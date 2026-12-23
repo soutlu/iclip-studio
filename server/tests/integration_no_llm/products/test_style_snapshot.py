@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 from structlog.testing import capture_logs
 
+from iclip.common.colors import ANY_COLOR
 from iclip.domains.identity.models import Principal
 from iclip.domains.products.catalog_images import CatalogImageClient
 from iclip.domains.products.catalog_style import CatalogStyleClient, StyleBrand, StyleCt
@@ -188,6 +189,15 @@ async def test_only_style_nos_asked_for_a_cover_query_catalog_images(world: Worl
     assert world.images.requests == [] and world.fetch.calls == [original_url(SANDAL)]
 
 
+async def test_a_color_without_its_own_picture_gets_no_cover(world: World) -> None:
+    found = await world.snapshots().snapshot(
+        world.principal, ["A1001"], cover_for=[("A1001", "Wine Red"), ("A1001", ANY_COLOR)]
+    )
+    covers = {ANY_COLOR: stored(BOOT)}
+    assert found == {"A1001": StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers=covers)}
+    assert world.fetch.calls == [original_url(BOOT)]
+
+
 async def test_repeated_style_nos_are_queried_once(world: World) -> None:
     snapshots = world.snapshots()
     assert await snapshots.snapshot(world.principal, [], cover_for=()) == {}
@@ -228,7 +238,6 @@ def _covers_off(world: World) -> None:
     world.covers_on = False
 
 
-ANY_COLOR = "不限颜色"
 BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={})
 
 
@@ -262,8 +271,8 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={})
         pytest.param(
             "A1001",
             _images_fail,
-            "unreadable",
-            "商品图读取失败，这款记为读不到",
+            BRAND_ONLY,
+            "商品图读取失败，快照不含封面",
             id="images-upstream-error",
         ),
         pytest.param(
@@ -289,7 +298,7 @@ BRAND_ONLY = StyleSnapshot(brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={})
         ),
     ],
 )
-async def test_an_unreadable_source_marks_the_style_and_the_rest_leave_fields_empty(
+async def test_only_unreadable_style_facts_mark_the_style_and_the_rest_leave_fields_empty(
     world: World,
     style_no: str,
     breaks: Callable[[World], None],
@@ -307,9 +316,9 @@ async def test_an_unreadable_source_marks_the_style_and_the_rest_leave_fields_em
     assert "example.test" not in repr(logs)
 
 
-async def test_styles_unfinished_at_the_deadline_are_unreadable(world: World) -> None:
-    # B2002 的商品图、C3003 的款号资料一直不答复，其余都按时答复：这两款只差一项，也整款读不到；
-    # Z9999 商品库里没有，商品图一直不答复也仍是 missing
+async def test_style_facts_unfinished_at_the_deadline_are_unreadable(world: World) -> None:
+    # 一直不答复的：B2002 的商品图，只是没有封面；C3003 的款号资料，整款读不到；Z9999 的商品图，商品库里
+    # 没有这款，仍是 missing
     world.images.styles["B2002"] = [(HEEL, "WHITE")]
     world.hanging.update({("images", "B2002"), ("style", "C3003"), ("images", "Z9999")})
 
@@ -324,8 +333,8 @@ async def test_styles_unfinished_at_the_deadline_are_unreadable(world: World) ->
         "A1001": StyleSnapshot(
             brand=EXAMPLE_BRAND, ct=EXAMPLE_CT, covers={ANY_COLOR: stored(BOOT)}
         ),
-        "B2002": "unreadable",
+        "B2002": StyleSnapshot(brand=OTHER_BRAND, ct=None, covers={}),
         "C3003": "unreadable",
         "Z9999": "missing",
     }
-    assert "款号快照超时，未完成的款号记为读不到" in [line["event"] for line in logs]
+    assert "款号快照超时，未完成的查询记为读不到" in [line["event"] for line in logs]

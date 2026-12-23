@@ -2,6 +2,7 @@ import type { z } from 'zod'
 import type { zTaskOut } from '@/shared/api/generated/zod.gen'
 import { formatBusinessDate } from '@/shared/lib/date-time'
 import { mockAuthUser, mockGovernor } from './auth-user'
+import { mockColorHasImage } from './catalog-images'
 import { mockDeliveryPublished } from './publications'
 
 type MockTaskOut = z.output<typeof zTaskOut>
@@ -173,7 +174,9 @@ export const submitMockTask = (task: MockTask, at = new Date()) => {
   task.products = task.products.map((item) => ({
     ...item,
     ...mockStyleFacts(item.styleNo),
-    coverUrl: snapshotCovers.get(item.styleNo) ?? null,
+    coverUrl: mockColorHasImage(item.styleNo, item.color)
+      ? (snapshotCovers.get(item.styleNo) ?? null)
+      : null,
   }))
   task.status = 'submitted'
   task.submittedAt = at.toISOString()
