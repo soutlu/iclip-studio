@@ -14,6 +14,7 @@ import {
   isBreakdownBusy,
   isTaggingBusy,
   nearestTestAspectRatio,
+  testResolutionOf,
   useReference,
   useRemoveReference,
   useReplaceReferenceTags,
@@ -36,7 +37,8 @@ import {
 } from './library-window'
 import { useCloseWindow } from './library-window-context'
 import { ReferenceBreakdown } from './reference-breakdown'
-import { ScreenLabel, StartTestButton, TestVideoScreen } from './test-video-screen'
+import { ScreenLabel, TestVideoScreen } from './test-video-screen'
+import { TestVideoControls, TestVideoSection } from './test-video-section'
 import { useVideoMeasure } from './use-video-measure'
 
 const CONFLICT_MESSAGE = '该拆解已被修改，刷新将丢弃本次修改'
@@ -72,6 +74,7 @@ export function ReferenceViewer({
 }: ReferenceViewerProps) {
   const detail = useReference(referenceId)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [testModel, setTestModel] = useState<string | null>(null)
   const editing = editingId === referenceId
   const reference: ReferenceItem | undefined = detail.data ?? listed
 
@@ -104,9 +107,11 @@ export function ReferenceViewer({
           onAuthor={onAuthor}
           onEditingChange={(next) => setEditingId(next ? referenceId : null)}
           onRefresh={() => void detail.refetch()}
+          onTestModelChange={setTestModel}
           reference={reference}
           startAt={startAt}
           tags={tags}
+          testModel={testModel}
         />
       )}
     </LibraryWindow>
@@ -122,6 +127,9 @@ type ViewerBodyProps = {
   onEditingChange: (editing: boolean) => void
   onRefresh: () => void
   onAuthor: (userName: string) => void
+  /** 试生成选过的模型，翻到别的视频时沿用；没选过是 null。 */
+  testModel: string | null
+  onTestModelChange: (model: string) => void
 }
 
 type Preview = { media: LightboxMedia; player: 'original' | 'test' }
@@ -135,6 +143,8 @@ function ViewerBody({
   onEditingChange,
   onRefresh,
   onAuthor,
+  testModel,
+  onTestModelChange,
 }: ViewerBodyProps) {
   const navigate = useNavigate()
   const close = useCloseWindow()
@@ -233,17 +243,20 @@ function ViewerBody({
     )
 
   const testReady = detail !== undefined && document !== null && !busy
-  const submitTest = () => {
-    if (!measured || !testReady) return
-    startTest.mutate(nearestTestAspectRatio(ratio), {
-      onError: (error) => {
-        toast.error(errorMessageOf(error, '试生成失败'))
-        if (isConflict(error)) onRefresh()
+  const testVideo = detail?.testVideo ?? undefined
+  const testRunning = startTest.isPending || testVideo?.status === 'running'
+  const submitTest = (model: string) => {
+    if (!measured || !testReady || testRunning) return
+    startTest.mutate(
+      { aspectRatio: nearestTestAspectRatio(ratio), model, resolution: testResolutionOf(model) },
+      {
+        onError: (error) => {
+          toast.error(errorMessageOf(error, '试生成失败'))
+          if (isConflict(error)) onRefresh()
+        },
       },
-    })
+    )
   }
-
-  const testVideo = detail?.testVideo ?? null
   const seek = (at: number) => {
     const player = playerRef.current
     if (player === null) return
@@ -323,14 +336,6 @@ function ViewerBody({
               >
                 做同款
               </Button>
-              {reference.canEdit && detail !== undefined && testVideo === null ? (
-                <StartTestButton
-                  measured={measured}
-                  onStart={submitTest}
-                  ready={testReady}
-                  starting={startTest.isPending}
-                />
-              ) : null}
               <IconButton
                 disabled={downloading}
                 label={downloading ? '正在准备下载…' : '下载视频'}
@@ -353,6 +358,25 @@ function ViewerBody({
         actionsRow={editing || removeConfirm.open}
         body={
           <div className={editing ? 'grid' : 'grid gap-6'}>
+            {reference.canEdit || reference.testVideoStatus !== null ? (
+              <section aria-label="试生成" hidden={editing}>
+                <TestVideoSection
+                  controls={
+                    reference.canEdit ? (
+                      <TestVideoControls
+                        measured={measured}
+                        onModelChange={onTestModelChange}
+                        onStart={submitTest}
+                        ready={testReady}
+                        running={testRunning}
+                        wantedModel={testModel}
+                      />
+                    ) : undefined
+                  }
+                  testVideo={testVideo}
+                />
+              </section>
+            ) : null}
             <section aria-label="标签" hidden={editing}>
               <TagSection
                 breakdownPending={busy}
@@ -393,7 +417,7 @@ function ViewerBody({
           </div>
         }
         bodyFill={editing}
-        contentKey={String(document === null)}
+        contentKey={`${document === null}-${testVideo === undefined}`}
         head={
           <WindowHead
             at={reference.createdAt}
@@ -408,7 +432,7 @@ function ViewerBody({
           />
         }
         ratio={ratio}
-        screenCount={testVideo === null ? 1 : 2}
+        screenCount={testVideo === undefined ? 1 : 2}
         screens={
           <>
             <WindowVideo
@@ -432,22 +456,21 @@ function ViewerBody({
               src={reference.videoUrl}
               startAt={startAt ?? undefined}
             >
-              {testVideo === null ? null : <ScreenLabel label="原片" />}
+              {testVideo === undefined ? null : <ScreenLabel label="原片" />}
             </WindowVideo>
-            {testVideo === null ? null : (
+            {testVideo === undefined ? null : (
               <TestVideoScreen
-                canEdit={reference.canEdit}
+                key={testVideo.jobId}
                 onExpand={(url, at) =>
                   setPreview({
                     media: { kind: 'video', name: '试生成', startAt: at, url },
                     player: 'test',
                   })
                 }
-                onStart={submitTest}
+                onRetry={reference.canEdit ? () => submitTest(testVideo.model) : undefined}
                 playerRef={testPlayerRef}
                 poster={poster}
-                ready={testReady && measured}
-                starting={startTest.isPending}
+                retryDisabled={!testReady || !measured || testRunning}
                 testVideo={testVideo}
               />
             )}

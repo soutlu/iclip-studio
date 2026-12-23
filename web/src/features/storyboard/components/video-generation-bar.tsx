@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react'
+import { MODELS_PENDING_TEXT } from '@/shared/api/video-models'
 import { Icon } from '@/shared/icons'
 import { ASPECT_RATIOS } from '@/shared/lib/aspect-ratio'
 import {
@@ -13,7 +14,6 @@ import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip
 import {
   DRAFT_LABEL,
   DRAFT_QUALITY,
-  MODELS_PENDING_TEXT,
   videoResolutionsOf,
   type DraftSupport,
   type VideoGenerationOptions,

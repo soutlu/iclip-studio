@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypedDict
 
 import httpx
@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from iclip.app.final_cut_translation import ArkFinalCutTranslator, build_final_cut_translator
 from iclip.app.library_tagging import ArkTagger, build_library_tagger
 from iclip.app.reference_breakdown import ReferenceVideoBreakdowns
-from iclip.app.reference_test_video import TEST_VIDEO_MODEL
 from iclip.config import RuntimeConfig
 from iclip.config.models import IclipStudioSection
 from iclip.domains.identity.public import Principal
@@ -36,21 +35,23 @@ def config_with_studio() -> RuntimeConfig:
 
 
 def config_with_studio_and_media() -> RuntimeConfig:
-    return config_with_media(("seedance", TEST_VIDEO_MODEL)).model_copy(
+    return config_with_media(("seedance", "happywan-prime")).model_copy(
         update={"iclip_studio": IclipStudioSection()}
     )
 
 
 class NoTestVideos:
-    async def job(self, job_id: uuid.UUID) -> TestVideoJob | None:
-        return None
+    async def jobs(self, job_ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, TestVideoJob]:
+        return {}
 
     async def submit(
         self,
         principal: Principal,
         prompt: TestPrompt,
-        aspect_ratio: str,
         *,
+        model: str,
+        resolution: str,
+        aspect_ratio: str,
         user_name: str,
     ) -> uuid.UUID:
         raise AssertionError("这里不该提交试生成")

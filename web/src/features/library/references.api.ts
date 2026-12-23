@@ -20,6 +20,7 @@ import {
 } from '@/shared/api/generated/zod.gen'
 import { aspectValueOf } from '@/shared/lib/aspect-ratio'
 import { dateRangeBounds } from '@/shared/lib/date-range'
+import { supportsResolution } from '@/shared/lib/video-model-support'
 import {
   DEFAULT_LIBRARY_TAG_SCOPE,
   isDefaultLibraryTagScope,
@@ -38,7 +39,9 @@ export type TagStatus = ReferenceItem['tagStatus']
 export type TagError = NonNullable<ReferenceItem['tagError']>
 export type Breakdown = NonNullable<ReferenceDetail['breakdown']>
 export type TestVideo = NonNullable<ReferenceDetail['testVideo']>
-export type TestAspectRatio = z.input<typeof zTestVideoIn>['aspectRatio']
+export type TestVideoStatus = NonNullable<ReferenceItem['testVideoStatus']>
+type TestVideoRequest = Omit<z.input<typeof zTestVideoIn>, 'userName'>
+export type TestAspectRatio = TestVideoRequest['aspectRatio']
 
 export interface ReferenceScope extends LibraryTagScope {
   q: string
@@ -64,6 +67,23 @@ export const isTaggingBusy = (status: TagStatus): boolean =>
 
 export const isReferenceBusy = (item: Pick<ReferenceItem, 'breakdownStatus' | 'tagStatus'>) =>
   isBreakdownBusy(item.breakdownStatus) || isTaggingBusy(item.tagStatus)
+
+const needsPolling = (
+  item: Pick<ReferenceItem, 'breakdownStatus' | 'tagStatus' | 'testVideoStatus'>,
+) => isReferenceBusy(item) || item.testVideoStatus === 'running'
+
+export type TestOutcome =
+  { kind: 'running' } | { kind: 'ready'; url: string } | { kind: 'failed'; reason: string }
+
+export const testOutcomeOf = ({ errorMessage, status, url }: TestVideo): TestOutcome => {
+  if (status === 'running') return { kind: 'running' }
+  if (status === 'failed') return { kind: 'failed', reason: errorMessage ?? '' }
+  return url === null ? { kind: 'failed', reason: '未返回视频地址' } : { kind: 'ready', url }
+}
+
+/** 试生成只用来核对拆解，取该模型能出的最低清晰度。 */
+export const testResolutionOf = (model: string): string =>
+  supportsResolution(model, '480p') ? '480p' : '720p'
 
 const TEST_ASPECT_RATIOS: readonly TestAspectRatio[] = zTestVideoIn.shape.aspectRatio.options
 
@@ -121,7 +141,7 @@ export const useReferences = (scope: ReferenceScope, enabled = true) =>
     getNextPageParam: (last: ReferencesPage) => last.nextCursor,
     queryKey: referenceQueryKeys.list(scope),
     refetchInterval: ({ state }) =>
-      state.data?.pages.some((page) => page.items.some(isReferenceBusy)) ? POLL_MS : false,
+      state.data?.pages.some((page) => page.items.some(needsPolling)) ? POLL_MS : false,
   })
 
 export const useReferenceFilters = () =>
@@ -140,9 +160,7 @@ export const referenceRefetchInterval = (
   data: ReferenceDetail | undefined,
   error: unknown,
 ): number | false =>
-  !(error instanceof ApiError && error.status === 404) &&
-  data !== undefined &&
-  (isReferenceBusy(data) || data.testVideo?.status === 'running')
+  !(error instanceof ApiError && error.status === 404) && data !== undefined && needsPolling(data)
     ? POLL_MS
     : false
 
@@ -249,13 +267,16 @@ export const useRetagReference = (id: string) => {
 export const useStartTestVideo = (id: string) => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (aspectRatio: TestAspectRatio) =>
+    mutationFn: (request: TestVideoRequest) =>
       apiFetch(`${referencePath(id)}/test-generations`, zReferenceVideoOut, {
-        body: { aspectRatio },
+        body: request,
         fallbackErrorMessage: '试生成失败',
         method: 'POST',
       }),
-    onSuccess: (reference) => queryClient.setQueryData(referenceQueryKeys.detail(id), reference),
+    onSuccess: (reference) => {
+      queryClient.setQueryData(referenceQueryKeys.detail(id), reference)
+      void queryClient.invalidateQueries({ queryKey: ['references', 'list'] })
+    },
   })
 }
 

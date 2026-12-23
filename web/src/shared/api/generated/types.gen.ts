@@ -5681,7 +5681,8 @@ export type ReferenceVideoFiltersOut = {
  *
  * 列表里的一条参考视频；不带拆解正文，正文在详情里。
  *
- * ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。
+ * ``shots`` 取自当前拆解；还没拆解，或正文改过、认不出镜头时为空。``testVideoStatus`` 是最新一次
+ * 试生成的状态，没有试生成过是 ``null``。
  */
 export type ReferenceVideoItemOut = {
   /**
@@ -5727,6 +5728,10 @@ export type ReferenceVideoItemOut = {
    * Tagstatus
    */
   tagStatus: 'pending' | 'running' | 'completed' | 'failed' | null
+  /**
+   * Testvideostatus
+   */
+  testVideoStatus: 'running' | 'completed' | 'failed' | null
   /**
    * Updatedat
    */
@@ -5802,6 +5807,10 @@ export type ReferenceVideoOut = {
    */
   tagStatus: 'pending' | 'running' | 'completed' | 'failed' | null
   testVideo: TestVideoOut | null
+  /**
+   * Testvideostatus
+   */
+  testVideoStatus: 'running' | 'completed' | 'failed' | null
   /**
    * Updatedat
    */
@@ -7508,13 +7517,25 @@ export type TaskUserOut = {
 /**
  * TestVideoIn
  *
- * 试生成的请求：画幅与归属标签由调用方定，其余参数服务端定。
+ * 试生成的请求：模型、清晰度、画幅与归属标签由调用方定，提示词与时长取自当前拆解。
  */
 export type TestVideoIn = {
   /**
    * Aspectratio
    */
   aspectRatio: '9:16' | '16:9' | '1:1' | '3:4' | '4:3'
+  /**
+   * Model
+   *
+   * 发起人所在组能用的视频模型，见 ``GET /generations/video-models``
+   */
+  model: string
+  /**
+   * Resolution
+   *
+   * 清晰度，如 ``480p``；模型出不了的由上游报错
+   */
+  resolution: string
   /**
    * Username
    */
@@ -7539,6 +7560,14 @@ export type TestVideoOut = {
    * Jobid
    */
   jobId: string
+  /**
+   * Model
+   */
+  model: string
+  /**
+   * Resolution
+   */
+  resolution: string | null
   /**
    * Stale
    */

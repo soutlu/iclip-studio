@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Final
 
@@ -138,7 +138,9 @@ def _breakdown(document: str | None) -> ReferenceBreakdownOut | None:
     )
 
 
-def _item_fields(principal: Principal, row: ReferenceVideo) -> dict[str, object]:
+def _item_fields(
+    principal: Principal, row: ReferenceVideo, test: TestVideoJob | None
+) -> dict[str, object]:
     return {
         "id": row.id,
         "video_url": row.video_url,
@@ -149,6 +151,7 @@ def _item_fields(principal: Principal, row: ReferenceVideo) -> dict[str, object]
         "breakdown_status": row.breakdown_status,
         "error_code": row.error_code,
         "shots": _shots(row.document),
+        "test_video_status": None if test is None else test.status,
         "version": row.version,
         "can_edit": _can_edit(principal, row),
         "created_at": row.created_at,
@@ -161,6 +164,8 @@ def _test_video(row: ReferenceVideo, job: TestVideoJob | None) -> TestVideoOut |
         return None
     return TestVideoOut(
         job_id=job.job_id,
+        model=job.model,
+        resolution=job.resolution,
         status=job.status,
         url=job.url,
         error_message=job.error_message,
@@ -176,10 +181,6 @@ def _stale(document: str | None, prompt: str | None) -> bool:
         return build_test_prompt(document).text != prompt
     except ValidationFailed:
         return True
-
-
-def _item(principal: Principal, row: ReferenceVideo) -> ReferenceVideoItemOut:
-    return ReferenceVideoItemOut.model_validate(_item_fields(principal, row))
 
 
 class ReferenceService:
@@ -275,11 +276,17 @@ class ReferenceService:
             parsed = decode_cursor(cursor)
             after = ReferenceCursor(at=parsed.at, reference_id=parsed.uuid_key())
         rows = await self._store.list(scope, limit=limit, after=after)
+        tests = await self._latest_tests(rows)
         next_cursor = None
         if len(rows) == limit:
             next_cursor = encode_cursor(rows[-1].created_at, rows[-1].id)
         return ReferenceVideosOut(
-            items=[_item(principal, row) for row in rows],
+            items=[
+                ReferenceVideoItemOut.model_validate(
+                    _item_fields(principal, row, tests.get(row.id))
+                )
+                for row in rows
+            ],
             next_cursor=next_cursor,
             total=await self._store.count(scope) if after is None else None,
             can_upload=self.can_upload(principal),
@@ -348,12 +355,17 @@ class ReferenceService:
             raise PermissionDenied("仅属主或治理者可试生成该参考视频")
         if row.breakdown_status in _BUSY or row.document is None:
             raise Conflict("拆解尚未完成，无法试生成")
-        latest = await self._latest_test_video(row)
+        latest = (await self._latest_tests([row])).get(row.id)
         if latest is not None and latest.status == TEST_VIDEO_RUNNING:
             raise Conflict("试生成进行中，无法重复提交")
         prompt = build_test_prompt(row.document)
         job_id = await self._test_videos.submit(
-            principal, prompt, body.aspect_ratio, user_name=user_name
+            principal,
+            prompt,
+            model=body.model,
+            resolution=body.resolution,
+            aspect_ratio=body.aspect_ratio,
+            user_name=user_name,
         )
         await self._store.set_test_job(reference_id, job_id)
         return await self._detail(principal, await self._get(reference_id))
@@ -414,19 +426,25 @@ class ReferenceService:
             raise RuntimeError("拆解没配置，参考视频的写入口不该挂上")
         return self._queue
 
-    async def _latest_test_video(self, row: ReferenceVideo) -> TestVideoJob | None:
-        if row.test_job_id is None:
-            return None
-        return await self._test_videos.job(row.test_job_id)
+    async def _latest_tests(
+        self, rows: Sequence[ReferenceVideo]
+    ) -> Mapping[uuid.UUID, TestVideoJob]:
+        """各条参考视频最新的一次试生成，按参考视频 id 取；没有试生成过的不在答复里。"""
+
+        job_ids = {row.id: row.test_job_id for row in rows if row.test_job_id is not None}
+        jobs = await self._test_videos.jobs(job_ids.values())
+        return {
+            reference_id: jobs[job_id] for reference_id, job_id in job_ids.items() if job_id in jobs
+        }
 
     async def _detail(self, principal: Principal, row: ReferenceVideo) -> ReferenceVideoOut:
-        job = await self._latest_test_video(row)
+        test = (await self._latest_tests([row])).get(row.id)
         return ReferenceVideoOut.model_validate(
             {
-                **_item_fields(principal, row),
+                **_item_fields(principal, row, test),
                 "document": row.document,
                 "breakdown": _breakdown(row.document),
-                "test_video": _test_video(row, job),
+                "test_video": _test_video(row, test),
             }
         )
 

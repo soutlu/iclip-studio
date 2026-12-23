@@ -2,7 +2,6 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { type z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api/client'
 import { drainPages } from '@/shared/api/paging'
-import { VIDEO_MODELS_QUERY_KEY } from '@/shared/api/video-models'
 import type {
   VideoDraftCompletionIn,
   VideoGenerationIn,
@@ -11,7 +10,6 @@ import type {
 import {
   zGenerationEnvelope,
   zGenerationsPageOut,
-  zVideoModelsOut,
   zVideoShotIn,
   zVideoSubmitOut,
 } from '@/shared/api/generated/zod.gen'
@@ -36,19 +34,7 @@ export const storyboardQueryKeys = {
   videoJobs: (conversationId: string) =>
     [...conversationGenerationsKey(conversationId), 'video'] as const,
   imageModels: ['generations', 'image-models'] as const,
-  videoModels: VIDEO_MODELS_QUERY_KEY,
 }
-
-export const useVideoModels = () =>
-  useQuery({
-    queryFn: ({ signal }) =>
-      apiFetch('/generations/video-models', zVideoModelsOut, {
-        fallbackErrorMessage: '读取视频模型失败',
-        signal,
-      }),
-    queryKey: storyboardQueryKeys.videoModels,
-    staleTime: Infinity,
-  })
 
 export type VideoGenerationInput = VideoChoice & {
   conversationId: string

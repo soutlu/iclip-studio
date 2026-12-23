@@ -5,6 +5,7 @@ import type {
   zReferenceVideoFiltersOut,
   zReferenceVideoOut,
   zReferenceVideoUpdateIn,
+  zTestVideoIn,
 } from '@/shared/api/generated/zod.gen'
 // ?no-inline 阻止 Vite 将小体积媒体资源内联为 data URI。
 import sampleWideUrl from '../fixtures/sample-video-wide.mp4?no-inline'
@@ -136,7 +137,7 @@ const demoBreakdownOf = (document: string): Reference['breakdown'] => {
   }
 }
 
-type Row = Omit<Reference, 'breakdown' | 'shots'> & {
+type Row = Omit<Reference, 'breakdown' | 'shots' | 'testVideoStatus'> & {
   removed: boolean
   contentKey: string | null
   queuedAt: number | null
@@ -184,6 +185,8 @@ const demoTestVideo = (overrides: Partial<TestVideo>): TestVideo => ({
   createdAt: ago(1),
   errorMessage: null,
   jobId: idOf(9000),
+  model: 'vendor-a-seedance-2-5-flash',
+  resolution: '480p',
   stale: false,
   status: 'completed',
   url: null,
@@ -265,7 +268,7 @@ const seedDemo = () => {
         '多场景快速切换',
         '痛点解决方案',
       ),
-      testVideo: demoTestVideo({ stale: true, url: sampleVideoUrl }),
+      testVideo: demoTestVideo({ model: 'wan3.0-video-prime', stale: true, url: sampleVideoUrl }),
       userName: me,
     },
     { createdAt: ago(120), tagIds: [], tagStatus: 'pending', userName: 'Sara.Hong' },
@@ -358,6 +361,7 @@ const publicOf = (row: Row, viewer: string): Reference => {
     canEdit: row.userName === viewer,
     shots: row.document?.startsWith(DEMO_DOCUMENT) ? DEMO_SHOTS : [],
     tagIds: [...row.tagIds],
+    testVideoStatus: row.testVideo?.status ?? null,
   }
 }
 
@@ -545,7 +549,7 @@ export const referenceHandlers = (viewer: () => string) => [
     return HttpResponse.json(publicOf(row, viewer()))
   }),
 
-  http.post('*/api/references/videos/:id/test-generations', ({ params }) => {
+  http.post('*/api/references/videos/:id/test-generations', async ({ params, request }) => {
     const row = find(params['id'])
     if (row === undefined) return NOT_FOUND()
     if (!publicOf(row, viewer()).canEdit)
@@ -557,12 +561,15 @@ export const referenceHandlers = (viewer: () => string) => [
       return HttpResponse.json({ detail: '拆解尚未完成' }, { status: 409 })
     if (row.testVideo?.status === 'running')
       return HttpResponse.json({ detail: '上一次试生成尚未结束' }, { status: 409 })
+    const { model, resolution } = (await request.json()) as z.input<typeof zTestVideoIn>
     row.testQueuedAt = Date.now()
     seq += 1
     row.testVideo = {
       createdAt: new Date().toISOString(),
       errorMessage: null,
       jobId: idOf(5000 + seq),
+      model,
+      resolution,
       stale: false,
       status: 'running',
       url: null,

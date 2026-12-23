@@ -12,7 +12,6 @@ from procrastinate.testing import InMemoryConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from iclip.app.reference_test_video import TEST_VIDEO_MODEL
 from iclip.domains.references.test_prompt import build_test_prompt
 from iclip.platform.media.codec import SOFTWARE
 from tests.helpers.app import make_client
@@ -29,6 +28,8 @@ from tests.helpers.references import (
 from tests.helpers.runtime_backed import build_backed_app
 
 PASSWORD = "password-123"
+HAPPYWAN = "happywan-prime"
+SEEDANCE = "seedance"
 SUBMIT_GRANTS = ["generation:read", "generation:submit"]
 
 FULL = """\
@@ -86,7 +87,7 @@ def media_app(base_env: None, engine: AsyncEngine, monkeypatch: pytest.MonkeyPat
 
 @pytest.fixture
 async def http(media_app: FastAPI, engine: AsyncEngine) -> AsyncGenerator[httpx.AsyncClient]:
-    await assign_video_models(engine, [TEST_VIDEO_MODEL])
+    await assign_video_models(engine, [HAPPYWAN, SEEDANCE])
     async with make_client(media_app) as client:
         yield client
 
@@ -115,18 +116,11 @@ async def trial_jobs(engine: AsyncEngine) -> list[dict[str, Any]]:
         return [dict(row) for row in rows.mappings()]
 
 
-async def latest_trial_of(engine: AsyncEngine, reference_id: uuid.UUID) -> uuid.UUID | None:
-    async with engine.connect() as conn:
-        found = await conn.execute(
-            text("SELECT test_job_id FROM iclip.reference_videos WHERE reference_id = :id"),
-            {"id": reference_id},
-        )
-        return found.scalar_one()
-
-
 async def settle(
     engine: AsyncEngine, reference_id: uuid.UUID, *, output_url: str | None = None, **columns: str
 ) -> None:
+    """改这条参考视频最近一次试生成的记录。"""
+
     assignments = [f"{name} = :{name}" for name in columns]
     if output_url is not None:
         assignments.append("output = CAST(:output AS jsonb)")
@@ -143,6 +137,17 @@ async def settle(
 
 def path(reference_id: uuid.UUID) -> str:
     return f"/references/videos/{reference_id}/test-generations"
+
+
+def start(**fields: str) -> dict[str, str]:
+    return {"model": HAPPYWAN, "resolution": "480p", "aspectRatio": "9:16", **fields}
+
+
+async def listed_status(client: httpx.AsyncClient, reference_id: uuid.UUID) -> str | None:
+    items = (await client.get("/references/videos")).json()["items"]
+    (item,) = [one for one in items if one["id"] == str(reference_id)]
+    status: str | None = item["testVideoStatus"]
+    return status
 
 
 async def issue_key(client: httpx.AsyncClient, permissions: list[str]) -> str:
@@ -175,15 +180,15 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
 
     # Non-owner editor & viewer cannot submit
     await login_as(http, pg_url, "sara", "editor")
-    by_editor = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
+    by_editor = await http.post(path(ref_owner), json=start())
     await login_as(http, pg_url, "vera", "viewer")
-    by_viewer = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
+    by_viewer = await http.post(path(ref_owner), json=start())
     assert (by_editor.status_code, by_viewer.status_code) == (403, 403)
     assert by_editor.json()["detail"] and await trial_jobs(engine) == []
 
-    # Owner submits HappyWan video from breakdown
+    # Owner submits a video from the breakdown with the chosen model and resolution
     await login_as(http, pg_url, "maya", "editor")
-    res = await http.post(path(ref_owner), json={"aspectRatio": "9:16"})
+    res = await http.post(path(ref_owner), json=start())
     assert res.status_code == 200, res.text
     tv = res.json()["testVideo"]
     assert (tv["status"], tv["url"], tv["errorMessage"], tv["stale"]) == (
@@ -192,6 +197,7 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
         None,
         False,
     )
+    assert (tv["model"], tv["resolution"]) == (HAPPYWAN, "480p")
     (job,) = await trial_jobs(engine)
     assert (job["owner_user_id"], job["kind"], job["operation"], job["status"]) == (
         maya,
@@ -200,7 +206,6 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
         "pending",
     )
     assert (job["conversation_id"], job["shot_index"], job["metadata"]) == (None, None, None)
-    assert await latest_trial_of(engine, ref_owner) == job["id"]
     assert tv["jobId"] == str(job["id"])
     req = job["request"]
     assert (
@@ -215,13 +220,13 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
 
     # Governor submits for someone else's ref in governor's name; owner gets 409 meanwhile
     ada = await login_as(http, pg_url, "ada", "admin")
-    by_gov = await http.post(path(ref_gov), json={"aspectRatio": "9:16"})
+    by_gov = await http.post(path(ref_gov), json=start())
     assert by_gov.status_code == 200
     gov_job = (await trial_jobs(engine))[-1]
     assert (gov_job["owner_user_id"], gov_job["request"]["user_name"]) == (ada, "ada")
     await login_as(http, pg_url, "maya", "editor")
     seen_owner = (await http.get(f"/references/videos/{ref_gov}")).json()["testVideo"]
-    assert (await http.post(path(ref_gov), json={"aspectRatio": "16:9"})).status_code == 409
+    assert (await http.post(path(ref_gov), json=start(aspectRatio="16:9"))).status_code == 409
     await login_as(http, pg_url, "sara", "editor")
     seen_reader = (await http.get(f"/references/videos/{ref_gov}")).json()["testVideo"]
     assert seen_owner == seen_reader == by_gov.json()["testVideo"]
@@ -234,15 +239,9 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
     plain_tok = await issue_key(http, SUBMIT_GRANTS)
     act_tok = await issue_key(http, [*SUBMIT_GRANTS, "users:act_as"])
     async with machine(media_app, plain_tok) as plain_gw, machine(media_app, act_tok) as act_gw:
-        assert (
-            await plain_gw.post(path(ref_act), json={"aspectRatio": "9:16", "userName": "maya"})
-        ).status_code == 403
-        assert (
-            await plain_gw.post(path(ref_logan), json={"aspectRatio": "9:16"})
-        ).status_code == 422
-        named = await plain_gw.post(
-            path(ref_logan), json={"aspectRatio": "9:16", "userName": "partner-user"}
-        )
+        assert (await plain_gw.post(path(ref_act), json=start(userName="maya"))).status_code == 403
+        assert (await plain_gw.post(path(ref_logan), json=start())).status_code == 422
+        named = await plain_gw.post(path(ref_logan), json=start(userName="partner-user"))
         assert named.status_code == 200
         plain_job = (await trial_jobs(engine))[-1]
         assert (plain_job["owner_user_id"], plain_job["request"]["user_name"]) == (
@@ -250,7 +249,7 @@ async def test_test_video_submission_permissions_governor_and_api_keys(
             "partner-user",
         )
 
-        acted = await act_gw.post(path(ref_act), json={"aspectRatio": "9:16", "userName": "maya"})
+        acted = await act_gw.post(path(ref_act), json=start(userName="maya"))
         assert acted.status_code == 200
         act_job = (await trial_jobs(engine))[-1]
         assert (act_job["owner_user_id"], act_job["request"]["user_name"]) == (maya, "maya")
@@ -281,7 +280,7 @@ async def test_test_video_guards_single_flight_and_invalid_breakdowns(
         error_code="model_failed",
     )
     for one in (queued, rerunning, never_done):
-        assert (await http.post(path(one), json={"aspectRatio": "9:16"})).status_code == 409
+        assert (await http.post(path(one), json=start())).status_code == 409
 
     # Unusable breakdowns -> 422
     incomplete = await plant_reference(
@@ -294,18 +293,24 @@ async def test_test_video_guards_single_flight_and_invalid_breakdowns(
         document=FULL.replace("二十岁出头的白人女性。", "很长的描述。" * 700),
     )
     for one in (incomplete, too_long):
-        assert (await http.post(path(one), json={"aspectRatio": "9:16"})).status_code == 422
+        assert (await http.post(path(one), json=start())).status_code == 422
     assert await trial_jobs(engine) == []
 
-    # Single-flight: submitted blocks 409, failed allows retry
+    # Model outside the group's assignment, or no model at all -> 422
     ref = await plant_reference(
         engine, owner=maya, video_url="https://cdn.example.test/ok.mp4", document=FULL
     )
-    assert (await http.post(path(ref), json={"aspectRatio": "9:16"})).status_code == 200
+    unassigned = await http.post(path(ref), json=start(model="wan3.0-video-prime"))
+    assert (unassigned.status_code, HAPPYWAN in unassigned.json()["detail"]) == (422, True)
+    assert (await http.post(path(ref), json={"aspectRatio": "9:16"})).status_code == 422
+    assert await trial_jobs(engine) == []
+
+    # Single-flight: submitted blocks 409, failed allows retry
+    assert (await http.post(path(ref), json=start())).status_code == 200
     await settle(engine, ref, status="submitted")
-    assert (await http.post(path(ref), json={"aspectRatio": "16:9"})).status_code == 409
+    assert (await http.post(path(ref), json=start(aspectRatio="16:9"))).status_code == 409
     await settle(engine, ref, status="failed", error_message="upstream said no")
-    retried = await http.post(path(ref), json={"aspectRatio": "16:9"})
+    retried = await http.post(path(ref), json=start(aspectRatio="16:9"))
     assert (retried.status_code, retried.json()["testVideo"]["status"]) == (200, "running")
     assert [j["request"]["aspect_ratio"] for j in await trial_jobs(engine)] == ["9:16", "16:9"]
 
@@ -317,8 +322,9 @@ async def test_test_video_detail_follows_status_and_staleness(
     ref = await plant_reference(engine, owner=maya, document=FULL)
     detail = f"/references/videos/{ref}"
     assert (await http.get(detail)).json()["testVideo"] is None
+    assert await listed_status(http, ref) is None
 
-    await http.post(path(ref), json={"aspectRatio": "9:16"})
+    await http.post(path(ref), json=start())
     await settle(engine, ref, status="completed", output_url="https://cdn.example.test/t.mp4")
 
     # Tag edits don't stale; breakdown doc edits do; colleague sees completed & failed
@@ -333,6 +339,7 @@ async def test_test_video_detail_follows_status_and_staleness(
         "https://cdn.example.test/t.mp4",
         False,
     )
+    assert await listed_status(http, ref) == "completed"
 
     await login_as(http, pg_url, "maya", "editor")
     edited = await http.patch(
@@ -344,6 +351,16 @@ async def test_test_video_detail_follows_status_and_staleness(
     )
     assert (edited.status_code, edited.json()["testVideo"]["stale"]) == (200, True)
 
+    # The next run, on another model, replaces it in both the detail and the list
+    await http.post(path(ref), json=start(model=SEEDANCE, resolution="720p"))
+    assert await listed_status(http, ref) == "running"
     await settle(engine, ref, status="failed", error_message="upstream said no")
     failed = (await http.get(detail)).json()["testVideo"]
-    assert (failed["status"], failed["errorMessage"]) == ("failed", "upstream said no")
+    assert (
+        failed["model"],
+        failed["resolution"],
+        failed["status"],
+        failed["errorMessage"],
+        failed["stale"],
+    ) == (SEEDANCE, "720p", "failed", "upstream said no", False)
+    assert await listed_status(http, ref) == "failed"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Protocol
 
 from iclip.domains.identity.public import Principal
@@ -143,14 +143,18 @@ class BreakdownQueue(Protocol):
 
 
 class TestVideos(Protocol):
-    async def job(self, job_id: uuid.UUID) -> TestVideoJob | None: ...
+    async def jobs(self, job_ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, TestVideoJob]:
+        """按记录 id 读这些试生成的进展；没有的 id 不在答复里。"""
+        ...
 
     async def submit(
         self,
         principal: Principal,
         prompt: TestPrompt,
-        aspect_ratio: str,
         *,
+        model: str,
+        resolution: str,
+        aspect_ratio: str,
         user_name: str,
     ) -> uuid.UUID:
         """提交一次试生成，答这条试生成记录的 id。"""

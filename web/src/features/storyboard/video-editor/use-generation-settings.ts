@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import type { VideoClipModelOut, VideoModelsOut } from '@/shared/api/generated/types.gen'
-import { UNASSIGNED_MODELS_TEXT } from '../video-generation-options'
+import type { VideoClipModelOut } from '@/shared/api/generated/types.gen'
+import { UNASSIGNED_MODELS_TEXT, useVideoModels } from '@/shared/api/video-models'
 import type { ClipGenerationMode } from './clip-generation'
 import { pickGenerationModel } from './video-editor.api'
 
 type GenerationSettings = {
+  modelsQuery: ReturnType<typeof useVideoModels>
   mode: ClipGenerationMode
   setMode: (mode: ClipGenerationMode) => void
   models: readonly VideoClipModelOut[]
@@ -15,9 +16,9 @@ type GenerationSettings = {
   setImageSeconds: (seconds: number) => void
 }
 
-export const useGenerationSettings = (
-  available: VideoModelsOut | undefined,
-): GenerationSettings => {
+export const useGenerationSettings = (): GenerationSettings => {
+  const modelsQuery = useVideoModels()
+  const available = modelsQuery.data
   const [mode, setMode] = useState<ClipGenerationMode>('edit')
   const [wantedModel, setWantedModel] = useState<string>()
   const [wantedSeconds, setWantedSeconds] = useState<number>()
@@ -32,6 +33,7 @@ export const useGenerationSettings = (
   )
   const model = models.find((item) => item.id === modelId)
   return {
+    modelsQuery,
     mode,
     setMode,
     models,

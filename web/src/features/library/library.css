@@ -384,7 +384,8 @@
 }
 
 @container library-card (width < 176px) {
-  .library-card-time {
+  .library-card-time,
+  .library-card-badge-text {
     display: none;
   }
 }

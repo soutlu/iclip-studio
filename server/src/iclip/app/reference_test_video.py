@@ -1,18 +1,17 @@
 from __future__ import annotations
 
 import uuid
-from typing import Final
+from collections.abc import Collection, Mapping
 
 from pydantic import ValidationError
 
-from iclip.common.errors import NotFound, ValidationFailed, validation_error_detail
+from iclip.common.errors import ValidationFailed, validation_error_detail
 from iclip.domains.generation.models import GenerationJob
 from iclip.domains.generation.repository import GenerationRepository
 from iclip.domains.generation.schemas import (
     MAX_PROMPT_CHARS,
     STATUS_COMPLETED,
     STATUS_FAILED,
-    VideoGenerationIn,
     VideoTrialRequest,
 )
 from iclip.domains.generation.service import GenerationService
@@ -26,9 +25,6 @@ from iclip.domains.references.models import (
 )
 from iclip.domains.references.test_prompt import TestPrompt
 
-TEST_VIDEO_MODEL: Final = "happywan-prime"
-TEST_VIDEO_RESOLUTION: Final = "480p"
-
 
 class GenerationTestVideos:
     """试生成接到生成域上：提交一条 ``operation=trial`` 的视频生成，按记录 id 读它的进展。"""
@@ -37,26 +33,18 @@ class GenerationTestVideos:
         self._repo = repo
         self._generation = generation
 
-    async def job(self, job_id: uuid.UUID) -> TestVideoJob | None:
-        try:
-            job = await self._repo.get(job_id, owner=None)
-        except NotFound:
-            return None
-        return TestVideoJob(
-            job_id=job.id,
-            status=_status(job),
-            url=job.output.url,
-            error_message=job.error_message,
-            prompt=job.request.prompt if isinstance(job.request, VideoGenerationIn) else None,
-            created_at=job.created_at,
-        )
+    async def jobs(self, job_ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, TestVideoJob]:
+        found = await self._repo.get_many(job_ids)
+        return {job_id: _test_job(job) for job_id, job in found.items()}
 
     async def submit(
         self,
         principal: Principal,
         prompt: TestPrompt,
-        aspect_ratio: str,
         *,
+        model: str,
+        resolution: str,
+        aspect_ratio: str,
         user_name: str,
     ) -> uuid.UUID:
         if self._generation is None:
@@ -65,8 +53,8 @@ class GenerationTestVideos:
             raise ValidationFailed(f"拆解超过 {MAX_PROMPT_CHARS} 字，无法试生成")
         try:
             request = VideoTrialRequest(
-                model=TEST_VIDEO_MODEL,
-                resolution=TEST_VIDEO_RESOLUTION,
+                model=model,
+                resolution=resolution,
                 prompt=prompt.text,
                 seconds=prompt.seconds,
                 aspect_ratio=aspect_ratio,
@@ -79,6 +67,22 @@ class GenerationTestVideos:
         return job.id
 
 
+def _test_job(job: GenerationJob) -> TestVideoJob:
+    request = job.request
+    if not isinstance(request, VideoTrialRequest):
+        raise RuntimeError(f"生成记录 {job.id} 不是试生成")
+    return TestVideoJob(
+        job_id=job.id,
+        model=request.model,
+        resolution=request.resolution,
+        status=_status(job),
+        url=job.output.url,
+        error_message=job.error_message,
+        prompt=request.prompt,
+        created_at=job.created_at,
+    )
+
+
 def _status(job: GenerationJob) -> TestVideoStatus:
     if job.status == STATUS_COMPLETED:
         return TEST_VIDEO_COMPLETED
@@ -87,8 +91,4 @@ def _status(job: GenerationJob) -> TestVideoStatus:
     return TEST_VIDEO_RUNNING
 
 
-__all__ = [
-    "TEST_VIDEO_MODEL",
-    "TEST_VIDEO_RESOLUTION",
-    "GenerationTestVideos",
-]
+__all__ = ["GenerationTestVideos"]

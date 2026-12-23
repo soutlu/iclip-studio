@@ -1,34 +1,26 @@
-import { useState, type ReactNode, type Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Icon } from '@/shared/icons'
-import { cn } from '@/shared/lib/utils'
-import { Button } from '@/shared/ui/button'
+import { videoModelShortName } from '@/shared/lib/video-model-support'
 import { useElapsed } from '@/shared/ui/media-preview'
-import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import type { TestVideo } from '../references.api'
+import { testOutcomeOf, type TestVideo } from '../references.api'
 import { WindowVideo } from './library-window'
-
-const TEST_MODEL_LABEL = 'HappyWan 480p'
 
 type ScreenLabelProps = {
   label: string
   meta?: string | undefined
-  action?: ReactNode
   note?: ReactNode
 }
 
-/** 两幅画面并排时叠在左上角的名字，右上角可放一个操作。 */
-export function ScreenLabel({ label, meta, action, note }: ScreenLabelProps) {
+/** 两幅画面并排时叠在左上角的名字。 */
+export function ScreenLabel({ label, meta, note }: ScreenLabelProps) {
   return (
     <div className="layer-local-1 pointer-events-none absolute inset-x-3 top-3 flex flex-col items-start gap-1.5 max-md:inset-x-2 max-md:top-2">
-      <div className="flex w-full items-start justify-between gap-2">
-        <p className="library-window-glass flex h-7 items-center rounded-sm px-2.5 text-label font-medium whitespace-nowrap">
-          {label}
-          {meta === undefined ? null : (
-            <span className="ml-1 font-normal text-on-scrim/72 max-md:hidden">· {meta}</span>
-          )}
-        </p>
-        {action === undefined ? null : <div className="pointer-events-auto flex">{action}</div>}
-      </div>
+      <p className="library-window-glass flex h-7 items-center rounded-sm px-2.5 text-label font-medium whitespace-nowrap">
+        {label}
+        {meta === undefined ? null : (
+          <span className="ml-1 font-normal text-on-scrim/72 max-md:hidden">· {meta}</span>
+        )}
+      </p>
       {note}
     </div>
   )
@@ -36,39 +28,30 @@ export function ScreenLabel({ label, meta, action, note }: ScreenLabelProps) {
 
 type TestVideoScreenProps = {
   testVideo: TestVideo
-  canEdit: boolean
-  /** 拆解完成、量到了原片比例，可以再生成一次。 */
-  ready: boolean
-  starting: boolean
   poster: string | undefined
-  onStart: () => void
+  /** 失败后用同一个模型再生成一次；只读时不给。 */
+  onRetry: (() => void) | undefined
+  retryDisabled: boolean
   onExpand: (url: string, at: number) => void
   playerRef: Ref<HTMLVideoElement>
 }
 
-/** 与原片并排的试生成：进行中、失败或生成好的视频。 */
+/** 与原片并排的一次试生成：进行中、失败或生成好的视频。 */
 export function TestVideoScreen({
   testVideo,
-  canEdit,
-  ready,
-  starting,
   poster,
-  onStart,
+  onRetry,
+  retryDisabled,
   onExpand,
   playerRef,
 }: TestVideoScreenProps) {
-  const retry = (compact: boolean) =>
-    canEdit ? (
-      <GlassRetry
-        compact={compact}
-        disabled={!ready || starting}
-        onClick={onStart}
-        starting={starting}
-      />
-    ) : undefined
+  const outcome = testOutcomeOf(testVideo)
+  const meta = [videoModelShortName(testVideo.model), testVideo.resolution]
+    .filter((part) => part !== null)
+    .join(' ')
 
-  if (testVideo.status === 'completed' && testVideo.url !== null) {
-    const { url } = testVideo
+  if (outcome.kind === 'ready') {
+    const { url } = outcome
     return (
       <WindowVideo
         label="试生成"
@@ -77,9 +60,8 @@ export function TestVideoScreen({
         src={url}
       >
         <ScreenLabel
-          action={retry(true)}
           label="试生成"
-          meta={TEST_MODEL_LABEL}
+          meta={meta}
           note={
             testVideo.stale ? (
               <p className="library-window-glass flex max-w-full items-start gap-1.5 rounded-sm px-2.5 py-1 text-caption">
@@ -93,9 +75,9 @@ export function TestVideoScreen({
     )
   }
 
-  if (testVideo.status === 'running')
+  if (outcome.kind === 'running')
     return (
-      <SlotFrame poster={poster} role="status">
+      <SlotFrame meta={meta} poster={poster} role="status">
         <SlotIcon>
           <Icon className="animate-spin" decorative name="spinner" size="md" />
         </SlotIcon>
@@ -104,72 +86,37 @@ export function TestVideoScreen({
       </SlotFrame>
     )
 
-  const reason =
-    testVideo.status === 'completed' ? '未返回视频地址' : (testVideo.errorMessage ?? '')
   return (
-    <SlotFrame poster={poster} role="alert">
+    <SlotFrame meta={meta} poster={poster} role="alert">
       <SlotIcon>
         <Icon className="text-error" decorative name="alert" size="md" />
       </SlotIcon>
       <SlotTitle>试生成失败</SlotTitle>
-      {reason === '' ? null : <SlotNote>{reason}</SlotNote>}
-      {canEdit ? <div className="mt-3">{retry(false)}</div> : null}
+      {outcome.reason === '' ? null : <SlotNote>{outcome.reason}</SlotNote>}
+      {onRetry === undefined ? null : (
+        <button
+          className="library-window-glass mt-3 inline-flex h-(--control-height-md) cursor-pointer items-center gap-1.5 rounded-sm pr-3.5 pl-3 text-body-sm font-medium ui-focus"
+          disabled={retryDisabled}
+          onClick={onRetry}
+          type="button"
+        >
+          <Icon decorative name="refresh" size="sm" />
+          重新试生成
+        </button>
+      )}
     </SlotFrame>
   )
 }
 
-const START_HINT = '仅用拆解文字生成一条视频，与原片对照可检查拆解是否完整'
-
-type StartTestButtonProps = {
-  /** 拆解完成了没有。 */
-  ready: boolean
-  /** 原片的比例量出来了没有。 */
-  measured: boolean
-  starting: boolean
-  onStart: () => void
-}
-
-/** 「试生成」：点了之后画面一分为二，与原片并排。 */
-export function StartTestButton({ ready, measured, starting, onStart }: StartTestButtonProps) {
-  const [open, setOpen] = useState(false)
-  const blocked = !ready || !measured
-  return (
-    <TooltipRoot onOpenChange={setOpen} open={open}>
-      <TooltipTrigger
-        asChild
-        onClick={(event) => {
-          if (!blocked) return
-          event.preventDefault()
-          setOpen(true)
-        }}
-      >
-        <Button
-          aria-disabled={blocked ? true : undefined}
-          leadingIcon="video"
-          loading={starting}
-          onClick={() => {
-            if (!blocked) onStart()
-          }}
-          size="md"
-          variant="tonal"
-        >
-          试生成
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="top">
-        {ready ? `${START_HINT} · ${TEST_MODEL_LABEL}` : '拆解尚未完成，无法试生成'}
-      </TooltipContent>
-    </TooltipRoot>
-  )
-}
-
 function SlotFrame({
+  meta,
   poster,
   role,
   children,
 }: {
+  meta: string
   poster: string | undefined
-  role?: 'status' | 'alert'
+  role: 'status' | 'alert'
   children: ReactNode
 }) {
   return (
@@ -177,7 +124,7 @@ function SlotFrame({
       {poster === undefined ? null : (
         <img alt="" aria-hidden className="library-window-backdrop" src={poster} />
       )}
-      <ScreenLabel label="试生成" />
+      <ScreenLabel label="试生成" meta={meta} />
       <div
         className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 pt-14 pb-6 text-center text-on-scrim max-md:px-3 max-md:pt-11 max-md:pb-3"
         role={role}
@@ -203,12 +150,9 @@ function SlotTitle({ children }: { children: ReactNode }) {
   return <p className="text-body font-semibold">{children}</p>
 }
 
-function SlotNote({ id, children }: { id?: string; children: ReactNode }) {
+function SlotNote({ children }: { children: ReactNode }) {
   return (
-    <p
-      className="max-w-[17em] text-caption text-balance break-words text-on-scrim/72 max-md:text-label"
-      id={id}
-    >
+    <p className="max-w-[17em] text-caption text-balance break-words text-on-scrim/72 max-md:text-label">
       {children}
     </p>
   )
@@ -220,38 +164,5 @@ function RunningTitle({ since }: { since: string }) {
     <SlotTitle>
       试生成中 · <span className="tabular-nums">{elapsed}</span>
     </SlotTitle>
-  )
-}
-
-function GlassRetry({
-  compact,
-  disabled,
-  starting,
-  onClick,
-}: {
-  compact: boolean
-  disabled: boolean
-  starting: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      className={cn(
-        'library-window-glass inline-flex cursor-pointer items-center gap-1.5 rounded-sm ui-focus',
-        compact
-          ? 'h-7 px-2.5 text-label font-medium max-md:w-7 max-md:justify-center max-md:p-0'
-          : 'h-(--control-height-md) pr-3.5 pl-3 text-body-sm font-medium',
-      )}
-      disabled={disabled}
-      onClick={onClick}
-      type="button"
-    >
-      {starting ? (
-        <Icon className="animate-spin" decorative name="loading" size="sm" />
-      ) : (
-        <Icon decorative name="refresh" size="sm" />
-      )}
-      <span className={compact ? 'max-md:sr-only' : undefined}>重新试生成</span>
-    </button>
   )
 }

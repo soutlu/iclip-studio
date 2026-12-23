@@ -35,7 +35,7 @@ import { isShortcutTarget } from '../editing/shortcut-target'
 import { StageLabel } from '../editing/stage-label'
 import { useStableValue } from '../editing/use-stable-value'
 import { isComposite, ORIGINAL_LABEL } from '../editing/version-lineage'
-import { useShotGenerations, useVideoModels, type GenerationJob } from '../storyboard.api'
+import { useShotGenerations, type GenerationJob } from '../storyboard.api'
 import { AiEditCard, type AiEditCardHandle } from './ai-edit-card'
 import { clipGenerationBlock, referenceImageCountOf } from './clip-generation'
 import {
@@ -209,9 +209,8 @@ function Editor({
 }: EditorProps) {
   const queryClient = useQueryClient()
   const chainQuery = useVideoEditChain(conversationId, root.id)
-  const modelsQuery = useVideoModels()
-  const settings = useGenerationSettings(modelsQuery.data)
-  const { mode, chosen } = settings
+  const settings = useGenerationSettings()
+  const { mode, chosen, modelsQuery } = settings
   const chainJobs = chainQuery.data?.items
   const jobs = chainJobs ?? NO_JOBS
   const versions = useMemo(

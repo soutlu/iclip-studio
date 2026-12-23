@@ -45,6 +45,10 @@ class GenerationRepository(Protocol):
         self, job_id: uuid.UUID, *, owner: uuid.UUID | None, inherited: Inheritance = ()
     ) -> GenerationJob: ...
 
+    async def get_many(self, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, GenerationJob]:
+        """按 id 一次取多条，不分属主；没有的 id 不在答复里。"""
+        ...
+
     async def list_for_owner(
         self,
         *,
