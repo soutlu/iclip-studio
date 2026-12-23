@@ -19,7 +19,6 @@ import {
 } from '@/shared/publications/tiktok'
 import sampleVideoUrl from '../fixtures/sample-video.mp4?no-inline'
 import type { mockAuthUser } from './auth-user'
-import { mockStyleColorsOf } from './catalog-images'
 import { mockHasLivePublication } from './publications'
 import {
   baseMockTask,
@@ -424,25 +423,6 @@ const applyDraft = (task: MockTask, draft: DraftBody) => {
   })
 }
 
-const ANY_COLOR = '不限颜色'
-const sameColor = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-
-/** 颜色须是商品图上这款的颜色或「不限颜色」，报错同后端。 */
-const colorError = (products: readonly { styleNo: string; color: string }[]) => {
-  for (const [index, item] of products.entries()) {
-    if (sameColor(item.color, ANY_COLOR)) continue
-    const styleNo = item.styleNo.trim().toUpperCase()
-    const colors = mockStyleColorsOf(styleNo)
-    if (colors.length === 0) {
-      return `第 ${index + 1} 款商品 ${styleNo} 在商品库里没有可选颜色，确认不限颜色后再填「${ANY_COLOR}」`
-    }
-    if (!colors.some((color) => sameColor(color, item.color))) {
-      return `第 ${index + 1} 款商品 ${styleNo} 没有颜色「${item.color}」，可选颜色：${colors.join('、')}`
-    }
-  }
-  return null
-}
-
 const submitError = (task: {
   products: readonly { styleNo: string; color: string }[]
   businessLine?: string | null | undefined
@@ -450,12 +430,11 @@ const submitError = (task: {
   deadline?: string | null | undefined
 }) => {
   const blank = task.products.findIndex((item) => item.color.trim() === '')
-  if (blank >= 0) return `须为第 ${blank + 1} 款商品选择颜色`
+  if (blank >= 0) return `须填写第 ${blank + 1} 款商品的颜色`
   if (task.businessLine == null) return '须选择业务线'
   if (task.description.trim() === '') return '须填写需求描述'
   if (task.deadline == null) return '须填写期望交付日'
-  if (task.deadline < businessToday()) return '期望交付日不能早于今天'
-  return colorError(task.products)
+  return task.deadline < businessToday() ? '期望交付日不能早于今天' : null
 }
 
 /** 给待验收的那一版（待验收单的最新一版）记下结论；版本只增不删。 */

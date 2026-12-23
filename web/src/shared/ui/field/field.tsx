@@ -40,6 +40,8 @@ const SEARCH_SIZE: typeof INPUT_SIZE = {
 type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
   /** `search` 就是搜索框：平底、高 36px，点哪里都落到输入框上；其余图标是带图标的表单输入框。 */
   leadingIcon?: IconName
+  /** 不带放大镜，样式同搜索框；用在边选边填的地方。 */
+  flat?: boolean
   /** 图标与文字之间的内容，如已选中的几个小标签。 */
   leading?: ReactNode
   size?: InputSize
@@ -52,6 +54,7 @@ type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
 export function Input({
   bare = false,
   className,
+  flat = false,
   leading,
   leadingIcon,
   size = 'regular',
@@ -59,8 +62,8 @@ export function Input({
   wrapperClassName,
   ...props
 }: InputProps) {
-  const wrapped = Boolean(leadingIcon || leading || trailingAction)
-  const search = leadingIcon === 'search'
+  const search = flat || leadingIcon === 'search'
+  const wrapped = Boolean(search || leadingIcon || leading || trailingAction)
   const { box, icon, text } = (search ? SEARCH_SIZE : INPUT_SIZE)[size]
   const field = (
     <input
@@ -86,12 +89,14 @@ export function Input({
         wrapperClassName,
       )}
     >
-      <Icon
-        className={cn('shrink-0', search ? 'text-on-surface-faint' : 'text-on-surface-variant')}
-        decorative
-        name={leadingIcon ?? 'search'}
-        size={icon}
-      />
+      {leadingIcon === undefined ? null : (
+        <Icon
+          className={cn('shrink-0', search ? 'text-on-surface-faint' : 'text-on-surface-variant')}
+          decorative
+          name={leadingIcon}
+          size={icon}
+        />
+      )}
       {leading}
       {field}
       {trailingAction}

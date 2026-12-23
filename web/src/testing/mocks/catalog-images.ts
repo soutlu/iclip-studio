@@ -16,7 +16,7 @@ const image = (name: string, url: string, colorName: string): MockCatalogImage =
 
 // 演示用的假款号：单色款四张图；多色款三种颜色，黑色里有一张读不到的图。
 // 另给演示需求单里的款号配图，颜色与演示需求单里的颜色对得上，新建和编辑需求单时品牌、商品图与颜色能同时出现。
-// 其余款号（如 SBLS2407M、NMUMHB2505）查不到，只能选「不限颜色」
+// 其余款号（如 SBLS2407M、NMUMHB2505）查不到，颜色要自己填
 const STYLES: Readonly<Record<string, readonly MockCatalogImage[]>> = {
   SDLS26012W: [
     image('sdls26012w-a', apparelImage, 'BEIGE'),
@@ -63,10 +63,12 @@ const STYLES: Readonly<Record<string, readonly MockCatalogImage[]>> = {
 
 const imagesOf = (styleNo: string) => STYLES[styleNo.trim()] ?? []
 
-/** 这款商品图上的颜色名，不重复、按出现顺序；提交需求单时用它校验颜色，同后端。 */
-export const mockStyleColorsOf = (styleNo: string): string[] => [
-  ...new Set(imagesOf(styleNo).map((item) => item.colorName)),
-]
+/** 提交时这个颜色有没有封面，照后端：对得上商品图的颜色才有，「不限颜色」用这款的第一张。 */
+export const mockColorHasImage = (styleNo: string, color: string) =>
+  imagesOf(styleNo).some(
+    ({ colorName }) =>
+      color === '不限颜色' || colorName.toLowerCase() === color.trim().toLowerCase(),
+  )
 
 export const catalogImageHandlers = [
   http.get('*/api/catalog-images', async ({ request }) => {

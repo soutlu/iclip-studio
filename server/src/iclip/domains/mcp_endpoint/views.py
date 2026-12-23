@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from iclip.common.colors import same_color
+from iclip.common.colors import ANY_COLOR, same_color
 from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.mcp_endpoint.tool_schemas import (
     BusinessLineLabel,
@@ -37,7 +37,6 @@ from iclip.domains.mcp_endpoint.tool_views import (
     task_item,
 )
 from iclip.domains.tasks.public import (
-    ANY_COLOR,
     ProductFacts,
     ReferenceStatus,
     StyleColor,
@@ -63,7 +62,8 @@ class StyleView(BaseModel):
     style_no: str
     brand: str | None
     ct: str | None
-    colors: list[StyleColorView]
+    # 读不到时为 None，查得到但没有颜色为空列表
+    colors: list[StyleColorView] | None
 
 
 class ProductView(ProductOut):
@@ -208,7 +208,7 @@ def style_view(found: StyleLookup) -> StyleView:
         style_no=found.style_no,
         brand=brand_name(found.brand),
         ct=ct_code(found.ct),
-        colors=_color_views(found.colors),
+        colors=None if found.colors is None else _color_views(found.colors),
     )
 
 

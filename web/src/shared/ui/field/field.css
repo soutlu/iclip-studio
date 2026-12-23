@@ -41,7 +41,7 @@
   background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
 }
 
-/* 搜索框（Input 的 leadingIcon="search"）：在输入槽上换成平的浅灰底，深色也不加细线；聚焦时不加深，换成页面底色加一圈细描边。
+/* 搜索框（Input 的 leadingIcon="search" 与 flat）：在输入槽上换成平的浅灰底，深色也不加细线；聚焦时不加深，换成页面底色加一圈细描边。
    悬停在这里画而不挂 ui-state，聚焦时才压得住它 */
 .field-well.field-search {
   background-color: var(--color-state-active);

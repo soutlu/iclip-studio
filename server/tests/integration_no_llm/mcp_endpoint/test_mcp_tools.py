@@ -282,11 +282,11 @@ async def test_drafts_are_checked_edited_and_submitted_before_they_become_tasks(
             title,
         )
 
-        # 已提交的单改商品先按状态拒绝，不先报颜色问题
+        # 已提交的单改商品先按状态拒绝，不先报款号问题
         assert await tools.error(
             "update_video_task_draft",
             number=number,
-            changes={"products": [{"style_no": "A1001", "color": "RED"}]},
+            changes={"products": [{"style_no": "X1001X", "color": "BLACK"}]},
         ) == ("需求单提交后不能再修改", {"code": "conflict"})
 
 
@@ -338,7 +338,7 @@ async def test_drafts_are_read_a_page_at_a_time_or_by_number(
             ), name
 
 
-async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
+async def test_one_draft_with_a_style_outside_the_catalog_stops_the_whole_batch(
     mcp_app: FastAPI, migrated_pg: str
 ) -> None:
     async with (
@@ -349,18 +349,7 @@ async def test_one_draft_with_a_color_outside_the_catalog_stops_the_whole_batch(
         alice_id = await login_as_editor(alice, migrated_pg, username="alice")
         tools = await _tools(client, alice)
 
-        sentence, error = await tools.error(
-            "create_video_task_drafts",
-            drafts=[_draft(), _draft(products=[{"style_no": "a1001", "color": "RED"}])],
-        )
-        problem = "第 1 款商品 A1001 没有颜色「RED」，可选颜色：BLACK"
-        assert sentence == f"本批需求单未创建，请处理提示的问题后重试\n第 2 张草稿：{problem}"
-        assert error == {
-            "code": "task_batch_refused",
-            "problems": [{"draft": 2, "code": "invalid", "message": problem}],
-        }
-
-        # 商品库里没有的款号先于颜色报出，一张里的几款一次列全；「不限颜色」的款同样要查
+        # 一张里的几款一次列全；「不限颜色」的款同样要查
         made_up = [
             {"style_no": "x1001x", "color": "BLACK"},
             {"style_no": "A1001", "color": "BLACK"},
@@ -604,7 +593,7 @@ async def test_tasks_of_others_do_not_exist_and_viewers_only_read(
         assert await _tasks_created_by(migrated_pg, viewer_id) == 0
 
 
-async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_unreadable(
+async def test_lookup_video_task_style_gives_brand_ct_and_colors(
     mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog, catalog_style: FakeCatalogStyle
 ) -> None:
     async with (
@@ -632,14 +621,22 @@ async def test_lookup_video_task_style_gives_brand_ct_and_colors_and_fails_when_
             {"code": "not_found"},
         )
 
-        unreadable = ("商品资料读取失败，请稍后重试", {"code": "style_lookup_unavailable"})
+        # 颜色读不到时照样答品牌与 CT，颜色为空，和商品库里没有颜色分得开
         catalog.failure = "status"
-        assert await tools.error("lookup_video_task_style", style_no="A1001") == unreadable
+        assert await tools.ok("lookup_video_task_style", style_no="A1001") == {
+            "style_no": "A1001",
+            "brand": "DREAM PAIRS",
+            "ct": "EXC",
+            "colors": None,
+        }
 
-        # 颜色读得到、品牌与 CT 读不到，同样报错，不当成商品库里没有这些资料
+        # 品牌与 CT 读不到要报错，不当成商品库里没有这些资料
         catalog.failure = None
         catalog_style.failure = "status"
-        assert await tools.error("lookup_video_task_style", style_no="A1001") == unreadable
+        assert await tools.error("lookup_video_task_style", style_no="A1001") == (
+            "商品资料读取失败，请稍后重试",
+            {"code": "style_lookup_unavailable"},
+        )
 
 
 async def test_drafting_needs_readable_style_facts_and_leaves_covers_for_submit(
@@ -721,7 +718,7 @@ async def test_existing_drafts_show_and_take_other_edits_while_style_facts_are_u
         ]
 
 
-async def test_draft_products_are_saved_only_with_colors_from_the_catalog(
+async def test_draft_products_need_a_catalog_style_but_take_any_color(
     mcp_app: FastAPI, migrated_pg: str, catalog: FakeCatalog
 ) -> None:
     async with (
@@ -731,71 +728,55 @@ async def test_draft_products_are_saved_only_with_colors_from_the_catalog(
     ):
         await login_as_editor(alice, migrated_pg, username="alice")
         tools = await _tools(client, alice)
-        (created,) = (await tools.ok("create_video_task_drafts", drafts=[_draft()]))["drafts"]
-        number = created["number"]
+        created = await tools.ok("create_video_task_drafts", drafts=[_draft(), _draft(), _draft()])
+        numbers = [draft["number"] for draft in created["drafts"]]
+        number = numbers[0]
         before = await _updated_at(migrated_pg, number)
 
-        async def unchanged() -> None:
-            (kept,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
-            assert [(product["style_no"], product["color"]) for product in kept["products"]] == [
-                ("A1001", "BLACK")
-            ]
-            assert await _updated_at(migrated_pg, number) == before
-
-        # 第几款按新的商品列表数；没填颜色的款不算对不上
         assert await tools.error(
             "update_video_task_draft",
             number=number,
             changes={
                 "products": [
-                    {"style_no": "B2002", "color": ""},
-                    {"style_no": "a1001", "color": "RED"},
-                ]
-            },
-        ) == ("第 2 款商品 A1001 没有颜色「RED」，可选颜色：BLACK", {"code": "invalid"})
-        await unchanged()
-
-        # 商品库里没有的款号先于颜色报出
-        assert await tools.error(
-            "update_video_task_draft",
-            number=number,
-            changes={
-                "products": [
-                    {"style_no": "a1001", "color": "RED"},
+                    {"style_no": "a1001", "color": "BLACK"},
                     {"style_no": "x1001x", "color": "BLACK"},
                 ]
             },
         ) == ("商品库里没有款号 X1001X，请核对款号", {"code": "invalid"})
-        await unchanged()
+        (kept,) = (await tools.ok("get_video_task_drafts", numbers=[number]))["drafts"]
+        assert [(product["style_no"], product["color"]) for product in kept["products"]] == [
+            ("A1001", "BLACK")
+        ]
+        assert await _updated_at(migrated_pg, number) == before
 
+        # 商品库里没有的颜色、还没填的颜色都照样保存；商品图读不到也不影响提交
         catalog.failure = "status"
-        assert await tools.error(
-            "update_video_task_draft",
-            number=number,
-            changes={
-                "products": [
-                    {"style_no": "A1001", "color": "BLACK"},
-                    {"style_no": "B2002", "color": "不限颜色"},
-                ]
-            },
-        ) == ("商品颜色读取失败，请稍后重试", {"code": "invalid"})
-        await unchanged()
-
-        # 不限颜色与没填的颜色不用按商品库核对，读不到颜色时照常保存
         saved = await tools.ok(
             "update_video_task_draft",
             number=number,
             changes={
                 "products": [
-                    {"style_no": "A1001", "color": ""},
-                    {"style_no": "B2002", "color": "不限颜色"},
+                    {"style_no": "A1001", "color": "Wine Red"},
+                    {"style_no": "B2002", "color": ""},
                 ]
             },
         )
         assert saved["products"] == [
-            {"style_no": "A1001", "color": "", "brand": "DREAM PAIRS", "ct": "EXC"},
-            {"style_no": "B2002", "color": "不限颜色", "brand": None, "ct": None},
+            {"style_no": "A1001", "color": "Wine Red", "brand": "DREAM PAIRS", "ct": "EXC"},
+            {"style_no": "B2002", "color": "", "brand": None, "ct": None},
         ]
+        await tools.ok(
+            "update_video_task_draft",
+            number=number,
+            changes={"products": [{"style_no": "A1001", "color": "Wine Red"}]},
+        )
+        submitted = (await tools.ok("submit_video_task_drafts", numbers=numbers))["tasks"]
+        assert [task["status"] for task in submitted] == ["submitted"] * 3
+        # 整批同一款只查一次原图，读不到时不逐张等待
+        originals = [
+            request for request in catalog.requests if request.url.params.get("original") == "true"
+        ]
+        assert len(originals) == 1
 
 
 async def test_get_video_task_lists_each_delivered_version(

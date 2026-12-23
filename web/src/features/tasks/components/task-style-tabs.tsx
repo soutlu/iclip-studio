@@ -1,21 +1,21 @@
 import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
-import { MAX_PRODUCTS, productCountOf, sameColor, type StyleForm } from '../task-form'
+import { ANY_COLOR, MAX_PRODUCTS, productCountOf, sameColor, type StyleForm } from '../task-form'
 import type { StyleCatalog } from './style-catalog'
 import { TaskCover } from './task-cover'
 import type { StyleSelection } from './use-style-selection'
 
-/** 选中的第一个颜色的图，没选时是这款的第一张图。 */
+/** 第一个颜色的图；还没选颜色或「不限颜色」时是这款的第一张图。 */
 const coverOf = (
   { colors, imageUrls }: StyleForm,
   options: readonly { color: string; url: string }[],
 ) => {
-  const color = colors[0] ?? ''
-  const url =
-    imageUrls[color]?.[0] ??
-    options.find((option) => sameColor(option.color, color))?.url ??
-    options[0]?.url ??
-    ''
+  const [color = ''] = colors
+  const shown =
+    color === '' || color === ANY_COLOR
+      ? options[0]
+      : options.find((option) => sameColor(option.color, color))
+  const url = imageUrls[color]?.[0] ?? shown?.url ?? ''
   return url === '' ? null : url
 }
 
@@ -27,7 +27,7 @@ type StyleTabsProps = {
 
 /** 已选的各款：正在看的一款写出款号与颜色，带「换一款」和「移除」；其余只留小图。 */
 export function StyleTabs({ catalog, selection, styles }: StyleTabsProps) {
-  const { current, picking, pickNew, pickOther, remove, show } = selection
+  const { busy, current, picking, pickNew, pickOther, remove, show } = selection
   if (styles.length === 0) return null
   return (
     <div aria-label="商品" className="flex shrink-0 flex-wrap items-center gap-1" role="group">
@@ -53,6 +53,7 @@ export function StyleTabs({ catalog, selection, styles }: StyleTabsProps) {
                 'flex h-12 min-w-0 ui-state cursor-pointer items-center gap-2.5 rounded-md text-left ui-focus',
                 active ? 'pr-2 pl-1.5' : 'px-1',
               )}
+              disabled={busy}
               onClick={() => show(styleNo)}
               title={colors === '' ? styleNo : `${styleNo} ${colors}`}
               type="button"
@@ -62,7 +63,7 @@ export function StyleTabs({ catalog, selection, styles }: StyleTabsProps) {
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-body-sm font-semibold">{styleNo}</span>
                   <span className="truncate text-caption text-on-surface-muted">
-                    {colors === '' ? '选择颜色' : colors}
+                    {colors !== '' ? colors : options.length > 0 ? '选择颜色' : '填写颜色'}
                   </span>
                 </span>
               ) : null}
@@ -74,6 +75,7 @@ export function StyleTabs({ catalog, selection, styles }: StyleTabsProps) {
                 )}
                 {styles.length > 1 ? (
                   <IconButton
+                    disabled={busy}
                     label={`移除 ${styleNo}`}
                     name="close"
                     onClick={() => remove(styleNo)}
@@ -88,6 +90,7 @@ export function StyleTabs({ catalog, selection, styles }: StyleTabsProps) {
       {current === null || productCountOf(styles) >= MAX_PRODUCTS ? null : (
         <IconButton
           className="size-12 rounded-md inset-ring inset-ring-hairline"
+          disabled={busy}
           label="再加一款"
           name="add"
           onClick={pickNew}

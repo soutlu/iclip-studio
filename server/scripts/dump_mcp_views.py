@@ -19,6 +19,7 @@ from typing import Any, Final, cast
 from mcp.server.auth.settings import AuthSettings
 from pydantic import BaseModel
 
+from iclip.common.colors import ANY_COLOR
 from iclip.domains.identity.public import Principal, UserProfile
 from iclip.domains.mcp_endpoint.resources import UI_DIR
 from iclip.domains.mcp_endpoint.service import AuthorizationServer
@@ -30,7 +31,6 @@ from iclip.domains.mcp_endpoint.views import (
     task_list_view,
 )
 from iclip.domains.tasks.public import (
-    ANY_COLOR,
     DeliveryVideo,
     ProductFacts,
     StyleColor,

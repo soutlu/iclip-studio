@@ -88,7 +88,7 @@ _NAME: Final = "video-tasks"
 _TITLE: Final = "视频需求单"
 _DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。下单人用它查询款号与颜色、起草和提交需求、查看进度与交付视频、验收或提修改意见；制作人用它查看认领的需求单并交付视频。"
 _INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求；制作人也可用它查看认领的需求单并交付做好的视频。不直接生成视频，也不处理飞书待办。
-2. 颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
+2. 颜色存在歧义时向用户确认；商品库里没有用户说的颜色时，按用户说的填写。只有用户明确表示不限颜色时才能填写「不限颜色」。
 3. 收齐商品款号与颜色、业务线、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
 4. 用户核对草稿并明确确认后才能正式提交。撤回或删除需求单须有用户明确的意图，已开始制作的不能撤回或删除。创建或提交结果不明时先查询，不重复操作。
 5. 验收和反馈修改意见须针对用户实际查看并确认的交付版本。版本更新时重新展示并等待确认。
@@ -256,7 +256,7 @@ def build_mcp_server(
     async def lookup_video_task_style(
         style_no: LookupStyleNo,
     ) -> Annotated[CallToolResult, StyleOut]:
-        """按商品款号查询视频需求单可选的商品颜色、品牌及 CT 编码。商品库里没有这个款号时报错。颜色存在歧义或未查到可选颜色时，先向用户确认，不自行填写「不限颜色」。"""
+        """按商品款号查询商品库里已有的颜色、品牌及 CT 编码，用于填写视频需求单的商品。商品库里没有这个款号时报错。颜色供参考，用户说的颜色不在其中时按用户说的填写；用户没有说颜色或颜色存在歧义时，先向用户确认，不自行填写「不限颜色」。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -265,7 +265,7 @@ def build_mcp_server(
                 style_no=found.style_no,
                 brand=brand_name(found.brand),
                 ct=ct_code(found.ct),
-                colors=[color.name for color in found.colors],
+                colors=None if found.colors is None else [color.name for color in found.colors],
             )
             return success(out, view=style_view(found))
 

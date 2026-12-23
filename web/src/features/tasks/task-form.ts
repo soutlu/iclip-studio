@@ -5,6 +5,7 @@ import type { Task, TaskDraftIn } from './tasks.api'
 
 export const MAX_PRODUCTS = maxOf(zTaskCreateIn.shape.products)
 export const MAX_PRODUCT_IMAGES = maxOf(zTaskProductIn.shape.imageUrls)
+export const MAX_COLOR_CHARS = maxOf(zTaskProductIn.shape.color)
 export const MAX_REFERENCE_URLS = maxOf(zTaskCreateIn.shape.referenceUrls)
 export const MAX_DESCRIPTION_CHARS = maxOf(zTaskCreateIn.shape.description)
 export const MAX_PLATFORM_CHARS = maxOf(zTaskCreateIn.shape.platform)
@@ -20,7 +21,7 @@ export const ANY_COLOR = '不限颜色'
 export type StyleForm = {
   /** 已转大写的款号。 */
   styleNo: string
-  /** 选中的颜色，按商品库的先后；还没选时为空。 */
+  /** 选中或填写的颜色，商品库里有的在前、按它的先后；还没有时为空。 */
   colors: readonly string[]
   /** 各颜色已有的产品图，没选颜色时记在空串下。编辑时不改，保存时原样带回。 */
   imageUrls: Readonly<Record<string, readonly string[]>>
@@ -143,6 +144,20 @@ export const toggleColor = (
     : { ...style, colors, imageUrls: { [name]: loose, ...owned } }
 }
 
+/** 加上填写的颜色，已有的不重复加；商品库里有同名的用它的写法。`order` 同 `toggleColor`。 */
+export const addColors = (
+  style: StyleForm,
+  names: readonly string[],
+  order: readonly string[],
+): StyleForm =>
+  names.reduce(
+    (added, name) =>
+      added.colors.some((each) => sameColor(each, name))
+        ? added
+        : toggleColor(added, order.find((each) => sameColor(each, name)) ?? name, order),
+    style,
+  )
+
 const productsOf = (styles: readonly StyleForm[]) =>
   styles.flatMap(({ colors, imageUrls, styleNo }) =>
     (colors.length === 0 ? [''] : colors).map((color) => ({
@@ -264,7 +279,7 @@ export const referenceLinkError = (
 
 /**
  * 两层校验：存草稿只查后端存草稿也会拒的；提交另要求每款有颜色、已选业务线、描述非空、期望交付日已填且不早于今天。
- * 颜色是否是这款商品库里的颜色由后端在提交时校验。全部通过返回 null。`today` 是 UTC+8 的今天，`YYYY-MM-DD`。
+ * 全部通过返回 null。`today` 是 UTC+8 的今天，`YYYY-MM-DD`。
  */
 export const validateTaskForm = (
   form: TaskForm,

@@ -411,6 +411,7 @@ export default tseslint.config(
                         'components/material-group.tsx',
                         'components/material-tile.tsx',
                         'components/overlay-button.tsx',
+                        'components/product-image.tsx',
                         'components/reference-link-face.tsx',
                         'components/reference-site.ts',
                         'components/row-motion-play.ts',

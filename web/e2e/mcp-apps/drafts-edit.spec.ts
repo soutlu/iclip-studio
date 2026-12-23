@@ -90,7 +90,7 @@ test('列表入口编辑中：翻页、全选本页、批量删除与提交都�
   await expect(pager(card)).toContainText('1–20')
 })
 
-test('编辑时补查没读到的颜色，颜色用商品库的原值；加一款选两个颜色，保存带上新商品', async ({
+test('编辑时补查没读到的颜色，颜色用商品库的原值；加一款，点选加手填颜色，保存带上新商品', async ({
   page,
 }) => {
   const card = await openCard(page, { card: 'drafts' })
@@ -107,7 +107,9 @@ test('编辑时补查没读到的颜色，颜色用商品库的原值；加一�
   await item.getByRole('textbox', { name: '款号' }).press('Enter')
   const colors = item.getByRole('group', { name: 'D4004 的颜色，可多选' })
   await colors.getByRole('checkbox', { name: 'WHITE' }).click()
-  await colors.getByRole('checkbox', { name: 'NAVY' }).click()
+  await colors.getByRole('textbox', { name: '颜色' }).fill('navy、Wine Red')
+  await colors.getByRole('textbox', { name: '颜色' }).press('Enter')
+  await expect(colors.getByRole('checkbox', { name: 'NAVY' })).toBeChecked()
   await item.getByRole('button', { name: '保存修改' }).click()
   await expect(item.getByRole('button', { name: '编辑' })).toBeVisible()
 
@@ -125,6 +127,7 @@ test('编辑时补查没读到的颜色，颜色用商品库的原值；加一�
         { color: 'RED', style_no: 'C3003' },
         { color: 'WHITE', style_no: 'D4004' },
         { color: 'NAVY', style_no: 'D4004' },
+        { color: 'Wine Red', style_no: 'D4004' },
       ],
     },
     number: 1204,

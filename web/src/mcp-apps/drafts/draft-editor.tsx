@@ -58,13 +58,16 @@ function useCardStyleCatalog(draft: DraftView): StyleCatalog {
       styleOutSchema,
     )
     if (!found.ok) return { ...PENDING_STYLE, error: found.message }
+    const { brand, colors } = found.data
     const view = styleViewSchema.safeParse(found.meta?.['view'])
+    if (colors === null) return { ...PENDING_STYLE, brandName: brand, colorsError: '颜色读取失败' }
     return {
       ...PENDING_STYLE,
-      brandName: found.data.brand,
-      colors: view.success
-        ? colorsOf(view.data.colors)
-        : found.data.colors.map((color) => ({ color, url: '' })),
+      brandName: brand,
+      colors:
+        view.success && view.data.colors !== null
+          ? colorsOf(view.data.colors)
+          : colors.map((color) => ({ color, url: '' })),
     }
   }
   const keep = (styleNo: string, info: StyleInfo) =>
@@ -109,14 +112,15 @@ export function DraftEditor({ blocked, draft, onBusyChange, onCancel, onSaved }:
 
   const save = async () => {
     if (saving || blocked) return
-    if (bodyRef.current?.takeTyped() === true) return
+    const filled = bodyRef.current?.takeTyped() ?? null
+    if (filled === null) return
     setAttempted(true)
-    const invalid = validateTaskForm(form, 'draft', today)
+    const invalid = validateTaskForm(filled, 'draft', today)
     if (invalid !== null) {
-      bodyRef.current?.reveal(invalid)
+      bodyRef.current?.reveal(invalid, filled)
       return
     }
-    const changes = draftChangesOf(draft, form)
+    const changes = draftChangesOf(draft, filled)
     if (Object.keys(changes).length === 0) {
       onCancel()
       return
