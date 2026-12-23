@@ -200,11 +200,6 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
       DEMO_V1_URL,
     )
     await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
-    // 复制为新单收在「更多操作」里
-    await panelOf(page).getByRole('button', { name: '更多操作' }).click()
-    await expect(page.getByRole('menuitem', { name: '复制为新单' })).toBeVisible()
-    await page.keyboard.press('Escape')
-
     await panelOf(page).getByRole('button', { name: '提修改意见' }).click()
     const dialog = page.getByRole('dialog', { name: '提修改意见' })
     await expect(dialog.getByRole('group', { name: '对象' })).toContainText(`#${number} · 第 1 版`)
@@ -318,7 +313,7 @@ test('撤回已认领的单到草稿箱，重新提交后编号不变；制作�
     await openScope(page, '我提交的')
     await expectStage(page, number, '制作中')
     await rowOf(page, number).click()
-    await expect(panelOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
+    await expect(panelOf(page).getByRole('button', { name: '处理记录' })).toBeVisible()
     await expect(panelOf(page).getByRole('button', { name: '撤回' })).toBeHidden()
     await expect(panelOf(page).getByRole('button', { name: '删除' })).toBeHidden()
   })

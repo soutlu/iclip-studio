@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { errorMessageOf } from '@/shared/api/client'
 import type { IconName } from '@/shared/icons'
-import { copyText } from '@/shared/lib/clipboard'
 import { Button, IconButton } from '@/shared/ui/button'
 import { useCopyFeedback } from '@/shared/ui/copy-feedback'
-import { MenuItem, MenuRoot, MenuSeparator, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
+import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 import type { TaskPanelActions } from '../task-actions'
 import type { TaskCreationStarter } from '../task-creation'
@@ -36,7 +35,7 @@ type TaskPanelFooterProps = {
 }
 
 /**
- * 面板的底部栏：左侧是关联对话、处理记录、复制名称和「⋯」，右侧是当前能做的动作；选好交付视频后右侧换成
+ * 面板的底部栏：左侧是关联对话、处理记录、复制名称和「⋯」（菜单里有动作时才有），右侧是当前能做的动作；选好交付视频后右侧换成
  * 取消、换一个和提交。撤回、删除在这里原地确认。
  */
 export function TaskPanelFooter(props: TaskPanelFooterProps) {
@@ -128,35 +127,24 @@ function FooterLinks({
           onClick={() => void copy(title)}
         />
       )}
-      <MenuRoot>
-        <MenuTrigger asChild>
-          <IconButton label="更多操作" name="more" size="md" />
-        </MenuTrigger>
-        <MenuSurface align="start" side="top">
-          {actions.menu.map((action) => (
-            <MenuItem
-              icon={ACTION_LOOKS[action].icon}
-              key={action}
-              onSelect={() => runner.trigger(action)}
-            >
-              {ACTION_LOOKS[action].label}
-            </MenuItem>
-          ))}
-          {actions.menu.length === 0 ? null : <MenuSeparator />}
-          <MenuItem
-            icon="copy"
-            onSelect={() =>
-              // 菜单选完就关，图标换不成对勾，复制结果用提示告诉
-              void copyText(`#${task.number}`).then(
-                () => toast.success('已复制编号'),
-                () => toast.error('复制失败，请重试'),
-              )
-            }
-          >
-            复制编号
-          </MenuItem>
-        </MenuSurface>
-      </MenuRoot>
+      {actions.menu.length === 0 ? null : (
+        <MenuRoot>
+          <MenuTrigger asChild>
+            <IconButton label="更多操作" name="more" size="md" />
+          </MenuTrigger>
+          <MenuSurface align="start" side="top">
+            {actions.menu.map((action) => (
+              <MenuItem
+                icon={ACTION_LOOKS[action].icon}
+                key={action}
+                onSelect={() => runner.trigger(action)}
+              >
+                {ACTION_LOOKS[action].label}
+              </MenuItem>
+            ))}
+          </MenuSurface>
+        </MenuRoot>
+      )}
     </div>
   )
 }
