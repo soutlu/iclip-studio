@@ -42,10 +42,6 @@ type TaskPanelProps = {
   onDeleted: () => void
 }
 
-/**
- * 列表里展开的需求单面板。左边是交付视频，制作人还没交付时是上传入口；右边从上到下固定是需求描述、各款产品图、
- * 参考视频、时间轴。左边没有内容时右边占满。底部栏是入口与动作。窄时叠成一栏。制作人可以在这里整理素材、上传交付视频。
- */
 export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }: TaskPanelProps) {
   const user = useUser().data
   const userId = user?.id ?? null
