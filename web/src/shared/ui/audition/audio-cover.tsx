@@ -27,11 +27,14 @@ const COVER_ART = {
   original,
 } as const
 
-/** 封面插画：配乐 4 张、音色 5 张，`original` 只给「原片音色」用。 */
+/** 封面插画：配乐 4 张、音色 5 张，音效从里面借几张；`original` 只给「原片音色」用。 */
 export type AudioCoverArt = keyof typeof COVER_ART
 
 export type AudioCoverTraits = Partial<
-  Pick<ReferenceAudio, 'audioKind' | 'gender' | 'age' | 'scenarios' | 'genre' | 'mood'>
+  Pick<
+    ReferenceAudio,
+    'audioKind' | 'gender' | 'age' | 'scenarios' | 'genre' | 'mood' | 'sfxCategory'
+  >
 >
 
 type NonEmptyArts = readonly [AudioCoverArt, ...AudioCoverArt[]]
@@ -39,6 +42,8 @@ type NonEmptyArts = readonly [AudioCoverArt, ...AudioCoverArt[]]
 const BGM_ARTS: NonEmptyArts = ['commute', 'linen', 'pulse', 'velvet']
 
 const VOICE_ARTS: NonEmptyArts = ['emma', 'klaus', 'gentle', 'clara', 'marcus']
+
+const SFX_ARTS: NonEmptyArts = ['pulse', 'gentle', 'marcus', 'clara']
 
 // 8 类场景并成 5 张，一条音色填了几个场景时按这里的先后取第一个对得上的
 const SCENARIO_ARTS: readonly (readonly [ReferenceAudio['scenarios'][number], AudioCoverArt])[] = [
@@ -99,9 +104,29 @@ const voiceArt = (id: string, traits: AudioCoverTraits): AudioCoverArt => {
   return pickByHash(id, VOICE_ARTS)
 }
 
-/** 按音频子类与场景 / 声线 / 曲风 / 情绪属性挑封面插画；未填属性时按编号稳定挑一张。 */
-export const audioCoverArt = (id: string, traits: AudioCoverTraits = {}): AudioCoverArt =>
-  traits.audioKind === 'bgm' ? bgmArt(id, traits) : voiceArt(id, traits)
+const sfxArt = (id: string, traits: AudioCoverTraits): AudioCoverArt => {
+  switch (traits.sfxCategory) {
+    case 'transition':
+      return 'pulse'
+    case 'impact':
+      return 'gentle'
+    case 'ambience':
+      return 'marcus'
+    case 'ui':
+    case 'foley':
+      return 'clara'
+    case null:
+    case undefined:
+      break
+  }
+  return pickByHash(id, SFX_ARTS)
+}
+
+/** 按音频子类与它的属性（场景、声线、曲风、情绪或音效分类）挑封面插画；未填属性时按编号稳定挑一张。 */
+export const audioCoverArt = (id: string, traits: AudioCoverTraits = {}): AudioCoverArt => {
+  if (traits.audioKind === 'bgm') return bgmArt(id, traits)
+  return traits.audioKind === 'sfx' ? sfxArt(id, traits) : voiceArt(id, traits)
+}
 
 type AudioCoverProps = {
   /** 条目编号：未填属性时决定挑哪张。 */
@@ -195,7 +220,7 @@ type AuditionButtonProps = {
   children?: ReactNode
 }
 
-/** 圆形的播放 / 暂停键：没有封面的条目（音效）和试听条用它。 */
+/** 圆形的播放 / 暂停键：没有封面的条目和试听条用它。 */
 export function AuditionButton({
   label,
   playing,

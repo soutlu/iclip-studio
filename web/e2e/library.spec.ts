@@ -429,7 +429,9 @@ test('爆款素材库：达标的成片按倍数排好，新账号的片子没�
   await expect(main.getByText('共 6 条')).toBeVisible()
 })
 
-test('音频库：添加一条音色，按语种筛，换到配乐试听，改资料，再移除', async ({ page }) => {
+test('音频库：添加一条音色，按几个语种筛，点配乐的波形试听并下载，改资料，再移除', async ({
+  page,
+}) => {
   const main = await openLibrary(page, '音频库')
   const voices = main.getByRole('list', { name: '音色' })
   const row = (title: string) => voices.getByRole('listitem').filter({ hasText: title })
@@ -447,17 +449,22 @@ test('音频库：添加一条音色，按语种筛，换到配乐试听，改�
   await expect(voices.getByRole('listitem')).toHaveCount(4)
   await expect(row('Gravity')).toContainText('男声')
 
-  await main.getByRole('button', { name: '语种：语种' }).click()
-  await page
-    .getByRole('dialog', { name: '选择语种' })
-    .getByRole('radio', { name: 'English' })
-    .click()
+  const locales = main.getByRole('toolbar', { name: '语种' })
+  await locales.getByRole('button', { name: 'English' }).click()
   await expect(voices.getByRole('listitem')).toHaveCount(1)
-  await page.keyboard.press('Escape')
+  await locales.getByRole('button', { name: 'Deutsch' }).click()
+  await expect(voices.getByRole('listitem')).toHaveCount(2)
 
   await main.getByRole('radio', { name: /^配乐/ }).click()
-  await main.getByRole('button', { name: '试听：城市夜景氛围' }).click()
+  const music = main.getByRole('listitem').filter({ hasText: '城市夜景氛围' })
+  await music.getByTitle('点击从这里试听').click()
   const player = page.getByRole('region', { name: '试听：城市夜景氛围' })
+  await expect
+    .poll(async () => Number(await player.getByRole('slider').getAttribute('aria-valuenow')))
+    .toBeGreaterThanOrEqual(14)
+  const downloading = page.waitForEvent('download')
+  await music.getByRole('button', { name: '下载：城市夜景氛围' }).click()
+  expect((await downloading).suggestedFilename()).toBe('城市夜景氛围.wav')
   await player.getByRole('button', { name: '暂停' }).click()
   await expect(player.getByRole('button', { name: '播放' })).toBeVisible()
   await player.getByRole('button', { name: '关闭试听' }).click()
@@ -467,7 +474,8 @@ test('音频库：添加一条音色，按语种筛，换到配乐试听，改�
   await main.getByRole('radio', { name: /^音色/ }).click()
   await expect(voices.getByRole('listitem')).toHaveCount(4)
 
-  await row('Gravity').getByRole('button', { name: '修改：Gravity' }).click()
+  await row('Gravity').getByRole('button', { name: '更多操作：Gravity' }).click()
+  await page.getByRole('menuitem', { name: '修改' }).click()
   const edit = page.getByRole('dialog', { name: '修改「Gravity」' })
   await edit.getByRole('textbox', { name: '一句话风格描述' }).fill('低沉有力，适合预告片')
   await edit.getByRole('radio', { name: '中性' }).click()
@@ -478,7 +486,8 @@ test('音频库：添加一条音色，按语种筛，换到配乐试听，改�
   await switchTab(page, '音频库')
   await expect(row('Gravity')).toContainText('低沉有力，适合预告片')
   await expect(row('Gravity')).toContainText('中性')
-  await row('Gravity').getByRole('button', { name: '移除：Gravity' }).click()
+  await row('Gravity').getByRole('button', { name: '更多操作：Gravity' }).click()
+  await page.getByRole('menuitem', { name: '移除' }).click()
   await page
     .getByRole('dialog', { name: '移除「Gravity」' })
     .getByRole('button', { name: '移除', exact: true })

@@ -27,16 +27,16 @@ const zLibraryTab = z.enum(LIBRARY_TAB_VALUES)
 
 const audioQuery = zListReferenceAudiosReferencesAudiosGetQuery.shape
 
-/** 音频库的属性筛选：每项一个值，取值同列表接口；认不出的（含重复给了几个）当没筛。 */
+/** 音频库的属性筛选：每项一组值，取值同列表接口；认不出的当没筛。 */
 const audioTraitParams = {
-  locale: audioQuery.locale.unwrap().unwrap().element.optional().catch(undefined),
-  gender: audioQuery.gender.unwrap().unwrap().element.optional().catch(undefined),
-  age: audioQuery.age.unwrap().unwrap().element.optional().catch(undefined),
-  scenario: audioQuery.scenario.unwrap().unwrap().element.optional().catch(undefined),
-  mood: audioQuery.mood.unwrap().unwrap().element.optional().catch(undefined),
-  genre: audioQuery.genre.unwrap().unwrap().element.optional().catch(undefined),
-  tempo: audioQuery.tempo.unwrap().unwrap().element.optional().catch(undefined),
-  sfxCategory: audioQuery.sfxCategory.unwrap().unwrap().element.optional().catch(undefined),
+  locale: audioQuery.locale.unwrap().unwrap().optional().catch(undefined),
+  gender: audioQuery.gender.unwrap().unwrap().optional().catch(undefined),
+  age: audioQuery.age.unwrap().unwrap().optional().catch(undefined),
+  scenario: audioQuery.scenario.unwrap().unwrap().optional().catch(undefined),
+  mood: audioQuery.mood.unwrap().unwrap().optional().catch(undefined),
+  genre: audioQuery.genre.unwrap().unwrap().optional().catch(undefined),
+  tempo: audioQuery.tempo.unwrap().unwrap().optional().catch(undefined),
+  sfxCategory: audioQuery.sfxCategory.unwrap().unwrap().optional().catch(undefined),
 }
 
 export const librarySearchSchema = z.object({

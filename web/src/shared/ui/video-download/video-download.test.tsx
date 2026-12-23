@@ -136,7 +136,7 @@ describe('VideoDownload', () => {
     await vf.user.click(busy)
     await waitFor(() => expect(reqs).toBe(1))
     release()
-    expect(await screen.findByText('视频下载失败，请重试')).toBeVisible()
+    expect(await screen.findByText('下载失败，请重试')).toBeVisible()
     await vf.user.click(dlBtn())
     await waitFor(() => expect(reqs).toBe(2))
     expect(saved).not.toHaveBeenCalled()

@@ -69,7 +69,7 @@ export const useMediaDownload = () => {
       await saveMedia(url, saveName ?? (fileNameOfUrl(url) || fallbackName))
       return true
     } catch {
-      toast.error('视频下载失败，请重试')
+      toast.error('下载失败，请重试')
       return false
     } finally {
       activeRef.current = false

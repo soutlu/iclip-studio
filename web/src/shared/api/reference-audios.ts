@@ -45,9 +45,9 @@ export type AudioTraitFilter = {
   [K in AudioFilterKey]?: AudioFilterValue<K> | undefined
 }
 
-/** 请求里的属性筛选：每项可给几个值；没给或空数组是不按它筛。 */
-type AudioTraitQuery = {
-  [K in AudioFilterKey]?: readonly AudioFilterValue<K>[] | undefined
+/** 每项能选几个值的属性筛选，列表接口就按这个收；没给或空数组是不按它筛。 */
+export type AudioTraitQuery = {
+  [K in AudioFilterKey]?: AudioFilterValue<K>[] | undefined
 }
 
 /** 列表的筛选：子类（null 是全部）、关键词（匹配标题、备注与台词）和属性。 */
