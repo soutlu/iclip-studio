@@ -1,11 +1,11 @@
 import type { CSSProperties } from 'react'
 import { Icon } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
+import { PlayMark } from '@/shared/ui/play-mark'
 import { PORTRAIT_RATIO, useMediaRatios } from '../media-ratios'
 import { MAX_REFERENCE_URLS, referenceOf, type ReferenceForm } from '../task-form'
 import type { ChangeReferences } from './change-references'
 import { OverlayButton, REVEAL } from './overlay-button'
-import { PlayMark } from './play-mark'
 import { ReferencePopup } from './reference-popup'
 import { referenceSiteOf } from './reference-site'
 

@@ -6,8 +6,8 @@ import { cn } from '@/shared/lib/utils'
 import { IconButton } from '@/shared/ui/button'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { videoClock } from '@/shared/ui/media-preview'
+import { PlayMark } from '@/shared/ui/play-mark'
 import type { TaskDelivery } from '../tasks.api'
-import { PlayMark } from './play-mark'
 
 // 16:9 框最宽 192px，按两倍屏取够横屏截帧的宽度
 const SNAPSHOT_WIDTH = 400

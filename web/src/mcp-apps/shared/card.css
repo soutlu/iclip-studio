@@ -3,14 +3,13 @@
 @import '../../app/globals.css';
 
 @source '..';
-@source '../../shared/ui/{button,chip,date-range-picker,dialog,field,file-drop,inline-alert,media-buffering,media-fallback,media-lightbox,popup,segmented,tag,tooltip,user-avatar,video-player}';
+@source '../../shared/ui/{button,chip,date-range-picker,dialog,field,file-drop,inline-alert,media-buffering,media-fallback,media-lightbox,play-mark,popup,segmented,tag,tooltip,user-avatar,video-player}';
 @source '../../shared/icons/icon.tsx';
 @source '../../features/tasks/components/bar-confirm.tsx';
 @source '../../features/tasks/components/delivery-versions.tsx';
 @source '../../features/tasks/components/material-group.tsx';
 @source '../../features/tasks/components/material-tile.tsx';
 @source '../../features/tasks/components/overlay-button.tsx';
-@source '../../features/tasks/components/play-mark.tsx';
 @source '../../features/tasks/components/reference-link-face.tsx';
 @source '../../features/tasks/components/reference-popup.tsx';
 @source '../../features/tasks/components/task-brief-parts.tsx';

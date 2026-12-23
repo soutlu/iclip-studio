@@ -94,6 +94,7 @@ type PreviewPlayerProps = {
   onTextTarget?: ((target: TextTarget | null) => void) | undefined
   /** 盖在画面上、和画面一样大的一层（画面上的编辑）；超出画面的部分不裁掉。 */
   overlay?: ReactNode
+  /** 盖在画面正中的提示，如等数据时的转圈。 */
   children?: ReactNode
 }
 
@@ -519,8 +520,8 @@ export function PreviewPlayer({
             {overlay}
           </div>
         ) : null}
+        {children}
       </div>
-      {children}
       {page.kind === 'failed' ? (
         <div className="wf-preview-alert">
           <InlineAlert action={{ label: '重试', onClick: page.onRetry }} message={page.message} />

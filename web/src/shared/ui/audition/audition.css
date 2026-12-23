@@ -1,5 +1,6 @@
-/* 插画封面：圆角方块里铺满插画，外面一圈细线和浅投影；插画自带颜色，深浅色外观下都不变 */
+/* 插画封面：圆角方块里铺满插画，外面一圈细线和浅投影；插画自带颜色，深浅色外观下都不变，压在上面的一律用白色 */
 .audition-cover {
+  color: var(--color-on-scrim);
   border-radius: var(--radius-control);
   box-shadow:
     var(--shadow-xs),
@@ -34,7 +35,6 @@
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--color-scrim) 42%, transparent);
-  color: var(--color-on-scrim);
   opacity: var(--audition-cover-veil, 0);
   pointer-events: none;
   transition: opacity var(--dur-s) var(--ease);
