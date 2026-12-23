@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { pasteInto } from './helpers'
 import { login } from './login'
+import { rowOf } from './tasks'
 
 type LibraryTab = '成片素材' | '灵感库' | '音频库' | '爆款素材库' | '成片'
 
@@ -471,5 +472,5 @@ test('成片：每张需求单只出最后验收的那一版，下载存成交�
 
   await viewer.getByRole('link', { name: '需求单 #10006' }).click()
   await expect(page).toHaveURL(/\/tasks\?task=/)
-  await expect(page.getByText('#10006').first()).toBeVisible()
+  await expect(rowOf(page, '10006')).toHaveAttribute('aria-expanded', 'true')
 })
