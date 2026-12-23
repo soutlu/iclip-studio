@@ -169,6 +169,29 @@ describe('taskCreationMessage', () => {
     ])
   })
 
+  it('同一款的各个颜色共用一个序号，只有一款时都写「产品」', () => {
+    const black = product('A1', { imageUrls: [`${U}/a.jpg`] })
+    const brown = product('A1', { color: 'Brown', imageUrls: [`${U}/b.jpg`] })
+    const other = product('A2', { imageUrls: [`${U}/c.jpg`] })
+    const mixed = { ...base, products: [black, other, brown], references: [] }
+    expect(view(taskCreationMessage(mixed))).toEqual([
+      expect.stringMatching(/\n\n产品一（Black）\n$/),
+      image('a.jpg'),
+      '\n\n产品一（Brown）\n',
+      image('b.jpg'),
+      '\n\n产品二（Black）\n',
+      image('c.jpg'),
+    ])
+
+    const single = { ...base, products: [black, brown], references: [] }
+    expect(view(taskCreationMessage(single))).toEqual([
+      expect.stringMatching(/\n\n产品（Black）\n$/),
+      image('a.jpg'),
+      '\n\n产品（Brown）\n',
+      image('b.jpg'),
+    ])
+  })
+
   it('没有需求描述、平台、时长和已转存参考视频时整段或整行省略，查不到的国家写代码', () => {
     const sparse = {
       ...base,

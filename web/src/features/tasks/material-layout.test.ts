@@ -1,67 +1,65 @@
 import { describe, expect, it } from 'vitest'
-import { balanceMaterials, fitMaterials, type MaterialGroup } from './material-layout'
+import { fitMaterials, type MaterialLayout, type MaterialSection } from './material-layout'
 
-const group = (ratios: number[], joined = false): MaterialGroup => ({
-  joined,
-  labelWidth: 80,
-  ratios,
+/** 一款：每个颜色一组，值是各图的宽高比。 */
+const style = (...colors: number[][]): MaterialSection => ({
+  groups: colors.map((ratios) => ({ labelWidth: 40, ratios })),
+  headingWidth: 80,
 })
 
-describe('balanceMaterials', () => {
-  it('一两张图用最大的格子，比旁边矮也不放大过头', () => {
-    const layout = balanceMaterials([group([1, 0.75])], 640, { beside: 200, max: 160, min: 84 })
-    expect(layout.tile).toBe(160)
-    expect(layout.width).toBe(160 + 8 + 120)
-    expect(layout.height).toBe(160 + 40)
-  })
+const squares = (count: number) => Array.from({ length: count }, () => 1)
 
-  it('一款很多张图时折行并缩小，高度贴近旁边那一栏，不超出宽度', () => {
-    const layout = balanceMaterials([group(Array.from({ length: 16 }, () => 1))], 640, {
-      beside: 240,
-      max: 160,
-      min: 84,
-    })
-    expect(layout.tile).toBeLessThan(160)
-    expect(layout.width).toBeLessThanOrEqual(640)
-    expect(Math.abs(layout.height - 240)).toBeLessThan(80)
+/** 各款的颜色是否都排在一行里：块的宽等于各组并排的宽，图比标题窄时等于标题的宽。 */
+const wholeStyles = ({ sections }: MaterialLayout) =>
+  sections.every(({ groups, width }) => {
+    const row = groups.reduce((sum, each) => sum + each, 16 * (groups.length - 1))
+    return Math.abs(width - Math.max(80, row)) < 1
   })
-
-  it('同款的另一个颜色紧挨着前一组，换到新一行后不算', () => {
-    const sameLine = balanceMaterials([group([1]), group([1], true)], 640, {
-      beside: 200,
-      max: 160,
-      min: 84,
-    })
-    expect(sameLine.groups.map(({ beside }) => beside)).toEqual([false, true])
-
-    const wrapped = balanceMaterials([group([1, 1]), group([1, 1], true)], 330, {
-      beside: 420,
-      max: 160,
-      min: 150,
-    })
-    expect(wrapped.groups.map(({ beside }) => beside)).toEqual([false, false])
-  })
-})
 
 describe('fitMaterials', () => {
-  it('总高放得下够大的图就用第一个上限，放不下才依次放宽', () => {
-    const groups = [group([1, 1, 1]), group([0.5625, 0.5625])]
-    const roomy = fitMaterials(groups, 900, { enough: 100, heights: [180, 400], max: 176 })
-    expect(roomy.height).toBeLessThanOrEqual(180)
-    expect(roomy.tile).toBeGreaterThanOrEqual(100)
-
-    const tight = fitMaterials(groups, 300, { enough: 100, heights: [120, 400], max: 176 })
-    expect(tight.height).toBeGreaterThan(120)
-    expect(tight.height).toBeLessThanOrEqual(400)
+  it('图少时用最大的格子，地方再大也不继续放大', () => {
+    const layout = fitMaterials([style([1, 0.75])], 1200, 900)
+    expect(layout.tile).toBe(160)
+    expect(layout.width).toBe(160 + 8 + 120)
   })
 
-  it('怎么都放不下时仍给出一个排法', () => {
-    const layout = fitMaterials([group(Array.from({ length: 16 }, () => 2))], 200, {
-      enough: 100,
-      heights: [60],
-      max: 140,
-    })
-    expect(layout.groups).toHaveLength(1)
+  it('几款放得进一行就并排，放不下时整款换行，同款的颜色不拆开', () => {
+    const styles = [style([1], [1], [1]), style([1], [1]), style([0.5625])]
+    const oneLine = fitMaterials(styles, 900, 204)
+    expect(wholeStyles(oneLine)).toBe(true)
+    expect(oneLine.height).toBeLessThan(2 * oneLine.tile)
+
+    const wrapped = fitMaterials(styles, 420, 204)
+    expect(wholeStyles(wrapped)).toBe(true)
+    expect(wrapped.height).toBeGreaterThan(2 * wrapped.tile)
+    expect(wrapped.width).toBeLessThanOrEqual(420)
+  })
+
+  it('一款差一点放不下一行时，缩小图片而不是拆成两行', () => {
+    const colors = squares(6).map((ratio) => [ratio])
+    const layout = fitMaterials([style(...colors)], 480, 204)
+    expect(layout.tile).toBeLessThan(72)
+    expect(wholeStyles(layout)).toBe(true)
+    expect(layout.width).toBeLessThanOrEqual(480)
+  })
+
+  it('一款的图多到一行放不下时在款内折行，不超出宽度', () => {
+    const layout = fitMaterials([style(squares(16)), style([1])], 640, 240)
+    expect(layout.width).toBeLessThanOrEqual(640)
+    expect(layout.sections[0]?.groups[0]).toBeLessThanOrEqual(640)
+    expect(layout.height).toBeGreaterThan(2 * layout.tile)
+  })
+
+  it('给的高放不下时往下多占，不把图缩得看不清', () => {
+    const styles = Array.from({ length: 12 }, () => style([1]))
+    const layout = fitMaterials(styles, 600, 120)
+    expect(layout.height).toBeGreaterThan(120)
+    expect(layout.tile).toBeGreaterThanOrEqual(72)
+  })
+
+  it('怎么都放不进时仍给出一个排法', () => {
+    const layout = fitMaterials([style(Array.from({ length: 16 }, () => 3))], 100, 60)
+    expect(layout.sections).toHaveLength(1)
     expect(layout.tile).toBeGreaterThan(0)
   })
 })

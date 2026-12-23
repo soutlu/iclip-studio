@@ -9,8 +9,8 @@ import { FileInput } from './file-input'
 import { useCatalogFilter } from './use-catalog-filter'
 import type { ProductImageSlot } from './use-product-image-queue'
 
-// 虚线格窄一些，和图片分得开
-const ADD_RATIO = 0.5
+// 虚线格比图片窄得多，产品多时不抢地方
+const ADD_RATIO = 0.34
 
 /** 「加图片」格与它的弹层：从这一款的商品图里点选，默认先看这一款的颜色；或从电脑上传。 */
 export function ProductImageAdder({
@@ -36,7 +36,7 @@ export function ProductImageAdder({
             title="点击或拖入图片"
             type="button"
           >
-            <AddTileFace icon="image" text="加图片" />
+            <AddTileFace icon="add" text="加图片" />
           </button>
         </PopupTrigger>
         <PopupSurface

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { fileNameOfUrl } from '@/shared/lib/media-url'
 import { readyAttachment, type ComposerPart } from '@/shared/ui/composer'
 import type { ConversationBadgeStatus } from '@/shared/ui/status-badge'
+import { groupByStyle } from './style-groups'
 import { ANY_COLOR, sameColor } from './task-form'
 import { TASK_COUNTRIES } from './task-labels'
 import type { Task } from './tasks.api'
@@ -100,18 +101,28 @@ const revisionSections = (revision: NonNullable<ReturnType<typeof revisionOf>>) 
     : section('上一版视频', [media('video', revision.video.url, revision.video.fileName)]),
 ]
 
-const productSections = (products: TaskMessageInput['products']) =>
-  products.map(({ color, imageUrls }, index) => {
-    const name = products.length === 1 ? '产品' : `产品${chineseNumber(index + 1)}`
-    const shown = color.trim() === '' || sameColor(color, ANY_COLOR) ? '' : `（${color.trim()}）`
-    const images = [...new Set(imageUrls)]
-    return images.length === 0
-      ? section(`${name}${shown}\n未提供产品图`)
-      : section(
-          `${name}${shown}`,
-          images.map((url) => media('image', url)),
-        )
+/** 同一款的各个颜色用同一个序号。 */
+const productSections = (products: TaskMessageInput['products']) => {
+  const styles = groupByStyle(products, ({ styleNo }) => styleNo)
+  return styles.flatMap(({ colors }, index) => {
+    const name = styles.length === 1 ? '产品' : `产品${chineseNumber(index + 1)}`
+    return colors.map(({ product }) => productSection(name, product))
   })
+}
+
+const productSection = (
+  name: string,
+  { color, imageUrls }: TaskMessageInput['products'][number],
+) => {
+  const shown = color.trim() === '' || sameColor(color, ANY_COLOR) ? '' : `（${color.trim()}）`
+  const images = [...new Set(imageUrls)]
+  return images.length === 0
+    ? section(`${name}${shown}\n未提供产品图`)
+    : section(
+        `${name}${shown}`,
+        images.map((url) => media('image', url)),
+      )
+}
 
 /**
  * 首页「开始创作」的完整消息：开场、创作要求、视频规格、各款产品图和已转存的参考视频，图文穿插。

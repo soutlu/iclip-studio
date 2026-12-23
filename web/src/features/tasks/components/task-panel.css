@@ -1,12 +1,12 @@
-/* 展开面板。--media-width、--tile 与各组格子的宽由 usePanelLayout 算好写上来，data-size 是面板宽窄的档位 */
+/* 展开面板。--media-width、--tile 与各块、各组格子的宽由 usePanelLayout 算好写上来，data-size 是面板宽窄的档位 */
 .task-panel-body {
   column-gap: 48px;
   display: grid;
   grid-template-areas:
-    'materials brief'
-    'materials steps';
-  grid-template-columns: var(--media-width, minmax(0, 1fr)) minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
+    'brief'
+    'materials'
+    'steps';
+  grid-template-columns: minmax(0, 1fr);
   row-gap: 16px;
 }
 
@@ -15,6 +15,7 @@
     'video brief'
     'video materials'
     'video steps';
+  grid-template-columns: var(--media-width, minmax(0, 1fr)) minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
 }
 
@@ -22,8 +23,14 @@
   min-width: 0;
 }
 
+/* 不随右边拉高：排布要量它自己的高 */
 .task-panel-video {
+  align-self: start;
   grid-area: video;
+}
+
+.task-delivery-slot {
+  aspect-ratio: 9 / 16;
 }
 
 .task-panel-brief {
@@ -54,31 +61,17 @@
   column-gap: 28px;
 }
 
-[data-size='slim'] > .task-panel-body[data-video='landscape'] {
-  grid-template-areas:
-    'video brief'
-    'materials steps';
-  grid-template-rows: auto 1fr;
-}
-
-[data-size='narrow'] > .task-panel-body {
-  grid-template-areas:
-    'materials'
-    'brief'
-    'steps';
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: none;
-}
-
 [data-size='narrow'] > .task-panel-body[data-video] {
   grid-template-areas:
     'video'
     'brief'
     'materials'
     'steps';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
 }
 
-/* 素材：同一款的多个颜色挨在一起，换行后不算 */
+/* 素材：一款一块，同款的颜色挨得近一些 */
 .task-materials {
   align-content: flex-start;
   display: flex;
@@ -86,11 +79,15 @@
   gap: 16px 28px;
 }
 
-.task-materials > [data-beside] {
-  margin-inline-start: -12px;
+.task-material-groups {
+  align-content: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 
 .task-tile {
+  container: task-tile / inline-size;
   flex-shrink: 0;
   height: var(--tile, 120px);
   position: relative;
@@ -146,6 +143,13 @@ button.task-tile-face:hover::after {
   height: 100%;
   justify-content: center;
   width: 100%;
+}
+
+/* 窄到写不下字时只留加号 */
+@container task-tile (width < 46px) {
+  .task-tile-add > span {
+    display: none;
+  }
 }
 
 .task-tile-add:hover,
@@ -311,6 +315,11 @@ button.task-tile-face:hover::after {
 
 [data-size='narrow'] > .task-panel-body[data-video='portrait'] > .task-panel-video {
   max-width: 200px;
+}
+
+[data-size='narrow'] .task-delivery-slot {
+  aspect-ratio: auto;
+  height: 96px;
 }
 
 [data-size='narrow'] .task-step-name {

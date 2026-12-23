@@ -1,14 +1,15 @@
 import { useEffect, useEffectEvent, useLayoutEffect, type RefObject } from 'react'
-import { balanceMaterials, fitMaterials, type MaterialGroup } from '../material-layout'
+import { fitMaterials, type MaterialSection } from '../material-layout'
 
 // 面板内容宽到不了这么多时依次收紧、改成一栏；样式按 data-size 走
 const SLIM_WIDTH = 868
 const NARROW_WIDTH = 596
-// 右边那一栏至少留这么宽
-const DETAIL_MIN = 420
 const PORTRAIT_HEIGHT = 312
 const LANDSCAPE_WIDTH = 480
 const BLOCK_GAP = 16
+// 左边没有视频可以对齐时，素材先按一行大图的高来排
+const FREE_HEIGHT = 204
+const LEAST_HEIGHT = 108
 
 const sizeOf = (width: number) =>
   width <= NARROW_WIDTH ? 'narrow' : width <= SLIM_WIDTH ? 'slim' : 'wide'
@@ -16,12 +17,18 @@ const sizeOf = (width: number) =>
 const part = (root: HTMLElement, name: string) =>
   root.querySelector<HTMLElement>(`[data-part="${name}"]`)
 
-const groupOf = (element: HTMLElement): MaterialGroup => ({
-  joined: element.dataset['joined'] !== undefined,
-  labelWidth: element.querySelector<HTMLElement>('[data-part="label"]')?.offsetWidth ?? 0,
-  ratios: [...element.querySelectorAll<HTMLElement>('[data-ratio]')].map((tile) =>
-    Number(tile.dataset['ratio']),
-  ),
+const partsOf = (root: HTMLElement, name: string) => [
+  ...root.querySelectorAll<HTMLElement>(`[data-part="${name}"]`),
+]
+
+const sectionOf = (element: HTMLElement): MaterialSection => ({
+  groups: partsOf(element, 'group').map((group) => ({
+    labelWidth: part(group, 'label')?.offsetWidth ?? 0,
+    ratios: [...group.querySelectorAll<HTMLElement>('[data-ratio]')].map((tile) =>
+      Number(tile.dataset['ratio']),
+    ),
+  })),
+  headingWidth: part(element, 'heading')?.offsetWidth ?? 0,
 })
 
 const arrange = (section: HTMLElement, videoRatio: number | null) => {
@@ -31,78 +38,44 @@ const arrange = (section: HTMLElement, videoRatio: number | null) => {
   const width = body.clientWidth
   const size = sizeOf(width)
   section.dataset['size'] = size
-  const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0
-  const elements = [...materials.querySelectorAll<HTMLElement>('[data-part="group"]')]
-  const groups = elements.map(groupOf)
-  // 各组的宽取整后会多出不到 1px，先从可用宽里扣掉
-  const slack = 2 * groups.length + 2
-  const besideHeight = () =>
-    (part(body, 'brief')?.offsetHeight ?? 0) + (part(body, 'steps')?.offsetHeight ?? 0) + BLOCK_GAP
-  const setMediaWidth = (value: number) =>
-    body.style.setProperty('--media-width', `${Math.ceil(value)}px`)
-
-  const layoutOf = () => {
-    if (videoRatio === null) {
-      const room =
-        size === 'narrow'
-          ? width
-          : size === 'slim'
-            ? width / 2
-            : Math.min(width * 0.66, width - gap - DETAIL_MIN)
-      if (size === 'narrow') {
-        return fitMaterials(groups, room - slack, {
-          enough: 112,
-          heights: [240, 320, 440],
-          max: 140,
-        })
-      }
-      // 先按素材能占的最宽摆好，再量右边：右边最窄时的高才是要对齐的高
-      setMediaWidth(room)
-      const layout = balanceMaterials(groups, room - slack, {
-        beside: besideHeight(),
-        max: size === 'slim' ? 140 : 160,
-        min: 84,
-      })
-      setMediaWidth(layout.width + slack)
-      return layout
-    }
-    const portrait = videoRatio < 1
-    const videoWidth = Math.min(
-      portrait ? PORTRAIT_HEIGHT * videoRatio : LANDSCAPE_WIDTH,
-      size === 'narrow' ? width : width * 0.48,
+  const beside = videoRatio !== null && size !== 'narrow'
+  let room = width
+  if (videoRatio !== null) {
+    const video = Math.min(
+      videoRatio < 1 ? PORTRAIT_HEIGHT * videoRatio : LANDSCAPE_WIDTH,
+      beside ? width * 0.48 : width,
     )
-    setMediaWidth(videoWidth)
-    const spare = (part(body, 'video')?.offsetHeight ?? 0) - besideHeight()
-    // 横版视频矮，两栏又窄时素材放在它下面
-    if (size === 'slim' && !portrait) {
-      return fitMaterials(groups, videoWidth - slack, {
-        enough: 76,
-        heights: [108, 200, 300],
-        max: 110,
-      })
-    }
-    const base = Math.max(spare - BLOCK_GAP, 108)
-    return fitMaterials(groups, (size === 'narrow' ? width : width - videoWidth - gap) - slack, {
-      enough: 100,
-      heights: [0, 24, 48, 72, 96, 128, 160].map((more) => base + more),
-      max: 176,
-    })
+    body.style.setProperty('--media-width', `${Math.ceil(video)}px`)
+    if (beside) room = width - video - (Number.parseFloat(getComputedStyle(body).columnGap) || 0)
   }
+  const heightOf = (name: string) => part(body, name)?.offsetHeight ?? 0
+  const height = beside
+    ? Math.max(
+        LEAST_HEIGHT,
+        heightOf('video') - heightOf('brief') - heightOf('steps') - 2 * BLOCK_GAP,
+      )
+    : FREE_HEIGHT
 
-  const layout = layoutOf()
+  const elements = partsOf(materials, 'section')
+  // 各组、各块的宽取整后会多出不到 2px，先从可用宽里扣掉
+  const slack = 2 * partsOf(materials, 'group').length + elements.length + 1
+  const layout = fitMaterials(elements.map(sectionOf), room - slack, height)
   materials.style.setProperty('--tile', `${layout.tile}px`)
   elements.forEach((element, index) => {
-    const placed = layout.groups[index]
+    const placed = layout.sections[index]
     if (placed === undefined) return
-    element.toggleAttribute('data-beside', placed.beside)
-    const tiles = part(element, 'tiles')
-    if (tiles !== null) tiles.style.width = `${Math.ceil(placed.width) + 1}px`
+    const tiles = partsOf(element, 'tiles')
+    // 块的宽写死，里面的换行才和算出来的一致
+    element.style.width = `${Math.ceil(placed.width) + 2 * tiles.length}px`
+    tiles.forEach((each, order) => {
+      each.style.width = `${Math.ceil(placed.groups[order] ?? 0) + 1}px`
+    })
   })
 }
 
 /**
- * 展开面板的排布：素材每一格等高、按原比例、不裁切，格子的高按两栏的高度算出来，一次摆开不用滚动。
- * `videoRatio` 是左边交付视频的宽高比，还没有交付视频时为 null、左边放素材。面板每次重画、宽度变了时重排。
+ * 展开面板的排布：素材每一格等高、按原比例、不裁切，先排到和左边的视频一样高，放不下就往下排，一次摆开不用滚动。
+ * `videoRatio` 是左边交付视频（或上传入口）的宽高比，左边没有内容时为 null。面板每次重画、宽度变了时重排。
  */
 export function usePanelLayout(
   sectionRef: RefObject<HTMLElement | null>,

@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { MaterialGroup } from '@/features/tasks/components/material-group'
+import {
+  MaterialGroup,
+  MaterialSection,
+  StyleSections,
+} from '@/features/tasks/components/material-group'
 import { MaterialTile } from '@/features/tasks/components/material-tile'
 import { OverlayButton, REVEAL } from '@/features/tasks/components/overlay-button'
 import { PlayMark } from '@/features/tasks/components/play-mark'
@@ -25,36 +29,38 @@ type PanelMaterialsProps = {
   viewer: PanelViewer
 }
 
-/** 面板里的素材：每款一组产品图，接着是参考视频，等高、按原比例摆开。 */
+/** 面板里的素材：一款一块，款号在上、各颜色的图并排在下；接着是参考视频。等高、按原比例摆开。 */
 export function PanelMaterials({ products, ratios, references, viewer }: PanelMaterialsProps) {
   const { canOpenLinks } = useCardRuntime()
   const sources = references.map(({ source_url, url }) => source_url ?? url)
   return (
     <div className="task-panel-materials flex flex-col gap-2">
       <div className="task-materials" data-part="materials">
-        {products.map((product, position) => (
-          <ProductGroup
-            joined={position > 0 && products[position - 1]?.style_no === product.style_no}
-            // 同一款可以按不同颜色下两次，款号不唯一
-            key={`${product.style_no}:${product.color}`}
-            label={`第 ${position + 1} 款商品的产品图`}
-            product={product}
-            ratios={ratios}
-            viewer={viewer}
-          />
-        ))}
+        <StyleSections products={products} styleNoOf={({ style_no }) => style_no}>
+          {(product, position) => (
+            <ProductGroup
+              key={product.color}
+              label={`第 ${position + 1} 款商品的产品图`}
+              product={product}
+              ratios={ratios}
+              viewer={viewer}
+            />
+          )}
+        </StyleSections>
         {references.length === 0 ? null : (
-          <MaterialGroup name="参考视频">
-            {references.map((reference, index) => (
-              <ReferenceTile
-                key={reference.url}
-                name={`参考视频 ${index + 1}`}
-                ratios={ratios}
-                reference={reference}
-                viewer={viewer}
-              />
-            ))}
-          </MaterialGroup>
+          <MaterialSection name="参考视频">
+            <MaterialGroup label="参考视频">
+              {references.map((reference, index) => (
+                <ReferenceTile
+                  key={reference.url}
+                  name={`参考视频 ${index + 1}`}
+                  ratios={ratios}
+                  reference={reference}
+                  viewer={viewer}
+                />
+              ))}
+            </MaterialGroup>
+          </MaterialSection>
         )}
       </div>
       {/* 宿主不能替卡片打开链接时，写出地址供复制 */}
@@ -72,7 +78,6 @@ export function PanelMaterials({ products, ratios, references, viewer }: PanelMa
 }
 
 function ProductGroup({
-  joined,
   label,
   product,
   ratios,
@@ -80,14 +85,14 @@ function ProductGroup({
 }: {
   product: Product
   label: string
-  joined: boolean
   ratios: MediaRatios
   viewer: PanelViewer
 }) {
-  const { color, image_urls: urls, style_no: styleNo } = product
+  const { image_urls: urls, style_no: styleNo } = product
+  const color = product.color === '' ? '未选颜色' : product.color
   const images = urls.map((url, index) => ({ name: `${styleNo} 的产品图 ${index + 1}`, url }))
   return (
-    <MaterialGroup joined={joined} name={styleNo} note={color === '' ? '未选颜色' : color}>
+    <MaterialGroup label={`${styleNo} ${color}`} note={color}>
       {urls.map((url, index) => {
         const src = imageThumbnailUrl(url, 'resize,h_400/format,webp')
         return (

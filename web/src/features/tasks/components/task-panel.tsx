@@ -4,7 +4,7 @@ import { hasPermission, PERMISSION, useUser } from '@/shared/auth'
 import { useTaskPublications } from '@/shared/publications'
 import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
-import { useMediaRatios } from '../media-ratios'
+import { PORTRAIT_RATIO, useMediaRatios } from '../media-ratios'
 import { canEditMaterials, panelActionsOf, taskActionsOf } from '../task-actions'
 import type { TaskCreationStarter } from '../task-creation'
 import { taskStepsOf } from '../task-steps'
@@ -43,8 +43,8 @@ type TaskPanelProps = {
 }
 
 /**
- * 列表里展开的需求单面板。还没有交付时左边是素材（各款产品图与参考视频），右边是需求描述和时间轴；有了交付视频后
- * 左边换成视频，素材移到描述下面。底部栏是入口与动作。窄时叠成一栏。制作人可以在这里整理素材、上传交付视频。
+ * 列表里展开的需求单面板。左边是交付视频，制作人还没交付时是上传入口；右边从上到下固定是需求描述、各款产品图、
+ * 参考视频、时间轴。左边没有内容时右边占满。底部栏是入口与动作。窄时叠成一栏。制作人可以在这里整理素材、上传交付视频。
  */
 export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }: TaskPanelProps) {
   const user = useUser().data
@@ -78,7 +78,10 @@ export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }
   const ratios = useMediaRatios()
   const stage = useDeliveryStage(task, delivery?.upload ?? null, ratios)
   const sectionRef = useRef<HTMLElement>(null)
-  usePanelLayout(sectionRef, stage.ratio)
+  const canUploadFirst = editable && stage.current === null
+  // 上传入口按竖版视频留位置，传上来后两边都不用挪
+  const videoRatio = stage.ratio ?? (canUploadFirst ? PORTRAIT_RATIO : null)
+  usePanelLayout(sectionRef, videoRatio)
 
   const receive = (files: readonly File[], group: DropGroup | null) => {
     if (materials.editing === null) return
@@ -119,10 +122,16 @@ export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }
       <div
         className="task-panel-body"
         data-part="body"
-        data-video={stage.ratio === null ? undefined : stage.ratio < 1 ? 'portrait' : 'landscape'}
+        data-video={videoRatio === null ? undefined : videoRatio < 1 ? 'portrait' : 'landscape'}
       >
-        <TaskDeliveryStage ratios={ratios} stage={stage} taskId={task.id} uploads={uploads} />
-        <TaskBrief compact={stage.current !== null} publication={record} task={task} />
+        <TaskDeliveryStage
+          onChoose={canUploadFirst ? chooseDelivery : null}
+          ratios={ratios}
+          stage={stage}
+          taskId={task.id}
+          uploads={uploads}
+        />
+        <TaskBrief compact={videoRatio !== null} publication={record} task={task} />
         <TaskMaterialsSection
           canRetry={
             canWrite &&
@@ -130,7 +139,6 @@ export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }
             (task.creator.id === userId || task.producer?.id === userId)
           }
           materials={materials}
-          onChooseDelivery={editable && stage.current === null ? chooseDelivery : null}
           onFiles={receive}
           ratios={ratios}
           task={task}

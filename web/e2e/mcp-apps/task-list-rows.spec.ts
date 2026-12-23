@@ -124,9 +124,7 @@ test('处理记录在展开里原位列出，从旧到新，提修改意见的�
   )
 })
 
-test('未交付的单展开：没有交付视频，左边是产品图与参考视频，进度标出所在的一步', async ({
-  page,
-}) => {
+test('未交付的单展开：没有交付视频，列出产品图与参考视频，进度标出所在的一步', async ({ page }) => {
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
   for (const [row, step] of [
     [SUBMITTED, '认领'],
