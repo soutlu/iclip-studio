@@ -86,14 +86,15 @@ from iclip.domains.tasks.public import (
 
 _NAME: Final = "video-tasks"
 _TITLE: Final = "视频需求单"
-_DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。用于视频提需、商品款号及颜色查询、需求草稿管理、正式提交、制作进度查询、制作人交付视频、交付视频查看、验收通过及反馈修改意见。"
+_DESCRIPTION: Final = "AI 设计中心视频制作部提供的商品视频需求单服务。下单人用它查询款号与颜色、起草和提交需求、查看进度与交付视频、验收或提修改意见；制作人用它查看认领的需求单并交付视频。"
 _INSTRUCTIONS: Final = """1. 本服务用于向视频制作部提交和管理商品视频需求单，支持 AI 视频和实拍视频需求；制作人也可用它查看认领的需求单并交付做好的视频。不直接生成视频，也不处理飞书待办。
 2. 颜色存在歧义时向用户确认，只有用户明确表示不限颜色时才能填写「不限颜色」。
 3. 收齐商品款号与颜色、业务线、交付类型、期望交付日和需求描述后创建草稿。缺失信息一次性询问。多款商品合拍使用同一张草稿，独立制作的视频分别创建草稿。
 4. 用户核对草稿并明确确认后才能正式提交。撤回或删除需求单须有用户明确的意图，已开始制作的不能撤回或删除。创建或提交结果不明时先查询，不重复操作。
 5. 验收和反馈修改意见须针对用户实际查看并确认的交付版本。版本更新时重新展示并等待确认。
-6. 交付视频须由用户明确要求，且需求单编号与视频文件都已确定。批量交付时先列出每个视频对应的需求单编号，用户核对后逐张上传并交付，某一张失败不影响其余，最后汇总结果。认领需求单与撤回交付在网页上操作。
-7. 默认简要说明操作结果、需求单编号、商品款号、当前状态及待确认事项。用户主动要求时再展示完整详情。"""
+6. 交付视频须由用户明确要求，且需求单编号与视频文件都已确定。批量交付时先列出每个视频对应的需求单编号，用户核对后逐张上传并交付，某一张失败不影响其余，最后汇总结果。
+7. 认领和放弃认领需求单、撤回交付、上传产品图在网页上操作。
+8. 默认简要说明操作结果、需求单编号、商品款号、当前状态及待确认事项。用户主动要求时再展示完整详情。"""
 
 # 出卡工具只给模型调用，卡片刷新走对应的视图工具；Agent 与卡片共用的工具两边都可调用。
 _CARD_VISIBILITY: Final = ("model",)
@@ -103,6 +104,9 @@ _MODEL_ONLY: Final[dict[str, Any]] = {"ui": {"visibility": ["model"]}}
 _READ_ONLY: Final = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 _DESTRUCTIVE: Final = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
+_DELIVER: Final = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
 _OPEN_UPLOAD: Final = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, open_world_hint=False
@@ -146,7 +150,7 @@ def build_mcp_server(
     async def create_video_task_drafts(
         drafts: DraftsParam,
     ) -> Annotated[CallToolResult, DraftsCreated]:
-        """为当前账号起草视频需求单，用于新建视频需求、发起视频提需，支持批量创建 1～20 张草稿。先收齐必填信息，缺失时一次性询问。整批校验通过才创建，按传入顺序返回草稿编号、状态及商品信息。创建后尚未正式提交，结果不明时先查询草稿，不重复创建。"""
+        """为当前账号起草视频需求单，用于新建视频需求、发起视频提需，支持批量创建 1～20 张草稿。先收齐必填信息，缺失时一次性询问。整批校验通过才创建，按传入顺序返回草稿编号、状态及商品信息。创建后尚未正式提交，结果不明时先用 get_video_task_drafts 查询草稿，不重复创建。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -206,7 +210,7 @@ def build_mcp_server(
         cursor: Cursor = None,
         limit: ListLimit = DEFAULT_LIMIT,
     ) -> Annotated[CallToolResult, TaskList]:
-        """查询当前账号提交的或认领制作的视频需求单、制作进度、交付状态及待验收任务。默认查询提交的需求单，查询认领制作的需求单时 role 传 producer。返回需求单编号、标题、全部商品款号、下单人、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态（status）、款号/CT/人名/编号（query）筛选和分页查询；交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
+        """查询当前账号提交的或认领制作的视频需求单、制作进度、交付状态及待验收任务。默认查询提交的需求单，查询认领制作的需求单时 role 传 producer。返回需求单编号、标题、全部商品款号、下单人、制作人、交付类型、期望交付日、当前进度及待验收版本号。支持按主状态（status）、款号/CT/人名/编号（query）筛选和分页查询；交付类型及细分状态没有对应的筛选参数，需在返回结果中查找，未找到且有下一页时继续翻页。不含草稿，查看草稿使用 get_video_task_drafts。查看单张需求详情、交付视频或历史版本时，使用 get_video_task。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -229,7 +233,7 @@ def build_mcp_server(
         annotations=_READ_ONLY,
     )
     async def get_video_task(number: TaskNumber) -> Annotated[CallToolResult, TaskDetail]:
-        """按编号查看当前账号提交的或认领制作的视频需求单详情，包括商品信息、下单人、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付可能包含上传的视频、外部交付链接或两者兼有。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
+        """按编号查看当前账号提交的或认领制作的视频需求单详情，包括商品信息、下单人、制作人、需求描述、参考链接、历次交付视频、交付链接、验收结果及修改意见。各版交付为上传的视频，较早的版本可能带外部交付链接。顶层 version 仅表示当前待验收版本，其他状态为空，历史交付记录见 deliveries。查看未提交草稿请使用 get_video_task_drafts。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:read")
@@ -309,7 +313,7 @@ def build_mcp_server(
     async def withdraw_video_tasks(
         numbers: WithdrawNumbers,
     ) -> Annotated[CallToolResult, TasksWithdrawn]:
-        """将当前账号已提交、尚未开始制作的视频需求单撤回为草稿，支持批量撤回 1～20 张，用于提交后需要修改内容。撤回后编号不变，已认领的制作人会被清空，修改后须重新提交。仅在用户明确要求撤回且目标需求单已确定时调用。已开始制作的需求单不能撤回，任何一张不能撤回时整批不撤回。用户要删除时直接使用 delete_video_tasks，不需要先撤回。"""
+        """将当前账号提交的、尚未开始制作（待认领或已认领）的视频需求单撤回为草稿，支持批量撤回 1～20 张，用于提交后需要修改内容。撤回后编号不变，已认领的制作人会被清空，修改后须重新提交。仅在用户明确要求撤回且目标需求单已确定时调用。已开始制作的需求单不能撤回，任何一张不能撤回时整批不撤回。用户要删除时直接使用 delete_video_tasks，不需要先撤回。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -323,7 +327,7 @@ def build_mcp_server(
     async def delete_video_tasks(
         numbers: DeleteNumbers,
     ) -> Annotated[CallToolResult, TasksDeleted]:
-        """删除当前账号的视频需求单，包括草稿和已提交但尚未开始制作的需求单，支持批量删除 1～20 张。仅在用户明确要求删除且目标需求单已确定时调用，删除后无法恢复。已开始制作的需求单不能删除，任何一张不能删除时整批不删除。"""
+        """删除当前账号创建的视频需求单，包括草稿和尚未开始制作（待认领或已认领）的需求单，支持批量删除 1～20 张。仅在用户明确要求删除且目标需求单已确定时调用，删除后无法恢复。已开始制作的需求单不能删除，任何一张不能删除时整批不删除。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -337,7 +341,7 @@ def build_mcp_server(
     async def submit_video_task_drafts(
         numbers: SubmitNumbers,
     ) -> Annotated[CallToolResult, TasksSubmitted]:
-        """将用户已核对并明确确认的视频需求单草稿正式提交给视频制作部，支持批量提交 1～20 张。提交后进入待认领状态，不能直接修改，开始制作前可用 withdraw_video_tasks 撤回为草稿。任何一张校验失败时整批不提交。调用超时或结果不明时，先按原编号查询实际状态，不直接重新提交。"""
+        """将用户已核对并明确确认的视频需求单草稿正式提交给视频制作部，支持批量提交 1～20 张。提交后进入待认领状态，不能直接修改，开始制作前可用 withdraw_video_tasks 撤回为草稿。任何一张校验失败时整批不提交。调用超时或结果不明时，先用 get_video_task_drafts 按原编号查询实际状态，不直接重新提交。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -350,7 +354,7 @@ def build_mcp_server(
     async def accept_video_task(
         number: TaskNumber, expected_version: ExpectedVersion
     ) -> Annotated[CallToolResult, DeliveryAccepted]:
-        """验收通过视频需求单的指定交付版本。仅在用户已查看对应交付内容并明确确认验收通过后调用，验收后不可撤销。交付版本已更新时重新展示并等待确认，不自动验收新版。"""
+        """下单人验收通过视频需求单的指定交付版本。仅在用户已查看对应交付内容并明确确认验收通过后调用，验收后不可撤销。交付版本已更新时重新展示并等待确认，不自动验收新版。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -364,7 +368,7 @@ def build_mcp_server(
     async def request_video_task_changes(
         number: TaskNumber, expected_version: ExpectedVersion, feedback: Feedback
     ) -> Annotated[CallToolResult, ChangesRequested]:
-        """对待验收的视频需求单提出修改意见，将交付视频退回制作人修改并重新交付。仅在用户已查看对应版本并确认具体修改意见后调用。修改未提交的需求草稿请使用 update_video_task_draft。"""
+        """下单人对待验收的视频需求单提出修改意见，将交付视频退回制作人修改并重新交付。仅在用户已查看对应版本并确认具体修改意见后调用。修改未提交的需求草稿请使用 update_video_task_draft。"""
 
         async def run() -> CallToolResult:
             principal = await caller("tasks:write")
@@ -393,7 +397,7 @@ def build_mcp_server(
 
         return await answer(run())
 
-    @server.tool(title="交付视频需求单的视频", meta=_MODEL_ONLY, annotations=_DESTRUCTIVE)
+    @server.tool(title="交付视频需求单的视频", meta=_MODEL_ONLY, annotations=_DELIVER)
     async def deliver_video_task(
         number: TaskNumber, upload_id: UploadId
     ) -> Annotated[CallToolResult, TaskDelivered]:

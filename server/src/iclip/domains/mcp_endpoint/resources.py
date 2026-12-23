@@ -38,7 +38,7 @@ _CARDS: Final = (
         TASK_LIST_CARD,
         "task-list.html",
         "需求查询卡",
-        "展示当前账号已提交的需求单列表及制作进度，可按状态筛选与翻页。",
+        "展示当前账号提交的或认领制作的需求单列表及制作进度，可搜索、按状态筛选与翻页。",
     ),
     _Card(
         TASK_REVIEW_CARD,
