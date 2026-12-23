@@ -59,12 +59,25 @@ CITED_VIEW04 = "参考@{view04.image}，"
 VIEW04_USE = '<use output="view04.image" image={view04-v1}/>'
 
 SHOE_SLOT = '    <text:Set name="product" text={video01Shoe}/>\n'
+INSOLE_PHOTO = (
+    '  <media:Image id="insolePhoto" src="https://preview.invalid/uploads/insolePhoto.jpg"/>\n'
+)
+SPARE_CITED_IMAGE = """  <gpt:Image id="spare" prompt={scenePrompt} aspect-ratio="16:9" resolution="2k"/>
+  <text:Value id="spareText">街角参考 @{spare.image}。</text:Value>
+"""
+VIEWS = ("view01", "view02", "view03", "view04", "view05", "view06")
 SPARE_PROMPT = """  <text:Value id="spareFraming">全身入画，平视。</text:Value>
   <text:Render id="sparePrompt" template={kit.picture-v1}>
     <text:Set name="capture" text={capture}/>
     <text:Set name="framing" text={spareFraming}/>
   </text:Render>
 """
+
+
+def _without_views(project: str) -> str:
+    for view in VIEWS:
+        project = changed(project, f" view={{{view}.image}}>参考@{{{view}.image}}，", ">")
+    return project
 
 
 class FakeNodeImages:
@@ -292,6 +305,16 @@ async def test_addresses_that_do_not_open_are_reported_at_their_nodes_without_ec
             id="cross-group-mid-sentence",
         ),
         pytest.param(changed(FILM, SHOE_SLOT, ""), RUN, id="text-in-no-prompt"),
+        pytest.param(
+            changed(
+                FILM,
+                '  <media:Image id="shoeSolePhoto"',
+                f'{INSOLE_PHOTO}  <media:Image id="shoeSolePhoto"',
+            ),
+            RUN,
+            id="photo-cited-nowhere",
+        ),
+        pytest.param(_without_views(FILM), None, id="views-on-no-shot"),
     ),
 )
 def test_the_page_opens_states_that_only_the_handoff_check_rejects(
@@ -347,6 +370,9 @@ async def test_a_cited_photo_used_as_a_view_needs_no_chosen_image(
         '  <media:Image id="userView" src="https://preview.invalid/uploads/userView.jpg"/>\n'
         '  <media:Image id="shoeSolePhoto"',
     )
+    before, _, rest = project.partition('  <text:Value id="view04Subject">')
+    _, _, after = rest.partition('  <gpt:Image id="view04"')
+    project = before + after.partition("\n")[2]
 
     res = await (await _ws(files, project=project, run=RUN_NO_VIEW04)).check_film(ctx)
 
@@ -429,9 +455,24 @@ async def test_markup_outside_the_video_texts_is_not_reported(
             "不需要就连同只给它用的文字一起删掉",
             id="prompt-of-no-node",
         ),
+        pytest.param(
+            '  <media:Image id="shoeSolePhoto"',
+            f'{INSOLE_PHOTO}  <media:Image id="shoeSolePhoto"',
+            '<media:Image id="insolePhoto"',
+            "照片 insolePhoto 没有被任何文字引用；需要就在用到它的文字里写 @{insolePhoto}，"
+            "不需要或用户已在制作页去掉就删掉这个节点",
+            id="photo-cited-nowhere",
+        ),
+        pytest.param(
+            '  <text:Value id="video02ModelA">',
+            f'{SPARE_CITED_IMAGE}  <text:Value id="video02ModelA">',
+            '<text:Value id="spareText"',
+            "spareText 没有被任何提示词用到；需要就填进对应的槽，不需要就删掉",
+            id="image-cited-only-by-unused-text",
+        ),
     ),
 )
-async def test_text_that_reaches_no_generation_node_is_reported_once_at_its_node(
+async def test_a_node_nothing_uses_is_reported_once_at_its_line(
     files: FakeFileStore, ctx: RunContext[object], old: str, new: str, anchor: str, message: str
 ) -> None:
     project = changed(FILM, old, new)
@@ -440,6 +481,23 @@ async def test_text_that_reaches_no_generation_node_is_reported_once_at_its_node
 
     _, *listed = _text(res).splitlines()
     assert listed == [f"film.icml 第 {line_of(project, anchor)} 行：{message}"]
+
+
+async def test_views_on_no_shot_are_all_reported_even_when_one_is_cited_by_the_others(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    project = _without_views(FILM)
+
+    res = await (await _ws(files, project=project, run=None)).check_film(ctx)
+
+    _, *listed = _text(res).splitlines()
+    assert "@{view01.image}" in project
+    assert listed == [
+        f"film.icml 第 {line_of(project, f'<gpt:Image id="{view}"')} 行：{view} 没有用进任何视频；"
+        f"是机位图就在对应镜头写 view={{{view}.image}}，是设定图就在用到它的文字里写 @{{{view}.image}}，"
+        "不需要就连同只给它用的提示词和文字一起删掉"
+        for view in VIEWS
+    ]
 
 
 def test_the_generate_tool_is_offered_only_when_its_model_is_connected(

@@ -8,8 +8,11 @@ from typing import Final
 
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
 from iclip_video.iclip_studio.film.markup import Node
+from iclip_video.iclip_studio.film.packages import MEDIA_PACKAGE
 from iclip_video.iclip_studio.film.prompts import (
     LINE_REFERENCE,
+    cited_names,
+    image_reference,
     video_shots,
     view_cite,
     written_texts,
@@ -71,7 +74,7 @@ def handoff_problems(film: Film, project_source: str) -> list[str]:
         return [_at(FILM_PATH, project.root.line, "工程里还没有视频节点，至少写一个")]
     return [
         *_view_problems(film),
-        *_unused_problems(film),
+        *_unused_problems(film, videos),
         *_markup_problems(film, project_source, videos),
         *_pace_problems(film, videos),
         *_split_sentence_problems(film, videos),
@@ -113,15 +116,34 @@ def _view_problems(film: Film) -> list[str]:
     return problems
 
 
-def _unused_problems(film: Film) -> list[str]:
-    # 没人引用的图片不报：用户在制作页删掉引用后，图片节点会留在文件里
+def _unused_problems(film: Film, videos: list[Node]) -> list[str]:
     project = film.project
+    nodes = list(project.root.walk())
     used = {
         reference.partition(".")[0]
-        for node in project.root.walk()
+        for node in nodes
         for attr in node.attrs
         if (reference := node.reference(attr)) is not None
     }
+    cites = {
+        node: cited_names(node.text)
+        for node in nodes
+        if project.is_a(node, "Value") or project.is_a(node, "Shot")
+    }
+    cited = {name for names in cites.values() for name in names}
+    pictures = film.image_nodes()
+    filmed = {text for video in videos for text in written_texts(project, video)}
+    drawn = {text for picture in pictures for text in written_texts(project, picture)}
+    # 只写给生图节点的引用，要那张图自己用上了才算数；引用只能指向前面的节点，倒着走一遍就够
+    used |= {
+        name
+        for text, names in cites.items()
+        if text in filmed or text not in drawn
+        for name in names
+    }
+    for picture in reversed(pictures):
+        if picture.attrs["id"] in used:
+            used |= {name for text in written_texts(project, picture) for name in cites[text]}
     problems: list[str] = []
     for name, node in project.nodes.items():
         if name in used or name == MUSIC_VALUE:
@@ -132,6 +154,18 @@ def _unused_problems(film: Film) -> list[str]:
             message = (
                 f"{name} 没有被任何图片或视频用到；需要就写进对应节点的 prompt，"
                 "不需要就连同只给它用的文字一起删掉"
+            )
+        elif node in pictures:
+            reference = image_reference(project, name)
+            message = (
+                f"{name} 没有用进任何视频；是机位图就在对应镜头写 view={{{reference}}}，"
+                f"是设定图就在用到它的文字里写 @{{{reference}}}，"
+                "不需要就连同只给它用的提示词和文字一起删掉"
+            )
+        elif project.is_a(node, "Image", MEDIA_PACKAGE) and name not in cited:
+            message = (
+                f"照片 {name} 没有被任何文字引用；需要就在用到它的文字里写 @{{{name}}}，"
+                "不需要或用户已在制作页去掉就删掉这个节点"
             )
         else:
             continue
