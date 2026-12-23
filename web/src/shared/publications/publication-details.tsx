@@ -1,20 +1,16 @@
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { UserAvatar } from '@/shared/ui/user-avatar'
+import { PublicationData } from './publication-data'
 import {
-  ALL_METRICS,
   METRICS,
   NO_DATA,
   ROW_METRICS,
   compactCount,
-  compactText,
-  exactText,
   momentLabel,
   platformLabel,
 } from './publication-format'
-import { PublicationTrend } from './publication-trend-view'
-import type { MetricKey, Publication } from './publications.api'
-import { useTrendMetric } from './use-trend-metric'
+import type { Publication } from './publications.api'
 
 type PublicationPanelProps = {
   publication: Publication
@@ -58,9 +54,16 @@ export function PublicationPanel({ publication, note }: PublicationPanelProps) {
   return (
     <div aria-label="发布情况" className="min-w-0" role="group">
       {publication.status === 'published' ? (
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-6">
           {lead}
-          <PublicationData publication={publication} />
+          {publication.metrics === null ? (
+            <p className="flex items-center gap-1.5 text-body-sm text-on-surface-muted">
+              <Icon className="shrink-0" decorative name="chart" size="sm" />
+              {NO_DATA}
+            </p>
+          ) : (
+            <PublicationData publication={publication} />
+          )}
         </div>
       ) : (
         lead
@@ -69,18 +72,18 @@ export function PublicationPanel({ publication, note }: PublicationPanelProps) {
   )
 }
 
-/** 「在 TikTok 打开」文字链接；没有帖子地址时不显示。 */
+/** 「在 TikTok 打开」文字链接，窄屏上只留图标；没有帖子地址时不显示。 */
 export function PublicationLink({ publication }: { publication: Publication }) {
   if (publication.status !== 'published' || publication.externalUrl === null) return null
   return (
     <a
-      className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-xs text-body-sm text-on-surface underline decoration-hairline underline-offset-4 ui-focus hover:decoration-on-surface"
+      className="inline-flex h-(--control-height-md) shrink-0 ui-state items-center gap-1.5 rounded-sm px-2.5 text-body-sm text-on-surface-variant ui-focus"
       href={publication.externalUrl}
       rel="noreferrer"
       target="_blank"
     >
-      在 {platformLabel(publication)} 打开
-      <Icon className="shrink-0 text-on-surface-variant" decorative name="external" size="sm" />
+      <span className="max-sm:sr-only">在 {platformLabel(publication)} 打开</span>
+      <Icon className="shrink-0" decorative name="external" size="md" />
     </a>
   )
 }
@@ -164,89 +167,5 @@ export function PublicationDataLine({ publication }: { publication: Publication 
         </div>
       ))}
     </dl>
-  )
-}
-
-/** 八项数据一排四个，下面是选中那一项的趋势和更新时间；平台还没给数据时只写一句。能累加、有值的格子可以点，在趋势图里看。 */
-function PublicationData({ publication }: { publication: Publication }) {
-  const { charted, select, selected } = useTrendMetric(ALL_METRICS, publication.metrics?.values)
-  if (publication.metrics === null) {
-    return (
-      <p className="flex items-center gap-1.5 text-body-sm text-on-surface-muted">
-        <Icon className="shrink-0" decorative name="chart" size="sm" />
-        {NO_DATA}
-      </p>
-    )
-  }
-  const { capturedAt, values } = publication.metrics
-  return (
-    <>
-      <div aria-label="发布数据" className="-mx-2 grid grid-cols-4 gap-1" role="group">
-        {ALL_METRICS.map((key) => (
-          <MetricCell
-            key={key}
-            metric={key}
-            onSelect={charted.includes(key) ? () => select(key) : undefined}
-            selected={selected === key}
-            value={values[key]}
-          />
-        ))}
-      </div>
-      <div className="flex min-w-0 flex-col gap-3">
-        {selected === undefined ? null : (
-          <PublicationTrend
-            daily={publication.daily}
-            metric={selected}
-            title={`${METRICS[selected].label}趋势`}
-          />
-        )}
-        <p className="text-right text-label text-on-surface-muted tabular-nums">
-          更新于 {momentLabel(capturedAt)}
-        </p>
-      </div>
-    </>
-  )
-}
-
-/** 一项数据：名称和累计值，上万的数写成「1.2万」，悬停看全数，缺的写「暂无」；能在趋势图里看的可以点。 */
-function MetricCell({
-  metric,
-  onSelect,
-  selected,
-  value,
-}: {
-  metric: MetricKey
-  onSelect: (() => void) | undefined
-  selected: boolean
-  value: number | undefined
-}) {
-  const look = METRICS[metric]
-  const body = (
-    <>
-      <span className="text-label text-on-surface-muted">{look.label}</span>
-      <span
-        className="text-title font-semibold whitespace-nowrap text-on-surface tabular-nums"
-        title={value === undefined ? undefined : exactText(metric, value)}
-      >
-        {value === undefined ? (
-          <span className="text-body font-normal text-on-surface-muted">暂无</span>
-        ) : (
-          compactText(metric, value)
-        )}
-      </span>
-    </>
-  )
-  const cell = 'flex min-w-0 flex-col items-start gap-0.5 rounded-sm px-2 py-1.5 text-left'
-  if (onSelect === undefined) return <div className={cell}>{body}</div>
-  return (
-    <button
-      aria-pressed={selected}
-      className={cn(cell, 'ui-state cursor-pointer ui-focus', selected && 'bg-state-active')}
-      onClick={onSelect}
-      title={`查看${look.label}趋势`}
-      type="button"
-    >
-      {body}
-    </button>
   )
 }

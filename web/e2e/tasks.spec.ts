@@ -394,7 +394,7 @@ test('发布到 TikTok：治理者立即发布已验收的交付视频，行里�
   await expect(cellsOf(page, number)).toContainText('暂无数据')
 })
 
-test('发布数据：点指标换趋势图，图占满卡片宽度', async ({ page }) => {
+test('发布数据：点指标换趋势图，指着哪一天上方就读哪一天', async ({ page }) => {
   await page.goto('/')
   await login(page, 'tester')
   await page.getByRole('button', { name: '需求单', exact: true }).click()
@@ -406,7 +406,7 @@ test('发布数据：点指标换趋势图，图占满卡片宽度', async ({ pa
     'true',
   )
   await metrics.getByRole('button', { name: /^点赞/ }).click()
-  const chart = data.getByRole('img', { name: '每日新增点赞趋势' })
+  const chart = data.getByRole('img', { name: '累计点赞趋势' })
   // 弹窗带缩放动画打开，图不能按动画途中的宽度画
   await expect
     .poll(async () => {
@@ -417,8 +417,17 @@ test('发布数据：点指标换趋势图，图占满卡片宽度', async ({ pa
       return Math.abs((frame?.width ?? 0) - (drawn?.width ?? -99))
     })
     .toBeLessThanOrEqual(1)
-  await data.getByRole('radio', { name: '累计' }).click()
-  await expect(data.getByRole('img', { name: '累计点赞趋势' })).toBeVisible()
+  // 平时读最新一天；指着图开头的日期时换成第一天，移开又回来
+  const day = data.getByText(/^(\d+ 月 \d+ 日|\d+\/\d+ 至 \d+\/\d+)$/)
+  const latest = await day.innerText()
+  const frame = await chart.boundingBox()
+  if (frame === null) throw new Error('图没有画出来')
+  await page.mouse.move(frame.x + 12, frame.y + frame.height - 8)
+  await expect(day).not.toHaveText(latest)
+  await page.mouse.move(0, 0)
+  await expect(day).toHaveText(latest)
+  await data.getByRole('radio', { name: '每日新增' }).click()
+  await expect(data.getByRole('img', { name: '每日新增点赞趋势' })).toBeVisible()
 })
 
 test.describe('电脑在洛杉矶', () => {

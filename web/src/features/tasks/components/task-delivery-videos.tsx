@@ -126,7 +126,7 @@ export function PlayableDeliveryThumb({
         {natural ? (
           <>
             <DeliveryThumb className={className} natural url={video.url} />
-            <PlayMark className="size-6" />
+            <PlayMark className="size-5" />
           </>
         ) : (
           <>
