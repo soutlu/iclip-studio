@@ -3681,15 +3681,21 @@ export type McpCallbackUrlOut = {
  * McpCheckIn
  *
  * 试连一份还没保存的配置，什么都不存。给了 ``serverId`` 时，没给 ``url`` 就用那个已保存的服务的地址，
- * 没给 ``value`` 的请求头取它里面同名请求头的值，没给 ``authMode`` 就用它的；没给 ``serverId`` 时 ``url``
- * 与每个请求头的 ``value`` 都要给，``authMode`` 不给是 ``shared``。按用户登录（``per_user``）的配置不能这样
- * 试连：先保存，再用已保存的服务试连。
+ * 没给 ``value`` 的请求头取它里面同名请求头的值，没给 ``authMode``、``contextHeaders`` 就用它的；没给
+ * ``serverId`` 时 ``url`` 与每个请求头的 ``value`` 都要给，``authMode`` 不给是 ``shared``。按用户登录
+ * （``per_user``）的配置不能这样试连：先保存，再用已保存的服务试连。
  */
 export type McpCheckIn = {
   /**
    * Authmode
    */
   authMode?: 'shared' | 'per_user' | null
+  /**
+   * Contextheaders
+   */
+  contextHeaders?: {
+    [key: string]: string
+  } | null
   /**
    * Headers
    */
@@ -3968,12 +3974,21 @@ export type McpOAuthOut = {
  * ``authMode`` 为 ``per_user`` 时每个用户用自己的账户登录。``oauthScopes`` 是要请求的权限范围，不给是
  * 服务公布的全部；登录与保持连接用的几个（``openid``、``email``、``profile``、``offline_access``）服务
  * 公布了就总会请求。
+ *
+ * ``contextHeaders`` 是值由系统填的请求头，从来源到请求头名称：``conversation_id`` 是对话 ID，
+ * ``idempotency_key`` 是每个请求一个的幂等键。名称不能与 ``headers`` 里的重复。
  */
 export type McpServerCreateIn = {
   /**
    * Authmode
    */
   authMode?: 'shared' | 'per_user'
+  /**
+   * Contextheaders
+   */
+  contextHeaders?: {
+    [key: string]: string
+  }
   /**
    * Description
    */
@@ -4021,6 +4036,12 @@ export type McpServerOut = {
    * Authmode
    */
   authMode: 'shared' | 'per_user'
+  /**
+   * Contextheaders
+   */
+  contextHeaders: {
+    [key: string]: string
+  }
   /**
    * Createdat
    */
@@ -4085,7 +4106,7 @@ export type McpServerOut = {
  * McpServerUpdateIn
  *
  * 不给或给 ``null`` 的项不动，``url`` 不给就沿用原来的地址。给了 ``headers`` 就整份替换请求头，其中
- * 没给 ``value`` 的沿用同名请求头原来的值。
+ * 没给 ``value`` 的沿用同名请求头原来的值；给了 ``contextHeaders`` 也是整份替换。
  *
  * ``oauthScopes`` 给了就整份替换要请求的权限范围；``oauthClient`` 给了就换掉管理员填的客户端。改地址、关掉
  * ``per_user`` 会断开全部连接；缩小权限范围会作废拿到了更多权限的连接；换了客户端 ID 会作废令牌发给旧客户端
@@ -4101,6 +4122,12 @@ export type McpServerUpdateIn = {
    * Confirmreconnect
    */
   confirmReconnect?: boolean
+  /**
+   * Contextheaders
+   */
+  contextHeaders?: {
+    [key: string]: string
+  } | null
   /**
    * Description
    */

@@ -66,6 +66,7 @@ const server = (
 ): MockServer => ({
   ...fields,
   authMode: 'shared',
+  contextHeaders: {},
   createdAt: ago(60 * 24 * 20),
   createdBy: ADMIN,
   enabled: true,
@@ -366,6 +367,7 @@ export const mcpServerHandlers = (
           null,
         ),
         authMode: body.authMode ?? 'shared',
+        contextHeaders: body.contextHeaders ?? {},
         createdAt: new Date().toISOString(),
         enabled: body.enabled ?? true,
         timeoutSeconds: body.timeoutSeconds ?? 30,
@@ -463,6 +465,7 @@ export const mcpServerHandlers = (
       item.transport = body.transport ?? item.transport
       item.timeoutSeconds = body.timeoutSeconds ?? item.timeoutSeconds
       item.enabled = body.enabled ?? item.enabled
+      item.contextHeaders = body.contextHeaders ?? item.contextHeaders
       if (connectionChanged) {
         item.lastCheck = null
         item.tools = null

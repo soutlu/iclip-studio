@@ -50,9 +50,11 @@ async def test_mcp_servers_permissions_crud_masking_and_checks(
     await register_and_login(client, username="root", email="root@example.com")
     await set_roles_in_db(migrated_pg, "root@example.com", ["root"])
 
-    created = await client.post("/mcp-servers", json=body(mcp))
+    context = {"conversation_id": "Conversation-Id", "idempotency_key": "Idempotency-Key"}
+    created = await client.post("/mcp-servers", json={**body(mcp), "contextHeaders": context})
     assert created.status_code == 201, created.text
     assert TOKEN not in created.text
+    assert created.json()["contextHeaders"] == context
     assert created.json()["headers"] == [{"name": "Authorization", "value": "••••" + TOKEN[-4:]}]
     assert created.json()["timeoutSeconds"] == 30
 
@@ -78,6 +80,9 @@ async def test_mcp_servers_permissions_crud_masking_and_checks(
 
     renamed = await client.patch("/mcp-servers/calc", json={"name": "小算盘"})
     assert renamed.json()["name"] == "小算盘"
+    assert renamed.json()["contextHeaders"] == context
+    cleared = await client.patch("/mcp-servers/calc", json={"contextHeaders": {}})
+    assert cleared.json()["contextHeaders"] == {}
     assert (await client.delete("/mcp-servers/calc")).status_code == 204
     missing = await client.get("/mcp-servers/calc")
     assert missing.status_code == 404 and set(missing.json()) == {"detail"}
