@@ -315,7 +315,7 @@ button.task-tile-face:hover::after {
 
 @container task-steps (width < 480px) {
   .task-step-clock {
-    display: none;
+    display: block;
   }
 }
 
@@ -328,6 +328,7 @@ button.task-tile-face:hover::after {
   height: 96px;
 }
 
-[data-size='narrow'] .task-step-name {
+/* 窄时提交人在描述旁写着，时间轴上不再写 */
+[data-size='narrow'] .task-step:first-child .task-step-name {
   display: none;
 }

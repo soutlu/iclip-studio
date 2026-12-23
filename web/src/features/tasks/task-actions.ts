@@ -139,23 +139,20 @@ export function taskActionsOf(
   }
 }
 
-// 放弃认领和复制为新单收在底部栏左侧的「⋯」菜单里，其余动作在底部栏右侧
-const MENU_ACTIONS: ReadonlySet<TaskAction> = new Set(['unclaim', 'duplicate'])
+// 放弃认领和复制为新单写在底部栏左侧，其余动作在底部栏右侧
+const LINK_ACTIONS: ReadonlySet<TaskAction> = new Set(['unclaim', 'duplicate'])
 
-/** 面板里的动作按位置分好：`menu` 进「⋯」菜单，`secondary` 与 `primary` 在底部栏右侧，规则同 `TaskActions`。 */
-export type TaskPanelActions = TaskActions & { menu: readonly TaskAction[] }
+/** 面板里的动作按位置分好：`links` 在底部栏左侧，`secondary` 与 `primary` 在右侧，规则同 `TaskActions`。 */
+export type TaskPanelActions = TaskActions & { links: readonly TaskAction[] }
 
-/** 把 `taskActionsOf` 的结果分到菜单和按钮；别无按钮时，复制为新单改放成按钮，菜单里不再重复。 */
-export function panelActionsOf(actions: TaskActions): TaskPanelActions {
-  const all = [...actions.secondary, ...actions.primary]
-  const secondary = actions.secondary.filter((action) => !MENU_ACTIONS.has(action))
-  const primary = actions.primary.filter((action) => !MENU_ACTIONS.has(action))
-  const alone = secondary.length === 0 && primary.length === 0 && all.includes('duplicate')
+/** 把 `taskActionsOf` 的结果分到底部栏的左右两侧。 */
+export function panelActionsOf({ blocked, primary, secondary }: TaskActions): TaskPanelActions {
+  const linked = (action: TaskAction) => LINK_ACTIONS.has(action)
   return {
-    blocked: actions.blocked,
-    menu: all.filter((action) => MENU_ACTIONS.has(action) && !(alone && action === 'duplicate')),
-    primary: alone ? ['duplicate'] : primary,
-    secondary,
+    blocked,
+    links: [...secondary, ...primary].filter(linked),
+    primary: primary.filter((action) => !linked(action)),
+    secondary: secondary.filter((action) => !linked(action)),
   }
 }
 

@@ -15,7 +15,7 @@ export const daysUntil = (date: string, today: string): number =>
 /** `2026-12-31` 写成 `12/31`。 */
 export const shortDate = (date: string): string => date.slice(5).replace('-', '/')
 
-/** `12/04 15:20`：交付时间线、处理记录、弹窗上下文行里的时刻，按本机时区。 */
+/** `12/04 15:20`：时间轴、各版交付、弹窗上下文行里的时刻，按本机时区。 */
 export const momentShortLabel = (iso: string): string => {
   const at = new Date(iso)
   return `${pad(at.getMonth() + 1)}/${pad(at.getDate())} ${formatLocalClock(at)}`

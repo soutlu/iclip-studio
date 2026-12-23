@@ -6,6 +6,7 @@ import {
   deliveryOf,
   expectStage,
   feedbackOf,
+  historyOf,
   openScope,
   panelOf,
   playButtonOf,
@@ -22,15 +23,6 @@ const DEMO_V1_URL = 'https://drive.example.com/deliveries/10004/v1'
 const UNPUBLISHED_NUMBER = '10009'
 // 演示数据里的 #10010：测试用户下单、周宁认领，还没开始制作
 const CLAIMED_NUMBER = '10010'
-
-/** 「处理记录」弹窗里完整的记录，逐条是时刻、人和动作，从旧到新；看完关掉。 */
-const expectRecords = async (page: Page, expected: RegExp[]) => {
-  await panelOf(page).getByRole('button', { name: '处理记录' }).click()
-  const dialog = page.getByRole('dialog', { name: '处理记录' })
-  await expect(dialog.getByRole('listitem')).toHaveText(expected)
-  await dialog.getByRole('button', { name: '关闭' }).click()
-  await expect(dialog).toBeHidden()
-}
 
 /** 走界面退出再登录另一个账号；桩数据在页面内存里，不整页刷新就还在。 */
 const switchAccount = async (page: Page, username: 'tester' | 'governor') => {
@@ -114,19 +106,17 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
     await expectStage(page, number, '已认领')
     await expect(stepsOf(page)).toContainText(/提交.*测试用户.*认领.*治理者/)
     await expect(panelOf(page).getByRole('button', { name: '上传交付视频' })).toBeVisible()
-    await expectRecords(page, [/测试用户提交需求/, /治理者认领需求/])
   })
 
   await test.step('放弃认领后回到待认领，再认领', async () => {
-    await panelOf(page).getByRole('button', { name: '更多操作' }).click()
-    await page.getByRole('menuitem', { name: '放弃认领' }).click()
+    await panelOf(page).getByRole('button', { name: '放弃认领' }).click()
     const confirm = page.getByRole('dialog', { name: '放弃认领？' })
     await expect(confirm.getByRole('group', { name: '对象' })).toContainText(`#${number}`)
     await confirm.getByRole('button', { name: '确认放弃' }).click()
     await expect(confirm).toBeHidden()
     await expectStage(page, number, '待认领')
+    await expect(stepsOf(page)).toContainText(/提交.*测试用户/)
     await expect(stepsOf(page)).not.toContainText('治理者')
-    await expectRecords(page, [/测试用户提交需求/])
 
     await panelOf(page).getByRole('button', { name: '认领需求' }).click()
     await expectStage(page, number, '已认领')
@@ -181,7 +171,10 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
     await deliverVideo(page, 1)
     await expectStage(page, number, '待验收')
     await expect(playButtonOf(page, 1)).toBeVisible()
-    await expectRecords(page, [/测试用户提交需求/, /治理者认领需求/, /治理者完成交付 · 第 1 版/])
+    await expect(stepsOf(page).getByRole('listitem').filter({ hasText: '交付' })).toContainText(
+      /\d/,
+    )
+    await expect(historyOf(page)).toHaveCount(0)
   })
 })
 
@@ -202,10 +195,7 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
       DEMO_V1_URL,
     )
     await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeVisible()
-    // 复制为新单收在「更多操作」里
-    await panelOf(page).getByRole('button', { name: '更多操作' }).click()
-    await expect(page.getByRole('menuitem', { name: '复制为新单' })).toBeVisible()
-    await page.keyboard.press('Escape')
+    await expect(panelOf(page).getByRole('button', { name: '复制为新单' })).toBeVisible()
 
     await panelOf(page).getByRole('button', { name: '提修改意见' }).click()
     const dialog = page.getByRole('dialog', { name: '提修改意见' })
@@ -251,13 +241,9 @@ test('验收往返：下单人提修改意见，制作人看到意见交付第�
     )
     await expect(panelOf(page).getByRole('button', { name: '验收通过' })).toBeHidden()
     await expect(panelOf(page).getByRole('button', { name: '提修改意见' })).toBeHidden()
-    await expectRecords(page, [
-      /测试用户提交需求/,
-      /治理者认领需求/,
-      /治理者完成交付 · 第 1 版/,
-      /测试用户提出修改意见 · 第 1 版/,
-      /治理者完成交付 · 第 2 版/,
-      /测试用户验收通过 · 第 2 版/,
+    await expect(historyOf(page)).toHaveText([
+      /^第 2 版验收通过.*交付.*验收$/,
+      /^第 1 版片头 3 秒节奏偏慢.*交付.*提出意见$/,
     ])
 
     // 再点这一行收起，列表还在原处

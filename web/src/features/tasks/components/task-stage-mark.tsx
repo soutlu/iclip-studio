@@ -22,54 +22,68 @@ const DONE_PATHS: Partial<Record<TaskStage, string>> = {
   published: 'M5.8 10.2 10.2 5.8M6.6 5.8h3.6v3.6',
 }
 
-/** 列表里的需求单状态：圆形进度图标加文字，完成后是实心的勾（已验收）或箭头（已发布）。 */
+/** 列表里的需求单状态：图标加文字。 */
 export function TaskStageMark({ stage }: { stage: TaskStage }) {
-  const done = DONE_PATHS[stage]
-  const progress = PROGRESS[stage]
   return (
     <span
       className={cn(
         'inline-flex items-center gap-2 text-body whitespace-nowrap',
-        done === undefined && stage !== 'draft' && 'font-medium',
+        DONE_PATHS[stage] === undefined && stage !== 'draft' && 'font-medium',
         WAITING.has(stage) && 'text-warning',
       )}
     >
-      {done !== undefined ? (
-        <svg aria-hidden className="size-4 shrink-0 text-primary" fill="none" viewBox="0 0 16 16">
-          <circle cx="8" cy="8" fill="currentColor" r="7.25" />
-          <path
-            className="stroke-surface-container-lowest"
-            d={done}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.5"
-          />
-        </svg>
-      ) : progress !== undefined ? (
-        <svg aria-hidden className="size-4 shrink-0" fill="none" viewBox="0 0 16 16">
-          <circle
-            cx="8"
-            cy="8"
-            r="6.5"
-            stroke="currentColor"
-            strokeDasharray={progress === 0 ? '2.8 2.305' : undefined}
-            strokeWidth="1.5"
-          />
-          {progress === 0 ? null : (
-            <circle
-              cx="8"
-              cy="8"
-              pathLength="100"
-              r="2"
-              stroke="currentColor"
-              strokeDasharray={`${progress} 100`}
-              strokeWidth="4"
-              transform="rotate(-90 8 8)"
-            />
-          )}
-        </svg>
-      ) : null}
+      <TaskStageIcon className="size-4" stage={stage} />
       {TASK_STAGE_LABELS[stage]}
     </span>
+  )
+}
+
+/** 状态的圆形进度图标，完成后是实心的勾（已验收）或箭头（已发布）；草稿没有图标。大小由 `className` 给。 */
+export function TaskStageIcon({ className, stage }: { stage: TaskStage; className: string }) {
+  const done = DONE_PATHS[stage]
+  const progress = PROGRESS[stage]
+  if (done !== undefined) {
+    return (
+      <svg
+        aria-hidden
+        className={cn('shrink-0 text-primary', className)}
+        fill="none"
+        viewBox="0 0 16 16"
+      >
+        <circle cx="8" cy="8" fill="currentColor" r="7.25" />
+        <path
+          className="stroke-surface-container-lowest"
+          d={done}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.5"
+        />
+      </svg>
+    )
+  }
+  if (progress === undefined) return null
+  return (
+    <svg aria-hidden className={cn('shrink-0', className)} fill="none" viewBox="0 0 16 16">
+      <circle
+        cx="8"
+        cy="8"
+        r="6.5"
+        stroke="currentColor"
+        strokeDasharray={progress === 0 ? '2.8 2.305' : undefined}
+        strokeWidth="1.5"
+      />
+      {progress === 0 ? null : (
+        <circle
+          cx="8"
+          cy="8"
+          pathLength="100"
+          r="2"
+          stroke="currentColor"
+          strokeDasharray={`${progress} 100`}
+          strokeWidth="4"
+          transform="rotate(-90 8 8)"
+        />
+      )}
+    </svg>
   )
 }

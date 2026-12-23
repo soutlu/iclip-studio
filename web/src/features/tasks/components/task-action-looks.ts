@@ -1,7 +1,7 @@
 import type { IconName } from '@/shared/icons'
 import type { TaskAction } from '../task-actions'
 
-/** 各动作的图标与文字，底部栏、「⋯」菜单共用。上传交付另由底部栏写成「上传第 N 版」。 */
+/** 各动作的图标与文字。上传交付另由底部栏写成「上传第 N 版」。 */
 export const ACTION_LOOKS = {
   deleteDraft: { icon: 'delete', label: '删除' },
   deleteTask: { icon: 'delete', label: '删除' },

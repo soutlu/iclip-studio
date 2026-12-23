@@ -104,16 +104,6 @@ test('待验收的单展开：左边是最新一版交付视频，右边是提�
   await expect(panel.getByRole('button', { name: '撤回' })).toHaveCount(0)
 })
 
-test('处理记录在展开里原位列出，从旧到新，提修改意见的写出原文', async ({ page }) => {
-  const card = await openCard(page, { card: 'task-list', respond: detailRespond })
-  const panel = await expand(card, DELIVERED.number)
-  await panel.getByRole('button', { name: '处理记录' }).click()
-  const records = panel.getByRole('list', { name: '处理记录' }).getByRole('listitem')
-  await expect(records).toHaveCount(5)
-  await expect(records.first()).toContainText('12/15 11:00')
-  await expect(records.nth(3)).toContainText('背景换成白色，结尾加上品牌标识。')
-})
-
 test('未交付的单展开：没有交付视频，列出产品图与参考视频，进度标出所在的一步', async ({ page }) => {
   const card = await openCard(page, { card: 'task-list', respond: detailRespond })
   for (const [row, step] of [

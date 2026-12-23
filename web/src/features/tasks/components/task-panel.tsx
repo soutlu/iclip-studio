@@ -24,7 +24,6 @@ import { StartCreation } from './task-panel-actions'
 import { TaskPanelFooter } from './task-panel-footer'
 import { FileInput } from './file-input'
 import { TaskPublicationDialog } from './task-publication'
-import { TaskRecordsDialog } from './task-records-dialog'
 import { TaskStepLine } from './task-step-line'
 import { useDeliveryStage } from './use-delivery-stage'
 import { usePanelLayout } from './use-panel-layout'
@@ -64,7 +63,6 @@ export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }
   const fileRef = useRef<HTMLInputElement>(null)
   const chooseDelivery = () => fileRef.current?.click()
   const runner = useTaskActionRunner({ onDeleted, onDeliver: chooseDelivery, record, task })
-  const [records, setRecords] = useState(false)
   const [related, setRelated] = useState(false)
   const [data, setData] = useState(false)
   const published = record?.status === 'published' ? record : undefined
@@ -158,7 +156,6 @@ export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }
         delivery={delivery}
         onChooseDelivery={chooseDelivery}
         onOpenData={published === undefined ? null : () => setData(true)}
-        onOpenRecords={() => setRecords(true)}
         onOpenRelated={() => setRelated(true)}
         runner={runner}
         savingMaterials={materials.busy}
@@ -174,7 +171,6 @@ export function TaskPanel({ creation, onDeleted, relatedContent, task, uploads }
         onFiles={(files) => uploads.receive(task, files)}
       />
       <TaskActionDialogs runner={runner} task={task} />
-      <TaskRecordsDialog onOpenChange={setRecords} open={records} task={task} />
       <DialogRoot onOpenChange={setRelated} open={related}>
         <DialogSurface aria-describedby={undefined} className="max-w-xl" returnFocus>
           <DialogHeader

@@ -99,7 +99,12 @@ export const redeliveredView = () =>
   detailView({
     deliveries: [
       V1,
-      { ...V2, outcome: 'withdrawn', outcome_label: '已撤回' },
+      {
+        ...V2,
+        outcome: 'withdrawn',
+        outcome_label: '已撤回',
+        resolved_at: '2026-12-18T10:20:00Z',
+      },
       {
         ...V2,
         delivered_at: '2026-12-19T09:00:00Z',

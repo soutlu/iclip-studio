@@ -34,26 +34,8 @@ export const BUSINESS_LINE_LABELS = {
   jf: 'JF',
 } satisfies Record<NonNullable<Task['businessLine']>, string>
 
-type TaskEvent = Task['events'][number]
-
-const TASK_EVENT_LABELS = {
-  saved: '保存草稿',
-  submitted: '提交需求',
-  claimed: '认领需求',
-  delivered: '完成交付',
-  accepted: '验收通过',
-  changes_requested: '提出修改意见',
-  delivery_withdrawn: '撤回交付',
-} satisfies Record<TaskEvent['kind'], string>
-
 /** 一版交付的叫法，如「第 2 版」。 */
 export const versionLabel = (version: number): string => `第 ${version} 版`
-
-/** 处理记录里一条动态的说法；属于某一版的在后面带版本，如「完成交付 · 第 1 版」。 */
-export const taskEventLabel = (event: Pick<TaskEvent, 'kind' | 'version'>): string =>
-  event.version === null
-    ? TASK_EVENT_LABELS[event.kind]
-    : `${TASK_EVENT_LABELS[event.kind]} · ${versionLabel(event.version)}`
 
 /** 页签与两个独立视图的名字。 */
 export const TASK_SCOPE_LABELS = {

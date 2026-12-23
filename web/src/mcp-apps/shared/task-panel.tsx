@@ -1,12 +1,11 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { TaskDescription, TaskFeedbacks } from '@/features/tasks/components/task-brief-parts'
-import { TaskRecordList } from '@/features/tasks/components/task-record-list'
+import { useRef, type ReactNode } from 'react'
+import { TaskDescription } from '@/features/tasks/components/task-brief-parts'
 import { TaskStepLine } from '@/features/tasks/components/task-step-line'
+import { TaskVersionHistory } from '@/features/tasks/components/task-version-history'
 import { usePanelLayout } from '@/features/tasks/components/use-panel-layout'
 import type { MediaRatios } from '@/features/tasks/media-ratios'
 import { taskStepsOf } from '@/features/tasks/task-steps'
 import { Icon, type IconName } from '@/shared/icons'
-import { Button } from '@/shared/ui/button'
 import { UserAvatar } from '@/shared/ui/user-avatar'
 import { PanelMaterials } from './panel-materials'
 import { InlineViewer } from './panel-viewer'
@@ -24,7 +23,6 @@ export type PanelTask = Pick<
   | 'delivery_type'
   | 'description'
   | 'duration_seconds'
-  | 'events'
   | 'number'
   | 'platform'
   | 'producer'
@@ -43,7 +41,7 @@ type TaskPanelProps = {
   viewer: PanelViewer
   /** 左边的交付视频和它的宽高比；还没有交付时为 null，左边放素材。 */
   delivery: { content: ReactNode; ratio: number } | null
-  /** 底部栏右侧的按钮。 */
+  /** 底部栏的按钮；和 `confirm` 都为 null 时没有底部栏。 */
   actions: ReactNode
   /** 底部栏里原地确认时，代替整条底部栏。 */
   confirm: ReactNode
@@ -62,7 +60,6 @@ export function TaskPanel({
 }: TaskPanelProps) {
   const sectionRef = useRef<HTMLElement>(null)
   usePanelLayout(sectionRef, delivery?.ratio ?? null)
-  const [recordsShown, setRecordsShown] = useState(false)
   const latest = task.deliveries.at(-1)
   return (
     <section
@@ -82,7 +79,17 @@ export function TaskPanel({
             <TaskDescription compact={delivery !== null} text={task.description} />
           </div>
           <Facts task={task} />
-          <TaskFeedbacks deliveries={task.deliveries} />
+          <TaskVersionHistory
+            deliveries={task.deliveries.map((each) => ({
+              deliveredAt: each.delivered_at,
+              feedback: each.feedback,
+              outcome: each.outcome,
+              producer: each.producer,
+              resolvedAt: each.resolved_at,
+              version: each.version,
+            }))}
+            producer={task.producer}
+          />
         </div>
         <PanelMaterials
           products={task.products}
@@ -107,36 +114,18 @@ export function TaskPanel({
         />
       </div>
       <InlineViewer viewer={viewer} />
-      {recordsShown ? (
-        <TaskRecordList
-          feedbackOf={(version) =>
-            task.deliveries.find((each) => each.version === version)?.feedback ?? null
-          }
-          records={task.events.map((event) => ({ ...event, userName: event.user }))}
-        />
-      ) : null}
       {children}
-      <div
-        aria-label="需求单操作"
-        className="-ml-2.5 flex min-h-9 items-center gap-x-4 gap-y-2 group-data-[size=narrow]/panel:gap-x-1"
-        role="group"
-      >
-        {confirm ?? (
-          <>
-            <div className="flex shrink-0 items-center gap-0.5">
-              <PanelLink
-                expanded={recordsShown}
-                icon="history"
-                label="处理记录"
-                onClick={() => setRecordsShown((shown) => !shown)}
-              />
-            </div>
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-              {actions}
-            </div>
-          </>
-        )}
-      </div>
+      {confirm === null && actions === null ? null : (
+        <div
+          aria-label="需求单操作"
+          className="-ml-2.5 flex min-h-9 items-center justify-end"
+          role="group"
+        >
+          {confirm ?? (
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{actions}</div>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -179,32 +168,5 @@ function Facts({ task }: { task: PanelTask }) {
         ),
       )}
     </ul>
-  )
-}
-
-/** 底部栏左侧的一个入口，窄时只留图标。 */
-function PanelLink({
-  expanded,
-  icon,
-  label,
-  onClick,
-}: {
-  icon: IconName
-  label: string
-  expanded?: boolean
-  onClick: () => void
-}) {
-  return (
-    <Button
-      aria-expanded={expanded}
-      className="px-2.5 text-ui text-on-surface-variant hover:text-on-surface"
-      leadingIcon={icon}
-      onClick={onClick}
-      size="md"
-      title={label}
-      variant="ghost"
-    >
-      <span className="group-data-[size=narrow]/panel:sr-only">{label}</span>
-    </Button>
   )
 }
