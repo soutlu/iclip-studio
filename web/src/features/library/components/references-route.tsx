@@ -32,7 +32,7 @@ import { LibraryNoMatch } from './library-no-match'
 import { LibraryPageHeader } from './library-page-header'
 import { useLibraryPageScroll } from './library-page-scroll'
 import { LibraryPageShell } from './library-page-shell'
-import { LibraryTagAdmin, ManageTagsButton } from './library-tag-admin'
+import { LibraryTagAdmin, LibraryTagAdminBar, ManageTagsButton } from './library-tag-admin'
 import { LibraryTagFilter } from './library-tag-filters'
 import { ReferenceCard, UploadingCard } from './reference-card'
 import { ReferenceViewer } from './reference-viewer'
@@ -65,6 +65,7 @@ export function ReferencesRoute({
   const { data: user } = useUser()
   const canManageTags = hasPermission(user, PERMISSION.libraryTagsManage)
   const [managingTags, setManagingTags] = useState(false)
+  const [tagQuery, setTagQuery] = useState('')
   const scope = useLibraryTagScope(requestedScope, tags, onScopeChange)
   const references = useReferences(
     scope,
@@ -104,6 +105,14 @@ export function ReferencesRoute({
   const category = dimensions.find((dimension) => dimension.name === CATEGORY_DIMENSION)
   const changeTags = (next: string[]) => onScopeChange({ ...scope, tags: next })
   const pickFiles = () => fileInputRef.current?.click()
+  const backToTop = () => {
+    if (mainRef.current !== null) mainRef.current.scrollTop = 0
+  }
+  const manageTags = (on: boolean) => {
+    setManagingTags(on)
+    setTagQuery('')
+    backToTop()
+  }
   const index = referenceId === null ? -1 : loaded.findIndex((item) => item.id === referenceId)
   const listed = loaded[index]
   useLoadNextPageWhen(references, index >= 0 && index === loaded.length - 1)
@@ -184,14 +193,16 @@ export function ReferencesRoute({
         </>
       }
       filters={
-        administering ? null : (
+        administering ? (
+          <LibraryTagAdminBar onClose={() => manageTags(false)} />
+        ) : (
           <LibraryFilters
             myUserName={myUserName}
             onChange={(patch) => onScopeChange({ ...scope, ...patch })}
             onClear={clear}
             scope={scope}
             trailing={
-              canManageTags ? <ManageTagsButton onOpen={() => setManagingTags(true)} /> : undefined
+              canManageTags ? <ManageTagsButton onOpen={() => manageTags(true)} /> : undefined
             }
           >
             {tags === undefined
@@ -212,29 +223,42 @@ export function ReferencesRoute({
       }
       header={
         <LibraryPageHeader
-          action={canUpload ? <UploadButton onPick={pickFiles} /> : undefined}
+          action={canUpload && !administering ? <UploadButton onPick={pickFiles} /> : undefined}
           filtered={filtered}
-          search={{
-            label: '搜索拆解',
-            onSearch: (q) => onScopeChange({ ...scope, q }),
-            people: {
-              onClear: () => onScopeChange({ ...scope, userName: null }),
-              onPick: (userName) => onScopeChange({ ...scope, q: '', userName }),
-              source: owners,
-              value: mine ? null : scope.userName,
-            },
-            picks:
-              category === undefined
-                ? undefined
-                : {
-                    noun: category.name,
-                    onPick: (id) =>
-                      onScopeChange({ ...scope, q: '', tags: [...new Set([...scope.tags, id])] }),
-                    options: tagOptionsOf(category).filter((option) => option.count > 0),
+          search={
+            administering
+              ? {
+                  label: '搜索标签名称',
+                  onSearch: setTagQuery,
+                  placeholder: '搜索标签名称',
+                  value: tagQuery,
+                }
+              : {
+                  label: '搜索拆解',
+                  onSearch: (q) => onScopeChange({ ...scope, q }),
+                  people: {
+                    onClear: () => onScopeChange({ ...scope, userName: null }),
+                    onPick: (userName) => onScopeChange({ ...scope, q: '', userName }),
+                    source: owners,
+                    value: mine ? null : scope.userName,
                   },
-            placeholder: '搜索拆解中的场景、动作、台词…',
-            value: scope.q,
-          }}
+                  picks:
+                    category === undefined
+                      ? undefined
+                      : {
+                          noun: category.name,
+                          onPick: (id) =>
+                            onScopeChange({
+                              ...scope,
+                              q: '',
+                              tags: [...new Set([...scope.tags, id])],
+                            }),
+                          options: tagOptionsOf(category).filter((option) => option.count > 0),
+                        },
+                  placeholder: '搜索拆解中的场景、动作、台词…',
+                  value: scope.q,
+                }
+          }
           total={total}
         />
       }
@@ -242,7 +266,16 @@ export function ReferencesRoute({
       mainRef={mainRef}
     >
       {administering ? (
-        <LibraryTagAdmin index={tags} onClose={() => setManagingTags(false)} />
+        <LibraryTagAdmin
+          index={tags}
+          onClearQuery={() => setTagQuery('')}
+          onSee={(tagId) => {
+            onScopeChange({ ...DEFAULT_REFERENCE_SCOPE, tags: [tagId] })
+            manageTags(false)
+          }}
+          onSwitch={backToTop}
+          query={tagQuery}
+        />
       ) : (
         <>
           {tags === undefined || category === undefined ? null : (

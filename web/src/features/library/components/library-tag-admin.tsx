@@ -1,22 +1,12 @@
-import { useId, useRef, useState, type CSSProperties } from 'react'
-import { errorMessageOf } from '@/shared/api/client'
-import type { LibraryTagUpdateIn } from '@/shared/api/generated/types.gen'
+import { useState } from 'react'
 import { Icon } from '@/shared/icons'
-import { cn } from '@/shared/lib/utils'
-import { Button, IconButton } from '@/shared/ui/button'
+import { Button } from '@/shared/ui/button'
 import { FILTER_BUTTON_CLASS } from '@/shared/ui/chip'
-import { DialogBody, DialogHeader, DialogRoot, DialogSurface } from '@/shared/ui/dialog'
-import { Input } from '@/shared/ui/field'
 import { useFilterBar } from '@/shared/ui/filter-bar'
-import { MenuItem, MenuRoot, MenuSeparator, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
-import { toast } from '@/shared/ui/toast'
-import {
-  useCreateLibraryTag,
-  useDeleteLibraryTag,
-  useUpdateLibraryTag,
-} from '../library-tag-admin.api'
-import { isAiDimension, type LibraryTag, type TagIndex } from '../library-tags'
-import { CreateDimensionForm, NameForm, RulesEditor } from './library-tag-admin-forms'
+import { ListEmpty } from '@/shared/ui/list-state'
+import { matchesTag, type LibraryTag, type TagIndex } from '../library-tags'
+import { LibraryTagNav } from './library-tag-nav'
+import { LibraryTagPanel } from './library-tag-panel'
 import './library-tag-admin.css'
 
 export function ManageTagsButton({ onOpen }: { onOpen: () => void }) {
@@ -36,585 +26,107 @@ export function ManageTagsButton({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-type Editing = { kind: 'add' | 'rename'; id: string; focus: boolean; position?: number } | null
-type DialogState = { kind: 'rules' | 'delete'; tag: LibraryTag; dimension: boolean } | null
-const RETAG_HINT = '修改仅影响之后的打标，已有标签不会重打。'
-
-const dimensionColumnsOf = (dimensions: readonly LibraryTag[]) => {
-  const perColumn = Math.floor(dimensions.length / 3)
-  const remainder = dimensions.length % 3
-  return [0, 1, 2].map((column) => {
-    const start = column * perColumn + Math.min(column, remainder)
-    const size = perColumn + (column < remainder ? 1 : 0)
-    return { dimensions: dimensions.slice(start, start + size), id: column }
-  })
-}
-
-const matchesSearch = (tag: LibraryTag, query: string): boolean =>
-  tag.name.toLocaleLowerCase().includes(query) ||
-  tag.children.some((child) => matchesSearch(child, query))
-
-const containsTag = (tag: LibraryTag, id: string): boolean =>
-  tag.id === id || tag.children.some((child) => containsTag(child, id))
-
-type Actions = {
-  busy: boolean
-  editing: Editing
-  error: string | null
-  edit: (next: Editing) => void
-  openDialog: (next: DialogState) => void
-  add: (name: string, parentId: string | null) => Promise<boolean>
-  change: (tag: LibraryTag, changes: LibraryTagUpdateIn) => Promise<boolean>
-}
-
-export function LibraryTagAdmin({ index, onClose }: { index: TagIndex; onClose: () => void }) {
-  const [search, setSearch] = useState('')
-  const [formError, setFormError] = useState<string | null>(null)
-  const [editing, setEditing] = useState<Editing>(() => {
-    const emptyDimension = index.dimensions.find((dimension) => dimension.children.length === 0)
-    return emptyDimension === undefined
-      ? null
-      : { focus: false, id: emptyDimension.id, kind: 'add' }
-  })
-  const [dialog, setDialog] = useState<DialogState>(null)
-  const [creatingDimension, setCreatingDimension] = useState(false)
-  const addDimensionRef = useRef<HTMLButtonElement>(null)
-  const closeCreate = () => {
-    setCreatingDimension(false)
-    addDimensionRef.current?.focus()
-  }
-  const [initiallyExpanded] = useState(
-    () =>
-      new Set(
-        index.dimensions.flatMap((dimension) =>
-          dimension.children
-            .filter((tag) => tag.children.length > 0)
-            .slice(0, 1)
-            .flatMap((tag) => [tag.id, ...tag.children.slice(0, 1).map((child) => child.id)]),
-        ),
-      ),
-  )
-  const create = useCreateLibraryTag()
-  const update = useUpdateLibraryTag()
-  const remove = useDeleteLibraryTag()
-  const busy = create.isPending || update.isPending || remove.isPending
-  const query = search.trim().toLocaleLowerCase()
-  const hasMatches = index.dimensions.some((tag) => matchesSearch(tag, query))
-  const columns = dimensionColumnsOf(index.dimensions)
-
-  const actions: Actions = {
-    add: async (name, parentId) => {
-      setFormError(null)
-      try {
-        const added = await create.mutateAsync({
-          name,
-          parentId,
-          position: parentId === null ? 0 : (editing?.position ?? 0),
-        })
-        if (parentId === null) setEditing(null)
-        else
-          setEditing((current) =>
-            current?.kind === 'add' && current.id === parentId
-              ? { ...current, position: added.position + 1 }
-              : current,
-          )
-        return true
-      } catch (error) {
-        const message = errorMessageOf(error, '添加失败，请重试')
-        if (parentId === null) toast.error(message)
-        else setFormError(message)
-        return false
-      }
-    },
-    busy,
-    change: async (tag, changes) => {
-      try {
-        await update.mutateAsync({ changes, id: tag.id })
-        setEditing(null)
-        return true
-      } catch (error) {
-        toast.error(errorMessageOf(error, '保存失败，请重试'))
-        return false
-      }
-    },
-    edit: (next) => {
-      setFormError(null)
-      setEditing(next)
-    },
-    editing,
-    error: formError,
-    openDialog: setDialog,
-  }
-
+/** 管理标签时代替筛选行的那一行。 */
+export function LibraryTagAdminBar({ onClose }: { onClose: () => void }) {
   return (
-    <section aria-label="管理标签" className="tag-admin">
-      <div className="tag-admin__toolbar">
-        <h2>管理标签</h2>
-        <Input
-          aria-label="搜索标签名称"
-          leadingIcon="search"
-          onChange={(event) => setSearch(event.currentTarget.value)}
-          placeholder="搜索标签名称"
-          trailingAction={
-            search ? (
-              <IconButton label="清除搜索" name="close" onClick={() => setSearch('')} size="xs" />
-            ) : undefined
-          }
-          value={search}
-          wrapperClassName="tag-admin__search"
-        />
-        <Button
-          aria-expanded={creatingDimension}
-          disabled={busy}
-          leadingIcon="add"
-          onClick={() => {
-            setSearch('')
-            setEditing(null)
-            setCreatingDimension(true)
-          }}
-          ref={addDimensionRef}
-          size="md"
-          variant="outlined"
-        >
-          添加维度
-        </Button>
-        <Button className="tag-admin__done" onClick={onClose} size="md" variant="inverted">
-          完成
+    <div className="tag-admin-bar">
+      <h2 className="shrink-0 text-body font-semibold">管理标签</h2>
+      <p className="tag-admin-note">修改判断说明仅影响之后的打标，已有标签不会重打</p>
+      <Button className="ml-auto shrink-0" onClick={onClose} size="compact" variant="inverted">
+        完成
+      </Button>
+    </div>
+  )
+}
+
+const firstBranchOf = (dimension: LibraryTag) =>
+  dimension.children.filter((tag) => tag.children.length > 0).slice(0, 1)
+
+type LibraryTagAdminProps = {
+  index: TagIndex
+  query: string
+  onClearQuery: () => void
+  /** 到灵感库看带这个标签的视频。 */
+  onSee: (tagId: string) => void
+  /** 换了维度，页面要回到顶上。 */
+  onSwitch: () => void
+}
+
+/** 管理标签：左边选维度，右边改这个维度和它的标签。 */
+export function LibraryTagAdmin({
+  index,
+  query,
+  onClearQuery,
+  onSee,
+  onSwitch,
+}: LibraryTagAdminProps) {
+  const text = query.trim().toLocaleLowerCase()
+  const dimensions = index.dimensions.filter((dimension) => matchesTag(dimension, text))
+  const [selectedId, setSelectedId] = useState(
+    () => (index.dimensions.find((one) => one.children.length > 0) ?? index.dimensions[0])?.id,
+  )
+  const [createdId, setCreatedId] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(index.dimensions.flatMap(firstBranchOf).map((tag) => tag.id)),
+  )
+  const selected = dimensions.find((one) => one.id === selectedId) ?? dimensions[0]
+
+  const select = (id: string) => {
+    setSelectedId(id)
+    onSwitch()
+  }
+
+  if (text !== '' && selected === undefined)
+    return (
+      <div className="flex flex-col items-center">
+        <ListEmpty>未找到「{query.trim()}」相关的标签</ListEmpty>
+        <Button className="-mt-10" onClick={onClearQuery} size="md" variant="outlined">
+          清除搜索
         </Button>
       </div>
-
-      {hasMatches || creatingDimension ? (
-        <div className="tag-admin__grid">
-          {columns.map((column) => (
-            <div className="tag-admin__column" key={column.id}>
-              {column.id === 0 && creatingDimension ? (
-                <section aria-label="新维度" className="tag-admin__card">
-                  <div className="tag-admin__card-heading">
-                    <h3>新维度</h3>
-                  </div>
-                  <CreateDimensionForm
-                    busy={busy}
-                    onCancel={closeCreate}
-                    onSubmit={async (name) => {
-                      if (await actions.add(name, null)) {
-                        closeCreate()
-                        return true
-                      }
-                      return false
-                    }}
-                  />
-                </section>
-              ) : null}
-              {column.dimensions
-                .filter((tag) => matchesSearch(tag, query))
-                .map((dimension) => (
-                  <DimensionCard
-                    actions={actions}
-                    dimension={dimension}
-                    initiallyExpanded={initiallyExpanded}
-                    key={dimension.id}
-                    query={query}
-                    siblings={index.dimensions}
-                  />
-                ))}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="tag-admin__empty" role="status">
-          <Icon decorative name={query ? 'search' : 'tag'} size="lg" />
-          <p>{query ? `未找到「${search.trim()}」相关的标签` : '暂无维度，请点击「添加维度」'}</p>
-          {query ? (
-            <Button onClick={() => setSearch('')} size="md" variant="ghost">
-              清除搜索
-            </Button>
-          ) : null}
-        </div>
-      )}
-
-      <DialogRoot onOpenChange={(open) => !open && setDialog(null)} open={dialog !== null}>
-        {dialog === null ? null : (
-          <DialogSurface aria-describedby={undefined} returnFocus>
-            {dialog.kind === 'rules' ? (
-              <RulesEditor
-                busy={busy}
-                dimension={dialog.dimension}
-                hint={RETAG_HINT}
-                key={dialog.tag.id}
-                onCancel={() => setDialog(null)}
-                onSave={async (changes) => {
-                  if (await actions.change(dialog.tag, changes)) setDialog(null)
-                }}
-                tag={dialog.tag}
-              />
-            ) : (
-              <>
-                <DialogHeader closeLabel="关闭删除确认" title={`删除「${dialog.tag.name}」`} />
-                <DialogBody>
-                  <p className="text-body leading-relaxed text-on-surface-variant">
-                    删除后，灵感库 {dialog.tag.count} 条中的
-                    {dialog.dimension
-                      ? '该维度及全部下级标签'
-                      : dialog.tag.children.length > 0
-                        ? '该标签及全部小类'
-                        : '该标签'}
-                    将一并移除。此操作无法撤销。
-                  </p>
-                  <div className="tag-admin__dialog-actions">
-                    <Button
-                      disabled={busy}
-                      onClick={() => setDialog(null)}
-                      size="md"
-                      variant="ghost"
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      loading={busy}
-                      onClick={() => {
-                        remove.mutate(dialog.tag.id, {
-                          onError: (error) =>
-                            toast.error(errorMessageOf(error, '删除失败，请重试')),
-                          onSuccess: () => {
-                            setDialog(null)
-                            setEditing(null)
-                          },
-                        })
-                      }}
-                      size="md"
-                      variant="danger"
-                    >
-                      删除
-                    </Button>
-                  </div>
-                </DialogBody>
-              </>
-            )}
-          </DialogSurface>
-        )}
-      </DialogRoot>
-    </section>
-  )
-}
-
-function DimensionCard({
-  dimension,
-  siblings,
-  query,
-  initiallyExpanded,
-  actions,
-}: {
-  dimension: LibraryTag
-  siblings: readonly LibraryTag[]
-  query: string
-  initiallyExpanded: ReadonlySet<string>
-  actions: Actions
-}) {
-  const [showAll, setShowAll] = useState(false)
-  const headingId = useId()
-  const childQuery = dimension.name.toLocaleLowerCase().includes(query) ? '' : query
-  const adding = actions.editing?.id === dimension.id && actions.editing.kind === 'add'
-  const matching = adding
-    ? dimension.children
-    : dimension.children.filter((tag) => matchesSearch(tag, childQuery))
-  const children = showAll || query ? matching : matching.slice(0, 10)
-  const insertion = adding ? (actions.editing?.position ?? 0) : 0
-  const renaming = actions.editing?.id === dimension.id && actions.editing.kind === 'rename'
+    )
 
   return (
-    <section aria-labelledby={headingId} className="tag-admin__card">
-      <div className="tag-admin__card-heading">
-        <h3 id={headingId}>{dimension.name}</h3>
-        <span className="tag-admin__mode">{isAiDimension(dimension) ? '自动' : '人工'}</span>
-        <div className="tag-admin__card-tools">
-          <IconButton
-            disabled={actions.busy}
-            label={`给${dimension.name}添加标签`}
-            name="add"
-            onClick={() => actions.edit({ focus: true, id: dimension.id, kind: 'add' })}
-            size="xs"
-          />
-          <TagMenu actions={actions} dimension siblings={siblings} tag={dimension} />
-        </div>
-      </div>
-
-      {renaming ? (
-        <NameForm
-          busy={actions.busy}
-          focus
-          initialValue={dimension.name}
-          label={`${dimension.name}的新名称`}
-          onCancel={() => actions.edit(null)}
-          onSubmit={(name) => actions.change(dimension, { name })}
-          placeholder="输入维度名称"
-          rename
-        />
-      ) : null}
-      {dimension.children.length > 0 || adding ? (
-        <>
-          <div aria-hidden className="tag-admin__count-head">
-            <span />
-            <span>灵感库</span>
-            <span />
-          </div>
-          <ul aria-label={`${dimension.name}的标签`} className="tag-admin__list">
-            {children.slice(0, insertion).map((tag) => (
-              <TagRow
-                actions={actions}
-                depth={0}
-                initiallyExpanded={initiallyExpanded}
-                key={tag.id}
-                query={childQuery}
-                siblings={dimension.children}
-                tag={tag}
-              />
-            ))}
-            {adding ? (
-              <li className="tag-admin__new-row" key="new-tag">
-                <NameForm
-                  busy={actions.busy}
-                  continuous
-                  error={actions.error}
-                  focus={actions.editing?.focus ?? false}
-                  label={`${dimension.name}的标签名称`}
-                  onCancel={() => actions.edit(null)}
-                  onSubmit={async (name) => {
-                    const added = await actions.add(name, dimension.id)
-                    if (added) setShowAll(true)
-                    return added
-                  }}
-                  placeholder="输入标签名称"
-                />
-              </li>
-            ) : null}
-            {children.slice(insertion).map((tag) => (
-              <TagRow
-                actions={actions}
-                depth={0}
-                initiallyExpanded={initiallyExpanded}
-                key={tag.id}
-                query={childQuery}
-                siblings={dimension.children}
-                tag={tag}
-              />
-            ))}
-          </ul>
-          {!query && matching.length > 10 ? (
-            <button
-              aria-expanded={showAll}
-              className="tag-admin__show-all ui-focus"
-              onClick={() => setShowAll(!showAll)}
-              type="button"
-            >
-              {showAll ? '收起' : `查看全部 ${matching.length} 个`}
-              <Icon decorative name={showAll ? 'collapse' : 'expand'} size="xs" />
-            </button>
-          ) : null}
-        </>
-      ) : (
-        <p className="tag-admin__card-empty">暂无标签，请添加标签</p>
-      )}
-    </section>
-  )
-}
-
-function TagRow({
-  tag,
-  siblings,
-  depth,
-  query,
-  initiallyExpanded,
-  actions,
-}: {
-  tag: LibraryTag
-  siblings: readonly LibraryTag[]
-  depth: number
-  query: string
-  initiallyExpanded: ReadonlySet<string>
-  actions: Actions
-}) {
-  const [open, setOpen] = useState(() => initiallyExpanded.has(tag.id))
-  const adding = actions.editing?.id === tag.id && actions.editing.kind === 'add'
-  const renaming = actions.editing?.id === tag.id && actions.editing.kind === 'rename'
-  const hasChildren = tag.children.length > 0
-  const editingBranch = actions.editing !== null && containsTag(tag, actions.editing.id)
-  const expanded = open || Boolean(query) || editingBranch
-  const childQuery = tag.name.toLocaleLowerCase().includes(query) ? '' : query
-  const children = adding
-    ? tag.children
-    : tag.children.filter((child) => matchesSearch(child, childQuery))
-  const insertion = adding ? (actions.editing?.position ?? 0) : 0
-  const childRow = (child: LibraryTag) => (
-    <TagRow
-      actions={actions}
-      depth={depth + 1}
-      initiallyExpanded={initiallyExpanded}
-      key={child.id}
-      query={childQuery}
-      siblings={tag.children}
-      tag={child}
-    />
-  )
-
-  return (
-    <li
-      className={cn('tag-admin__item', hasChildren && 'tag-admin__branch')}
-      style={{ '--tag-depth': depth } as CSSProperties}
-    >
-      {renaming ? (
-        <NameForm
-          busy={actions.busy}
-          focus
-          initialValue={tag.name}
-          label={`${tag.name}的新名称`}
-          onCancel={() => actions.edit(null)}
-          onSubmit={(name) => actions.change(tag, { name })}
-          placeholder="输入标签名称"
-          rename
-        />
-      ) : (
-        <div className={cn('tag-admin__row', adding && 'tag-admin__row--active')}>
-          {hasChildren ? (
-            <button
-              aria-disabled={editingBranch}
-              aria-expanded={expanded}
-              className="tag-admin__branch-label ui-focus"
-              onClick={() => {
-                if (!editingBranch) setOpen(!open)
-              }}
-              onPointerDown={(event) => {
-                if (editingBranch) event.preventDefault()
-              }}
-              type="button"
-            >
-              <Icon decorative name={expanded ? 'expand' : 'disclosure'} size="xs" />
-              <span>{tag.name}</span>
-            </button>
-          ) : (
-            <span className="tag-admin__name">{tag.name}</span>
-          )}
-          <span
-            aria-label={`灵感库 ${tag.count} 条`}
-            className={cn('tag-admin__count', tag.count === 0 && 'is-zero')}
-          >
-            {tag.count}
-          </span>
-          <div className="tag-admin__row-tools">
-            {depth < 2 ? (
-              <IconButton
-                disabled={actions.busy}
-                label={`给${tag.name}添加下级`}
-                name="add"
-                onClick={() => actions.edit({ focus: true, id: tag.id, kind: 'add', position: 0 })}
-                size="xs"
-              />
-            ) : null}
-            <TagMenu actions={actions} depth={depth} siblings={siblings} tag={tag} />
-          </div>
-        </div>
-      )}
-      {expanded && (hasChildren || adding) ? (
-        <ul aria-label={`${tag.name}的小类`} className="tag-admin__children">
-          {children.slice(0, insertion).map(childRow)}
-          {adding ? (
-            <li className="tag-admin__child-form" key="new-tag">
-              <NameForm
-                busy={actions.busy}
-                continuous
-                error={actions.error}
-                focus
-                label={`${tag.name}的小类名称`}
-                onCancel={() => actions.edit(null)}
-                onSubmit={async (name) => {
-                  const added = await actions.add(name, tag.id)
-                  if (added) setOpen(true)
-                  return added
-                }}
-                placeholder="输入小类名称"
-              />
-            </li>
-          ) : null}
-          {children.slice(insertion).map(childRow)}
-        </ul>
-      ) : null}
-    </li>
-  )
-}
-
-function TagMenu({
-  tag,
-  siblings,
-  actions,
-  dimension = false,
-  depth = 0,
-}: {
-  tag: LibraryTag
-  siblings: readonly LibraryTag[]
-  actions: Actions
-  dimension?: boolean
-  depth?: number
-}) {
-  const redirectFocusRef = useRef(false)
-  const position = siblings.findIndex((sibling) => sibling.id === tag.id)
-  const previous = siblings[position - 1]
-  const next = siblings[position + 1]
-  const edit = (kind: 'add' | 'rename') => {
-    redirectFocusRef.current = true
-    actions.edit({ focus: true, id: tag.id, kind })
-  }
-  const openDialog = (kind: 'rules' | 'delete') => {
-    redirectFocusRef.current = true
-    actions.openDialog({ dimension, kind, tag })
-  }
-
-  return (
-    <MenuRoot>
-      <MenuTrigger asChild disabled={actions.busy}>
-        <IconButton
-          className={cn('tag-admin__more', dimension && 'is-dimension')}
-          label={`管理${tag.name}`}
-          name="more"
-          size="xs"
-        />
-      </MenuTrigger>
-      <MenuSurface
-        align="end"
-        onCloseAutoFocus={(event) => {
-          if (redirectFocusRef.current) event.preventDefault()
-          redirectFocusRef.current = false
+    <div aria-label="管理标签" className="tag-admin" role="region">
+      <LibraryTagNav
+        dimensions={dimensions}
+        onCreated={
+          text === ''
+            ? (id) => {
+                setCreatedId(id)
+                select(id)
+              }
+            : undefined
+        }
+        onSelect={(id) => {
+          setCreatedId(null)
+          select(id)
         }}
-      >
-        <MenuItem icon="edit" onSelect={() => edit('rename')}>
-          重命名
-        </MenuItem>
-        {depth < 2 ? (
-          <MenuItem icon="add" onSelect={() => edit('add')}>
-            {dimension ? '添加标签' : '添加小类'}
-          </MenuItem>
-        ) : null}
-        <MenuItem icon="settings" onSelect={() => openDialog('rules')}>
-          {dimension ? '维度设置' : '判断说明'}
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem
-          disabled={previous === undefined}
-          icon="move-up"
-          onSelect={() => previous && void actions.change(tag, { position: previous.position })}
-        >
-          同级上移
-        </MenuItem>
-        <MenuItem
-          disabled={next === undefined}
-          icon="move-down"
-          onSelect={() => next && void actions.change(tag, { position: next.position })}
-        >
-          同级下移
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem destructive icon="delete" onSelect={() => openDialog('delete')}>
-          删除
-        </MenuItem>
-      </MenuSurface>
-    </MenuRoot>
+        selected={selected}
+      />
+      {selected === undefined ? (
+        <ListEmpty>暂无维度，请先添加维度</ListEmpty>
+      ) : (
+        <LibraryTagPanel
+          created={selected.id === createdId}
+          dimension={selected}
+          dimensions={index.dimensions}
+          key={selected.id}
+          onDeleted={() => setSelectedId(index.dimensions.find((one) => one !== selected)?.id)}
+          query={text}
+          view={{
+            expanded,
+            onExpand: (id, open) =>
+              setExpanded((current) => {
+                const next = new Set(current)
+                if (open) next.add(id)
+                else next.delete(id)
+                return next
+              }),
+            onSee,
+          }}
+        />
+      )}
+    </div>
   )
 }

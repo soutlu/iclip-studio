@@ -103,6 +103,15 @@ export const tagOptionsOf = (dimension: LibraryTag): TagOption[] => {
   return options
 }
 
+/** 名字或任一下级的名字里有 `query`（小写）。 */
+export const matchesTag = (tag: LibraryTag, query: string): boolean =>
+  tag.name.toLocaleLowerCase().includes(query) ||
+  tag.children.some((child) => matchesTag(child, query))
+
+/** 下面各级标签的总数。 */
+export const descendantCountOf = (tag: LibraryTag): number =>
+  tag.children.reduce((sum, child) => sum + 1 + descendantCountOf(child), 0)
+
 export const isAiDimension = (dimension: LibraryTag): boolean => dimension.autoFill === 'ai'
 
 /** AI 维度的名字，用「、」连起来；「重新打标」「重新拆解」确认句的读屏文字用它代替 ✦。 */

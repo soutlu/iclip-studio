@@ -45,16 +45,13 @@ const openAdmin = async (user: User) => {
   await user.click(await screen.findByRole('button', { name: '管理标签' }))
   return screen.findByRole('region', { name: '管理标签' })
 }
+const openDimension = (user: User, name: string) => user.click(btn(new RegExp(`^${name}，`)))
 const selectAction = async (user: User, tag: string, action: string) => {
   await user.click(btn(`管理${tag}`))
   await user.click(await screen.findByRole('menuitem', { name: action }))
 }
-const dimNames = () =>
-  within(screen.getByRole('region', { name: '管理标签' }))
-    .getAllByRole('heading', { level: 3 })
-    .map((h) => h.textContent)
-const valNames = (dim: string) =>
-  within(screen.getByRole('list', { name: `${dim}的标签` }))
+const tagsOf = (dimension: string) =>
+  within(screen.getByRole('list', { name: `${dimension}的标签` }))
     .getAllByRole('button', { name: /^管理/ })
     .map((b) => b.getAttribute('aria-label')?.replace(/^管理/, ''))
 
@@ -65,79 +62,88 @@ beforeEach(() => {
 afterEach(() => toast.dismiss())
 
 describe('管理标签', () => {
-  it('按 libraryTagsManage 权限显隐入口；录入下级时祖先不折叠，重名报错保输入', async () => {
+  it('没有标签管理权限时不显示入口', async () => {
     loginAs(mockAuthUser, { permissions: [...mockAuthUser.permissions, PERMISSION.usersManage] })
-    const noPerm = await renderWithProviders(<Harness />)
+    await renderWithProviders(<Harness />)
     await screen.findByRole('button', { name: '内容结构：内容结构' })
     expect(screen.queryByRole('button', { name: '管理标签' })).toBeNull()
-    noPerm.unmount()
+  })
 
+  it('重名时报错并留住输入，连着添加的按先后排在最前；完成后回到灵感库', async () => {
     loginAs(mockAuthUser, {
       permissions: [...mockAuthUser.permissions, PERMISSION.libraryTagsManage],
     })
     resetMockReferences([{ tagIds: [mockTagId('AMZ')] }])
     const user = userEvent.setup()
     await renderWithProviders(<Harness />)
-    const panel = await openAdmin(user)
+    await openAdmin(user)
 
-    const parent = btn('产品展示型')
-    await user.click(btn('给360°全景展示添加下级'))
-    fireEvent.change(box('360°全景展示的小类名称'), { target: { value: '特写' } })
-    await user.click(parent)
-    expect(parent).toHaveAttribute('aria-expanded', 'true')
-    await user.keyboard('{Escape}')
-
-    await user.click(btn('给平台&渠道添加标签'))
-    const dup = box('平台&渠道的标签名称')
-    await submit(user, dup, 'AMZ')
+    await openDimension(user, '平台&渠道')
+    const add = box('平台&渠道的新标签')
+    await submit(user, add, 'AMZ')
     expect(await screen.findByText('添加失败：「平台&渠道」中已有「AMZ」')).toBeVisible()
-    expect(dup).toHaveValue('AMZ')
-    await user.click(btn('完成', panel))
+    expect(add).toHaveValue('AMZ')
+    await submit(user, add, '小红书')
+    await submit(user, add, '抖音')
+    await waitFor(() =>
+      expect(tagsOf('平台&渠道')).toEqual(['小红书', '抖音', 'AMZ', 'DTC', 'TikTok', 'INS', 'ADS']),
+    )
+
+    await user.click(btn('完成'))
     expect(await screen.findByRole('article')).toBeVisible()
   })
 
-  it('新建维度（含失败 Esc），以及维度设置与影响条数、删除 409 重试', async () => {
+  it('改名没存成时恢复原名，再点开还是刚才输入的字；Esc 放弃', async () => {
+    loginAs(mockGovernor)
+    const user = userEvent.setup()
+    await renderWithProviders(<Harness />)
+    await openAdmin(user)
+    await openDimension(user, '平台&渠道')
+
+    await user.click(btn('重命名DTC'))
+    await submit(user, box('DTC的新名称'), 'AMZ')
+    expect(await screen.findByText('保存失败：「平台&渠道」中已有「AMZ」')).toBeVisible()
+    await user.click(btn('重命名DTC'))
+    expect(box('DTC的新名称')).toHaveValue('AMZ')
+    await user.keyboard('{Escape}')
+    expect(btn('重命名DTC')).toHaveFocus()
+
+    await user.click(btn('重命名DTC'))
+    await submit(user, box('DTC的新名称'), '独立站')
+    expect(await screen.findByRole('button', { name: '重命名独立站' })).toHaveFocus()
+  })
+
+  it('新建维度先填名字；开关和说明改完就存；删除失败可以在原处重试', async () => {
     loginAs(mockGovernor)
     resetMockReferences([
       { tagIds: [mockTagId('AMZ')] },
       { tagIds: [mockTagId('AMZ'), mockTagId('短靴')] },
     ])
-    let patched: unknown = null
+    const patched: unknown[] = []
     server.events.on('request:start', ({ request: req }) => {
-      if (req.method === 'PATCH' && new URL(req.url).pathname.includes('/api/library-tags')) {
-        void req
-          .clone()
-          .json()
-          .then((b) => {
-            patched = b
-          })
-      }
+      if (req.method !== 'PATCH') return
+      void req
+        .clone()
+        .json()
+        .then((body) => patched.push(body))
     })
     const user = userEvent.setup()
     await renderWithProviders(<Harness />)
     await openAdmin(user)
 
-    const addDim = btn('添加维度')
-    await user.click(addDim)
-    const dimIn = box('维度名称')
-    await submit(user, dimIn, '品牌')
+    await user.click(btn('添加维度'))
+    await submit(user, box('维度名称'), '品牌')
     expect(await screen.findByText('添加失败：已有名为「品牌」的维度')).toBeVisible()
-    await user.click(dimIn)
-    await user.keyboard('{Escape}')
-    expect(addDim).toHaveFocus()
-    await user.click(addDim)
     await submit(user, box('维度名称'), '服装系列')
-    await waitFor(() => expect(dimNames()[0]).toBe('服装系列'))
+    expect(await screen.findByRole('textbox', { name: '服装系列的新标签' })).toHaveFocus()
 
-    await selectAction(user, '场景', '维度设置')
-    const cfg = within(screen.getByRole('dialog', { name: '维度设置' }))
-    await user.click(cfg.getByRole('switch', { name: 'AI 自动打标' }))
-    fireEvent.change(cfg.getByRole('textbox', { name: '判断说明' }), {
-      target: { value: '按场景判断' },
-    })
-    await user.click(cfg.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(patched).toEqual({ autoFill: null, guide: '按场景判断', name: '场景' })
+    await openDimension(user, '场景')
+    await user.click(screen.getByRole('switch', { name: 'AI 自动打标' }))
+    await screen.findByRole('button', { name: '场景，3 个标签' })
+    await user.click(btn('给场景添加判断说明'))
+    await submit(user, box('场景的判断说明'), '按场景判断')
+    expect(await screen.findByRole('button', { name: '编辑说明：按场景判断' })).toBeVisible()
+    await waitFor(() => expect(patched).toEqual([{ autoFill: null }, { guide: '按场景判断' }]))
 
     server.use(
       http.delete(
@@ -146,12 +152,13 @@ describe('管理标签', () => {
         { once: true },
       ),
     )
+    await openDimension(user, '平台&渠道')
     await selectAction(user, 'AMZ', '删除')
-    const del = screen.getByRole('dialog', { name: '删除「AMZ」' })
-    expect(del).toHaveTextContent('灵感库 2 条中的该标签将一并移除')
-    await user.click(btn('删除', del))
+    const confirm = await screen.findByRole('dialog', { name: '删除「AMZ」' })
+    expect(confirm).toHaveTextContent('灵感库 2 条视频将去掉该标签')
+    await user.click(btn('删除', confirm))
     expect(await screen.findByText('删除失败：无法删除')).toBeVisible()
-    await user.click(btn('删除', del))
-    await waitFor(() => expect(valNames('平台&渠道')).not.toContain('AMZ'))
+    await user.click(btn('删除', confirm))
+    await waitFor(() => expect(tagsOf('平台&渠道')).not.toContain('AMZ'))
   })
 })

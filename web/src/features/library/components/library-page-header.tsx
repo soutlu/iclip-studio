@@ -45,7 +45,8 @@ export function LibraryPageHeader({
         </p>
       )}
       <div className="library-head-tools">
-        <LibrarySearch {...search} />
+        {/* 换了搜索对象就重来，框里没提交的字不带过去 */}
+        <LibrarySearch key={search.label} {...search} />
         {action}
       </div>
     </header>
