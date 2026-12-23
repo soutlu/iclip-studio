@@ -1,6 +1,12 @@
-/* 展开面板。--media-width、--tile 与各块、各组格子的宽由 usePanelLayout 算好写上来，data-size 是面板宽窄的档位 */
+/* 展开面板。--media-width、--tile 与各块、各组格子的宽由 usePanelLayout 算好写上来，data-size 是面板宽窄的档位，
+   data-name-beside 是需求单名称与右边那一栏对不齐时的排法 */
+.task-panel-body,
+.task-panel-footer {
+  --panel-gap: 48px;
+}
+
 .task-panel-body {
-  column-gap: 48px;
+  column-gap: var(--panel-gap);
   display: grid;
   grid-template-areas:
     'materials brief'
@@ -51,13 +57,14 @@
 }
 
 @container panel (width >= 1468px) {
-  .task-panel-body {
-    column-gap: 64px;
+  .task-panel-body,
+  .task-panel-footer {
+    --panel-gap: 64px;
   }
 }
 
 [data-size='slim'] > .task-panel-body {
-  column-gap: 28px;
+  --panel-gap: 28px;
 }
 
 [data-size='narrow'] > .task-panel-body {
@@ -234,29 +241,67 @@ button.task-tile-face:hover::after {
   }
 }
 
-/* 列表里因为窄而收起的几列，展开后在这里写出来 */
-.task-panel-meta,
-.task-panel-meta > * {
-  display: none;
-}
-
-@container task-table (width < 1110px) {
-  .task-panel-meta,
-  .task-panel-meta > :is([data-meta='ct'], [data-meta='delivery']) {
-    display: flex;
+/* 这几项在列表上有自己的列，列表宽到有那一列时这里不写；宽度与 task-list.css 里收起各列的一致 */
+@container task-table (width >= 800px) {
+  .task-panel-meta > [data-column='platform'] {
+    display: none;
   }
 }
 
-@container task-table (width < 800px) {
-  .task-panel-meta > [data-meta='platform'] {
-    display: flex;
+@container task-table (width >= 1000px) {
+  .task-panel-meta > [data-column='ct'] {
+    display: none;
   }
 }
 
-@container task-table (width < 672px) {
-  .task-panel-meta > [data-meta='requester'] {
-    display: flex;
+@container task-table (width >= 1110px) {
+  .task-panel-meta > [data-column='requester'] {
+    display: none;
   }
+}
+
+/* 底部栏：左侧按钮占住左边那一栏的宽，需求单名称就与右边的描述、素材对齐。一行放不下时先收左侧按钮后面的空，
+   再截断名称；收缩系数各差几个数量级，右侧按钮分不到收缩，不会因为差零点几像素换行。8px 与 -14px 抵掉底部栏向左
+   多出的 10px 和两项之间的 16px，按钮排满左栏时也对得齐 */
+.task-panel-links {
+  flex: 0 1000000000 calc(var(--media-width) + var(--panel-gap) + 8px);
+  min-width: max-content;
+}
+
+.task-panel-name {
+  flex: 0 1000000 auto;
+  margin-left: -14px;
+  min-width: 0;
+}
+
+[data-name-beside] .task-panel-links {
+  flex: none;
+}
+
+[data-name-beside] .task-panel-name {
+  margin-left: 6px;
+}
+
+[data-name-beside] .task-panel-links:empty + .task-panel-name {
+  margin-left: -6px;
+}
+
+/* 面板窄时名称在按钮上面单独一行，写全 */
+:is([data-size='slim'], [data-size='narrow']) > .task-panel-footer {
+  flex-wrap: wrap;
+}
+
+:is([data-size='slim'], [data-size='narrow']) .task-panel-links {
+  flex: none;
+}
+
+:is([data-size='slim'], [data-size='narrow']) .task-panel-name {
+  flex-basis: 100%;
+  margin-left: 0;
+  order: -1;
+  overflow-wrap: anywhere;
+  padding-left: 10px;
+  white-space: normal;
 }
 
 /* 时间轴：到了哪一步，横着排 */

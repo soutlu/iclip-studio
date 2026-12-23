@@ -46,18 +46,10 @@ export function TaskPanelFooter(props: TaskPanelFooterProps) {
     footerRef.current?.querySelector<HTMLElement>(`[data-action="${asked}"]`)?.focus()
   }, [asking])
 
-  // 没有写权限的人看待认领的单，一个动作和入口都没有
-  if (
-    task.producer === null &&
-    [...actions.links, ...actions.secondary, ...actions.primary].length === 0
-  ) {
-    return null
-  }
-
   return (
     <div
       aria-label="需求单操作"
-      className="-ml-2.5 flex min-h-9 items-center gap-x-4 gap-y-2 group-data-[size=narrow]/panel:gap-x-1"
+      className="task-panel-footer -ml-2.5 flex min-h-9 items-center gap-x-4 gap-y-2 group-data-[size=narrow]/panel:gap-x-1"
       ref={footerRef}
       role="group"
     >
@@ -66,8 +58,19 @@ export function TaskPanelFooter(props: TaskPanelFooterProps) {
       ) : (
         <>
           <FooterLinks {...props} />
+          {/* 需求单名称也是交付视频的名字；草稿还没有 */}
+          {task.title === null ? null : (
+            <p
+              className="task-panel-name truncate text-label text-on-surface-muted tabular-nums"
+              data-part="name"
+              title={task.title}
+            >
+              {task.title}
+            </p>
+          )}
           <div
             className="ml-auto flex min-w-0 scroll-mb-6 flex-wrap items-center justify-end gap-1.5"
+            data-part="actions"
             ref={actionsRef}
           >
             {delivery?.refused == null ? null : (
@@ -110,7 +113,7 @@ function FooterLinks({
   task,
 }: Pick<TaskPanelFooterProps, 'actions' | 'onOpenRelated' | 'runner' | 'task'>) {
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="task-panel-links flex items-center gap-0.5" data-part="links">
       {/* 关联对话挂在制作人名下，没有制作人就没有 */}
       {task.producer === null ? null : (
         <FooterLink icon="message" label="关联对话" onClick={onOpenRelated} />

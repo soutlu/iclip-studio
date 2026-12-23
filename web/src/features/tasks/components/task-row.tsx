@@ -1,46 +1,28 @@
-import { useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useId, useRef, type MouseEvent, type ReactNode } from 'react'
 import { MEDIA_VIDEO_ACCEPT } from '@/shared/api/media-upload'
 import { Icon } from '@/shared/icons'
-import { videoSnapshotUrl } from '@/shared/lib/media-url'
 import { cn } from '@/shared/lib/utils'
 import { compactCount, type Publication } from '@/shared/publications'
 import { Button } from '@/shared/ui/button'
 import { useFileDropTarget } from '@/shared/ui/file-drop'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { UserAvatar } from '@/shared/ui/user-avatar'
+import { groupByStyle } from '../style-groups'
 import type { TaskQuickAction } from '../task-actions'
-import { momentShortLabel } from '../task-dates'
 import {
   BUSINESS_LINE_LABELS,
-  DELIVERY_TYPE_LABELS,
   PRODUCTION_METHOD_LABELS,
   TASK_COUNTRIES,
   TASK_STAGE_LABELS,
-  versionLabel,
 } from '../task-labels'
-import { taskNameLinesOf, taskRowNameOf } from '../task-name'
-import { taskNameOf, type Task } from '../tasks.api'
+import { taskRowNameOf } from '../task-name'
+import { taskCtTextOf, type Task } from '../tasks.api'
 import { useDeliveryDraft, useDeliveryPercent, type DeliveryUploads } from './delivery-uploads'
-import { TaskCover } from './task-cover'
-import { MissingText, PlatformMark, TaskDue, TaskNameText } from './task-line-parts'
-import { PlayMark } from './play-mark'
-import { DeliveryPlayer, type DeliveryVideo } from './task-delivery-videos'
+import { TaskCover, TaskCoverMosaic } from './task-cover'
+import { MissingText, PlatformMark, TaskDue } from './task-line-parts'
 import { FileInput } from './file-input'
-import { TaskStageMark } from './task-stage-mark'
+import { TaskStageIcon } from './task-stage-mark'
 import { useEscape } from './use-escape'
 import type { RowPick } from './use-task-selection'
-
-const MINOR_CLASS = 'truncate text-label text-on-surface-muted tabular-nums'
-const STACK_CLASS = 'flex flex-col justify-center gap-0.5'
-
-/** 状态下面的小字：待验收写最新一版，还要再交的写下一版，草稿写最近保存的时刻。 */
-const stageNoteOf = (task: Task): string | null => {
-  if (task.stage === 'draft') return momentShortLabel(task.updatedAt)
-  const latest = task.deliveries.at(-1)?.version
-  if (latest === undefined) return null
-  if (task.status === 'delivered') return versionLabel(latest)
-  return task.status === 'producing' ? versionLabel(latest + 1) : null
-}
 
 type TaskRowProps = {
   task: Task
@@ -56,7 +38,7 @@ type TaskRowProps = {
   picked: boolean
   /** `range` 为真时从上一次勾选的那行连选到这一行。 */
   onPick: (range: boolean) => void
-  /** 收起时「操作」列的快捷操作，规则见 `quickActionOf`。 */
+  /** 收起时行尾的快捷操作，规则见 `quickActionOf`。 */
   quickAction: TaskQuickAction
   /** 验收通过那一版的发布记录（行上「N 播放」用），没有或还没读回来为 undefined。 */
   publication: Publication | undefined
@@ -67,8 +49,8 @@ type TaskRowProps = {
 }
 
 /**
- * 列表的一行：整行铺着一个展开 / 收起的按钮，格子里另有的按钮（播放、快捷操作）浮在它上面。展开后与下面的面板
- * 合成一张浮起的卡。能交付的行可以直接把视频拖上来。
+ * 列表的一行：整行铺着一个展开 / 收起的按钮，格子里的快捷操作浮在它上面。每格只写一行，其余的在面板里看。
+ * 展开后与下面的面板合成一张浮起的卡。能交付的行可以直接把视频拖上来。
  */
 export function TaskRow({
   expanded,
@@ -95,11 +77,6 @@ export function TaskRow({
   const action =
     expanded || (quickAction === 'published' && publication === undefined) ? null : quickAction
   const drop = useFileDropTarget({ blocked: false, onDirectory: onDeliver, onFiles: onDeliver })
-  const note = stageNoteOf(task)
-  const spec = [
-    PRODUCTION_METHOD_LABELS[task.productionMethod],
-    task.durationSeconds === null ? null : `${task.durationSeconds} 秒`,
-  ].filter((part) => part !== null)
 
   return (
     <li
@@ -122,55 +99,31 @@ export function TaskRow({
         />
         <RowLead onPick={onPick} pick={pick} picked={picked} task={task} />
         <NameCell task={task} />
-        <div className="task-cell task-cell-business text-body font-semibold">
+        <div className="task-cell task-cell-business text-body font-medium">
           {task.businessLine === null ? <MissingText /> : BUSINESS_LINE_LABELS[task.businessLine]}
         </div>
-        <div className={cn('task-cell task-cell-requester', STACK_CLASS)}>
-          <span className="truncate text-body">{task.creator.name}</span>
-          {task.creator.departments.length === 0 ? null : (
-            <span className={MINOR_CLASS} title={task.creator.departments.join('、')}>
-              {task.creator.departments.join('、')}
-            </span>
-          )}
+        <div className="task-cell task-cell-ct truncate text-body text-on-surface-variant">
+          {taskCtTextOf(task)}
         </div>
-        <div className={cn('task-cell task-cell-ct', STACK_CLASS)}>
-          <CtCell task={task} />
+        <div className="task-cell task-cell-method text-body font-medium">
+          {PRODUCTION_METHOD_LABELS[task.productionMethod]}
         </div>
-        <div className="task-cell task-cell-platform flex items-center gap-1.5 text-body">
-          <PlatformMark platform={task.platform} />
+        <div className="task-cell task-cell-platform flex items-center gap-1.5 text-body text-on-surface-variant">
+          <PlatformMark className="text-on-surface-muted" platform={task.platform} size="sm" />
           <span className="truncate">{TASK_COUNTRIES[task.country] ?? task.country}</span>
         </div>
-        <div className="task-cell task-cell-delivery flex items-center justify-between gap-1.5">
-          <span className={cn('min-w-0', STACK_CLASS)}>
-            <span className="truncate text-body">{DELIVERY_TYPE_LABELS[task.deliveryType]}</span>
-            <span className={MINOR_CLASS}>{spec.join(' · ')}</span>
-          </span>
-          <LatestVideo hidden={expanded} task={task} />
+        <div className="task-cell task-cell-stage flex items-center gap-2 text-body whitespace-nowrap">
+          <TaskStageIcon className="size-4" stage={task.stage} />
+          {TASK_STAGE_LABELS[task.stage]}
         </div>
-        <div className={cn('task-cell task-cell-stage', STACK_CLASS)}>
-          <TaskStageMark stage={task.stage} />
-          {note === null ? null : (
-            <span className={cn(MINOR_CLASS, task.stage !== 'draft' && 'task-stage-note')}>
-              {note}
-            </span>
-          )}
+        <div className="task-cell task-cell-due text-body">
+          <TaskDue deadline={task.deadline} inline status={task.status} today={today} />
         </div>
-        <div className="task-cell task-cell-handler flex items-center gap-2">
-          {task.handler === null ? null : (
-            <>
-              <UserAvatar
-                avatarUrl={task.handler.avatarUrl ?? ''}
-                className="size-6 text-caption"
-                name={task.handler.name}
-              />
-              <span className="truncate text-body" title={task.handler.name}>
-                {task.handler.name}
-              </span>
-            </>
-          )}
+        <div className="task-cell task-cell-handler truncate text-body text-on-surface-variant">
+          {task.handler?.name}
         </div>
-        <div className={cn('task-cell task-cell-due', STACK_CLASS)}>
-          <TaskDue deadline={task.deadline} status={task.status} today={today} />
+        <div className="task-cell task-cell-requester truncate text-body text-on-surface-variant">
+          {task.creator.name}
         </div>
         <div className="task-cell task-cell-action flex items-center justify-end">
           {action === null ? null : action === 'accept' || action === 'publish' ? (
@@ -260,79 +213,44 @@ function RowLead({
   )
 }
 
+/** 封面、编号与款号。多款时拼几款的封面，写第一款和一共几款；草稿没填款号的那几款不算。 */
 function NameCell({ task }: { task: Task }) {
-  const [first] = task.products
-  const lines = taskNameLinesOf({
-    ...task,
-    brandName: first?.brand?.name ?? null,
-    styleNo: first?.styleNo ?? '',
-  })
+  const styles = groupByStyle(task.products, ({ styleNo }) => styleNo)
+    .filter(({ styleNo }) => styleNo !== '')
+    .map(({ colors, styleNo }) => ({ coverUrl: colors[0]?.product.coverUrl ?? null, styleNo }))
+  const [first] = styles
   return (
-    <div className="task-cell task-cell-name flex items-center gap-4">
+    <div className="task-cell task-cell-name flex items-center gap-3.5">
       <span data-part="cover">
-        <TaskCover className="size-13.5" url={task.products[0]?.coverUrl ?? null} />
+        {styles.length > 1 ? (
+          <TaskCoverMosaic className="size-11" styles={styles} />
+        ) : (
+          <TaskCover className="size-11" url={first?.coverUrl ?? null} />
+        )}
       </span>
-      <span className="task-name-text flex min-w-0 flex-col" title={taskNameOf(task)}>
-        <TaskNameText lines={lines} />
+      <span className="task-name-text text-body">
+        <span className="task-name-number text-on-surface-muted tabular-nums">#{task.number}</span>
+        <span className="task-name-styles">
+          {first === undefined ? (
+            <MissingText />
+          ) : (
+            <span className="truncate font-semibold">{first.styleNo}</span>
+          )}
+          {styles.length > 1 ? (
+            <span className="shrink-0 text-on-surface-variant">等 {styles.length} 款</span>
+          ) : null}
+        </span>
+        {/* 最窄时没有这两列，写在款号下面 */}
         {task.businessLine === null ? null : (
-          <span className="task-name-business text-label font-semibold">
+          <span className="task-name-minor text-label font-medium">
             {BUSINESS_LINE_LABELS[task.businessLine]}
           </span>
         )}
-      </span>
-      <span className="task-name-brief min-w-0 flex-1 text-ui text-on-surface-variant">
-        <span className="line-clamp-2 max-w-3xl text-pretty">{task.description}</span>
+        <span className="task-name-minor text-label font-medium">
+          {PRODUCTION_METHOD_LABELS[task.productionMethod]}
+        </span>
       </span>
     </div>
-  )
-}
-
-/** 各款的 CT 去重，保持出现的先后。 */
-function CtCell({ task }: { task: Task }) {
-  const codes = new Set(task.products.flatMap(({ ct }) => (ct === null ? [] : [ct.code])))
-  return [...codes].map((code) => (
-    <span className="truncate text-body" key={code}>
-      {code}
-    </span>
-  ))
-}
-
-/** 最新一版交付视频的缩略图，点了放大播放；没有视频时不占地方。展开后面板里有大的，这里只留位置。 */
-function LatestVideo({ hidden, task }: { task: Task; hidden: boolean }) {
-  const [playing, setPlaying] = useState<DeliveryVideo | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
-  const video = task.deliveries.at(-1)?.video ?? null
-  if (video === null) return null
-  const poster = videoSnapshotUrl(video.url, 160)
-  return (
-    <span
-      className={cn(
-        'task-video grid w-(--task-video-width) shrink-0 place-items-center',
-        hidden && 'invisible',
-      )}
-    >
-      <button
-        aria-label={`播放 ${video.fileName}`}
-        className="relative grid cursor-pointer place-items-center overflow-hidden rounded-sm bg-surface-container-high ui-focus"
-        onClick={() => setPlaying(video)}
-        type="button"
-      >
-        {poster === undefined || failed === poster ? (
-          <span className="block aspect-video w-(--task-video-width)" />
-        ) : (
-          <img
-            alt=""
-            className="max-h-13.5 max-w-(--task-video-width)"
-            decoding="async"
-            loading="lazy"
-            onError={() => setFailed(poster)}
-            src={poster}
-          />
-        )}
-        <PlayMark className="size-5.5 [&>svg]:size-3" />
-      </button>
-      <DeliveryPlayer name={video.fileName} onClose={() => setPlaying(null)} video={playing} />
-    </span>
   )
 }
 
@@ -352,7 +270,7 @@ function PublicationViews({
   return (
     <Button
       aria-label={`查看 ${subject} 的发布数据`}
-      className="-mr-2.5 text-ui"
+      className="-mr-2.5 text-ui text-on-surface-variant"
       onClick={() => onOpen(publication)}
       size="compact"
       variant="ghost"
@@ -402,7 +320,7 @@ function DeliverButton({
     <>
       <Button
         aria-label={`上传交付 ${subject}`}
-        className="task-deliver text-ui"
+        className="task-deliver -mr-2.5 text-ui"
         leadingIcon="upload"
         onClick={() => fileRef.current?.click()}
         size="compact"

@@ -156,7 +156,7 @@ export function panelActionsOf({ blocked, primary, secondary }: TaskActions): Ta
   }
 }
 
-/** 列表一行「操作」列给的快捷操作；null 时那一列只有展开箭头。 */
+/** 列表一行行尾给的快捷操作；null 时行尾只有展开箭头。 */
 export type TaskQuickAction = 'deliver' | 'accept' | 'publish' | 'published' | null
 
 /**

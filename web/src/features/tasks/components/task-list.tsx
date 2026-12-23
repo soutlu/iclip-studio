@@ -139,32 +139,32 @@ export function TaskList({
   return (
     <>
       {rows.length === 0 ? null : (
-        <div className="task-table" data-dragging={dragging ? '' : undefined} ref={tableRef}>
+        <div
+          className="task-table"
+          data-dragging={dragging ? '' : undefined}
+          data-selecting={selection.active ? '' : undefined}
+          ref={tableRef}
+        >
           <div className="task-head text-label text-on-surface-muted" ref={headRef}>
             <PickAll selection={selection} />
             <NumberSortHead onChange={onSortChange} sort={sort} />
             <span aria-hidden className="task-cell-business">
               业务线
             </span>
-            <span aria-hidden className="task-cell-requester">
-              提交人
-            </span>
             <span aria-hidden className="task-cell-ct">
               CT
             </span>
+            <span aria-hidden>制作方式</span>
             <span aria-hidden className="task-cell-platform">
               平台 · 地区
             </span>
-            <span aria-hidden className="task-cell-delivery">
-              交付内容
-            </span>
             <span aria-hidden>状态</span>
+            <DueSortHead onChange={onSortChange} sort={sort} />
             <span aria-hidden className="task-cell-handler">
               当前处理人
             </span>
-            <DueSortHead onChange={onSortChange} sort={sort} />
-            <span aria-hidden className="text-right">
-              操作
+            <span aria-hidden className="task-cell-requester">
+              提交人
             </span>
           </div>
           <ul aria-label="需求单" onClickCapture={onClickCapture} ref={listRef}>

@@ -1,13 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './login'
-import { expectStage, openScope, panelOf, rowOf } from './tasks'
+import { cellsOf, expectStage, openScope, panelOf, rowOf } from './tasks'
 
 // 演示数据：#10002 测试用户在制作，还没交付过；#10003 测试用户提交、已开始制作；#10010 测试用户提交、
-// 周宁认领、还没开始；#10014 与 #10015 是测试用户的草稿
+// 周宁认领、还没开始；#10008 有三款商品；#10014 与 #10015 是测试用户的草稿
 const MAKING_NUMBER = '10002'
 const STARTED_NUMBER = '10003'
 const CLAIMED_NUMBER = '10010'
 const UNCLAIMED_NUMBER = '10011'
+const MULTI_STYLE_NUMBER = '10008'
 
 const barOf = (page: Page) => page.getByRole('region', { name: '批量操作' })
 const pickOf = (page: Page, number: string) =>
@@ -19,6 +20,28 @@ const openTasks = async (page: Page) => {
   await page.getByRole('button', { name: '需求单', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks/)
 }
+
+test('一行认得出是哪张单：编号、款号、CT 与制作方式；视频名在展开后的底部', async ({ page }) => {
+  await page.setViewportSize({ height: 900, width: 1440 })
+  await openTasks(page)
+  const cells = cellsOf(page, MULTI_STYLE_NUMBER)
+  for (const text of [`#${MULTI_STYLE_NUMBER}`, 'SDLS26012W', '等 3 款', 'DPC、N8AS', 'AI']) {
+    await expect(cells.getByText(text, { exact: true }).filter({ visible: true })).toBeVisible()
+  }
+  const name = page.getByText(/^\d{8}_DREAM PAIRS_SDLS26012W_Facebook_10008_US$/)
+  await expect(name).toHaveCount(0)
+
+  await rowOf(page, MULTI_STYLE_NUMBER).click()
+  await expect(panelOf(page).getByRole('group', { name: '需求单操作' }).locator(name)).toBeVisible()
+  // 名称和描述左对齐
+  const description = panelOf(page).getByText(/^三款合拍一条穿搭合集/)
+  await expect
+    .poll(async () => {
+      const [a, b] = await Promise.all([name.boundingBox(), description.boundingBox()])
+      return a === null || b === null ? null : Math.abs(a.x - b.x)
+    })
+    .toBeLessThan(1)
+})
 
 test('多选撤回到草稿箱，再在草稿箱里全选删除；已开始制作的选不了', async ({ page }) => {
   await openTasks(page)

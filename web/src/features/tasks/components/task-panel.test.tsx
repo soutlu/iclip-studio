@@ -105,16 +105,13 @@ const steps = () => within(panel()).getByRole('list', { name: '进度' })
 const button = (name: string) => within(panel()).getByRole('button', { name })
 const picker = () => within(panel()).getByLabelText('上传交付视频', { selector: 'input' })
 
-/** 底部栏里能做的动作，不算「关联对话」这个入口；一样都没有时没有底部栏。 */
-const panelActions = () => {
-  const footer = within(panel()).queryByRole('group', { name: '需求单操作' })
-  if (footer === null) return []
-  return within(footer)
-    .getAllByRole('button')
+/** 底部栏里能做的动作，不算「关联对话」这个入口。 */
+const panelActions = () =>
+  within(within(panel()).getByRole('group', { name: '需求单操作' }))
+    .queryAllByRole('button')
     .map((each) => each.textContent)
     .filter((name) => name !== '关联对话')
     .sort()
-}
 
 /** 待验收：V1 有修改意见，V2 还没有结论。 */
 const sentBackV1 = () =>
