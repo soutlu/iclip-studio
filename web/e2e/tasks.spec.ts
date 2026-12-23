@@ -146,6 +146,8 @@ test('需求单主流程：提交、认领、放弃认领、再认领、整理�
     await expect(picker).toBeHidden()
     const srcOf = (index: number) => images.nth(index).locator('img').getAttribute('src')
     const [first, second] = [await srcOf(0), await srcOf(1)]
+    // 吸顶的表头会盖住格子上沿，先滚到中间再拖
+    await images.nth(0).evaluate((image) => image.scrollIntoView({ block: 'center' }))
     await images.nth(1).dragTo(images.nth(0), { targetPosition: { x: 4, y: 20 } })
     await expect.poll(() => srcOf(0)).toBe(second)
     expect(await srcOf(1)).toBe(first)
