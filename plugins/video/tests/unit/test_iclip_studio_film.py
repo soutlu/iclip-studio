@@ -305,15 +305,6 @@ async def test_addresses_that_do_not_open_are_reported_at_their_nodes_without_ec
             id="cross-group-mid-sentence",
         ),
         pytest.param(changed(FILM, SHOE_SLOT, ""), RUN, id="text-in-no-prompt"),
-        pytest.param(
-            changed(
-                FILM,
-                '  <media:Image id="shoeSolePhoto"',
-                f'{INSOLE_PHOTO}  <media:Image id="shoeSolePhoto"',
-            ),
-            RUN,
-            id="photo-cited-nowhere",
-        ),
         pytest.param(_without_views(FILM), None, id="views-on-no-shot"),
     ),
 )
@@ -456,14 +447,6 @@ async def test_markup_outside_the_video_texts_is_not_reported(
             id="prompt-of-no-node",
         ),
         pytest.param(
-            '  <media:Image id="shoeSolePhoto"',
-            f'{INSOLE_PHOTO}  <media:Image id="shoeSolePhoto"',
-            '<media:Image id="insolePhoto"',
-            "照片 insolePhoto 没有被任何文字引用；需要就在用到它的文字里写 @{insolePhoto}，"
-            "不需要或用户已在制作页去掉就删掉这个节点",
-            id="photo-cited-nowhere",
-        ),
-        pytest.param(
             '  <text:Value id="video02ModelA">',
             f'{SPARE_CITED_IMAGE}  <text:Value id="video02ModelA">',
             '<text:Value id="spareText"',
@@ -481,6 +464,21 @@ async def test_a_node_nothing_uses_is_reported_once_at_its_line(
 
     _, *listed = _text(res).splitlines()
     assert listed == [f"film.icml 第 {line_of(project, anchor)} 行：{message}"]
+
+
+async def test_a_photo_cited_nowhere_passes_and_is_named_in_the_result(
+    files: FakeFileStore, ctx: RunContext[object]
+) -> None:
+    anchor = '  <media:Image id="shoeSolePhoto"'
+    project = changed(FILM, anchor, INSOLE_PHOTO + anchor)
+
+    res = await (await _ws(files, project=project)).check_film(ctx)
+
+    first, *rest = _text(res).splitlines()
+    assert res.metadata == {"chip": "通过"} and first.startswith("工程规范检查通过")
+    assert rest == [
+        "以下照片已登记但没有被引用，不会发给模型：insolePhoto。漏写的补上引用，其余可以保留。"
+    ]
 
 
 async def test_views_on_no_shot_are_all_reported_even_when_one_is_cited_by_the_others(

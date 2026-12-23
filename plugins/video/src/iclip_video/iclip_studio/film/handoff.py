@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Final
 
+from iclip_video.iclip_studio.film.document import Document
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
 from iclip_video.iclip_studio.film.markup import Node
 from iclip_video.iclip_studio.film.packages import MEDIA_PACKAGE
@@ -116,21 +117,36 @@ def _view_problems(film: Film) -> list[str]:
     return problems
 
 
-def _unused_problems(film: Film, videos: list[Node]) -> list[str]:
+def uncited_photos(film: Film) -> list[str]:
+    """登记了却没有被文字或镜头引用的照片名；允许这样留着（用户会在制作页删掉引用），只用来提示。"""
+
     project = film.project
-    nodes = list(project.root.walk())
-    used = {
+    cited = _attribute_targets(project).union(*_text_cites(project).values())
+    photos = [node.attrs["id"] for node in project.find("Image", MEDIA_PACKAGE)]
+    return [name for name in photos if name not in cited]
+
+
+def _attribute_targets(project: Document) -> set[str]:
+    return {
         reference.partition(".")[0]
-        for node in nodes
+        for node in project.root.walk()
         for attr in node.attrs
         if (reference := node.reference(attr)) is not None
     }
-    cites = {
+
+
+def _text_cites(project: Document) -> dict[Node, list[str]]:
+    return {
         node: cited_names(node.text)
-        for node in nodes
+        for node in project.root.walk()
         if project.is_a(node, "Value") or project.is_a(node, "Shot")
     }
-    cited = {name for names in cites.values() for name in names}
+
+
+def _unused_problems(film: Film, videos: list[Node]) -> list[str]:
+    project = film.project
+    used = _attribute_targets(project)
+    cites = _text_cites(project)
     pictures = film.image_nodes()
     filmed = {text for video in videos for text in written_texts(project, video)}
     drawn = {text for picture in pictures for text in written_texts(project, picture)}
@@ -161,11 +177,6 @@ def _unused_problems(film: Film, videos: list[Node]) -> list[str]:
                 f"{name} 没有用进任何视频；是机位图就在对应镜头写 view={{{reference}}}，"
                 f"是设定图就在用到它的文字里写 @{{{reference}}}，"
                 "不需要就连同只给它用的提示词和文字一起删掉"
-            )
-        elif project.is_a(node, "Image", MEDIA_PACKAGE) and name not in cited:
-            message = (
-                f"照片 {name} 没有被任何文字引用；需要就在用到它的文字里写 @{{{name}}}，"
-                "不需要或用户已在制作页去掉就删掉这个节点"
             )
         else:
             continue
@@ -260,4 +271,4 @@ def _at(label: str, line: int, message: str) -> str:
     return f"{label} 第 {line} 行：{message}"
 
 
-__all__ = ["PlacedView", "handoff_problems", "placed_views"]
+__all__ = ["PlacedView", "handoff_problems", "placed_views", "uncited_photos"]
