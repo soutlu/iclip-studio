@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import uuid
 from collections.abc import Sequence
@@ -66,7 +67,6 @@ def _ctx() -> RunContext[object]:
         model=TestModel(),
         usage=RunUsage(),
         messages=[],
-        max_retries=BREAKDOWN_RETRIES,
     )
 
 
@@ -101,12 +101,23 @@ async def _validate(url: str) -> None:
     await out
 
 
+def _outcomes(messages: list[ModelMessage]) -> list[tuple[str, str]]:
+    return [
+        (outcome.state, outcome.text)
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if (outcome := parse_outcome(part)) is not None
+    ]
+
+
 async def _run_fg(bd: FakeBreakdowns) -> list[ModelMessage]:
     def script(m: list[ModelMessage], _: AgentInfo) -> ModelResponse:
         last = m[-1].parts[-1]
         return (
             _call_part(m)
-            if len(m) == 1 or (isinstance(last, ToolReturnPart) and last.outcome == "retried")
+            if len(m) == 1
+            or (isinstance(last, ToolReturnPart) and CALL_AGAIN in last.model_response_str())
             else ModelResponse(parts=[TextPart("完")])
         )
 
@@ -144,31 +155,29 @@ async def test_a_document_already_in_the_workspace_is_left_alone() -> None:
 
 
 @pytest.mark.parametrize(
-    ("reason", "exc", "msg"),
+    ("reason", "msg"),
     (
         pytest.param(
             "video_unreadable",
-            ToolFailed,
             "拆解失败，视频无法打开，不要重试，告诉用户换一条视频。",
             id="video-unreadable",
         ),
-        pytest.param("model_call_failed", ModelRetry, CALL_AGAIN, id="model-call-failed"),
-        pytest.param("model_failed", ToolFailed, TRY_LATER, id="model-failed"),
+        pytest.param("model_call_failed", CALL_AGAIN, id="model-call-failed"),
+        pytest.param("model_failed", TRY_LATER, id="model-failed"),
         pytest.param(
             "model_unavailable",
-            ToolFailed,
             "拆解失败，拆解模型没有启用，不要重试，告诉用户需要管理员在配置页启用这个模型。",
             id="model-unavailable",
         ),
-        pytest.param("timeout", ToolFailed, "拆解超时，不要重试，告诉用户稍后再试。", id="timeout"),
+        pytest.param("timeout", "拆解超时，不要重试，告诉用户稍后再试。", id="timeout"),
     ),
 )
 async def test_each_failure_reason_gets_its_own_reply(
-    reason: BreakdownFailureReason, exc: type[ModelRetry | ToolFailed], msg: str
+    reason: BreakdownFailureReason, msg: str
 ) -> None:
     empty = FakeFileStore()
 
-    with pytest.raises(exc) as err:
+    with pytest.raises(ToolFailed) as err:
         await (
             _cap(empty, FakeBreakdowns(FailedBreakdown(reason=reason)))
             .get_toolset()
@@ -216,8 +225,11 @@ async def test_failed_model_calls_are_tried_four_times_and_the_run_survives() ->
     rets = _returns(await _run_fg(always_fail))
 
     assert len(always_fail.calls) == 1 + BREAKDOWN_RETRIES
-    assert len([p for p in rets if p.outcome == "retried"]) == BREAKDOWN_RETRIES
-    assert TRY_LATER in next(p for p in rets if p.outcome != "retried").model_response_str()
+    assert [p.outcome for p in rets] == ["failed"] * (1 + BREAKDOWN_RETRIES)
+    assert [CALL_AGAIN in p.model_response_str() for p in rets] == [True] * BREAKDOWN_RETRIES + [
+        False
+    ]
+    assert TRY_LATER in rets[-1].model_response_str()
 
 
 async def test_a_retry_that_succeeds_delivers_the_document() -> None:
@@ -225,10 +237,7 @@ async def test_a_retry_that_succeeds_delivers_the_document() -> None:
 
     ok_rets = _returns(await _run_fg(recovers))
 
-    assert (
-        len(recovers.calls) == 2
-        and next(p for p in ok_rets if p.outcome != "retried").model_response_str() == DONE
-    )
+    assert len(recovers.calls) == 2 and ok_rets[-1].model_response_str() == DONE
 
 
 async def test_in_the_background_the_retry_budget_still_ends_in_a_final_failure() -> None:
@@ -251,14 +260,40 @@ async def test_in_the_background_the_retry_budget_still_ends_in_a_final_failure(
 
     bg = await Agent(FunctionModel(bg_script), capabilities=[plugin]).run("拆解", deps=_deps())
 
-    outcomes = [
-        (o.state, o.text)
-        for m in bg.all_messages()
-        if isinstance(m, ModelRequest)
-        for p in m.parts
-        if (o := parse_outcome(p)) is not None
-    ]
+    outcomes = _outcomes(bg.all_messages())
     assert len(bg_fail.calls) == 1 + BREAKDOWN_RETRIES and all(
         is_receipt(p) for p in _returns(bg.all_messages())
     )
     assert outcomes == [("error", CALL_AGAIN)] * BREAKDOWN_RETRIES + [("error", TRY_LATER)]
+
+
+async def test_several_videos_failing_one_after_another_do_not_end_the_run() -> None:
+    videos = [f"https://cdn.test/{n}.mp4" for n in range(BREAKDOWN_RETRIES + 1)]
+
+    class OneByOne(FakeBreakdowns):
+        async def ensure(self, user_id: uuid.UUID, video_url: str) -> str | FailedBreakdown:
+            await asyncio.sleep(0.02 * videos.index(video_url))
+            return await super().ensure(user_id, video_url)
+
+    plugin = (
+        VideoBreakdownPlugin[object]
+        .bind(
+            space=FileSpace(store=FakeFileStore(), namespace=workspace_namespace),
+            breakdowns=OneByOne(FailedBreakdown(reason="model_call_failed")),
+        )
+        .from_spec()
+    )
+
+    def script(m: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+        if len(m) > 1:
+            return ModelResponse(parts=[TextPart("完")])
+        return ModelResponse(
+            parts=[
+                ToolCallPart("breakdown_video", {"video_url": url}, tool_call_id=url)
+                for url in videos
+            ]
+        )
+
+    run = await Agent(FunctionModel(script), capabilities=[plugin]).run("拆解", deps=_deps())
+
+    assert _outcomes(run.all_messages()) == [("error", CALL_AGAIN)] * len(videos)

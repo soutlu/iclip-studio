@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Self
 
 from agent_runtime.file_store.store import FileSpace
@@ -14,7 +15,7 @@ from agent_runtime.plugins.base import CapPlugin
 from agent_runtime.plugins.workspace.capability import Workspace
 from agent_runtime.run_deps import AgentRunDeps
 from agent_runtime.transcript.display import DisplayFn, GenericDisplay, url_filename
-from pydantic_ai import ModelRetry, ToolFailed
+from pydantic_ai import ToolFailed
 from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering, CombinedCapability
 from pydantic_ai.tools import AgentDepsT, RunContext, Tool
 from pydantic_ai.toolsets import FunctionToolset
@@ -48,6 +49,15 @@ class VideoBreakdown(AbstractCapability[AgentDepsT]):
     breakdowns: ReferenceBreakdowns
 
     id: str | None = field(default=CAPABILITY_ID, kw_only=True)
+
+    # 按视频计次：框架的重试次数按工具合计，一次拆多条视频时会先用完，直接结束整轮。
+    failures: Counter[str] = field(
+        default_factory=Counter[str], init=False, repr=False, compare=False
+    )
+
+    async def for_run(self, ctx: RunContext[AgentDepsT]) -> VideoBreakdown[AgentDepsT]:
+        _ = ctx
+        return replace(self)
 
     def get_toolset(self) -> VideoBreakdownToolset[AgentDepsT]:
         return VideoBreakdownToolset(self)
@@ -122,7 +132,10 @@ class VideoBreakdownToolset(FunctionToolset[AgentDepsT]):
             return done
         result = await self._cap.breakdowns.ensure(backend_user(_deps(ctx)), video_url)
         if isinstance(result, FailedBreakdown):
-            raise _breakdown_failure(result.reason, last_attempt=ctx.last_attempt)
+            self._cap.failures[video_url] += 1
+            raise _breakdown_failure(
+                result.reason, last_attempt=self._cap.failures[video_url] > BREAKDOWN_RETRIES
+            )
         await write_or_retry(files, namespace, path, result)
         return done
 
@@ -131,7 +144,7 @@ class VideoBreakdownToolset(FunctionToolset[AgentDepsT]):
         await require_media([("视频地址", video_url)], kind="video", what="视频地址")
 
 
-def _breakdown_failure(reason: BreakdownFailureReason, *, last_attempt: bool) -> Exception:
+def _breakdown_failure(reason: BreakdownFailureReason, *, last_attempt: bool) -> ToolFailed:
     if reason == "video_unreadable":
         return ToolFailed("拆解失败，视频无法打开，不要重试，告诉用户换一条视频。")
     if reason == "model_unavailable":
@@ -139,7 +152,7 @@ def _breakdown_failure(reason: BreakdownFailureReason, *, last_attempt: bool) ->
             "拆解失败，拆解模型没有启用，不要重试，告诉用户需要管理员在配置页启用这个模型。"
         )
     if reason == "model_call_failed" and not last_attempt:
-        return ModelRetry("拆解失败，再调用一次。")
+        return ToolFailed("拆解失败，再调用一次。")
     if reason == "timeout":
         return ToolFailed("拆解超时，不要重试，告诉用户稍后再试。")
     return ToolFailed("拆解失败，不要重试，告诉用户稍后再试。")
