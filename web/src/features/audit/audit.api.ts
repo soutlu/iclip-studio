@@ -85,6 +85,7 @@ export const useAuditOverview = (range: OverviewRange) => {
         signal,
       }),
     queryKey: auditQueryKeys.overview(range, today),
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -98,6 +99,7 @@ export const useAuditPeople = (range: OverviewRange) => {
         signal,
       }),
     queryKey: auditQueryKeys.people(range, today),
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -119,5 +121,6 @@ export const useAuditExecutions = (
     initialPageParam: null as string | null,
     getNextPageParam: (last: ExecutionsPage) => last.nextCursor,
     queryKey: auditQueryKeys.executions(range, today, userName, sort),
+    refetchOnWindowFocus: false,
   })
 }

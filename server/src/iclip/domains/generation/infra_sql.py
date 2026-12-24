@@ -5,8 +5,10 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Final
 
 from sqlalchemy import (
+    Boolean,
     Column,
     ColumnElement,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
@@ -105,6 +107,21 @@ generation_jobs_table = Table(
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("model_group", Text, nullable=True),
     Column("upstream_model", Text, nullable=True),
+    Column("model", Text, Computed("request ->> 'model'", persisted=True), nullable=True),
+    Column(
+        "draft",
+        Boolean,
+        Computed(
+            "COALESCE(request #>> '{provider_options,draft}' = 'true', false)", persisted=True
+        ),
+        nullable=False,
+    ),
+    Column(
+        "draft_job_id",
+        Uuid,
+        Computed("CAST(request ->> 'draft_job_id' AS uuid)", persisted=True),
+        nullable=True,
+    ),
     Index("ix_generation_jobs_owner_created", "owner_user_id", "created_at", "id"),
     Index(
         "ix_generation_jobs_conversation_kind_created",

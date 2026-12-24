@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from typing import Annotated
+import asyncio
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
+from fastapi.routing import APIRoute
 
 from iclip.common.time import UtcDatetime
 from iclip.domains.audit.models import ExecutionSort, SortOrder
@@ -14,8 +17,32 @@ from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 UserNameQuery = Annotated[str | None, Query(alias="userName", max_length=150)]
 
 
+async def _disconnected(request: Request) -> None:
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+# 会取走 receive 里的消息，只能用于不读请求体的路由。
+class _CancelOnDisconnectRoute(APIRoute):
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def route(request: Request) -> Response:
+            work = asyncio.create_task(handler(request))
+            disconnect = asyncio.create_task(_disconnected(request))
+            try:
+                await asyncio.wait({work, disconnect}, return_when=asyncio.FIRST_COMPLETED)
+                return work.result() if work.done() else Response(status_code=499)
+            finally:
+                work.cancel()
+                disconnect.cancel()
+                await asyncio.gather(work, return_exceptions=True)
+
+        return route
+
+
 def create_audit_router(service: AuditService) -> APIRouter:
-    router = APIRouter(prefix="/audit", tags=["audit"])
+    router = APIRouter(prefix="/audit", tags=["audit"], route_class=_CancelOnDisconnectRoute)
 
     @router.get("/overview", response_model=OverviewOut)
     async def overview(

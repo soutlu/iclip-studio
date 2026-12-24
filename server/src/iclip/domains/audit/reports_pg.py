@@ -51,10 +51,10 @@ _TAKE: Final = "g.kind = 'video' AND g.operation = 'generate' AND g.source_job_i
 
 # 完成的出片：出成了且有完成时刻；各口径只引用这一列。
 _DELIVERED: Final = "(g.status = 'completed' AND g.finished_at IS NOT NULL)"
-_DRAFT: Final = "COALESCE(g.request #>> '{provider_options,draft}' = 'true', false)"
 
 _TAKE_COLUMNS: Final = """g.id, g.owner_user_id, g.api_key_id, g.task_id, g.shot_index, g.status,
-                   g.request, g.output, g.created_at, g.submitted_at, g.finished_at"""
+                   g.model, g.draft, g.draft_job_id, g.created_at, g.submitted_at, g.finished_at,
+                   (g.output ->> 'duration_ms')::int AS duration_ms"""
 
 # 记录 j 被下载过，它的这些来源也算下载过；规则与 iclip.video_generation_report 相同。
 _CREDITED_SOURCES: Final = """
@@ -107,7 +107,7 @@ _VIDEOS: Final = f"""
         SELECT g.id, g.finished_at
         FROM scoped g
         WHERE {_DELIVERED} AND g.api_key_id IS NULL AND g.conversation_api_key_id IS NULL
-          AND NOT {_DRAFT}
+          AND NOT g.draft
           AND (g.finished_at >= CAST(:since AS timestamptz)
                OR g.conversation_id = ANY(CAST(:created AS uuid[])))
     ),
@@ -130,22 +130,20 @@ _VIDEOS: Final = f"""
         ) s
     )
     SELECT g.id, g.conversation_id, g.status, g.created_at, g.submitted_at, g.finished_at,
-           (g.output ->> 'duration_ms')::int AS duration_ms,
-           q.model,
+           g.duration_ms, g.model,
            {_DELIVERED} AS delivered,
-           {_DRAFT} AS draft,
+           g.draft,
            CASE WHEN g.conversation_id IS NOT NULL THEN g.shot_index END AS shot,
            u.username AS user_name,
            CASE WHEN g.conversation_id IS NOT NULL THEN g.conversation_task_id
                 ELSE g.task_id END AS task_id,
            (SELECT d.id FROM iclip.generation_jobs d
-            WHERE d.id = q.draft_job_id AND d.conversation_id = g.conversation_id
+            WHERE d.id = g.draft_job_id AND d.conversation_id = g.conversation_id
               AND d.shot_index = g.shot_index) AS same_shot_draft,
            t.id IS NOT NULL AS rated,
            d.at AS downloaded_at
     FROM scoped g
     JOIN iclip.users u ON u.id = g.owner_user_id
-    LEFT JOIN LATERAL jsonb_to_record(g.request) AS q(model text, draft_job_id uuid) ON TRUE
     LEFT JOIN rated t ON t.id = g.id
     LEFT JOIN (SELECT c.id, min(c.at) AS at FROM credited c GROUP BY c.id) d ON d.id = t.id"""
 
