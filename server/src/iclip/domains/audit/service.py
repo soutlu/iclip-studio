@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from iclip.common.errors import ValidationFailed
@@ -14,7 +14,7 @@ from iclip.domains.audit.executions import (
     encode_execution_cursor,
     spend_tokens,
 )
-from iclip.domains.audit.models import ExecutionSort, Scope, SortOrder
+from iclip.domains.audit.models import ExecutionSort, PreviousPeriod, Scope, SortOrder
 from iclip.domains.audit.overview import (
     OverviewWindow,
     build_cells,
@@ -39,13 +39,6 @@ from iclip.domains.audit.schemas import (
 from iclip.platform.paging import check_limit
 
 TOP_SHOT_COUNT: Final = 3
-
-
-async def _period(reports: AuditSnapshot, scope: Scope) -> OverviewPeriodOut:
-    return OverviewPeriodOut(
-        metrics=await reports.overall(scope),
-        active_days=await reports.active_days(scope),
-    )
 
 
 async def _series(reports: AuditSnapshot, window: OverviewWindow) -> list[TrendPointOut]:
@@ -83,9 +76,13 @@ class AuditService:
         now = datetime.now(UTC)
         window = plan_window(since=since, until=until, now=now)
         current = Scope(since=window.since, until=window.until)
-        previous = Scope(since=window.previous_since, until=window.previous_until)
+        previous = PreviousPeriod(
+            since=window.previous_since,
+            until=window.previous_until,
+            as_of=now - timedelta(days=window.days),
+        )
         span = Scope(since=window.lookback, until=window.until)
-        async with self._reports.snapshot(span) as reports:
+        async with self._reports.snapshot(span, previous=previous) as reports:
             return OverviewOut(
                 window=OverviewWindowOut(
                     since=window.since,
@@ -95,14 +92,22 @@ class AuditService:
                     bucket=window.bucket,
                     generated_at=now,
                 ),
-                current=await _period(reports, current),
-                previous=await _period(reports, previous),
+                current=OverviewPeriodOut(
+                    metrics=await reports.overall(current),
+                    active_days=await reports.active_days(current),
+                ),
+                previous=OverviewPeriodOut(
+                    metrics=await reports.previous_overall(),
+                    active_days=await reports.active_days(
+                        Scope(since=previous.since, until=previous.until)
+                    ),
+                ),
                 series=await _series(reports, window),
                 attempt_distribution=list(await reports.attempt_distribution(current)),
                 top_shots=list(await reports.top_shots(current, limit=TOP_SHOT_COUNT)),
                 same_style=SameStyleOut(
                     current=await reports.overall(replace(current, same_style=True)),
-                    previous=await reports.overall(replace(previous, same_style=True)),
+                    previous=await reports.previous_overall(same_style=True),
                     others=await reports.overall(replace(current, same_style=False)),
                 ),
                 video_models=list(await reports.video_models(current)),

@@ -37,6 +37,7 @@ const renderOverview = async (overview: Overview) => {
 }
 const deltaOf = (name: string) =>
   within(screen.getByRole('article', { name })).queryByTitle(/^与 .+ 相比$/)
+const sectionOf = (name: string) => screen.getByRole('region', { name })
 const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
 const btn = (name: string | RegExp, s?: HTMLElement) =>
   (s ? within(s) : screen).getByRole('button', { name })
@@ -123,7 +124,26 @@ describe('OverviewPanel', () => {
     expect(screen.getByRole('img', { name: '总视频生成秒数趋势' })).toBeInTheDocument()
     expect(screen.getByText('最终出片长度')).toHaveTextContent('1 分钟')
     expect(screen.getByText('废片长度')).toHaveTextContent('30 秒')
+    expect(within(sectionOf('模型消耗')).getByText('其他')).toHaveTextContent('30 秒')
     full.unmount()
+
+    const later = overviewFixture({
+      current: { ...cur, effectiveRate: 0.556 },
+      previous: { ...prev, effectiveRate: 0.55 },
+    })
+    const slight = await renderOverview({
+      ...later,
+      window: { ...later.window, previousUntil: '2026-08-31T02:30:00Z' },
+    })
+    expect(deltaOf('素材有效率')).toHaveTextContent('升1 个百分点')
+    expect(screen.getByText(/^环比对比 .+（截至 10:30）$/)).toBeVisible()
+    slight.unmount()
+
+    const fromZero = await renderOverview(
+      overviewFixture({ current: cur, previous: { ...prev, effectiveRate: 0 } }),
+    )
+    expect(deltaOf('素材有效率')).toHaveTextContent('升62 个百分点')
+    fromZero.unmount()
 
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-09-22T16:30:00Z'))
@@ -167,7 +187,7 @@ describe('OverviewPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('报表暂不可用')
   })
 
-  it('做同款一节用指标卡对照做同款与其他出片的出片条数、占比、每镜头重试次数及差值', async () => {
+  it('做同款一节用指标卡对照做同款与其他出片的出片条数、占比、每镜出片次数及差值', async () => {
     await renderOverview(
       overviewFixture({
         current: { attemptsPerShot: 1.6, completedVideos: 40, shots: 25 },
@@ -296,9 +316,9 @@ describe('DetailsPanel', () => {
     const order = () =>
       bodyRows(pTable).map((r) => people.find((p) => within(r).queryByText(p.userName))?.userName)
     expect(order()).toEqual(['he.huan', 'zhou.ye', 'lin.xia'])
-    await user.click(btn('每镜头重试次数', pTable))
+    await user.click(btn('每镜出片次数', pTable))
     expect(order()).toEqual(['lin.xia', 'zhou.ye', 'he.huan'])
-    await user.click(btn('每镜头重试次数', pTable))
+    await user.click(btn('每镜出片次数', pTable))
     expect(order()).toEqual(['zhou.ye', 'lin.xia', 'he.huan'])
 
     const table = await screen.findByRole('table', { name: '按任务执行次数' })

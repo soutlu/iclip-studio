@@ -149,8 +149,6 @@ const OVERSIZED_FILES = {
   'src/features/agent-config/components/provider-forms.tsx': 711,
   'src/features/agent-config/components/provider-panel.tsx': 547,
   'src/features/agent-config/components/skill-editor.tsx': 550,
-  'src/features/audit/components/overview-sections.tsx': 533,
-  'src/features/audit/overview-model.ts': 518,
   'src/features/library/components/library-tag-admin.tsx': 623,
   'src/features/storyboard/editing/editor-preview.tsx': 538,
   'src/features/storyboard/editing/timeline.tsx': 507,

@@ -3,7 +3,7 @@ import { errorMessageOf } from '@/shared/api/client'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
-import { VideoDownload } from '@/shared/ui/video-download'
+import { VideoDownload, VideoSaveMenu } from '@/shared/ui/video-download'
 import { VideoPlayer } from '@/shared/ui/video-player'
 import { versionLabel } from '../editing/version-lineage'
 import { useLiveGenerations } from '../use-live-generations'
@@ -120,24 +120,26 @@ function VideoGroup({ group, onBeforeExpand }: VideoGroupProps) {
           ))}
         </div>
       ) : null}
-      <VideoPlayer
-        className="h-60 rounded-sm"
-        key={selected.id}
-        label={`${group.label}视频`}
-        onExpand={(at) => {
-          onBeforeExpand()
-          setExpanded({ kind: 'video', name: group.label, startAt: at, url: selected.outputUrl })
-        }}
-        ref={videoRef}
-        src={selected.outputUrl}
-      />
-      <MediaLightbox
-        media={expanded}
-        onClose={(at) => {
-          setExpanded(null)
-          if (at !== undefined && videoRef.current !== null) videoRef.current.currentTime = at
-        }}
-      />
+      <VideoSaveMenu jobId={selected.id} url={selected.outputUrl}>
+        <VideoPlayer
+          className="h-60 rounded-sm"
+          key={selected.id}
+          label={`${group.label}视频`}
+          onExpand={(at) => {
+            onBeforeExpand()
+            setExpanded({ kind: 'video', name: group.label, startAt: at, url: selected.outputUrl })
+          }}
+          ref={videoRef}
+          src={selected.outputUrl}
+        />
+        <MediaLightbox
+          media={expanded}
+          onClose={(at) => {
+            setExpanded(null)
+            if (at !== undefined && videoRef.current !== null) videoRef.current.currentTime = at
+          }}
+        />
+      </VideoSaveMenu>
     </section>
   )
 }

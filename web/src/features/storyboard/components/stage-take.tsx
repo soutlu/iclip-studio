@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { Icon } from '@/shared/icons'
 import { videoSnapshotUrl } from '@/shared/lib/media-url'
+import { VideoSaveMenu } from '@/shared/ui/video-download'
 import { VideoPlayer } from '@/shared/ui/video-player'
 import type { Take } from '../takes'
 import { useElapsed } from '@/shared/ui/media-preview'
@@ -14,12 +15,14 @@ export function StageTake({ take }: { take: Take }) {
       style={{ '--storyboard-ar': take.aspect.w / take.aspect.h } as CSSProperties}
     >
       {take.outputUrl !== undefined ? (
-        <VideoPlayer
-          className="absolute inset-0"
-          label="生成的视频"
-          poster={videoSnapshotUrl(take.outputUrl, POSTER_WIDTH)}
-          src={take.outputUrl}
-        />
+        <VideoSaveMenu jobId={take.job.id} url={take.outputUrl}>
+          <VideoPlayer
+            className="absolute inset-0"
+            label="生成的视频"
+            poster={videoSnapshotUrl(take.outputUrl, POSTER_WIDTH)}
+            src={take.outputUrl}
+          />
+        </VideoSaveMenu>
       ) : take.state === 'running' ? (
         <RunningTake since={take.job.createdAt} />
       ) : (

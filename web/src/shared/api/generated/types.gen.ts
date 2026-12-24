@@ -864,7 +864,7 @@ export type AttachmentSource = {
 /**
  * AttemptBucketOut
  *
- * 成功生成正好 ``attempts`` 次的镜有多少个。
+ * 成功生成正好 ``attempts`` 次的镜有多少个；样片不算次数，只出过样片的镜不计入。
  */
 export type AttemptBucketOut = {
   /**
@@ -2367,7 +2367,7 @@ export type ExecutionOut = {
 /**
  * ExecutionShotOut
  *
- * 这段对话里至少成功生成过一条的镜。
+ * 这段对话里至少成功生成过一条的镜，只出过样片的不算。
  */
 export type ExecutionShotOut = {
   /**
@@ -4324,7 +4324,7 @@ export type MetricsOut = {
    *
    * 视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。
    *
-   * API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
+   * 样片和 API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
    */
   readonly effectiveRate: number | null
   /**
@@ -4344,7 +4344,7 @@ export type MetricsOut = {
   /**
    * Onetakerate
    *
-   * 一次通过率：只用一次成功生成就达标的镜占镜数的比例。
+   * 一次通过率：只用一次成功生成就达标的镜占镜数的比例，样片不算次数。
    */
   readonly oneTakeRate: number | null
   /**
@@ -4358,7 +4358,7 @@ export type MetricsOut = {
   /**
    * Ratedvideos
    *
-   * 参与有效率的完成视频条数；API Key 提交的视频不参与。
+   * 参与有效率的完成视频条数；样片和 API Key 提交的视频不参与，由样片转出的 1080p 参与。
    */
   ratedVideos: number
   /**
@@ -4796,6 +4796,9 @@ export type OverviewOut = {
  * OverviewPeriodOut
  *
  * 一期的整段指标，分位数按整段现算，不由各期拼。
+ *
+ * 上一期只看它结束后与本期同样久以内的重试、出片与下载；截止在一小时中间时，那一小时的用量按比例
+ * 折算。
  */
 export type OverviewPeriodOut = {
   /**

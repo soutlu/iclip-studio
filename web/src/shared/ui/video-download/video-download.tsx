@@ -29,6 +29,7 @@ import {
   MenuTrigger,
 } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
+import { FALLBACK_NAME } from './file-name'
 
 type VideoDownloadProps = {
   jobId: string
@@ -58,8 +59,6 @@ const BADGE_LABEL: Record<EnhanceBadge, string> = {
   failed: '视频超分失败',
   running: '视频超分进行中',
 }
-
-const FALLBACK_NAME = '生成的视频'
 
 function EnhanceBadgeMark({ badge }: { badge: EnhanceBadge }) {
   if (badge === 'running') {

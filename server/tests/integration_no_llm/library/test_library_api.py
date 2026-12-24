@@ -4,6 +4,7 @@ import json
 import uuid
 
 import httpx
+from fastapi import FastAPI
 from iclip_video.shot_prompt import format_shot_prompt
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -16,6 +17,7 @@ from iclip.domains.generation.schemas import (
     VideoShotIn,
     request_to_payload,
 )
+from tests.helpers.app import make_client
 from tests.helpers.auth import register_and_login, set_roles_in_db
 
 VIDEOS = "/library/videos"
@@ -213,6 +215,30 @@ async def test_video_cards_access_rules_and_can_make_same(
         False,
         True,
     )
+
+
+async def test_api_key_opening_a_card_records_its_videos_as_downloaded(
+    app: FastAPI, client: httpx.AsyncClient, engine: AsyncEngine, pg_url: str
+) -> None:
+    owner = await login_as(client, pg_url, "nora", "editor")
+    conversation_id, video_id = await plant_video(engine, owner=owner, user_name="nora")
+    collector = await login_as(client, pg_url, "lena", "root")
+    issued = await client.post(
+        "/api-keys", json={"name": "collector", "permissions": ["generation:read"]}
+    )
+    assert issued.status_code == 201, issued.text
+    key = issued.json()["apiKey"]
+
+    async with make_client(app) as machine:
+        machine.headers["Authorization"] = f"Bearer {key['token']}"
+        for path in (VIDEOS, f"{VIDEOS}/{conversation_id}"):
+            assert (await machine.get(path)).status_code == 200
+
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT job_id, user_id, api_key_id FROM iclip.tracking_events")
+        )
+        assert [tuple(row) for row in rows] == [(video_id, collector, uuid.UUID(key["id"]))]
 
 
 async def test_authors_count_video_cards(

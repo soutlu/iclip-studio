@@ -10,7 +10,8 @@ import {
   fmtTokens,
   statParts,
 } from '../overview-format'
-import { DELTA_SPECS, METRICS, metricDelta, relativeDelta, withUnit } from '../overview-model'
+import { relativeDelta } from '../overview-delta'
+import { DELTA_SPECS, METRICS, metricDelta, withUnit } from '../overview-model'
 import {
   DeltaText,
   MiniHead,
@@ -151,7 +152,7 @@ export function SameStyleSection({ id, overview }: { id: string; overview: Overv
         </span>
       }
       id={id}
-      info="从资料库「成片素材」点做同款新开的对话；其他出片为同一时间范围内不是做同款的出片"
+      info="从资料库「成片素材」点做同款新开的对话；其他出片为同一时间范围内不是做同款的出片。每件出片的 token 含没有出片的对话的消耗。"
       title="做同款"
     >
       <div className="grid gap-3 md:grid-cols-3">

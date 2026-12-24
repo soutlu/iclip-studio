@@ -73,7 +73,7 @@ SELECT t.id, CAST(:name AS text), g.id, NULL, CAST(:user_id AS uuid),
        CAST(:api_key_id AS uuid), now()
 FROM unnest(CAST(:job_ids AS uuid[]), CAST(:ids AS uuid[])) AS t(job_id, id)
 JOIN iclip.generation_jobs g ON g.id = t.job_id
-WHERE g.owner_user_id = :user_id AND {_DOWNLOADABLE_JOB}
+WHERE (NOT CAST(:own_only AS boolean) OR g.owner_user_id = :user_id) AND {_DOWNLOADABLE_JOB}
   AND NOT EXISTS (
       SELECT 1 FROM iclip.tracking_events e
       WHERE e.name = :name AND e.job_id = g.id AND e.user_id = :user_id
@@ -104,7 +104,12 @@ class SqlTrackingRepository:
             )
 
     async def record_taken(
-        self, user_id: uuid.UUID, api_key_id: uuid.UUID | None, job_ids: Sequence[uuid.UUID]
+        self,
+        user_id: uuid.UUID,
+        api_key_id: uuid.UUID | None,
+        job_ids: Sequence[uuid.UUID],
+        *,
+        own_only: bool,
     ) -> None:
         # 同一次读里重复的记录只留一条，免得一条语句里自己跟自己重复插入。
         unique = list(dict.fromkeys(job_ids))
@@ -115,6 +120,7 @@ class SqlTrackingRepository:
                     "name": VIDEO_DOWNLOADED,
                     "user_id": user_id,
                     "api_key_id": api_key_id,
+                    "own_only": own_only,
                     "job_ids": unique,
                     "ids": [uuid.uuid4() for _ in unique],
                 },

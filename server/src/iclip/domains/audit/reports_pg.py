@@ -17,7 +17,13 @@ from iclip.domains.audit.executions import (
     TASK_CONVERSATIONS,
     ExecutionCursor,
 )
-from iclip.domains.audit.models import ExecutionSort, OverviewBucket, Scope, SortOrder
+from iclip.domains.audit.models import (
+    ExecutionSort,
+    OverviewBucket,
+    PreviousPeriod,
+    Scope,
+    SortOrder,
+)
 from iclip.domains.audit.repository import ExecutionPage
 from iclip.domains.audit.runtime_facts import (
     PROMPT_FACTS,
@@ -45,11 +51,13 @@ _TAKE: Final = "g.kind = 'video' AND g.operation = 'generate' AND g.source_job_i
 
 # 完成的出片：出成了且有完成时刻；各口径只引用这一列。
 _DELIVERED: Final = "(g.status = 'completed' AND g.finished_at IS NOT NULL)"
+_DRAFT: Final = "COALESCE(g.request #>> '{provider_options,draft}' = 'true', false)"
 
 _TAKE_COLUMNS: Final = """g.id, g.owner_user_id, g.api_key_id, g.task_id, g.shot_index, g.status,
                    g.request, g.output, g.created_at, g.submitted_at, g.finished_at"""
 
-# 记录 j 被下载过，它的这些来源也算下载过；规则与 iclip.video_generation_report 相同。
+# 记录 j 被下载过，它的这些来源也算下载过。规则同 iclip.video_generation_report，只是不追到样片：样片不计入
+# 有效率。
 _CREDITED_SOURCES: Final = """
                 SELECT j.source_job_id WHERE j.operation = 'enhance'
                 UNION ALL
@@ -65,14 +73,14 @@ _CREDITED_SOURCES: Final = """
                           AND jsonb_typeof(j.request -> 'segments') = 'array'
                          THEN j.request -> 'segments' END) v(value)
                 UNION ALL
-                SELECT j.root_job_id
-                UNION ALL
-                SELECT (j.request ->> 'draft_job_id')::uuid"""
+                SELECT j.root_job_id"""
 
 # conversation_id 取真实存在的对话行（generation_jobs 上没有外键）；没对话时镜号无从归组，记为空。
+# draft：样片。样片不计入有效率和重试次数，由它转出的 1080p 照常计入。
 # same_shot_draft：由样片转出的 1080p，且样片在同一段对话、同一个镜号里时，是那条样片的 id。
-# downloaded：只判定窗口内完成的出片和窗口内新建对话的全部出片，其余记为空。下载只会晚于完成，
-# 所以只从这批里最早一条完成以后的下载往回找来源。
+# rated：计入有效率的出片，只在窗口内完成的和窗口内新建对话的里面判定。
+# downloaded_at：rated 的出片第一次被下载的时刻。下载只会晚于完成，所以只从这批里最早一条完成以后的
+# 下载往回找来源。
 # OFFSET 0 让子查询逐行走索引，否则窗口一大规划器就改成扫全表。
 _VIDEOS: Final = f"""
     WITH RECURSIVE scoped AS (
@@ -100,16 +108,18 @@ _VIDEOS: Final = f"""
         SELECT g.id, g.finished_at
         FROM scoped g
         WHERE {_DELIVERED} AND g.api_key_id IS NULL AND g.conversation_api_key_id IS NULL
+          AND NOT {_DRAFT}
           AND (g.finished_at >= CAST(:since AS timestamptz)
                OR g.conversation_id = ANY(CAST(:created AS uuid[])))
     ),
-    credited(id) AS (
-        SELECT e.job_id
+    credited(id, at) AS (
+        SELECT e.job_id, min(e.occurred_at)
         FROM iclip.tracking_events e
         WHERE e.name = 'video.downloaded' AND e.job_id IS NOT NULL
           AND e.occurred_at >= (SELECT min(t.finished_at) FROM rated t)
+        GROUP BY e.job_id
         UNION
-        SELECT s.id
+        SELECT s.id, d.at
         FROM credited d
         CROSS JOIN LATERAL (
             SELECT o.id
@@ -124,6 +134,7 @@ _VIDEOS: Final = f"""
            (g.output ->> 'duration_ms')::int AS duration_ms,
            q.model,
            {_DELIVERED} AS delivered,
+           {_DRAFT} AS draft,
            CASE WHEN g.conversation_id IS NOT NULL THEN g.shot_index END AS shot,
            u.username AS user_name,
            CASE WHEN g.conversation_id IS NOT NULL THEN g.conversation_task_id
@@ -131,12 +142,13 @@ _VIDEOS: Final = f"""
            (SELECT d.id FROM iclip.generation_jobs d
             WHERE d.id = q.draft_job_id AND d.conversation_id = g.conversation_id
               AND d.shot_index = g.shot_index) AS same_shot_draft,
-           CASE WHEN t.id IS NOT NULL THEN d.id IS NOT NULL END AS downloaded
+           t.id IS NOT NULL AS rated,
+           d.at AS downloaded_at
     FROM scoped g
     JOIN iclip.users u ON u.id = g.owner_user_id
     LEFT JOIN LATERAL jsonb_to_record(g.request) AS q(model text, draft_job_id uuid) ON TRUE
     LEFT JOIN rated t ON t.id = g.id
-    LEFT JOIN credited d ON d.id = t.id"""
+    LEFT JOIN (SELECT c.id, min(c.at) AS at FROM credited c GROUP BY c.id) d ON d.id = t.id"""
 
 _PERSON: Final = f"""
     WITH latest_video_owner AS (
@@ -154,16 +166,19 @@ _PERSON: Final = f"""
     LEFT JOIN {SESSION_FACTS} ON f.conversation_id = c.id
     LEFT JOIN latest_video_owner o ON o.conversation_id = c.id"""
 
-_SHOTS: Final = """
+
+def _shots(videos: str) -> str:
+    return f"""
     SELECT v.conversation_id, v.shot, v.task_id,
-           count(*) FILTER (WHERE v.same_shot_draft IS NULL) AS attempts,
+           count(*) AS attempts,
            min(v.finished_at) AS first_at,
            max(v.finished_at) AS last_at,
-           count(*) FILTER (WHERE v.same_shot_draft IS NULL) = 1 AS one_take,
+           count(*) = 1 AS one_take,
            (array_agg(v.user_name ORDER BY v.finished_at, v.id))[1] AS user_name
-    FROM videos v
-    WHERE v.delivered AND v.shot IS NOT NULL
+    FROM {videos} v
+    WHERE v.delivered AND NOT v.draft AND v.shot IS NOT NULL
     GROUP BY v.conversation_id, v.shot, v.task_id"""
+
 
 _RUNS: Final = f"""
     SELECT f.created_at, f.user_name, p.conversation_id, p.task_id
@@ -177,13 +192,15 @@ _AGENT_RUNS: Final = f"""
 
 _STARTED_AT: Final = "COALESCE(p.first_prompt_at, p.created_at)"
 
-_ACTIVE_CYCLES: Final = f"""
+
+def _active_cycles(videos: str) -> str:
+    return f"""
     WITH cycles AS (
         SELECT d.conversation_id, p.user_name, p.task_id, d.delivered_at,
                {_STARTED_AT} AS started_at
         FROM (
             SELECT v.conversation_id, max(v.finished_at) AS delivered_at
-            FROM videos v
+            FROM {videos} v
             WHERE v.delivered
             GROUP BY v.conversation_id
         ) d
@@ -221,17 +238,20 @@ _ACTIVE_CYCLES: Final = f"""
     LEFT JOIN island_spans w ON w.conversation_id = y.conversation_id
     GROUP BY y.conversation_id, y.user_name, y.task_id, y.started_at, y.delivered_at"""
 
+
 # 镜号为空的行在窗口里会并成一组，两个标记都先要求有镜号；最终出片的同组样片不算废片。
-_TAKES: Final = """
+def _takes(videos: str) -> str:
+    return f"""
     SELECT v.*,
            v.shot IS NOT NULL AND row_number() OVER shot_takes = 1 AS final,
            v.shot IS NOT NULL AND row_number() OVER shot_takes > 1
                AND v.id IS DISTINCT FROM first_value(v.same_shot_draft) OVER shot_takes
                AS discarded
-    FROM videos v
+    FROM {videos} v
     WHERE v.delivered
     WINDOW shot_takes AS (PARTITION BY v.conversation_id, v.shot
                           ORDER BY v.finished_at DESC, v.id DESC)"""
+
 
 _USAGE: Final = f"""
     SELECT p.conversation_id, p.user_name, p.task_id, f.model_name, f.hour,
@@ -242,23 +262,66 @@ _USAGE: Final = f"""
 
 _TABLES: Final[Mapping[str, str]] = {
     "videos": _VIDEOS,
-    "takes": _TAKES,
+    "takes": _takes("videos"),
     "person": _PERSON,
     "runs": _RUNS,
     "agent_runs": _AGENT_RUNS,
     "usage_rows": _USAGE,
-    "shots": _SHOTS,
-    "active_cycles": _ACTIVE_CYCLES,
+    "shots": _shots("videos"),
+    "active_cycles": _active_cycles("videos"),
 }
+
+_PREVIOUS: Final = "previous_"
+_PREVIOUS_VIDEOS: Final = """
+    SELECT v.id, v.conversation_id, v.submitted_at, v.finished_at, v.duration_ms, v.delivered,
+           v.draft, v.shot, v.user_name, v.task_id, v.same_shot_draft, v.rated,
+           CASE WHEN v.downloaded_at < CAST(:previous_as_of AS timestamptz)
+                THEN v.downloaded_at END AS downloaded_at
+    FROM videos v
+    WHERE v.delivered AND v.finished_at < CAST(:previous_as_of AS timestamptz)"""
+
+
+def _elapsed_share(column: str) -> str:
+    return f"""CAST(round(u.{column} * least(1, extract(
+               epoch FROM CAST(:previous_until AS timestamptz) - u.hour) / 3600)) AS bigint)
+               AS {column}"""
+
+
+# 用量按整点小时合计，上一期截止在一小时中间时，那一小时按截止前所占的比例折算。
+_PREVIOUS_USAGE: Final = f"""
+    SELECT u.conversation_id, u.user_name, u.task_id, u.hour,
+           {_elapsed_share("requests")},
+           {_elapsed_share("input_tokens")},
+           {_elapsed_share("cache_read_tokens")},
+           {_elapsed_share("cache_write_tokens")},
+           {_elapsed_share("output_tokens")}
+    FROM usage_rows u
+    WHERE u.hour >= CAST(:previous_since AS timestamptz)
+      AND u.hour < CAST(:previous_until AS timestamptz)"""
+
+_PREVIOUS_TABLES: Final[Mapping[str, str]] = {
+    f"{_PREVIOUS}videos": _PREVIOUS_VIDEOS,
+    f"{_PREVIOUS}takes": _takes(f"{_PREVIOUS}videos"),
+    f"{_PREVIOUS}shots": _shots(f"{_PREVIOUS}videos"),
+    f"{_PREVIOUS}active_cycles": _active_cycles(f"{_PREVIOUS}videos"),
+    f"{_PREVIOUS}usage_rows": _PREVIOUS_USAGE,
+}
+
+
 # autovacuum 不分析临时表，不手动 ANALYZE 规划器就没有统计信息。
-_BUILD_TABLES: Final = tuple(
-    statement
-    for name, body in _TABLES.items()
-    for statement in (
-        text(f"CREATE TEMP TABLE {name} ON COMMIT DROP AS {body}"),
-        text(f"ANALYZE {name}"),
+def _build(tables: Mapping[str, str]) -> tuple[TextClause, ...]:
+    return tuple(
+        statement
+        for name, body in tables.items()
+        for statement in (
+            text(f"CREATE TEMP TABLE {name} ON COMMIT DROP AS {body}"),
+            text(f"ANALYZE {name}"),
+        )
     )
-)
+
+
+_BUILD_TABLES: Final = _build(_TABLES)
+_BUILD_PREVIOUS_TABLES: Final = _build(_PREVIOUS_TABLES)
 
 _WINDOW: Final = """
     AND (CAST(:since AS timestamptz) IS NULL OR {anchor} >= CAST(:since AS timestamptz))
@@ -307,8 +370,8 @@ _METRICS: Final = f"""
 WITH completed AS (
     SELECT {{k_video}} AS k,
            count(*) AS completed_videos,
-           count(*) FILTER (WHERE v.downloaded) AS downloaded_videos,
-           count(*) FILTER (WHERE v.downloaded IS NOT NULL) AS rated_videos,
+           count(v.downloaded_at) AS downloaded_videos,
+           count(*) FILTER (WHERE v.rated) AS rated_videos,
            count(DISTINCT v.task_id) AS delivered_tasks,
            count(DISTINCT v.conversation_id) FILTER (WHERE v.task_id IS NULL)
                AS delivered_orphan_conversations,
@@ -320,7 +383,7 @@ WITH completed AS (
            COALESCE(sum(v.duration_ms) FILTER (WHERE v.discarded), 0) / 1000.0
                AS discarded_length_seconds,
            {_spread("extract(epoch FROM v.finished_at - v.submitted_at)", "upstream")}
-    FROM takes v
+    FROM {{source}}takes v
     WHERE TRUE
     {_WINDOW.format(anchor="v.finished_at")}
     {_FILTERS.format(t="v")}
@@ -331,7 +394,7 @@ shot_metrics AS (
            count(*) AS shots,
            sum(s.attempts) AS attempts,
            count(*) FILTER (WHERE s.one_take) AS one_take_shots
-    FROM shots s
+    FROM {{source}}shots s
     WHERE TRUE
     {_WINDOW.format(anchor="s.first_at")}
     {_FILTERS.format(t="s")}
@@ -361,7 +424,7 @@ cycle_metrics AS (
            count(*) AS delivered_conversations,
            {_spread("extract(epoch FROM y.delivered_at - y.started_at)", "cycle")},
            {_spread("y.active_seconds", "active_cycle")}
-    FROM active_cycles y
+    FROM {{source}}active_cycles y
     WHERE TRUE
     {_WINDOW.format(anchor="y.delivered_at")}
     {_FILTERS.format(t="y")}
@@ -374,7 +437,7 @@ usage_metrics AS (
            sum(u.cache_read_tokens) AS cache_read_tokens,
            sum(u.cache_write_tokens) AS cache_write_tokens,
            sum(u.output_tokens) AS output_tokens
-    FROM usage_rows u
+    FROM {{source}}usage_rows u
     WHERE TRUE
     {_WINDOW.format(anchor="u.hour")}
     {_FILTERS.format(t="u")}
@@ -419,8 +482,11 @@ class _Dimension:
     k_usage: str
     axis: str = ""
 
-    def sql(self) -> str:
+    def sql(self, *, source: str = "") -> str:
+        """``source`` 是出片、镜头、时长与用量取自哪一套临时表的表名前缀。"""
+
         return _METRICS.format(
+            source=source,
             k_video=self.k_video,
             k_shot=self.k_shot,
             k_run=self.k_run,
@@ -452,6 +518,7 @@ _DIMENSIONS: Final[Mapping[str, _Dimension]] = {
     ),
 }
 _METRICS_SQL: Final = {name: text(dimension.sql()) for name, dimension in _DIMENSIONS.items()}
+_PREVIOUS_OVERALL: Final = text(_DIMENSIONS["overall"].sql(source=_PREVIOUS))
 
 _ATTEMPTS: Final = text(f"""
 SELECT s.attempts, count(*) AS shots
@@ -768,7 +835,11 @@ class PgAuditReports:
 
     @asynccontextmanager
     async def snapshot(
-        self, span: Scope, *, include_created: bool = False
+        self,
+        span: Scope,
+        *,
+        include_created: bool = False,
+        previous: PreviousPeriod | None = None,
     ) -> AsyncGenerator[PgAuditSnapshot]:
         bounds = {"since": span.since, "until": span.until}
         created: Sequence[uuid.UUID] = ()
@@ -798,13 +869,22 @@ class PgAuditReports:
         async with audit_connection(self._engine) as conn:
             for statement in _BUILD_TABLES:
                 await conn.execute(statement, params)
-            yield PgAuditSnapshot(conn, span)
+            if previous is not None:
+                cut = {
+                    "previous_since": previous.since,
+                    "previous_until": previous.until,
+                    "previous_as_of": previous.as_of,
+                }
+                for statement in _BUILD_PREVIOUS_TABLES:
+                    await conn.execute(statement, cut)
+            yield PgAuditSnapshot(conn, span, previous)
 
 
 class PgAuditSnapshot:
-    def __init__(self, conn: AsyncConnection, span: Scope) -> None:
+    def __init__(self, conn: AsyncConnection, span: Scope, previous: PreviousPeriod | None) -> None:
         self._conn = conn
         self._span = span
+        self._previous = previous
 
     def _params(self, scope: Scope) -> dict[str, Any]:
         span = self._span
@@ -820,6 +900,13 @@ class PgAuditSnapshot:
 
     async def overall(self, scope: Scope) -> MetricsOut:
         rows = await self._metrics("overall", scope)
+        return _metrics_of(rows[0]) if rows else EMPTY_METRICS
+
+    async def previous_overall(self, *, same_style: bool | None = None) -> MetricsOut:
+        if self._previous is None:
+            raise ValueError("快照没有取上一期")
+        scope = Scope(since=self._previous.since, until=self._previous.until, same_style=same_style)
+        rows = (await self._conn.execute(_PREVIOUS_OVERALL, self._params(scope))).mappings().all()
         return _metrics_of(rows[0]) if rows else EMPTY_METRICS
 
     async def by_user(self, scope: Scope) -> Mapping[str, MetricsOut]:

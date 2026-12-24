@@ -34,6 +34,7 @@ from iclip.domains.generation.schemas import (
 from iclip.domains.generation.video import PROVIDER_NAME as VIDEO_PROVIDER_NAME
 from iclip.domains.references.infra_sql import SqlReferenceAudioStore
 from iclip.domains.references.models import AudioTraits, NewReferenceAudio
+from iclip.domains.tracking.models import VIDEO_DOWNLOADED
 from iclip.domains.uploads.infra_sql import SqlUploadRepository
 from iclip.domains.uploads.models import MediaUpload
 from tests.helpers.app import make_client
@@ -598,6 +599,13 @@ async def test_latest_scoping_hd_exclusion_and_owner_permissions(
     )
     assert await latest(client, fork.id) is None
     assert (await latest(client, another) or {})["id"] != str(own.id)
+    # 不带浏览器请求头的读取当作程序取走，只记有成片地址的那一次导出。
+    async with engine.connect() as conn:
+        taken = await conn.execute(
+            text("SELECT job_id, user_id FROM iclip.tracking_events WHERE name = :name"),
+            {"name": VIDEO_DOWNLOADED},
+        )
+        assert [tuple(row) for row in taken] == [(own.id, owner)]
     assert (await client.delete(exports_url(mine, str(enhancement.id)))).status_code == 404
     assert (await record(generations, str(enhancement.id))).error_code is None
 

@@ -182,16 +182,32 @@ async def test_web_page_reading_records_nothing(engine: AsyncEngine, route: str)
     assert not any((await downloaded(engine, [t.id for t in shelf.takes])).values())
 
 
-async def test_program_reads_by_someone_other_than_the_owner_record_nothing(
+@pytest.mark.parametrize("route", list(ROUTES))
+async def test_api_key_reading_someone_elses_finished_video_counts_as_download(
+    engine: AsyncEngine, route: str
+) -> None:
+    world, shelf = await shelf_world(engine)
+    take = getattr(shelf, ROUTES[route][0])
+    collector = await make_api_key(engine, READ, ACT_AS_PERMISSION)
+
+    await read(world, collector, path_of(route, shelf))
+
+    taken = shelf.enhancement if route == "enhancements" else take
+    assert await recorded(engine) == [
+        download(taken, collector.user_id, collector.api_key_id),
+    ]
+
+
+async def test_someone_elses_videos_are_not_recorded_for_open_lists_or_cookie_reads(
     engine: AsyncEngine,
 ) -> None:
     world, shelf = await shelf_world(engine)
+    collector = await make_api_key(engine, READ, ACT_AS_PERMISSION)
     governor = await make_principal(engine, READ, MANAGE_PERMISSION, username="gov")
-    acting_key = await make_api_key(engine, READ, ACT_AS_PERMISSION)
 
-    for reader in (governor, acting_key):
-        for route in ROUTES:
-            await read(world, reader, path_of(route, shelf))
+    await read(world, collector, "/generations")
+    for route in ROUTES:
+        await read(world, governor, path_of(route, shelf))
 
     assert await recorded(engine) == []
 

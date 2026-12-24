@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 
 from iclip.common.errors import NotFound, ValidationFailed
@@ -88,6 +88,9 @@ def _for_reader(principal: Principal, row: CardRow) -> LibraryVideoOut:
 
 
 HasProductionFiles = Callable[[uuid.UUID, uuid.UUID], Awaitable[bool]]
+
+ProgramTook = Callable[[Principal, Sequence[uuid.UUID]], Awaitable[None]]
+"""程序读走了这些生成记录的视频地址时调用，记成下载。"""
 
 
 class LibraryService:

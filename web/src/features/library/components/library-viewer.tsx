@@ -10,7 +10,7 @@ import { MediaLightbox, type LightboxMedia } from '@/shared/ui/media-lightbox'
 import { MenuItem, MenuRoot, MenuSurface, MenuTrigger } from '@/shared/ui/menu'
 import { toast } from '@/shared/ui/toast'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
-import { VideoDownload } from '@/shared/ui/video-download'
+import { VideoDownload, VideoSaveMenu } from '@/shared/ui/video-download'
 import { useLibraryVideo, type LibraryVideo, type LibraryVideoDetail } from '../library.api'
 import { cardTitleOf, durationSecondsOf, formatSecond, versionsOf } from '../library-media'
 import { LibraryScript } from './library-script'
@@ -225,34 +225,42 @@ function ViewerBody({
         }
         ratio={ratio}
         screens={
-          <WindowVideo
-            autoPlay
-            key={version.jobId}
-            label={title}
-            onExpand={(at) =>
-              setPreview({
-                kind: 'video',
-                name: title,
-                poster,
-                startAt: at,
-                url: version.outputUrl,
-              })
-            }
-            onMeasured={onMeasured}
-            playerRef={playerRef}
-            poster={poster}
-            src={version.outputUrl}
-            startAt={selectedId === null && startAt !== null ? startAt + SEEK_NUDGE_S : undefined}
-          />
+          <VideoSaveMenu jobId={version.jobId} url={version.outputUrl}>
+            <WindowVideo
+              autoPlay
+              key={version.jobId}
+              label={title}
+              onExpand={(at) =>
+                setPreview({
+                  kind: 'video',
+                  name: title,
+                  poster,
+                  startAt: at,
+                  url: version.outputUrl,
+                })
+              }
+              onMeasured={onMeasured}
+              playerRef={playerRef}
+              poster={poster}
+              src={version.outputUrl}
+              startAt={selectedId === null && startAt !== null ? startAt + SEEK_NUDGE_S : undefined}
+            />
+          </VideoSaveMenu>
         }
       />
-      <MediaLightbox
-        media={preview}
-        onClose={(at) => {
-          setPreview(null)
-          if (at !== undefined && playerRef.current !== null) playerRef.current.currentTime = at
-        }}
-      />
+      <VideoSaveMenu
+        disabled={preview?.kind !== 'video'}
+        jobId={version.jobId}
+        url={version.outputUrl}
+      >
+        <MediaLightbox
+          media={preview}
+          onClose={(at) => {
+            setPreview(null)
+            if (at !== undefined && playerRef.current !== null) playerRef.current.currentTime = at
+          }}
+        />
+      </VideoSaveMenu>
     </>
   )
 }

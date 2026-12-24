@@ -5,6 +5,7 @@ from iclip.domains.identity.middleware import (
     origin_allowed,
     require_authenticated,
     require_permission,
+    sent_by_program,
     websocket_principal,
 )
 from iclip.domains.identity.model_groups import ModelGroupAssignments, ModelGroupOf
@@ -41,6 +42,7 @@ __all__ = [
     "require_authenticated",
     "require_permission",
     "resolve_user_name",
+    "sent_by_program",
     "visible_owner",
     "visible_owner_incl_act_as",
     "websocket_principal",

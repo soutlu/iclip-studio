@@ -14,6 +14,7 @@ test('审计总览与清单：切时间范围同步 URL，切页签共用范围�
   await expect(main.getByRole('article', { name: '出片件数' })).toBeVisible()
   await main.getByRole('radio', { name: '今天' }).click()
   await expect(page).toHaveURL('/audit?period=today')
+  await expect(main.getByText('环比对比 9月22日（截至 14:30）')).toBeVisible()
 
   await main.getByRole('button', { name: /^自定义时间范围/ }).click()
   const picker = page.getByRole('dialog', { name: '选择时间范围' })

@@ -248,6 +248,7 @@ class Plant:
         submitted_at: datetime | None = None,
         status: str = STATUS_COMPLETED,
         duration_ms: int | None = None,
+        draft: bool = False,
         draft_of: uuid.UUID | None = None,
         api_key_id: uuid.UUID | None = None,
         task_id: uuid.UUID | None = None,
@@ -255,11 +256,13 @@ class Plant:
         source: uuid.UUID | None = None,
         model: str | None = "m",
     ) -> uuid.UUID:
-        """``model`` 为空时请求里不写模型。"""
+        """``model`` 为空时请求里不写模型；``draft`` 出的是样片。"""
         video_id = uuid.uuid4()
         request: dict[str, Any] = {"prompt": "p", "user_name": self._names[owner]}
         if model is not None:
             request["model"] = model
+        if draft:
+            request["provider_options"] = {"draft": True}
         if draft_of is not None:
             request |= {"draft_job_id": str(draft_of), "draft_task_id": f"up-{draft_of}"}
         await self._conn.execute(

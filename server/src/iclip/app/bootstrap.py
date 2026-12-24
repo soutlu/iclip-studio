@@ -885,6 +885,7 @@ def build_app(
     library = build_library_module(
         library_reports,
         has_production_files=ProductionFilesProbe(workspace_files).has_production_files,
+        program_took=tracking.service.program_took,
     )
     conversations = build_conversations_module(
         conversation_repo,
@@ -927,6 +928,7 @@ def build_app(
         busy_conversation_ids=runtime_ports.busy,
         latest_master_urls=latest_master_urls,
         video_progress_of=video_progress_of,
+        program_took=tracking.service.program_took,
         same_style_files=SAME_STYLE,
         same_style_source=LibrarySameStyleSource(library_reports),
         preview_origin=settings.final_cut_preview_origin,
