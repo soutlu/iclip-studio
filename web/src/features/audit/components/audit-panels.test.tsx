@@ -213,14 +213,15 @@ describe('OverviewPanel', () => {
     expect(section.getByText('其他').parentElement).toHaveTextContent('1.8 次')
   })
 
-  it('视频模型占比分全部、做同款、其他出片三行，色板之外的并成「其余模型」', async () => {
+  it('视频模型占比分全部、做同款、其他出片三行，同一模型的多个 id 合并，前四名之外的并成「其余模型」', async () => {
     await renderOverview(
       overviewFixture({
         current: { completedVideos: 100 },
         videoModels: [
           { model: 'happywan', sameStyleVideos: 0, videos: 6 },
-          { model: 'vendor-a-seedance-2-5', sameStyleVideos: 20, videos: 40 },
-          { model: 'wan3.0-video-prime', sameStyleVideos: 5, videos: 10 },
+          { model: 'vendor-a-seedance-2-5', sameStyleVideos: 12, videos: 25 },
+          { model: 'vendor-b-seedance-2-5', sameStyleVideos: 8, videos: 15 },
+          { model: 'happywan-prime', sameStyleVideos: 5, videos: 10 },
           { model: null, sameStyleVideos: 0, videos: 15 },
           { model: 'kling-3', sameStyleVideos: 5, videos: 25 },
           { model: 'vendor-a-seedance-2-5-flash', sameStyleVideos: 0, videos: 4 },
@@ -237,7 +238,7 @@ describe('OverviewPanel', () => {
       '做同款67',
       '其他出片29',
     ])
-    for (const name of ['SD2.5', 'kling-3', '未记录', 'Wan3', '其余模型'])
+    for (const name of ['SD2.5', 'kling-3', '未记录', 'HappyWan Prime', '其余模型'])
       expect(section.getByText(name)).toBeVisible()
     expect(section.queryByText(/^(HappyWan|SD2\.5 Flash)$/)).toBeNull()
   })

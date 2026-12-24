@@ -1,20 +1,33 @@
-import { videoModelShortName } from '@/shared/lib/video-model-support'
+import {
+  videoModelFamily,
+  videoModelShortName,
+  type VideoModelFamily,
+} from '@/shared/lib/video-model-support'
 import type { Overview } from '../audit.api'
 import { fmtCount, fmtRate } from '../overview-format'
 import { LegendItem, Mark, MiniHead, Panel } from './overview-bits'
 
-// 按全部出片条数排名取图表分类色；排在色板之后的模型并成一段「其余模型」，用中性灰。
-const PALETTE = [
-  'var(--color-chart-1)',
-  'var(--color-chart-2)',
-  'var(--color-chart-3)',
-  'var(--color-chart-4)',
-] as const
+type ModelGroup = VideoModelFamily | 'other'
+type Tone = { color: string; ink: string }
 
-// 分类色没有配对的字色，借有序色阶最深一档的配对字色：浅色外观为白字、深色外观为深字。
-// 中性灰的明暗与分类色相反，段内字改用正文色。
-const SEGMENT_INK = 'var(--color-on-chart-ord-5)'
-const REST = { color: 'var(--color-chart-neutral)', ink: 'var(--color-on-surface)' }
+// 同系列的模型用同一个图表色，系列内按条数由实到浅；不认识的模型和未记录的归为一组。
+const GROUP_TONES: Record<ModelGroup, Tone> = {
+  other: { color: 'var(--color-chart-3)', ink: 'var(--color-on-tone)' },
+  seedance: { color: 'var(--color-chart-1)', ink: 'var(--color-on-primary)' },
+  wan: { color: 'var(--color-chart-2)', ink: 'var(--color-on-tone)' },
+}
+const TINTS = [50, 25, 12] as const
+const NAMED_LIMIT = TINTS.length + 1
+
+const tinted = (color: string, percent: number): Tone => ({
+  color: `color-mix(in srgb, ${color} ${percent}%, transparent)`,
+  ink: 'var(--color-on-surface)',
+})
+const toneOf = (group: ModelGroup, step: number): Tone => {
+  const tint = TINTS[step - 1]
+  return tint === undefined ? GROUP_TONES[group] : tinted(GROUP_TONES[group].color, tint)
+}
+const REST = tinted('var(--color-chart-neutral)', 50)
 
 type Slice = {
   key: string
@@ -31,17 +44,37 @@ const ROWS = [
   { label: '其他出片', count: (slice: Slice) => slice.videos - slice.sameStyle },
 ] as const
 
+type ModelCount = Pick<Slice, 'name' | 'videos' | 'sameStyle'> & { group: ModelGroup }
+
+// 同一个模型按上游账号有多个 id，按短名合并。
+function modelsOf(shares: Overview['videoModels']): ModelCount[] {
+  const models = new Map<string, ModelCount>()
+  for (const { model, sameStyleVideos, videos } of shares) {
+    const name = model === null ? '未记录' : videoModelShortName(model)
+    const merged = models.get(name)
+    models.set(name, {
+      group: (model === null ? undefined : videoModelFamily(model)) ?? 'other',
+      name,
+      sameStyle: (merged?.sameStyle ?? 0) + sameStyleVideos,
+      videos: (merged?.videos ?? 0) + videos,
+    })
+  }
+  return [...models.values()].toSorted((a, b) => b.videos - a.videos)
+}
+
+// 条数最多的几个模型单列，同组的排在一起；排在后面的并成一段。
 function slicesOf(shares: Overview['videoModels']): Slice[] {
-  const ranked = shares.toSorted((a, b) => b.videos - a.videos)
-  const named = ranked.slice(0, PALETTE.length).map((share, index) => ({
-    color: PALETTE[index] ?? REST.color,
-    ink: SEGMENT_INK,
-    key: share.model ?? '',
-    name: share.model === null ? '未记录' : videoModelShortName(share.model),
-    sameStyle: share.sameStyleVideos,
-    videos: share.videos,
-  }))
-  const rest = ranked.slice(PALETTE.length)
+  const ranked = modelsOf(shares)
+  const groups = new Map<ModelGroup, Slice[]>()
+  for (const { group, ...model } of ranked.slice(0, NAMED_LIMIT)) {
+    const siblings = groups.get(group) ?? []
+    groups.set(group, [
+      ...siblings,
+      { ...model, ...toneOf(group, siblings.length), key: model.name },
+    ])
+  }
+  const named = [...groups.values()].flat()
+  const rest = ranked.slice(NAMED_LIMIT)
   if (rest.length === 0) return named
   return [
     ...named,
@@ -49,8 +82,8 @@ function slicesOf(shares: Overview['videoModels']): Slice[] {
       ...REST,
       key: '\0rest',
       name: '其余模型',
-      sameStyle: rest.reduce((sum, share) => sum + share.sameStyleVideos, 0),
-      videos: rest.reduce((sum, share) => sum + share.videos, 0),
+      sameStyle: rest.reduce((sum, model) => sum + model.sameStyle, 0),
+      videos: rest.reduce((sum, model) => sum + model.videos, 0),
     },
   ]
 }
@@ -68,6 +101,7 @@ function ShareBar({
     <div className="flex h-7.5 gap-0.5 overflow-hidden rounded-sm">
       {slices.map((slice) => {
         const share = count(slice) / total
+        if (share === 0) return null
         return (
           <i
             className="flex min-w-0 items-center justify-center text-label font-semibold not-italic"
