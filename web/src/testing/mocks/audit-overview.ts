@@ -580,7 +580,7 @@ export const mockOverviewOf = (query: URLSearchParams, now: number = Date.now())
   const bucket = bucketFor(days)
   const previousSince = addDays(since, -days)
   const previousUntil = addDays(until, -days)
-  const context: AverageContext = { floor: Math.min(previousSince, addDays(since, -60)), now }
+  const context: AverageContext = { floor: Math.min(previousSince, addDays(since, -30)), now }
   const current = collect(since, until, now)
   const sameStyle = collect(since, until, now, sameStyleOf)
   const series: TrendPoint[] = periodStarts(since, until, bucket).map((start) => {

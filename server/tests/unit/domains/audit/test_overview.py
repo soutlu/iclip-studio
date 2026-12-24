@@ -101,11 +101,11 @@ def test_until_is_capped_at_now() -> None:
 @pytest.mark.parametrize(
     ("until", "lookback"),
     [
-        pytest.param(date(2026, 9, 8), date(2026, 7, 3), id="sixty-days-back"),
+        pytest.param(date(2026, 9, 8), date(2026, 8, 2), id="thirty-days-back"),
         pytest.param(date(2026, 12, 10), date(2026, 5, 24), id="previous-start"),
     ],
 )
-def test_lookback_is_the_earlier_of_previous_start_and_sixty_days_back(
+def test_lookback_is_the_earlier_of_previous_start_and_thirty_days_back(
     until: date, lookback: date
 ) -> None:
     w = plan_window(since=S0, until=_mid(until), now=FAR)

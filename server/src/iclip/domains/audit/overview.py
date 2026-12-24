@@ -22,7 +22,7 @@ from iclip.domains.audit.schemas import (
 MAX_SPAN_DAYS: Final = 366
 HOURLY_SPAN_DAYS: Final = 2
 DAILY_SPAN_DAYS: Final = 120
-LOOKBACK_DAYS: Final = 60
+LOOKBACK_DAYS: Final = 30
 MIN_ACTIVE_DAYS: Final = 3
 SHOT_SAMPLES: Final = 30
 VIDEO_SAMPLES: Final = 30
