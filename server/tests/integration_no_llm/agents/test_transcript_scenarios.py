@@ -422,6 +422,7 @@ async def test_a_retryable_breakdown_failure_reaches_the_model_and_errors_the_ca
     await runner.shutdown()
     live, _cold = await both_pages(recorded, step_store, queue, runner, conversation_id)
 
+    assert [(turn.state, turn.error) for turn in live.items] == [("completed", None)]
     messages = await _history(step_store, conversation_id)
     assert [(item.tool_call_id, item.state, item.text) for item in _outcomes(messages)] == [
         ("call_bd1", "error", CALL_AGAIN),
