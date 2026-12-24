@@ -56,8 +56,7 @@ _DRAFT: Final = "COALESCE(g.request #>> '{provider_options,draft}' = 'true', fal
 _TAKE_COLUMNS: Final = """g.id, g.owner_user_id, g.api_key_id, g.task_id, g.shot_index, g.status,
                    g.request, g.output, g.created_at, g.submitted_at, g.finished_at"""
 
-# 记录 j 被下载过，它的这些来源也算下载过。规则同 iclip.video_generation_report，只是不追到样片：样片不计入
-# 有效率。
+# 记录 j 被下载过，它的这些来源也算下载过；规则与 iclip.video_generation_report 相同。
 _CREDITED_SOURCES: Final = """
                 SELECT j.source_job_id WHERE j.operation = 'enhance'
                 UNION ALL

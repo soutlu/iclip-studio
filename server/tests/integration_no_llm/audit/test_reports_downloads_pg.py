@@ -353,7 +353,7 @@ async def test_downloads_are_rated_by_window_for_totals_and_by_conversation_for_
     assert (row.completed_videos, row.rated_videos, row.downloaded_videos) == (1, 1, 1)
 
 
-async def test_takes_submitted_with_an_api_key_stay_out_of_the_effective_rate(
+async def test_takes_submitted_with_an_api_key_and_drafts_stay_out_of_the_effective_rate(
     reports: FreshReports, engine: AsyncEngine
 ) -> None:
     async with engine.begin() as conn:
@@ -372,7 +372,17 @@ async def test_takes_submitted_with_an_api_key_stay_out_of_the_effective_rate(
             await plant.video(web, owner=sara, shot=shot, created_at=at, finished_at=at)
             for shot in (2, 3)
         ]
-        for job in (keyed, in_key_conversation, fetched):
+        drafts = [
+            await plant.video(web, owner=sara, shot=shot, created_at=at, finished_at=at, draft=True)
+            for shot in (4, 5)
+        ]
+        ignored_full, fetched_full = [
+            await plant.video(
+                web, owner=sara, shot=shot, created_at=at, finished_at=at, draft_of=draft
+            )
+            for shot, draft in zip((4, 5), drafts, strict=True)
+        ]
+        for job in (keyed, in_key_conversation, fetched, drafts[0], fetched_full):
             await plant.download(job, user_id=sara)
 
     report = await report_of(engine)
@@ -382,13 +392,19 @@ async def test_takes_submitted_with_an_api_key_stay_out_of_the_effective_rate(
         True,
         False,
     ]
+    assert [report[job] for job in (*drafts, ignored_full, fetched_full)] == [
+        None,
+        None,
+        False,
+        True,
+    ]
     overall = await reports.overall(Scope(since=EVER))
     assert (
         overall.completed_videos,
         overall.rated_videos,
         overall.downloaded_videos,
         overall.effective_rate,
-    ) == (4, 2, 1, 0.5)
+    ) == (8, 4, 2, 0.5)
 
 
 async def test_audit_counts_the_report_takes_and_scopes_each_metric_to_what_it_can_measure(
