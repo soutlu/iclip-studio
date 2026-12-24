@@ -630,6 +630,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
             "mmt-seedance-2-0",
             "mmt-seedance-2-5",
             "mmt-seedance-2-6",
+            "mmt-seedance-2-6-flash",
             "happywan-prime",
             "wan3.0-video-prime",
         ),
@@ -642,6 +643,7 @@ async def test_video_and_image_models_endpoints_and_image_intake(engine: AsyncEn
         "mmt-seedance-2-5-flash": 10,
         "mmt-seedance-2-5": 30,
         "mmt-seedance-2-6": 30,
+        "mmt-seedance-2-6-flash": 10,
         "happywan-prime": 30,
         "wan3.0-video-prime": 10,
     }

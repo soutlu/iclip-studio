@@ -331,12 +331,13 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
       image: { minSeconds: 4, maxSeconds: 30, defaultSeconds: 5 },
       edit: { minSeconds: 4, maxSeconds: 30 },
     }
+    const sd26Flash = { ...sd26, id: 'mmt-seedance-2-6-flash', maxReferenceImages: 10 }
     server.use(
       http.get('*/api/generations/video-models', () =>
         HttpResponse.json({
           ...VIDEO_MODELS,
-          clipModels: [...VIDEO_CLIP_MODELS, sd26],
-          items: [...VIDEO_MODELS.items, sd26.id],
+          clipModels: [...VIDEO_CLIP_MODELS, sd26, sd26Flash],
+          items: [...VIDEO_MODELS.items, sd26.id, sd26Flash.id],
         }),
       ),
     )
@@ -390,6 +391,9 @@ describe('StoryboardReader · 阅读、编辑与出片', () => {
     await user.click(resolutions().getByRole('radio', { name: '1080p' }))
     await pickVideoModel('mmt-seedance-2-6')
     expect(resolutions().getByRole('radio', { name: '720p' })).toBeChecked()
+    await pickVideoModel('mmt-seedance-2-6-flash')
+    expect(videoModelButton()).toHaveAttribute('title', 'SD2.6 Flash')
+    expect(resolutionTexts()).toEqual(['720p', '样片'])
     first.unmount()
 
     // 外部带进来的冲突（Wan3 遇到 21:9 的分镜）：不替用户换模型，状态行报错，仍可提交
