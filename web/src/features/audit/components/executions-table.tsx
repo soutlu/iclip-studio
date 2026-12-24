@@ -72,7 +72,7 @@ export function ExecutionsTable({
               出片
             </th>
             <SortHeader column="retries" onSort={onSort} sort={sort}>
-              每镜头重试次数
+              每镜出片次数
             </SortHeader>
             <SortHeader column="cycle" onSort={onSort} sort={sort}>
               运行时长
@@ -140,7 +140,7 @@ function ExecutionRow({ execution, thresholds, open, onToggle, nameOf }: Executi
         onKeyDown={onKeyDown}
         tabIndex={0}
       >
-        <td className={FIT_TD}>{fmtLocalMoment(new Date(execution.startedAt))}</td>
+        <td className={FIT_TD}>{fmtLocalMoment(new Date(execution.createdAt))}</td>
         <td className={cn(TD, CLIP_TD, 'w-[60%] min-w-40')}>
           <div className="flex min-w-0 items-center">
             {execution.deletedAt === null ? null : <DeletedMark />}

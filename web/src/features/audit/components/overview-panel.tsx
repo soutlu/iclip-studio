@@ -4,7 +4,7 @@ import { prefersReducedMotion } from '@/shared/lib/reduced-motion'
 import { cn } from '@/shared/lib/utils'
 import { ListError } from '@/shared/ui/list-state'
 import { useAuditOverview, type Overview } from '../audit.api'
-import { fmtDayRange } from '../overview-format'
+import { previousRangeOf } from '../overview-format'
 import { cardHead, chartModel, TOKEN_PARTS, type CardKey } from '../overview-model'
 import type { OverviewRange } from '../overview-range'
 import { Card, InfoTip, LegendItem, Mark } from './overview-bits'
@@ -34,17 +34,17 @@ const CARDS: readonly {
   },
   {
     key: 'attempts',
-    info: '一个镜头指一段对话中的一个镜号。统计平均每个镜头成功生成的次数，失败的不计费、不计入；从未成功生成的镜头不计入。越接近 1 越好。',
+    info: '一个镜头指一段对话中的一个镜号。统计平均每个镜头成功生成的次数，样片不计入，由样片转出的 1080p 计入；失败的不计费、不计入，从未成功生成的镜头不计入。越接近 1 越好。',
     section: 'quality',
   },
   {
     key: 'cycle',
-    info: '统计一段对话从首次运行到最后一条出片之间，agent 在运行或视频在生成的时间，重叠部分只算一次，取平均值。中间等待用户的空档一律不计入。',
+    info: '统计一段对话从首次运行到最后一条出片之间 agent 运行的时间，取平均值。视频生成和等待用户的空档不计入。',
     section: 'speed',
   },
   {
     key: 'effective',
-    info: '有人下载过的视频条数 ÷ 完成的视频条数，按视频完成时间计入时段；API Key 提交的视频不计入。下载的是编辑段、合成视频、成片或视频超分结果时，计入它用到的每一条原视频；下载由样片转出的 1080p 时，样片也算下载过。',
+    info: '有人下载过的视频条数 ÷ 完成的视频条数，按视频完成时间计入时段。样片和 API Key 提交的视频不计入，由样片转出的 1080p 计入。下载的是编辑段、合成视频、成片或视频超分结果时，计入它用到的每一条原视频；Agent 或程序通过接口取走视频也算下载。',
     section: 'quality',
     wide: true,
   },
@@ -58,7 +58,7 @@ const CARDS: readonly {
 
 const CARD_LABEL: Record<CardKey, string> = {
   deliveries: '出片件数',
-  attempts: '每镜头重试次数',
+  attempts: '每镜出片次数',
   cycle: '单任务平均时长',
   effective: '素材有效率',
   perDelivery: '每件出片 · token',
@@ -67,7 +67,7 @@ const CARD_LABEL: Record<CardKey, string> = {
 const BUCKET_UNIT = { hour: '小时', day: '天', week: '周' } as const
 
 const AVERAGE_INFO =
-  '当天往前 7 天 / 30 天（含当天）的平均值。件数仅按活跃日平均；比率与中位数在该时间段内重新计算。该时间段内不足 3 个活跃日、或不足 30 镜 / 30 条视频 / 10 件时，继续向前补足。'
+  '当天往前 7 天 / 30 天（含当天）的平均值。件数仅按活跃日平均；比率与平均时长在该时间段内重新计算。该时间段内不足 3 个活跃日、或不足 30 镜 / 30 条视频 / 10 段对话 / 10 件时，继续向前补足。'
 
 export function OverviewPanel({ range, onRangeChange, nameOf }: OverviewPanelProps) {
   const overview = useAuditOverview(range)
@@ -85,8 +85,7 @@ export function OverviewPanel({ range, onRangeChange, nameOf }: OverviewPanelPro
       <OverviewToolbar onChange={onRangeChange} range={range}>
         {data === undefined ? null : (
           <span className="text-label whitespace-nowrap text-on-surface-muted">
-            环比对比{' '}
-            {fmtDayRange(new Date(data.window.previousSince), new Date(data.window.previousUntil))}
+            环比对比 {previousRangeOf(data)}
           </span>
         )}
       </OverviewToolbar>
@@ -136,10 +135,7 @@ function OverviewCard({
   overview: Overview
   onJump: () => void
 }) {
-  const previousRange = fmtDayRange(
-    new Date(overview.window.previousSince),
-    new Date(overview.window.previousUntil),
-  )
+  const previousRange = previousRangeOf(overview)
   const { bucket } = overview.window
   const legend =
     card.key === 'perDelivery' ? (

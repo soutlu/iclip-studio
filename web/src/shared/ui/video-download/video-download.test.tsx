@@ -98,7 +98,7 @@ afterEach(() => {
 })
 
 describe('VideoDownload', () => {
-  it('水印/直下上报事件且埋点失败静默；下载异常防连点、报错不记事件并可重试', async () => {
+  it('水印/直下上报事件，服务出错重试、仍不成时静默；下载异常防连点、报错不记事件并可重试', async () => {
     const { fetched, saved } = stubSaving()
     const events = trackEvents()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -109,7 +109,17 @@ describe('VideoDownload', () => {
     await waitFor(() => expect(events).toEqual([{ jobId: JOB_ID, name: 'video.downloaded' }]))
     expect(fetched).toEqual([MARKED])
     server.use(
-      http.post('*/api/tracking/events', () => HttpResponse.json({ detail: 'e' }, { status: 500 })),
+      http.post(
+        '*/api/tracking/events',
+        () => HttpResponse.json({ detail: 'e' }, { status: 500 }),
+        { once: true },
+      ),
+    )
+    await v1.user.click(within(await openMenu(v1.user)).getByRole('menuitem', { name: '下载原片' }))
+    await waitFor(() => expect(events).toHaveLength(2), { timeout: 3000 })
+    expect(warn).not.toHaveBeenCalled()
+    server.use(
+      http.post('*/api/tracking/events', () => HttpResponse.json({ detail: 'e' }, { status: 404 })),
     )
     await v1.user.click(within(await openMenu(v1.user)).getByRole('menuitem', { name: '下载原片' }))
     await waitFor(() => expect(warn).toHaveBeenCalledTimes(1))

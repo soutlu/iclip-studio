@@ -6,6 +6,7 @@ import {
   type TipRow,
 } from '@/shared/ui/chart'
 import type { Metrics, MovingAverages, Overview } from './audit.api'
+import { pointsDelta, relativeDelta, type Delta } from './overview-delta'
 import {
   durationTicks,
   durationTickText,
@@ -119,7 +120,7 @@ export const METRICS = {
     integer: true,
   },
   attempts: {
-    label: '每镜头重试次数',
+    label: '每镜出片次数',
     unit: '次',
     kind: 'line',
     sample: 'shots',
@@ -239,33 +240,6 @@ export const withUnit = (spec: MetricSpec, value: number | null): string => {
   return spec.unit === '' || spec.unit === 'token' ? shown : `${shown} ${spec.unit}`
 }
 
-export type Delta = {
-  tone: 'good' | 'bad' | 'flat'
-  direction: 'up' | 'down' | null
-  text: string
-}
-
-const FLAT: Delta = { direction: null, text: '持平', tone: 'flat' }
-
-export const relativeDelta = (
-  current: number | null,
-  previous: number | null,
-  better: 'up' | 'down',
-  text?: string,
-): Delta => {
-  if (current === null || previous === null || previous === 0) {
-    return { direction: null, text: '上期暂无数据', tone: 'flat' }
-  }
-  const change = (current - previous) / previous
-  if (Math.abs(change) < 0.02) return FLAT
-  const direction = change > 0 ? 'up' : 'down'
-  return {
-    direction,
-    text: text ?? `${Math.abs(change * 100).toFixed(0)}%`,
-    tone: direction === better ? 'good' : 'bad',
-  }
-}
-
 const sampled = (key: SampleKey, current: Metrics, previous: Metrics) =>
   SAMPLES[key].count(current) >= SAMPLES[key].periodMin &&
   SAMPLES[key].count(previous) >= SAMPLES[key].periodMin
@@ -286,11 +260,7 @@ export function metricDelta(key: DeltaKey, current: Metrics, previous: Metrics):
   const spec = METRICS[key]
   if (!sampled(spec.sample, current, previous)) return null
   const { better, points } = DELTA_SPECS[key]
-  const [value, before] = [spec.raw(current), spec.raw(previous)]
-  if (!points) return relativeDelta(value, before, better)
-  if (value === null || before === null) return null
-  const diff = Math.round((value - before) * 100)
-  return diff === 0 ? FLAT : relativeDelta(value, before, better, `${Math.abs(diff)} 个百分点`)
+  return (points ? pointsDelta : relativeDelta)(spec.raw(current), spec.raw(previous), better)
 }
 
 export const CARD_KEYS = ['deliveries', 'attempts', 'cycle', 'effective', 'perDelivery'] as const

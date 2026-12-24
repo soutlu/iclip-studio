@@ -498,6 +498,9 @@ class IgnoredTakeaways:
     async def program_took(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
         return None
 
+    async def program_listed(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
+        return None
+
 
 def film_image_service(
     engine: AsyncEngine,

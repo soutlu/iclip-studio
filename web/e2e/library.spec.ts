@@ -111,6 +111,31 @@ test('点卡片看详情，详情在地址里；双击视频接着放大看，Es
   await expect(page).toHaveURL('/library')
 })
 
+test('在详情或放大层的视频上点右键，都能从菜单下载，并记下这次下载', async ({ page }) => {
+  const main = await openLibrary(page, '成片素材')
+  await main.getByRole('button', { name: '查看详情：滑板女孩 · 厚底靴街拍' }).click()
+
+  const saveByRightClick = async (video: Locator) => {
+    const tracked = page.waitForRequest(
+      (request) => request.url().includes('/tracking/events') && request.method() === 'POST',
+    )
+    const saved = page.waitForEvent('download')
+    await video.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '下载视频' }).click()
+    expect((await tracked).postDataJSON()).toMatchObject({ name: 'video.downloaded' })
+    expect((await saved).suggestedFilename()).toMatch(/\.mp4$/)
+  }
+
+  const video = page.locator('video').first()
+  await saveByRightClick(video)
+  await video.dblclick()
+  const large = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: '关闭预览' }) })
+  await saveByRightClick(large.locator('video'))
+  await expect(large).toBeVisible()
+})
+
 test('划过卡片按镜头看；点镜头条从那一镜播起；按人筛是搜索框里的小标签', async ({ page }) => {
   const main = await openLibrary(page, '成片素材')
   const title = '滑板女孩 · 厚底靴街拍'

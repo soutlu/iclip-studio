@@ -3,10 +3,10 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
 from iclip.common.time import UtcDatetime
-from iclip.domains.identity.public import Principal, require_permission
+from iclip.domains.identity.public import Principal, require_permission, sent_by_program
 from iclip.domains.library.models import Orientation
 from iclip.domains.library.schemas import (
     HitCasesOut,
@@ -15,11 +15,11 @@ from iclip.domains.library.schemas import (
     LibraryVideosOut,
     WholeFilmsOut,
 )
-from iclip.domains.library.service import LibraryService
+from iclip.domains.library.service import LibraryService, ProgramTook
 from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 
 
-def create_library_router(service: LibraryService) -> APIRouter:
+def create_library_router(service: LibraryService, *, program_took: ProgramTook) -> APIRouter:
     router = APIRouter(prefix="/library", tags=["library"])
 
     @router.get("/videos", response_model=LibraryVideosOut)
@@ -53,6 +53,7 @@ def create_library_router(service: LibraryService) -> APIRouter:
 
     @router.get("/videos/{video_id}", response_model=LibraryVideoDetailOut)
     async def video(
+        request: Request,
         principal: Annotated[Principal, require_permission("generation:read")],
         video_id: uuid.UUID,
     ) -> LibraryVideoDetailOut:
@@ -62,7 +63,13 @@ def create_library_router(service: LibraryService) -> APIRouter:
         对话删了照常返回。
         """
 
-        return await service.video(principal, video_id)
+        found = await service.video(principal, video_id)
+        if sent_by_program(request.headers):
+            await program_took(
+                principal,
+                [version.job_id for group in found.groups for version in group.versions],
+            )
+        return found
 
     @router.get("/authors", response_model=LibraryAuthorsOut)
     async def authors(

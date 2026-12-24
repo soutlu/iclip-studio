@@ -29,10 +29,24 @@ class TrackingService:
         )
 
     async def program_took(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
-        """程序读走了这些记录的地址：读的人自己的、成功有地址的视频与成片各记一次下载，
-        形状同下载按钮上报；同一人同一条已有下载记录的不再记。"""
+        """程序指明要这些记录并读走了地址：成功有地址的视频与成片各记一次下载，形状同下载按钮上报；
+        同一人同一条已有下载记录的不再记。用 API Key 读的不论是谁的都记，用会话 Cookie 读的只记
+        自己的。"""
 
-        await self._repository.record_taken(principal.user_id, principal.api_key_id, job_ids)
+        # 旧浏览器不带 Sec-Fetch-*，会被当成程序；只有 API Key 能确定不是在看网页。
+        await self._take(principal, job_ids, own_only=principal.kind != "api_key")
+
+    async def program_listed(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
+        """程序没有指明范围、翻列表读到了这些记录的地址：只记读的人自己的，其余同 ``program_took``。"""
+
+        await self._take(principal, job_ids, own_only=True)
+
+    async def _take(
+        self, principal: Principal, job_ids: Sequence[uuid.UUID], *, own_only: bool
+    ) -> None:
+        await self._repository.record_taken(
+            principal.user_id, principal.api_key_id, job_ids, own_only=own_only
+        )
 
     async def _check_download(self, event: TrackingEventIn) -> None:
         if event.job_id is None:

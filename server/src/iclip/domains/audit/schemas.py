@@ -61,7 +61,10 @@ class MetricsOut(CamelModel):
 
     completed_videos: int
     downloaded_videos: int
-    rated_videos: int = Field(description="参与有效率的完成视频条数；API Key 提交的视频不参与。")
+    rated_videos: int = Field(
+        description="参与有效率的完成视频条数；样片和 API Key 提交的视频"
+        "不参与，由样片转出的 1080p 参与。"
+    )
     delivered_tasks: int
     delivered_orphan_conversations: int
     producers: int
@@ -99,7 +102,7 @@ class MetricsOut(CamelModel):
     @computed_field
     @property
     def one_take_rate(self) -> float | None:
-        """一次通过率：只用一次成功生成就达标的镜占镜数的比例。"""
+        """一次通过率：只用一次成功生成就达标的镜占镜数的比例，样片不算次数。"""
 
         return self.one_take_shots / self.shots if self.shots else None
 
@@ -108,7 +111,7 @@ class MetricsOut(CamelModel):
     def effective_rate(self) -> float | None:
         """视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。
 
-        API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
+        样片和 API Key 提交的视频不参与；参与有效率的条数为 0 时为空。
         """
 
         return self.downloaded_videos / self.rated_videos if self.rated_videos else None
@@ -145,7 +148,7 @@ EMPTY_METRICS: Final = MetricsOut(
 
 
 class AttemptBucketOut(CamelModel):
-    """成功生成正好 ``attempts`` 次的镜有多少个。"""
+    """成功生成正好 ``attempts`` 次的镜有多少个；样片不算次数，只出过样片的镜不计入。"""
 
     attempts: int
     shots: int
@@ -168,7 +171,10 @@ class OverviewWindowOut(CamelModel):
 
 
 class OverviewPeriodOut(CamelModel):
-    """一期的整段指标，分位数按整段现算，不由各期拼。"""
+    """一期的整段指标，分位数按整段现算，不由各期拼。
+
+    上一期只看它结束后与本期同样久以内的重试、出片与下载；截止在一小时中间时，那一小时的用量按比例
+    折算。"""
 
     metrics: MetricsOut
     active_days: int
@@ -287,7 +293,7 @@ class AuditPeopleOut(CamelModel):
 
 
 class ExecutionShotOut(CamelModel):
-    """这段对话里至少成功生成过一条的镜。"""
+    """这段对话里至少成功生成过一条的镜，只出过样片的不算。"""
 
     shot: int
     attempts: int

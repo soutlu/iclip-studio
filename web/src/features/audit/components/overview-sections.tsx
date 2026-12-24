@@ -1,19 +1,12 @@
 import type { CSSProperties } from 'react'
 import { cn } from '@/shared/lib/utils'
 import type { Metrics, Overview } from '../audit.api'
-import {
-  deltaTitleOf,
-  EMPTY,
-  fmtCount,
-  fmtDuration,
-  fmtLength,
-  fmtRate,
-  fmtTokens,
-  lengthParts,
-} from '../overview-format'
+import { deltaTitleOf, fmtCount, fmtDuration, fmtRate, fmtTokens } from '../overview-format'
 import { attemptSummary, ATTEMPT_BINS, RETRY_AT_LEAST } from '../attempt-model'
-import { chartModel, relativeDelta, TOKEN_PARTS } from '../overview-model'
+import { pointsDelta, relativeDelta } from '../overview-delta'
+import { chartModel, TOKEN_PARTS } from '../overview-model'
 import { AttemptBars } from './attempt-bars'
+import { LengthPanel } from './length-panel'
 import {
   DeltaText,
   LegendItem,
@@ -40,12 +33,12 @@ export function QualitySection({
   return (
     <Section
       id={id}
-      info="仅统计成功生成且带镜号的出片，失败的不计费、不计入；一个镜头指一段对话中的一个镜号，从未成功生成的镜头不计入"
+      info="仅统计成功生成且带镜号的出片，样片不计入，失败的不计费、不计入；一个镜头指一段对话中的一个镜号，从未成功生成的镜头不计入"
       title="出片质量"
     >
       <div className="grid gap-3 md:grid-cols-2">
         <Panel>
-          <MiniHead info="每成功生成一条计为 1 次，失败的不计入" title="每镜出片次数" />
+          <MiniHead info="每成功生成一条计为 1 次，样片和失败的不计入" title="每镜出片次数" />
           <p className="mt-0.5 mb-2.5 text-body text-on-surface-variant">
             {summary.totalShots === 0 ? (
               '所选时间范围内暂无新镜头'
@@ -69,7 +62,7 @@ export function QualitySection({
       </div>
       <Panel>
         <MiniHead
-          info="仅需一次成功生成即达标的镜头占镜头总数的比例。失败的生成不计入。"
+          info="仅需一次成功生成即达标的镜头占镜头总数的比例。样片和失败的生成不计入。"
           title="一次通过率"
         />
         <TrendChart height={200} label="一次通过率" model={chartModel(overview, 'oneTake')} />
@@ -341,8 +334,6 @@ export function CostSection({ id, overview }: SectionProps) {
   const current = overview.current.metrics
   const previous = overview.previous.metrics
   const deltaTitle = deltaTitleOf(overview)
-  const hasLength = current.lengthVideos > 0
-  const [lengthValue, lengthUnit] = lengthParts(current.lengthSeconds)
   const total = current.usage.totalTokens
   const tokenModel = chartModel(overview, 'tokens')
   return (
@@ -352,54 +343,7 @@ export function CostSection({ id, overview }: SectionProps) {
       title="模型消耗"
     >
       <div className="grid gap-3 md:grid-cols-3">
-        <Panel>
-          <MiniHead
-            end={
-              hasLength ? (
-                <DeltaText
-                  delta={relativeDelta(current.lengthSeconds, previous.lengthSeconds, 'down')}
-                  title={deltaTitle}
-                />
-              ) : null
-            }
-            info="仅统计成功出片的秒数，失败的不计入。一个镜头成功生成多条时，最后一条计入最终出片长度，其余计入废片长度；最后一条由样片转出时，该样片不计入废片长度。"
-            title="视频生成总时长"
-          />
-          {hasLength ? (
-            <>
-              <Stat
-                sub={`${fmtCount(current.completedVideos)} 条成功出片，平均每条 ${fmtLength(current.lengthSeconds / current.lengthVideos)}`}
-                unit={lengthUnit}
-                value={lengthValue}
-              />
-              <StackBar
-                parts={[
-                  { color: 'var(--color-chart-1)', value: current.finalLengthSeconds },
-                  { color: 'var(--color-chart-3)', value: current.discardedLengthSeconds },
-                ]}
-              />
-              <StackKeys
-                items={[
-                  {
-                    color: 'var(--color-chart-1)',
-                    name: '最终出片长度',
-                    value: fmtLength(current.finalLengthSeconds),
-                  },
-                  {
-                    color: 'var(--color-chart-3)',
-                    name: '废片长度',
-                    value: fmtLength(current.discardedLengthSeconds),
-                  },
-                ]}
-              />
-            </>
-          ) : (
-            <Stat
-              sub={`${fmtCount(current.completedVideos)} 条成功出片，暂无片长数据`}
-              value={EMPTY}
-            />
-          )}
-        </Panel>
+        <LengthPanel overview={overview} />
         <Panel>
           <MiniHead
             end={
@@ -430,7 +374,7 @@ export function CostSection({ id, overview }: SectionProps) {
           <MiniHead
             end={
               <DeltaText
-                delta={relativeDelta(current.usage.cacheHitRate, previous.usage.cacheHitRate, 'up')}
+                delta={pointsDelta(current.usage.cacheHitRate, previous.usage.cacheHitRate, 'up')}
                 title={deltaTitle}
               />
             }
@@ -455,7 +399,7 @@ export function CostSection({ id, overview }: SectionProps) {
             info="成功出片按完成时刻归入对应日期"
             title={`${BUCKET_WORD[bucket]}总视频生成秒数`}
           />
-          {hasLength ? (
+          {current.lengthVideos > 0 ? (
             <TrendChart
               height={220}
               label="总视频生成秒数"

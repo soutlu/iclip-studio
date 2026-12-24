@@ -1579,7 +1579,7 @@
       },
       "AttemptBucketOut": {
         "additionalProperties": false,
-        "description": "成功生成正好 ``attempts`` 次的镜有多少个。",
+        "description": "成功生成正好 ``attempts`` 次的镜有多少个；样片不算次数，只出过样片的镜不计入。",
         "properties": {
           "attempts": {
             "title": "Attempts",
@@ -4146,7 +4146,7 @@
       },
       "ExecutionShotOut": {
         "additionalProperties": false,
-        "description": "这段对话里至少成功生成过一条的镜。",
+        "description": "这段对话里至少成功生成过一条的镜，只出过样片的不算。",
         "properties": {
           "attempts": {
             "title": "Attempts",
@@ -7789,7 +7789,7 @@
                 "type": "null"
               }
             ],
-            "description": "视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。\n\nAPI Key 提交的视频不参与；参与有效率的条数为 0 时为空。",
+            "description": "视频有效率 = 有人下载过的条数 ÷ 参与有效率的条数。\n\n样片和 API Key 提交的视频不参与；参与有效率的条数为 0 时为空。",
             "readOnly": true,
             "title": "Effectiverate"
           },
@@ -7815,7 +7815,7 @@
                 "type": "null"
               }
             ],
-            "description": "一次通过率：只用一次成功生成就达标的镜占镜数的比例。",
+            "description": "一次通过率：只用一次成功生成就达标的镜占镜数的比例，样片不算次数。",
             "readOnly": true,
             "title": "Onetakerate"
           },
@@ -7828,7 +7828,7 @@
             "type": "integer"
           },
           "ratedVideos": {
-            "description": "参与有效率的完成视频条数；API Key 提交的视频不参与。",
+            "description": "参与有效率的完成视频条数；样片和 API Key 提交的视频不参与，由样片转出的 1080p 参与。",
             "title": "Ratedvideos",
             "type": "integer"
           },
@@ -8721,7 +8721,7 @@
       },
       "OverviewPeriodOut": {
         "additionalProperties": false,
-        "description": "一期的整段指标，分位数按整段现算，不由各期拼。",
+        "description": "一期的整段指标，分位数按整段现算，不由各期拼。\n\n上一期只看它结束后与本期同样久以内的重试、出片与下载；截止在一小时中间时，那一小时的用量按比例\n折算。",
         "properties": {
           "activeDays": {
             "title": "Activedays",

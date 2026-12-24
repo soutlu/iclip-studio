@@ -42,7 +42,7 @@ export function PeopleTable({ people, bucket, nameOf }: PeopleTableProps) {
               出片件数
             </SortHeader>
             <SortHeader column="attempts" onSort={onSort} sort={sort}>
-              每镜头重试次数
+              每镜出片次数
             </SortHeader>
             <SortHeader column="oneTake" onSort={onSort} sort={sort}>
               一次通过

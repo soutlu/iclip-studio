@@ -171,6 +171,15 @@ def origin_allowed(headers: Mapping[str, str], allowed_origins: tuple[str, ...])
     return bool(host) and urlsplit(origin).netloc == host
 
 
+def sent_by_program(headers: Mapping[str, str]) -> bool:
+    """请求是不是脚本、Agent 一类程序发的，而不是网页。
+
+    浏览器在 HTTPS 与 localhost 下给每个请求都带 ``Sec-Fetch-*``（Chrome 76+、Firefox 90+、
+    Safari 16.4+），HTTP 库不带，没带就当是程序。"""
+
+    return "sec-fetch-site" not in headers
+
+
 class WriteOriginCheck:
     """``POST``、``PUT``、``PATCH``、``DELETE`` 请求的来源不被 ``origin_allowed`` 放行时直接答 ``403``，
     不进入后面的中间件和路由。同站的子域名能带着会话 Cookie 发写请求（SameSite=Lax 拦不住），
@@ -228,6 +237,7 @@ __all__ = [
     "principal_of",
     "require_authenticated",
     "require_permission",
+    "sent_by_program",
     "session_cookie_name",
     "session_cookie_scheme",
     "websocket_principal",

@@ -3,7 +3,7 @@ import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/shared/ui/tooltip'
 import { EMPTY } from '../overview-format'
-import type { Delta } from '../overview-model'
+import type { Delta } from '../overview-delta'
 
 export function Card({ className, ...props }: ComponentPropsWithoutRef<'div'>) {
   return (

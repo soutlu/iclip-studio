@@ -7,7 +7,13 @@ from datetime import datetime
 from typing import Protocol
 
 from iclip.domains.audit.executions import ExecutionCursor
-from iclip.domains.audit.models import ExecutionSort, OverviewBucket, Scope, SortOrder
+from iclip.domains.audit.models import (
+    ExecutionSort,
+    OverviewBucket,
+    PreviousPeriod,
+    Scope,
+    SortOrder,
+)
 from iclip.domains.audit.schemas import (
     AttemptBucketOut,
     ExecutionOut,
@@ -28,6 +34,10 @@ class ExecutionPage:
 
 class AuditSnapshot(Protocol):
     async def overall(self, scope: Scope) -> MetricsOut: ...
+
+    async def previous_overall(self, *, same_style: bool | None = None) -> MetricsOut:
+        """上一期的合计；取快照时没有给 ``previous`` 时抛 ``ValueError``。"""
+        ...
 
     async def by_user(self, scope: Scope) -> Mapping[str, MetricsOut]: ...
 
@@ -66,7 +76,11 @@ class AuditSnapshot(Protocol):
 
 class AuditReports(Protocol):
     def snapshot(
-        self, span: Scope, *, include_created: bool = False
+        self,
+        span: Scope,
+        *,
+        include_created: bool = False,
+        previous: PreviousPeriod | None = None,
     ) -> AbstractAsyncContextManager[AuditSnapshot]: ...
 
 

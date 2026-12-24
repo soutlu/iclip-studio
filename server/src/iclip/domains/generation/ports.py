@@ -47,8 +47,12 @@ class ProgramTakeaways(Protocol):
     """程序经生成接口读到视频地址时记下载，由组合根接到埋点上。"""
 
     async def program_took(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
-        """程序读走了这些记录的地址：其中读的人自己的、成功有地址的视频与成片各记一次下载，
-        同一人同一条只记一次；哪些记录算数由实现判断，调用方把读到的都传进来。"""
+        """程序指明要这些记录并读走了地址：成功有地址的视频与成片各记一次下载，同一人同一条只记
+        一次；哪些记录算数由实现判断，调用方把读到的都传进来。"""
+        ...
+
+    async def program_listed(self, principal: Principal, job_ids: Sequence[uuid.UUID]) -> None:
+        """程序没有指明范围、翻列表读到了这些记录的地址：只记读的人自己的。"""
         ...
 
 

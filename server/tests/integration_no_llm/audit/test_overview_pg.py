@@ -473,6 +473,67 @@ async def test_same_style_counts_only_conversations_opened_from_a_sample(
     assert sum(part.attempts for part in parts) == overview.current.metrics.attempts
 
 
+async def test_previous_period_ignores_what_happened_after_it_ended(
+    service: AuditService, engine: AsyncEngine
+) -> None:
+    now = datetime.now(UTC)
+    since = now - timedelta(days=3)
+    cut = (await service.overview(since=since)).window.previous_until
+    hour = cut.replace(minute=0, second=0, microsecond=0)
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user(SARA)
+        chat = await plant.conversation(sara, at=cut - timedelta(hours=5))
+        await plant.turn(
+            chat,
+            user_name=SARA,
+            started_at=cut - timedelta(hours=5),
+            ended_at=cut - timedelta(hours=4),
+        )
+        await plant.turn(
+            chat,
+            user_name=SARA,
+            started_at=cut + timedelta(hours=2),
+            ended_at=cut + timedelta(hours=3),
+        )
+        before, late, _ = [
+            await plant.video(
+                chat,
+                owner=sara,
+                shot=shot,
+                created_at=at,
+                finished_at=at,
+                duration_ms=5000,
+            )
+            for shot, at in (
+                (1, cut - timedelta(hours=3)),
+                (2, cut - timedelta(hours=2)),
+                (1, cut + timedelta(hours=3)),
+            )
+        ]
+        for job, at in (
+            (before, cut - timedelta(hours=1)),
+            (late, cut + timedelta(hours=1)),
+        ):
+            await plant.download(job, user_id=sara)
+            await conn.execute(
+                text("UPDATE iclip.tracking_events SET occurred_at = :at WHERE job_id = :job"),
+                {"at": at, "job": job},
+            )
+        await plant.usage(chat, tokens=1000, at=hour - timedelta(hours=1))
+        await plant.usage(chat, tokens=360_000, at=hour)
+
+    overview = await service.overview(since=since)
+    previous, until = overview.previous.metrics, overview.window.previous_until
+    assert (previous.shots, previous.attempts, previous.one_take_shots) == (2, 2, 2)
+    assert (previous.rated_videos, previous.downloaded_videos) == (2, 1)
+    assert (previous.final_length_seconds, previous.discarded_length_seconds) == (10, 0)
+    assert previous.active_cycle_seconds is not None
+    assert (previous.delivered_conversations, previous.active_cycle_seconds.avg) == (1, 3600)
+    share = min((until - hour) / timedelta(hours=1), 1)
+    assert previous.usage.total_tokens == pytest.approx(1000 + 360_000 * share, abs=1)
+
+
 async def test_video_models_count_completed_videos_of_the_window_by_model(
     service: AuditService, engine: AsyncEngine
 ) -> None:

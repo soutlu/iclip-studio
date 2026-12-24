@@ -27,10 +27,23 @@ class Scope:
     same_style: bool | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PreviousPeriod:
+    """环比用的上一期 ``[since, until)``，只看 ``as_of`` 以前发生的出片与下载。
+
+    本期看到的是它结束到此刻为止的重试、出片和下载；上一期也只看它结束后同样久，两期才可比。
+    """
+
+    since: datetime
+    until: datetime
+    as_of: datetime
+
+
 __all__ = [
     "ExecutionAnomalyKind",
     "ExecutionSort",
     "OverviewBucket",
+    "PreviousPeriod",
     "Scope",
     "SortOrder",
 ]

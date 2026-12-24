@@ -86,8 +86,15 @@ export const fmtDayRange = (since: Date, until: Date): string => {
   return from.day === to.day ? monthDay(since) : `${monthDay(since)}–${to.day}日`
 }
 
-export const deltaTitleOf = (overview: Overview): string =>
-  `与 ${fmtDayRange(new Date(overview.window.previousSince), new Date(overview.window.previousUntil))} 相比`
+/** 上一期的日期；截止在一天中间时写出截止时刻，免得看成那天的全天。 */
+export const previousRangeOf = ({ window }: Overview): string => {
+  const until = new Date(window.previousUntil)
+  const range = fmtDayRange(new Date(window.previousSince), until)
+  const { hour, minute } = businessParts(until)
+  return hour === 0 && minute === 0 ? range : `${range}（截至 ${pad2(hour)}:${pad2(minute)}）`
+}
+
+export const deltaTitleOf = (overview: Overview): string => `与 ${previousRangeOf(overview)} 相比`
 
 export const periodLabel = (
   start: Date,

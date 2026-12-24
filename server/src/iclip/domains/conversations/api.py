@@ -62,6 +62,7 @@ from iclip.domains.conversations.service import (
     FinalCutRenderUnavailable,
     ListAgents,
     ListState,
+    ProgramTook,
 )
 from iclip.domains.conversations.whole_film_schemas import (
     FinalCutFileCreatedOut,
@@ -83,6 +84,7 @@ from iclip.domains.identity.public import (
     ActAs,
     Principal,
     require_permission,
+    sent_by_program,
 )
 from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 
@@ -96,7 +98,7 @@ def _render_unavailable_as_502() -> Generator[None]:
 
 
 def create_conversations_router(
-    service: ConversationService, *, agents: ListAgents, act_as: ActAs
+    service: ConversationService, *, agents: ListAgents, act_as: ActAs, program_took: ProgramTook
 ) -> APIRouter:
     router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -510,12 +512,19 @@ def create_conversations_router(
     )
     async def latest_whole_film_export(
         conversation_id: uuid.UUID,
+        request: Request,
         principal: Annotated[Principal, require_permission("agent:read")],
     ) -> WholeFilmExportLatestOut:
         """这段对话最新的一次导出走到哪一步，``done`` 时带成片的地址；还没导出过 ``export`` 为
         null。只有属主能看。"""
 
         found = await service.latest_whole_film_export(principal, conversation_id)
+        if (
+            found is not None
+            and found.download_url is not None
+            and sent_by_program(request.headers)
+        ):
+            await program_took(principal, [found.id])
         return WholeFilmExportLatestOut(
             export=None if found is None else whole_film_export_out(found)
         )

@@ -337,7 +337,7 @@ export const zAttachmentSource = z.object({
 /**
  * AttemptBucketOut
  *
- * 成功生成正好 ``attempts`` 次的镜有多少个。
+ * 成功生成正好 ``attempts`` 次的镜有多少个；样片不算次数，只出过样片的镜不计入。
  */
 export const zAttemptBucketOut = z.object({
   attempts: z.int(),
@@ -1084,7 +1084,7 @@ export const zErrorModel = z.object({
 /**
  * ExecutionShotOut
  *
- * 这段对话里至少成功生成过一条的镜。
+ * 这段对话里至少成功生成过一条的镜，只出过样片的不算。
  */
 export const zExecutionShotOut = z.object({
   attempts: z.int(),
@@ -3884,6 +3884,9 @@ export const zAuditExecutionsOut = z.object({
  * OverviewPeriodOut
  *
  * 一期的整段指标，分位数按整段现算，不由各期拼。
+ *
+ * 上一期只看它结束后与本期同样久以内的重试、出片与下载；截止在一小时中间时，那一小时的用量按比例
+ * 折算。
  */
 export const zOverviewPeriodOut = z.object({
   activeDays: z.int(),

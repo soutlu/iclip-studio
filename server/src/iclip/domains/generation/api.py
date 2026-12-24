@@ -48,6 +48,7 @@ from iclip.domains.identity.public import (
     Principal,
     require_permission,
     resolve_user_name,
+    sent_by_program,
 )
 from iclip.platform.paging import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 
@@ -64,7 +65,7 @@ def create_generations_router(
     async def note_taken(
         request: Request, principal: Principal, jobs: Sequence[GenerationJob]
     ) -> None:
-        if jobs and _sent_by_program(request):
+        if jobs and sent_by_program(request.headers):
             await takeaways.program_took(principal, [job.id for job in jobs])
 
     async def envelope(job: GenerationJob) -> GenerationEnvelope:
@@ -373,7 +374,10 @@ def create_generations_router(
             source_job_id=source_job_id,
             before=before,
         )
-        await note_taken(request, principal, jobs)
+        if any((conversation_id, task_id, root_job_id, source_job_id)):
+            await note_taken(request, principal, jobs)
+        elif jobs and sent_by_program(request.headers):
+            await takeaways.program_listed(principal, [job.id for job in jobs])
         addresses = await service.source_addresses(jobs)
         return GenerationsPageOut(
             items=[generation_out(job, source_address=addresses.get(job.id)) for job in jobs]
@@ -514,12 +518,6 @@ def _group_out(assigned: GroupVideoModels) -> VideoModelGroupOut:
         default_model=assigned.default,
         enhance_model=assigned.enhance,
     )
-
-
-def _sent_by_program(request: Request) -> bool:
-    # 浏览器给每个请求都带 Sec-Fetch-*（Chrome 76+、Firefox 90+、Safari 16.4+），网页读地址不算；
-    # 脚本与 HTTP 库不带这个头，没带就当程序在取视频。
-    return "sec-fetch-site" not in request.headers
 
 
 _METADATA_FILTER = TypeAdapter(Metadata)

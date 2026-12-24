@@ -110,6 +110,9 @@ BusyConversationIds = Callable[[uuid.UUID | None], Awaitable[frozenset[uuid.UUID
 
 LatestMasterUrls = Callable[[Sequence[uuid.UUID]], Awaitable[Mapping[uuid.UUID, str]]]
 
+ProgramTook = Callable[[Principal, Sequence[uuid.UUID]], Awaitable[None]]
+"""程序读走了这些生成记录的视频地址时调用，记成下载。"""
+
 VideoProgressOf = Callable[[uuid.UUID | None], Awaitable[Mapping[uuid.UUID, VideoPhase]]]
 
 # (本轮用户输入, 配置组) → 对话标题；配置组为 None 时使用默认组，无法生成标题时返回 None。

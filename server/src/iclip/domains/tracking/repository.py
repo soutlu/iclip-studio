@@ -13,9 +13,15 @@ class TrackingRepository(Protocol):
     async def record(self, event: TrackingEvent) -> None: ...
 
     async def record_taken(
-        self, user_id: uuid.UUID, api_key_id: uuid.UUID | None, job_ids: Sequence[uuid.UUID]
+        self,
+        user_id: uuid.UUID,
+        api_key_id: uuid.UUID | None,
+        job_ids: Sequence[uuid.UUID],
+        *,
+        own_only: bool,
     ) -> None:
-        """``job_ids`` 里属于 ``user_id``、能算下载的记录，这人还没记过下载的各记一条。"""
+        """``job_ids`` 里能算下载、``user_id`` 还没记过下载的记录各记一条；``own_only`` 时只记
+        属于 ``user_id`` 的。"""
         ...
 
 

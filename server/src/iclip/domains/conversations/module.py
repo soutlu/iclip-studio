@@ -30,6 +30,7 @@ from iclip.domains.conversations.service import (
     ListAgents,
     ListCollections,
     ListDerivedFiles,
+    ProgramTook,
     ReadDerivedFile,
     RuntimeSessions,
     SameStyleFiles,
@@ -73,6 +74,7 @@ def build_conversations_module(
     busy_conversation_ids: BusyConversationIds,
     latest_master_urls: LatestMasterUrls,
     video_progress_of: VideoProgressOf,
+    program_took: ProgramTook,
     same_style_files: SameStyleFiles,
     same_style_source: SameStyleSource,
     announce_row: AnnounceConversationRow,
@@ -117,7 +119,9 @@ def build_conversations_module(
     )
     return ConversationsModule(
         routers=(
-            create_conversations_router(service, agents=list_agents, act_as=act_as),
+            create_conversations_router(
+                service, agents=list_agents, act_as=act_as, program_took=program_took
+            ),
             create_previews_router(service),
             create_final_cut_project_router(project),
             create_final_cut_preview_router(project),
