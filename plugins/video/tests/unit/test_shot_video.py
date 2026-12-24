@@ -51,7 +51,7 @@ from tests.helpers.shot_video import (
     mount_shot_video,
 )
 
-USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
+USER = "11111111-1111-1111-1111-111111111111"
 CID, VIDEO, GRID = (
     "33333333-3333-3333-3333-333333333333",
     "https://cdn.test/ref.mp4",
@@ -65,7 +65,9 @@ ONE = [FrameRequest(no="S1-1", prompt="猫")]
 
 
 def _deps(**kw: Any) -> AgentRunDeps:
-    return replace(AgentRunDeps(user_id=USER, conversation_id=CID, user_name="logan"), **kw)
+    return replace(
+        AgentRunDeps(app_id="video", user_id=USER, conversation_id=CID, user_name="logan"), **kw
+    )
 
 
 def _ctx(deps: object | None = None) -> RunContext[object]:
@@ -385,6 +387,16 @@ async def test_a_conversation_id_that_is_not_a_uuid_is_corrupt_state() -> None:
     assert "thread-1" not in str(bad_err.value)
     with pytest.raises(RuntimeError, match="UUID"):
         await tools.generate_anchor_sheet(bad_ctx, ["猫"])
+    assert gens.submitted == []
+
+
+async def test_a_user_of_another_app_cannot_generate_frames() -> None:
+    files, gens = FakeFileStore(), FakeGenerations()
+    _, tools = _mount(files, gens=gens)
+    await files.write(f"emp|10086/{CID}", EXTRACTION_PATH, _ledger())
+
+    with pytest.raises(RuntimeError, match="不是视频应用的用户"):
+        await tools.generate_shot_frames(_ctx(_deps(user_id="emp|10086")), ONE, [], "全局", "9:16")
     assert gens.submitted == []
 
 

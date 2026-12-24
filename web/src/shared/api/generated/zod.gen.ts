@@ -90,7 +90,7 @@ export const zAgentOut = z.object({
   activeVersion: zActiveVersionOut.nullable(),
   category: z.string().nullable(),
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   description: z.string(),
   hasSubagents: z.boolean(),
@@ -251,7 +251,7 @@ export const zAgentUsageOut = z.object({
  */
 export const zAgentVersionOut = z.object({
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   id: z.uuid(),
   note: z.string().nullable(),
@@ -1895,7 +1895,7 @@ export const zMcpServerOut = z.object({
   authMode: z.enum(['shared', 'per_user']),
   contextHeaders: z.record(z.string(), z.string()),
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   description: z.string(),
   enabled: z.boolean(),
   headers: z.array(zMcpHeaderOut),
@@ -1907,7 +1907,7 @@ export const zMcpServerOut = z.object({
   tools: z.array(zMcpToolOut).nullable(),
   transport: z.enum(['streamable_http', 'sse']),
   updatedAt: z.iso.datetime(),
-  updatedBy: z.uuid(),
+  updatedBy: z.string(),
   url: z.string(),
   usedBy: z.array(zAgentUsageOut),
   waitTools: z.array(z.string()),
@@ -2661,7 +2661,7 @@ export const zSkillCreateIn = z.object({
  */
 export const zSkillDetailOut = z.object({
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   description: z.string(),
   displayName: z.string(),
@@ -2707,7 +2707,7 @@ export const zSkillImportOut = z.object({
  */
 export const zSkillOut = z.object({
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   description: z.string(),
   displayName: z.string(),
@@ -2743,7 +2743,7 @@ export const zSkillUpdateIn = z.object({
 export const zSkillVersionDetailOut = z.object({
   contentHash: z.string(),
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   files: z.array(zSkillFileOut),
   id: z.uuid(),
@@ -2767,7 +2767,7 @@ export const zSkillVersionFileOut = z.object({
 export const zSkillVersionOut = z.object({
   contentHash: z.string(),
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   id: z.uuid(),
   note: z.string().nullable(),
@@ -2926,7 +2926,7 @@ export const zAgentDraftOut = z.object({
   lockVersion: z.int(),
   skillIds: z.array(z.uuid()),
   updatedAt: z.iso.datetime(),
-  updatedBy: z.uuid(),
+  updatedBy: z.string(),
   updatedByName: z.string().nullable(),
 })
 
@@ -2937,7 +2937,7 @@ export const zAgentDetailOut = z.object({
   activeVersion: zActiveVersionOut.nullable(),
   category: z.string().nullable(),
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   description: z.string(),
   draft: zAgentDraftOut,
@@ -2959,7 +2959,7 @@ export const zAgentDetailOut = z.object({
 export const zAgentVersionDetailOut = z.object({
   config: zAgentConfig,
   createdAt: z.iso.datetime(),
-  createdBy: z.uuid(),
+  createdBy: z.string(),
   createdByName: z.string().nullable(),
   id: z.uuid(),
   note: z.string().nullable(),

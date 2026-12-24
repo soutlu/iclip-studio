@@ -37,7 +37,7 @@ from tests.helpers.film import (
 )
 from tests.helpers.media_probe import ScriptedMedia
 
-USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
+USER = "11111111-1111-1111-1111-111111111111"
 NS = f"{USER}/thread-1"
 
 NO_VIDEO = """<?icml using="@iclip/markup@1"?>
@@ -130,7 +130,9 @@ def images() -> FakeNodeImages:
 @pytest.fixture
 def ctx() -> RunContext[object]:
     return RunContext[object](
-        deps=AgentRunDeps(user_id=USER, conversation_id="thread-1", user_name="logan"),
+        deps=AgentRunDeps(
+            app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan"
+        ),
         model=TestModel(),
         usage=RunUsage(),
         messages=[],

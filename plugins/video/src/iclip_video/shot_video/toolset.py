@@ -13,6 +13,7 @@ from pydantic_ai.messages import ToolReturn
 from pydantic_ai.tools import AgentDepsT, RunContext, Tool
 from pydantic_ai.toolsets import FunctionToolset
 
+from iclip_video.backend_user import backend_user
 from iclip_video.shot_video.delivery import (
     FrameRequest,
     resolve_cells,
@@ -254,7 +255,7 @@ def _generation_conversation_id(ctx: RunContext[AgentDepsT]) -> str | None:
 
 
 def _owner(ctx: RunContext[AgentDepsT]) -> uuid.UUID:
-    return _deps(ctx).user_id
+    return backend_user(_deps(ctx))
 
 
 def _user_name(ctx: RunContext[AgentDepsT]) -> str:

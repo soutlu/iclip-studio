@@ -45,7 +45,7 @@ class AgentOut(CamelModel):
     has_unpublished_changes: bool
     has_subagents: bool
     is_subagent: bool
-    created_by: uuid.UUID
+    created_by: str
     created_at: datetime
     updated_at: datetime
 
@@ -67,7 +67,7 @@ class AgentDraftOut(CamelModel):
     skill_ids: list[uuid.UUID]
     base_version_id: uuid.UUID | None
     lock_version: int
-    updated_by: uuid.UUID
+    updated_by: str
     updated_at: datetime
 
 
@@ -114,7 +114,7 @@ class AgentVersionOut(CamelModel):
     id: uuid.UUID
     version: int
     note: str | None
-    created_by: uuid.UUID
+    created_by: str
     created_at: datetime
 
 

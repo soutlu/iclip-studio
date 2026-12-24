@@ -26,6 +26,7 @@ from pydantic_ai.messages import ToolReturn
 from pydantic_ai.tools import AgentDepsT, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from iclip_video.backend_user import backend_user
 from iclip_video.iclip_studio.film.film import FILM_PATH, RUN_PATH, Film
 from iclip_video.iclip_studio.film.handoff import (
     handoff_problems,
@@ -238,9 +239,10 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         picture = render_picture(film, node)
         tag = project.declared(node)
         assert tag.generation is not None
+        user = backend_user(deps)
         try:
             job = await images.submit(
-                deps.user_id,
+                user,
                 NodeImageRequest(
                     node=node.attrs["id"],
                     prompt=picture.text,
@@ -258,7 +260,7 @@ class IclipStudioToolset(FunctionToolset[AgentDepsT]):
         deadline = loop.time() + IMAGE_WAIT_SECONDS
         while not job.finished and loop.time() < deadline:
             await asyncio.sleep(IMAGE_POLL_SECONDS)
-            job = await images.get(deps.user_id, job.job_id)
+            job = await images.get(user, job.job_id)
         return job
 
     async def _load(self, ctx: RunContext[AgentDepsT]) -> tuple[str, Film | list[str]]:

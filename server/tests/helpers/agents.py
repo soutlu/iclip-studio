@@ -68,7 +68,7 @@ CONVERSABLE_SEEDS = (AgentSeed("storyboard"), AgentSeed("director"))
 
 @dataclass
 class Seeded:
-    author: uuid.UUID
+    author: str
     provider_id: uuid.UUID
     skills: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     versions: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
@@ -89,7 +89,7 @@ async def seed_provider(
     context_sizes: Mapping[str, int] | None = None,
     thinking: Sequence[ThinkingEffort] = (),
 ) -> Seeded:
-    author = await plant_user(engine, SEEDER)
+    author = str(await plant_user(engine, SEEDER))
     providers = services.model_providers
     provider = await providers.create(
         ModelProviderCreateIn(name=TEST_PROVIDER, provider="bailian", label="测试供应商")

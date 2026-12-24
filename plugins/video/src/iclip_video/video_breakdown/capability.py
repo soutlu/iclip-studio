@@ -19,6 +19,7 @@ from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering, Com
 from pydantic_ai.tools import AgentDepsT, RunContext, Tool
 from pydantic_ai.toolsets import FunctionToolset
 
+from iclip_video.backend_user import backend_user
 from iclip_video.video_breakdown.ports import (
     BreakdownFailureReason,
     FailedBreakdown,
@@ -119,7 +120,7 @@ class VideoBreakdownToolset(FunctionToolset[AgentDepsT]):
         done = f"视频拆解完毕，文档在 {path}。"
         if await files.read(namespace, path) is not None:
             return done
-        result = await self._cap.breakdowns.ensure(_deps(ctx).user_id, video_url)
+        result = await self._cap.breakdowns.ensure(backend_user(_deps(ctx)), video_url)
         if isinstance(result, FailedBreakdown):
             raise _breakdown_failure(result.reason, last_attempt=ctx.last_attempt)
         await write_or_retry(files, namespace, path, result)
