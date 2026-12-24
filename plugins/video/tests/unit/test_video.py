@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
 import pytest
@@ -21,7 +20,7 @@ from tests.helpers.file_store import FakeFileStore
 from tests.helpers.plugins import with_requirements
 from tests.helpers.video_understanding import FakeUnderstanding
 
-USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
+USER = "11111111-1111-1111-1111-111111111111"
 VIDEO, NS = "https://cdn.test/ref.mp4", f"{USER}/thread-1"
 DOC = "## 逐镜拉片表\n**[00:00.000-00:30.000]** 产品演示。"
 
@@ -50,7 +49,11 @@ def tools(cap: Video[object]) -> VideoToolset[object]:
 
 def _deps(model_group: str | None = None) -> AgentRunDeps:
     return AgentRunDeps(
-        user_id=USER, conversation_id="thread-1", user_name="logan", model_group=model_group
+        app_id="video",
+        user_id=USER,
+        conversation_id="thread-1",
+        user_name="logan",
+        model_group=model_group,
     )
 
 

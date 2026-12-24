@@ -26,6 +26,12 @@ depends_on = ["iclip_video.shot_rules"]
 path = "iclip_video.film_view"
 depends_on = []
 
+# 从运行身份取视频后端的用户 id，要调后端的插件都从这里取。
+[[modules]]
+path = "iclip_video.backend_user"
+depends_on = []
+utility = true
+
 # 插件包共用、不带工具的模块。
 [[modules]]
 path = "iclip_video.shot_document"

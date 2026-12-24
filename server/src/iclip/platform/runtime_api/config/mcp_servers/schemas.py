@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -156,8 +155,8 @@ class McpServerOut(CamelModel):
     last_check: McpLastCheckOut | None
     tools: list[McpToolOut] | None
     used_by: list[AgentUsageOut]
-    created_by: uuid.UUID
-    updated_by: uuid.UUID
+    created_by: str
+    updated_by: str
     created_at: datetime
     updated_at: datetime
     auth_mode: McpAuthMode

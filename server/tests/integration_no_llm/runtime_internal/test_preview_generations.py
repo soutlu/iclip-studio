@@ -159,7 +159,8 @@ async def _tool_request(owner_id: str, session_id: str, *, preview: bool) -> Ima
         assert isinstance(tools, ShotVideoToolset)
         context = RunContext[object](
             deps=AgentRunDeps(
-                user_id=uuid.UUID(owner_id),
+                app_id="video",
+                user_id=owner_id,
                 conversation_id=session_id,
                 user_name="owner",
                 preview=preview,

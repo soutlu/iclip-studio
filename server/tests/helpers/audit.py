@@ -192,7 +192,7 @@ class Plant:
             {
                 "prompt_id": prompt_id,
                 "conversation_id": str(conversation_id),
-                "owner": uuid.uuid4(),
+                "owner": str(uuid.uuid4()),
                 "user_name": user_name,
                 "at": at,
             },

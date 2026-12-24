@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
 import httpx
@@ -73,7 +72,7 @@ async def test_agent_config_permissions_plugins_and_author_names(
     assert workspace["parameters"]["additionalProperties"] is False
     assert plugins["video_shots"]["requires"] == ["workspace"]
 
-    stranger = str(uuid.uuid4())
+    stranger = "emp|10086"
     async with runtime_admin(app, end_user=stranger) as direct:
         ghost = await direct.post("/agents", json={"id": "ghost-made", "name": "无主"})
         assert ghost.status_code == 201, ghost.text

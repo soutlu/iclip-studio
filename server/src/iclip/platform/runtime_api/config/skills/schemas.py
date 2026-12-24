@@ -38,7 +38,7 @@ class SkillOut(CamelModel):
     latest_version_id: uuid.UUID | None
     latest_version: int | None
     has_unpublished_changes: bool
-    created_by: uuid.UUID
+    created_by: str
     created_at: datetime
     updated_at: datetime
 
@@ -93,7 +93,7 @@ class SkillVersionOut(CamelModel):
     version: int
     note: str | None
     content_hash: str
-    created_by: uuid.UUID
+    created_by: str
     created_at: datetime
 
 

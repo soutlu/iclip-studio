@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -34,7 +33,7 @@ from tests.helpers.media_probe import Answer, ScriptedMedia
 from tests.helpers.plugins import with_requirements
 from tests.helpers.shot_document import FRAME_URL, OTHER_FRAME_URL, one_shot, shots_document
 
-USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
+USER = "11111111-1111-1111-1111-111111111111"
 NS = f"{USER}/thread-1"
 BROKEN = "https://cdn.test/编的.jpg"
 
@@ -50,7 +49,9 @@ def _setup(
 
 def _ctx() -> RunContext[object]:
     return RunContext[object](
-        deps=AgentRunDeps(user_id=USER, conversation_id="thread-1", user_name="logan"),
+        deps=AgentRunDeps(
+            app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan"
+        ),
         model=TestModel(),
         usage=RunUsage(),
         messages=[],
@@ -89,7 +90,10 @@ async def _invoke(
         )
 
     res = await Agent(FunctionModel(script), capabilities=with_requirements(cap, cap.space)).run(
-        "提交", deps=AgentRunDeps(user_id=USER, conversation_id="thread-1", user_name="logan")
+        "提交",
+        deps=AgentRunDeps(
+            app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan"
+        ),
     )
     parts = [p for m in res.all_messages() for p in m.parts if isinstance(p, ToolReturnPart)]
     return [p for p in parts if p.outcome == "retried"], [

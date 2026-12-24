@@ -399,7 +399,10 @@ async def test_a_retryable_breakdown_failure_reaches_the_model_and_errors_the_ca
 
     async def deps_for(row: JobRow) -> AgentRunDeps:
         return AgentRunDeps(
-            user_id=row.owner_user_id, conversation_id=row.conversation_id, user_name="logan"
+            app_id="video",
+            user_id=row.owner_user_id,
+            conversation_id=row.conversation_id,
+            user_name="logan",
         )
 
     recorded = RecordingLive()

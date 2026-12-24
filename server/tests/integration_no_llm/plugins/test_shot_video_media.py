@@ -166,7 +166,9 @@ def make_client(payloads: dict[str, bytes]) -> httpx.AsyncClient:
 
 
 def make_context(*, said: str = _USER_SENT) -> RunContext[object]:
-    deps = AgentRunDeps(user_id=USER, conversation_id=CONVERSATION, user_name="logan")
+    deps = AgentRunDeps(
+        app_id="video", user_id=str(USER), conversation_id=CONVERSATION, user_name="logan"
+    )
     return RunContext[object](
         deps=deps,
         model=TestModel(),

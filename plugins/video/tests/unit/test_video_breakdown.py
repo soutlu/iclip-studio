@@ -35,7 +35,7 @@ from iclip_video.video_breakdown.ports import BreakdownFailureReason, FailedBrea
 from tests.helpers.file_store import FakeFileStore
 from tests.helpers.media_probe import Answer, ScriptedMedia
 
-USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
+USER = "11111111-1111-1111-1111-111111111111"
 VIDEO, NS = "https://cdn.test/ref.mp4", f"{USER}/thread-1"
 DOC = "# 出场元素\n……\n# 时间线\n……\n# 整片分析\n……"
 PATH = breakdown_doc_path(VIDEO)
@@ -57,7 +57,7 @@ class FakeBreakdowns:
 
 
 def _deps() -> AgentRunDeps:
-    return AgentRunDeps(user_id=USER, conversation_id="thread-1", user_name="logan")
+    return AgentRunDeps(app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan")
 
 
 def _ctx() -> RunContext[object]:
@@ -129,7 +129,9 @@ async def test_the_breakdown_is_asked_for_the_run_owner_and_written_as_is() -> N
 
     assert await _cap(files, fresh).get_toolset().breakdown_video(_ctx(), VIDEO) == DONE
     stored = await files.read(NS, PATH)
-    assert fresh.calls == [(USER, VIDEO)] and stored is not None and stored.content == DOC
+    assert (
+        fresh.calls == [(uuid.UUID(USER), VIDEO)] and stored is not None and stored.content == DOC
+    )
 
 
 async def test_a_document_already_in_the_workspace_is_left_alone() -> None:

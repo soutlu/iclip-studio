@@ -255,7 +255,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -411,7 +410,6 @@
             "type": "string"
           },
           "updatedBy": {
-            "format": "uuid",
             "title": "Updatedby",
             "type": "string"
           },
@@ -653,7 +651,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -1098,7 +1095,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -1164,7 +1160,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -7220,7 +7215,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -7292,7 +7286,6 @@
             "type": "string"
           },
           "updatedBy": {
-            "format": "uuid",
             "title": "Updatedby",
             "type": "string"
           },
@@ -11277,7 +11270,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -11508,7 +11500,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -11659,7 +11650,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },
@@ -11757,7 +11747,6 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
             "title": "Createdby",
             "type": "string"
           },

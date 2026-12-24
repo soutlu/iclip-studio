@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import suppress
 from typing import Final, Protocol, cast
 from urllib.parse import quote
 
@@ -94,10 +95,12 @@ async def relay_named(
     if not 200 <= answer.status_code < 300:
         return _raw(answer)
     parsed = out.model_validate_json(answer.content, extra="ignore")
-    ids = set(_actor_ids(parsed))
+    ids = _our_users(_actor_ids(parsed))
     names = await user_names(ids) if ids else {}
     return Response(
-        content=_with_names(parsed, names).model_dump_json(by_alias=True),
+        content=_with_names(
+            parsed, {str(user_id): name for user_id, name in names.items()}
+        ).model_dump_json(by_alias=True),
         status_code=answer.status_code,
         media_type="application/json",
     )
@@ -139,7 +142,17 @@ def _named_fields(model: BaseModel) -> Iterator[str]:
     return (name for name in _ACTOR_FIELDS if name in fields and f"{name}_name" in fields)
 
 
-def _actor_ids(value: object) -> Iterator[uuid.UUID]:
+def _our_users(actor_ids: Iterator[str]) -> set[uuid.UUID]:
+    """运行时原样记下各应用的用户 id；不是 UUID 的是别的管理应用的用户，这里查不到名字。"""
+
+    ours: set[uuid.UUID] = set()
+    for actor_id in actor_ids:
+        with suppress(ValueError):
+            ours.add(uuid.UUID(actor_id))
+    return ours
+
+
+def _actor_ids(value: object) -> Iterator[str]:
     if isinstance(value, BaseModel):
         for name in _named_fields(value):
             yield getattr(value, name)
@@ -150,7 +163,7 @@ def _actor_ids(value: object) -> Iterator[uuid.UUID]:
             yield from _actor_ids(item)
 
 
-def _with_names[Out: BaseModel](value: Out, names: Mapping[uuid.UUID, str]) -> Out:
+def _with_names[Out: BaseModel](value: Out, names: Mapping[str, str]) -> Out:
     update: dict[str, object] = {
         f"{name}_name": names.get(getattr(value, name)) for name in _named_fields(value)
     }

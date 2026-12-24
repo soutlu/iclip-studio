@@ -58,7 +58,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 AGENT_ID = "storyboard"
 MAX_CONTEXT_TOKENS = 4096
-OWNER = uuid.UUID("11111111-2222-3333-4444-555555555555")
+OWNER = "11111111-2222-3333-4444-555555555555"
 DEAD = "w-dead"
 
 
