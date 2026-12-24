@@ -49,7 +49,7 @@ class ClipModel:
 # 仅在显式指定原生子任务 omni_reference_task_type=edit 时按视频编辑执行的模型共用此模式。
 _EDIT_SUBTASK: Final = UpstreamMode(provider_options={"omni_reference_task_type": "edit"})
 
-# 按子串优先匹配：上游 flash 模型名同样包含 seedance-2-5，须排在 2.5 之前。
+# 按子串优先匹配：flash 模型名同样包含同代标准版的 id，须排在标准版之前。
 _MODELS = (
     ClipModel(
         VideoClipModelOut(
@@ -69,6 +69,15 @@ _MODELS = (
         ),
         edit_mode=_EDIT_SUBTASK,
         draft=True,
+    ),
+    ClipModel(
+        VideoClipModelOut(
+            id="seedance-2-6-flash",
+            max_reference_images=10,
+            image=ClipImageDurationOut(min_seconds=4, max_seconds=30, default_seconds=5),
+            edit=ClipEditDurationOut(min_seconds=4, max_seconds=30),
+        ),
+        edit_mode=_EDIT_SUBTASK,
     ),
     ClipModel(
         VideoClipModelOut(

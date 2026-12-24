@@ -13,6 +13,7 @@ const PROFILES: readonly VideoModelProfile[] = [
   { direct1080p: true, matches: /wan3/, shortName: 'Wan3', unsupportedAspectRatios: ['21:9'] },
   { matches: /seedance-2-5-flash/, shortName: 'SD2.5 Flash' },
   { matches: /seedance-2-5(?!-flash)/, shortName: 'SD2.5' },
+  { matches: /seedance-2-6-flash/, shortName: 'SD2.6 Flash', unsupportedResolutions: ['480p'] },
   { matches: /seedance-2-6(?!-flash)/, shortName: 'SD2.6', unsupportedResolutions: ['480p'] },
 ]
 
