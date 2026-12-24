@@ -187,7 +187,7 @@
   --color-on-tertiary-fixed: var(--t10);
   --color-on-tertiary-fixed-variant: var(--t30);
 
-  /* 低饱和分类/媒体语义色（明暗成对换档，在卡片与凹槽底上均达标 WCAG AA；轨道波形、双色图标与图表序列共用） */
+  /* 低饱和分类/媒体语义色（明暗成对换档，在卡片与凹槽底上均达标 WCAG AA；轨道波形与双色图标共用） */
   --color-tone-slate: #375971;
   --color-tone-teal: #2b6f60;
   --color-tone-umber: #7e5c3e;
@@ -318,11 +318,15 @@
   --color-storyboard-stage: #161616;
   --color-storyboard-stage-line: color-mix(in srgb, var(--n100) 6%, transparent);
 
-  /* 图表分类色：转发至 ② 层主色与 --color-tone-*，随浅深自动换档。 */
+  /* 图表分类色：首位是主色，其余为蓝、杏橙、粉，四色两两分得开（含红绿色弱）；段内字色与底色配对。 */
   --color-chart-1: var(--color-primary);
-  --color-chart-2: var(--color-tone-slate);
-  --color-chart-3: var(--color-tone-ochre);
-  --color-chart-4: var(--color-tone-teal);
+  --color-chart-2: #6aa5e8;
+  --color-chart-3: #f5a65b;
+  --color-chart-4: #e07fa6;
+  --color-on-chart-1: var(--n100);
+  --color-on-chart-2: var(--n10);
+  --color-on-chart-3: var(--n10);
+  --color-on-chart-4: var(--n10);
 
   /* 图表辅助色：网格线、非活跃日灰底、量大价低不该抢眼的中性分项、30 日均线一类的淡灰参照线。 */
   --color-chart-grid: color-mix(in srgb, var(--color-on-surface) 7%, transparent);
@@ -525,6 +529,10 @@
   --color-storyboard-stage: #0a0a0a;
   --color-storyboard-stage-line: color-mix(in srgb, var(--n100) 8%, transparent);
   --color-dashboard-bg: var(--n6);
+  --color-chart-2: #82b4f0;
+  --color-chart-3: #f7b87a;
+  --color-chart-4: #e58db2;
+  --color-on-chart-1: var(--n10);
   --color-chart-neutral: var(--n40);
   --color-chart-ghost: var(--n50);
   --color-chart-ord-1: #1e5a40;
