@@ -199,6 +199,13 @@ test('Agent 配置：添加 MCP 服务、挂到 Agent 上设工具权限；自�
   await expect(side.getByRole('heading', { name: '配置 MCP' })).toBeVisible()
   await expect(side.getByText('••••1234')).toBeVisible()
   await expect(side.getByRole('textbox', { name: '对话 ID' })).toHaveValue('Conversation-Id')
+  const wait = side.getByRole('region', { name: '等待生成完成' })
+  await wait.getByRole('button', { name: '选择工具' }).click()
+  await page.getByRole('menuitem', { name: 'read' }).click()
+  await check.click()
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(save).toBeDisabled()
 
   const attached = editor.getByRole('region', { name: 'MCP 服务' })
   await attached.getByRole('button', { name: '管理 MCP 服务' }).click()
@@ -214,6 +221,7 @@ test('Agent 配置：添加 MCP 服务、挂到 Agent 上设工具权限；自�
   await leaveAndReturn(page)
   await attached.getByRole('button', { name: '配置 MCP 服务：素材检索' }).click()
   await expect(approvals.first()).toBeChecked()
+  await expect(wait.getByRole('listitem', { name: 'read' })).toBeVisible()
 
   await servicesTab.click()
   await side.getByRole('button', { name: '编辑 MCP 服务：PickFu' }).click()

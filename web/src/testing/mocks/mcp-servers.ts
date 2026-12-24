@@ -84,6 +84,7 @@ const server = (
   tools,
   updatedAt: ago(60 * 24),
   updatedBy: ADMIN,
+  waitTools: [],
 })
 
 const seed = (): MockServer[] => [
@@ -466,6 +467,7 @@ export const mcpServerHandlers = (
       item.timeoutSeconds = body.timeoutSeconds ?? item.timeoutSeconds
       item.enabled = body.enabled ?? item.enabled
       item.contextHeaders = body.contextHeaders ?? item.contextHeaders
+      item.waitTools = body.waitTools ?? item.waitTools
       if (connectionChanged) {
         item.lastCheck = null
         item.tools = null

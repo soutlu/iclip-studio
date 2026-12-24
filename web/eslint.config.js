@@ -146,8 +146,6 @@ const maxLines = (max) => ['error', { max, skipBlankLines: true, skipComments: t
 // 加上限时已经超过的存量文件和它们当时的有效行，只减不增：改到这些文件时顺手拆，
 // 拆到上限以内就从表里删掉；变短了但还没到上限以内的，把数字改小
 const OVERSIZED_FILES = {
-  'src/features/agent-config/components/mcp-server-panel.tsx': 520,
-  'src/features/agent-config/components/mcp-server-sections.tsx': 549,
   'src/features/agent-config/components/provider-forms.tsx': 711,
   'src/features/agent-config/components/provider-panel.tsx': 547,
   'src/features/agent-config/components/skill-editor.tsx': 550,

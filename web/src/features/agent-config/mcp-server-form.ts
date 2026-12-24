@@ -42,6 +42,8 @@ export type Values = {
   scopes: ScopeRow[] | null
   clientId: string
   clientSecret: string
+  /** 查询任务进度的工具名。 */
+  waitTools: string[]
 }
 
 export type Errors = Partial<Record<string, string>>
@@ -86,6 +88,7 @@ export const valuesOf = (server: McpServer | undefined): Values => ({
   timeout: server?.timeoutSeconds ?? 30,
   transport: server?.transport ?? 'streamable_http',
   url: server?.url ?? '',
+  waitTools: server?.waitTools ?? [],
 })
 
 /** 超时的可选档：四个预设，保存过的其他数值作为多出来的一档，按大小排进去。 */
@@ -196,6 +199,7 @@ const comparable = (values: Values, server: McpServer | undefined) => ({
   timeout: values.timeout,
   transport: values.transport,
   url: values.url.trim(),
+  waitTools: values.waitTools,
 })
 
 export const isDirty = (values: Values, server: McpServer | undefined): boolean =>
@@ -236,6 +240,7 @@ export const updateBody = (values: Values, server: McpServer): McpServerUpdateIn
     name: values.name.trim(),
     timeoutSeconds: values.timeout,
     transport: values.transport,
+    waitTools: values.waitTools,
   }
   if (url !== server.url) body.url = url
   if (values.authMode !== 'per_user') return body

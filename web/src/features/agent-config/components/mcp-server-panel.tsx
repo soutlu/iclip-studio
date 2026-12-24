@@ -38,6 +38,7 @@ import {
   type McpServer,
 } from '../mcp-servers.api'
 import { AccountCard } from './mcp-account-card'
+import { DeleteConfirm } from './mcp-delete-confirm'
 import { ScopesSection } from './mcp-scopes-section'
 import {
   ClientCard,
@@ -50,6 +51,7 @@ import {
   type FieldErrors,
 } from './mcp-server-sections'
 import { McpToolsSection } from './mcp-tool-states'
+import { WaitSection } from './mcp-wait-section'
 import type { Panel } from './panel'
 import { PanelShell } from './panel-shell'
 
@@ -432,41 +434,13 @@ function McpServerForm({
     >
       <div className="flex min-w-0 flex-col">
         {deleting === null || server === undefined ? null : (
-          <div
-            aria-label={deleting.error === null ? '删除确认' : undefined}
-            className="mb-4 flex flex-wrap items-center gap-3 rounded-md bg-surface-container-low px-4 py-3"
-            role={deleting.error === null ? 'group' : undefined}
-          >
-            {deleting.error === null ? (
-              <p className="min-w-0 flex-1 text-body-sm text-on-surface">
-                删除「{server.name}」后，所有 Agent 将无法继续使用该服务，且无法恢复。
-              </p>
-            ) : (
-              <p className="min-w-0 flex-1 text-body-sm text-error" role="alert">
-                {deleting.error}
-              </p>
-            )}
-            <div className="ml-auto flex items-center gap-2">
-              <Button
-                disabled={remove.isPending}
-                onClick={() => setDeleting(null)}
-                size="md"
-                variant="ghost"
-              >
-                {deleting.error === null ? '取消' : '关闭'}
-              </Button>
-              {deleting.error === null ? (
-                <Button
-                  loading={remove.isPending}
-                  onClick={() => void runDelete()}
-                  size="md"
-                  variant="danger"
-                >
-                  删除
-                </Button>
-              ) : null}
-            </div>
-          </div>
+          <DeleteConfirm
+            error={deleting.error}
+            name={server.name}
+            onCancel={() => setDeleting(null)}
+            onDelete={() => void runDelete()}
+            pending={remove.isPending}
+          />
         )}
 
         {identityAsForm ? (
@@ -540,6 +514,12 @@ function McpServerForm({
         {scopeRows === null ? null : (
           <ScopesSection onChange={(scopes) => change({ scopes }, false)} rows={scopeRows} />
         )}
+
+        <WaitSection
+          onChange={(waitTools) => change({ waitTools }, false)}
+          selected={values.waitTools}
+          tools={server?.tools ?? null}
+        />
 
         <McpToolsSection config={config} creating={creating} onChange={onChange} server={server} />
       </div>

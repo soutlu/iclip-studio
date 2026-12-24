@@ -66,7 +66,10 @@ class McpServerUpdateIn(CamelModel):
     ``oauthScopes`` 给了就整份替换要请求的权限范围；``oauthClient`` 给了就换掉管理员填的客户端。改地址、关掉
     ``per_user`` 会断开全部连接；缩小权限范围会作废拿到了更多权限的连接；换了客户端 ID 会作废令牌发给旧客户端
     的连接（只换密钥不会）。会影响已连接的用户时不带 ``confirmReconnect: true`` 就答 409
-    ``mcp_connections_affected``，带着受影响的人数。"""
+    ``mcp_connections_affected``，带着受影响的人数。
+
+    ``waitTools`` 是查询任务进度的工具名（服务自己给的）；Agent 调用一次，就反复查询到任务有结果才答复。给了就整份
+    替换，``[]`` 清空；工具要在最近一次试连列出的工具里。只能填查询的工具：填了提交任务的工具会反复提交。"""
 
     name: str | None = None
     description: str | None = None
@@ -80,6 +83,7 @@ class McpServerUpdateIn(CamelModel):
     oauth_client: McpOAuthClientIn | None = None
     confirm_reconnect: bool = False
     context_headers: dict[McpHeaderSource, str] | None = None
+    wait_tools: list[str] | None = None
 
 
 class McpCheckIn(CamelModel):
@@ -159,6 +163,7 @@ class McpServerOut(CamelModel):
     auth_mode: McpAuthMode
     oauth: McpOAuthOut
     context_headers: dict[McpHeaderSource, str]
+    wait_tools: list[str]
 
 
 class McpConnectionsAffectedOut(CamelModel):

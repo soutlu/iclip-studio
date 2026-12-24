@@ -230,6 +230,30 @@ describe('MCP 服务 添加与配置', () => {
   })
 })
 
+describe('MCP 服务 等待生成完成', () => {
+  it('从工具列表里选查询工具，保存后保留，移除后清空；服务不再提供的工具有提示', async () => {
+    await patchMock('feishu-docs', { waitTools: ['gone'] })
+    const { user } = await renderPage()
+    const patches = recordBodies('PATCH', /\/api\/mcp-servers\/feishu-docs$/)
+    const p = await openFromLib(user, '飞书文档')
+    const wait = within(p).getByRole('region', { name: '等待生成完成' })
+    expect(within(wait).getByRole('listitem', { name: 'gone' })).toHaveTextContent(
+      '服务已不提供该工具',
+    )
+    await user.click(btn(wait, '移除查询工具 gone'))
+
+    await user.click(btn(wait, '选择工具'))
+    await user.click(await mitem('读取文档'))
+    await testAndSave(user, p)
+    await waitFor(() => expect(patches[0]?.['waitTools']).toEqual(['read']))
+    expect(within(wait).getByRole('listitem', { name: '读取文档' })).toBeVisible()
+
+    await user.click(btn(wait, '移除查询工具 读取文档'))
+    await testAndSave(user, p)
+    await waitFor(() => expect(patches[1]?.['waitTools']).toEqual([]))
+  })
+})
+
 describe('MCP 服务 自有账户、权限与客户端', () => {
   it('自有账户新建免试连；改配置禁试连，缩减权限先确认，关闭开关按 shared 试连', async () => {
     const { open } = stubWindowOpen()
