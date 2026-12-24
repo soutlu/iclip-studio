@@ -150,6 +150,16 @@ generation_jobs_table = Table(
         ),
     ),
     Index(
+        "ix_generation_jobs_takes_finished",
+        "finished_at",
+        "conversation_id",
+        "id",
+        postgresql_where=text(
+            "kind = 'video'::text AND operation = 'generate'::text AND source_job_id IS NULL"
+            " AND status = 'completed'::text AND finished_at IS NOT NULL"
+        ),
+    ),
+    Index(
         "ix_generation_jobs_whole_films",
         "conversation_id",
         "finished_at",

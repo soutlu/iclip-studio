@@ -385,7 +385,7 @@ async def test_daily_overview_dedupes_deliveries_and_fetches_each_runtime_fact_o
     async with audit_runtime_client(engine) as client:
         svc = AuditService(PgAuditReports(engine, RuntimeStats(client)))
         overview = await svc.overview(since=since, until=until)
-        assert client.stats_calls == {"prompts": 1, "usage": 1, "runs": 2, "sessions": 1}
+        assert client.stats_calls == {"prompts": 1, "usage": 1, "runs": 1, "sessions": 1}
         clipped = await svc.overview(since=local(DAY0, 6), until=until)
 
     assert overview.window.bucket == "day"
