@@ -4100,6 +4100,10 @@ export type McpServerOut = {
    * Usedby
    */
   usedBy: Array<AgentUsageOut>
+  /**
+   * Waittools
+   */
+  waitTools: Array<string>
 }
 
 /**
@@ -4112,6 +4116,9 @@ export type McpServerOut = {
  * ``per_user`` 会断开全部连接；缩小权限范围会作废拿到了更多权限的连接；换了客户端 ID 会作废令牌发给旧客户端
  * 的连接（只换密钥不会）。会影响已连接的用户时不带 ``confirmReconnect: true`` 就答 409
  * ``mcp_connections_affected``，带着受影响的人数。
+ *
+ * ``waitTools`` 是查询任务进度的工具名（服务自己给的）；Agent 调用一次，就反复查询到任务有结果才答复。给了就整份
+ * 替换，``[]`` 清空；工具要在最近一次试连列出的工具里。只能填查询的工具：填了提交任务的工具会反复提交。
  */
 export type McpServerUpdateIn = {
   /**
@@ -4161,6 +4168,10 @@ export type McpServerUpdateIn = {
    * Url
    */
   url?: string | null
+  /**
+   * Waittools
+   */
+  waitTools?: Array<string> | null
 }
 
 /**

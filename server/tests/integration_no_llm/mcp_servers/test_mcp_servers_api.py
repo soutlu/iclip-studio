@@ -83,6 +83,10 @@ async def test_mcp_servers_permissions_crud_masking_and_checks(
     assert renamed.json()["contextHeaders"] == context
     cleared = await client.patch("/mcp-servers/calc", json={"contextHeaders": {}})
     assert cleared.json()["contextHeaders"] == {}
+    waiting = await client.patch("/mcp-servers/calc", json={"waitTools": [TOOLS[0]]})
+    assert waiting.json()["waitTools"] == [TOOLS[0]]
+    unlisted = await client.patch("/mcp-servers/calc", json={"waitTools": ["missing"]})
+    assert unlisted.status_code == 422
     assert (await client.delete("/mcp-servers/calc")).status_code == 204
     missing = await client.get("/mcp-servers/calc")
     assert missing.status_code == 404 and set(missing.json()) == {"detail"}
