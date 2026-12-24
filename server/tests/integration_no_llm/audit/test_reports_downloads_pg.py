@@ -321,6 +321,38 @@ async def test_downloads_across_derived_artifacts_and_forks_credit_ancestor_vide
         ) == (3, sum(downloaded))
 
 
+async def test_downloads_are_rated_by_window_for_totals_and_by_conversation_for_executions(
+    reports: FreshReports, service: AuditService, engine: AsyncEngine
+) -> None:
+    since = ago(days=3)
+    async with engine.begin() as conn:
+        plant = Plant(conn)
+        sara = await plant.user("Sara.Hong")
+
+        opened_before = await plant.conversation(sara, at=ago(days=9))
+        old, fresh = [
+            await plant_take(conn, opened_before, owner=sara, shot=shot, at=at)
+            for shot, at in ((1, ago(days=8)), (2, ago(hours=5)))
+        ]
+        film = await plant_composite(conn, opened_before, owner=sara, base=fresh, at=ago(hours=4))
+
+        opened_after_its_take = await plant.conversation(sara, at=ago(hours=6))
+        earliest = await plant_take(conn, opened_after_its_take, owner=sara, shot=1, at=ago(days=5))
+        for job in (old, film, earliest):
+            await plant.download(job, user_id=sara)
+        await conn.execute(
+            text("UPDATE iclip.tracking_events SET occurred_at = :at WHERE job_id = :job"),
+            {"at": ago(days=4), "job": earliest},
+        )
+
+    window = await reports.overall(Scope(since=since))
+    assert (window.completed_videos, window.rated_videos, window.downloaded_videos) == (1, 1, 1)
+    executions = await executions_by_id(service)
+    assert set(executions) == {opened_after_its_take}
+    row = executions[opened_after_its_take].metrics
+    assert (row.completed_videos, row.rated_videos, row.downloaded_videos) == (1, 1, 1)
+
+
 async def test_takes_submitted_with_an_api_key_stay_out_of_the_effective_rate(
     reports: FreshReports, engine: AsyncEngine
 ) -> None:

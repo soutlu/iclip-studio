@@ -50,6 +50,9 @@ class RuntimeFacts:
     usage: Sequence[UsageStatOut]
     sessions: Sequence[SessionStatOut]
 
+    def session_ids(self) -> set[uuid.UUID]:
+        return {row.session_id for rows in (self.prompts, self.runs, self.usage) for row in rows}
+
     def params(self) -> dict[str, list[Any]]:
         return {
             "f_prompt_sessions": [row.session_id for row in self.prompts],
@@ -119,13 +122,15 @@ class RuntimeStats:
         until: datetime | None,
         *,
         delivered: Collection[uuid.UUID],
+        opened_before: Collection[uuid.UUID],
         created: Collection[uuid.UUID],
     ) -> RuntimeFacts:
         prompts, created_prompts, runs, session_runs, usage, created_usage = await asyncio.gather(
             self.prompts_in(since, until),
             self.prompts_of(created),
             self.runs_in(since, until),
-            self.runs_of({*delivered, *created}),
+            # 窗口内才建的对话，出片之前的运行都已按时间窗取到。
+            self.runs_of({*opened_before, *created}),
             self.usage_in(since, until),
             self.usage_of(created),
         )

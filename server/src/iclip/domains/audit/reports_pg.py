@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import TextClause, text
+from sqlalchemy import Row, TextClause, text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -40,38 +40,103 @@ from iclip.domains.audit.schemas import (
     VideoModelShareOut,
 )
 
-_VIDEO_JOBS: Final = """
-    FROM iclip.generation_jobs g
-    JOIN iclip.users u ON u.id = g.owner_user_id
-    LEFT JOIN iclip.conversations c ON c.id = g.conversation_id
-    -- 出片 = 没有来源的视频 generate，与视频生成报表同一批；编辑段与合成带来源，不算。
-    WHERE g.kind = 'video' AND g.operation = 'generate' AND g.source_job_id IS NULL"""
+# 出片 = 没有来源的视频 generate，与视频生成报表同一批；编辑段与合成带来源，不算。
+_TAKE: Final = "g.kind = 'video' AND g.operation = 'generate' AND g.source_job_id IS NULL"
 
 # 完成的出片：出成了且有完成时刻；各口径只引用这一列。
 _DELIVERED: Final = "(g.status = 'completed' AND g.finished_at IS NOT NULL)"
 
+_TAKE_COLUMNS: Final = """g.id, g.owner_user_id, g.api_key_id, g.task_id, g.shot_index, g.status,
+                   g.request, g.output, g.created_at, g.submitted_at, g.finished_at"""
+
+# 记录 j 被下载过，它的这些来源也算下载过；规则与 iclip.video_generation_report 相同。
+_CREDITED_SOURCES: Final = """
+                SELECT j.source_job_id WHERE j.operation = 'enhance'
+                UNION ALL
+                SELECT (v.value ->> 'jobId')::uuid
+                FROM jsonb_array_elements(
+                    CASE WHEN j.kind = 'whole_film'
+                          AND jsonb_typeof(j.request -> 'videos') = 'array'
+                         THEN j.request -> 'videos' END) v(value)
+                UNION ALL
+                SELECT (v.value ->> 'sourceJobId')::uuid
+                FROM jsonb_array_elements(
+                    CASE WHEN j.operation = 'compose'
+                          AND jsonb_typeof(j.request -> 'segments') = 'array'
+                         THEN j.request -> 'segments' END) v(value)
+                UNION ALL
+                SELECT j.root_job_id
+                UNION ALL
+                SELECT (j.request ->> 'draft_job_id')::uuid"""
+
 # conversation_id 取真实存在的对话行（generation_jobs 上没有外键）；没对话时镜号无从归组，记为空。
 # same_shot_draft：由样片转出的 1080p，且样片在同一段对话、同一个镜号里时，是那条样片的 id。
+# downloaded：只判定窗口内完成的出片和窗口内新建对话的全部出片，其余记为空。下载只会晚于完成，
+# 所以只从这批里最早一条完成以后的下载往回找来源。
+# OFFSET 0 让子查询逐行走索引，否则窗口一大规划器就改成扫全表。
 _VIDEOS: Final = f"""
-    SELECT j.id, j.conversation_id, j.status, j.created_at, j.submitted_at, j.finished_at,
-           j.duration_ms, j.delivered, j.shot, j.user_name, j.task_id, j.model,
-           d.id AS same_shot_draft, r.downloaded
-    FROM (
-        SELECT g.id, c.id AS conversation_id, g.status, g.created_at, g.submitted_at,
-               g.finished_at,
-               (g.output ->> 'duration_ms')::int AS duration_ms,
-               g.request ->> 'model' AS model,
-               {_DELIVERED} AS delivered,
-               CASE WHEN c.id IS NOT NULL THEN g.shot_index END AS shot,
-               u.username AS user_name,
-               CASE WHEN c.id IS NOT NULL THEN c.task_id ELSE g.task_id END AS task_id,
-               CAST(g.request ->> 'draft_job_id' AS uuid) AS draft_job_id
-        {_VIDEO_JOBS}
-    ) j
-    LEFT JOIN iclip.generation_jobs d
-        ON d.id = j.draft_job_id AND d.conversation_id = j.conversation_id
-       AND d.shot_index = j.shot
-    LEFT JOIN iclip.video_generation_report r ON r.job_id = j.id"""
+    WITH RECURSIVE scoped AS (
+        SELECT c.id AS conversation_id, c.task_id AS conversation_task_id,
+               c.api_key_id AS conversation_api_key_id, g.*
+        FROM unnest(CAST(:conversations AS uuid[])) AS s(id)
+        JOIN iclip.conversations c ON c.id = s.id
+        CROSS JOIN LATERAL (
+            SELECT {_TAKE_COLUMNS}
+            FROM iclip.generation_jobs g
+            WHERE g.conversation_id = c.id AND {_TAKE}
+            OFFSET 0
+        ) g
+        UNION ALL
+        SELECT NULL, NULL, NULL, g.*
+        FROM unnest(CAST(:orphans AS uuid[])) AS s(id)
+        CROSS JOIN LATERAL (
+            SELECT {_TAKE_COLUMNS}
+            FROM iclip.generation_jobs g
+            WHERE g.id = s.id
+            OFFSET 0
+        ) g
+    ),
+    rated AS (
+        SELECT g.id, g.finished_at
+        FROM scoped g
+        WHERE {_DELIVERED} AND g.api_key_id IS NULL AND g.conversation_api_key_id IS NULL
+          AND (g.finished_at >= CAST(:since AS timestamptz)
+               OR g.conversation_id = ANY(CAST(:created AS uuid[])))
+    ),
+    credited(id) AS (
+        SELECT e.job_id
+        FROM iclip.tracking_events e
+        WHERE e.name = 'video.downloaded' AND e.job_id IS NOT NULL
+          AND e.occurred_at >= (SELECT min(t.finished_at) FROM rated t)
+        UNION
+        SELECT s.id
+        FROM credited d
+        CROSS JOIN LATERAL (
+            SELECT o.id
+            FROM iclip.generation_jobs j
+            CROSS JOIN LATERAL ({_CREDITED_SOURCES}
+            ) o(id)
+            WHERE j.id = d.id AND o.id IS NOT NULL
+            OFFSET 0
+        ) s
+    )
+    SELECT g.id, g.conversation_id, g.status, g.created_at, g.submitted_at, g.finished_at,
+           (g.output ->> 'duration_ms')::int AS duration_ms,
+           q.model,
+           {_DELIVERED} AS delivered,
+           CASE WHEN g.conversation_id IS NOT NULL THEN g.shot_index END AS shot,
+           u.username AS user_name,
+           CASE WHEN g.conversation_id IS NOT NULL THEN g.conversation_task_id
+                ELSE g.task_id END AS task_id,
+           (SELECT d.id FROM iclip.generation_jobs d
+            WHERE d.id = q.draft_job_id AND d.conversation_id = g.conversation_id
+              AND d.shot_index = g.shot_index) AS same_shot_draft,
+           CASE WHEN t.id IS NOT NULL THEN d.id IS NOT NULL END AS downloaded
+    FROM scoped g
+    JOIN iclip.users u ON u.id = g.owner_user_id
+    LEFT JOIN LATERAL jsonb_to_record(g.request) AS q(model text, draft_job_id uuid) ON TRUE
+    LEFT JOIN rated t ON t.id = g.id
+    LEFT JOIN credited d ON d.id = t.id"""
 
 _PERSON: Final = f"""
     WITH latest_video_owner AS (
@@ -84,7 +149,8 @@ _PERSON: Final = f"""
            COALESCE(f.latest_user_name, o.user_name) AS user_name,
            f.first_prompt_at,
            c.same_as IS NOT NULL AS same_style
-    FROM iclip.conversations c
+    FROM unnest(CAST(:conversations AS uuid[])) AS s(id)
+    JOIN iclip.conversations c ON c.id = s.id
     LEFT JOIN {SESSION_FACTS} ON f.conversation_id = c.id
     LEFT JOIN latest_video_owner o ON o.conversation_id = c.id"""
 
@@ -100,14 +166,14 @@ _SHOTS: Final = """
     GROUP BY v.conversation_id, v.shot, v.task_id"""
 
 _RUNS: Final = f"""
-    SELECT f.created_at, f.user_name, c.id AS conversation_id, c.task_id
+    SELECT f.created_at, f.user_name, p.conversation_id, p.task_id
     FROM {PROMPT_FACTS}
-    JOIN iclip.conversations c ON c.id = f.conversation_id"""
+    JOIN person p ON p.conversation_id = f.conversation_id"""
 
 _AGENT_RUNS: Final = f"""
-    SELECT f.user_name, c.id AS conversation_id, c.task_id, f.started_at, f.ended_at
+    SELECT f.user_name, p.conversation_id, p.task_id, f.started_at, f.ended_at
     FROM {RUN_FACTS}
-    JOIN iclip.conversations c ON c.id = f.conversation_id"""
+    JOIN person p ON p.conversation_id = f.conversation_id"""
 
 _STARTED_AT: Final = "COALESCE(p.first_prompt_at, p.created_at)"
 
@@ -176,6 +242,7 @@ _USAGE: Final = f"""
 
 _TABLES: Final[Mapping[str, str]] = {
     "videos": _VIDEOS,
+    "takes": _TAKES,
     "person": _PERSON,
     "runs": _RUNS,
     "agent_runs": _AGENT_RUNS,
@@ -237,8 +304,7 @@ _PERIOD_AXIS: Final = f"""
         CAST('1 ' || CAST(:bucket AS text) AS interval)) {_LOCAL}"""
 
 _METRICS: Final = f"""
-WITH takes AS ({_TAKES}),
-completed AS (
+WITH completed AS (
     SELECT {{k_video}} AS k,
            count(*) AS completed_videos,
            count(*) FILTER (WHERE v.downloaded) AS downloaded_videos,
@@ -458,17 +524,40 @@ JOIN person p ON p.conversation_id = t.conversation_id
 ORDER BY {_TOP_ORDER.format(t="t")}
 """)
 
-_DELIVERED_CONVERSATIONS: Final = text(f"""
-SELECT DISTINCT c.id
-{_VIDEO_JOBS}
-  AND {_DELIVERED} AND c.id IS NOT NULL
-  {_WINDOW.format(anchor="g.finished_at")}
+# 对话行不存在的出片按没对话算，逐条列在 orphan_id。
+_DELIVERED_IN_WINDOW: Final = text(f"""
+SELECT DISTINCT c.id AS conversation_id,
+       CASE WHEN c.id IS NULL THEN g.id END AS orphan_id,
+       c.created_at < CAST(:since AS timestamptz) AS opened_before
+FROM iclip.generation_jobs g
+LEFT JOIN iclip.conversations c ON c.id = g.conversation_id
+WHERE {_TAKE} AND {_DELIVERED}
+{_WINDOW.format(anchor="g.finished_at")}
 """)
 
 _CREATED_CONVERSATIONS: Final = text(f"""
 SELECT c.id FROM iclip.conversations c
 WHERE TRUE
 {_WINDOW.format(anchor="c.created_at")}
+""")
+
+# 需求单有没有出过片看它的全部历史：窗口内新建对话所属的需求单，连同单上别的对话与没有对话的出片。
+_TASK_HISTORY: Final = text(f"""
+WITH window_tasks AS (
+    SELECT DISTINCT c.task_id
+    FROM iclip.conversations c
+    WHERE c.task_id IS NOT NULL
+    {_WINDOW.format(anchor="c.created_at")}
+)
+SELECT c.id AS conversation_id, CAST(NULL AS uuid) AS orphan_id
+FROM window_tasks k
+JOIN iclip.conversations c ON c.task_id = k.task_id
+UNION ALL
+SELECT NULL, g.id
+FROM window_tasks k
+JOIN iclip.generation_jobs g ON g.task_id = k.task_id
+LEFT JOIN iclip.conversations c ON c.id = g.conversation_id
+WHERE c.id IS NULL AND {_TAKE} AND {_DELIVERED}
 """)
 
 
@@ -606,6 +695,10 @@ def _scope_params(scope: Scope) -> dict[str, Any]:
     }
 
 
+def _ids(values: Iterable[uuid.UUID | None]) -> set[uuid.UUID]:
+    return {value for value in values if value is not None}
+
+
 def _float(value: Any) -> float | None:
     return None if value is None else float(value)
 
@@ -678,18 +771,31 @@ class PgAuditReports:
         self, span: Scope, *, include_created: bool = False
     ) -> AsyncGenerator[PgAuditSnapshot]:
         bounds = {"since": span.since, "until": span.until}
+        created: Sequence[uuid.UUID] = ()
+        history: Sequence[Row[Any]] = ()
         async with audit_connection(self._engine) as conn:
-            delivered = (await conn.execute(_DELIVERED_CONVERSATIONS, bounds)).scalars().all()
-            created = (
-                (await conn.execute(_CREATED_CONVERSATIONS, bounds)).scalars().all()
-                if include_created
-                else ()
-            )
+            delivered = (await conn.execute(_DELIVERED_IN_WINDOW, bounds)).all()
+            if include_created:
+                created = (await conn.execute(_CREATED_CONVERSATIONS, bounds)).scalars().all()
+                history = (await conn.execute(_TASK_HISTORY, bounds)).all()
         facts = await self._stats.facts(
-            span.since, span.until, delivered=delivered, created=created
+            span.since,
+            span.until,
+            delivered=_ids(row.conversation_id for row in delivered),
+            opened_before=_ids(row.conversation_id for row in delivered if row.opened_before),
+            created=created,
         )
+        found = (*delivered, *history)
+        params = {
+            **facts.params(),
+            "since": span.since,
+            "created": created,
+            "conversations": sorted(
+                {*created, *facts.session_ids(), *_ids(row.conversation_id for row in found)}
+            ),
+            "orphans": sorted(_ids(row.orphan_id for row in found)),
+        }
         async with audit_connection(self._engine) as conn:
-            params = facts.params()
             for statement in _BUILD_TABLES:
                 await conn.execute(statement, params)
             yield PgAuditSnapshot(conn, span)
