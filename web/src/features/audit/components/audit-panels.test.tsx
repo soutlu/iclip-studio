@@ -213,7 +213,7 @@ describe('OverviewPanel', () => {
     expect(section.getByText('其他').parentElement).toHaveTextContent('1.8 次')
   })
 
-  it('视频模型占比分全部、做同款、其他出片三行，同一模型的多个 id 合并，色板之外的并成「其余模型」', async () => {
+  it('视频模型占比分全部、做同款、其他出片三行，同一模型的多个 id 合并，前四名之外的并成「其余模型」', async () => {
     await renderOverview(
       overviewFixture({
         current: { completedVideos: 100 },

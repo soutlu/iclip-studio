@@ -1,16 +1,33 @@
-import { videoModelShortName } from '@/shared/lib/video-model-support'
+import {
+  videoModelFamily,
+  videoModelShortName,
+  type VideoModelFamily,
+} from '@/shared/lib/video-model-support'
 import type { Overview } from '../audit.api'
 import { fmtCount, fmtRate } from '../overview-format'
 import { LegendItem, Mark, MiniHead, Panel } from './overview-bits'
 
-// 按全部出片条数排名取图表分类色；排在色板之后的模型并成一段「其余模型」，用中性灰。
-const PALETTE = [
-  { color: 'var(--color-chart-1)', ink: 'var(--color-on-chart-1)' },
-  { color: 'var(--color-chart-2)', ink: 'var(--color-on-chart-2)' },
-  { color: 'var(--color-chart-3)', ink: 'var(--color-on-chart-3)' },
-  { color: 'var(--color-chart-4)', ink: 'var(--color-on-chart-4)' },
-] as const
-const REST = { color: 'var(--color-chart-neutral)', ink: 'var(--color-on-surface)' }
+type ModelGroup = VideoModelFamily | 'other'
+type Tone = { color: string; ink: string }
+
+// 同系列的模型用同一个图表色，系列内按条数由实到浅；不认识的模型和未记录的归为一组。
+const GROUP_TONES: Record<ModelGroup, Tone> = {
+  other: { color: 'var(--color-chart-3)', ink: 'var(--color-on-tone)' },
+  seedance: { color: 'var(--color-chart-1)', ink: 'var(--color-on-primary)' },
+  wan: { color: 'var(--color-chart-2)', ink: 'var(--color-on-tone)' },
+}
+const TINTS = [50, 25, 12] as const
+const NAMED_LIMIT = TINTS.length + 1
+
+const tinted = (color: string, percent: number): Tone => ({
+  color: `color-mix(in srgb, ${color} ${percent}%, transparent)`,
+  ink: 'var(--color-on-surface)',
+})
+const toneOf = (group: ModelGroup, step: number): Tone => {
+  const tint = TINTS[step - 1]
+  return tint === undefined ? GROUP_TONES[group] : tinted(GROUP_TONES[group].color, tint)
+}
+const REST = tinted('var(--color-chart-neutral)', 50)
 
 type Slice = {
   key: string
@@ -27,25 +44,37 @@ const ROWS = [
   { label: '其他出片', count: (slice: Slice) => slice.videos - slice.sameStyle },
 ] as const
 
+type ModelCount = Pick<Slice, 'name' | 'videos' | 'sameStyle'> & { group: ModelGroup }
+
 // 同一个模型按上游账号有多个 id，按短名合并。
-function slicesOf(shares: Overview['videoModels']): Slice[] {
-  const models = new Map<string, { name: string; videos: number; sameStyle: number }>()
-  for (const share of shares) {
-    const name = share.model === null ? '未记录' : videoModelShortName(share.model)
+function modelsOf(shares: Overview['videoModels']): ModelCount[] {
+  const models = new Map<string, ModelCount>()
+  for (const { model, sameStyleVideos, videos } of shares) {
+    const name = model === null ? '未记录' : videoModelShortName(model)
     const merged = models.get(name)
     models.set(name, {
+      group: (model === null ? undefined : videoModelFamily(model)) ?? 'other',
       name,
-      sameStyle: (merged?.sameStyle ?? 0) + share.sameStyleVideos,
-      videos: (merged?.videos ?? 0) + share.videos,
+      sameStyle: (merged?.sameStyle ?? 0) + sameStyleVideos,
+      videos: (merged?.videos ?? 0) + videos,
     })
   }
-  const ranked = [...models.values()].toSorted((a, b) => b.videos - a.videos)
-  const named = ranked.slice(0, PALETTE.length).map((model, index) => ({
-    ...model,
-    ...(PALETTE[index] ?? REST),
-    key: model.name,
-  }))
-  const rest = ranked.slice(PALETTE.length)
+  return [...models.values()].toSorted((a, b) => b.videos - a.videos)
+}
+
+// 条数最多的几个模型单列，同组的排在一起；排在后面的并成一段。
+function slicesOf(shares: Overview['videoModels']): Slice[] {
+  const ranked = modelsOf(shares)
+  const groups = new Map<ModelGroup, Slice[]>()
+  for (const { group, ...model } of ranked.slice(0, NAMED_LIMIT)) {
+    const siblings = groups.get(group) ?? []
+    groups.set(group, [
+      ...siblings,
+      { ...model, ...toneOf(group, siblings.length), key: model.name },
+    ])
+  }
+  const named = [...groups.values()].flat()
+  const rest = ranked.slice(NAMED_LIMIT)
   if (rest.length === 0) return named
   return [
     ...named,
