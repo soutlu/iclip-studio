@@ -1,4 +1,4 @@
-# 没写 stages 的钩子只在提交时跑；推送时只跑下面标了 pre-push 的 pyright。
+# 钩子只在提交时跑，类型检查由 make typecheck 与 CI 执行。
 default_stages: [pre-commit]
 repos:
   - repo: https://github.com/gitleaks/gitleaks
@@ -53,21 +53,3 @@ repos:
         language: system
         pass_filenames: false
         files: ^web/(src/app/(base|globals)\.css|src/shared/lib/utils\.ts|scripts/check-design-system(\.node-test)?\.mjs)$
-  # pre-push：仅在推送改动涉及 Python 代码或 runtime.ref 时运行对应项目的 pyright
-  # （server 依赖 plugins/video，两边改动均触发 server 检查）；其余检查由 CI 执行。
-  - repo: local
-    hooks:
-      - id: server-typecheck-push
-        name: server pyright (pre-push)
-        entry: bash -c 'cd server && uv run pyright'
-        language: system
-        pass_filenames: false
-        files: ^(server|plugins/video)/|^runtime\.ref$
-        stages: [pre-push]
-      - id: video-plugins-typecheck-push
-        name: plugins/video pyright (pre-push)
-        entry: bash -c 'cd plugins/video && uv run pyright'
-        language: system
-        pass_filenames: false
-        files: ^plugins/video/|^runtime\.ref$
-        stages: [pre-push]

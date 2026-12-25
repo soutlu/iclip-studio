@@ -101,7 +101,7 @@ web-check:
 	cd web && pnpm ci:check
 
 hooks:
-	cd server && uv run pre-commit install -t pre-commit -t pre-push
+	cd server && uv run pre-commit install -t pre-commit
 
 # 在主目录执行：make wt-new NAME=<任务名> [BRANCH=<分支名>]。基于 origin/main 创建工作树（分支缺省同名）并检出运行时。
 # 运行时的提交从主目录的 runtime/ 取，前端组件库的下载缓存链接到主目录那一份，都不重新下载。
