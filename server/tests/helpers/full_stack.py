@@ -57,7 +57,9 @@ def _database() -> Generator[str]:
         return
     from testcontainers.community.postgres import PostgresContainer
 
-    with PostgresContainer("postgres:16", driver="asyncpg") as container:
+    with PostgresContainer("postgres:16", driver="asyncpg").with_tmpfs_mount(
+        "/var/lib/postgresql/data"
+    ) as container:
         yield container.get_connection_url()
 
 
