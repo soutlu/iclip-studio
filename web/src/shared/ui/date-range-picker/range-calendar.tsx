@@ -8,7 +8,7 @@ import {
   type ModifiersClassNames,
   type PropsBase,
 } from 'react-day-picker'
-import { zhCN } from 'react-day-picker/locale'
+import { zhCN } from 'react-day-picker/locale/zh-CN'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { iconButtonVariants } from '@/shared/ui/button'
