@@ -167,8 +167,8 @@ async def runtime_app(
         database_url=migrated_pg,
         credential_encryption_keys=(TEST_CREDENTIAL_KEY,),
         apps=(
-            ResolvedApp(id="bff", key=ADMIN_KEY, admin=True),
-            ResolvedApp(id="reader", key=READER_KEY, admin=False),
+            ResolvedApp(id="bff", name="bff", key=ADMIN_KEY, admin=True),
+            ResolvedApp(id="reader", name="reader", key=READER_KEY, admin=False),
         ),
         agent_runs=AgentRunsSection(skill_cache_dir=tmp_path / "skills"),
         compaction=CompactionSection(),
