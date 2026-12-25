@@ -21,7 +21,7 @@ export default defineConfig({
   testDir: 'e2e/full-stack',
   outputDir: 'test-results/full-stack',
   expect: { timeout: CI ? 10_000 : 5_000 },
-  use: { baseURL: BASE_URL, trace: 'retain-on-failure' },
+  use: { baseURL: BASE_URL, trace: { mode: 'retain-on-failure', screenshots: false } },
   webServer: [
     {
       command: `uv run python -m tests.helpers.full_stack --port ${BACKEND_PORT} --site ${BASE_URL}`,
