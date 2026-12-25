@@ -8,7 +8,7 @@ permissions:
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-  # 发版前在待发的提交上跑一次全量检查。
+  # 发版前在待发的提交上手动触发：四个部分都要通过，合入它的 PR 已在同样的文件上通过的部分沿用结果，其余照跑。
   workflow_dispatch:
 
 # 修改目标分支会重新检查；标题、正文编辑使用独立组，避免取消正在执行的检查。
@@ -36,7 +36,15 @@ jobs:
     if: github.event.action != 'edited' || github.event.changes.base != null
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 后三项用来查 PR 的检查结果。
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
     outputs:
+      tree: ${{ steps.scope.outputs.tree }}
+      reused: ${{ steps.scope.outputs.reused }}
       video_plugins: ${{ steps.scope.outputs.video_plugins }}
       server: ${{ steps.scope.outputs.server }}
       web: ${{ steps.scope.outputs.web }}
@@ -54,7 +62,10 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          reused=""
           video_plugins=true
           server=true
           web=true
@@ -108,12 +119,49 @@ jobs:
               echo "::warning::无法确定 PR 变更范围，执行两端完整检查"
             fi
           fi
+          # 合入本提交的 PR 最近一次通过的检查，输出「运行编号 checked-tree 通告的内容」；查不到就没有输出。
+          pr_result() {
+            local api=repos/$GITHUB_REPOSITORY head run job
+            head=$(gh api "$api/commits/$GITHUB_SHA/pulls" \
+              --jq "map(select(.merge_commit_sha == \"$GITHUB_SHA\")) | .[0].head.sha // empty") || return
+            [ -n "$head" ] || return
+            run=$(gh api "$api/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=$head" \
+              --jq '.workflow_runs[0].id // empty') || return
+            [ -n "$run" ] || return
+            job=$(gh api "$api/actions/runs/$run/jobs?per_page=100" \
+              --jq 'first(.jobs[] | select(.name == "ci" and .conclusion == "success")) | .id') || return
+            [ -n "$job" ] || return
+            gh api "$api/check-runs/$job/annotations" \
+              --jq "first(.[] | select(.title == \"checked-tree\")) | \"$run \" + .message"
+          }
+          # 文件与 PR 检查过的完全相同才沿用；PR 没跑的部分、查不到或文件不同时都照常检查。
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            read -r run checked_tree passed <<< "$(pr_result || true)"
+            if [ -n "$run" ] && [ "$checked_tree" = "$tree" ]; then
+              for area in $passed; do
+                case "$area" in
+                  video_plugins) video_plugins=false ;;
+                  server) server=false ;;
+                  web) web=false ;;
+                  render) render=false ;;
+                  *) continue ;;
+                esac
+                reused="$reused $area"
+              done
+            fi
+            if [ -n "$reused" ]; then
+              reused="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run$reused"
+            fi
+            echo "reused=$reused"
+          fi
           # 完整前端检查已包含格式检查。
           if [ "$web" = true ]; then
             web_format=false
           fi
           echo "base=$BASE_REF video_plugins=$video_plugins server=$server web=$web web_format=$web_format render=$render"
           {
+            echo "tree=$tree"
+            echo "reused=$reused"
             echo "video_plugins=$video_plugins"
             echo "server=$server"
             echo "web=$web"
@@ -536,6 +584,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHECKED_SHA: ${{ github.sha }}
           BASE_REF: ${{ github.base_ref }}
+          CHECKED_TREE: ${{ needs.scope.outputs.tree }}
+          REUSED: ${{ needs.scope.outputs.reused }}
           SCOPE_RESULT: ${{ needs.scope.result }}
           SECRETS_RESULT: ${{ needs.secrets.result }}
           VIDEO_PLUGINS_REQUIRED: ${{ needs.scope.outputs.video_plugins }}
@@ -566,7 +616,9 @@ jobs:
               printf '检查的合并提交：%s\n\n' "$CHECKED_SHA"
               printf '目标分支：%s\n\n' "$BASE_REF"
             fi
-            if [ "$BASE_REF" = main ]; then
+            if [ -n "$REUSED" ]; then
+              printf '检查模式：完整检查。%s 已在与本提交完全相同的文件上通过，沿用 PR 的结果，「需执行」为 false：%s\n\n' "${REUSED#* }" "${REUSED%% *}"
+            elif [ "$BASE_REF" = main ]; then
               printf '检查模式：按变更范围。「需执行」为 false 表示本次变更不需要该检查；具体路径判定见 scope 日志。\n\n'
             else
               printf '检查模式：完整检查 plugins/video、server、web 和 render。\n\n'
@@ -617,3 +669,12 @@ jobs:
             exit 1
           fi
           echo 'CI 结果：**passed**' >> "$GITHUB_STEP_SUMMARY"
+          # 发版检查按这条通告沿用结果：检查过的文件树与通过的部分。
+          if [ "$EVENT_NAME" = pull_request ]; then
+            passed=""
+            [ "$VIDEO_PLUGINS_REQUIRED" = true ] && passed="$passed video_plugins"
+            [ "$SERVER_REQUIRED" = true ] && passed="$passed server"
+            [ "$WEB_REQUIRED" = true ] && passed="$passed web"
+            [ "$RENDER_REQUIRED" = true ] && passed="$passed render"
+            echo "::notice title=checked-tree::$CHECKED_TREE$passed"
+          fi
