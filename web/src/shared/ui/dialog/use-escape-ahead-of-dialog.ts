@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react'
+import { useEffectEvent, useLayoutEffect } from 'react'
 
 // 开着的菜单、面板（Radix 用 popper 摆位置的那一类）；正在收起的不算，那时焦点可能还没还回去
 const POPPED = '[data-radix-popper-content-wrapper] [data-state="open"]'
@@ -10,7 +10,8 @@ const POPPED = '[data-radix-popper-content-wrapper] [data-state="open"]'
  */
 export function useEscapeAheadOfDialog(active: boolean, onEscape: () => void) {
   const escape = useEffectEvent(onEscape)
-  useEffect(() => {
+  // 内容画出来之前就要接上：useEffect 可能晚于绘制，机器忙时这段空档里按的 Esc 会直接关掉弹窗
+  useLayoutEffect(() => {
     if (!active) return
     const claim = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return

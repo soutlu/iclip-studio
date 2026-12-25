@@ -122,7 +122,9 @@ def pg_url(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Generato
     except ImportError:
         pytest.skip("无 TEST_DATABASE_URL 且未安装 testcontainers")
     try:
-        container = PostgresContainer("postgres:16", driver="asyncpg")
+        container = PostgresContainer("postgres:16", driver="asyncpg").with_tmpfs_mount(
+            "/var/lib/postgresql/data"
+        )
         container.start()
     except Exception as exc:
         pytest.skip(f"本地无可用 Docker/Postgres: {exc}")
