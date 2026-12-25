@@ -9,7 +9,7 @@ runtime:
 		if [ -e runtime ]; then echo 'runtime/ 已存在但不是 Git 检出，先把它移走再执行 make runtime' >&2; exit 1; fi; \
 		git clone git@github.com:soutlu/Cue.git runtime; \
 	fi
-	git -C runtime fetch --tags
+	@git -C runtime rev-parse -q --verify "refs/tags/$$(cat runtime.ref)" >/dev/null || git -C runtime fetch --tags
 	git -C runtime -c advice.detachedHead=false checkout "$$(cat runtime.ref)"
 
 # 换运行时版本：make runtime-bump REF=vA.B.C。把 runtime.ref 改成 REF，检出新版本，再重锁三个锁文件。
@@ -104,12 +104,20 @@ hooks:
 	cd server && uv run pre-commit install -t pre-commit -t pre-push
 
 # 在主目录执行：make wt-new NAME=<任务名> [BRANCH=<分支名>]。基于 origin/main 创建工作树（分支缺省同名）并检出运行时。
+# 运行时的提交从主目录的 runtime/ 取，前端组件库的下载缓存链接到主目录那一份，都不重新下载。
 wt-new:
 	@if [ -z "$(NAME)" ]; then echo '用法：make wt-new NAME=<任务名> [BRANCH=<分支名>]' >&2; exit 1; fi
 	@if [ "$$(git rev-parse --git-dir)" != .git ]; then echo 'make wt-new 要在主目录执行' >&2; exit 1; fi
 	git fetch origin
 	git worktree add '.claude/worktrees/$(NAME)' -b '$(or $(BRANCH),$(NAME))' origin/main
+	@if [ -e runtime/.git ]; then \
+		git init -q '.claude/worktrees/$(NAME)/runtime' && \
+		git -C '.claude/worktrees/$(NAME)/runtime' remote add origin "$$(git -C runtime remote get-url origin)" && \
+		git -C '.claude/worktrees/$(NAME)/runtime' fetch -q "$$(pwd -P)/runtime" 'refs/tags/*:refs/tags/*' 'refs/remotes/origin/*:refs/remotes/origin/*'; \
+	fi
 	$(MAKE) -C '.claude/worktrees/$(NAME)' runtime
+	mkdir -p web/node_modules/.cache/hyperframes '.claude/worktrees/$(NAME)/web/node_modules/.cache'
+	ln -s "$$(pwd -P)/web/node_modules/.cache/hyperframes" '.claude/worktrees/$(NAME)/web/node_modules/.cache/hyperframes'
 
 # 在主目录执行：make wt-clean NAME=<任务名>。确认工作树干净且对应 PR 已 MERGED 后，同步 main 并移除工作树与本地分支。
 wt-clean:
