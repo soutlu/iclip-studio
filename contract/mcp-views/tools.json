@@ -5,13 +5,11 @@
         "expected_version": {
           "description": "用户实际查看过的交付版本号，即 get_video_task 或 list_video_tasks 返回的 version。",
           "minimum": 1,
-          "title": "Expected Version",
           "type": "integer"
         },
         "number": {
           "description": "需求单编号，不带 # 的正整数。",
           "minimum": 1,
-          "title": "Number",
           "type": "integer"
         }
       },
@@ -19,7 +17,6 @@
         "number",
         "expected_version"
       ],
-      "title": "accept_video_taskArguments",
       "type": "object"
     },
     "name": "accept_video_task",
@@ -27,35 +24,29 @@
       "properties": {
         "number": {
           "description": "需求单编号。",
-          "title": "Number",
           "type": "integer"
         },
         "outcome": {
           "const": "accepted",
-          "title": "Outcome",
           "type": "string"
         },
         "stage": {
           "const": "accepted",
           "description": "细分状态，表示当前的具体进度。",
-          "title": "Stage",
           "type": "string"
         },
         "stage_label": {
           "const": "已验收",
           "description": "细分状态的中文名称，用于向用户展示。",
-          "title": "Stage Label",
           "type": "string"
         },
         "status": {
           "const": "accepted",
           "description": "主状态，用于筛选和业务判断。",
-          "title": "Status",
           "type": "string"
         },
         "version": {
           "description": "下结论的交付版本号。",
-          "title": "Version",
           "type": "integer"
         }
       },
@@ -84,8 +75,7 @@
             }
           ],
           "default": null,
-          "description": "翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。",
-          "title": "Cursor"
+          "description": "翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。"
         },
         "numbers": {
           "anyOf": [
@@ -104,11 +94,9 @@
             }
           ],
           "default": null,
-          "description": "需求单编号，1～20 个不重复的正整数。指定时按给定顺序返回、不分页，不能与 cursor 同时传。",
-          "title": "Numbers"
+          "description": "需求单编号，1～20 个不重复的正整数。指定时按给定顺序返回、不分页，不能与 cursor 同时传。"
         }
       },
-      "title": "app_get_video_task_drafts_viewArguments",
       "type": "object"
     },
     "name": "app_get_video_task_drafts_view",
@@ -125,11 +113,9 @@
                   "type": "null"
                 }
               ],
-              "description": "品牌名；为空表示未取得对应资料。",
-              "title": "Brand"
+              "description": "品牌名；为空表示未取得对应资料。"
             },
             "color": {
-              "title": "Color",
               "type": "string"
             },
             "colors": {
@@ -143,8 +129,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Colors"
+              ]
             },
             "ct": {
               "anyOf": [
@@ -155,19 +140,16 @@
                   "type": "null"
                 }
               ],
-              "description": "CT 编码；为空表示未取得对应资料。",
-              "title": "Ct"
+              "description": "CT 编码；为空表示未取得对应资料。"
             },
             "image_urls": {
               "items": {
                 "type": "string"
               },
-              "title": "Image Urls",
               "type": "array"
             },
             "style_no": {
               "description": "标准化后的商品款号。",
-              "title": "Style No",
               "type": "string"
             }
           },
@@ -197,27 +179,22 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Business Line"
+              ]
             },
             "country": {
-              "title": "Country",
               "type": "string"
             },
             "created_at": {
               "format": "date-time",
-              "title": "Created At",
               "type": "string"
             },
             "creator": {
-              "title": "Creator",
               "type": "string"
             },
             "creator_departments": {
               "items": {
                 "type": "string"
               },
-              "title": "Creator Departments",
               "type": "array"
             },
             "deadline": {
@@ -229,8 +206,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Deadline"
+              ]
             },
             "delivery_type": {
               "enum": [
@@ -239,11 +215,9 @@
                 "混剪",
                 "二次剪辑"
               ],
-              "title": "Delivery Type",
               "type": "string"
             },
             "description": {
-              "title": "Description",
               "type": "string"
             },
             "duration_seconds": {
@@ -254,19 +228,16 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Duration Seconds"
+              ]
             },
             "events": {
               "items": {
                 "$ref": "#/$defs/EventView"
               },
-              "title": "Events",
               "type": "array"
             },
             "number": {
               "description": "需求单编号。",
-              "title": "Number",
               "type": "integer"
             },
             "platform": {
@@ -277,29 +248,25 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Platform"
+              ]
             },
             "production_method": {
               "enum": [
                 "AI",
                 "实拍"
               ],
-              "title": "Production Method",
               "type": "string"
             },
             "products": {
               "items": {
                 "$ref": "#/$defs/DraftProductView"
               },
-              "title": "Products",
               "type": "array"
             },
             "references": {
               "items": {
                 "$ref": "#/$defs/ReferenceView"
               },
-              "title": "References",
               "type": "array"
             },
             "stage": {
@@ -315,12 +282,10 @@
                 "accepted",
                 "published"
               ],
-              "title": "Stage",
               "type": "string"
             },
             "stage_label": {
               "description": "细分状态的中文名称，用于向用户展示。",
-              "title": "Stage Label",
               "type": "string"
             },
             "status": {
@@ -332,7 +297,6 @@
                 "delivered",
                 "accepted"
               ],
-              "title": "Status",
               "type": "string"
             },
             "title": {
@@ -343,8 +307,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Title"
+              ]
             }
           },
           "required": [
@@ -375,7 +338,6 @@
           "properties": {
             "at": {
               "format": "date-time",
-              "title": "At",
               "type": "string"
             },
             "kind": {
@@ -388,11 +350,9 @@
                 "changes_requested",
                 "delivery_withdrawn"
               ],
-              "title": "Kind",
               "type": "string"
             },
             "user": {
-              "title": "User",
               "type": "string"
             },
             "version": {
@@ -403,8 +363,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Version"
+              ]
             }
           },
           "required": [
@@ -426,8 +385,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Duration Ms"
+              ]
             },
             "error": {
               "anyOf": [
@@ -437,8 +395,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Error"
+              ]
             },
             "source_url": {
               "anyOf": [
@@ -448,8 +405,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Source Url"
+              ]
             },
             "status": {
               "enum": [
@@ -458,11 +414,9 @@
                 "ready",
                 "failed"
               ],
-              "title": "Status",
               "type": "string"
             },
             "url": {
-              "title": "Url",
               "type": "string"
             }
           },
@@ -479,11 +433,9 @@
         "StyleColorView": {
           "properties": {
             "color": {
-              "title": "Color",
               "type": "string"
             },
             "image_url": {
-              "title": "Image Url",
               "type": "string"
             }
           },
@@ -497,19 +449,16 @@
       },
       "properties": {
         "can_write": {
-          "title": "Can Write",
           "type": "boolean"
         },
         "drafts": {
           "items": {
             "$ref": "#/$defs/DraftView"
           },
-          "title": "Drafts",
           "type": "array"
         },
         "generated_at": {
           "format": "date-time",
-          "title": "Generated At",
           "type": "string"
         },
         "next_cursor": {
@@ -520,11 +469,9 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Next Cursor"
+          ]
         },
         "offset": {
-          "title": "Offset",
           "type": "integer"
         },
         "previous_cursor": {
@@ -535,8 +482,7 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Previous Cursor"
+          ]
         }
       },
       "required": [
@@ -557,14 +503,12 @@
         "number": {
           "description": "需求单编号，不带 # 的正整数。",
           "minimum": 1,
-          "title": "Number",
           "type": "integer"
         }
       },
       "required": [
         "number"
       ],
-      "title": "app_get_video_task_viewArguments",
       "type": "object"
     },
     "name": "app_get_video_task_view",
@@ -581,20 +525,16 @@
                   "type": "null"
                 }
               ],
-              "description": "视频时长（毫秒）；没有记录为空。",
-              "title": "Duration Ms"
+              "description": "视频时长（毫秒）；没有记录为空。"
             },
             "file_name": {
-              "title": "File Name",
               "type": "string"
             },
             "size_bytes": {
               "description": "文件大小（字节）。",
-              "title": "Size Bytes",
               "type": "integer"
             },
             "url": {
-              "title": "Url",
               "type": "string"
             }
           },
@@ -611,7 +551,6 @@
           "properties": {
             "delivered_at": {
               "format": "date-time",
-              "title": "Delivered At",
               "type": "string"
             },
             "delivery_url": {
@@ -623,8 +562,7 @@
                   "type": "null"
                 }
               ],
-              "description": "交付链接；没填为空。",
-              "title": "Delivery Url"
+              "description": "交付链接；没填为空。"
             },
             "feedback": {
               "anyOf": [
@@ -635,8 +573,7 @@
                   "type": "null"
                 }
               ],
-              "description": "修改意见；只在有修改意见时有值。",
-              "title": "Feedback"
+              "description": "修改意见；只在有修改意见时有值。"
             },
             "outcome": {
               "anyOf": [
@@ -652,8 +589,7 @@
                   "type": "null"
                 }
               ],
-              "description": "这一版的结论：accepted 已验收，changes_requested 有修改意见，withdrawn 已撤回；为空表示还没有结论。",
-              "title": "Outcome"
+              "description": "这一版的结论：accepted 已验收，changes_requested 有修改意见，withdrawn 已撤回；为空表示还没有结论。"
             },
             "outcome_label": {
               "anyOf": [
@@ -664,11 +600,9 @@
                   "type": "null"
                 }
               ],
-              "description": "结论的中文名称；当前待验收的版本为「待验收」，没有结论且不是当前待验收版本时为空。",
-              "title": "Outcome Label"
+              "description": "结论的中文名称；当前待验收的版本为「待验收」，没有结论且不是当前待验收版本时为空。"
             },
             "producer": {
-              "title": "Producer",
               "type": "string"
             },
             "resolved_at": {
@@ -680,11 +614,9 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Resolved At"
+              ]
             },
             "version": {
-              "title": "Version",
               "type": "integer"
             },
             "video": {
@@ -717,7 +649,6 @@
           "properties": {
             "at": {
               "format": "date-time",
-              "title": "At",
               "type": "string"
             },
             "kind": {
@@ -730,11 +661,9 @@
                 "changes_requested",
                 "delivery_withdrawn"
               ],
-              "title": "Kind",
               "type": "string"
             },
             "user": {
-              "title": "User",
               "type": "string"
             },
             "version": {
@@ -745,8 +674,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Version"
+              ]
             }
           },
           "required": [
@@ -769,11 +697,9 @@
                   "type": "null"
                 }
               ],
-              "description": "品牌名；为空表示未取得对应资料。",
-              "title": "Brand"
+              "description": "品牌名；为空表示未取得对应资料。"
             },
             "color": {
-              "title": "Color",
               "type": "string"
             },
             "ct": {
@@ -785,19 +711,16 @@
                   "type": "null"
                 }
               ],
-              "description": "CT 编码；为空表示未取得对应资料。",
-              "title": "Ct"
+              "description": "CT 编码；为空表示未取得对应资料。"
             },
             "image_urls": {
               "items": {
                 "type": "string"
               },
-              "title": "Image Urls",
               "type": "array"
             },
             "style_no": {
               "description": "标准化后的商品款号。",
-              "title": "Style No",
               "type": "string"
             }
           },
@@ -821,8 +744,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Duration Ms"
+              ]
             },
             "error": {
               "anyOf": [
@@ -832,8 +754,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Error"
+              ]
             },
             "source_url": {
               "anyOf": [
@@ -843,8 +764,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Source Url"
+              ]
             },
             "status": {
               "enum": [
@@ -853,11 +773,9 @@
                 "ready",
                 "failed"
               ],
-              "title": "Status",
               "type": "string"
             },
             "url": {
-              "title": "Url",
               "type": "string"
             }
           },
@@ -886,15 +804,12 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Business Line"
+          ]
         },
         "can_resolve": {
-          "title": "Can Resolve",
           "type": "boolean"
         },
         "can_take_back": {
-          "title": "Can Take Back",
           "type": "boolean"
         },
         "claimed_at": {
@@ -906,27 +821,22 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Claimed At"
+          ]
         },
         "country": {
-          "title": "Country",
           "type": "string"
         },
         "created_at": {
           "format": "date-time",
-          "title": "Created At",
           "type": "string"
         },
         "creator": {
-          "title": "Creator",
           "type": "string"
         },
         "creator_departments": {
           "items": {
             "type": "string"
           },
-          "title": "Creator Departments",
           "type": "array"
         },
         "deadline": {
@@ -938,14 +848,12 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Deadline"
+          ]
         },
         "deliveries": {
           "items": {
             "$ref": "#/$defs/DeliveryView"
           },
-          "title": "Deliveries",
           "type": "array"
         },
         "delivery_type": {
@@ -955,11 +863,9 @@
             "混剪",
             "二次剪辑"
           ],
-          "title": "Delivery Type",
           "type": "string"
         },
         "description": {
-          "title": "Description",
           "type": "string"
         },
         "duration_seconds": {
@@ -970,24 +876,20 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Duration Seconds"
+          ]
         },
         "events": {
           "items": {
             "$ref": "#/$defs/EventView"
           },
-          "title": "Events",
           "type": "array"
         },
         "generated_at": {
           "format": "date-time",
-          "title": "Generated At",
           "type": "string"
         },
         "number": {
           "description": "需求单编号。",
-          "title": "Number",
           "type": "integer"
         },
         "platform": {
@@ -998,8 +900,7 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Platform"
+          ]
         },
         "producer": {
           "anyOf": [
@@ -1009,29 +910,25 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Producer"
+          ]
         },
         "production_method": {
           "enum": [
             "AI",
             "实拍"
           ],
-          "title": "Production Method",
           "type": "string"
         },
         "products": {
           "items": {
             "$ref": "#/$defs/ProductView"
           },
-          "title": "Products",
           "type": "array"
         },
         "references": {
           "items": {
             "$ref": "#/$defs/ReferenceView"
           },
-          "title": "References",
           "type": "array"
         },
         "stage": {
@@ -1047,12 +944,10 @@
             "accepted",
             "published"
           ],
-          "title": "Stage",
           "type": "string"
         },
         "stage_label": {
           "description": "细分状态的中文名称，用于向用户展示。",
-          "title": "Stage Label",
           "type": "string"
         },
         "started_at": {
@@ -1064,8 +959,7 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Started At"
+          ]
         },
         "status": {
           "description": "主状态，用于筛选和业务判断。",
@@ -1076,7 +970,6 @@
             "delivered",
             "accepted"
           ],
-          "title": "Status",
           "type": "string"
         },
         "submitted_at": {
@@ -1088,8 +981,7 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Submitted At"
+          ]
         },
         "title": {
           "anyOf": [
@@ -1099,8 +991,7 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Title"
+          ]
         },
         "version": {
           "anyOf": [
@@ -1110,8 +1001,7 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Version"
+          ]
         }
       },
       "required": [
@@ -1161,15 +1051,13 @@
             }
           ],
           "default": null,
-          "description": "翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。",
-          "title": "Cursor"
+          "description": "翻页游标，传上一页返回的 next_cursor，翻页时须保持其他筛选条件不变；不传从第一页开始。"
         },
         "limit": {
           "default": 20,
           "description": "每页条数。",
           "maximum": 50,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "query": {
@@ -1183,8 +1071,7 @@
             }
           ],
           "default": null,
-          "description": "按商品款号、CT 编码、人名或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号、CT 编码与人名为不区分大小写的包含匹配，人名匹配下单人、制作人与交付人；需求单编号为不带 # 的精确匹配。勿传入交付类型、状态或需求描述。",
-          "title": "Query"
+          "description": "按商品款号、CT 编码、人名或需求单编号搜索（如 SDSN2408W、DPC、10042）。款号、CT 编码与人名为不区分大小写的包含匹配，人名匹配下单人、制作人与交付人；需求单编号为不带 # 的精确匹配。勿传入交付类型、状态或需求描述。"
         },
         "role": {
           "default": "creator",
@@ -1193,7 +1080,6 @@
             "creator",
             "producer"
           ],
-          "title": "Role",
           "type": "string"
         },
         "status": {
@@ -1206,11 +1092,9 @@
             "delivered",
             "accepted"
           ],
-          "title": "Status",
           "type": "string"
         }
       },
-      "title": "app_list_video_tasks_viewArguments",
       "type": "object"
     },
     "name": "app_list_video_tasks_view",
@@ -1231,11 +1115,9 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Business Line"
+              ]
             },
             "country": {
-              "title": "Country",
               "type": "string"
             },
             "cover_url": {
@@ -1246,12 +1128,10 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Cover Url"
+              ]
             },
             "creator": {
               "description": "下单人的显示名。",
-              "title": "Creator",
               "type": "string"
             },
             "deadline": {
@@ -1263,8 +1143,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Deadline"
+              ]
             },
             "delivery_type": {
               "enum": [
@@ -1273,7 +1152,6 @@
                 "混剪",
                 "二次剪辑"
               ],
-              "title": "Delivery Type",
               "type": "string"
             },
             "latest_version": {
@@ -1284,12 +1162,10 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Latest Version"
+              ]
             },
             "number": {
               "description": "需求单编号。",
-              "title": "Number",
               "type": "integer"
             },
             "platform": {
@@ -1300,8 +1176,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Platform"
+              ]
             },
             "producer": {
               "anyOf": [
@@ -1312,8 +1187,7 @@
                   "type": "null"
                 }
               ],
-              "description": "制作人的显示名；未认领为空。",
-              "title": "Producer"
+              "description": "制作人的显示名；未认领为空。"
             },
             "stage": {
               "description": "细分状态，表示当前的具体进度。",
@@ -1328,12 +1202,10 @@
                 "accepted",
                 "published"
               ],
-              "title": "Stage",
               "type": "string"
             },
             "stage_label": {
               "description": "细分状态的中文名称，用于向用户展示。",
-              "title": "Stage Label",
               "type": "string"
             },
             "status": {
@@ -1345,7 +1217,6 @@
                 "delivered",
                 "accepted"
               ],
-              "title": "Status",
               "type": "string"
             },
             "style_nos": {
@@ -1353,7 +1224,6 @@
               "items": {
                 "type": "string"
               },
-              "title": "Style Nos",
               "type": "array"
             },
             "submitted_at": {
@@ -1365,8 +1235,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Submitted At"
+              ]
             },
             "take_back": {
               "anyOf": [
@@ -1380,8 +1249,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Take Back"
+              ]
             },
             "title": {
               "anyOf": [
@@ -1391,8 +1259,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Title"
+              ]
             },
             "version": {
               "anyOf": [
@@ -1403,8 +1270,7 @@
                   "type": "null"
                 }
               ],
-              "description": "当前待验收的交付版本号。仅在需求单处于待验收状态时有值，验收或提交修改意见时须使用用户实际查看过的版本号。",
-              "title": "Version"
+              "description": "当前待验收的交付版本号。仅在需求单处于待验收状态时有值，验收或提交修改意见时须使用用户实际查看过的版本号。"
             }
           },
           "required": [
@@ -1433,12 +1299,10 @@
       },
       "properties": {
         "account": {
-          "title": "Account",
           "type": "string"
         },
         "generated_at": {
           "format": "date-time",
-          "title": "Generated At",
           "type": "string"
         },
         "next_cursor": {
@@ -1449,11 +1313,9 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Next Cursor"
+          ]
         },
         "offset": {
-          "title": "Offset",
           "type": "integer"
         },
         "previous_cursor": {
@@ -1464,14 +1326,12 @@
             {
               "type": "null"
             }
-          ],
-          "title": "Previous Cursor"
+          ]
         },
         "tasks": {
           "items": {
             "$ref": "#/$defs/TaskRowView"
           },
-          "title": "Tasks",
           "type": "array"
         }
       },
@@ -1498,7 +1358,6 @@
           },
           "maxItems": 20,
           "minItems": 1,
-          "title": "Numbers",
           "type": "array",
           "uniqueItems": true
         }
@@ -1506,7 +1365,6 @@
       "required": [
         "numbers"
       ],
-      "title": "delete_video_tasksArguments",
       "type": "object"
     },
     "name": "delete_video_tasks",
@@ -1514,7 +1372,6 @@
       "properties": {
         "deleted": {
           "const": true,
-          "title": "Deleted",
           "type": "boolean"
         },
         "numbers": {
@@ -1522,7 +1379,6 @@
           "items": {
             "type": "integer"
           },
-          "title": "Numbers",
           "type": "array"
         }
       },
@@ -1541,14 +1397,12 @@
           "description": "商品款号，去掉首尾空格并转为大写后查询。",
           "maxLength": 64,
           "minLength": 1,
-          "title": "Style No",
           "type": "string"
         }
       },
       "required": [
         "style_no"
       ],
-      "title": "lookup_video_task_styleArguments",
       "type": "object"
     },
     "name": "lookup_video_task_style",
@@ -1563,8 +1417,7 @@
               "type": "null"
             }
           ],
-          "description": "品牌名；为空表示商品库里这款没有这项资料。",
-          "title": "Brand"
+          "description": "品牌名；为空表示商品库里这款没有这项资料。"
         },
         "colors": {
           "anyOf": [
@@ -1578,8 +1431,7 @@
               "type": "null"
             }
           ],
-          "description": "商品库里这款已有的颜色名称，供填写时参考；空数组表示商品库里还没有颜色，null 表示颜色读取失败，这两种情况按用户说的填写。",
-          "title": "Colors"
+          "description": "商品库里这款已有的颜色名称，供填写时参考；空数组表示商品库里还没有颜色，null 表示颜色读取失败，这两种情况按用户说的填写。"
         },
         "ct": {
           "anyOf": [
@@ -1590,12 +1442,10 @@
               "type": "null"
             }
           ],
-          "description": "CT 编码；为空表示商品库里这款没有这项资料。",
-          "title": "Ct"
+          "description": "CT 编码；为空表示商品库里这款没有这项资料。"
         },
         "style_no": {
           "description": "标准化后的商品款号。",
-          "title": "Style No",
           "type": "string"
         }
       },
@@ -1615,20 +1465,17 @@
         "expected_version": {
           "description": "用户实际查看过的交付版本号，即 get_video_task 或 list_video_tasks 返回的 version。",
           "minimum": 1,
-          "title": "Expected Version",
           "type": "integer"
         },
         "feedback": {
           "description": "修改意见，去掉首尾空白后 1～2000 个字符。",
           "maxLength": 2000,
           "minLength": 1,
-          "title": "Feedback",
           "type": "string"
         },
         "number": {
           "description": "需求单编号，不带 # 的正整数。",
           "minimum": 1,
-          "title": "Number",
           "type": "integer"
         }
       },
@@ -1637,7 +1484,6 @@
         "expected_version",
         "feedback"
       ],
-      "title": "request_video_task_changesArguments",
       "type": "object"
     },
     "name": "request_video_task_changes",
@@ -1645,35 +1491,29 @@
       "properties": {
         "number": {
           "description": "需求单编号。",
-          "title": "Number",
           "type": "integer"
         },
         "outcome": {
           "const": "changes_requested",
-          "title": "Outcome",
           "type": "string"
         },
         "stage": {
           "const": "changes_requested",
           "description": "细分状态，表示当前的具体进度。",
-          "title": "Stage",
           "type": "string"
         },
         "stage_label": {
           "const": "待修改",
           "description": "细分状态的中文名称，用于向用户展示。",
-          "title": "Stage Label",
           "type": "string"
         },
         "status": {
           "const": "producing",
           "description": "主状态，用于筛选和业务判断。",
-          "title": "Status",
           "type": "string"
         },
         "version": {
           "description": "下结论的交付版本号。",
-          "title": "Version",
           "type": "integer"
         }
       },
@@ -1700,7 +1540,6 @@
           },
           "maxItems": 20,
           "minItems": 1,
-          "title": "Numbers",
           "type": "array",
           "uniqueItems": true
         }
@@ -1708,7 +1547,6 @@
       "required": [
         "numbers"
       ],
-      "title": "submit_video_task_draftsArguments",
       "type": "object"
     },
     "name": "submit_video_task_drafts",
@@ -1718,25 +1556,21 @@
           "properties": {
             "number": {
               "description": "需求单编号。",
-              "title": "Number",
               "type": "integer"
             },
             "stage": {
               "const": "submitted",
               "description": "细分状态，表示当前的具体进度。",
-              "title": "Stage",
               "type": "string"
             },
             "stage_label": {
               "const": "待认领",
               "description": "细分状态的中文名称，用于向用户展示。",
-              "title": "Stage Label",
               "type": "string"
             },
             "status": {
               "const": "submitted",
               "description": "主状态，用于筛选和业务判断。",
-              "title": "Status",
               "type": "string"
             },
             "style_nos": {
@@ -1744,12 +1578,10 @@
               "items": {
                 "type": "string"
               },
-              "title": "Style Nos",
               "type": "array"
             },
             "title": {
               "description": "提交时生成的需求单标题。",
-              "title": "Title",
               "type": "string"
             }
           },
@@ -1770,7 +1602,6 @@
           "items": {
             "$ref": "#/$defs/TaskSubmitted"
           },
-          "title": "Tasks",
           "type": "array"
         }
       },
@@ -1796,19 +1627,16 @@
                 "AMZ",
                 "JF"
               ],
-              "title": "Business Line",
               "type": "string"
             },
             "country": {
               "description": "投放国家的两位大写字母代码，如 US、GB。",
               "pattern": "^[A-Z]{2}$",
-              "title": "Country",
               "type": "string"
             },
             "deadline": {
               "description": "期望交付日，格式 YYYY-MM-DD，不能早于 UTC+8 的今天。",
               "format": "date",
-              "title": "Deadline",
               "type": "string"
             },
             "delivery_type": {
@@ -1819,13 +1647,11 @@
                 "混剪",
                 "二次剪辑"
               ],
-              "title": "Delivery Type",
               "type": "string"
             },
             "description": {
               "description": "需求描述，最长 4000 个字符。",
               "maxLength": 4000,
-              "title": "Description",
               "type": "string"
             },
             "duration_seconds": {
@@ -1840,8 +1666,7 @@
                 }
               ],
               "default": null,
-              "description": "期望时长（秒），3～50 的整数；传 null 清空。",
-              "title": "Duration Seconds"
+              "description": "期望时长（秒），3～50 的整数；传 null 清空。"
             },
             "platform": {
               "anyOf": [
@@ -1854,8 +1679,7 @@
                 }
               ],
               "default": null,
-              "description": "投放平台，最长 60 个字符；传 null 清空。",
-              "title": "Platform"
+              "description": "投放平台，最长 60 个字符；传 null 清空。"
             },
             "production_method": {
               "description": "制作方式。",
@@ -1863,7 +1687,6 @@
                 "AI",
                 "实拍"
               ],
-              "title": "Production Method",
               "type": "string"
             },
             "products": {
@@ -1873,7 +1696,6 @@
               },
               "maxItems": 20,
               "minItems": 1,
-              "title": "Products",
               "type": "array"
             },
             "reference_urls": {
@@ -1882,7 +1704,6 @@
                 "maxLength": 2000,
                 "type": "string"
               },
-              "title": "Reference Urls",
               "type": "array"
             }
           },
@@ -1896,14 +1717,12 @@
             "color": {
               "description": "颜色，每项只写一个。商品库里有这个颜色时用商品库的名称，没有时按用户说的填写；用户明确表示不限颜色时填「不限颜色」。",
               "maxLength": 50,
-              "title": "Color",
               "type": "string"
             },
             "style_no": {
               "description": "商品款号，须是商品库里已有的款号，去掉首尾空格并转为大写，最长 64 个字符；同一款要多个颜色时每个颜色写一项。",
               "maxLength": 64,
               "minLength": 1,
-              "title": "Style No",
               "type": "string"
             }
           },
@@ -1923,7 +1742,6 @@
         "number": {
           "description": "草稿编号，不带 # 的正整数。",
           "minimum": 1,
-          "title": "Number",
           "type": "integer"
         }
       },
@@ -1931,7 +1749,6 @@
         "number",
         "changes"
       ],
-      "title": "update_video_task_draftArguments",
       "type": "object"
     },
     "name": "update_video_task_draft",
@@ -1948,11 +1765,9 @@
                   "type": "null"
                 }
               ],
-              "description": "品牌名；为空表示未取得对应资料。",
-              "title": "Brand"
+              "description": "品牌名；为空表示未取得对应资料。"
             },
             "color": {
-              "title": "Color",
               "type": "string"
             },
             "ct": {
@@ -1964,12 +1779,10 @@
                   "type": "null"
                 }
               ],
-              "description": "CT 编码；为空表示未取得对应资料。",
-              "title": "Ct"
+              "description": "CT 编码；为空表示未取得对应资料。"
             },
             "style_no": {
               "description": "标准化后的商品款号。",
-              "title": "Style No",
               "type": "string"
             }
           },
@@ -1986,7 +1799,6 @@
       "properties": {
         "number": {
           "description": "需求单编号。",
-          "title": "Number",
           "type": "integer"
         },
         "products": {
@@ -2002,25 +1814,21 @@
             }
           ],
           "default": null,
-          "description": "只在这次修改了商品时返回。",
-          "title": "Products"
+          "description": "只在这次修改了商品时返回。"
         },
         "stage": {
           "const": "draft",
           "description": "细分状态，表示当前的具体进度。",
-          "title": "Stage",
           "type": "string"
         },
         "stage_label": {
           "const": "草稿",
           "description": "细分状态的中文名称，用于向用户展示。",
-          "title": "Stage Label",
           "type": "string"
         },
         "status": {
           "const": "draft",
           "description": "主状态，用于筛选和业务判断。",
-          "title": "Status",
           "type": "string"
         }
       },
@@ -2045,7 +1853,6 @@
           },
           "maxItems": 20,
           "minItems": 1,
-          "title": "Numbers",
           "type": "array",
           "uniqueItems": true
         }
@@ -2053,7 +1860,6 @@
       "required": [
         "numbers"
       ],
-      "title": "withdraw_video_tasksArguments",
       "type": "object"
     },
     "name": "withdraw_video_tasks",
@@ -2063,25 +1869,21 @@
           "properties": {
             "number": {
               "description": "需求单编号。",
-              "title": "Number",
               "type": "integer"
             },
             "stage": {
               "const": "draft",
               "description": "细分状态，表示当前的具体进度。",
-              "title": "Stage",
               "type": "string"
             },
             "stage_label": {
               "const": "草稿",
               "description": "细分状态的中文名称，用于向用户展示。",
-              "title": "Stage Label",
               "type": "string"
             },
             "status": {
               "const": "draft",
               "description": "主状态，用于筛选和业务判断。",
-              "title": "Status",
               "type": "string"
             }
           },
@@ -2101,7 +1903,6 @@
           "items": {
             "$ref": "#/$defs/_DraftHead"
           },
-          "title": "Drafts",
           "type": "array"
         }
       },

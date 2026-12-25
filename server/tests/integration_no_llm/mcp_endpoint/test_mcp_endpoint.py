@@ -93,6 +93,7 @@ async def test_metadata_documents_name_this_site_and_the_mcp_resource(mcp_app: F
     }
     assert server["registration_endpoint"] == f"{SITE}/register"
     assert server["scopes_supported"] == ["tasks"]
+    assert "none" in server["token_endpoint_auth_methods_supported"]
     assert resource["resource"] == RESOURCE
     assert resource["authorization_servers"] == [SITE]
 
