@@ -12,7 +12,7 @@
     "build:mcp-apps": "vite build -c vite.mcp-apps.config.ts --mode drafts && vite build -c vite.mcp-apps.config.ts --mode task-list && vite build -c vite.mcp-apps.config.ts --mode task-review",
     "build:mock": "pnpm hf:registry && vite build --mode mock",
     "ci:check": "pnpm ci:static && pnpm typecheck && pnpm test",
-    "ci:static": "pnpm format:check && pnpm lint && pnpm lint:design && pnpm lint:dead && pnpm contract:check",
+    "ci:static": "node scripts/check-changed.mjs && pnpm lint:design && pnpm lint:dead && pnpm contract:check",
     "contract:check": "node scripts/check-openapi-contract.mjs",
     "contract:generate": "openapi-ts -f openapi-ts.config.js",
     "dev": "bash scripts/start-dev.sh",
