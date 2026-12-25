@@ -49,7 +49,7 @@ def tools(cap: Video[object]) -> VideoToolset[object]:
 
 def _deps(model_group: str | None = None) -> AgentRunDeps:
     return AgentRunDeps(
-        app_id="video",
+        app_id="iclip",
         user_id=USER,
         conversation_id="thread-1",
         user_name="logan",

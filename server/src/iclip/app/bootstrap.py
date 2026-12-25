@@ -258,7 +258,7 @@ def _never(url: str) -> bool:
     return False
 
 
-VIDEO_APP_ID: Final = "video"
+RUNTIME_APP_ID: Final = "iclip"
 
 
 def _origin(url: str) -> str:
@@ -1204,4 +1204,4 @@ def build_app(
     return app
 
 
-__all__ = ["VIDEO_APP_ID", "build_app"]
+__all__ = ["RUNTIME_APP_ID", "build_app"]

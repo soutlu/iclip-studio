@@ -15,7 +15,7 @@ from tests.helpers.auth import login_as_editor, register_and_login, set_roles_in
 from tests.helpers.runtime_backed import RUNTIME_APP_KEY, build_backed_app
 
 WRONG_KEY = "runtime-wrong-app-key-0123456789-abcdef"
-REJECTED = "运行时拒绝了后端的应用密钥或权限，检查 RUNTIME_APP_KEY 与运行时 apps.video 配置"
+REJECTED = "运行时拒绝了后端的应用密钥或权限，检查 RUNTIME_APP_KEY 与运行时 apps.iclip 配置"
 UNAVAILABLE = "运行时服务答不上"
 
 

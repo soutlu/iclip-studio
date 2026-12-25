@@ -9,6 +9,7 @@ from iclip_video.shot_prompt import format_shot_prompt
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from iclip.app.bootstrap import RUNTIME_APP_ID
 from iclip.domains.generation.models import STATUS_COMPLETED
 from iclip.domains.generation.schemas import (
     KIND_VIDEO,
@@ -61,8 +62,8 @@ async def plant_video(
             {"id": conversation_id, "owner": owner},
         )
         await conn.execute(
-            text("INSERT INTO agent_runtime.sessions (id, app_id) VALUES (:id, 'video')"),
-            {"id": conversation_id},
+            text("INSERT INTO agent_runtime.sessions (id, app_id) VALUES (:id, :app_id)"),
+            {"id": conversation_id, "app_id": RUNTIME_APP_ID},
         )
         await conn.execute(
             text(

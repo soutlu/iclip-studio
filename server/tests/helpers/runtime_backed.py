@@ -34,7 +34,7 @@ from iclip_video.video_understanding import ArkVideoUnderstanding
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from iclip.app import bootstrap
-from iclip.app.bootstrap import VIDEO_APP_ID
+from iclip.app.bootstrap import RUNTIME_APP_ID
 from iclip.app.runtime_internal import RUNTIME_INTERNAL_PREFIX
 from iclip.config import RuntimeConfig
 from tests.helpers.app import RUNTIME_SERVICE_URL, TEST_CREDENTIAL_KEY
@@ -122,8 +122,7 @@ def runtime_settings(
         credential_encryption_keys=(TEST_CREDENTIAL_KEY,),
         apps=(
             ResolvedApp(
-                id=VIDEO_APP_ID,
-                name="iclip",
+                id=RUNTIME_APP_ID,
                 key=RUNTIME_APP_KEY,
                 admin=True,
                 hooks=_hooks() if hooks else None,

@@ -66,7 +66,7 @@ ONE = [FrameRequest(no="S1-1", prompt="猫")]
 
 def _deps(**kw: Any) -> AgentRunDeps:
     return replace(
-        AgentRunDeps(app_id="video", user_id=USER, conversation_id=CID, user_name="logan"), **kw
+        AgentRunDeps(app_id="iclip", user_id=USER, conversation_id=CID, user_name="logan"), **kw
     )
 
 

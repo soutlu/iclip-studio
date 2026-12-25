@@ -18,13 +18,11 @@ VIDEO_CODE = ("iclip", "iclip_video")
 
 ENTRY_CONFIG = """\
 apps:
-  video:
-    name: iclip
+  iclip:
     key_env: STUB_VIDEO_APP_KEY
     admin: true
     hooks: {gate: null, run_started: null, turn_started: null}
   crm:
-    name: crm
     key_env: STUB_CRM_APP_KEY
     hooks: {gate: null, run_started: null, turn_started: null}
 agent_runs:

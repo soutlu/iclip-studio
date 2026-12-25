@@ -46,7 +46,7 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       # 模型供应商密钥的 Fernet 加密密钥，仅由运行时解密。
       CREDENTIAL_ENCRYPTION_KEYS: ${CREDENTIAL_ENCRYPTION_KEYS}
-      # 对应 runtime.yaml 中 apps.video.key_env、hooks.token_env 与 plugins.config.internal_api.token_env，须与后端同名变量一致。
+      # 对应 runtime.yaml 中 apps.iclip.key_env、hooks.token_env 与 plugins.config.internal_api.token_env，须与后端同名变量一致。
       RUNTIME_APP_KEY: ${RUNTIME_APP_KEY}
       RUNTIME_INTERNAL_TOKEN: ${RUNTIME_INTERNAL_TOKEN}
       # 图片附件转存专用的 OSS 密钥，仅 runtime.yaml 配置了 image_store 时需要。
