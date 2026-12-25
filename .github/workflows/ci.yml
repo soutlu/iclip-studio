@@ -80,6 +80,8 @@ jobs:
                   render/*) scope=render ;;
                   web/*.md) scope=format ;;
                   web/*) scope=web ;;
+                  # 后端导出、前端读取的接口合同，插件与渲染服务都不读。
+                  contract/*) scope=contract ;;
                   docs/*|*.md|.claude/*|.gitignore|.pre-commit-config.yaml|scripts/check-docs.py) scope=docs ;;
                   *) scope=all ;;
                 esac
@@ -89,6 +91,7 @@ jobs:
                   server) server=true ;;
                   web) web=true ;;
                   render) render=true ;;
+                  contract) server=true; web=true ;;
                   format) web_format=true ;;
                   all) video_plugins=true; server=true; web=true; render=true ;;
                 esac
