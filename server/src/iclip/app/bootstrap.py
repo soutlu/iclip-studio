@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncGenerator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
@@ -992,6 +993,19 @@ def build_app(
         setup=feedback_setup,
     )
 
+    queues = tuple(
+        queue
+        for queue in (
+            generation.queue if generation is not None else None,
+            references.queue,
+            tagging.queue,
+            publishing.queue,
+            tasks.reference_queue,
+            feedback.queue,
+        )
+        if queue is not None
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         try:
@@ -1002,33 +1016,13 @@ def build_app(
                 runtime_events.start()
                 if connector is not None:
                     await connector.open_async()
-                if generation is not None:
-                    generation.queue.start()
-                if references.queue is not None:
-                    references.queue.start()
-                if tagging.queue is not None:
-                    tagging.queue.start()
-                if publishing.queue is not None:
-                    publishing.queue.start()
-                if tasks.reference_queue is not None:
-                    tasks.reference_queue.start()
-                if feedback.queue is not None:
-                    feedback.queue.start()
+                for queue in queues:
+                    queue.start()
                 try:
                     yield
                 finally:
-                    if feedback.queue is not None:
-                        await feedback.queue.stop()
-                    if tasks.reference_queue is not None:
-                        await tasks.reference_queue.stop()
-                    if publishing.queue is not None:
-                        await publishing.queue.stop()
-                    if tagging.queue is not None:
-                        await tagging.queue.stop()
-                    if references.queue is not None:
-                        await references.queue.stop()
-                    if generation is not None:
-                        await generation.queue.stop()
+                    # 每个队列都可能等满宽限期，逐个停会把停机时间叠加起来
+                    await asyncio.gather(*(queue.stop() for queue in queues))
                     if connector is not None:
                         await connector.close_async()
                     await runtime_events.stop()

@@ -63,12 +63,17 @@ UNCONFIGURED = "publishing_unconfigured"
 
 @dataclass
 class BucketReads:
-    """经内网读对象存储：答 ``bucket`` 里的对象；``down`` 为真时一律答 503。"""
+    """经内网读对象存储：答 ``bucket`` 里的对象；``down`` 为真时一律答 503；给了 ``stuck`` 就在收到请求时
+    置位它，然后一直不答。"""
 
     bucket: MemoryObjectStore
     down: bool = False
+    stuck: asyncio.Event | None = None
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.stuck is not None:
+            self.stuck.set()
+            await asyncio.Event().wait()
         found = self.bucket.objects.get(request.url.path.lstrip("/"))
         if self.down or found is None:
             return httpx.Response(503 if self.down else 404)
@@ -620,6 +625,35 @@ async def test_a_publication_the_queue_cannot_take_is_failed_and_can_be_retried(
     item = await current(people.stranger, version.delivery_id)
     assert (item["status"], item["error"]) == ("failed", FAILED_QUEUE)
     assert (await start(admin, version.delivery_id))["status"] == "publishing"
+
+
+async def test_an_upload_cut_off_by_shutdown_is_failed_at_once_and_can_be_published_again(
+    people: People,
+    bucket: MemoryObjectStore,
+    reads: BucketReads,
+    admin: httpx.AsyncClient,
+    buffer: FakeBuffer,
+    queue: PublishingQueue,
+) -> None:
+    version = await accepted(people, bucket)
+    reads.stuck = asyncio.Event()
+    started = await start(admin, version.delivery_id)
+
+    running = asyncio.create_task(queue.run_publish(started["id"]))
+    async with asyncio.timeout(5):
+        await reads.stuck.wait()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    item = await current(people.stranger, version.delivery_id)
+    assert (item["status"], item["error"]) == ("failed", FAILED_INTERRUPTED)
+    assert buffer.uploads == [] and buffer.creates == []
+
+    reads.stuck = None
+    again = await start(admin, version.delivery_id)
+    await queue.run_publish(again["id"])
+    assert len(buffer.creates) == 1
 
 
 async def test_a_job_dying_mid_request_is_never_posted_again_and_ends_as_unknown(

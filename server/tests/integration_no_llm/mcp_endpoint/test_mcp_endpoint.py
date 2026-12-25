@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import MutableMapping
 from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from mcp_types import CLIENT_CAPABILITIES_META_KEY, METHOD_NOT_FOUND, PROTOCOL_VERSION_META_KEY
 from sqlalchemy import text
 from starlette.types import Message
 from structlog.contextvars import merge_contextvars
@@ -15,6 +17,7 @@ from tests.helpers import tasks as task_api
 from tests.helpers.auth import login_as_editor, set_display_name_in_db, set_roles_in_db
 from tests.helpers.generation import MemoryObjectStore
 from tests.helpers.mcp_endpoint import (
+    MODERN_VERSION,
     REDIRECT,
     RESOURCE,
     SITE,
@@ -190,6 +193,43 @@ async def test_granted_client_lists_only_own_submitted_tasks_and_refresh_rotates
             == "张三"
         )
         assert (await _list_video_tasks(client, granted["access_token"])).status_code == 401
+
+
+async def test_subscribing_to_changes_is_refused_instead_of_holding_a_stream_open(
+    mcp_app: FastAPI, migrated_pg: str
+) -> None:
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        site(mcp_app) as client,
+        site(mcp_app) as user,
+    ):
+        await login_as_editor(user, migrated_pg)
+        granted = await grant(client, user)
+
+        async with asyncio.timeout(5):
+            listening = await client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "subscriptions/listen",
+                    "params": {
+                        "notifications": {"toolsListChanged": True},
+                        "_meta": {
+                            PROTOCOL_VERSION_META_KEY: MODERN_VERSION,
+                            CLIENT_CAPABILITIES_META_KEY: {},
+                        },
+                    },
+                },
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "Authorization": f"Bearer {granted['access_token']}",
+                    "MCP-Protocol-Version": MODERN_VERSION,
+                    "Mcp-Method": "subscriptions/listen",
+                },
+            )
+
+    assert listening.json()["error"]["code"] == METHOD_NOT_FOUND
 
 
 async def test_request_bound_for_another_host_is_not_marked_as_returning_to_this_device(
