@@ -50,7 +50,7 @@ def _setup(
 def _ctx() -> RunContext[object]:
     return RunContext[object](
         deps=AgentRunDeps(
-            app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan"
+            app_id="iclip", user_id=USER, conversation_id="thread-1", user_name="logan"
         ),
         model=TestModel(),
         usage=RunUsage(),
@@ -92,7 +92,7 @@ async def _invoke(
     res = await Agent(FunctionModel(script), capabilities=with_requirements(cap, cap.space)).run(
         "提交",
         deps=AgentRunDeps(
-            app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan"
+            app_id="iclip", user_id=USER, conversation_id="thread-1", user_name="logan"
         ),
     )
     parts = [p for m in res.all_messages() for p in m.parts if isinstance(p, ToolReturnPart)]

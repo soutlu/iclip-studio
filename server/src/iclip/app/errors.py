@@ -49,7 +49,7 @@ def install_error_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         if isinstance(exc, AppRejected):
             _logger.error(
-                "运行时拒绝了后端的应用密钥或权限，检查 RUNTIME_APP_KEY 与运行时 apps.video 配置",
+                "运行时拒绝了后端的应用密钥或权限，检查 RUNTIME_APP_KEY 与运行时 apps.iclip 配置",
                 status=exc.status,
                 detail=exc.detail,
             )

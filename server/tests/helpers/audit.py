@@ -13,7 +13,7 @@ from agent_runtime.http.app import create_app
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from iclip.app.bootstrap import VIDEO_APP_ID
+from iclip.app.bootstrap import RUNTIME_APP_ID
 from iclip.domains.audit.models import OverviewBucket, Scope
 from iclip.domains.audit.reports_pg import PgAuditReports
 from iclip.domains.audit.runtime_facts import RuntimeStats
@@ -45,7 +45,7 @@ EVER: Final = datetime(2000, 1, 1, tzinfo=UTC)
 async def open_session(conn: AsyncConnection, conversation_id: uuid.UUID) -> None:
     await conn.execute(
         text("INSERT INTO agent_runtime.sessions (id, app_id) VALUES (:id, :app_id)"),
-        {"id": conversation_id, "app_id": VIDEO_APP_ID},
+        {"id": conversation_id, "app_id": RUNTIME_APP_ID},
     )
 
 

@@ -131,7 +131,7 @@ def images() -> FakeNodeImages:
 def ctx() -> RunContext[object]:
     return RunContext[object](
         deps=AgentRunDeps(
-            app_id="video", user_id=USER, conversation_id="thread-1", user_name="logan"
+            app_id="iclip", user_id=USER, conversation_id="thread-1", user_name="logan"
         ),
         model=TestModel(),
         usage=RunUsage(),
