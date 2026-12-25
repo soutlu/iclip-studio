@@ -9,6 +9,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 HEALTH_TIMEOUT=180
+LOG_KEEP_DAYS=30
+log_pids=()
 
 usage() {
   cat >&2 <<'EOF'
@@ -158,7 +160,31 @@ restart_old_runtime() {
     echo "运行时没能重新启动，请手动执行：docker compose up -d --no-deps runtime" >&2
 }
 
+# 换容器会把旧容器连同日志一起删掉：先把已有的日志存到 logs/，再在后台跟到旧容器停下，把退出过程也存进去。
+save_old_logs() {
+  local service cid log since
+  for service in "${services[@]}"; do
+    for cid in $(docker compose ps -aq "$service"); do
+      log="logs/${service}-$(date -u +%Y%m%dT%H%M%SZ)-${cid:0:12}.log"
+      since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+      docker logs --timestamps "$cid" >"$log" 2>&1 ||
+        echo "警告：${service} 的旧日志没有存全，见 ${log}" >&2
+      # 从开始导出那一刻接着跟，导出期间新写的日志才不会漏；接缝处会有重复行
+      docker logs --timestamps --follow --since "$since" "$cid" >>"$log" 2>&1 &
+      log_pids+=("$!")
+    done
+  done
+}
+
+# 没被换掉的容器还在运行，跟着它的日志进程不会自己结束。
+stop_saving_logs() {
+  if ((${#log_pids[@]} > 0)); then
+    kill "${log_pids[@]}" 2>/dev/null || true
+  fi
+}
+
 rollback_hint() {
+  stop_saving_logs
   echo >&2
   echo "升级没有完成。请按以下步骤恢复 .env 中的 ${var} 并重启：" >&2
   restore_steps "$var" "$old" "${up_args[@]}"
@@ -272,6 +298,7 @@ esac
 
 [[ -f compose.yaml && -f .env ]] || die "当前目录缺少 compose.yaml 或 .env，请在部署目录执行"
 [[ -w .env ]] || die "当前账号无法写入 .env"
+mkdir -p -m 700 logs || die "当前账号无法创建 logs 目录，旧容器的日志没有地方保存"
 
 # 版本号以 .env 为准：shell 里导出的同名变量会盖过 .env，让后面的迁移与重启用错版本。
 unset IMAGE_TAG RUNTIME_IMAGE_TAG
@@ -346,6 +373,8 @@ if [[ -n $runtime_tag ]]; then
 fi
 env_set "$var" "$version"
 
+echo "把旧容器的日志存到 logs/（保留 ${LOG_KEEP_DAYS} 天）"
+save_old_logs
 echo "重启：${up_args[*]}"
 docker compose up -d "${up_args[@]}"
 if [[ $target == app ]]; then
@@ -357,7 +386,10 @@ else
 fi
 
 trap - EXIT
+stop_saving_logs
 echo "升级完成。${var}：${old:-（未设置，缺省 latest）} → ${version}"
 
 # 只清没有标签的悬空镜像；带标签的旧版本保留，回滚时要用。
 docker image prune -f
+find logs -name '*.log' -mtime "+${LOG_KEEP_DAYS}" -delete ||
+  echo "警告：logs/ 里的过期日志没有清理干净" >&2

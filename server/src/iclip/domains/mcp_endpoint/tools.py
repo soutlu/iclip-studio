@@ -250,6 +250,8 @@ def build_mcp_server(
         auth=auth,
         auth_server_provider=provider,
         extensions=[apps],
+        # 工具在运行中不会增减；开着订阅，客户端的长连接会一直挂到进程退出，拖住关停
+        subscriptions=False,
     )
 
     @server.tool(title="查询视频需求单商品款号与颜色", meta=_SHARED, annotations=_READ_ONLY)

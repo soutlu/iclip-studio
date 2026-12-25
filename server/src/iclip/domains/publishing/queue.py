@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -113,7 +114,8 @@ class PublishingQueue:
     async def run_publish(self, publication_id: str) -> None:
         """发一条：下载视频、上传给 Buffer、记下建帖时刻、建帖、写回帖子 id。
 
-        只处理发布中、还没有帖子 id 也没有建帖时刻的记录；中途进程中断的由每分钟的跟踪收尾。
+        只处理发布中、还没有帖子 id 也没有建帖时刻的记录。关停时视频还没传完的当场标为失败；进程意外中断的由
+        每分钟的跟踪收尾。
         """
 
         seen = await self._repo.get(uuid.UUID(publication_id))
@@ -145,6 +147,9 @@ class PublishingQueue:
                 asset_id = await self._buffer.upload_video(
                     path, file_name=video.file_name, organization_id=self._organization_id
                 )
+        except asyncio.CancelledError:
+            await self._fail(seen, FAILED_INTERRUPTED, cause="shutdown")
+            raise
         except VideoUnreadable:
             await self._fail(seen, FAILED_DOWNLOAD, cause="download")
             return
