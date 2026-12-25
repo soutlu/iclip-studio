@@ -1,5 +1,5 @@
 import type { Item, Reasoning } from '@soutlu/cue-sdk'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/shared/icons'
 import { cn } from '@/shared/lib/utils'
 import { useCopyFeedback } from '@/shared/ui/copy-feedback'
@@ -16,7 +16,7 @@ type TurnItemProps = {
   backgroundTasks: BackgroundTasks
 }
 
-export function TurnItem({ backgroundTasks, item, live }: TurnItemProps) {
+export const TurnItem = memo(function TurnItem({ backgroundTasks, item, live }: TurnItemProps) {
   switch (item.type) {
     case 'assistant_message':
       return <Markdown className="leading-[1.75]" text={item.text} />
@@ -31,7 +31,7 @@ export function TurnItem({ backgroundTasks, item, live }: TurnItemProps) {
     case 'compaction':
       return <p className="text-body-sm text-chat-muted-text">对话已压缩</p>
   }
-}
+})
 
 type RunFailedNoticeProps = {
   error: string

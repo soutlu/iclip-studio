@@ -91,6 +91,8 @@ jobs:
                   render/*) scope=render ;;
                   web/*.md) scope=format ;;
                   web/*) scope=web ;;
+                  # 后端导出、前端读取的接口合同，插件与渲染服务都不读。
+                  contract/*) scope=contract ;;
                   docs/*|*.md|.claude/*|.gitignore|.pre-commit-config.yaml|scripts/check-docs.py) scope=docs ;;
                   *) scope=all ;;
                 esac
@@ -100,6 +102,7 @@ jobs:
                   server) server=true ;;
                   web) web=true ;;
                   render) render=true ;;
+                  contract) server=true; web=true ;;
                   format) web_format=true ;;
                   all) video_plugins=true; server=true; web=true; render=true ;;
                 esac
@@ -166,8 +169,9 @@ jobs:
             echo "render=$render"
           } >> "$GITHUB_OUTPUT"
 
-  video_plugins_static:
-    name: video-plugins-static
+  # 装依赖比检查本身还久的小检查放在同一个 job；各项互不依赖，一项失败其余照跑，依赖没装好则都不跑。
+  video_plugins:
+    name: video-plugins
     needs: scope
     if: needs.scope.outputs.video_plugins == 'true'
     runs-on: ubuntu-latest
@@ -178,34 +182,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-server
+        id: setup
         with:
           working-directory: plugins/video
           cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
       - name: Lint Python
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run ruff check .
       - name: Check Python formatting
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run ruff format --check .
       - name: Check Python types
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run pyright
       - name: Check dependency boundaries
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run tach check
-
-  video_plugins_unit:
-    name: video-plugins-unit
-    needs: scope
-    if: needs.scope.outputs.video_plugins == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: plugins/video
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-server
-        with:
-          working-directory: plugins/video
-          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
       - name: Run unit tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run pytest tests/unit
 
   server_static:
@@ -220,32 +214,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-server
+        id: setup
         with:
           cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
       - name: Lint Python
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run ruff check .
       - name: Check Python formatting
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run ruff format --check .
       - name: Check Python types
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run pyright
       - name: Check dependency boundaries
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run tach check
-
-  server_unit:
-    name: server-unit
-    needs: scope
-    if: needs.scope.outputs.server == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-server
-        with:
-          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
+      # 运行时镜像按 deploy/runtime-video/uv.lock 安装，后端测试测的是 server/uv.lock 的版本。后端检查选中时
+      # runtime.ref、plugins/video/、server/ 都可能改了依赖，deploy/ 下的改动按 all 也会选中它。
+      - name: Check runtime image lock is up to date
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: uv lock --check
+        working-directory: deploy/runtime-video
+      - name: Check runtime image versions match server lock
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: python3 scripts/check-locks.py
+        working-directory: .
       - name: Run unit tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uv run pytest tests/unit -m unit
 
   server_integration:
@@ -334,28 +329,6 @@ jobs:
           uv run python scripts/dump_openapi.py --check
           uv run python scripts/dump_mcp_views.py --check
 
-  # 运行时镜像按 deploy/runtime-video/uv.lock 安装，上面几组测的是 server/uv.lock 的版本。后端检查选中时
-  # runtime.ref、plugins/video/、server/ 都可能改了依赖，deploy/ 下的改动按 all 也会选中它。
-  runtime_image_lock:
-    name: runtime-image-lock
-    needs: scope
-    if: needs.scope.outputs.server == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      # 部署包以路径依赖装运行时，核对锁要读 runtime/ 的项目文件。
-      - uses: ./.github/actions/checkout-runtime
-        with:
-          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
-      # 与 setup-server 固定同一版本；这里只核对锁，不同步依赖。
-      - uses: astral-sh/setup-uv@v10.0.1
-      - name: Check lock is up to date
-        run: uv lock --check
-        working-directory: deploy/runtime-video
-      - name: Check versions match server lock
-        run: python3 scripts/check-locks.py
-
   web_static:
     name: web-static
     needs: scope
@@ -368,16 +341,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-web
+        id: setup
         with:
           cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
       - name: Check formatting
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm format:check
       - name: Check design rules
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm lint:design
       - name: Check unused code
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm lint:dead
       - name: Check API contract
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm contract:check
+      # build 包含 tsc -b，不单独执行 typecheck。
+      - name: Check types and build production frontend
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm build
 
   # ESLint 要算类型、最耗 CPU，独占一台机器，不和其余静态检查抢。
   web_lint:
@@ -397,24 +379,6 @@ jobs:
       # 每个线程都要重算一遍类型，线程再多也不会更快
       - name: Lint
         run: pnpm exec eslint . --max-warnings 0 --concurrency=2
-
-  web_build:
-    name: web-build
-    needs: scope
-    if: needs.scope.outputs.web == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-web
-        with:
-          cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
-      # build 包含 tsc -b，不单独执行 typecheck。
-      - name: Check types and build production frontend
-        run: pnpm build
 
   web_unit:
     name: web-unit (${{ matrix.shard }}/3)
@@ -456,7 +420,7 @@ jobs:
         with:
           cue-deploy-key: ${{ secrets.CUE_DEPLOY_KEY }}
           playwright: 'true'
-      # 每片自行构建 mock 并启动 preview；生产构建由 web-build 独立验证。
+      # 每片自行构建 mock 并启动 preview；生产构建由 web-static 验证。
       - name: Run end-to-end tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/3
       - name: Upload Playwright traces
@@ -558,8 +522,8 @@ jobs:
       - name: Check frontend formatting
         run: pnpm format:check
 
-  render_static:
-    name: render-static
+  render:
+    name: render
     needs: scope
     if: needs.scope.outputs.render == 'true'
     runs-on: ubuntu-latest
@@ -570,28 +534,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-render
+        id: setup
       - name: Lint and check formatting
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm lint
       - name: Check types
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm typecheck
       - name: Bundle
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm build
-
-  render_unit:
-    name: render-unit
-    needs: scope
-    if: needs.scope.outputs.render == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: render
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-render
       # 真实渲染的集成测试还要 chrome-headless-shell 与 ffmpeg，runner 上没有，按用例名里的原因跳过；
       # 它在本机组装测试组件库后验证，这里只安装快速测试需要的 render 依赖。
       - name: Run unit tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm test
 
   ci:
@@ -601,22 +557,17 @@ jobs:
     needs:
       - scope
       - secrets
-      - video_plugins_static
-      - video_plugins_unit
+      - video_plugins
       - server_static
-      - server_unit
       - server_integration
-      - runtime_image_lock
       - web_static
       - web_lint
-      - web_build
       - web_unit
       - web_e2e
       - web_mcp_cards
       - full_stack_e2e
       - web_format
-      - render_static
-      - render_unit
+      - render
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -638,17 +589,13 @@ jobs:
           SCOPE_RESULT: ${{ needs.scope.result }}
           SECRETS_RESULT: ${{ needs.secrets.result }}
           VIDEO_PLUGINS_REQUIRED: ${{ needs.scope.outputs.video_plugins }}
-          VIDEO_PLUGINS_STATIC_RESULT: ${{ needs.video_plugins_static.result }}
-          VIDEO_PLUGINS_UNIT_RESULT: ${{ needs.video_plugins_unit.result }}
+          VIDEO_PLUGINS_RESULT: ${{ needs.video_plugins.result }}
           SERVER_REQUIRED: ${{ needs.scope.outputs.server }}
           SERVER_STATIC_RESULT: ${{ needs.server_static.result }}
-          SERVER_UNIT_RESULT: ${{ needs.server_unit.result }}
           SERVER_INTEGRATION_RESULT: ${{ needs.server_integration.result }}
-          RUNTIME_IMAGE_LOCK_RESULT: ${{ needs.runtime_image_lock.result }}
           WEB_REQUIRED: ${{ needs.scope.outputs.web }}
           WEB_STATIC_RESULT: ${{ needs.web_static.result }}
           WEB_LINT_RESULT: ${{ needs.web_lint.result }}
-          WEB_BUILD_RESULT: ${{ needs.web_build.result }}
           WEB_UNIT_RESULT: ${{ needs.web_unit.result }}
           WEB_E2E_RESULT: ${{ needs.web_e2e.result }}
           WEB_MCP_CARDS_RESULT: ${{ needs.web_mcp_cards.result }}
@@ -657,8 +604,7 @@ jobs:
           WEB_FORMAT_REQUIRED: ${{ needs.scope.outputs.web_format }}
           WEB_FORMAT_RESULT: ${{ needs.web_format.result }}
           RENDER_REQUIRED: ${{ needs.scope.outputs.render }}
-          RENDER_STATIC_RESULT: ${{ needs.render_static.result }}
-          RENDER_UNIT_RESULT: ${{ needs.render_unit.result }}
+          RENDER_RESULT: ${{ needs.render.result }}
         run: |
           {
             # 手动触发没有 PR 信息，github.sha 就是所选分支的最新提交。
@@ -680,22 +626,17 @@ jobs:
             printf '| Job | 需执行 | 结果 |\n| --- | --- | --- |\n'
             printf '| scope | true | %s |\n' "$SCOPE_RESULT"
             printf '| secrets | true | %s |\n' "$SECRETS_RESULT"
-            printf '| video-plugins-static | %s | %s |\n' "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_STATIC_RESULT"
-            printf '| video-plugins-unit | %s | %s |\n' "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_UNIT_RESULT"
+            printf '| video-plugins | %s | %s |\n' "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_RESULT"
             printf '| server-static | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_STATIC_RESULT"
-            printf '| server-unit | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_UNIT_RESULT"
             printf '| server-integration（3 组） | %s | %s |\n' "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT"
-            printf '| runtime-image-lock | %s | %s |\n' "$SERVER_REQUIRED" "$RUNTIME_IMAGE_LOCK_RESULT"
             printf '| web-static | %s | %s |\n' "$WEB_REQUIRED" "$WEB_STATIC_RESULT"
             printf '| web-lint | %s | %s |\n' "$WEB_REQUIRED" "$WEB_LINT_RESULT"
-            printf '| web-build | %s | %s |\n' "$WEB_REQUIRED" "$WEB_BUILD_RESULT"
             printf '| web-unit（3 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_UNIT_RESULT"
-            printf '| web-e2e（2 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
+            printf '| web-e2e（3 片） | %s | %s |\n' "$WEB_REQUIRED" "$WEB_E2E_RESULT"
             printf '| web-mcp-cards | %s | %s |\n' "$WEB_REQUIRED" "$WEB_MCP_CARDS_RESULT"
             printf '| full-stack-e2e | %s | %s |\n' "$FULL_STACK_REQUIRED" "$FULL_STACK_E2E_RESULT"
             printf '| web-format | %s | %s |\n' "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT"
-            printf '| render-static | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT"
-            printf '| render-unit | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT"
+            printf '| render | %s | %s |\n' "$RENDER_REQUIRED" "$RENDER_RESULT"
           } >> "$GITHUB_STEP_SUMMARY"
 
           require_result() {
@@ -712,22 +653,17 @@ jobs:
             failed=1
           fi
           require_result secrets true "$SECRETS_RESULT" || failed=1
-          require_result video-plugins-static "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_STATIC_RESULT" || failed=1
-          require_result video-plugins-unit "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_UNIT_RESULT" || failed=1
+          require_result video-plugins "$VIDEO_PLUGINS_REQUIRED" "$VIDEO_PLUGINS_RESULT" || failed=1
           require_result server-static "$SERVER_REQUIRED" "$SERVER_STATIC_RESULT" || failed=1
-          require_result server-unit "$SERVER_REQUIRED" "$SERVER_UNIT_RESULT" || failed=1
           require_result server-integration "$SERVER_REQUIRED" "$SERVER_INTEGRATION_RESULT" || failed=1
-          require_result runtime-image-lock "$SERVER_REQUIRED" "$RUNTIME_IMAGE_LOCK_RESULT" || failed=1
           require_result web-static "$WEB_REQUIRED" "$WEB_STATIC_RESULT" || failed=1
           require_result web-lint "$WEB_REQUIRED" "$WEB_LINT_RESULT" || failed=1
-          require_result web-build "$WEB_REQUIRED" "$WEB_BUILD_RESULT" || failed=1
           require_result web-unit "$WEB_REQUIRED" "$WEB_UNIT_RESULT" || failed=1
           require_result web-e2e "$WEB_REQUIRED" "$WEB_E2E_RESULT" || failed=1
           require_result web-mcp-cards "$WEB_REQUIRED" "$WEB_MCP_CARDS_RESULT" || failed=1
           require_result full-stack-e2e "$FULL_STACK_REQUIRED" "$FULL_STACK_E2E_RESULT" || failed=1
           require_result web-format "$WEB_FORMAT_REQUIRED" "$WEB_FORMAT_RESULT" || failed=1
-          require_result render-static "$RENDER_REQUIRED" "$RENDER_STATIC_RESULT" || failed=1
-          require_result render-unit "$RENDER_REQUIRED" "$RENDER_UNIT_RESULT" || failed=1
+          require_result render "$RENDER_REQUIRED" "$RENDER_RESULT" || failed=1
           if [ "$failed" -ne 0 ]; then
             echo 'CI 结果：**failed**' >> "$GITHUB_STEP_SUMMARY"
             exit 1
