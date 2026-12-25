@@ -26,7 +26,7 @@ export default defineConfig({
   testIgnore: ['mcp-apps/**', 'full-stack/**'],
   // CI 机器负载不稳，断言等待放宽；失败用例保留 trace 供下载排查。
   expect: { timeout: CI ? 10_000 : 5_000 },
-  use: { baseURL: BASE_URL, trace: 'retain-on-failure' },
+  use: { baseURL: BASE_URL, trace: { mode: 'retain-on-failure', screenshots: false } },
   webServer: {
     command: CI ? 'pnpm build:mock && pnpm preview:mock' : 'pnpm dev:mock',
     env: { PORT: String(PORT) },

@@ -20,7 +20,7 @@ export default defineConfig({
   // 与应用的端到端各用自己的输出目录，不清掉对方留下的 trace
   outputDir: 'test-results/mcp-apps',
   expect: { timeout: CI ? 10_000 : 5_000 },
-  use: { baseURL: BASE_URL, trace: 'retain-on-failure' },
+  use: { baseURL: BASE_URL, trace: { mode: 'retain-on-failure', screenshots: false } },
   webServer: {
     command: 'pnpm preview:mcp-apps',
     reuseExistingServer: !CI,
