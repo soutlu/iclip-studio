@@ -122,7 +122,11 @@ def runtime_settings(
         credential_encryption_keys=(TEST_CREDENTIAL_KEY,),
         apps=(
             ResolvedApp(
-                id=VIDEO_APP_ID, key=RUNTIME_APP_KEY, admin=True, hooks=_hooks() if hooks else None
+                id=VIDEO_APP_ID,
+                name="iclip",
+                key=RUNTIME_APP_KEY,
+                admin=True,
+                hooks=_hooks() if hooks else None,
             ),
         ),
         agent_runs=AgentRunsSection()

@@ -6,6 +6,8 @@
 apps:
   # 视频后端接入配置。应用标识须固定为 video（与既有会话归属一致）。
   video:
+    # 应用名称（必填）：用户连接 MCP 服务时，在对方授权页上看到的名称。
+    name: iclip
     # 须与后端 RUNTIME_APP_KEY 一致（不少于 32 个字符）。
     key_env: RUNTIME_APP_KEY
     # 允许经运行时 /v1/admin 管理技能库、模型供应商与 Agent 配置。
@@ -20,6 +22,7 @@ apps:
   # 外部应用接入样例（默认不启用）：非管理应用只能使用 agent_category 与自己相同的 agent。
   # 不填 agent_category 即归入默认类，能看到默认类（即 iClip）的 agent。
   # crm:
+  #   name: crm
   #   # 外部应用持有的密钥（不少于 32 个字符），与 RUNTIME_APP_KEY 不同。
   #   key_env: CRM_APP_KEY
   #   admin: false
