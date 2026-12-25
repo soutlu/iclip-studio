@@ -13,6 +13,7 @@ version = "0.1.0"
 source = { editable = "../runtime" }
 dependencies = [
     { name = "alembic" },
+    { name = "alibabacloud-oss-v2" },
     { name = "asyncpg" },
     { name = "authlib" },
     { name = "cryptography" },
@@ -39,6 +40,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.19.1" },
+    { name = "alibabacloud-oss-v2", specifier = ">=1.4.2" },
     { name = "asyncpg", specifier = ">=0.31.0" },
     { name = "authlib", specifier = ">=1.9.1" },
     { name = "cryptography", specifier = ">=50.0.1" },
@@ -98,6 +100,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/16/2b/e4153978368de59918115c9e01d3ebf58a558a7285efa7e960c383c4b59a/alembic-1.19.1.tar.gz", hash = "sha256:e0fca0518118c78acc493e31bcb5402f190057aaf6df8b5b95ce94c4789cf648", size = 2070816, upload-time = "2026-08-08T16:32:01.565Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/89/e62cc37b69ad357cc8ecd6e7367f5245f523d3cbb338a66197212bdf6749/alembic-1.19.1-py3-none-any.whl", hash = "sha256:b39018cb3d9413a19cbd54cf3c02ad33998641f0538eb77413a488a21c3e14be", size = 265946, upload-time = "2026-08-08T16:32:03.153Z" },
+]
+
+[[package]]
+name = "alibabacloud-oss-v2"
+version = "1.4.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "crcmod-plus" },
+    { name = "pycryptodome" },
+    { name = "requests" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6f/8c/07471f410f14ce3f597358b9c0d76b35ab9f9757ef33fa83c29d7edd2fa2/alibabacloud_oss_v2-1.4.2-py3-none-any.whl", hash = "sha256:26e7785f91a8ad79d3828f274e25b21b2eb728bbd1d5bc730631e40eab952d5a", size = 378290, upload-time = "2026-12-01T08:39:05.594Z" },
 ]
 
 [[package]]
@@ -621,6 +636,47 @@ name = "crcmod"
 version = "1.7"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/6b/b0/e595ce2a2527e169c3bcd6c33d2473c1918e0b7f6826a043ca1245dd4e5b/crcmod-1.7.tar.gz", hash = "sha256:dc7051a0db5f2bd48665a990d3ec1cc305a466a77358ca4492826f41f283601e", size = 89670, upload-time = "2010-06-27T14:35:29.538Z" }
+
+[[package]]
+name = "crcmod-plus"
+version = "2.3.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/b8/5f6a6c3f147c8bb415b785576879c30e78afb181687bcb86c89213e7565e/crcmod_plus-2.3.7.tar.gz", hash = "sha256:79461f2d51d11cef43988ea9fefecce89ec626cf175075aab0687f7dafe21c22", size = 22434, upload-time = "2026-12-22T22:51:50.752Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1a/b4/e65e9b156af22b0f785a12ecd983e7928f66a4846d0a2936ea6677b1bf09/crcmod_plus-2.3.7-cp311-abi3-macosx_10_9_universal2.whl", hash = "sha256:fca8007ba23cfff1e6e2f4758e4c748ffa0177c01ae01c2d7c0803f219e0f4b9", size = 22843, upload-time = "2026-12-22T22:51:06.043Z" },
+    { url = "https://files.pythonhosted.org/packages/71/ec/b275a6ac90c48543457bd935ad5778ffbe914a5ea4c069abe15e5fab0b68/crcmod_plus-2.3.7-cp311-abi3-macosx_10_9_x86_64.whl", hash = "sha256:f70afe9f32513e808bcfc56b3cb195aac5b4e9cd017aa776305e4842574348db", size = 20093, upload-time = "2026-12-22T22:51:06.905Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/4a/b8110cdaf2f84933c01d18510394ebad3a38a1c63095899afe3d74436917/crcmod_plus-2.3.7-cp311-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:e538d0e6707628880b058644fe8f33395f9647adc4be0a222586c3aef1ab13b7", size = 26988, upload-time = "2026-12-22T22:51:07.744Z" },
+    { url = "https://files.pythonhosted.org/packages/32/6d/9fccdc864eba70cc5aa15bf087ba3ba9a9b76406c636ab0cdcdb075b2611/crcmod_plus-2.3.7-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:632019a590486936cf88065ee881bec6ac1a40c8c7622533eef8c2a6bd698f73", size = 27538, upload-time = "2026-12-22T22:51:08.797Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/be/d8975238c56b4c012f7a01ac1958e1ded26bc1d078155457be03913b59e7/crcmod_plus-2.3.7-cp311-abi3-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl", hash = "sha256:2d01345fb2d7289596e0245250f491d0513a790395f05cb9c07f7abca52a386a", size = 26505, upload-time = "2026-12-22T22:51:09.687Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/25/dce2508189ef9405a6da6d012281452e5c2b9f67d9500ec62b4a4fcacdc5/crcmod_plus-2.3.7-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:a96e2ce9d723144c1e9c3552072ea3d434c21db69d257b2d257cba207a3547da", size = 27380, upload-time = "2026-12-22T22:51:10.785Z" },
+    { url = "https://files.pythonhosted.org/packages/72/6d/a78a06f251941d8528f770844d3bb9cd30a8f3840153f6cc43b8f80373e6/crcmod_plus-2.3.7-cp311-abi3-musllinux_1_2_riscv64.whl", hash = "sha256:83ec4de5664ef63387fb00b4463418b924141d48c73e58e1d36056f9782129ea", size = 26408, upload-time = "2026-12-22T22:51:11.717Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/57/8e3cdbbdc7479123687978b8e9cae763ff2e5e8b01db52f75a34e415c982/crcmod_plus-2.3.7-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:6c4cd50c3903d7adb8d857ad954e4a2f20d992b10c3d52aab8f8efe83db05193", size = 27132, upload-time = "2026-12-22T22:51:12.588Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/0e/c4a704ca1d616ddb18e672ca992030e419957d0690a937d4466a81eebf1f/crcmod_plus-2.3.7-cp311-abi3-win32.whl", hash = "sha256:93310e5ca3beb43cae4124ff1e3c7c3a442b6a68086d5dcd9f14dde0d75c033a", size = 22386, upload-time = "2026-12-22T22:51:13.592Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/cf/9739441d9449662193960a86f399ff8bad69e2781c7a34d4950948e3859c/crcmod_plus-2.3.7-cp311-abi3-win_amd64.whl", hash = "sha256:32cd9d2e16944d5cfc162f9dfb19ffe258921b26229a217d659ef232d82da1d4", size = 22912, upload-time = "2026-12-22T22:51:14.478Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/9b/5793ce5efcd733a6c44a666520a055d126aedd6db034da96013ff1cca67e/crcmod_plus-2.3.7-cp311-abi3-win_arm64.whl", hash = "sha256:ad3094e013624c9a1ce0bd26dcccf3e6cedd0c67cbc90733511d15ea8535cb3f", size = 21932, upload-time = "2026-12-22T22:51:15.496Z" },
+    { url = "https://files.pythonhosted.org/packages/36/2d/1d2524fed56ae32041acedd62fb227122d8b7cacee2b66f3f34629877911/crcmod_plus-2.3.7-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:a582ed0dc91f085883761cf3b1e83ac0b80449bc6fac5341e09835237e227abc", size = 22868, upload-time = "2026-12-22T22:51:16.44Z" },
+    { url = "https://files.pythonhosted.org/packages/11/a5/31f741a1dabb11cefa8de0d46ca8918ba050abc18e2f23a65d050eb83c54/crcmod_plus-2.3.7-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:5bdf155fbaac1c42f6fd5f77d84aa49c7b98ba9e2095f464176b8c350417e620", size = 20159, upload-time = "2026-12-22T22:51:17.379Z" },
+    { url = "https://files.pythonhosted.org/packages/13/d1/03ac55f739fdf6602aee7ffea85032cfe8797ad2d8c6825c8439f362db63/crcmod_plus-2.3.7-cp314-cp314t-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:52cbba8d5864cd2b6826ad659d113666999d8ee6a76c02f01ac8616d9de473c8", size = 30337, upload-time = "2026-12-22T22:51:18.265Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/6d/1b2e892fbcf1e31aebdb073e685d74bb04e1a3cb3cbf02ea324f7c467c79/crcmod_plus-2.3.7-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3d00132b8a31e2482d32f52785116658f87c7e80243399e057519f91aff3900c", size = 30899, upload-time = "2026-12-22T22:51:19.198Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/3f/3fdb219593740e215f0f155507ad9876254d7a83a1663d88c10ccdb26adc/crcmod_plus-2.3.7-cp314-cp314t-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl", hash = "sha256:39b1cfb5a77bec188872a9bbfe926db85c36eb29d4184eb9397c31d7fecf8d2e", size = 29855, upload-time = "2026-12-22T22:51:20.137Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/79/bfa5e163cf8d95a5963dffc1ac04f80ddceea937709249f0dcde2607d37b/crcmod_plus-2.3.7-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:9c59148debf0c83d750b3ed9d69cbad3fe4600624a03c9173019916a304e8b0e", size = 30644, upload-time = "2026-12-22T22:51:20.999Z" },
+    { url = "https://files.pythonhosted.org/packages/af/7f/be9a909a386c061138ab00e4f7b6649804fd9c72bd13ac191564cc0a2a84/crcmod_plus-2.3.7-cp314-cp314t-musllinux_1_2_riscv64.whl", hash = "sha256:5940b8d4876fbe037ba1cdac5c95f9808caea9a555e5e1fa13c67fb2bdbd366c", size = 29604, upload-time = "2026-12-22T22:51:21.882Z" },
+    { url = "https://files.pythonhosted.org/packages/af/43/8c238cb40bc734ac0a12c6d1dde831fa22eb3293f49a7d624916624d661a/crcmod_plus-2.3.7-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:258cc25e53dc7a396f93667ce8e8b5ebd1a13737f9f9eef6065f5cd12244035d", size = 30389, upload-time = "2026-12-22T22:51:22.767Z" },
+    { url = "https://files.pythonhosted.org/packages/49/51/ecc73efa757a255fe190a113349b6aeec0bdef64bfd7681b28d243607f90/crcmod_plus-2.3.7-cp314-cp314t-win32.whl", hash = "sha256:987bff899d67fef0d193f2bf8ce1d1c9318a707ce745fc145eaa8a8890b95fac", size = 22742, upload-time = "2026-12-22T22:51:23.868Z" },
+    { url = "https://files.pythonhosted.org/packages/85/08/ba468199b7f19cbcdda114a7750317a244856c4a0db385c258fcf8952e91/crcmod_plus-2.3.7-cp314-cp314t-win_amd64.whl", hash = "sha256:cf1318eeae4fc7e14416ab738a6e4e32e830bc73f5fca60be5d71628161ac337", size = 23334, upload-time = "2026-12-22T22:51:24.899Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/96/e7318a50b7fdd918104174fcadc7c841be41c3900166f443e83bfca91b4e/crcmod_plus-2.3.7-cp314-cp314t-win_arm64.whl", hash = "sha256:70bc9fa05d6c0aa455ee012e0f6d729d3ea7ef682f0683c69a8dd62e955796f8", size = 22278, upload-time = "2026-12-22T22:51:25.965Z" },
+    { url = "https://files.pythonhosted.org/packages/00/1b/be2afe0bf0709eabce32856a9555555b23b816ba267030d7185592888387/crcmod_plus-2.3.7-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:b7e594d3762a72a09b16c17060fe135576daf183d8964ff651e13287a128b03b", size = 22862, upload-time = "2026-12-22T22:51:26.846Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/50/2f872d202ad9573b03c4ae1d1e5a59dd96fc3d16f7bdfddb1768fc2e71a5/crcmod_plus-2.3.7-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:85a21e822a86ec23ab7f3a0f1444a676be526d03f3f074958ce92a0dddadd7ec", size = 20155, upload-time = "2026-12-22T22:51:27.668Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/2b/13cfd2f2040d3f571c3d60f47c5d7eb949de8989f54a82662dcd0665e700/crcmod_plus-2.3.7-cp315-cp315t-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:d3de11d5bc4a6b4d5abb1c6222fda27a3833a4e8071bd0114f15a319db0e7de9", size = 29938, upload-time = "2026-12-22T22:51:28.533Z" },
+    { url = "https://files.pythonhosted.org/packages/29/ca/1ae94a4caef8e585b4e40870346826e3bb9155f6c4b8601ce46b436026c7/crcmod_plus-2.3.7-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6fab706078f8f8addbbe0bdd2c62f8b8522c63669c928b3ab4adc59d77ea1dd7", size = 30598, upload-time = "2026-12-22T22:51:29.59Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/6b/c9ce54f5d76df5c81338a57bef5f4a5ff6eacd254b55e31bf89b5bef33f9/crcmod_plus-2.3.7-cp315-cp315t-manylinux_2_31_riscv64.manylinux_2_39_riscv64.whl", hash = "sha256:5e55530538f132883cff122209a040abcab89a1fde5775745d35c9b2017fccb3", size = 29360, upload-time = "2026-12-22T22:51:30.515Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/37/2deff8d8481dd2fdd75ad5f567820b2835d5c6ea919f755754285517e218/crcmod_plus-2.3.7-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:34f36b304fc9bb9421e7e828d766376311c6187e60c4a96302eb24c328495610", size = 30367, upload-time = "2026-12-22T22:51:31.416Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/72/6e0109957e055fbb24a450d7cd834445495367a53777235302e8371ff5d3/crcmod_plus-2.3.7-cp315-cp315t-musllinux_1_2_riscv64.whl", hash = "sha256:af7322d1d2a497f6930cf46675a249c1256316da574d8745c8b08b0d5e499ce4", size = 29178, upload-time = "2026-12-22T22:51:32.41Z" },
+    { url = "https://files.pythonhosted.org/packages/75/2d/d1d66ea5582e4089503098d31dfc9f0ccda1c2d2d3eb63d935356d8f05c5/crcmod_plus-2.3.7-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:96d313bfdfcbc2e3c3307bc063bf1d4d4fd20b9c106ca6dd190ce26dd42617f5", size = 30121, upload-time = "2026-12-22T22:51:33.319Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/53/e9fe7fc3ac84db730cfae54b12d1dc2e43dab84bbd7aeb08f2ddb244a21c/crcmod_plus-2.3.7-cp315-cp315t-win32.whl", hash = "sha256:e5ab42368838fff8d8b234d6d60509a32f500051918c6c01d5560358a41e7322", size = 22683, upload-time = "2026-12-22T22:51:34.187Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/40/9536197cc6395d3113f8a7bc9337670327973283ee4bdb9a90286649ebae/crcmod_plus-2.3.7-cp315-cp315t-win_amd64.whl", hash = "sha256:78ebd8e143ae5cf525e1ab4596b34a7272cbe16595273af7149c167cad06a30a", size = 23281, upload-time = "2026-12-22T22:51:35.027Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/7b/59e0bd0e15cd086e5f63121edcb619b4425627490f3bfebb852e329a38fd/crcmod_plus-2.3.7-cp315-cp315t-win_arm64.whl", hash = "sha256:c3215572950cdbddb7ed03be178dba70f03070b557f3bf87dc147888d66b122f", size = 22249, upload-time = "2026-12-22T22:51:35.972Z" },
+]
 
 [[package]]
 name = "croniter"
