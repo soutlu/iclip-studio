@@ -49,6 +49,14 @@ plugins:
     # job_timeout_seconds）可在此段覆写，省略则使用默认值。
     # shot_video: {}
 
+# 配置此段后，运行时把签名地址、CDN 与外站的图片附件转存到该桶再受理消息；不配置则拒收这类地址。
+# 须先在 .env 填写 IMAGE_STORE_ACCESS_KEY_ID 与 IMAGE_STORE_ACCESS_KEY_SECRET，缺少时运行时启动失败。
+# 使用单独的 RAM 账号，仅授予 <桶名>/agent-runtime/prompt-images/* 的 oss:PutObject 权限。
+# 桶须能匿名读取，并配置生命周期规则：前缀 agent-runtime/prompt-images/，最后修改 7 天后删除。
+# image_store:
+#   bucket: <桶名>
+#   region: cn-shenzhen
+
 ops:
   log_level: INFO
   log_format: json
